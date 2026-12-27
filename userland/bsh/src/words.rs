@@ -18,6 +18,8 @@ pub enum Part {
     Values(Vec<Bytes>),
     /// A part that sh reads, such as `$(date)`, and whether it is in quotes.
     Output(Bytes, bool),
+    /// An expression of JavaScript, such as that of `${pkg.name}`.
+    Script(Bytes),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -122,8 +124,8 @@ impl Word {
                         keeps = true;
                     }
                 }
-                // `Shell::prepare` has put values in its place.
-                Part::Output(source, _) => now.add(source, true),
+                // `Shell::fill` and `Shell::prepare` have put values in their place.
+                Part::Output(source, _) | Part::Script(source) => now.add(source, true),
             }
         }
         done.push(now);
@@ -229,8 +231,11 @@ fn name_length(text: &[u8]) -> usize {
     }
 }
 
+/// The length of the expression of JavaScript that a text after `${` starts with, if it does.
+pub type Expression<'a> = dyn Fn(&[u8]) -> Option<usize> + 'a;
+
 #[derive(Default)]
-struct Lexer {
+struct Lexer<'a> {
     tokens: VecDeque<(Token, Range<usize>)>,
     word: Option<Word>,
     start: usize,
@@ -241,6 +246,8 @@ struct Lexer {
     outputs: bool,
     /// Whether a newline ends a command. In a template it is a blank.
     lines: bool,
+    /// Finds the expressions of JavaScript in `${...}`, where a line can have them.
+    script: Option<&'a Expression<'a>>,
 }
 
 /// Where a part such as `$(date)` ends that begins at a place: at the first `close` after which
@@ -250,11 +257,12 @@ fn end_of_output(s: &[u8], start: usize, close: u8) -> Option<usize> {
     ends.find(|at| !shape(&s[start..=*at]).open)
 }
 
-impl Lexer {
-    fn new(outputs: bool, lines: bool) -> Self {
+impl<'a> Lexer<'a> {
+    fn new(outputs: bool, lines: bool, script: Option<&'a Expression<'a>>) -> Self {
         Self {
             outputs,
             lines,
+            script,
             ..Self::default()
         }
     }
@@ -440,6 +448,11 @@ impl Lexer {
         let rest = &s[i + 1..];
         let (name, end) = match rest.first() {
             Some(b'{') => {
+                if let Some(len) = self.script.and_then(|own| own(&rest[1..])) {
+                    let part = Part::Script(rest[1..=len].to_vec());
+                    self.word(i).parts.push(part);
+                    return Ok(i + len + 3);
+                }
                 let len = name_length(&rest[1..]);
                 if len == 0 || rest.get(len + 1) != Some(&b'}') {
                     if self.outputs {
@@ -508,14 +521,16 @@ pub fn parse(
     pieces: Vec<Piece>,
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
 ) -> Result<Vec<Pipeline>, Stop> {
-    parse_all(pieces, alias, Lexer::new(false, false))
+    parse_all(pieces, alias, Lexer::new(false, false, None))
 }
 /// The same for a text whose lines are commands of their own.
 pub fn parse_lines(
     text: &[u8],
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
+    script: &Expression,
 ) -> Result<Vec<Pipeline>, Stop> {
-    parse_all(vec![Piece::Text(text)], alias, Lexer::new(false, true))
+    let lexer = Lexer::new(false, true, Some(script));
+    parse_all(vec![Piece::Text(text)], alias, lexer)
 }
 /// The same for a text whose words can have parts that sh reads, such as `$(date)`. It is one for
 /// this shell if `changes` says so of the first word of some pipeline.
@@ -523,8 +538,10 @@ pub fn parse_own(
     line: &[u8],
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
     changes: &dyn Fn(&[u8]) -> bool,
+    script: &Expression,
 ) -> Option<Vec<Pipeline>> {
-    let list = parse_all(vec![Piece::Text(line)], alias, Lexer::new(true, true)).ok()?;
+    let lexer = Lexer::new(true, true, Some(script));
+    let list = parse_all(vec![Piece::Text(line)], alias, lexer).ok()?;
     let own = |pipeline: &Pipeline| {
         let first = pipeline.commands.first();
         let first = first.and_then(|command| command.words.first());
@@ -537,7 +554,7 @@ fn parse_all(
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
     mut lexer: Lexer,
 ) -> Result<Vec<Pipeline>, Stop> {
-    let (outputs, lines) = (lexer.outputs, lexer.lines);
+    let (outputs, lines, script) = (lexer.outputs, lexer.lines, lexer.script);
     let mut end = 0;
     for piece in pieces {
         match piece {
@@ -565,7 +582,7 @@ fn parse_all(
                     let known = plain.is_empty() || used.iter().any(|name: &Bytes| name == plain);
                     if let Some(text) = alias(plain).filter(|_| !known) {
                         let used = [&used[..], &[plain.to_vec()]].concat();
-                        let mut lexer = Lexer::new(outputs, lines);
+                        let mut lexer = Lexer::new(outputs, lines, script);
                         lexer.text(&text)?;
                         for (token, _) in lexer.finish(text.len())?.into_iter().rev() {
                             tokens.push_front((token, place.clone(), used.clone()));
@@ -783,9 +800,111 @@ pub struct Shape {
     pub document: bool,
 }
 
+/// What a text of sh names that JavaScript can have.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Seen {
+    /// `$name` or `${name}`.
+    Name(Bytes),
+    /// `${...}` with an expression of JavaScript.
+    Script(Bytes),
+    /// The name in something that only sh can compute, such as `${name%.c}` and `$((name + 1))`.
+    Operand(Bytes),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub seen: Seen,
+    /// Where the text is that a value can stand for.
+    pub at: usize,
+    pub end: usize,
+    /// Whether sh takes a value there as one text without more quotes.
+    pub quoted: bool,
+    /// Whether sh computes what is there, and would run a command in it.
+    pub computes: bool,
+}
+
 /// See whether a text of sh is whole. Whoever gives sh only its first line must not take the
 /// lines after it, such as those of a here-document, for commands.
 pub fn shape(s: &[u8]) -> Shape {
+    look(s, &mut |_| None, &mut Vec::new())
+}
+/// What a `$` at this place names.
+fn seen(s: &[u8], at: usize, script: &mut dyn FnMut(&[u8]) -> Option<usize>) -> Option<Place> {
+    let place = |seen, len| Place {
+        seen,
+        at,
+        end: at + len,
+        quoted: false,
+        computes: false,
+    };
+    let rest = &s[at + 1..];
+    let Some(own) = rest.strip_prefix(b"{") else {
+        let len = name_length(rest);
+        return (len > 0).then(|| place(Seen::Name(rest[..len].to_vec()), len + 1));
+    };
+    if let Some(len) = script(own) {
+        return Some(place(Seen::Script(own[..len].to_vec()), len + 3));
+    }
+    let start = usize::from(matches!(own.first(), Some(b'#' | b'!')));
+    let len = name_length(&own[start..]);
+    let name = own[start..start + len].to_vec();
+    match own.get(len) {
+        _ if len == 0 => None,
+        Some(b'}') if start == 0 => Some(place(Seen::Name(name), len + 3)),
+        // sh reads on in what follows.
+        _ => Some(place(Seen::Operand(name), 2)),
+    }
+}
+/// The places of a here-document in which sh puts values.
+fn look_in_document(
+    s: &[u8],
+    range: Range<usize>,
+    script: &mut dyn FnMut(&[u8]) -> Option<usize>,
+    places: &mut Vec<Place>,
+) {
+    let mut i = range.start;
+    while i < range.end {
+        let close = match s[i..range.end] {
+            [b'\\', ..] => {
+                i += 2;
+                continue;
+            }
+            [b'$', b'(', ..] => b')',
+            [b'`', ..] => b'`',
+            [b'$', ..] => {
+                let own = seen(&s[..range.end], i, script);
+                i = own.as_ref().map_or(i + 1, |own| own.end);
+                places.extend(own.map(|own| Place {
+                    quoted: true,
+                    ..own
+                }));
+                continue;
+            }
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        let Some(end) = end_of_output(&s[..range.end], i, close) else {
+            return;
+        };
+        let mut inner = Vec::new();
+        look(&s[i..=end], script, &mut inner);
+        places.extend(inner.into_iter().map(|own| Place {
+            at: own.at + i,
+            end: own.end + i,
+            ..own
+        }));
+        i = end + 1;
+    }
+}
+
+/// The same as `shape`, with the places that name something. `script` finds an expression of
+/// JavaScript after `${`.
+pub fn look(
+    s: &[u8],
+    script: &mut dyn FnMut(&[u8]) -> Option<usize>,
+    places: &mut Vec<Place>,
+) -> Shape {
     let mut document = false;
     let mut open: Vec<Open> = Vec::new();
     let mut awaited: Vec<Mark> = Vec::new();
@@ -825,6 +944,34 @@ pub fn shape(s: &[u8]) -> Shape {
                 continue;
             }
             b'$' => {
+                let own = seen(s, i, script);
+                let around = open.iter().rev();
+                let around =
+                    around.take_while(|own| !matches!(own, Open::Paren(true) | Open::Back));
+                let within = |kind: fn(&Open) -> bool| around.clone().any(kind);
+                let sum = within(|own| matches!(own, Open::Sum(_)));
+                let index = s[..i].iter().rposition(|b| b"[] \t\n;".contains(b));
+                let index = index.is_some_and(|at| {
+                    s[at] == b'['
+                        && at > 0
+                        && (s[at - 1].is_ascii_alphanumeric() || s[at - 1] == b'_')
+                });
+                let cut = last == Some(Open::Brace) && i > 0 && s[i - 1] == b':';
+                let own = own.map(|own| Place {
+                    quoted: sum || within(|own| *own == Open::Quote),
+                    computes: sum || index || cut,
+                    ..own
+                });
+                let known = own
+                    .as_ref()
+                    .filter(|own| matches!(own.seen, Seen::Script(_)));
+                let end = known.map(|own| own.end);
+                places.extend(own);
+                if let Some(end) = end {
+                    (starts, fresh, asks) = (false, false, false);
+                    i = end;
+                    continue;
+                }
                 let (kind, len) = if rest.starts_with(b"$((") {
                     (Some(Open::Sum(2)), 3)
                 } else if rest.starts_with(b"$(") {
@@ -876,6 +1023,19 @@ pub fn shape(s: &[u8]) -> Shape {
                 continue;
             }
             Some(Open::Sum(depth)) => {
+                let len = name_length(rest);
+                let before = i.checked_sub(1).map_or(0, |at| s[at]);
+                if len > 0 && !before.is_ascii_alphanumeric() && !b"_$".contains(&before) {
+                    places.push(Place {
+                        seen: Seen::Operand(rest[..len].to_vec()),
+                        at: i,
+                        end: i + len,
+                        quoted: true,
+                        computes: true,
+                    });
+                    i += len;
+                    continue;
+                }
                 let depth = match b {
                     b'(' => depth + 1,
                     b')' => depth - 1,
@@ -900,6 +1060,7 @@ pub fn shape(s: &[u8]) -> Shape {
                 for mark in awaited.drain(..) {
                     // Whether the line before ends in a backslash, and this one belongs to it.
                     let mut joined = false;
+                    let begin = i;
                     loop {
                         if i > s.len() {
                             return Shape {
@@ -914,6 +1075,9 @@ pub fn shape(s: &[u8]) -> Shape {
                             line = own;
                         }
                         if line == mark.text && !joined {
+                            if !mark.quoted {
+                                look_in_document(s, begin..i.min(s.len()), script, places);
+                            }
                             break;
                         }
                         let signs = line.iter().rev().take_while(|b| **b == b'\\').count();
@@ -1072,6 +1236,57 @@ pub fn shape(s: &[u8]) -> Shape {
         open: asks || !open.is_empty() || !awaited.is_empty(),
         document,
     }
+}
+
+/// Whether a text of sh gives a variable a value, as `name=`, `for name in`, and `read name` do. Then
+/// the name is one of that shell in all of the text.
+pub fn sets(text: &[u8], name: &[u8]) -> bool {
+    let of_name = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+    let verbs = [
+        &b"for"[..],
+        b"select",
+        b"read",
+        b"mapfile",
+        b"readarray",
+        b"local",
+        b"declare",
+        b"typeset",
+        b"export",
+        b"readonly",
+        b"getopts",
+        b"unset",
+        b"let",
+    ];
+    if name.is_empty() {
+        return false;
+    }
+    let mut places = (0..text.len()).filter(|at| text[*at..].starts_with(name));
+    places.any(|at| {
+        let (before, after) = (&text[..at], &text[at + name.len()..]);
+        let begins = before.last().is_none_or(|b| b" \t\n;&|(){,".contains(b));
+        if !begins || before.ends_with(b"${") || after.first().is_some_and(of_name) {
+            return false;
+        }
+        let given = [
+            &b"="[..],
+            b"+=",
+            b"-=",
+            b"*=",
+            b"/=",
+            b"%=",
+            b"[",
+            b"++",
+            b"--",
+        ];
+        if !after.starts_with(b"==") && given.iter().any(|own| after.starts_with(own)) {
+            return true;
+        }
+        let start = before.iter().rposition(|b| b";&|(\n".contains(b));
+        let mut words = before[start.map_or(0, |at| at + 1)..].split(u8::is_ascii_whitespace);
+        before.last().is_some_and(u8::is_ascii_whitespace)
+            && (words.any(|word| verbs.contains(&word))
+                || before.trim_ascii_end().ends_with(b"printf -v"))
+    })
 }
 
 /// Whether a line that JavaScript cannot read begins a command of sh that has more lines, such as
@@ -1421,7 +1636,7 @@ mod tests {
     #[test]
     fn each_line_of_a_text_is_a_command() {
         let read = |text: &str| {
-            let list = parse_lines(text.as_bytes(), &none).unwrap();
+            let list = parse_lines(text.as_bytes(), &none, &|_| None).unwrap();
             let words = |own: &Command| {
                 let words = own.words.iter().flat_map(|word| word.expand(&Fixed));
                 String::from_utf8(words.collect::<Vec<_>>().join(&b' ')).unwrap()
@@ -1441,7 +1656,8 @@ mod tests {
         assert_eq!(read("a |\n\nb 'c\nd' \\\ne"), always(&["a|b c\nd e"]));
         let both = [(Link::Always, "a".to_owned()), (Link::And, "b".to_owned())];
         assert_eq!(read("a &&\nb"), both);
-        assert!(matches!(parse_lines(b"a >\nb", &none), Err(Stop::Wrong(_))));
+        let wrong = parse_lines(b"a >\nb", &none, &|_| None);
+        assert!(matches!(wrong, Err(Stop::Wrong(_))));
     }
     #[test]
     fn some_lines_are_of_sh() {
@@ -1450,6 +1666,31 @@ mod tests {
         }
         for line in ["$x(a)", ".5 a", "a = (1 2)", "=(a b)", "a(b c)", "+=(a b)"] {
             assert!(!is_of_sh(line.as_bytes()), "{line}");
+        }
+    }
+    #[test]
+    fn a_line_of_sh_sets_its_own_names() {
+        for line in [
+            "n=1",
+            "a; n+=1",
+            "for n in a",
+            "x | while read -r a n",
+            "((n++))",
+            "n[0]=1",
+            "printf -v n a",
+        ] {
+            assert!(sets(line.as_bytes(), b"n"), "{line}");
+        }
+        for line in [
+            "a $n",
+            "a ${n}=",
+            "a --n=1",
+            "a.n=1",
+            "an=1",
+            "((n == 1))",
+            "for a in $n",
+        ] {
+            assert!(!sets(line.as_bytes(), b"n"), "{line}");
         }
     }
     #[test]

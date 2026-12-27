@@ -230,7 +230,7 @@ impl Shell {
 
     /// Get a pipeline ready to run, with the output that sh gives for a part such as `$(date)`.
     /// Nothing comes back if sh could not do that.
-    pub fn prepare(&self, mut own: Pipeline) -> Res<Option<Pipeline>> {
+    pub fn prepare(&self, vm: &mut Vm, mut own: Pipeline) -> Res<Option<Pipeline>> {
         for command in &mut own.commands {
             let first = command.words.first().and_then(words::Word::plain);
             let exports = first == Some(b"export");
@@ -242,7 +242,7 @@ impl Shell {
                     let Part::Output(source, quoted) = part else {
                         continue;
                     };
-                    let Some(text) = self.output_of(source)? else {
+                    let Some(text) = self.output_of(vm, source)? else {
                         return Ok(None);
                     };
                     let one = *quoted || assigns;
@@ -262,8 +262,15 @@ impl Shell {
     }
 
     /// What sh makes of a part such as `$(date)`, `` `date` ``, or `${NAME:-text}`.
-    fn output_of(&self, source: &[u8]) -> Res<Option<Bytes>> {
-        let script = [b"x=", source, b"\nprintf '%s\\n' \"$x\""].concat();
+    fn output_of(&self, vm: &mut Vm, source: &[u8]) -> Res<Option<Bytes>> {
+        let own = self.fill_sh(vm, source)?;
+        let script = [
+            &own.before[..],
+            b"x=",
+            &own.text,
+            b"\nprintf '%s\\n' \"$x\"",
+        ]
+        .concat();
         let words = self.words_for_sh(script);
         let mut order = Order::new(vec![Stage::new(words)]);
         order.text = source.to_vec();
@@ -291,11 +298,14 @@ impl Shell {
                 _ => return self.run_line(vm, "eval", &own).map(drop),
             }
         }
-        // `set -a` has sh give each of its variables to `env`. The text itself does not get the
-        // descriptor, which a program in the background would keep open.
+        // `set -a` has sh give each of its variables to `env`, but not those that only carry a value of
+        // JavaScript. The text itself does not get the descriptor, which a program in the background
+        // would keep open.
+        let filled = self.fill_sh(vm, &own)?;
         let script = [
-            &b"set -a\n{ "[..],
-            &own,
+            &filled.before[..],
+            b"set -a\n{ ",
+            &filled.text,
             b"\n} 9>&-\nset -- $?\n",
             ENV.as_bytes(),
             b" -0 >&9\nexit $1",
@@ -316,14 +326,14 @@ impl Shell {
         let Some(ended) = self.run_to_end(order)? else {
             return Ok(());
         };
-        self.take_variables(&ended.texts[1]);
+        self.take_variables(&ended.texts[1], &filled.given);
         self.status.set(ended.status);
         Ok(())
     }
 
     /// Take over the variables that `env -0` wrote, and the directory in them. A text that ended
-    /// sh wrote none.
-    fn take_variables(&self, text: &[u8]) {
+    /// sh wrote none. Those that sh got from JavaScript stay there, unless it changed them.
+    fn take_variables(&self, text: &[u8], given: &[(Bytes, Bytes)]) {
         let Some(text) = text.strip_suffix(b"\0") else {
             return;
         };
@@ -341,8 +351,13 @@ impl Shell {
                 }
             }
             found.push(name);
+            let same = |(own, of): &(Bytes, Bytes)| own == name && *of == in_quotes(value);
             // bash gives its functions other names.
-            if words::is_name(name) && !own(name) && self.variable(name).as_deref() != Some(value) {
+            if words::is_name(name)
+                && !own(name)
+                && !given.iter().any(same)
+                && self.variable(name).as_deref() != Some(value)
+            {
                 self.variables.borrow_mut().set(name, Some(value));
             }
         }
@@ -588,7 +603,11 @@ impl Shell {
         let mut fields = fields.into_iter();
         for name in names {
             let value = fields.next().unwrap_or_default();
-            self.variables.borrow_mut().set(&name, Some(&value));
+            // On a command line that of JavaScript would hide the one of the environment.
+            match self.own_variable(vm, &name) {
+                Some(_) => self.assign(vm, &name, &value)?,
+                None => self.variables.borrow_mut().set(&name, Some(&value)),
+            }
         }
         Ok(match end {
             input::End::Delimiter | End::Full => 0,

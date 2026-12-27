@@ -1,0 +1,30 @@
+let text = "a  b; $(echo no) *", n = 5, list = ["one two", "*", ""], none = [], file = "tool.tar.gz", pkg = { name: "bsh", tags: ["x", "y z"] }
+env("text", "hidden")
+printf '[%s]' $text "$text" pre${text}; echo
+printf '[%s]' $list - "$list" --x=$list $none; echo
+printf '[%s]' ${pkg.name} ${pkg.tags} ${pkg.tags.map(t => { return t + "}" })} ${n + 1} '$n' \$n; echo
+echo $pkg; echo never
+echo ${pkg.nope} || echo never
+printf '[%s]' $text $(echo two words) ${pkg.name}; for x in $list; do printf '<%s>' "$x"; done; echo
+for n in 1 2; do echo $n; done; a=(7 8); echo ${a[1]}
+echo ${file%.gz} ${#file} ${file/tar/zip} $((n * 2)) $(( $n + 1 ))
+echo $((file + 1))
+[[ $n -gt 3 ]] && [[ $text == $text ]] && echo same
+[[ $text -eq 3 ]] || echo never
+cat <<EOF
+$text \$n ${pkg.name} $(printf '(%s)' $text)
+EOF
+cat <<'EOF'
+$text $pkg
+EOF
+sh -c 'echo "[$n][$_bsh0]$text"'; echo $n $(sh -c 'echo "[$n][$_bsh0]"')
+eval 'echo ${n:-3}; new=$n'
+env("new") + env("n") === "5undefined" && run("echo", "the environment")
+cd "$(echo $PWD)/${pkg.name.slice(3)}" && echo $?
+printf '4 5\n' > in
+read n rest < in
+echo $n $rest ${typeof n}
+let command = "printf"
+$command '%s\n' "a command"
+"$command" '%s\n' "in quotes"
+file=$(echo made); echo $file

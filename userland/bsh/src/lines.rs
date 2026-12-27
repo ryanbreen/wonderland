@@ -16,7 +16,7 @@ use bu_jobs::{
 };
 use bu_js::{ErrorKind, JsStr, Ran, Res, Value, Vm};
 use bu_sys::shell as sys;
-use std::{io, os::fd::AsFd};
+use std::{cell::RefCell, io, os::fd::AsFd};
 
 /// The commands that the shell runs itself.
 pub const BUILTINS: [&str; 31] = [
@@ -98,7 +98,7 @@ pub fn without_comments(text: &[u8]) -> &[u8] {
     own
 }
 /// The length of the name of a variable in JavaScript at the start of a text.
-fn name_length(text: &[u8]) -> usize {
+pub fn name_length(text: &[u8]) -> usize {
     let known = |b: &u8| b.is_ascii_alphanumeric() || b"_$".contains(b) || *b >= 0x80;
     let len = text.iter().position(|b| !known(b)).unwrap_or(text.len());
     if text.first().is_some_and(u8::is_ascii_digit) {
@@ -171,7 +171,11 @@ impl Shell {
         if let Some(own) = line.strip_prefix(b"$") {
             let name = &own[..name_length(own)];
             let known = vm.variable(&String::from_utf8_lossy(&line[..name.len() + 1]));
-            return known.is_none() && (document || Shell::variable(self, name).is_some());
+            let given = |vm: &mut Vm| {
+                Shell::variable(self, name).is_some() || self.own_variable(vm, name).is_some()
+            };
+            // JavaScript never begins with `${`.
+            return known.is_none() && (document || own.starts_with(b"{") || given(vm));
         }
         if let Some(quote @ (b'\'' | b'"')) = line.first() {
             // A text with an operator after it is JavaScript.
@@ -180,7 +184,9 @@ impl Shell {
             };
             let after = line.get(end + 2);
             let more = after.is_some_and(|b| b" \t".contains(b));
-            return more && (document || !self.reads(vm, line) && self.is_program(&line[1..=end]));
+            let name = &line[1..=end];
+            let named = *quote == b'"' && name.contains(&b'$');
+            return more && (document || !self.reads(vm, line) && (named || self.is_program(name)));
         }
         if word.is_empty() || assigns(rest) {
             return false;
@@ -207,7 +213,10 @@ impl Shell {
         if let Some(known) = known {
             // `env` alone is of more use than the text of the function.
             let shown = whole && rest.is_empty() && vm.is_callable(known);
-            return program && (shown || !self.reads(vm, line));
+            // The output of a command is never a value of JavaScript.
+            let rest_of = &line[name.len()..];
+            let taken = rest_of.starts_with(b"=$(") || rest_of.starts_with(b"=`");
+            return (program || taken) && (shown || !self.reads(vm, line));
         }
         if program {
             return !calls;
@@ -226,6 +235,59 @@ impl Shell {
                     || !calls && document
                     || !self.reads(vm, line))
             || !whole && !name.is_empty() && !rest.is_empty() && !self.reads(vm, line)
+    }
+    /// Whether a text begins with a command and is no line of JavaScript that could work, although
+    /// that can read it, as `cd /tmp && ls` is a division. The result says whether JavaScript has
+    /// nothing at all with the name.
+    fn begins_command(&self, vm: &mut Vm, text: &[u8]) -> Option<bool> {
+        let known = |b: &u8| b.is_ascii_alphanumeric() || b"_-".contains(b);
+        let len = text.iter().position(|b| !known(b)).unwrap_or(text.len());
+        let (word, after) = text.split_at(len);
+        let rest = trim(after);
+        let ends = |b: &u8| b.is_ascii_whitespace() || b";&|<>)".contains(b);
+        let name = &word[..name_length(word)];
+        let keyword = KEYWORDS.iter().any(|own| own.as_bytes() == name);
+        let calls = rest.starts_with(b"(") || rest.starts_with(b"`") || assigns(rest);
+        if name.is_empty()
+            || keyword
+            || calls
+            || !after.first().is_none_or(ends)
+            || self.is_defined(vm, name)
+            || !self.is_own(word) && !self.is_program(word)
+        {
+            return None;
+        }
+        Some(vm.variable(&String::from_utf8_lossy(name)).is_none())
+    }
+    /// Whether a line in parentheses is one of commands. JavaScript would find no variable of the
+    /// name, or divide a function of the shell by something.
+    fn is_list_in_parentheses(&self, vm: &mut Vm, line: &[u8]) -> bool {
+        let Some(own) = line.strip_prefix(b"(") else {
+            return false;
+        };
+        // An arrow has its parameters there.
+        if own.starts_with(b"(") || own.windows(2).any(|two| two == b"=>") {
+            return false;
+        }
+        let own = own.trim_ascii_start();
+        let Some(new) = self.begins_command(vm, own) else {
+            return false;
+        };
+        let len = own.iter().position(u8::is_ascii_whitespace);
+        let glued = len.is_some_and(|len| {
+            let rest = own[len..].trim_ascii_start();
+            matches!(rest, [b'/' | b'-', b, ..] if !b.is_ascii_whitespace())
+        });
+        let later = |sign: &[u8]| {
+            let ends = own.windows(2).enumerate().filter(|(_, two)| *two == sign);
+            ends.map(|(at, _)| own[at + 2..].trim_ascii_start())
+                .collect::<Vec<_>>()
+        };
+        new || glued
+            || [later(b"&&"), later(b"||")]
+                .concat()
+                .into_iter()
+                .any(|own| self.begins_command(vm, own) == Some(true))
     }
     /// Whether a text is a script, or the start of one.
     fn reads(&self, vm: &mut Vm, line: &[u8]) -> bool {
@@ -250,10 +312,18 @@ impl Shell {
                 return Line::Exit(rest.to_vec());
             }
         }
+        if self.is_list_in_parentheses(vm, own) {
+            if self.shape(vm, own).open {
+                return Line::Open;
+            }
+            if self.sh_reads(own) {
+                return Line::Sh(own.to_vec());
+            }
+        }
         if !self.is_command(vm, own) {
             return match vm.check_line(to_js(own)) {
                 Err(fault) if fault.unfinished => Line::Unfinished,
-                Err(_) => self.read_sh(own),
+                Err(_) => self.read_sh(vm, own),
                 Ok(()) => Line::Script,
             };
         }
@@ -261,7 +331,9 @@ impl Shell {
             let own = self.aliases.borrow().get(name).cloned();
             own.filter(|_| self.typed.get())
         };
-        match words::parse_lines(own, &alias) {
+        let engine = RefCell::new(vm);
+        let script = |text: &[u8]| self.expression_in(&mut engine.borrow_mut(), own, text);
+        match words::parse_lines(own, &alias, &script) {
             Ok(list) if list.is_empty() => Line::Nothing,
             Ok(list) => Line::Commands(list),
             Err(Stop::Unfinished) => Line::Open,
@@ -271,7 +343,7 @@ impl Shell {
                     BUILTINS.iter().any(|name| own(&name))
                         && !HARMLESS.iter().any(|name| own(&name))
                 };
-                if let Some(list) = words::parse_own(own, &alias, &changes) {
+                if let Some(list) = words::parse_own(own, &alias, &changes, &script) {
                     return Line::Commands(list);
                 }
                 let end = |b: &u8| b.is_ascii_whitespace() || b";&|<>()'\"`$\\".contains(b);
@@ -280,7 +352,7 @@ impl Shell {
                     Some(value) => [&value, &own[len..]].concat(),
                     None => own.to_vec(),
                 };
-                match words::shape(&text).open {
+                match self.shape(&mut engine.borrow_mut(), &text).open {
                     true => Line::Open,
                     false => Line::Sh(text),
                 }
@@ -289,9 +361,15 @@ impl Shell {
         }
     }
 
+    /// What a text of sh looks like that can have values of JavaScript.
+    fn shape(&self, vm: &mut Vm, text: &[u8]) -> words::Shape {
+        let mut script = |own: &[u8]| self.expression_in(vm, text, own);
+        words::look(text, &mut script, &mut Vec::new())
+    }
+
     /// See what a text is that JavaScript cannot read, and that begins with no command.
-    fn read_sh(&self, text: &[u8]) -> Line {
-        let shape = words::shape(text);
+    fn read_sh(&self, vm: &mut Vm, text: &[u8]) -> Line {
+        let shape = self.shape(vm, text);
         let test = text.starts_with(b"[[ ");
         // An arrow is one of JavaScript with an error, and never two redirections.
         let arrow = text.windows(2).any(|two| two == b"=>");
@@ -448,10 +526,11 @@ impl Shell {
             }
             Line::Sh(line) => {
                 let behind = words::stays_behind(&line);
-                let mut words = self.words_for_sh(behind.unwrap_or(&line).to_vec());
+                let mut own = self.fill_sh(vm, behind.unwrap_or(&line))?;
                 if self.xtrace.get() {
-                    words.insert(words.len() - 2, b"-x".to_vec());
+                    own.before.extend(b"set -x; ");
                 }
+                let words = self.words_for_sh(own.script());
                 let mut order = Order::new(vec![Stage::new(words)]);
                 order.text = trim(&line).to_vec();
                 match behind {
@@ -563,6 +642,7 @@ impl Shell {
             self.status.set(1);
         };
         own.commands.iter_mut().for_each(crate::own::unwrap);
+        self.fill(vm, &mut own)?;
         let first = |own: &Pipeline| own.commands.first().and_then(|own| self.runs_here(own));
         // Before sh runs a part such as `$(date)`, and before a file is opened, which can empty it.
         // A name that such a part gives is one of a program here, so nothing is refused later.
@@ -571,7 +651,7 @@ impl Shell {
         if let Some(message) = known.as_ref().and_then(|name| self.refuses(name, &own)) {
             return Ok(failed(message));
         }
-        let Some(own) = self.prepare(own)? else {
+        let Some(own) = self.prepare(vm, own)? else {
             return Ok(());
         };
         let here = if joined { known } else { first(&own) };
