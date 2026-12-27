@@ -1,2 +1,2 @@
-{prog}: [emerg] "proxy_pass" to "https://" is not supported in ./unsupported-directive:7
+{prog}: [emerg] "fastcgi_pass" directive is not supported in ./unsupported-directive:7
 {prog}: configuration file ./unsupported-directive test failed
