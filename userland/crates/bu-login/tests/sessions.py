@@ -2,7 +2,7 @@
 
 The first argument is a directory of Linux builds: login, su, runuser, agetty,
 sulogin, vlock, chpasswd, deluser, addgroup, delgroup, useradd, groupadd,
-userdel, pwconv, and pwunconv. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
+userdel, pwconv, pwunconv, and sshd, with ssh and ssh-keygen of the system. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
 SYS_TTY_CONFIG and SYS_RESOURCE capabilities (vhangup, and raising a limit).
 """
 import fcntl
@@ -44,6 +44,8 @@ def reset():
     put("/etc/shadow", "".join(f"{n}:!:20000:0:99999:7:::\n" for n in ("root", "ua", "ub", "old", "svc")), 0o600)
     put("/etc/group", "root:x:0:\ntty:x:5:\nwheel:x:10:ub\nua:x:2001:\nub:x:2002:\nextra:x:2100:ua\n")
     Path("/etc/gshadow").unlink(missing_ok=True)
+    shutil.rmtree("/etc/security/limits.d", ignore_errors=True)
+    Path("/etc/security/limits.conf").unlink(missing_ok=True)
     put("/etc/shells", "/bin/sh\n/bin/ash\n")
     put("/etc/login.defs", "FAIL_DELAY 1\nLOGIN_RETRIES 1\nUMASK 027\nROOT_LOGIN no\n")
     for name in ("utmp", "wtmp", "btmp", "lastlog"):
@@ -357,9 +359,9 @@ def test_su_refusals():
     t.child.wait(20)
     t.end()
     assert log().count("refused:password") == logged + 1, log()
-    # The caller's limit comes back for the program that runs.
+    # su(1) of Debian: the caller's limit for the size of a file does not stay.
     out = Terminal("/bin/su", "ua", "-c", "ulimit -f", uid=2002, limit=512 * 8).password().end(0)
-    assert out.split()[-1] in (b"8", b"4"), out
+    assert out.split()[-1] == b"unlimited", out
     put("/etc/login.defs", "FAIL_DELAY 0\n")
     shadow("ua", 7, "1")
     assert CLOSED in Terminal("/bin/su", "ua", uid=2002).password().end(1)
@@ -409,6 +411,85 @@ def test_runuser():
     os.chmod("/bin/runuser", 0o4755)
     refused = subprocess.run(["/bin/runuser", "-u", "root", "--", "id"], user=2001, capture_output=True)
     assert refused.returncode == 1 and refused.stdout == b"", refused
+
+
+def test_limits_of_sessions():
+    """limits.conf(5). Debian's programs give the same limits."""
+    shutil.copy(BINS / "runuser", "/bin/runuser")
+    show = "echo n=$(ulimit -Sn):$(ulimit -Hn) c=$(ulimit -Sc) d=$(ulimit -Sd) nice=$(nice)"
+    commands = {"su": ("/bin/su", "ua", "-c", show), "su -": ("/bin/su", "-", "ua", "-c", show),
+                "runuser": ("/bin/runuser", "ua", "-c", show), "runuser -u": ("/bin/runuser", "-u", "ua", "--", "sh", "-c", show)}
+
+    def callers():
+        resource.setrlimit(resource.RLIMIT_NOFILE, (300, 3000))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 1 << 20))
+        resource.setrlimit(resource.RLIMIT_DATA, (1 << 30, 1 << 31))
+
+    def shown():
+        answers = {name: subprocess.run(argv, preexec_fn=callers, stdin=subprocess.DEVNULL, capture_output=True, cwd="/")
+                   for name, argv in commands.items()}
+        out = {(done.returncode, done.stdout) for done in answers.values()}
+        assert len(out) == 1, answers
+        return out.pop()
+
+    # The caller's limits stay, but for those of su(1).
+    assert shown() == (0, b"n=1024:3000 c=0 d=1048576 nice=0\n")
+    # The user counts for more than a group, that for more than *, and limits.d comes later.
+    put("/etc/security/limits.conf", "ua - nofile 77\n@extra soft core 8\nua - data 7000000\n* - priority 1\n")
+    put("/etc/security/limits.d/b.conf", "@extra - nofile 88\n* - core 9\nua - data 6000000\nwrong\n* - priority 3\n")
+    assert shown() == (0, b"n=77:77 c=16 d=6000000 nice=3\n")
+    t = Terminal("/bin/login", "-f", "ua").expect(b"$ ").send(show.encode() + b"\nexit\n")
+    assert b"n=77:77 c=16 d=6000000 nice=3" in t.end(0)
+    shutil.rmtree("/etc/security/limits.d")
+    # A session that cannot have its root directory does not start.
+    put("/etc/security/limits.conf", "ua - chroot /absent\n")
+    assert shown() == (1, b"")
+    # Two logins on a terminal, and none for a third session of any kind.
+    put("/etc/security/limits.conf", "ua - maxlogins 2\n")
+    first = Terminal("/bin/login", "-f", "ua").expect(b"$ ")
+    assert shown()[0] == 0
+    second = Terminal("/bin/login", "-f", "ua").expect(b"$ ")
+    many = b"There were too many logins for 'ua'."
+    done = subprocess.run(commands["su"], stdin=subprocess.DEVNULL, capture_output=True)
+    assert done.returncode == 1 and done.stderr == many + b"\nsu: cannot open session: Permission denied\n", done
+    seen = Terminal("/bin/login", "-f", "ua").end(1).replace(b"\r", b"")
+    assert many + b"\n\nPermission denied\n" in seen, seen
+    assert log().count("refused:too-many-logins") == 2, log()
+    second.send(b"exit\n").end(0)
+    assert shown()[0] == 0
+    first.send(b"exit\n").end(0)
+
+
+def test_limits_of_sshd():
+    """One count for a connection, and the limits for a command and a subsystem, as with Debian's sshd."""
+    work = Path("/srv/sshd")
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    for name in ("host", "key"):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", work / name], check=True)
+    put(work / "keys", (work / "key.pub").read_bytes())
+    put(work / "config", f"Port 2222\nListenAddress 127.0.0.1\nHostKey {work}/host\nPidFile none\n"
+        f"AuthorizedKeysFile {work}/keys\nSubsystem show ulimit -n\n")
+    shutil.copy(BINS / "sshd", work / "sshd")
+    server = subprocess.Popen([work / "sshd", "-D", "-f", work / "config"], stderr=subprocess.DEVNULL)
+
+    def ask(*words):
+        options = ("StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "LogLevel=ERROR", "BatchMode=yes",
+                   "ConnectionAttempts=20")
+        done = subprocess.run(["ssh", "-F", "none", "-p", "2222", "-i", work / "key", *(f"-o{o}" for o in options), *words],
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        return done.returncode, done.stdout, done.stderr
+
+    try:
+        put("/etc/security/limits.conf", "ua - nofile 77\n")
+        assert ask("ua@127.0.0.1", "ulimit -n") == ask("-s", "ua@127.0.0.1", "show") == (0, b"77\n", b"")
+        put("/etc/security/limits.conf", "ua - maxlogins 0\n")
+        assert ask("ua@127.0.0.1", "id") == (254, b"There were too many logins for 'ua'.\n", b"")
+        put("/etc/security/limits.conf", "ua - chroot /absent\n")
+        assert ask("ua@127.0.0.1", "id") == (254, b"", b"")
+    finally:
+        server.terminate()
+        server.wait(20)
 
 
 def test_default_environment():

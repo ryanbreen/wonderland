@@ -11,7 +11,10 @@ use crate::{
     visit::{self, Program},
 };
 use bu_accounts::Account;
-use bu_login::session::{self, LoginDefs};
+use bu_login::{
+    limits::Rules,
+    session::{self, LoginDefs},
+};
 use bu_sys::{
     accounts::session::{close_from, set_controlling_terminal, set_foreground_group},
     launch::redirect,
@@ -20,6 +23,7 @@ use bu_sys::{
 };
 use bu_utmp::session::{Origin, Store};
 use std::{
+    cell::OnceCell,
     ffi::{CString, OsStr, OsString},
     fs::File,
     io::{self, Write},
@@ -41,8 +45,20 @@ pub struct Visit<'a> {
     pub grant: Grant,
     /// This program, which is the SFTP server of a session too.
     pub own: &'a Path,
+    /// What limits.conf(5) says about the account, and the line for a client who has too
+    /// many logins. Both hold for every session of this connection.
+    pub rules: OnceCell<(Rules, Result<(), String>)>,
 }
 impl Visit<'_> {
+    /// A server that is not root's sets no limits.
+    fn rules(&self) -> Option<&(Rules, Result<(), String>)> {
+        let read = || {
+            let rules = Rules::read("sshd", &self.account);
+            let admitted = rules.admit();
+            (rules, admitted)
+        };
+        (bu_sys::user_ids().1 == 0).then(|| self.rules.get_or_init(read))
+    }
     pub fn says_yes(&self, name: &str) -> bool {
         self.config.says_yes(name, Some(&self.to))
     }
@@ -316,6 +332,8 @@ struct Plan<'a> {
     confinement: Option<PathBuf>,
     /// The program becomes the account by itself, because it is not in the directory.
     later: bool,
+    rules: Option<&'a Rules>,
+    admitted: Option<&'a Result<(), String>>,
 }
 impl<'a> Plan<'a> {
     fn new(
@@ -323,6 +341,7 @@ impl<'a> Plan<'a> {
         program: Program,
         confinement: Option<PathBuf>,
     ) -> Result<Self, String> {
+        let (rules, admitted) = visit.rules().map(|(rules, admitted)| (rules, admitted)).unzip();
         let shell = visit.account.shell.as_bytes();
         let name = shell.rsplit(|b| *b == b'/').next().unwrap_or(shell);
         let own = visit.own.as_os_str().as_bytes().to_vec();
@@ -343,7 +362,9 @@ impl<'a> Plan<'a> {
                 (b"/bin/sh".to_vec(), words, "exec request")
             }
             Program::Sftp(command) => {
-                let mut words = match &confinement {
+                let jail = rules.and_then(|rules| rules.root()).map(|_| Path::new("/"));
+                let outside = confinement.as_deref().or(jail);
+                let mut words = match outside {
                     Some(dir) => vec![
                         b"sshd".to_vec(),
                         b"--confined-sftp-server".to_vec(),
@@ -354,7 +375,7 @@ impl<'a> Plan<'a> {
                 };
                 let options = bu_ssh::config::words(&command).unwrap_or_default();
                 words.extend(options.into_iter().skip(1));
-                let later = confinement.is_some();
+                let later = outside.is_some();
                 return Ok(Self {
                     visit,
                     path: own,
@@ -363,6 +384,8 @@ impl<'a> Plan<'a> {
                     greets: false,
                     confinement,
                     later,
+                    rules,
+                    admitted,
                 });
             }
         };
@@ -374,6 +397,8 @@ impl<'a> Plan<'a> {
             what,
             confinement,
             later: false,
+            rules,
+            admitted,
         })
     }
     /// Become the program. The answer is why that failed.
@@ -411,7 +436,7 @@ impl<'a> Plan<'a> {
                 let own = std::process::id() as i32;
                 set_foreground_group(slave.as_fd(), own).map_err(said("terminal"))?;
                 if let Some(terminal) = terminal {
-                    if bu_sys::user_ids().1 == 0 {
+                    if bu_sys::user_ids().1 == 0 && !matches!(self.admitted, Some(Err(_))) {
                         previous = self.visit.record(terminal, std::process::id());
                     }
                 }
@@ -429,8 +454,12 @@ impl<'a> Plan<'a> {
             redirect(end, to as u32).map_err(said("dup2"))?;
         }
         drop(ends);
+        if let Some(Err(line)) = self.admitted {
+            let _ = io::stdout().lock().write_all(format!("{line}\n").as_bytes());
+            exit(REFUSED);
+        }
         if !self.later {
-            enter(account, self.confinement.as_deref())?;
+            enter(account, self.confinement.as_deref(), self.rules)?;
         }
         close_from(3).map_err(said("close"))?;
         if self.greets && bu_sys::terminal_attributes(io::stdin().as_fd()).is_ok() {
@@ -479,10 +508,28 @@ pub fn fresh_signals() {
     let _ = signal::sigprocmask(signal::SIG_SETMASK, Some(&0), None);
 }
 
-/// Become the account, within the directory of ChrootDirectory, and enter its home.
-pub fn enter(account: &Account, confinement: Option<&Path>) -> Result<(), String> {
+/// The status of a session that limits.conf(5) does not let begin, as in Debian's.
+const REFUSED: i32 = 254;
+
+/// Become the account, with the limits of limits.conf(5) and within the directory of
+/// ChrootDirectory, and enter its home.
+pub fn enter(
+    account: &Account,
+    confinement: Option<&Path>,
+    rules: Option<&Rules>,
+) -> Result<(), String> {
     let root = Path::new("/");
     let mask = LoginDefs::read(root).session_umask(root, account, 0o022);
+    if let Some(rules) = rules {
+        // The system's log has the reason.
+        if rules.apply().is_err() {
+            exit(REFUSED);
+        }
+        if let (Some(_), Some(dir)) = (rules.root(), confinement) {
+            // In that root directory the path names another one.
+            access::check_path(dir, [0, 0], true)?;
+        }
+    }
     if let Some(dir) = confinement {
         let name =
             CString::new(dir.as_os_str().as_bytes()).map_err(|_| "a NUL in the root directory")?;
@@ -519,7 +566,10 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
     let task = sftp_server::read(options, &user);
     let entered = access::check_path(dir, [0, 0], true)
         .and_then(|()| session::validate(Path::new("/"), &user))
-        .and_then(|entry| enter(&entry.account, Some(dir)));
+        .and_then(|entry| {
+            let rules = Rules::read("sshd", &entry.account);
+            enter(&entry.account, Some(dir), Some(&rules))
+        });
     match entered {
         Ok(()) => crate::sftp_worker(task),
         Err(why) => {
@@ -560,6 +610,7 @@ mod tests {
             },
             grant: Grant::default(),
             own: server,
+            rules: OnceCell::new(),
         };
         let setting = Setting {
             variables: &[b"LD_NONE=x".to_vec()],

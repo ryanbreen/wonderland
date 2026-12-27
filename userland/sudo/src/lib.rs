@@ -27,13 +27,14 @@ use bu_login::{
     input::{self, Held, Input, Modes, Stop},
     job,
     launch::{self, Limits, Session, Start},
+    limits::Rules,
     session::{self, LoginDefs, Secret},
     su,
 };
 use bu_sudoers::{
     root::{canonical, outside},
-    Defaults, Descriptor, Digest, Error, Kind, Listing, Person, Policy, Roots, Site, Tag, Task,
-    Wish,
+    Ceiling, Defaults, Descriptor, Digest, Error, Kind, Listing, Person, Policy, Roots, Site, Tag,
+    Task, Wish,
 };
 use bu_sys::{
     handlers::caught,
@@ -519,8 +520,8 @@ struct Call<'a> {
     command: Vec<u8>,
 }
 
-/// What -k, -K, and -V have to say about this host, as the original does. They need no
-/// policy, so they do not fail for want of a good one.
+/// What -k, -K, and -V have to say about this host and about the policy, as the original
+/// does. They need no policy, so they do not fail for want of a good one.
 fn idle(request: &Request, limits: &Limits) {
     let Ok(db) = Database::read_for_login(root()) else {
         return;
@@ -529,13 +530,7 @@ fn idle(request: &Request, limits: &Limits) {
         return;
     };
     let mut call = Call::new(request, limits, 0, Known::new(&db, account));
-    let Ok(policy) = bu_sudoers::installed(root(), &call.host) else {
-        return;
-    };
-    call.policy = policy;
-    if call.policy.find_networks().is_ok() {
-        call.find_host();
-    }
+    let _ = call.read_policy();
 }
 
 fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
@@ -566,35 +561,7 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         .map(|account| Known::new(&db, account))
         .ok_or_else(|| fail(&[b"you do not exist in the passwd database"]))?;
     let mut call = Call::new(request, limits, umask, caller);
-    call.policy = bu_sudoers::installed(root(), &call.host).map_err(|(files, errors)| {
-        report(&errors, &files);
-        call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
-    })?;
-    // Without the addresses, a rule that leaves out a network would hold in it.
-    // Settings can be for a network too, so this comes before any is read.
-    if let Err(e) = call.policy.find_networks() {
-        let why = bu_diag::file_error(&e);
-        return Err(call.refuse("policy", &[b"network interfaces: ", why.as_bytes()]));
-    }
-    call.policy.read_netgroups(root(), Some(&call.caller.person));
-    let general = call.find_host();
-    if let Some(host) = &request.host {
-        // -l shows what the rules say on that host.
-        call.policy.host = host.as_bytes().to_vec();
-        call.policy.unnamed = false;
-        call.host = call.policy.host.clone();
-    }
-    call.policy.fold_names();
-    // A setting for this host or for the caller can say how netgroups match.
-    let settled = call.policy.settle_netgroups(Some(&call.caller.person));
-    settled.map_err(|errors| {
-        report(&errors, &call.policy.files);
-        call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
-    })?;
-    let quiet = general.ignore_unknown_defaults;
-    let mistakes = &mut call.policy.mistakes;
-    mistakes.retain(|mistake| !(quiet && mistake.kind == Kind::Unknown));
-    report(mistakes, &call.policy.files);
+    call.read_policy().map_err(|why| call.refuse("policy", &[&why]))?;
     let doubts = call.policy.doubts(&call.caller.person);
     if !doubts.is_empty() {
         say(&[
@@ -641,6 +608,40 @@ impl<'a> Call<'a> {
             caller,
             host,
         }
+    }
+    /// Read the policy, and name what is wrong with it. The answer says why there is none.
+    fn read_policy(&mut self) -> Result<(), Vec<u8>> {
+        const NONE: &[u8] = b"no valid sudoers sources found, quitting";
+        match bu_sudoers::installed(root(), &self.host) {
+            Ok(policy) => self.policy = policy,
+            Err((files, errors)) => {
+                self.own_up(&errors, &files, Defaults::default());
+                return Err(NONE.into());
+            }
+        }
+        // Without the addresses, a rule that leaves out a network would hold in it.
+        // Settings can be for a network too, so this comes before any is read.
+        self.policy
+            .find_networks()
+            .map_err(|e| [b"network interfaces: ", bu_diag::file_error(&e).as_bytes()].concat())?;
+        self.policy.read_netgroups(root(), Some(&self.caller.person));
+        let general = self.find_host();
+        if let Some(host) = &self.request.host {
+            // -l shows what the rules say on that host.
+            self.policy.host = host.as_bytes().to_vec();
+            self.policy.unnamed = false;
+            self.host = self.policy.host.clone();
+        }
+        self.policy.fold_names();
+        // A setting for this host or for the caller can say how netgroups match.
+        let settled = self.policy.settle_netgroups(Some(&self.caller.person));
+        let files = std::mem::take(&mut self.policy.files);
+        let quiet = general.ignore_unknown_defaults;
+        let mut mistakes = settled.as_ref().err().unwrap_or(&self.policy.mistakes).clone();
+        mistakes.retain(|mistake| !(quiet && mistake.kind == Kind::Unknown));
+        self.own_up(&mistakes, &files, general);
+        self.policy.files = files;
+        settled.map_err(|_| NONE.into())
     }
     /// Find the full name of this host, if `fqdn` is on. The answer is the settings for all.
     fn find_host(&mut self) -> Defaults {
@@ -1328,6 +1329,7 @@ impl Call<'_> {
             self.untape(tape.as_deref());
             status
         };
+        let rules = Rules::read(name(), &target.account);
         self.regroup(&mut target.account, group);
         self.allowed().map_err(over)?;
         if request.background {
@@ -1338,6 +1340,7 @@ impl Call<'_> {
                 Fork::Child => {}
             }
         }
+        launch::admit(name(), &rules).map_err(over)?;
         let tell = |end| {
             self.untape(tape.as_deref());
             self.tell(Matter::Ended(end), None);
@@ -1349,7 +1352,9 @@ impl Call<'_> {
             name: name(),
             account: &target.account,
             umask,
-            limits: &self.limits(),
+            limits: self.limits,
+            rules: Some(&rules),
+            ceilings: &self.ceilings(),
             root: base.map(|_| found.root.as_os_str()),
             enter_home: request.shell == Some(Shell::Login) && directory.is_none(),
             directory: directory.as_deref(),
@@ -1401,16 +1406,17 @@ impl Call<'_> {
             Some(own) => callers | own,
         }
     }
-    /// The resource limits for a command: the caller's, and in their place those
-    /// that the policy sets.
-    fn limits(&self) -> Limits {
-        let own = |(which, values): &(_, Option<_>)| Some((*which, (*values)?));
-        let own: Limits = self.defaults.limits.iter().filter_map(own).collect();
-        let callers = self
-            .limits
-            .iter()
-            .filter(|(which, _)| own.iter().all(|(named, _)| named != which));
-        callers.chain(&own).copied().collect()
+    /// The resource limits that the policy sets for a command.
+    fn ceilings(&self) -> Limits {
+        let callers = |which| {
+            let raised = self.limits.iter().find(|(own, _)| *own == which);
+            raised.map(|(_, values)| *values).or_else(|| shell::limit(which).ok())
+        };
+        let own = |&(which, ceiling): &(_, Ceiling)| match ceiling {
+            Ceiling::Caller => Some((which, callers(which)?)),
+            Ceiling::Own(values) => Some((which, values)),
+        };
+        self.defaults.limits.iter().filter_map(own).collect()
     }
     /// How long a command may take. The caller can only choose less.
     fn timeout(&self, permit: &Permit) -> Option<Duration> {

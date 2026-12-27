@@ -43,6 +43,14 @@ enum Care {
     Stop,
 }
 
+/// For the limits that this sets only on Linux and Breenix.
+const fn linux(elsewhere: Care) -> Care {
+    match cfg!(any(target_os = "linux", target_os = "breenix")) {
+        true => Care::Done,
+        false => elsewhere,
+    }
+}
+
 /// Every setting of sudoers(5).
 const SETTINGS: &[(&str, Shape, Care)] = &[
     ("admin_flag", Value, Care::Comfort),
@@ -161,11 +169,11 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("rlimit_cpu", Value, Care::Done),
     ("rlimit_data", Value, Care::Done),
     ("rlimit_fsize", Value, Care::Done),
-    ("rlimit_locks", Value, Care::Skip),
-    ("rlimit_memlock", Value, Care::Stop),
+    ("rlimit_locks", Value, linux(Care::Skip)),
+    ("rlimit_memlock", Value, linux(Care::Stop)),
     ("rlimit_nofile", Value, Care::Done),
     ("rlimit_nproc", Value, Care::Done),
-    ("rlimit_rss", Value, Care::Skip),
+    ("rlimit_rss", Value, linux(Care::Skip)),
     ("rlimit_stack", Value, Care::Done),
     ("role", Fixed, Care::Stop),
     ("root_sudo", Flag, Care::Done),
@@ -587,17 +595,21 @@ pub struct Defaults {
     pub log_denied: bool,
     /// Whether commands also run when the log file cannot be written.
     pub ignore_logfile_errors: bool,
-    /// The resource limits for commands, soft and hard. Without any, the
-    /// caller's stay.
-    pub limits: Vec<(Limit, Option<Limits>)>,
+    /// The resource limits that the policy sets for commands.
+    pub limits: Vec<(Limit, Ceiling)>,
     /// Whether /etc/hosts says what this host's full name is.
     pub fqdn: bool,
     pub case_insensitive_user: bool,
     pub case_insensitive_group: bool,
     pub ignore_unknown_defaults: bool,
 }
-/// A soft and a hard limit. An absent one is no limit.
-pub type Limits = [Option<u64>; 2];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ceiling {
+    /// The caller's limit, whatever limits.conf(5) says.
+    Caller,
+    /// A soft and a hard limit. An absent one is no limit.
+    Own([Option<u64>; 2]),
+}
 
 fn names(list: &[&str]) -> Vec<Vec<u8>> {
     list.iter().map(|name| name.as_bytes().to_vec()).collect()
@@ -705,7 +717,7 @@ impl Default for Defaults {
             log_allowed: true,
             log_denied: true,
             ignore_logfile_errors: true,
-            limits: vec![(Limit::Core, Some([Some(0), Some(0)]))],
+            limits: vec![(Limit::Core, Ceiling::Own([Some(0); 2]))],
             fqdn: true,
             case_insensitive_user: true,
             case_insensitive_group: true,
@@ -1117,11 +1129,22 @@ impl Defaults {
                     "fsize" => Limit::FileSize,
                     "nofile" => Limit::Files,
                     "nproc" => Limit::Processes,
+                    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+                    "locks" => Limit::Locks,
+                    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+                    "memlock" => Limit::LockedMemory,
+                    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+                    "rss" => Limit::Resident,
                     _ => Limit::Stack,
                 };
-                let values = if none { None } else { ceilings(text?)? };
-                self.limits.retain(|own| own.0 != which);
-                self.limits.push((which, values));
+                let own = match text? {
+                    _ if none => None,
+                    "default" => None,
+                    "user" => Some(Ceiling::Caller),
+                    text => Some(Ceiling::Own(ceilings(text)?)),
+                };
+                self.limits.retain(|old| old.0 != which);
+                self.limits.extend(own.map(|own| (which, own)));
             }
         }
         Some(())
@@ -1167,12 +1190,8 @@ pub fn descriptor(text: &str) -> Option<u32> {
 }
 
 /// A resource limit: one number for both, or a soft and a hard one, where
-/// `infinity` is no limit. `default` and `user` leave the caller's, and that is
-/// `Some(None)`.
-fn ceilings(text: &str) -> Option<Option<Limits>> {
-    if ["default", "user"].contains(&text) {
-        return Some(None);
-    }
+/// `infinity` is no limit.
+fn ceilings(text: &str) -> Option<[Option<u64>; 2]> {
     let one = |text: &str| match text {
         "infinity" => Some(None),
         _ if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) => None,
@@ -1182,7 +1201,7 @@ fn ceilings(text: &str) -> Option<Option<Limits>> {
     let (soft, hard) = (one(soft)?, one(hard)?);
     // The system takes no soft limit above the hard one.
     let fits = hard.is_none_or(|hard| soft.is_some_and(|soft| soft <= hard));
-    fits.then_some(Some([soft, hard]))
+    fits.then_some([soft, hard])
 }
 
 /// The seconds of a time limit: numbers with the units d, h, m, and s, the

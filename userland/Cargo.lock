@@ -1482,6 +1482,7 @@ dependencies = [
  "bu-opt",
  "bu-shadow",
  "bu-sys",
+ "bu-syslog",
  "bu-utmp",
 ]
 

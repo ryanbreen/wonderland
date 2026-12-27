@@ -50,6 +50,7 @@ use bu_sys::{
 };
 use bu_utmp::session::Store;
 use std::{
+    cell::OnceCell,
     ffi::{CString, OsStr},
     fs::File,
     io::{self, ErrorKind, PipeWriter, Write},
@@ -507,6 +508,7 @@ fn serve_client(
         account,
         grant,
         own,
+        rules: OnceCell::new(),
     };
     match Connection::new(line, &visit).run() {
         Err(Error::Cut | Error::Left(..)) | Ok(()) => 0,

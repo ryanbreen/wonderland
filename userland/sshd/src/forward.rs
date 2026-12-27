@@ -88,7 +88,7 @@ impl Reach {
         };
         let pid = match shell::fork()? {
             Fork::Parent(pid) => pid,
-            Fork::Child => exit(match session::enter(&self.account, Some(root)) {
+            Fork::Child => exit(match session::enter(&self.account, Some(root), None) {
                 Ok(()) => match what() {
                     Ok(()) => 0,
                     Err(error) => error.raw_os_error().unwrap_or(FAULT),

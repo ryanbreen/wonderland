@@ -1,7 +1,7 @@
 //! Become the account, then replace this process with its program. Between
 //! the identity change and exec come the umask, the home directory, and the
 //! greeting, which must happen with the account's own rights.
-use super::{complain, config::Config, job, proxy, session, taps::Theirs};
+use super::{complain, config::Config, job, limits::Rules, proxy, session, taps::Theirs};
 use bu_accounts::{self as accounts, Account};
 use bu_iolog::Tape;
 use bu_sys::{
@@ -82,6 +82,10 @@ pub struct Start<'a> {
     pub umask: u32,
     /// The caller's resource limits, if this program raised its own.
     pub limits: &'a [(Limit, [Option<u64>; 2])],
+    /// What limits.conf(5) says about the session, which counts for more.
+    pub rules: Option<&'a Rules>,
+    /// The limits that the program itself sets, which count for more than both.
+    pub ceilings: &'a [(Limit, [Option<u64>; 2])],
     /// Another root directory. The program starts in its `/`, unless what follows
     /// here says otherwise, and the paths of all that follows are in it.
     pub root: Option<&'a OsStr>,
@@ -111,6 +115,26 @@ pub struct Start<'a> {
     /// status or the signal that killed it. After a signal this process ends
     /// the same way.
     pub ended: Option<&'a dyn Fn(Result<u8, i32>)>,
+}
+
+/// Refuse the session of a user who has too many, or say why not.
+pub fn admit(program: &str, rules: &Rules) -> Result<(), u8> {
+    rules.admit().map_err(|why| {
+        bu_sys::eprintln!("{why}");
+        no_session(program);
+        1
+    })
+}
+/// What Debian's programs say when a session cannot begin. The system's log has the reason.
+fn no_session(program: &str) {
+    let lines: &[&[u8]] = match program {
+        "login" => return bu_sys::eprintln!("\nPermission denied"),
+        "sudo" | "sudoedit" => {
+            &[b"pam_open_session: Permission denied", b"policy plugin failed session initialization"]
+        }
+        _ => &[b"cannot open session: Permission denied"],
+    };
+    lines.iter().for_each(|line| complain(program, &[line]));
 }
 
 /// A login environment: the account's values over the variables `keep`
@@ -193,14 +217,20 @@ impl Start<'_> {
     }
     /// Returns only on failure, with the status a shell would report.
     pub(super) fn replace(&self, mut command: Command) -> u8 {
-        for &(limit, values) in self.limits {
-            if let Err(e) = shell::set_limit(limit, values) {
-                complain(
-                    self.name,
-                    &[b"restore limits: ", bu_diag::file_error(&e).as_bytes()],
-                );
-                return 1;
-            }
+        let set = |limits: &[(Limit, _)], what: &[u8]| {
+            let mut set = limits.iter().map(|&(limit, values)| shell::set_limit(limit, values));
+            let failed = set.find_map(Result::err);
+            failed.map(|e| complain(self.name, &[what, bu_diag::file_error(&e).as_bytes()]))
+        };
+        if set(self.limits, b"restore limits: ").is_some() {
+            return 1;
+        }
+        if self.rules.is_some_and(|rules| rules.apply().is_err()) {
+            no_session(self.name);
+            return 1;
+        }
+        if set(self.ceilings, b"set limits: ").is_some() {
+            return 1;
         }
         let entered = self.enter_root().and_then(|()| {
             session::take_identity(self.account)?;

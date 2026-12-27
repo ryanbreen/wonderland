@@ -8,6 +8,7 @@ use super::{
     input::{self, Held, Input, Stop},
     issue::{self, files},
     launch::{self, Session, Start},
+    limits::Rules,
     log, parse, renew, root,
     session::{self, LoginDefs, Status},
     su, value,
@@ -316,6 +317,12 @@ impl Login<'_> {
             complain(NAME, &[why.as_bytes()]);
             1
         };
+        let rules = Rules::read(NAME, account);
+        if let Err(status) = launch::admit(NAME, &rules) {
+            let _ = log(NAME, &account.name, &account.name, self.tty, Some("too-many-logins"), "");
+            self.defs.fail_wait();
+            return status;
+        }
         // The console report, the records, and the terminal are root's.
         if let Err(why) = self.proof(2) {
             return fail(why);
@@ -372,6 +379,8 @@ impl Login<'_> {
             account,
             umask: self.defs.session_umask(root(), account, before),
             limits: &[],
+            rules: Some(&rules),
+            ceilings: &[],
             enter_home: true,
             env,
             arg0: launch::arg0(&file, true),
