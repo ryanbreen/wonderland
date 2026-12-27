@@ -2,27 +2,29 @@
 use crate::{
     session::{path, Shell, PATH},
     text::{shown, Bytes},
+    traps::{Action, EXIT},
 };
 use bu_diag::{file_error, CANNOT_EXECUTE, NOT_FOUND};
 use bu_jobs::{exit_status, path::Found, Job, State};
 use bu_js::{Handle, Value, Vm};
 use bu_sys::{
-    errno::EBADF,
+    check_access,
     screen::poll_input,
     shell::{self as sys, Fork},
     signal::{
-        sigaction, signame, Sigaction, Signal, SignalSet, SIGCHLD, SIGINT, SIGPIPE, SIGQUIT,
-        SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGWINCH,
+        sigaction, signame, Sigaction, Signal, SignalSet, SIGCHLD, SIGHUP, SIGINT, SIGPIPE,
+        SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGWINCH, SIG_IGN,
     },
     terminal::poll_any,
+    Access,
 };
 use std::{
     cell::{Cell, RefCell},
     ffi::{CStr, CString},
     io,
     os::{
-        fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
-        unix::process::ExitStatusExt,
+        fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd},
+        unix::{fs::FileTypeExt, process::ExitStatusExt},
     },
     process::ExitStatus,
     rc::Rc,
@@ -61,6 +63,44 @@ pub enum Opened {
     File(OwnedFd),
     /// The one that another descriptor has by then.
     Same(i32),
+    /// One by its name, and how to write there, or nothing to read. The program's own process
+    /// opens it: a FIFO, because that can wait for somebody else, and what comes after a FIFO,
+    /// because that must not be emptied before.
+    Later(Bytes, Option<bool>),
+}
+impl Opened {
+    /// The file that a program reads. It comes after others, of which one can be a FIFO.
+    pub fn input(name: &[u8], after_fifo: bool) -> io::Result<Self> {
+        match after_fifo || waits(name, Access::READ) {
+            true => Ok(Self::Later(name.to_vec(), None)),
+            false => open_input(name).map(Self::File),
+        }
+    }
+    /// The file that a program writes, at its end if asked.
+    pub fn output(name: &[u8], append: bool, after_fifo: bool) -> io::Result<Self> {
+        match after_fifo || waits(name, Access::WRITE) {
+            true => Ok(Self::Later(name.to_vec(), Some(append))),
+            false => open_output(name, append).map(Self::File),
+        }
+    }
+    fn is_later(&self) -> bool {
+        matches!(self, Self::Later(..))
+    }
+}
+/// The files of a program that the options of a call name, and those of its line. The latter count
+/// more, so they come to their descriptors last, but they were opened first.
+type Files<'a> = [&'a [(i32, Opened)]; 2];
+/// Open what `Opened::Later` names.
+fn open_later(name: &[u8], append: Option<bool>) -> io::Result<OwnedFd> {
+    match append {
+        Some(append) => open_output(name, append),
+        None => open_input(name),
+    }
+}
+/// Whether to open a file can wait for somebody else. A FIFO that is not for us fails at once.
+fn waits(name: &[u8], mode: u32) -> bool {
+    std::fs::metadata(path(name)).is_ok_and(|about| about.file_type().is_fifo())
+        && check_access(name, mode).is_ok()
 }
 pub struct Stage {
     pub words: Vec<Bytes>,
@@ -73,6 +113,10 @@ impl Stage {
             words,
             files: Vec::new(),
         }
+    }
+    /// Whether one of its files is for the program's own process to open.
+    pub fn opens_later(&self) -> bool {
+        self.files.iter().any(|(_, file)| file.is_later())
     }
 }
 
@@ -149,6 +193,11 @@ impl Run {
     pub fn is_done(&self) -> bool {
         self.ended.borrow().is_some()
     }
+    /// Neither give it input nor take its output any more.
+    pub fn let_go(&self) {
+        self.feed.take();
+        self.pipes.take();
+    }
     /// Whether some of its input has not gone to it.
     pub fn has_feed(&self) -> bool {
         self.feed.borrow().is_some()
@@ -204,10 +253,14 @@ impl Shell {
         let failed = |error: io::Error| format!("cannot start a program: {}", file_error(&error));
         self.flush();
         let mut feed = None;
+        // What one program opens stays in order. Several do not wait for each other, and share the
+        // file for their errors, so the shell opens that.
+        let single = order.stages.len() == 1;
+        let later = order.stages.first().is_some_and(Stage::opens_later);
         let mut input = match order.input {
             From::Same => None,
-            From::Null => Some(open_input(b"/dev/null").map_err(failed)?),
-            From::File(name) => Some(open_input(&name).map_err(|e| told(&name, e))?),
+            From::Null => Some(Opened::File(open_input(b"/dev/null").map_err(failed)?)),
+            From::File(name) => Some(Opened::input(&name, later).map_err(|e| told(&name, e))?),
             From::Text(text) => {
                 let (read, write) = io::pipe().map_err(failed)?;
                 let write = OwnedFd::from(write);
@@ -217,16 +270,18 @@ impl Shell {
                     text,
                     at: 0,
                 });
-                Some(read.into())
+                Some(Opened::File(read.into()))
             }
         };
+        let mut later = order.stages.last().is_some_and(Stage::opens_later)
+            || single && input.as_ref().is_some_and(Opened::is_later);
         let mut pipes = [None, None];
-        let mut takes = |to: &To, which: usize| -> Result<Option<Opened>, String> {
+        let mut takes = |to: &To, which: usize, later: bool| -> Result<Option<Opened>, String> {
             Ok(Some(match to {
                 To::Same => return Ok(None),
                 To::Null => Opened::File(open_output(b"/dev/null", true).map_err(failed)?),
                 To::File(name, append) => {
-                    Opened::File(open_output(name, *append).map_err(|e| told(name, e))?)
+                    Opened::output(name, *append, later).map_err(|e| told(name, e))?
                 }
                 To::Output => Opened::Same(1),
                 To::Script => {
@@ -238,8 +293,9 @@ impl Shell {
                 }
             }))
         };
-        let mut output = takes(&order.output, 0)?;
-        let errors = takes(&order.errors, 1)?;
+        let mut output = takes(&order.output, 0, later)?;
+        later = single && (later || output.as_ref().is_some_and(Opened::is_later));
+        let errors = takes(&order.errors, 1, later)?;
         let variables = order
             .variables
             .unwrap_or_else(|| self.variables.borrow_mut().copy());
@@ -252,11 +308,11 @@ impl Shell {
         for (i, stage) in order.stages.into_iter().enumerate() {
             let mut files = Vec::new();
             if let Some(input) = input.take() {
-                files.push((0, Opened::File(input)));
+                files.push((0, input));
             }
             if i + 1 < count {
                 let (read, write) = io::pipe().map_err(failed)?;
-                input = Some(read.into());
+                input = Some(Opened::File(read.into()));
                 files.push((1, Opened::File(write.into())));
             } else {
                 files.extend(output.take().map(|file| (1, file)));
@@ -267,26 +323,30 @@ impl Shell {
                     files.push((2, Opened::File(copy)));
                 }
                 Some(Opened::Same(fd)) => files.push((2, Opened::Same(*fd))),
+                Some(Opened::Later(name, how)) => {
+                    files.push((2, Opened::Later(name.clone(), *how)));
+                }
                 None => {}
             }
-            files.extend(stage.files);
+            let files: Files = [&files, &stage.files];
             let place = order.directory.as_deref();
-            match self.start_one(&stage.words, &files, place, &variables, &mut job) {
+            match self.start_one(&stage.words, files, place, &variables, &mut job) {
                 Ok(pid) => job.join(pid),
                 Err((message, status)) => {
                     // It goes to where the program would have written it.
-                    let start = files.iter().rev().find(|(fd, _)| *fd == 2);
+                    let last = |own: i32| {
+                        let mut all = files.into_iter().flatten().rev();
+                        all.find(|(fd, _)| *fd == own)
+                    };
+                    let start = last(2);
                     let fd = match start {
                         Some((_, Opened::File(file))) => file.as_raw_fd(),
-                        Some((_, Opened::Same(1))) => {
-                            let out = files.iter().rev().find(|(fd, _)| *fd == 1);
-                            match out {
-                                Some((_, Opened::File(file))) => file.as_raw_fd(),
-                                _ => 1,
-                            }
-                        }
+                        Some((_, Opened::Same(1))) => match last(1) {
+                            Some((_, Opened::File(file))) => file.as_raw_fd(),
+                            _ => 1,
+                        },
                         Some((_, Opened::Same(fd))) => *fd,
-                        None => 2,
+                        Some((_, Opened::Later(..))) | None => 2,
                     };
                     let _ = crate::session::write_all(fd, format!("bsh: {message}\n").as_bytes());
                     job.processes.push(bu_jobs::Process {
@@ -318,7 +378,7 @@ impl Shell {
     fn start_one(
         &self,
         words: &[Bytes],
-        files: &[(i32, Opened)],
+        files: Files,
         place: Option<&[u8]>,
         variables: &[CString],
         job: &mut Job,
@@ -344,7 +404,11 @@ impl Shell {
         let direct = sys::STARTS
             && !self.interactive.get()
             && place.is_none()
-            && files.iter().all(|(fd, _)| *fd <= 2);
+            && !self.ignores_children()
+            && !files
+                .into_iter()
+                .flatten()
+                .any(|(fd, file)| *fd > 2 || file.is_later());
         let result = if direct {
             self.start_here(&own, &words, files, variables)
         } else {
@@ -358,7 +422,7 @@ impl Shell {
         &self,
         own: &CStr,
         words: &[CString],
-        files: &[(i32, Opened)],
+        files: Files,
         variables: &[CString],
     ) -> io::Result<i32> {
         let Ok(standard) = self.copies() else {
@@ -370,7 +434,7 @@ impl Shell {
         if !self.ignores_pipe.get() {
             set.insert(Signal::PIPE);
         }
-        let moved = put(files);
+        let moved = put(&open_rest(files).0);
         let start = |own: &CStr, words: &[CString]| sys::start(own, words, variables, set);
         let result = moved.and_then(|()| match start(own, words) {
             Err(error) if error.raw_os_error() == Some(ENOEXEC) => {
@@ -379,7 +443,7 @@ impl Shell {
             }
             result => result,
         });
-        for (fd, _) in files {
+        for (fd, _) in files.into_iter().flatten() {
             // The shell had it, so it can have it again.
             let _ = sys::replace(standard[*fd as usize].as_raw_fd(), *fd);
         }
@@ -404,14 +468,23 @@ impl Shell {
         let old = self.copies()?;
         // A higher number can be one that the shell uses, so none of them changes.
         let mut places: Vec<(i32, i32)> = Vec::new();
+        let mut later = Vec::new();
         for (fd, file) in files {
             let from = match file {
                 Opened::File(file) => file.as_raw_fd(),
+                Opened::Later(name, how) => {
+                    let file = open_later(name, *how).map_err(|error| {
+                        let why = file_error(&error);
+                        io::Error::other(format!("{}: {why}", shown(name)))
+                    })?;
+                    later.push(file);
+                    later[later.len() - 1].as_raw_fd()
+                }
                 Opened::Same(of) => {
                     let known = places.iter().rev().find(|(own, _)| own == of);
-                    let first = || old.get(*of as usize).map(|own| own.as_raw_fd());
-                    let from = known.map(|(_, from)| *from).or_else(first);
-                    from.ok_or_else(|| io::Error::from_raw_os_error(EBADF))?
+                    // Whether a higher one is open was seen when the line was read.
+                    let first = || old.get(*of as usize).map_or(*of, |own| own.as_raw_fd());
+                    known.map_or_else(first, |(_, from)| *from)
                 }
             };
             places.push((*fd, from));
@@ -441,16 +514,19 @@ impl Shell {
         &self,
         own: &CStr,
         words: &[CString],
-        files: &[(i32, Opened)],
+        files: Files,
         place: Option<&[u8]>,
         variables: &[CString],
         job: &mut Job,
     ) -> io::Result<i32> {
         let control = self.control.get();
         let mut waits = SignalSet::default();
-        for signal in [Signal::INT, Signal::TERM, Signal::TSTP, Signal::CHLD] {
-            waits.insert(signal);
-        }
+        let trapped = self.trapped();
+        let usual = [SIGINT, SIGTERM, SIGTSTP, SIGCHLD, SIGHUP];
+        let numbers = usual.iter().chain(&trapped);
+        numbers
+            .filter_map(|number| Signal::from_number(*number))
+            .for_each(|signal| waits.insert(signal));
         // A signal between the copy and its own actions waits.
         let old = waits.block()?;
         let result = sys::fork();
@@ -476,11 +552,19 @@ impl Shell {
                 });
             }
         };
-        for number in [
-            SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGCHLD, SIGWINCH,
-        ] {
-            // What the caller of a script chose to ignore stays so. A session chose for itself.
-            if self.interactive.get() || number == SIGCHLD {
+        let known = [
+            SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGCHLD, SIGWINCH, SIGHUP,
+        ];
+        for number in known.into_iter().chain(trapped).filter(|own| *own != EXIT) {
+            // What the user or the caller of a script chose to ignore stays so. A session chose for
+            // itself. A function of the shell would take the signal from the program.
+            let chosen = matches!(self.trap(number).as_deref(), Some(Action::Ignore));
+            let own = self.interactive.get() && number != SIGHUP && !chosen;
+            let mut now = Sigaction::default_action();
+            let known = sigaction(number, None, Some(&mut now));
+            if number == SIGCHLD && chosen {
+                let _ = sigaction(number, Some(&Sigaction::ignore()), None);
+            } else if own || known.is_ok() && now.handler != SIG_IGN {
                 let _ = sigaction(number, Some(&Sigaction::default_action()), None);
             }
         }
@@ -488,14 +572,22 @@ impl Shell {
             let _ = sigaction(SIGPIPE, Some(&Sigaction::default_action()), None);
         }
         let _ = old.restore();
+        // Before the program changes to its directory, because the names are from here.
+        let (files, failed) = open_rest(files);
+        if let Some((name, error)) = failed {
+            let _ = put(&files);
+            let message = format!("bsh: {}: {}\n", shown(name), file_error(&error));
+            let _ = crate::session::write_all(2, message.as_bytes());
+            std::process::exit(1);
+        }
         if let Some(Err(error)) = place.map(|place| std::env::set_current_dir(path(place))) {
             let place = shown(place.unwrap_or_default());
             let message = format!("bsh: {place}: {}\n", file_error(&error));
-            let _ = put(files);
+            let _ = put(&files);
             let _ = crate::session::write_all(2, message.as_bytes());
             std::process::exit(CANNOT_EXECUTE.into());
         }
-        let error = match put(files) {
+        let error = match put(&files) {
             Ok(()) => sys::execute(child, words, variables),
             Err(error) => error,
         };
@@ -658,11 +750,13 @@ impl Shell {
 
     /// Look after all programs once: move their texts, and see which ended. Without any news
     /// this waits for some, for a key if `keys` is there, or until the time is over. The result
-    /// says whether a key came.
+    /// says whether a key came. A trap that is due does not shorten the wait, because not everybody
+    /// who waits runs it.
     pub fn serve(&self, limit: Option<Duration>, keys: Option<BorrowedFd>) -> io::Result<bool> {
         let runs = self.runs.borrow().clone();
         let mut news = false;
-        let mut quick = false;
+        // A signal just before the wait does not end it.
+        let mut quick = self.looks_for_signals();
         for run in runs.iter().filter(|run| !run.is_done()) {
             let state = self.state(run);
             news |= self.move_pipes(run);
@@ -676,7 +770,7 @@ impl Shell {
         let mut live = runs.iter().filter(|run| !run.is_done());
         if let (false, None, None, Some(run), None) = (news, limit, keys, live.next(), live.next())
         {
-            if !run.has_pipes() && run.feed.borrow().is_none() {
+            if !quick && !run.has_pipes() && run.feed.borrow().is_none() {
                 self.wait_once(run);
                 return Ok(false);
             }
@@ -818,6 +912,9 @@ impl Shell {
             self.reap(run);
             self.finish(run);
             self.check_keys(run)?;
+            if self.last_signal().is_some() {
+                return Err(Broken::Interrupted);
+            }
             if !run.is_done() && matches!(self.state(run), State::Ended(_)) {
                 // A program that it left behind still has the pipe, and keys are for the shell.
                 let interrupted = self.state(run).is_interrupted();
@@ -864,6 +961,17 @@ impl Shell {
         }
     }
 
+    /// End the programs whose output was for a script that is over. Those in the background are
+    /// to go on without it.
+    pub fn end_programs(&self) {
+        for run in &*self.runs.borrow() {
+            if !run.background && !run.is_done() {
+                // One that ended meanwhile needs no signal.
+                let _ = self.signal(run, SIGTERM);
+            }
+        }
+    }
+
     /// End what a line started, when Ctrl-C ended the line.
     pub fn interrupt_all(&self, before: &[Rc<Run>]) {
         for run in &*self.runs.borrow() {
@@ -891,16 +999,41 @@ impl Shell {
     }
 }
 
-/// Put files at the descriptors that a program is to have.
-fn put(files: &[(i32, Opened)]) -> io::Result<()> {
-    for (fd, file) in files {
-        let from = match file {
-            Opened::File(file) => file.as_raw_fd(),
-            Opened::Same(from) => *from,
-        };
-        sys::replace(from, *fd)?;
+/// Open what `Opened::Later` names, in the order that the user wrote. The result has the descriptors
+/// that the program is to have, each with the one that it is a copy of, and the first file that
+/// failed. None is opened after that.
+fn open_rest(files: Files<'_>) -> (Vec<(i32, i32)>, Option<(&Bytes, io::Error)>) {
+    let mut failed = None;
+    let mut out = [Vec::new(), Vec::new()];
+    for part in [1, 0] {
+        for (fd, file) in files[part] {
+            let from = match file {
+                Opened::File(file) => file.as_raw_fd(),
+                Opened::Same(from) => *from,
+                Opened::Later(..) if failed.is_some() => continue,
+                Opened::Later(name, how) => {
+                    let file = open_later(name, *how);
+                    // Its number must not be one that another file gets.
+                    match file.and_then(|file| sys::duplicate_owned(file.as_fd())) {
+                        // The program does not get this one, so nobody has to close it.
+                        Ok(file) => file.into_raw_fd(),
+                        Err(error) => {
+                            failed = Some((name, error));
+                            continue;
+                        }
+                    }
+                }
+            };
+            out[part].push((*fd, from));
+        }
     }
-    Ok(())
+    (out.concat(), failed)
+}
+/// Put files at the descriptors that a program is to have.
+fn put(files: &[(i32, i32)]) -> io::Result<()> {
+    files
+        .iter()
+        .try_for_each(|(fd, from)| sys::replace(*from, *fd))
 }
 
 /// Why a program did not start, and the status that says so.

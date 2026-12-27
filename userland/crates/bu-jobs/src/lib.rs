@@ -1,6 +1,8 @@
 //! What the shells know of the programs that they start: where one is, how it ended, the list
 //! of jobs with their IDs (POSIX.1-2024 XCU 2.11), and whose turn at the terminal it is.
+pub mod limits;
 pub mod path;
+pub mod umask;
 
 use bu_diag::NOT_FOUND;
 pub use bu_prompt::terminal::change_modes;

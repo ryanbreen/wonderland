@@ -1,0 +1,2 @@
+{prog}: stdin:3:13: SyntaxError: expected an expression, but found '='
+{prog}: stdin:7:11: SyntaxError: expected an expression, but found ';'

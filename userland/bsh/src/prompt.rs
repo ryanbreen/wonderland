@@ -10,6 +10,7 @@ use bu_diag::file_error;
 use bu_js::{JsStr, Value, Vm};
 use bu_prompt::{
     editor::{Editor, Step},
+    expansion::{self, Memory, Rules},
     file,
     history::{Entry, History},
     init::{self, Surroundings, Target},
@@ -54,6 +55,8 @@ struct Typing {
     edits: bool,
     /// Lines that came with the last one.
     ahead: VecDeque<Bytes>,
+    /// What `!` remembers from one line to the next.
+    memory: Memory,
 }
 
 /// Read commands from the user until the end.
@@ -63,11 +66,18 @@ pub fn run(shell: &Shell, vm: &mut Vm) {
         editor: Editor::default(),
         edits: bu_sys::isatty_fd(0),
         ahead: VecDeque::new(),
+        memory: Memory::default(),
     };
     typing.prepare(shell);
     loop {
         shell.forget_interrupt();
         shell.interrupted.set(false);
+        if shell.last_signal().is_some() {
+            return;
+        }
+        if let Err(error) = shell.run_traps(vm) {
+            shell.conclude(vm, Err(error));
+        }
         shell.tell_news();
         let line = match typing.command(shell, vm) {
             Ok(Some(line)) => line,
@@ -327,6 +337,8 @@ impl Typing {
     fn command(&mut self, shell: &Shell, vm: &mut Vm) -> io::Result<Option<Bytes>> {
         let mut whole = Bytes::new();
         loop {
+            // As in the shells of sh, no `!` counts in a paste of several lines.
+            let pasted = !self.ahead.is_empty();
             let line = match self.ahead.pop_front() {
                 Some(line) => line,
                 None => {
@@ -351,7 +363,7 @@ impl Typing {
             // A command ends with its line, also if JavaScript could read the lines as its own.
             let several = line.contains(&b'\n')
                 && whole.is_empty()
-                && (vm.check(to_js(&line)).is_err() || shell.is_command(vm, &line));
+                && (vm.check_line(to_js(&line)).is_err() || shell.is_command(vm, &line));
             shell.typed.set(false);
             if several {
                 // Several commands were pasted.
@@ -364,14 +376,18 @@ impl Typing {
             }
             if !whole.is_empty() {
                 whole.push(b'\n');
+                whole.extend(line);
+            } else if pasted {
+                whole = line;
+            } else if let Some(line) = self.recall(shell, vm, line) {
+                whole = line;
             }
-            whole.extend(line);
             shell.typed.set(true);
             let kind = shell.read_line(vm, &whole);
             shell.typed.set(false);
             if !matches!(kind, Line::Unfinished | Line::Open) {
                 if kind == Line::Script && !self.ahead.is_empty() {
-                    if vm.check(to_js(&whole)).is_err() {
+                    if vm.check_line(to_js(&whole)).is_err() {
                         // The next lines could belong to this one, and not be commands.
                         self.ahead.clear();
                         shell.complain("the rest of the paste does not run, after this error:");
@@ -380,6 +396,37 @@ impl Typing {
                 return Ok(Some(whole));
             }
         }
+    }
+
+    /// A line with what `!` brings back from the history. Nothing comes if it is not to run.
+    fn recall(&mut self, shell: &Shell, vm: &mut Vm, line: Bytes) -> Option<Bytes> {
+        shell.typed.set(true);
+        let recalls = !line.contains(&b'\n') && shell.recalls(vm, &line);
+        shell.typed.set(false);
+        if !recalls {
+            return Some(line);
+        }
+        let found = {
+            let past = shell.history.borrow();
+            let place = past.len();
+            expansion::expand(&line, &past, place, &mut self.memory, Rules::default())
+        };
+        let found = match found {
+            Ok(found) => found,
+            Err(message) => {
+                shell.complain(&shown(&message));
+                return None;
+            }
+        };
+        if found.changed {
+            shell.error_text(&[&found.text[..], b"\n"].concat());
+        }
+        if found.only_shown {
+            shell.record(&found.text);
+            shell.remember(&found.text);
+            return None;
+        }
+        Some(found.text)
     }
 
     fn read(&mut self, shell: &Shell, vm: &mut Vm, prompt: Bytes) -> io::Result<Typed> {
@@ -495,7 +542,7 @@ impl Typing {
                 Waited::Again => {}
                 Waited::End => break Typed::End,
                 Waited::Signal => {
-                    if shell.leaving.get().is_none() {
+                    if shell.leaving.get().is_none() && shell.last_signal().is_none() {
                         drawing.out.extend(b"^C\r\n");
                     }
                     break Typed::Signal;
@@ -510,6 +557,38 @@ impl Typing {
         }
         Ok(result)
     }
+}
+
+/// Let what is due run while the user types, and show the line again after it.
+fn interrupt(
+    shell: &Shell,
+    vm: &mut Vm,
+    list: &mut History,
+    drawing: &mut Drawing,
+    raw: &mut Raw,
+) -> io::Result<Waited> {
+    drawing.erase();
+    drawing.write(shell);
+    // A program that starts here finds the terminal as one that a line starts does, and what the
+    // shell takes for the usual modes are not those of the editor.
+    let terminal = io::stdin();
+    change_modes(terminal.as_fd(), &raw.normal)?;
+    std::mem::swap(list, &mut *shell.history.borrow_mut());
+    // Errors are shown, and `exit` ends the session.
+    let turned = shell.turn(vm);
+    std::mem::swap(list, &mut *shell.history.borrow_mut());
+    if turned.is_err() && shell.broken.take().is_some() {
+        // The line that the key left is over.
+        shell.error_text(b"\n");
+    }
+    shell.flush();
+    raw.normal = terminal_attributes(terminal.as_fd())?;
+    raw.set()?;
+    if shell.leaving.get().is_some() {
+        return Ok(Waited::Signal);
+    }
+    drawing.start();
+    Ok(Waited::Again)
 }
 
 fn wait_for_key(
@@ -537,6 +616,9 @@ fn wait_for_key(
         drawing.erase();
         return Ok(Waited::Again);
     }
+    if shell.pending_trap().is_some() && !pastes {
+        return interrupt(shell, vm, list, drawing, raw);
+    }
     let rest = drawing.editor.waits();
     let rest = rest.map(|time| Duration::from_millis(u64::try_from(time).unwrap_or(0)));
     let busy = shell.is_busy() && !pastes;
@@ -551,27 +633,7 @@ fn wait_for_key(
                 .iter()
                 .any(|run| run.is_done() && run.promise.borrow().is_some());
             if done || shell.next_timer().is_some_and(|time| time.is_zero()) {
-                drawing.erase();
-                drawing.write(shell);
-                // A program that starts here finds the terminal as one that a line starts does,
-                // and what the shell takes for the usual modes are not those of the editor.
-                let terminal = io::stdin();
-                change_modes(terminal.as_fd(), &raw.normal)?;
-                std::mem::swap(list, &mut *shell.history.borrow_mut());
-                // Errors are shown, and `exit` ends the session.
-                let turned = shell.turn(vm);
-                std::mem::swap(list, &mut *shell.history.borrow_mut());
-                if turned.is_err() && shell.broken.take().is_some() {
-                    // The line that the key left is over.
-                    shell.error_text(b"\n");
-                }
-                shell.flush();
-                raw.normal = terminal_attributes(terminal.as_fd())?;
-                raw.set()?;
-                if shell.leaving.get().is_some() {
-                    return Ok(Waited::Signal);
-                }
-                drawing.start();
+                return interrupt(shell, vm, list, drawing, raw);
             }
             return Ok(Waited::Again);
         }

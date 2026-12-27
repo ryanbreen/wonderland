@@ -74,8 +74,9 @@ files and prints nothing.
 To let a script await something, a function of the host returns `Vm::new_promise`. When it is
 done, the host calls `Vm::settle_promise` and `Vm::run_jobs`.
 
-A prompt runs its lines with `Vm::start`, which lets a line await and declare a name again, asks
-`Vm::check` whether a line is finished, and shows values with `Vm::show`. `bsh` does so.
+A prompt runs its lines with `Vm::start`, which lets a line await, import, and declare a name
+again, asks `Vm::check_line` whether a line is finished, and shows values with `Vm::show`. `bsh`
+does so.
 
 ## Tests
 

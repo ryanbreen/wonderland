@@ -420,6 +420,45 @@ fn modules_come_from_the_host() {
     );
     assert!(vm.unhandled_rejections().is_empty());
 }
+#[test]
+fn a_line_imports_what_later_lines_use() {
+    let modules = [
+        (
+            "a",
+            "export let a = 1, none; export default 'whole'; export const more = () => a++;",
+        ),
+        ("d", "{\"n\": 5}"),
+    ];
+    let (mut vm, _) = vm_with(Limits::default(), &modules);
+    let table = [
+        (
+            "import whole, { a, more as add, none } from 'a'",
+            "undefined",
+        ),
+        ("[whole, a, none]", "['whole', 1, undefined]"),
+        (
+            "add(); import * as all from 'a'; import { a } from 'a'",
+            "1",
+        ),
+        ("all.a + a", "4"),
+        ("import data from 'd' with { type: 'json' }; data.n", "5"),
+        ("import 'a'", "undefined"),
+        ("a = 1", "TypeError"),
+        (
+            "import { odd } from 'a'",
+            "SyntaxError: module a does not export odd",
+        ),
+        ("odd", "ReferenceError"),
+        ("{ import 'a' }", "SyntaxError"),
+        ("export let b", "SyntaxError"),
+    ];
+    for (text, shown) in table {
+        let own = line(&mut vm, text);
+        assert!(own.starts_with(shown), "{text}: {own}");
+    }
+    assert!(vm.check("import 'a'").is_err() && vm.check_line("import 'a'").is_ok());
+    assert!(vm.check_line("import {").is_err_and(|e| e.unfinished));
+}
 /// A shell keeps its variables from line to line, and shows the value of each.
 #[test]
 fn lines_share_their_variables() {

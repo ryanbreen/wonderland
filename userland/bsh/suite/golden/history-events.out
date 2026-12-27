@@ -1,0 +1,49 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 18 8 visible true
+1|bsh /> echo one two
+2|one two
+3|bsh /> echo !$
+4|echo two
+5|two
+6|bsh /> ^two^three
+7|echo three
+8|three
+9|bsh /> !no
+10|bsh: !no: event not found
+11|bsh /> let done = false; !done
+12|true
+13|bsh /> !echo:p
+14|echo three
+15|bsh /> !!
+16|echo three
+17|three
+18|bsh />
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 19 1 visible true
+1|bsh /> echo one two
+2|one two
+3|bsh /> echo !$
+4|echo two
+5|two
+6|bsh /> ^two^three
+7|echo three
+8|three
+9|bsh /> !no
+10|bsh: !no: event not found
+11|bsh /> let done = false; !done
+12|true
+13|bsh /> !echo:p
+14|echo three
+15|bsh /> !!
+16|echo three
+17|three
+18|bsh /> exit 0
