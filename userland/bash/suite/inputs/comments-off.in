@@ -1,9 +1,14 @@
 # Without interactive_comments, a comment at a prompt is a command. In a file it stays a comment,
 # and so it does in the action of a trap and in PROMPT_COMMAND.
-mkdir home; export HOME=$PWD/home
-printf '%s\n' '# one' 'PS1=; PS2=' 'shopt -u interactive_comments' '# two' 'echo rc # three' > home/.bashrc
+# What the shell says of its terminal and of a file that a test cannot read is not about this.
+shown() {
+  while IFS= read -r line; do
+    [[ $line == *@('process group'|'job control'|'/bash.bashrc: ')* ]] || echo "$line"
+  done
+}
+printf '%s\n' '# one' 'PS1=; PS2=' 'shopt -u interactive_comments' '# two' 'echo rc # three' > rc
 printf '%s\n' 'echo file # one' '# two' 'eval "echo eval # three"' 'echo $(echo inner # four' ')' > file
-bash --rcfile home/.bashrc -i 2>&1 << 'E' | grep -v -e 'process group' -e 'job control'
+bash --rcfile rc -i 2>&1 << 'E' | shown
 echo typed # one
 # two
 . ./file
@@ -13,4 +18,6 @@ kill -USR1 $$
 PROMPT_COMMAND='echo prompt # five'
 exit
 E
-bash -o | grep emacs; bash --noediting -o | grep emacs; bash -o vi -o | grep emacs; bash -c 'set -o' | grep emacs
+for o in -o '--noediting -o' '-o vi -o' '-c set\ -o'; do
+  eval "bash $o" | while read -r name on; do [[ $name == emacs ]] && echo "$o: $on"; done
+done

@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 268 of its [271 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 269 of its [271 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -560,7 +560,6 @@ Different from bash:
 - Function calls that nest too deeply end with a message, after about 16,000 levels on Linux. The original has no limit of its own, and crashes when its stack is full.
 - A trap for CHLD does not run for the children of its own action. A child of the shell that ends while the action runs has its turn after it.
 - What a trap for QUIT or TSTP writes when a key sends the signal at a prompt comes below the line, which is then drawn again.
-- The programs of a release for Linux have a C library that keeps SIGRTMIN for itself. There `trap` refuses an action for SIGRTMIN, but not for SIGRTMIN+1 and the ones after it. `kill` sends all of them.
 - Several coprocesses can run at once without a warning.
 - What a function does to NAME after `local -n NAME=NAME` reaches the variable outside, also where that is a reference to another one. The original then reads the name of the other one, and can lose a value that is assigned.
 - A program that a function runs never gets a variable whose local one is an array. The original can still give it the value from outside, or text that starts with `NAME=`.

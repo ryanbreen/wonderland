@@ -46,6 +46,106 @@ extern "C" {
     fn action(sig: i32, new: *const Action, old: *mut Action) -> i32;
 }
 
+/// SIGRTMIN of Debian's C library, and so of its programs. musl keeps this signal for itself,
+/// and its sigaction(3) and sigaddset(3) refuse the number.
+const FIRST: i32 = 34;
+
+/// Whether only the kernel can act on a signal here.
+fn kept(sig: i32) -> bool {
+    cfg!(target_env = "musl") && sig == FIRST
+}
+
+/// The action of `FIRST`, by the system call that sigaction(2) describes under C
+/// library/kernel differences.
+#[cfg(target_os = "linux")]
+mod kernel {
+    use super::{checked, Action, Set, Sigaction, FIRST};
+    use crate::Handler;
+    use std::{io, ptr};
+
+    // struct sigaction of asm/signal.h, and the numbers of the rust-lang libc crate.
+    #[derive(Default)]
+    #[repr(C)]
+    struct Record {
+        handler: usize,
+        flags: u64,
+        restorer: usize,
+        mask: u64,
+    }
+    const SA_RESTORER: u64 = 0x0400_0000;
+    #[cfg(target_arch = "x86_64")]
+    const SYS_RT_SIGACTION: i64 = 13;
+    #[cfg(target_arch = "aarch64")]
+    const SYS_RT_SIGACTION: i64 = 134;
+
+    extern "C" {
+        fn syscall(number: i64, ...) -> i64;
+    }
+
+    // An x86-64 process ends a handler itself, with rt_sigreturn(2), whose number is 15. On
+    // ARM64 the kernel has code for that.
+    // SAFETY: only the end of a handler comes here, with the stack that the kernel made.
+    #[cfg(target_arch = "x86_64")]
+    core::arch::global_asm!(
+        ".pushsection .text.bu_signal_return,\"ax\",@progbits",
+        ".globl bu_signal_return",
+        ".hidden bu_signal_return",
+        "bu_signal_return:",
+        "mov eax, 15",
+        "syscall",
+        ".popsection",
+    );
+    #[cfg(target_arch = "x86_64")]
+    fn restorer() -> (usize, u64) {
+        extern "C" {
+            fn bu_signal_return();
+        }
+        (bu_signal_return as *const () as usize, SA_RESTORER)
+    }
+    #[cfg(target_arch = "aarch64")]
+    fn restorer() -> (usize, u64) {
+        (0, 0)
+    }
+
+    pub fn sigaction(new: Option<Action>, old: Option<&mut Sigaction>) -> io::Result<()> {
+        let next = new.map(|a| {
+            let (restorer, flag) = restorer();
+            Record {
+                handler: a.handler,
+                flags: u64::from(a.flags) | flag,
+                restorer,
+                mask: a.mask.0[0],
+            }
+        });
+        let mut saved = Record::default();
+        // SAFETY: rt_sigaction(2) reads next or null and writes saved. Both are separate
+        // locals with the layout of the kernel, whose mask has the size of the last
+        // argument. A Handler names live code and supplies the flag for its arguments.
+        let done = unsafe {
+            syscall(
+                SYS_RT_SIGACTION,
+                FIRST,
+                next.as_ref().map_or(ptr::null(), ptr::from_ref),
+                &raw mut saved,
+                size_of::<u64>(),
+            )
+        };
+        checked(done as i32)?;
+        if let Some(out) = old {
+            let flags = saved.flags & !SA_RESTORER;
+            let (handler, flags) = Handler::from_system(saved.handler as u64, flags);
+            let mut mask = Set::default();
+            mask.0[0] = saved.mask;
+            *out = Sigaction {
+                handler,
+                mask: mask.bits()?,
+                flags,
+            };
+        }
+        Ok(())
+    }
+}
+
 /// sigsetops(3) excludes signals reserved by the threading runtime.
 pub fn signal_mask() -> io::Result<u64> {
     let mut set = Set::default();
@@ -61,7 +161,12 @@ impl Set {
         // SAFETY: sigemptyset(3) writes one sigset_t to the exclusive Set, which is at
         // least as large.
         checked(unsafe { sigemptyset(&mut set) })?;
-        for n in (1..=64).filter(|&n| bits & sigmask(n) != 0) {
+        #[cfg(target_os = "linux")]
+        if kept(FIRST) && bits & sigmask(FIRST) != 0 {
+            // sigaddset(3) of musl refuses it. The kernel has a bit for each signal, in order.
+            set.0[0] |= sigmask(FIRST);
+        }
+        for n in (1..=64).filter(|&n| bits & sigmask(n) != 0 && !kept(n)) {
             // SAFETY: the set was initialized above, and sigaddset(3) checks the number.
             checked(unsafe { sigaddset(&mut set, n) })?;
         }
@@ -148,6 +253,10 @@ pub fn sigaction(sig: i32, new: Option<&Sigaction>, old: Option<&mut Sigaction>)
         }
         None => None,
     };
+    #[cfg(target_os = "linux")]
+    if kept(sig) {
+        return kernel::sigaction(next, old);
+    }
     let mut saved = Action::default();
     // SAFETY: the call reads next or null and writes one record to saved unless
     // that is null. The records are separate locals with the host's layout. A

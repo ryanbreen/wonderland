@@ -1293,12 +1293,6 @@ A child of the shell that ends while the action runs has its turn after it.
 What a trap for QUIT or TSTP writes when a key sends the signal at a prompt comes below the
 line, which is then drawn again.
 .IP \(bu 2
-The programs of a release for Linux have a C library that keeps SIGRTMIN for itself. There
-.B trap
-refuses an action for SIGRTMIN, but not for SIGRTMIN+1 and the ones after it.
-.B kill
-sends all of them.
-.IP \(bu 2
 Several coprocesses can run at once without a warning.
 .IP \(bu 2
 What a function does to NAME after

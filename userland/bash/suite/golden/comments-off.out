@@ -16,7 +16,7 @@ PROMPT_COMMAND='echo prompt # five'
 prompt
 exit
 exit
-emacs          	on
-emacs          	off
-emacs          	off
-emacs          	off
+-o: on
+--noediting -o: off
+-o vi -o: off
+-c set\ -o: off
