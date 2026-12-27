@@ -392,6 +392,9 @@ impl Jobs<'_> {
     }
     fn launch(&mut self, words: &[&OsStr]) -> io::Result<()> {
         let o = self.o;
+        // Many words take a while, and the last command can still run then.
+        let mut cmd = Command::new(words[0]);
+        cmd.args(&words[1..]);
         // Drain completed jobs even under -P0. Only block at capacity.
         while !self.children.is_empty() {
             if !self.reap(full(self.children.len()), false)? {
@@ -426,8 +429,6 @@ impl Jobs<'_> {
                 bu_sys::eprintln!()
             }
         }
-        let mut cmd = Command::new(words[0]);
-        cmd.args(&words[1..]);
         if o.tty {
             cmd.stdin(File::open("/dev/tty").map_err(|e| {
                 io::Error::other(format!("‘/dev/tty’: {}", bu_diag::file_error(&e)))
