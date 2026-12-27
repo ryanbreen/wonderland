@@ -1,15 +1,17 @@
 //! Shell patterns, POSIX.1-2024 XCU 2.14. Text matches by character of the
 //! locale. Where the pattern or the text is not valid UTF-8, it matches byte
 //! by byte.
+#![forbid(unsafe_code)]
 mod program;
 mod quick;
-use crate::expand::{Text, QUOTED};
+mod text;
 pub use bu_bytes::Charset;
 use bu_bytes::Unit;
 use bu_collate::Collation;
 use bu_locale::Class;
 use program::Program;
 pub use quick::Quick;
+pub use text::{Text, EMPTY, QUOTED, SPLIT};
 use std::{
     borrow::Cow, cell::OnceCell, ffi::OsString, fs, ops::Range, os::unix::ffi::OsStrExt,
     path::Path, rc::Rc,

@@ -1,0 +1,2 @@
+{prog}: cd: a command of the shell cannot run in the background
+{prog}: cd: this command of the shell cannot be in a pipeline

@@ -47,14 +47,14 @@ fn attribute(operation: usize, a: usize, b: usize) -> io::Result<i32> {
 pub fn no_new_privs() -> io::Result<bool> {
     attribute(PR_GET_NO_NEW_PRIVS, 0, 0).map(|on| on != 0)
 }
-/// Whether the kernel may write this process's memory to a file, and whether another process
-/// of the user may trace it. A program that execve(2) starts has the usual answer again.
-pub fn set_dumpable(on: bool) -> io::Result<()> {
-    attribute(PR_SET_DUMPABLE, on.into(), 0).map(drop)
-}
 /// Give up gaining privileges through exec, for this process and its children.
 pub fn set_no_new_privs() -> io::Result<()> {
     attribute(PR_SET_NO_NEW_PRIVS, 1, 0).map(drop)
+}
+/// Say whether the memory of this process may go to a core file, and whether others of its user
+/// may look at it (proc(5) and ptrace(2)). A new user turns it off, and exec turns it on.
+pub fn set_dumpable(is_on: bool) -> io::Result<()> {
+    attribute(PR_SET_DUMPABLE, is_on.into(), 0).map(drop)
 }
 /// The seccomp mode of this process: 0 when it has no filter.
 pub fn seccomp_mode() -> io::Result<i32> {

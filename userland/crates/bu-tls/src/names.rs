@@ -48,6 +48,37 @@ pub const SUITES: [(&str, Version, u16); 41] = [
     ("AES128-SHA", Version::Tls12, 0x002f),
 ];
 
+/// The name of a suite.
+pub fn suite(id: u16) -> Option<&'static str> {
+    let own = SUITES.iter().find(|(_, _, own)| *own == id);
+    own.map(|(name, ..)| *name)
+}
+/// What an alert says, as the log of a server has it (RFC 8446 section 6).
+pub(super) fn alert(code: u8) -> &'static str {
+    match code {
+        10 => "tls alert unexpected message",
+        20 => "tls alert bad record mac",
+        22 => "tls alert record overflow",
+        40 => "tls alert handshake failure",
+        42 => "tls alert bad certificate",
+        43 => "tls alert unsupported certificate",
+        44 => "tls alert certificate revoked",
+        45 => "tls alert certificate expired",
+        46 => "tls alert certificate unknown",
+        47 => "tls alert illegal parameter",
+        48 => "tls alert unknown ca",
+        49 => "tls alert access denied",
+        50 => "tls alert decode error",
+        51 => "tls alert decrypt error",
+        70 => "tls alert protocol version",
+        71 => "tls alert insufficient security",
+        80 => "tls alert internal error",
+        90 => "tls alert user cancelled",
+        120 => "tls alert no application protocol",
+        _ => "tls alert",
+    }
+}
+
 /// The groups of a key exchange. Some are known only by name, as they are not
 /// safe enough or have no place in TLS 1.3.
 pub const GROUPS: [(&str, u16); 34] = [

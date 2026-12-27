@@ -1,0 +1,7 @@
+const own = `${pwd()}/lib:/usr/bin:/bin`;
+print(exec("tool", { env: { PATH: own } }).stdout.trim());
+print((await exec`echo a # ${"v"} b`).stdout.trim());
+print(exec("tool").exitCode);
+env("PATH", null);
+print(run("sh", "-c", "exit 4"));
+try { run("true", { env: { "A=B": "c" } }); } catch (error) { print(`${error}`); }

@@ -1,0 +1,5 @@
+alias ll='say long'
+alias say='echo said'
+say long
+['ll']
+undefined

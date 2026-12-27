@@ -422,7 +422,7 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
         packer,
         has_ended: false,
         keeps,
-        uses_sendfile: settings.sendfile && !is_chunked,
+        uses_sendfile: settings.sendfile && !is_chunked && !x.link.has_tls(),
     }
 }
 fn silent() -> Output {
@@ -465,8 +465,9 @@ fn base(x: &mut Exchange, settings: &Settings) -> Vec<u8> {
         }
     };
     let port = x.value(&crate::value::Var::ServerPort).unwrap_or_default();
-    let mut base = [b"http://", &host[..]].concat();
-    if settings.port_in_redirect && port != b"80" && !port.is_empty() {
+    let mut base = [x.link.scheme(), b"://", &host[..]].concat();
+    let usual = if x.link.has_tls() { b"443" } else { &b"80"[..] };
+    if settings.port_in_redirect && port != usual && !port.is_empty() {
         base.push(b':');
         base.extend(port);
     }

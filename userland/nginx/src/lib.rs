@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod access;
 mod body;
+mod channel;
 mod conf;
 mod conn;
 mod content;
@@ -11,13 +12,16 @@ mod listen;
 mod log;
 mod master;
 mod names;
+mod owned;
 mod pages;
 mod read;
 mod refused;
 mod reply;
 mod request;
 mod serve;
+mod sessions;
 mod signals;
+mod tls;
 mod units;
 mod value;
 mod vars;
@@ -181,7 +185,8 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
         if asked.options {
             let _ = writeln!(
                 std::io::stderr(),
-                "configure arguments: --with-http_gzip_static_module"
+                "TLS SNI support enabled\n\
+                 configure arguments: --with-http_ssl_module --with-http_gzip_static_module"
             );
         }
         if asked.help {
@@ -259,7 +264,7 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
         read::HOLDS => (holds.borrow_mut())(),
         text => first.tell(level, text),
     };
-    let (config, dump) = match read::configuration(&ways, zone(), &tell) {
+    let (config, dump) = match read::configuration(&ways, zone(), None, &tell) {
         Ok(read) => read,
         Err(Fault::Here(text)) => return fail(&first, Level::Emerg, &text),
         Err(Fault::Placed(level, text)) => return fail(&first, level, &text),
@@ -295,13 +300,11 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
         false => listen::When::Now,
     };
     if let Err(text) = listen::open(&config.listeners, &[], workers, when, &tell) {
-        listen::unlink(&config.listeners, &[]);
         return fail(&second, Level::Emerg, &text);
     }
     if !asked.test {
         return master::run(&ways, config, pid);
     }
-    listen::unlink(&config.listeners, &[]);
     if asked.dump {
         let mut out = std::io::stdout().lock();
         for (path, bytes) in dump {

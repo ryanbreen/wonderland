@@ -1,0 +1,16 @@
+from the script
+hi
+Uint8Array(2) [195, 169]
+one
+two
+
+x
+y
+value
+
+/
+
+TypeError: there is no option nope: there are input, stdin, stdout, stderr, cwd, env, encoding
+Error: missing: No such file or directory
+Error: missing: No such file or directory
+TypeError: encoding has to be "utf8" or "bytes"

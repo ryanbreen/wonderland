@@ -1,0 +1,4 @@
+source("set.js");
+print(shared, twice(4));
+try { source("none.js"); } catch (error) { print(`${error}`); }
+try { source("wrong.js"); } catch (error) { print(`${error}`); }

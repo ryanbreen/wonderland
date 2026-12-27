@@ -1,0 +1,894 @@
+//! Lines: whether one is JavaScript or a command, and what happens then.
+use crate::{
+    library,
+    programs::{open_input, open_output, Broken, From, Opened, Order, Stage},
+    session::Shell,
+    text::{from_js, shown, to_js, Bytes},
+    words::{self, Around, Command, How, Link, Piece, Pipeline, Stop},
+};
+use bu_diag::file_error;
+use bu_glob::Text;
+use bu_jobs::path::{is_executable, Found};
+use bu_js::{ErrorKind, JsStr, Ran, Res, Value, Vm};
+use bu_sys::shell as sys;
+use std::os::fd::AsFd;
+
+/// The commands that the shell runs itself.
+pub const BUILTINS: [&str; 15] = [
+    "alias", "bg", "cd", "exit", "export", "fg", "history", "jobs", "kill", "logout", "pwd",
+    "source", "unalias", "unset", "wait",
+];
+/// Words with which a line of JavaScript begins.
+pub const KEYWORDS: [&str; 34] = [
+    "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "delete",
+    "do", "else", "false", "finally", "for", "function", "if", "import", "let", "new", "null",
+    "return", "static", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void",
+    "while", "with",
+];
+
+/// What a line is.
+#[derive(Debug, PartialEq)]
+pub enum Line {
+    Nothing,
+    Script,
+    Commands(Vec<Pipeline>),
+    /// It has signs that only sh knows.
+    Sh(Bytes),
+    /// `exit`, whose argument is JavaScript.
+    Exit(Bytes),
+    /// JavaScript of which more has to come.
+    Unfinished,
+    /// The same for a command, such as one with a here-document.
+    Open,
+    Wrong(String),
+}
+
+impl Around for Shell {
+    fn variable(&self, name: &[u8]) -> Option<Bytes> {
+        match name {
+            b"?" => Some(self.status.get().to_string().into()),
+            b"$" => Some(std::process::id().to_string().into()),
+            name => Shell::variable(self, name),
+        }
+    }
+    fn home(&self, user: &[u8]) -> Option<Bytes> {
+        Shell::home(self, user)
+    }
+    fn paths(&self, pattern: &Text) -> Vec<Bytes> {
+        Shell::paths(self, pattern)
+    }
+}
+
+fn trim(line: &[u8]) -> &[u8] {
+    line.trim_ascii()
+}
+/// The length of the name of a variable in JavaScript at the start of a text.
+fn name_length(text: &[u8]) -> usize {
+    let known = |b: &u8| b.is_ascii_alphanumeric() || b"_$".contains(b) || *b >= 0x80;
+    let len = text.iter().position(|b| !known(b)).unwrap_or(text.len());
+    if text.first().is_some_and(u8::is_ascii_digit) {
+        return 0;
+    }
+    len
+}
+/// Whether a text starts with a sign that gives a variable a value.
+fn assigns(text: &[u8]) -> bool {
+    let signs = b"+-*/%<>&|^?";
+    let len = text
+        .iter()
+        .position(|b| !signs.contains(b))
+        .unwrap_or(text.len());
+    let known = matches!(
+        &text[..len],
+        b"" | b"+"
+            | b"-"
+            | b"*"
+            | b"/"
+            | b"%"
+            | b"**"
+            | b"<<"
+            | b">>"
+            | b">>>"
+            | b"&"
+            | b"|"
+            | b"^"
+            | b"&&"
+            | b"||"
+            | b"??"
+    );
+    // `a >= b` compares, and so does `a <= b`.
+    known && text.get(len) == Some(&b'=')
+}
+
+impl Shell {
+    fn is_program(&self, name: &[u8]) -> bool {
+        match self.find_program(name) {
+            Found::Path(own) => is_executable(&own),
+            _ => false,
+        }
+    }
+    /// Whether a word is a command of the shell.
+    fn is_own(&self, word: &[u8]) -> bool {
+        let known = |name: &&str| name.as_bytes() == word;
+        BUILTINS.iter().any(|name| known(&name))
+            || self.typed.get() && self.aliases.borrow().contains_key(word)
+    }
+
+    /// Whether a line is a command, and no JavaScript.
+    pub fn is_command(&self, vm: &mut Vm, line: &[u8]) -> bool {
+        let line = trim(line);
+        let paths = [&b"~/"[..], b"./", b"../", b"\\"];
+        if paths.iter().any(|start| line.starts_with(start)) {
+            return true;
+        }
+        let end = |b: &u8| b.is_ascii_whitespace() || b";&|<>()'\"`,".contains(b);
+        let word = &line[..line.iter().position(end).unwrap_or(line.len())];
+        let next = line.get(word.len()).copied();
+        let rest = trim(&line[word.len()..]);
+        if line.starts_with(b"/") {
+            // Two of them start a comment, although they name a directory too.
+            let place = crate::session::path(word);
+            let comment = line.starts_with(b"//") || word.contains(&b'*');
+            return !comment && place.exists() && !(place.is_dir() && self.reads(vm, line));
+        }
+        // With a here-document it is no expression, and the next lines are not for this shell.
+        let document = line.windows(2).any(|two| two == b"<<") && words::shape(line).document;
+        if let Some(own) = line.strip_prefix(b"$") {
+            let name = &own[..name_length(own)];
+            let known = vm.variable(&String::from_utf8_lossy(&line[..name.len() + 1]));
+            return known.is_none() && (document || Shell::variable(self, name).is_some());
+        }
+        if let Some(quote @ (b'\'' | b'"')) = line.first() {
+            // A text with an operator after it is JavaScript.
+            let Some(end) = line[1..].iter().position(|b| b == quote) else {
+                return false;
+            };
+            let after = line.get(end + 2);
+            let more = after.is_some_and(|b| b" \t".contains(b));
+            return more && (document || !self.reads(vm, line) && self.is_program(&line[1..=end]));
+        }
+        if word.is_empty() || assigns(rest) {
+            return false;
+        }
+        let calls = matches!(next, Some(b'(' | b'`')) || rest.starts_with(b"(");
+        if self.is_own(word) && !calls {
+            return true;
+        }
+        let name = String::from_utf8_lossy(&word[..name_length(word)]).into_owned();
+        let whole = name.len() == word.len();
+        if whole && KEYWORDS.contains(&&*name) {
+            let value = matches!(&*name, "true" | "false");
+            return self.is_program(word) && (value && rest.is_empty() || !self.reads(vm, line));
+        }
+        let program = self.is_program(word);
+        let known = if name.is_empty() {
+            None
+        } else {
+            vm.variable(&name)
+        };
+        if let Some(known) = known {
+            // `env` alone is of more use than the text of the function.
+            let shown = whole && rest.is_empty() && vm.is_callable(known);
+            return program && (shown || !self.reads(vm, line));
+        }
+        if program {
+            return !calls;
+        }
+        // A name that nobody knows is that of a command, as one with words after it is.
+        let has_dashes = word.contains(&b'-')
+            && word
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(b))
+            && word.last() != Some(&b'-');
+        has_dashes && !name.is_empty() && !calls
+            || !calls && word.contains(&b'=') && !self.reads(vm, line)
+            || whole
+                && !name.is_empty()
+                && (rest.is_empty() && next.is_none()
+                    || !calls && document
+                    || !self.reads(vm, line))
+            || !whole && !name.is_empty() && !rest.is_empty() && !self.reads(vm, line)
+    }
+    /// Whether a text is a script, or the start of one.
+    fn reads(&self, vm: &mut Vm, line: &[u8]) -> bool {
+        vm.check(to_js(line))
+            .map_or_else(|fault| fault.unfinished, |()| true)
+    }
+
+    /// See what a line is.
+    pub fn read_line(&self, vm: &mut Vm, line: &[u8]) -> Line {
+        // What is at the end can count, as a blank does after the mark of a here-document.
+        let own = line.trim_ascii_start();
+        if own.is_empty() || own.starts_with(b"#") {
+            return Line::Nothing;
+        }
+        let name = own
+            .iter()
+            .position(|b| b" \t;".contains(b))
+            .unwrap_or(own.len());
+        if matches!(&own[..name], b"exit" | b"logout") {
+            let rest = trim(&own[name..]);
+            let rest = rest.strip_suffix(b";").map_or(rest, trim);
+            if !assigns(rest) && !words::exit_needs_shell(rest) {
+                return Line::Exit(rest.to_vec());
+            }
+        }
+        if !self.is_command(vm, line) {
+            return match vm.check(to_js(line)) {
+                Err(fault) if fault.unfinished => Line::Unfinished,
+                Err(_) => self.read_sh(own),
+                Ok(()) => Line::Script,
+            };
+        }
+        let alias = |name: &[u8]| {
+            let own = self.aliases.borrow().get(name).cloned();
+            own.filter(|_| self.typed.get())
+        };
+        match words::parse(vec![Piece::Text(own)], &alias) {
+            Ok(list) if list.is_empty() => Line::Nothing,
+            Ok(list) => Line::Commands(list),
+            Err(Stop::Unfinished) => Line::Open,
+            Err(Stop::Shell(_)) => {
+                let end = |b: &u8| b.is_ascii_whitespace() || b";&|<>()'\"`$\\".contains(b);
+                let len = own.iter().position(end).unwrap_or(own.len());
+                let text = match alias(&own[..len]) {
+                    Some(value) => [&value, &own[len..]].concat(),
+                    None => own.to_vec(),
+                };
+                match words::shape(&text).open {
+                    true => Line::Open,
+                    false => Line::Sh(text),
+                }
+            }
+            Err(Stop::Wrong(message)) => Line::Wrong(message),
+        }
+    }
+
+    /// See what a text is that JavaScript cannot read, and that begins with no command.
+    fn read_sh(&self, text: &[u8]) -> Line {
+        let shape = words::shape(text);
+        match shape.document || words::begins_sh(text) {
+            // None of the lines that belong to a command of sh is one of its own.
+            true if shape.open => Line::Open,
+            true if !words::defines(text) => Line::Sh(text.to_vec()),
+            // The lines of a block that nobody can read are no commands of their own. Somebody who
+            // types sees the error before the next line, so there sh has no say in where it ends.
+            _ if matches!(text.first(), Some(b'{' | b'('))
+                && (words::is_in_brackets(text) || shape.open && !self.interactive.get()) =>
+            {
+                Line::Unfinished
+            }
+            // The error comes from the run, with its place.
+            _ => Line::Script,
+        }
+    }
+
+    /// Run a line. The value is that of JavaScript, if it was that.
+    pub fn run_line(&self, vm: &mut Vm, name: &str, line: &[u8]) -> Res<Option<Value>> {
+        match self.read_line(vm, line) {
+            Line::Nothing => Ok(None),
+            Line::Script | Line::Unfinished => {
+                // An error names the line of the input.
+                let mut text = to_js(&[&vec![b'\n'; self.above.get()][..], line].concat());
+                if trim(line).starts_with(b"{") {
+                    // An object, and no block.
+                    let own = to_js(&[b"(", trim(line), b"\n)"].concat());
+                    if vm.check(own.clone()).is_ok() {
+                        text = own;
+                    }
+                }
+                let value = self.evaluate(vm, name, text, true)?;
+                self.status.set(0);
+                Ok(Some(value))
+            }
+            Line::Exit(text) => {
+                let status = self.exit_status(vm, &text)?;
+                self.leaving.set(Some(status));
+                Err(Value::Empty)
+            }
+            Line::Commands(list) => {
+                for pipeline in list {
+                    let failed = self.status.get() != 0;
+                    let skip = pipeline.link == Link::And && failed
+                        || pipeline.link == Link::Or && !failed;
+                    if !skip {
+                        self.run_pipeline(vm, pipeline, line.trim_ascii_start())?;
+                    }
+                }
+                Ok(None)
+            }
+            Line::Sh(line) => {
+                let words = [&b"/bin/sh"[..], b"-c", &line].map(<[u8]>::to_vec);
+                let mut order = Order::new(vec![Stage::new(words.into())]);
+                order.text = trim(&line).to_vec();
+                match words::stays_behind(&line) {
+                    Some(own) => {
+                        order.stages[0].words[2] = own.to_vec();
+                        self.run_behind(order);
+                    }
+                    None => self.run_order(order)?,
+                }
+                Ok(None)
+            }
+            Line::Wrong(message) => {
+                self.complain(&message);
+                self.status.set(2);
+                Ok(None)
+            }
+            Line::Open => {
+                let end = "the end of a quote, of a here-document, or of a command";
+                self.complain(&format!("nothing runs, because {end} is missing"));
+                self.status.set(2);
+                Ok(None)
+            }
+        }
+    }
+    /// The status that the argument of a typed `exit` gives.
+    pub fn exit_status(&self, vm: &mut Vm, text: &[u8]) -> Res<i32> {
+        let v = match text {
+            b"" | b"$?" => return Ok(self.status.get()),
+            text => self.evaluate(vm, "exit", to_js(text), true)?,
+        };
+        if v.is_undefined() {
+            return Ok(self.status.get());
+        }
+        let n = vm.to_number(v)?;
+        if !n.is_finite() {
+            return vm.type_error("the exit status has to be a number");
+        }
+        Ok(n.rem_euclid(256.0) as i32)
+    }
+
+    /// Run a script to its end, with all that it awaits outside its functions.
+    pub fn evaluate(&self, vm: &mut Vm, name: &str, text: JsStr, again: bool) -> Res {
+        let promise = match vm.start(name, text, again)? {
+            Ran::Done(v) => return Ok(v),
+            Ran::Waits(promise) => promise,
+        };
+        self.finish_promise(vm, promise)
+    }
+    /// Wait for a promise, and give what it has then.
+    pub fn finish_promise(&self, vm: &mut Vm, promise: bu_js::ObjId) -> Res {
+        // Whoever called has the error.
+        vm.handle_promise(promise);
+        let handle = vm.keep(promise.into());
+        let done = self.drive(vm, Some(promise));
+        vm.release(handle);
+        done?;
+        match vm.promise_result(promise) {
+            Some(result) => result,
+            None => vm.throw(
+                ErrorKind::Error,
+                "await waits for a promise that nothing can settle",
+            ),
+        }
+    }
+
+    // Commands.
+
+    fn run_pipeline(&self, vm: &mut Vm, own: Pipeline, line: &[u8]) -> Res<()> {
+        let background = own.background;
+        let text = line.get(own.place).unwrap_or(line).to_vec();
+        let failed = |message: String| {
+            self.complain(&message);
+            self.status.set(1);
+        };
+        // Before any file is opened, because that can empty it.
+        let first = own.commands.first();
+        let here = first.and_then(|command| self.runs_here(command));
+        if let Some(name) = &here {
+            // It would change this shell, and not one beside it as in sh.
+            if background {
+                let why = "a command of the shell cannot run in the background";
+                return Ok(failed(format!("{name}: {why}")));
+            }
+            let tells = ["alias", "export", "history", "jobs", "pwd"];
+            if own.commands.len() > 1 && !tells.contains(&&**name) {
+                let why = "this command of the shell cannot be in a pipeline";
+                return Ok(failed(format!("{name}: {why}")));
+            }
+        }
+        let mut stages = match stages(self, own.commands) {
+            Ok(stages) => stages,
+            Err(message) => return Ok(failed(message)),
+        };
+        if stages.iter().any(|stage| stage.words.is_empty()) {
+            // Variables without a value were all of it.
+            self.status.set(0);
+            return Ok(());
+        }
+        let mut input = From::Same;
+        if here.is_some() {
+            let stage = stages.remove(0);
+            // What goes into the pipe waits here, because the next program has not started.
+            let (passes, errors) = match stages.is_empty() {
+                true => (false, false),
+                false => (goes_on(&stage.files, 1), goes_on(&stage.files, 2)),
+            };
+            let result = self.with_files(&stage.files, || -> Res<_> {
+                self.caught.replace(errors.then(Bytes::new));
+                let mut passed = Bytes::new();
+                let result = self.builtin(vm, &stage.words).map(|(out, status)| {
+                    if passes {
+                        passed = out;
+                    } else if stage.files.is_empty() {
+                        self.write(&out);
+                    } else if let Err(error) = crate::session::write_all(1, &out) {
+                        self.complain(&format!("write error: {}", file_error(&error)));
+                        return 1;
+                    }
+                    status
+                });
+                let caught = self.caught.take().unwrap_or_default();
+                Ok(([caught, passed].concat(), result?))
+            });
+            let (out, status) = match result {
+                Ok(result) => result?,
+                Err(error) => return Ok(failed(file_error(&error))),
+            };
+            if stages.is_empty() {
+                self.status.set(status);
+                return Ok(());
+            }
+            input = From::Text(out);
+        }
+        let mut order = Order::new(stages);
+        order.input = input;
+        order.text = text;
+        if background {
+            self.run_behind(order);
+            return Ok(());
+        }
+        self.run_order(order)
+    }
+    /// Run programs in the background.
+    fn run_behind(&self, mut order: Order) {
+        order.front = false;
+        order.background = true;
+        let status = match self.start(order) {
+            Ok(run) => {
+                if self.interactive.get() {
+                    self.announce(&run);
+                }
+                0
+            }
+            Err(message) => {
+                self.complain(&message);
+                1
+            }
+        };
+        self.status.set(status);
+    }
+    /// Run programs that have the terminal, and take their status.
+    fn run_order(&self, order: Order) -> Res<()> {
+        let run = match self.start(order) {
+            Ok(run) => run,
+            Err(message) => {
+                self.complain(&message);
+                self.status.set(1);
+                return Ok(());
+            }
+        };
+        if let Err(broken) = self.wait_for(&run) {
+            self.broken.set(Some(broken));
+            if broken == Broken::Interrupted {
+                self.forget(&run);
+            }
+            return Err(Value::Empty);
+        }
+        let ended = run.ended.borrow().clone().unwrap_or_default();
+        if let (Some(signal), true) = (ended.signal, self.interactive.get()) {
+            // Nobody sees otherwise why it is over.
+            let state = self.state(&run);
+            if !matches!(signal, "SIGINT" | "SIGPIPE") {
+                self.error_text(format!("{}\n", state.text()).as_bytes());
+            }
+        }
+        self.status.set(ended.status);
+        self.forget(&run);
+        Ok(())
+    }
+    /// The name of a command that the shell runs itself, if this is one.
+    fn runs_here(&self, command: &Command) -> Option<String> {
+        let mut words = command.words.iter().flat_map(|word| word.expand(self));
+        let first = words.next()?;
+        let name = BUILTINS.iter().find(|name| name.as_bytes() == first)?;
+        let own = match *name {
+            // Without a job, the program does it.
+            "kill" => words.any(|word| word.starts_with(b"%")),
+            "pwd" => words.next().is_none(),
+            _ => true,
+        };
+        own.then(|| (*name).to_owned())
+    }
+
+    /// Run a command of the shell itself. The result is its output and its status.
+    fn builtin(&self, vm: &mut Vm, words: &[Bytes]) -> Res<(Bytes, i32)> {
+        let name = String::from_utf8_lossy(&words[0]).into_owned();
+        let args = words[1..].to_vec();
+        let first = args.first().map(|own| &own[..]);
+        let wrong = |message: String| {
+            self.complain(&format!("{name}: {message}"));
+            Ok((Bytes::new(), 1))
+        };
+        let mut out = Bytes::new();
+        let mut status = 0;
+        match &*name {
+            "cd" => {
+                let to = match &args[..] {
+                    [mark, to] if mark == b"--" => Some(&to[..]),
+                    [] => None,
+                    [to] => Some(&to[..]),
+                    _ => return wrong("too many arguments".into()),
+                };
+                match self.go_to(to) {
+                    Ok(true) => out = [&self.directory.borrow()[..], b"\n"].concat(),
+                    Ok(false) => {}
+                    Err(message) => return wrong(message),
+                }
+            }
+            "pwd" => out = [&self.directory.borrow()[..], b"\n"].concat(),
+            "alias" => {
+                if args.is_empty() {
+                    for (name, value) in &*self.aliases.borrow() {
+                        out.extend(alias_line(name, value));
+                    }
+                }
+                for arg in &args {
+                    let at = arg.iter().position(|b| *b == b'=');
+                    if let Some(at) = at {
+                        if let Err(message) = self.set_alias(&arg[..at], arg[at + 1..].to_vec()) {
+                            return wrong(message);
+                        }
+                    } else if let Some(value) = self.aliases.borrow().get(arg) {
+                        out.extend(alias_line(arg, value));
+                    } else {
+                        self.complain(&format!("alias: {}: not found", shown(arg)));
+                        status = 1;
+                    }
+                }
+            }
+            "unalias" => {
+                if args.is_empty() {
+                    return wrong("name an alias".into());
+                }
+                for arg in &args {
+                    if arg == b"-a" {
+                        self.aliases.borrow_mut().clear();
+                    } else if self.aliases.borrow_mut().remove(arg).is_none() {
+                        self.complain(&format!("unalias: {}: not found", shown(arg)));
+                        status = 1;
+                    }
+                }
+            }
+            "export" => {
+                for arg in &args {
+                    // Each variable is one that programs get.
+                    let at = arg.iter().position(|b| *b == b'=').unwrap_or(arg.len());
+                    if !words::is_name(&arg[..at]) {
+                        return wrong(format!("'{}' is no name of a variable", shown(arg)));
+                    }
+                    if at < arg.len() {
+                        self.variables
+                            .borrow_mut()
+                            .set(&arg[..at], Some(&arg[at + 1..]));
+                    }
+                }
+                if args.is_empty() {
+                    for (name, value) in self.variables.borrow().iter() {
+                        out.extend([name, &b"="[..], value, b"\n"].concat());
+                    }
+                }
+            }
+            "unset" => {
+                for arg in &args {
+                    self.variables.borrow_mut().set(arg, None);
+                }
+            }
+            "source" => {
+                let Some(file) = first else {
+                    return wrong("name a file".into());
+                };
+                let bytes = match std::fs::read(crate::session::path(file)) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        return wrong(format!("{}: {}", shown(file), file_error(&error)));
+                    }
+                };
+                self.remember_place(file);
+                let typed = self.typed.replace(false);
+                let result = self.evaluate(vm, &shown(file), library::script(&bytes), true);
+                self.typed.set(typed);
+                result?;
+            }
+            "history" => match first {
+                Some(b"-c") => {
+                    if let Err(message) = self.clear_history() {
+                        return wrong(message);
+                    }
+                }
+                first => {
+                    let past = self.history.borrow();
+                    let count = match first {
+                        None => past.len(),
+                        Some(text) => match String::from_utf8_lossy(text).parse() {
+                            Ok(count) => count,
+                            Err(_) => return wrong(format!("{}: a number is needed", shown(text))),
+                        },
+                    };
+                    let skip = past.len().saturating_sub(count);
+                    for (i, own) in past.iter().enumerate().skip(skip) {
+                        out.extend(format!("{:5}  ", i + 1).as_bytes());
+                        out.extend(&own.text);
+                        out.push(b'\n');
+                    }
+                }
+            },
+            "jobs" => {
+                let long = first == Some(b"-l");
+                self.look();
+                let runs = self.runs.borrow().clone();
+                for run in runs.iter().filter(|run| run.number.get() != 0) {
+                    let jobs = self.jobs.borrow();
+                    let job = jobs
+                        .index(run.number.get())
+                        .and_then(|at| jobs.list.get(at));
+                    out.extend(job.map(|job| jobs.line(job, long)).unwrap_or_default());
+                    drop(jobs);
+                    self.with_job(run, |job| job.changed = false);
+                    if run.is_done() && run.promise.borrow().is_none() {
+                        self.forget(run);
+                    }
+                }
+            }
+            "fg" | "bg" => {
+                let run = match self.find_job(first.unwrap_or(b"%+")) {
+                    Ok(run) => run,
+                    Err(message) => return wrong(message),
+                };
+                if !self.control.get() {
+                    return wrong("there is no job control".into());
+                }
+                match self.go_on(&run, name == "fg") {
+                    Ok(ended) => status = ended.unwrap_or(0),
+                    Err(broken) => {
+                        self.broken.set(Some(broken));
+                        return Err(Value::Empty);
+                    }
+                }
+                if run.is_done() && run.promise.borrow().is_some() {
+                    library::settle(self, vm, &run);
+                }
+            }
+            "wait" => {
+                // The programs, or the status of those that are over, as the arguments name them.
+                let mut runs = Vec::new();
+                for arg in &args {
+                    // A program that did not start has the number 0.
+                    let pid = String::from_utf8_lossy(arg).parse().ok();
+                    let pid = pid.filter(|pid: &i32| *pid != 0);
+                    if let Some(past) = pid.and_then(|pid| self.past_status(pid)) {
+                        runs.push(Err(past));
+                        continue;
+                    }
+                    let own = self
+                        .runs
+                        .borrow()
+                        .iter()
+                        .find(|run| pid == Some(run.pid))
+                        .cloned();
+                    match own.map_or_else(|| self.find_job(arg), Ok) {
+                        Ok(run) => runs.push(Ok(run)),
+                        Err(message) => return wrong(message),
+                    }
+                }
+                if args.is_empty() {
+                    let all = self.runs.borrow();
+                    let behind = |run: &&std::rc::Rc<crate::programs::Run>| {
+                        run.background || run.number.get() != 0
+                    };
+                    runs.extend(all.iter().filter(behind).cloned().map(Ok));
+                }
+                for run in runs {
+                    let run = match run {
+                        Ok(run) => run,
+                        Err(past) => {
+                            status = past;
+                            continue;
+                        }
+                    };
+                    if let Err(broken) = self.wait_quietly(&run) {
+                        self.broken.set(Some(broken));
+                        return Err(Value::Empty);
+                    }
+                    // One that is stopped stays in the list.
+                    status = self.status_now(&run);
+                    if run.is_done() && run.promise.borrow().is_none() {
+                        self.forget(&run);
+                    }
+                }
+                if args.is_empty() {
+                    status = 0;
+                }
+            }
+            "exit" | "logout" => {
+                let text = args.join(&b' ');
+                let own = self.exit_status(vm, &text)?;
+                self.leaving.set(Some(own));
+                return Err(Value::Empty);
+            }
+            "kill" => {
+                let mut args = &args[..];
+                let mut signal = bu_sys::signal::SIGTERM;
+                let chosen = match args {
+                    [mark, name, rest @ ..] if mark == b"-s" || mark == b"-n" => Some((name, rest)),
+                    [name, rest @ ..] if name.starts_with(b"-") && name != b"--" => {
+                        Some((name, rest))
+                    }
+                    _ => None,
+                };
+                if let Some((name, rest)) = chosen {
+                    let name = String::from_utf8_lossy(name.strip_prefix(b"-").unwrap_or(name));
+                    match library::signal_number(&name) {
+                        Some(number) => signal = number,
+                        None => return wrong(format!("there is no signal {name}")),
+                    }
+                    args = rest;
+                }
+                for arg in args.iter().filter(|arg| *arg != b"--") {
+                    let sent = if arg.starts_with(b"%") {
+                        match self.find_job(arg) {
+                            Ok(run) => self.signal(&run, signal),
+                            Err(message) => return wrong(message),
+                        }
+                    } else {
+                        match String::from_utf8_lossy(arg).parse() {
+                            Ok(pid) => bu_sys::signal::kill(pid, signal),
+                            Err(_) => return wrong(format!("{}: a number is needed", shown(arg))),
+                        }
+                    };
+                    if let Err(error) = sent {
+                        self.complain(&format!("kill: {}: {}", shown(arg), file_error(&error)));
+                        status = 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok((out, status))
+    }
+
+    /// What is left to say after a line: errors, and the status that goes with keys. The value
+    /// comes back if there is one.
+    pub fn conclude(&self, vm: &mut Vm, result: Res<Option<Value>>) -> Option<Value> {
+        vm.forget_unset();
+        match result {
+            Ok(value) => value,
+            Err(Value::Empty) => {
+                let broken = self.broken.take().unwrap_or(Broken::Interrupted);
+                if self.leaving.get().is_none() {
+                    self.status.set(Self::broken_status(broken));
+                    self.interrupted.set(broken == Broken::Interrupted);
+                }
+                None
+            }
+            Err(error) => {
+                self.report(vm, error);
+                self.status.set(1);
+                None
+            }
+        }
+    }
+}
+
+/// Whether a descriptor of the first program of a pipeline is the pipe, after its redirections.
+fn goes_on(files: &[(i32, Opened)], fd: i32) -> bool {
+    match files.iter().rposition(|(own, _)| *own == fd) {
+        None => fd == 1,
+        Some(at) => match files[at].1 {
+            Opened::File(_) => false,
+            Opened::Same(of) => goes_on(&files[..at], of),
+        },
+    }
+}
+
+fn alias_line(name: &[u8], value: &[u8]) -> Bytes {
+    let value = value
+        .split(|b| *b == b'\'')
+        .collect::<Vec<_>>()
+        .join(&b"'\\''"[..]);
+    [b"alias ", name, b"='", &value, b"'\n"].concat()
+}
+
+/// The programs of a pipeline, with their words and files.
+pub fn stages(shell: &Shell, commands: Vec<Command>) -> Result<Vec<Stage>, String> {
+    let mut out = Vec::new();
+    for command in commands {
+        let words = command
+            .words
+            .iter()
+            .flat_map(|word| word.expand(shell))
+            .collect();
+        let mut stage = Stage::new(words);
+        // A file must not lie at a number that another one gets.
+        let high = command.redirects.iter().any(|own| own.fd > 2);
+        for own in command.redirects {
+            let mut names = own.to.expand(shell);
+            let name = match (names.pop(), names.is_empty(), own.how) {
+                (_, _, How::Same(from)) => {
+                    stage.files.push((own.fd, Opened::Same(from)));
+                    continue;
+                }
+                (Some(name), true, _) => name,
+                _ => return Err("a redirection has to name one file".into()),
+            };
+            let opened = match own.how {
+                How::Read => open_input(&name),
+                How::Append | How::Both(true) => open_output(&name, true),
+                _ => open_output(&name, false),
+            };
+            let opened = opened.and_then(|file| match high {
+                true => sys::duplicate_owned(file.as_fd()),
+                false => Ok(file),
+            });
+            let file =
+                opened.map_err(|error| format!("{}: {}", shown(&name), file_error(&error)))?;
+            stage.files.push((own.fd, Opened::File(file)));
+            if let How::Both(_) = own.how {
+                stage.files.push((2, Opened::Same(1)));
+            }
+        }
+        out.push(stage);
+    }
+    Ok(out)
+}
+
+/// What an error says, after the place where it came up.
+pub fn message(vm: &mut Vm, error: Value) -> String {
+    if !vm.is_error(error) {
+        let place = vm
+            .thrown_at()
+            .map_or_else(String::new, |place| format!("{place}: "));
+        return format!("{place}uncaught {}", from_shown(&vm.show(error)));
+    }
+    let text = vm.describe(error);
+    let (head, calls) = match text.split_once("\n    at ") {
+        Some((head, calls)) => (head, calls),
+        None => (&*text, ""),
+    };
+    let first = calls.split('\n').next().unwrap_or_default();
+    let place = match first.rsplit_once(" (") {
+        Some((_, place)) => place.trim_end_matches(')'),
+        None => first,
+    };
+    let mut out = if place.is_empty() {
+        head.to_owned()
+    } else {
+        format!("{place}: {head}")
+    };
+    if calls.contains('\n') {
+        out += "\n    at ";
+        out += calls;
+    }
+    let mut cause = vm.peek(error, "cause");
+    let mut depth = 0;
+    while let Some(own) = cause.filter(|own| !own.is_undefined() && depth < 8) {
+        let text = match vm.is_error(own) {
+            true => vm
+                .describe(own)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
+            false => vm.show(own),
+        };
+        out += &format!("\n  cause: {text}");
+        cause = vm.peek(own, "cause").filter(|_| vm.is_error(own));
+        depth += 1;
+    }
+    from_shown(&out)
+}
+/// The names of files in a message can have bytes that are no text.
+fn from_shown(text: &str) -> String {
+    String::from_utf8_lossy(&from_js(&JsStr::from(text))).into_owned()
+}

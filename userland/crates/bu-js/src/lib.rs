@@ -30,6 +30,7 @@ mod promise;
 mod proxy;
 mod regexp;
 mod scope;
+mod show;
 mod stack;
 mod string;
 mod tables;
@@ -38,8 +39,10 @@ mod value;
 mod vm;
 
 pub use code::ErrorKind;
+pub use dynamic::{Fault, Ran};
 pub use host::{Host, Module};
 pub use kinds::Call;
+pub use show::quoted;
 pub use string::JsStr;
 pub use value::{Key, ObjId, Res, StrId, Value};
 pub use vm::{Handle, Limits, Vm};

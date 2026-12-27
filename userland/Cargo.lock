@@ -297,6 +297,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bsh"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-collate",
+ "bu-diag",
+ "bu-glob",
+ "bu-jobs",
+ "bu-js",
+ "bu-nls",
+ "bu-prompt",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "bu"
 version = "0.1.5"
 dependencies = [
@@ -331,6 +347,7 @@ dependencies = [
  "blkid",
  "blockdev",
  "bracket",
+ "bsh",
  "bu-archive",
  "bu-diag",
  "bu-pager",
@@ -1262,6 +1279,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-glob"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-collate",
+ "bu-locale",
+]
+
+[[package]]
 name = "bu-harness"
 version = "0.1.0"
 dependencies = [
@@ -1365,6 +1391,15 @@ dependencies = [
  "bu-regex",
  "bu-sys",
  "bu-time",
+]
+
+[[package]]
+name = "bu-jobs"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-prompt",
+ "bu-sys",
 ]
 
 [[package]]
@@ -1617,6 +1652,8 @@ version = "0.1.0"
 dependencies = [
  "bu-color",
  "bu-locale",
+ "bu-sys",
+ "bu-terminfo",
 ]
 
 [[package]]
@@ -1715,7 +1752,9 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-fmt",
+ "bu-glob",
  "bu-inet",
+ "bu-jobs",
  "bu-lines",
  "bu-locale",
  "bu-nls",
@@ -1723,7 +1762,6 @@ dependencies = [
  "bu-regex",
  "bu-screen",
  "bu-sys",
- "bu-terminfo",
  "bu-time",
  "printf",
  "test",
@@ -1897,6 +1935,7 @@ dependencies = [
  "blkid",
  "blockdev",
  "bracket",
+ "bsh",
  "bunzip2",
  "bzcat",
  "bzcmp",
@@ -5391,6 +5430,7 @@ name = "nginx"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+ "bu-cipher",
  "bu-crypt",
  "bu-diag",
  "bu-flate",
@@ -5399,6 +5439,7 @@ dependencies = [
  "bu-pcre",
  "bu-sys",
  "bu-time",
+ "bu-tls",
  "libbreenix",
 ]
 

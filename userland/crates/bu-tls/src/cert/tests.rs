@@ -561,6 +561,7 @@ fn keys_of_every_kind() {
             }
             found.sort();
             assert_eq!(found, want, "{at}");
+            assert_eq!(own.schemes(modern), want, "{at}");
         }
     }
 }

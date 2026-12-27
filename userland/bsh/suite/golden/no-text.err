@@ -1,0 +1,2 @@
+{prog}: option -e needs one argument
+Try '{prog} --help' for more information.

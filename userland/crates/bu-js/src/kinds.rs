@@ -283,6 +283,8 @@ pub enum GenKind {
     Function,
     Async,
     Module,
+    /// A script that awaits. Its promise gets the value of the last statement as it is.
+    Script,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GenState {

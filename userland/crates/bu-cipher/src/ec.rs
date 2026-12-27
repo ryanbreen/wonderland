@@ -2,6 +2,10 @@
 //! Field elements use Montgomery form, while wire values and scalar bits use
 //! ordinary integers.
 use super::num::{same, Field, Num};
+use std::sync::{
+    atomic::{AtomicBool, Ordering::Relaxed},
+    OnceLock,
+};
 
 #[derive(Clone, Copy)]
 struct Affine<const N: usize>(Num<N>, Num<N>);
@@ -75,6 +79,24 @@ impl<const N: usize> Point<N> {
         (sum, dx.zero_bit() & dy.zero_bit())
     }
 
+    /// The sum with a point that `add` would have with 1 as its third number.
+    fn add_affine(self, other: Affine<N>, curve: &Curve<N>) -> Self {
+        let f = &curve.field;
+        let Self(x, y, z) = self;
+        let zz = f.square(z);
+        let dx = f.sub(f.mul(other.0, zz), x);
+        let dy = f.sub(f.mul(other.1, f.mul(zz, z)), y);
+        let hh = f.square(dx);
+        let hhh = f.mul(hh, dx);
+        let v = f.mul(x, hh);
+        let u = f.sub(f.sub(f.square(dy), hhh), f.twice(v));
+        Self(
+            u,
+            f.sub(f.mul(dy, f.sub(v, u)), f.mul(y, hhh)),
+            f.mul(z, dx),
+        )
+    }
+
     fn affine(self, f: &Field<N>) -> Affine<N> {
         let iz = f.inverse(self.2);
         let iz2 = f.square(iz);
@@ -96,6 +118,10 @@ pub struct Curve<const N: usize> {
     b: Num<N>,
     gx: Num<N>,
     gy: Num<N>,
+    /// Whether a secret number of times the generator was asked for before, and what makes that
+    /// quicker for those who ask again.
+    is_used: AtomicBool,
+    multiples: OnceLock<Vec<[Affine<N>; 15]>>,
 }
 
 impl<const N: usize> Curve<N> {
@@ -111,6 +137,41 @@ impl<const N: usize> Curve<N> {
 
     fn generator(&self) -> Affine<N> {
         Affine(self.gx, self.gy)
+    }
+    /// The generator times 1 to 15, then 2^8 times as much, 2^16 times, and so on.
+    fn multiples(&self) -> Vec<[Affine<N>; 15]> {
+        let f = &self.field;
+        let mut base = Point(self.gx, self.gy, f.one());
+        let mut points = Vec::new();
+        for _ in 0..8 * N {
+            let mut own = base;
+            for _ in 0..15 {
+                points.push(own);
+                own = own.plus(base, self);
+            }
+            for _ in 0..8 {
+                base = base.double(self);
+            }
+        }
+        // One inversion serves all: that of the product (Montgomery).
+        let mut all = f.one();
+        let mut before = Vec::new();
+        for Point(_, _, z) in &points {
+            before.push(all);
+            all = f.mul(all, *z);
+        }
+        let mut inverse = f.inverse(all);
+        let mut out = vec![[self.generator(); 15]; 8 * N];
+        let slots = out.as_flattened_mut().iter_mut().rev();
+        for ((slot, Point(x, y, z)), before) in
+            slots.zip(points.iter().rev()).zip(before.iter().rev())
+        {
+            let own = f.mul(inverse, *before);
+            inverse = f.mul(inverse, *z);
+            let square = f.square(own);
+            *slot = Affine(f.mul(*x, square), f.mul(*y, f.mul(own, square)));
+        }
+        out
     }
 
     // RFC 8446 §4.2.8.2. Uncompressed finite points only. Each group
@@ -370,6 +431,38 @@ impl<const N: usize> Secret<N> {
         acc.affine(&curve.field)
     }
 
+    /// The generator as often as this secret number says.
+    fn generated(&self) -> Affine<N> {
+        let curve = self.1;
+        // What makes it quicker takes longer to make than this takes once.
+        if !curve.is_used.swap(true, Relaxed) {
+            return self.multiply(curve.generator());
+        }
+        let multiples = curve.multiples.get_or_init(|| curve.multiples());
+        let mut acc = Point::INFINITY;
+        for shift in [4, 0] {
+            if shift == 0 {
+                acc = (0..4).fold(acc, |acc, _| acc.double(curve));
+            }
+            for (i, multiples) in multiples.iter().enumerate() {
+                let digit = self.0 .0[i / 8] >> (8 * (i % 8) + shift) & 15;
+                // Every entry is read here too.
+                let mut own = multiples[0];
+                for (j, other) in (1..).zip(multiples) {
+                    let is_it = same(digit, j);
+                    own = Affine(own.0.select(other.0, is_it), own.1.select(other.1, is_it));
+                }
+                // The two are never the same point: as numbers, the first has zeros where the
+                // second has its digit, and both together are at most the number itself.
+                let sum = acc.add_affine(own, curve);
+                acc = sum
+                    .select(Point(own.0, own.1, curve.field.one()), acc.2.zero_bit())
+                    .select(acc, same(digit, 0));
+            }
+        }
+        acc.affine(&curve.field)
+    }
+
     /// A number in as many bytes as a coordinate has.
     fn bytes(&self, x: Num<N>) -> Vec<u8> {
         let mut out = vec![0; 8 * N];
@@ -379,7 +472,7 @@ impl<const N: usize> Secret<N> {
 }
 impl<const N: usize> Scalar for Secret<N> {
     fn public(&self) -> Vec<u8> {
-        let Affine(x, y) = self.multiply(self.1.generator());
+        let Affine(x, y) = self.generated();
         [vec![4], self.bytes(x), self.bytes(y)].concat()
     }
     fn secret(&self) -> Vec<u8> {
@@ -419,7 +512,7 @@ impl<const N: usize> Scalar for Secret<N> {
                 }
             }
             if let Some(nonce) = Self::key(&t, self.1) {
-                let r = nonce.multiply(self.1.generator()).0.reduce(0, n.m);
+                let r = nonce.generated().0.reduce(0, n.m);
                 let sum = n.add(z, n.mul(n.encode(r), self.0));
                 let s = n.mul(n.inverse(n.encode(nonce.0)), sum);
                 if r != Num::ZERO && s != Num::ZERO {
@@ -467,6 +560,8 @@ pub static P256: Curve<4> = Curve {
         0x8ee7eb4a7c0f9e16,
         0x4fe342e2fe1a7f9b,
     ]),
+    is_used: AtomicBool::new(false),
+    multiples: OnceLock::new(),
 }
 .ready();
 
@@ -514,6 +609,8 @@ pub static P384: Curve<6> = Curve {
         0x5d9e98bf9292dc29,
         0x3617de4a96262c6f,
     ]),
+    is_used: AtomicBool::new(false),
+    multiples: OnceLock::new(),
 }
 .ready();
 
@@ -532,6 +629,8 @@ pub static BRAINPOOL_P256: Curve<4> = Curve {
     b: Num::hex("26dc5c6ce94a4b44f330b5d9bbd77cbf958416295cf7e1ce6bccdc18ff8c07b6"),
     gx: Num::hex("8bd2aeb9cb7e57cb2c4b482ffc81b7afb9de27e1e3bd23c23a4453bd9ace3262"),
     gy: Num::hex("547ef835c3dac4fd97f8461a14611dc9c27745132ded8e545c1d54c72f046997"),
+    is_used: AtomicBool::new(false),
+    multiples: OnceLock::new(),
 }
 .ready();
 
@@ -556,6 +655,8 @@ pub static BRAINPOOL_P384: Curve<6> = Curve {
     gy: Num::hex(
         "8abe1d7520f9c2a45cb1eb8e95cfd55262b70b29feec5864e19c054ff99129280e4646217791811142820341263c5315",
     ),
+    is_used: AtomicBool::new(false),
+    multiples: OnceLock::new(),
 }
 .ready();
 
@@ -580,6 +681,8 @@ pub static BRAINPOOL_P512: Curve<8> = Curve {
     gy: Num::hex(
         "7dde385d566332ecc0eabfa9cf7822fdf209f70024a57b1aa000c55b881f8111b2dcde494a5f485e5bca4bd88a2763aed1ca2b2fa8f0540678cd1e0f3ad80892",
     ),
+    is_used: AtomicBool::new(false),
+    multiples: OnceLock::new(),
 }
 .ready();
 
@@ -602,6 +705,8 @@ pub static P521: Curve<9> = Curve {
     gy: Num::hex(
         "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650",
     ),
+    is_used: AtomicBool::new(false),
+    multiples: OnceLock::new(),
 }
 .ready();
 
@@ -682,6 +787,12 @@ fn sums_of_two_points() {
         for (u, v, q) in cases {
             let Affine(x, y) = Secret(q, curve).multiply(curve.generator());
             let f = &curve.field;
+            // The same with the multiples that stay.
+            for k in [u, v, q] {
+                let own = Secret(k, curve).generated();
+                let want = Secret(k, curve).multiply(curve.generator());
+                assert!(own.0 == want.0 && own.1 == want.1);
+            }
             let own = curve.both(u, v, Affine(f.encode(x), f.encode(y)));
             let total = n.add(u, n.mul(n.encode(v), q));
             if total == Num::ZERO {

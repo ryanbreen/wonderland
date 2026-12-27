@@ -1,0 +1,72 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 11 8 visible true
+1|bsh /> 1 + 2
+2|3
+3|bsh /> "hello".toUpperCase()
+4|'HELLO'
+5|bsh /> let a = [1, 2, 3]
+6|bsh /> a.map(x => x * 2)
+7|[2, 4, 6]
+8|bsh /> let a = 5
+9|bsh /> a
+10|5
+11|bsh />
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 21 8 visible true
+1|bsh /> 1 + 2
+2|3
+3|bsh /> "hello".toUpperCase()
+4|'HELLO'
+5|bsh /> let a = [1, 2, 3]
+6|bsh /> a.map(x => x * 2)
+7|[2, 4, 6]
+8|bsh /> let a = 5
+9|bsh /> a
+10|5
+11|bsh /> alias say='echo said'; alias ll='say long'
+12|bsh /> ll 'a  b'
+13|said long a  b
+14|bsh /> echo text | cat
+15|text
+16|bsh /> no-such-program x
+17|bsh: no-such-program: command not found
+18|bsh /> nothing.x
+19|bsh: prompt:1:1: ReferenceError: nothing is not defined
+20|bsh /> undefined
+21|bsh />
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 22 1 visible true
+1|bsh /> 1 + 2
+2|3
+3|bsh /> "hello".toUpperCase()
+4|'HELLO'
+5|bsh /> let a = [1, 2, 3]
+6|bsh /> a.map(x => x * 2)
+7|[2, 4, 6]
+8|bsh /> let a = 5
+9|bsh /> a
+10|5
+11|bsh /> alias say='echo said'; alias ll='say long'
+12|bsh /> ll 'a  b'
+13|said long a  b
+14|bsh /> echo text | cat
+15|text
+16|bsh /> no-such-program x
+17|bsh: no-such-program: command not found
+18|bsh /> nothing.x
+19|bsh: prompt:1:1: ReferenceError: nothing is not defined
+20|bsh /> undefined
+21|bsh /> exit 4

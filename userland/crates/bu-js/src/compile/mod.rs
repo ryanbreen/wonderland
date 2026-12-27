@@ -117,6 +117,8 @@ pub struct Compiler<'h> {
     f: State,
     /// What an eval may do outside the functions of this text.
     outer: EvalInfo,
+    /// The host wants to know which promises a statement leaves alone.
+    drops: bool,
 }
 
 type Out<T = ()> = Parsed<T>;
@@ -160,13 +162,20 @@ impl State {
 }
 
 impl<'h> Compiler<'h> {
-    pub fn new(heap: &'h mut Heap, scopes: Scopes, source: Rc<Source>, outer: EvalInfo) -> Self {
+    pub fn new(
+        heap: &'h mut Heap,
+        scopes: Scopes,
+        source: Rc<Source>,
+        outer: EvalInfo,
+        drops: bool,
+    ) -> Self {
         Self {
             heap,
             scopes,
             source,
             f: State::new(0, FuncKind::Normal, false),
             outer,
+            drops,
         }
     }
 

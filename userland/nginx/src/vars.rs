@@ -173,7 +173,9 @@ impl Exchange {
             Var::RequestUri => Some(request.target())
                 .filter(|target| !target.is_empty())
                 .map(<[u8]>::to_vec),
-            Var::Scheme => Some(b"http".into()),
+            Var::Scheme => Some(self.link.scheme().into()),
+            Var::Https => Some(if self.link.has_tls() { &b"on"[..] } else { b"" }.into()),
+            Var::Tls(fact) => fact.of(self.link.agreed.get()?),
             Var::ServerAddr => Some(match &self.link.address {
                 Address::Local(_) => self.link.address.to_string().into(),
                 Address::Net(address) => {

@@ -5,12 +5,10 @@ use crate::{
     builtins::usage,
     complete::Words,
     input::Input,
-    jobs::change_modes,
     pattern::Charset,
     prompt::plain,
     shell::{Flow, Opt, Shell, Unwind},
     toggles::Toggle,
-    traps::Traps,
 };
 use bu_diag::{file_error, FAILURE};
 use bu_prompt::{
@@ -19,18 +17,18 @@ use bu_prompt::{
     history::History,
     init::{self, Surroundings, Target},
     keymap::Binding,
-    keys::{self, PASTE, PASTE_END},
-    screen::{Screen, Shape},
-    settings::{Bell, Switch},
+    keys,
+    screen::Screen,
+    settings::Switch,
+    terminal::{after_signal, ready, told_window, window, Drawing, Output, Raw},
 };
 use bu_sys::{
-    screen::{poll_input, DISABLED, VDISCARD},
+    screen::DISABLED,
     shell as sys,
     signal::SIGINT,
-    terminal::{cc, iflag, lflag, window_size},
-    terminal_attributes, Termios,
+    terminal::{cc, lflag},
+    terminal_attributes,
 };
-use bu_terminfo::Entry;
 use std::{
     collections::VecDeque,
     ffi::OsStr,
@@ -43,17 +41,6 @@ use std::{
 const INIT: &[u8] = b"/etc/inputrc";
 
 const PROMPT_COMMAND: &str = "PROMPT_COMMAND";
-
-/// How long input after the signal of a key can take to come, if it was
-/// pasted with it: the first byte, one after others, and one in a paste.
-const REST: [Duration; 3] = [
-    Duration::from_millis(20),
-    Duration::from_millis(50),
-    Duration::from_secs(2),
-];
-
-/// How long the screen shows a visible bell.
-const FLASH: Duration = Duration::from_millis(100);
 
 /// What bash needs for its command lines.
 #[derive(Default)]
@@ -95,209 +82,12 @@ pub enum Typed {
     Signal,
 }
 
-/// The terminal while the editor has it. The old modes come back with the
-/// end of this value.
-struct Raw {
-    normal: Termios,
-    modes: Termios,
-}
-
-impl Raw {
-    fn new(normal: Termios, hidden: bool, bash: bool) -> io::Result<Self> {
-        let mut modes = normal;
-        if hidden {
-            modes.c_lflag &= !lflag::ECHOK;
-        }
-        modes.c_lflag &= !(lflag::ICANON | lflag::ECHO);
-        if bash {
-            modes.c_iflag &= !(iflag::ICRNL | iflag::INLCR);
-        }
-        (modes.c_cc[cc::VMIN], modes.c_cc[cc::VTIME]) = (1, 0);
-        // The editor has keys of its own for these.
-        modes.c_cc[cc::VLNEXT] = DISABLED;
-        modes.c_cc[VDISCARD] = DISABLED;
-        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-        {
-            modes.c_cc[cc::VDSUSP] = DISABLED;
-        }
-        let raw = Self { normal, modes };
-        raw.set()?;
-        Ok(raw)
+impl Output for Shell {
+    fn show(&self, text: &[u8]) {
+        self.error_text(text);
     }
-
-    fn set(&self) -> io::Result<()> {
-        change_modes(io::stdin().as_fd(), &self.modes)
-    }
-}
-
-impl Drop for Raw {
-    fn drop(&mut self) {
-        // If the terminal is gone, the next read says so.
-        let _ = change_modes(io::stdin().as_fd(), &self.normal);
-    }
-}
-
-fn told_window() -> bu_sys::terminal::Winsize {
-    let size = window_size(io::stdin().as_fd());
-    let size = size.or_else(|_| window_size(io::stderr().as_fd()));
-    size.unwrap_or_default()
-}
-
-/// The rows and the columns of the screen. A terminal such as a serial line
-/// does not tell them, and counts as one of the usual size.
-fn window() -> (usize, usize) {
-    let size = told_window();
-    let or = |count: u16, usual| match count {
-        0 => usual,
-        count => count.into(),
-    };
-    (or(size.ws_row, 24), or(size.ws_col, 80))
-}
-
-/// Drop the rest of a paste after a key in it sent a signal, because the
-/// terminal dropped its start. Other input comes back.
-fn after_signal(first: Option<u8>, mut pastes: bool, traps: &mut Traps) -> io::Result<Bytes> {
-    let mut text: Bytes = first.into_iter().collect();
-    loop {
-        if text.ends_with(PASTE_END) {
-            let starts = text.windows(PASTE.len()).rposition(|part| part == PASTE);
-            if pastes || starts.is_none() {
-                text.clear();
-                pastes = false;
-            }
-        }
-        let time = match (pastes, text.is_empty()) {
-            (true, _) => REST[2],
-            (_, false) => REST[1],
-            _ => REST[0],
-        };
-        let mut byte = [0];
-        if !ready(time)? {
-            // The next one in the same paste ends the wait as well.
-            if traps.key_signaled() {
-                continue;
-            }
-            return Ok(if pastes { Bytes::new() } else { text });
-        }
-        match sys::read(0, &mut byte) {
-            Ok(0) => return Ok(text),
-            Ok(_) => text.push(byte[0]),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-fn ready(timeout: Duration) -> io::Result<bool> {
-    match poll_input(Some(io::stdin().as_fd()), timeout) {
-        // The caller looks for signals before it reads.
-        Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(false),
-        result => result,
-    }
-}
-
-/// The line on the screen while it is edited.
-struct Drawing<'a> {
-    editor: &'a mut Editor,
-    screen: Screen,
-    out: Bytes,
-    /// Whether text of the editor is below the line, which waits for keys.
-    below: bool,
-    plain: bool,
-    paste: bool,
-    hidden: bool,
-}
-
-impl Drawing<'_> {
-    fn shape(&self) -> Shape {
-        Shape {
-            rows: self.editor.size.0,
-            columns: self.editor.size.1,
-            bytewise: self.editor.bytewise,
-            octal: !self.editor.settings.is(Switch::OutputMeta),
-            plain: self.plain,
-            scrolls: self.editor.settings.is(Switch::HorizontalScrollMode)
-                || self.editor.size.0 == 1,
-        }
-    }
-
-    fn start(&mut self) {
-        let prompt = self.editor.full_prompt();
-        self.screen.start(&prompt, self.shape(), &mut self.out);
-        self.below = false;
-    }
-
-    fn draw(&mut self) {
-        if !self.below {
-            let (prompt, mut line, mut point, region) = self.editor.view();
-            if self.hidden {
-                (line, point) = (Vec::new(), 0);
-            }
-            let settings = &self.editor.settings;
-            self.screen.colors.clone_from(&settings.colors);
-            let shows = settings.colors[0]
-                .as_ref()
-                .map_or(true, |own| !own.is_empty());
-            let region = if shows && settings.is(Switch::EnableActiveRegion) {
-                region
-            } else {
-                0..0
-            };
-            self.screen
-                .draw(&prompt, &line, point, region, &mut self.out);
-        }
-    }
-
-    /// Draw the line, and go to the row after it.
-    fn finish(&mut self) {
-        if !self.below {
-            self.draw();
-            self.screen.finish(&mut self.out);
-        }
-    }
-
-    /// Remove the line, for a new start in its place.
-    fn erase(&mut self) {
-        if !self.below {
-            self.screen.erase(&mut self.out);
-            self.screen.begin(self.shape());
-        }
-        self.below = false;
-    }
-
-    /// Let the terminal tell a paste from typing, or no longer.
-    fn mark_pastes(&mut self, on: bool) {
-        if self.paste {
-            self.out.extend(if on {
-                &b"\x1b[?2004h"[..]
-            } else {
-                b"\x1b[?2004l\r"
-            });
-        }
-    }
-
-    fn write(&mut self, shell: &Shell) {
-        let bells = self.editor.take_bells();
-        let flash = (bells > 0 && self.editor.settings.bell == Bell::Visible)
-            .then(|| shell.value(b"TERM"))
-            .flatten()
-            .and_then(|name| Entry::load(OsStr::from_bytes(&name)).ok())
-            .and_then(|entry| entry.text("flash").map(<[u8]>::to_vec));
-        if let Some(flash) = flash {
-            // The two parts are the start and the end of the flash.
-            let at = flash.windows(2).position(|part| part == b"$<");
-            let (start, end) = flash.split_at(at.unwrap_or(flash.len()));
-            shell.error_text(&[&std::mem::take(&mut self.out)[..], start].concat());
-            if !end.is_empty() {
-                std::thread::sleep(FLASH);
-                self.out.extend(bu_terminfo::unpadded(end));
-            }
-        } else {
-            self.out.extend(std::iter::repeat_n(7, bells));
-        }
-        if !self.out.is_empty() {
-            shell.error_text(&std::mem::take(&mut self.out));
-        }
+    fn terminal(&self) -> Option<Bytes> {
+        self.value(b"TERM")
     }
 }
 
@@ -955,7 +745,7 @@ impl Shell {
     /// Go on after a key sent a signal. What was typed after it waits in the
     /// editor, and what was pasted with it is gone.
     fn follow_signal(&mut self, editor: &mut Editor, first: Option<u8>) -> io::Result<()> {
-        let rest = after_signal(first, editor.is_pasting(), &mut self.traps)?;
+        let rest = after_signal(first, editor.is_pasting(), || self.traps.key_signaled())?;
         editor.drop_paste();
         editor.queue_all(&rest);
         Ok(())

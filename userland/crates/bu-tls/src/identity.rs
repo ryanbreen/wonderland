@@ -37,6 +37,12 @@ impl std::fmt::Display for IdentityError {
 }
 impl std::error::Error for IdentityError {}
 
+/// All ones for zero, and zero for anything else, without a branch.
+fn zeros(byte: u8) -> u8 {
+    let wide = std::hint::black_box(u16::from(byte)).wrapping_sub(1);
+    (wide >> 8) as u8
+}
+
 impl Identity {
     /// Read PEM or DER files. The key can be in the same file as the
     /// certificates.
@@ -87,6 +93,16 @@ impl Identity {
         Ok(Self { chain, key })
     }
 
+    /// Whether the certificate of its issuer comes with it.
+    pub fn has_issuer(&self) -> bool {
+        self.chain.len() > 1
+    }
+    /// Whether its certificate names a server that knows its status, by OCSP.
+    pub fn has_responder(&self) -> bool {
+        self.chain
+            .first()
+            .is_some_and(|raw| cert::has_responder(raw))
+    }
     /// Whether its key is shorter than what most servers count.
     pub fn weak(&self) -> bool {
         let own = self.chain.first().and_then(|raw| leaf_key(raw));
@@ -95,10 +111,13 @@ impl Identity {
 
     /// What a scheme means for this key, or None if the two do not go together.
     fn algorithm(&self, scheme: u16, modern: bool) -> Option<Algorithm> {
-        let own = leaf_key(self.chain.first()?)?;
-        let algorithm = fitting(scheme, &own, modern)?;
+        self.fit(scheme, &leaf_key(self.chain.first()?)?, modern)
+    }
+    /// The same, with the key of the certificate at hand.
+    fn fit(&self, scheme: u16, own: &Key, modern: bool) -> Option<Algorithm> {
+        let algorithm = fitting(scheme, own, modern)?;
         let fits = match (&self.key, algorithm, own) {
-            (_, Algorithm::Pss(bits), Key::Pss(_, _, Some(only))) if bits != only => false,
+            (_, Algorithm::Pss(bits), Key::Pss(_, _, Some(only))) if bits != *only => false,
             (Private::Rsa(key), Algorithm::Pss(bits), _) => roomy(key.bits(), bits),
             _ => true,
         };
@@ -112,6 +131,14 @@ impl Identity {
             .find(|scheme| self.algorithm(*scheme, modern).is_some())
     }
 
+    /// All schemes that this key can use. Those that `fitting` knows are in this range.
+    pub(super) fn schemes(&self, modern: bool) -> Vec<u16> {
+        let own = self.chain.first().and_then(|raw| leaf_key(raw));
+        let fits = |scheme: &u16| own.as_ref().and_then(|own| self.fit(*scheme, own, modern));
+        let all = 0x300..0x900;
+        all.filter(|scheme| fits(scheme).is_some()).collect()
+    }
+
     /// Read what a client encrypted with this RSA key (RFC 8017 section 7.2.2). A
     /// real server must not tell whether that went well (RFC 5246 section 7.4.7.1).
     #[cfg(any(test, feature = "fixture"))]
@@ -123,6 +150,36 @@ impl Identity {
         let text = text.strip_prefix(&[0, 2])?;
         let end = text.iter().position(|b| *b == 0).filter(|end| *end >= 8)?;
         Some(text[end + 1..].to_vec())
+    }
+
+    /// The secret that a client chose for TLS 1.2 and encrypted with this RSA key, in which the
+    /// version that it offered stands. If anything is wrong with it, the secret is another one,
+    /// made from RANDOM, so that the handshake fails at its end, and nobody learns from the time
+    /// or from an alert what was wrong (RFC 5246 section 7.4.7.1).
+    pub(super) fn unsealed(&self, sealed: &[u8], version: u16, random: [u8; 48]) -> [u8; 48] {
+        let mut secret = random;
+        let Private::Rsa(key) = &self.key else {
+            return secret;
+        };
+        // What the client sent is known to all, and so is whether it can be a number of that size.
+        let (modulus, _) = key.public();
+        if sealed.len() != modulus.len() || sealed >= modulus {
+            return secret;
+        }
+        let text = key.sign(sealed);
+        let (padding, own) = text.split_at(text.len() - 48);
+        let (front, zero) = padding.split_at(padding.len() - 1);
+        let version = version.to_be_bytes();
+        let mut wrong =
+            front[0] | front[1] ^ 2 | zero[0] | own[0] ^ version[0] | own[1] ^ version[1];
+        for byte in &front[2..] {
+            wrong |= zeros(*byte);
+        }
+        let good = zeros(std::hint::black_box(wrong));
+        for (out, own) in secret.iter_mut().zip(own) {
+            *out = std::hint::black_box(*out & !good | own & good);
+        }
+        secret
     }
 
     /// Sign with a scheme that `scheme` chose.

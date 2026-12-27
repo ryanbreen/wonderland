@@ -10,8 +10,15 @@ use crate::{
     request::{decode, encode, Escaped, Length, Request},
     value::{Part, Value, Var},
 };
+use bu_tls::server::Agreed;
 use std::{
-    cell::Cell, collections::VecDeque, fs::File, io, net::SocketAddr, path::Path, rc::Rc,
+    cell::{Cell, OnceCell},
+    collections::VecDeque,
+    fs::File,
+    io,
+    net::SocketAddr,
+    path::Path,
+    rc::Rc,
     time::Instant,
 };
 
@@ -26,8 +33,19 @@ pub struct Link {
     pub requests: Cell<usize>,
     /// Whether the request came along with the one before it.
     pub pipelined: Cell<bool>,
+    /// What came of the handshake, with TLS.
+    pub agreed: OnceCell<Agreed>,
 }
 impl Link {
+    pub fn has_tls(&self) -> bool {
+        self.agreed.get().is_some()
+    }
+    pub fn scheme(&self) -> &'static [u8] {
+        match self.has_tls() {
+            true => b"https",
+            false => b"http",
+        }
+    }
     /// The address of the client, as the logs show it.
     pub fn client(&self) -> String {
         match self.peer {

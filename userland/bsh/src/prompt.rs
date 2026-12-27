@@ -1,0 +1,568 @@
+//! A session at a terminal: the prompt, the line that the user edits, and the history.
+use crate::{
+    complete::Words,
+    library,
+    lines::Line,
+    session::{path, Shell},
+    text::{from_js, shown, to_js, Bytes},
+};
+use bu_diag::file_error;
+use bu_js::{JsStr, Value, Vm};
+use bu_prompt::{
+    editor::{Editor, Step},
+    file,
+    history::{Entry, History},
+    init::{self, Surroundings, Target},
+    screen::Screen,
+    settings::Switch,
+    terminal::{after_signal, change_modes, ready, window, Drawing, Output, Raw},
+};
+use bu_sys::{
+    screen::DISABLED,
+    shell as sys,
+    terminal::{cc, lflag},
+    terminal_attributes,
+};
+use std::{collections::VecDeque, fs, io, os::fd::AsFd, time::Duration};
+
+/// The most commands that the history keeps.
+const MOST: usize = 1000;
+/// The init file of the system for the editor.
+const INIT: &[u8] = b"/etc/inputrc";
+const MORE: &[u8] = b"... ";
+
+/// Why the editor stopped.
+enum Typed {
+    Line(Bytes),
+    End,
+    Signal,
+}
+
+impl Output for Shell {
+    fn show(&self, text: &[u8]) {
+        self.error_text(text);
+    }
+    fn terminal(&self) -> Option<Bytes> {
+        self.variable(b"TERM")
+    }
+}
+
+/// The lines of the user.
+struct Typing {
+    editor: Editor,
+    /// Whether the editor can have the terminal.
+    edits: bool,
+    /// Lines that came with the last one.
+    ahead: VecDeque<Bytes>,
+}
+
+/// Read commands from the user until the end.
+pub fn run(shell: &Shell, vm: &mut Vm) {
+    shell.load_history();
+    let mut typing = Typing {
+        editor: Editor::default(),
+        edits: bu_sys::isatty_fd(0),
+        ahead: VecDeque::new(),
+    };
+    typing.prepare(shell);
+    loop {
+        shell.forget_interrupt();
+        shell.interrupted.set(false);
+        shell.tell_news();
+        let line = match typing.command(shell, vm) {
+            Ok(Some(line)) => line,
+            // At the end of the input, and after an error, there is nothing more to read.
+            Ok(None) | Err(_) if shell.leaving.get().is_some() => return,
+            Ok(None) if shell.interrupted.get() => {
+                shell.status.set(130);
+                continue;
+            }
+            Ok(None) => {
+                if shell.warns_of_jobs() {
+                    continue;
+                }
+                return;
+            }
+            Err(error) => {
+                shell.complain(&format!("standard input: {}", file_error(&error)));
+                shell.status.set(1);
+                return;
+            }
+        };
+        if line.trim_ascii().is_empty() {
+            continue;
+        }
+        shell.forget_warning();
+        shell.record(&line);
+        shell.run_typed(vm, &line);
+        shell.remember(&line);
+        if shell.leaving.get().is_some() {
+            if !shell.warns_of_jobs() {
+                return;
+            }
+            shell.leaving.set(None);
+        }
+    }
+}
+
+impl Shell {
+    /// Run a line that somebody typed, and show its value.
+    pub fn run_typed(&self, vm: &mut Vm, line: &[u8]) {
+        let before = self.runs.borrow().clone();
+        self.typed.set(true);
+        self.dropped.set(None);
+        let mut result = self.run_line(vm, "prompt", line);
+        if let (Ok(value), Some(promise)) = (&mut result, self.dropped.take()) {
+            // The user waits for what a line leaves alone, and sees what comes of it.
+            let own = match value {
+                Some(value) => vm.is_promise(*value) == Some(promise),
+                None => false,
+            };
+            match self.finish_promise(vm, promise) {
+                Ok(v) if own => *value = Some(v),
+                Ok(_) => {}
+                Err(error) => result = Err(error),
+            }
+        }
+        self.typed.set(false);
+        let mut value = self.conclude(vm, result);
+        if self.leaving.get().is_none() && !self.interrupted.get() {
+            // What a promise that settled asks for runs before the next line.
+            let held = value.map(|v| vm.keep(v));
+            let turned = self.turn(vm);
+            held.into_iter().for_each(|v| vm.release(v));
+            if let Err(error) = turned {
+                self.conclude(vm, Err(error));
+                value = None;
+            }
+        }
+        if let Some(v) = value.filter(|v| v.is_object()) {
+            let done = library::finished(self, vm, v);
+            value = self.conclude(vm, done.map(Some));
+        }
+        if self.interrupted.get() {
+            self.interrupt_all(&before);
+            self.forget_interrupt();
+            // The line that the key left is over.
+            if self.is_in_front() {
+                self.error_text(b"\n");
+            }
+        }
+        if let Some(v) = value.filter(|v| !v.is_undefined()) {
+            let mut text = from_js(&JsStr::from(&*vm.show(v)));
+            text.push(b'\n');
+            self.write(&text);
+        }
+        self.flush();
+    }
+
+    // The history.
+
+    fn load_history(&self) {
+        self.history.borrow_mut().set_limit(Some(MOST));
+        let Some(home) = self.own_home() else {
+            return;
+        };
+        let name = path(&home).join(".bsh_history");
+        let text = fs::read(&name).unwrap_or_default();
+        let mut past = self.history.borrow_mut();
+        let mut lines = file::lines(&text).into_iter().peekable();
+        while let Some(line) = lines.next() {
+            let mut own = line.to_vec();
+            // The other lines of a command start with a NUL, which no command has.
+            while let Some(more) = lines.next_if(|line| line.starts_with(b"\0")) {
+                own.push(b'\n');
+                own.extend(&more[1..]);
+            }
+            if !own.is_empty() {
+                past.push(Entry::new(&own, None));
+            }
+        }
+        *self.history_file.borrow_mut() = Some(name);
+    }
+    /// Add a line to the file before it runs, so that no end of the session loses it.
+    fn record(&self, line: &[u8]) {
+        let Some(name) = self.history_file.borrow().clone() else {
+            return;
+        };
+        let line = line
+            .split(|b| *b == b'\n')
+            .collect::<Vec<_>>()
+            .join(&b"\n\0"[..]);
+        let written = file::append(&name, &[&line[..], b"\n"].concat()).and_then(|()| {
+            match self.history.borrow().len() + 1 >= MOST {
+                true => file::shorten(&name, MOST),
+                false => Ok(()),
+            }
+        });
+        if let Err(error) = written {
+            self.complain(&format!("{}: {}", name.display(), file_error(&error)));
+            // Once is enough.
+            *self.history_file.borrow_mut() = None;
+        }
+    }
+    /// Let the lines after this one see it.
+    fn remember(&self, line: &[u8]) {
+        if !self.cleared.take() {
+            self.history.borrow_mut().push(Entry::new(line, None));
+        }
+    }
+    pub fn clear_history(&self) -> Result<(), String> {
+        self.history.borrow_mut().clear();
+        self.cleared.set(true);
+        let name = self.history_file.borrow().clone();
+        let Some(name) = name.filter(|name| name.exists()) else {
+            return Ok(());
+        };
+        file::replace(&name, b"", None)
+            .map_err(|error| format!("{}: {}", name.display(), file_error(&error)))
+    }
+
+    /// The prompt, which a function of that name can make.
+    fn prompt(&self, vm: &mut Vm) -> Bytes {
+        if let Some(own) = vm.variable("prompt") {
+            let made = if vm.is_callable(own) {
+                vm.call(own, Value::Undefined, &[])
+            } else {
+                Ok(own)
+            };
+            match made {
+                Ok(Value::Undefined) => {}
+                Ok(v) => {
+                    if let Ok(text) = vm.to_str(v) {
+                        return from_js(&text);
+                    }
+                }
+                Err(Value::Empty) => {}
+                Err(error) => self.report(vm, error),
+            }
+        }
+        // The last name of the directory is enough for a line, and `pwd` has the others.
+        let own = self.directory.borrow();
+        let name = own
+            .rsplit(|b| *b == b'/')
+            .next()
+            .filter(|name| !name.is_empty());
+        format!("bsh {}> ", shown(name.unwrap_or(b"/"))).into()
+    }
+}
+
+/// What came while the editor waited.
+enum Waited {
+    Key(u8),
+    Again,
+    End,
+    Signal,
+}
+
+impl Typing {
+    fn prepare(&mut self, shell: &Shell) {
+        self.editor.prepare();
+        self.editor.follow_locale(false);
+        self.editor.set_vi(false);
+        self.editor.target = Target {
+            mode: self.editor.mode,
+            start: b"",
+        };
+        self.read_init(shell);
+    }
+    fn read_init(&mut self, shell: &Shell) {
+        let home = shell.home(b"").unwrap_or_default();
+        let named = shell.variable(b"INPUTRC").filter(|name| !name.is_empty());
+        let own = [&home[..], b"/.inputrc"].concat();
+        let own = named.or_else(|| path(&own).exists().then_some(own));
+        let own = own.unwrap_or_else(|| INIT.to_vec());
+        let read = |name: &[u8]| {
+            let name = match name.strip_prefix(b"~/") {
+                Some(rest) => [&home[..], b"/", rest].concat(),
+                None => name.to_vec(),
+            };
+            fs::read(path(&name)).ok()
+        };
+        // Without a file, the editor has its own bindings.
+        let Some(text) = read(&own) else { return };
+        let terminal = shell.variable(b"TERM").unwrap_or_default();
+        let around = Surroundings {
+            application: "bsh",
+            terminal: &terminal,
+            read: &read,
+        };
+        let list = &mut *shell.history.borrow_mut();
+        let messages = init::read(&mut self.editor, list, &own, &text, &around);
+        shell.error_text(&messages);
+    }
+
+    /// Read a command, with the lines that it goes on in. Nothing comes at the end, and after
+    /// Ctrl-C.
+    fn command(&mut self, shell: &Shell, vm: &mut Vm) -> io::Result<Option<Bytes>> {
+        let mut whole = Bytes::new();
+        loop {
+            let line = match self.ahead.pop_front() {
+                Some(line) => line,
+                None => {
+                    let prompt = match whole.is_empty() {
+                        true => shell.prompt(vm),
+                        false => MORE.to_vec(),
+                    };
+                    match self.read(shell, vm, prompt)? {
+                        Typed::Line(line) => line,
+                        Typed::Signal => {
+                            self.ahead.clear();
+                            shell.interrupted.set(true);
+                            return Ok(None);
+                        }
+                        // What there is runs, and says what is missing.
+                        Typed::End if !whole.is_empty() => return Ok(Some(whole)),
+                        Typed::End => return Ok(None),
+                    }
+                }
+            };
+            shell.typed.set(true);
+            // A command ends with its line, also if JavaScript could read the lines as its own.
+            let several = line.contains(&b'\n')
+                && whole.is_empty()
+                && (vm.check(to_js(&line)).is_err() || shell.is_command(vm, &line));
+            shell.typed.set(false);
+            if several {
+                // Several commands were pasted.
+                let lines = line.split(|b| *b == b'\n').map(<[u8]>::to_vec);
+                let lines: Vec<_> = lines.collect();
+                for line in lines.into_iter().rev() {
+                    self.ahead.push_front(line);
+                }
+                continue;
+            }
+            if !whole.is_empty() {
+                whole.push(b'\n');
+            }
+            whole.extend(line);
+            shell.typed.set(true);
+            let kind = shell.read_line(vm, &whole);
+            shell.typed.set(false);
+            if !matches!(kind, Line::Unfinished | Line::Open) {
+                if kind == Line::Script && !self.ahead.is_empty() {
+                    if vm.check(to_js(&whole)).is_err() {
+                        // The next lines could belong to this one, and not be commands.
+                        self.ahead.clear();
+                        shell.complain("the rest of the paste does not run, after this error:");
+                    }
+                }
+                return Ok(Some(whole));
+            }
+        }
+    }
+
+    fn read(&mut self, shell: &Shell, vm: &mut Vm, prompt: Bytes) -> io::Result<Typed> {
+        shell.flush();
+        if !self.edits {
+            shell.error_text(&prompt);
+            return Ok(match shell.read_plain_line()? {
+                Some(line) => Typed::Line(line),
+                None if shell.is_interrupted() => Typed::Signal,
+                None => {
+                    shell.error_text(b"\n");
+                    Typed::End
+                }
+            });
+        }
+        let mut list = shell.history.take();
+        list.forget();
+        let result = self.edit(shell, vm, &mut list, prompt);
+        *shell.history.borrow_mut() = list;
+        result
+    }
+
+    /// Edit one line at the terminal.
+    fn edit(
+        &mut self,
+        shell: &Shell,
+        vm: &mut Vm,
+        list: &mut History,
+        prompt: Bytes,
+    ) -> io::Result<Typed> {
+        let normal = terminal_attributes(io::stdin().as_fd())?;
+        let special = |index: usize| Some(normal.c_cc[index]).filter(|&b| b != DISABLED);
+        let specials = [cc::VERASE, cc::VKILL, cc::VLNEXT, cc::VWERASE].map(special);
+        self.editor.bind_specials(specials);
+        self.editor.size = window();
+        self.editor.prompt = prompt;
+        self.editor.start(b"", list);
+        let terminal = shell.variable(b"TERM").unwrap_or_default();
+        let plain = matches!(&terminal[..], b"" | b"dumb");
+        let mut raw = Raw::new(normal, false, false)?;
+        let mut drawing = Drawing {
+            paste: !plain && self.editor.settings.is(Switch::EnableBracketedPaste),
+            editor: &mut self.editor,
+            screen: Screen::default(),
+            out: Vec::new(),
+            below: false,
+            plain,
+            hidden: normal.c_lflag & lflag::ECHO == 0,
+        };
+        drawing.mark_pastes(true);
+        drawing.start();
+        let mut again = false;
+        let result = loop {
+            let point = drawing.editor.point;
+            let mut words = Words {
+                shell,
+                vm,
+                script: false,
+            };
+            match drawing.editor.step(list, &mut words) {
+                Step::More | Step::Match { .. } | Step::Run(_) | Step::Edit { .. } => {}
+                Step::Accept => {
+                    if drawing.plain {
+                        // Without control sequences the line stays as it is.
+                        drawing.editor.point = point;
+                    }
+                    let line = drawing.editor.line.clone();
+                    drawing.editor.region = Default::default();
+                    drawing.finish();
+                    break Typed::Line(line);
+                }
+                Step::End => {
+                    drawing.finish();
+                    break Typed::End;
+                }
+                Step::Show(text) => {
+                    drawing.finish();
+                    drawing.out.extend(text);
+                    drawing.start();
+                    continue;
+                }
+                Step::Print(text) => {
+                    drawing.finish();
+                    drawing.below = true;
+                    drawing.out.extend(text);
+                    continue;
+                }
+                Step::Clear(all) => {
+                    drawing.out.extend(b"\x1b[H\x1b[2J");
+                    if all {
+                        drawing.out.extend(b"\x1b[3J");
+                    }
+                    drawing.start();
+                    continue;
+                }
+                Step::Redraw => {
+                    drawing.erase();
+                    continue;
+                }
+                Step::Init => {
+                    again = true;
+                    continue;
+                }
+            }
+            // Text that arrives at once is drawn at once, and a paste shows when all of it is
+            // there.
+            if !drawing.editor.is_pasting() && !ready(Duration::ZERO)? {
+                drawing.draw();
+                drawing.write(shell);
+            }
+            match wait_for_key(shell, vm, list, &mut drawing, &mut raw)? {
+                Waited::Key(byte) => drawing.editor.push(byte),
+                Waited::Again => {}
+                Waited::End => break Typed::End,
+                Waited::Signal => {
+                    if shell.leaving.get().is_none() {
+                        drawing.out.extend(b"^C\r\n");
+                    }
+                    break Typed::Signal;
+                }
+            }
+        };
+        drawing.mark_pastes(false);
+        drawing.write(shell);
+        drop(raw);
+        if again {
+            self.read_init(shell);
+        }
+        Ok(result)
+    }
+}
+
+fn wait_for_key(
+    shell: &Shell,
+    vm: &mut Vm,
+    list: &mut History,
+    drawing: &mut Drawing,
+    raw: &mut Raw,
+) -> io::Result<Waited> {
+    // What was typed after the key waits, and what was pasted with it is gone.
+    let after_key = |drawing: &mut Drawing, first: Option<u8>| {
+        let mut seen = false;
+        let pastes = drawing.editor.is_pasting();
+        let rest = after_signal(first, pastes, || std::mem::replace(&mut seen, true))?;
+        drawing.editor.drop_paste();
+        drawing.editor.queue_all(&rest);
+        Ok(Waited::Signal)
+    };
+    if shell.is_interrupted() {
+        return after_key(drawing, None);
+    }
+    let pastes = drawing.editor.is_pasting();
+    if !pastes && window() != drawing.editor.size {
+        drawing.editor.size = window();
+        drawing.erase();
+        return Ok(Waited::Again);
+    }
+    let rest = drawing.editor.waits();
+    let rest = rest.map(|time| Duration::from_millis(u64::try_from(time).unwrap_or(0)));
+    let busy = shell.is_busy() && !pastes;
+    if busy {
+        let limit = [rest, shell.next_timer()].into_iter().flatten().min();
+        if !shell.serve(limit, Some(io::stdin().as_fd()))? {
+            if rest.is_some() && limit == rest {
+                drawing.editor.expire();
+            }
+            let runs = shell.runs.borrow().clone();
+            let done = runs
+                .iter()
+                .any(|run| run.is_done() && run.promise.borrow().is_some());
+            if done || shell.next_timer().is_some_and(|time| time.is_zero()) {
+                drawing.erase();
+                drawing.write(shell);
+                // A program that starts here finds the terminal as one that a line starts does,
+                // and what the shell takes for the usual modes are not those of the editor.
+                let terminal = io::stdin();
+                change_modes(terminal.as_fd(), &raw.normal)?;
+                std::mem::swap(list, &mut *shell.history.borrow_mut());
+                // Errors are shown, and `exit` ends the session.
+                let turned = shell.turn(vm);
+                std::mem::swap(list, &mut *shell.history.borrow_mut());
+                if turned.is_err() && shell.broken.take().is_some() {
+                    // The line that the key left is over.
+                    shell.error_text(b"\n");
+                }
+                shell.flush();
+                raw.normal = terminal_attributes(terminal.as_fd())?;
+                raw.set()?;
+                if shell.leaving.get().is_some() {
+                    return Ok(Waited::Signal);
+                }
+                drawing.start();
+            }
+            return Ok(Waited::Again);
+        }
+    } else if let Some(time) = rest {
+        if !ready(time)? {
+            if !shell.is_interrupted() && window() == drawing.editor.size {
+                drawing.editor.expire();
+            }
+            return Ok(Waited::Again);
+        }
+    }
+    let mut byte = [0];
+    match sys::read(0, &mut byte) {
+        Ok(0) => Ok(Waited::End),
+        // It came after the key, and belongs to the next line.
+        Ok(_) if shell.is_interrupted() => after_key(drawing, Some(byte[0])),
+        // A line that is typed ahead can be for a command, so the terminal still makes a newline
+        // of a carriage return. Both are Enter.
+        Ok(_) if byte[0] == b'\n' && !pastes => Ok(Waited::Key(b'\r')),
+        Ok(_) => Ok(Waited::Key(byte[0])),
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(Waited::Again),
+        Err(error) => Err(error),
+    }
+}

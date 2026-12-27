@@ -1,0 +1,6 @@
+for (const make of [() => Map(), () => Set(), () => Promise(() => {}), () => Date.prototype.getTime()]) {
+  try { make(); } catch (error) { print(`${error}`); }
+}
+const map = new Map([["a", 1], ["b", 2]]);
+print(map.keys(), [...map.keys()], [1, 2].values());
+print(map.keys().next(), Array.from(map.keys()).length);

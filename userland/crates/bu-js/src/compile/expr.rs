@@ -198,10 +198,22 @@ impl Compiler<'_> {
             _ => {
                 let d = self.temp();
                 self.expr(e, d)?;
+                self.dropped(e, d);
             }
         }
         self.f.next = mark;
         Ok(())
+    }
+    /// Tell the host about the value of a statement, if that can be a new promise.
+    pub(super) fn dropped(&mut self, e: &Expr, d: R) {
+        let calls = matches!(
+            bare(e).kind,
+            Ex::Call(..) | Ex::Tagged(..) | Ex::Chain(_) | Ex::Logical(..) | Ex::Cond(..)
+        );
+        if self.drops && calls {
+            self.at(e.pos);
+            self.emit(Op::Dropped(d));
+        }
     }
 
     /// Jumps that are taken when the value is as true as `when`.
@@ -741,7 +753,10 @@ impl Compiler<'_> {
         match op {
             UnOp::Delete => return self.delete(inner, d, pos),
             UnOp::Void => {
+                // This says that nobody waits for a promise.
+                let drops = std::mem::replace(&mut self.drops, false);
                 self.effect(e)?;
+                self.drops = drops;
                 self.emit(Op::Undef(d));
                 return Ok(());
             }

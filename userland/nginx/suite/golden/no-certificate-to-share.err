@@ -1,0 +1,2 @@
+{prog}: [emerg] no "ssl_certificate" is defined for the "listen ... ssl" directive in ./no-certificate-to-share:9
+{prog}: configuration file ./no-certificate-to-share test failed

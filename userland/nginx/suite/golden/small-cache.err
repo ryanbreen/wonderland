@@ -1,0 +1,2 @@
+{prog}: [emerg] session cache "shared:one:1k" is too small in ./small-cache:9
+{prog}: configuration file ./small-cache test failed

@@ -256,6 +256,8 @@ pub enum Op {
     /// Look at the result of that. The register after `how` says whether it was the last.
     DelegateResult(R),
     Debugger,
+    /// A statement leaves this value alone, which the host may want to know.
+    Dropped(R),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

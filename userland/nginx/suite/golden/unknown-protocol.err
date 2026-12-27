@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid value "TLSv1.4" in ./unknown-protocol:9
+{prog}: configuration file ./unknown-protocol test failed

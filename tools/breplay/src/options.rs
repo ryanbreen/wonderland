@@ -332,6 +332,7 @@ impl Inventory {
                     | "getopt"
                     | "ip"
                     | "bash"
+                    | "bsh"
                     | "psh"
                     | "choom"
                     | "pipesz"

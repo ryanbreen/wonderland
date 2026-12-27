@@ -147,7 +147,7 @@ pub fn key() -> Vec<u8> {
 
 /// A certificate like `identity`, with an RSA key, for the clients of TLS 1.2 that
 /// want one. tests/data/generate.sh made it.
-fn rsa() -> io::Result<Identity> {
+pub(crate) fn rsa() -> io::Result<Identity> {
     let text = include_bytes!("../tests/data/site.pem");
     Identity::read(text, text).map_err(io::Error::other)
 }

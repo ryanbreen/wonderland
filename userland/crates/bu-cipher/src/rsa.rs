@@ -11,8 +11,10 @@ pub struct Private {
     e: u32,
     /// As long as the modulus.
     d: Vec<u8>,
-    /// The two primes, and the inverse of the second one modulo the first one.
-    halves: Option<[Vec<u8>; 3]>,
+    /// The primes, the inverse of the second modulo the first, and the exponent for each. Each is
+    /// as long as half the modulus. A key of another shape has no exponents here, and signs
+    /// without the primes.
+    halves: Option<[Vec<u8>; 5]>,
 }
 /// The numbers of a key as big-endian bytes, the last three as `Private::with` has them.
 pub struct Parts<'a> {
@@ -46,13 +48,25 @@ impl Private {
     /// The same key with its two primes, and the inverse of the second one modulo the first one,
     /// which make a signature four times as fast. A key of another shape signs without them.
     pub fn with(mut self, p: &[u8], q: &[u8], inverse: &[u8]) -> Self {
+        let size = self.n.len() / 2;
+        let usual =
+            |prime: &[u8]| prime.len() == size && prime[0] & 128 != 0 && prime[size - 1] & 1 == 1;
+        let known = [128, 192, 256].contains(&size) && self.n.len() == 2 * size;
+        let quick = known && usual(p) && usual(q) && inverse.len() <= size && self.e > 1;
+        let [one, two] = [p, q].map(|prime| match size {
+            _ if !quick => Vec::new(),
+            128 => shortened::<16>(prime, &self.d),
+            192 => shortened::<24>(prime, &self.d),
+            _ => shortened::<32>(prime, &self.d),
+        });
         let zeros = vec![0; p.len().saturating_sub(inverse.len())];
-        self.halves = Some([p.to_vec(), q.to_vec(), [&zeros[..], inverse].concat()]);
+        let inverse = [&zeros[..], inverse].concat();
+        self.halves = Some([p.to_vec(), q.to_vec(), inverse, one, two]);
         self
     }
     /// All of its numbers, if the primes are there.
     pub fn parts(&self) -> Option<Parts<'_>> {
-        let [p, q, inverse] = self.halves.as_ref()?;
+        let [p, q, inverse, ..] = self.halves.as_ref()?;
         Some(Parts {
             n: &self.n,
             e: self.e,
@@ -62,16 +76,9 @@ impl Private {
             inverse,
         })
     }
-    /// The primes of a key whose shape lets them sign.
-    fn quick(&self) -> Option<&[Vec<u8>; 3]> {
-        let own = self.halves.as_ref()?;
-        let size = self.n.len() / 2;
-        let usual = |prime: &Vec<u8>| {
-            prime.len() == size && prime[0] & 128 != 0 && prime[size - 1] & 1 == 1
-        };
-        let known = [128, 192, 256].contains(&size) && self.n.len() == 2 * size;
-        let fits = known && usual(&own[0]) && usual(&own[1]) && own[2].len() == size && self.e > 1;
-        fits.then_some(own)
+    /// The halves of a key whose shape lets them sign.
+    fn quick(&self) -> Option<&[Vec<u8>; 5]> {
+        self.halves.as_ref().filter(|own| !own[3].is_empty())
     }
     pub fn bits(&self) -> usize {
         8 * self.n.len() - self.n[0].leading_zeros() as usize
@@ -83,9 +90,9 @@ impl Private {
     pub fn sign(&self, encoded: &[u8]) -> Vec<u8> {
         let own = self.quick().filter(|_| encoded.len() == self.n.len());
         let quick = own.map(|own| match own[0].len() {
-            128 => joined::<16>(own, &self.d, encoded),
-            192 => joined::<24>(own, &self.d, encoded),
-            _ => joined::<32>(own, &self.d, encoded),
+            128 => joined::<16>(own, encoded),
+            192 => joined::<24>(own, encoded),
+            _ => joined::<32>(own, encoded),
         });
         // Who gets a signature that is right modulo one prime alone can compute that prime. So one
         // that a fault of the machine or a wrong number in the file changed never leaves here.
@@ -94,20 +101,28 @@ impl Private {
         quick.unwrap_or_else(|| power(&self.n, encoded, &self.d))
     }
 }
+/// The exponent modulo one less than a prime.
+fn shortened<const N: usize>(prime: &[u8], d: &[u8]) -> Vec<u8> {
+    // Nothing but additions has an even modulus.
+    let f = Field::<N>::new(Num::read(prime).sub(Num::ONE).0);
+    let mut out = vec![0; 8 * N];
+    f.whole(d.iter().copied()).write(&mut out);
+    out
+}
 /// The signature from those modulo each prime (section 5.1.2), whose primes take all bits of
 /// their limbs. Nothing here depends on a secret but the numbers.
-fn joined<const N: usize>([p, q, inverse]: &[Vec<u8>; 3], d: &[u8], encoded: &[u8]) -> Vec<u8> {
+fn joined<const N: usize>(own: &[Vec<u8>; 5], encoded: &[u8]) -> Vec<u8> {
+    let [p, q, inverse, short, other] = own;
     let (high, low) = encoded.split_at(encoded.len() / 2);
-    let modulo = |prime: &[u8]| {
+    let modulo = |prime: &[u8], exponent: &[u8]| {
         let f = Field::<N>::new(Num::read(prime));
-        // Nothing but additions has an even modulus.
-        let exponent = Field::new(f.m.sub(Num::ONE).0).whole(d.iter().copied());
         let high = f.encode(Num::read(high));
         let own = f.add(high, Num::read(low).reduce(0, f.m));
+        let exponent = Num::<N>::read(exponent);
         let own = f.decode(f.secret_power(f.encode(own), exponent.bits()));
         (f, own)
     };
-    let ((f, one), (g, two)) = (modulo(p), modulo(q));
+    let ((f, one), (g, two)) = (modulo(p, short), modulo(q, other));
     let apart = f.sub(one, two.reduce(0, f.m));
     let times = f.mul(f.encode(apart), Num::read(inverse));
     let (low, high) = product(times, g.m, two);
@@ -144,9 +159,9 @@ fn primes_change_no_signature() {
             let own = key().with(p, q, inverse);
             let halves = own.halves.as_ref().unwrap();
             let quick = match p.len() {
-                128 => joined::<16>(halves, &own.d, &encoded),
-                192 => joined::<24>(halves, &own.d, &encoded),
-                _ => joined::<32>(halves, &own.d, &encoded),
+                128 => joined::<16>(halves, &encoded),
+                192 => joined::<24>(halves, &encoded),
+                _ => joined::<32>(halves, &encoded),
             };
             assert!(quick == plain && own.sign(&encoded) == plain);
             assert!(small_power(n, &plain, 65537) == encoded);
