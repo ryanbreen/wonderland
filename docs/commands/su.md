@@ -11,7 +11,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [19 
 > [!NOTE]
 > **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
 >
-> **Limits:** The limits of `/etc/security/limits.conf` do not take effect, nor do the other settings below `/etc/security`. A session has the limits of its caller.
+> **Limits:** The other files in `/etc/security` do not take effect.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
@@ -41,6 +41,8 @@ su [OPTION]... [-] [USER [ARGUMENT]...]
 su asks for USER's password and runs a shell with USER's identity. Root is not asked. The prompt goes to standard error, and the password comes from standard input, which can be a pipe. An account without a password is refused, where Debian's su lets the caller in. Whoever knows root's password may become root: as in Debian, su does not look at the caller's groups, and it has no setting that limits it to a group such as wheel. Only root hears that USER does not exist. Anybody else is asked for a password, which is then wrong, where Debian's su says it at once.
 
 Without `--login` the caller's directory and environment stay, apart from HOME, SHELL, USER, and LOGNAME. MAIL is always USER's file in `/var/mail`. For root, USER and LOGNAME stay too, except on Breenix. A root shell gets the PATH `/usr/sbin:/usr/bin:/sbin:/bin`, where the original keeps the caller's. With `--login`, the shell starts in USER's home with a fresh environment.
+
+The limits of the caller stay, except that nobody gets the caller's right to a better priority, no limit for the size of a file or of the address space stays, and the soft limit for open files is 1024 again, if the hard one is not lower. Then [limits.conf(5)](limits.conf.5.md) says which limits USER has.
 
 A command from `-c` runs in a session of its own, without a terminal to send input to. `--session-command` keeps the caller's session. `--pty` gives the command a terminal of its own.
 
@@ -116,6 +118,9 @@ The status of the shell or command, 128 plus the signal number if a signal ended
 
 - **`/etc/environment`**, **`/etc/default/locale`**\
   Variables that su gives the shell or command, such as `LANG=en_US.UTF-8`, a line for each. The second file counts for more than the first, and both for more than the caller and than what su itself sets, PATH and HOME too, but not MAIL. A # starts a comment, and a backslash at the end of a line joins it with the next. Blanks at the end of a line do not count, which the original keeps. runuser does not read these files.
+
+- **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
+  The limits of the session, and how many sessions USER can have. With too many, su says so and ends with 1. See [limits.conf(5)](limits.conf.5.md).
 
 ## Where it works
 

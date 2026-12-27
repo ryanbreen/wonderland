@@ -7,13 +7,17 @@ use super::{
     decoy, has,
     input::{self, Held, Input, Stop},
     launch::{self, Env, Limits, Session, Start},
+    limits::Rules,
     log, parse, renew, root,
     session::{self, LoginDefs, Secret, Status},
     value, UNSUPPORTED,
 };
 use bu_accounts::{parse::PasswordAge, Account};
 use bu_opt::{Arg, Parsed, Spec};
-use bu_sys::signal::{Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP};
+use bu_sys::{
+    shell::{self, Limit},
+    signal::{Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP},
+};
 use bu_utmp::session::{Origin, Store};
 use std::{
     ffi::{OsStr, OsString},
@@ -175,6 +179,13 @@ impl Caller {
             "su" => defs.session_umask(root(), account, self.umask),
             _ => self.umask,
         };
+        let rules = Rules::read(self.name, account);
+        if let Err(status) = launch::admit(self.name, &rules) {
+            let tty = session::stdin_terminal().unwrap_or_else(|| "-".into());
+            let caller = session::caller_name(root());
+            let _ = log(self.name, &caller, &account.name, &tty, Some("too-many-logins"), "");
+            return Err(status);
+        }
         self.groups(parsed, account)?;
         let config = Config::load(match self.name {
             "su" => &["etc/login.defs", "etc/default/su"],
@@ -240,7 +251,9 @@ impl Caller {
             name: self.name,
             account,
             umask,
-            limits: &self.limits,
+            limits: &reset(&self.limits),
+            rules: Some(&rules),
+            ceilings: &[],
             enter_home: request.login,
             env,
             file,
@@ -502,6 +515,23 @@ impl Caller {
         env
     }
 }
+
+/// The caller's limits, without those that su(1) and runuser(1) do not pass on: a caller
+/// could make the command of another user fail with them, or give it a priority.
+fn reset(callers: &Limits) -> Limits {
+    let gone = |which| matches!(which, Limit::AddressSpace | Limit::FileSize | Limit::Files);
+    let mut limits: Limits = callers.iter().filter(|(which, _)| !gone(*which)).copied().collect();
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    limits.extend([Limit::Nice, Limit::Realtime].map(|which| (which, [Some(0); 2])));
+    let own = callers.iter().find(|(which, _)| *which == Limit::Files).map(|(_, values)| *values);
+    if let Some([soft, hard]) = own.or_else(|| shell::limit(Limit::Files).ok()) {
+        let soft = if hard.is_none_or(|hard| hard >= USUAL_FILES) { Some(USUAL_FILES) } else { soft };
+        limits.push((Limit::Files, [soft, hard]));
+    }
+    limits
+}
+/// The soft limit for open files that Linux gives its first process, in getrlimit(2).
+const USUAL_FILES: u64 = 1024;
 
 /// Why `check` refuses a hash that this system cannot check.
 pub const FOREIGN: &str = "password hash not supported";

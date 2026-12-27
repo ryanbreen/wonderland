@@ -217,8 +217,8 @@ The time after which a command ends, in the form of the option TIMEOUT. The defa
 .B user_command_timeouts
 Let callers choose the time with \-T. They can only make it shorter than that of the policy. Off by default.
 .TP
-.B rlimit_as, rlimit_core, rlimit_cpu, rlimit_data, rlimit_fsize, rlimit_nofile, rlimit_nproc, rlimit_stack
-Resource limits for commands, as in setrlimit(2): one number, or a soft and a hard one with a comma between them, all in quotation marks. infinity is no limit, and user, default, or an exclamation mark before the setting leaves the caller's limit. rlimit_core is 0 by default, and the others are the caller's.
+.B rlimit_as, rlimit_core, rlimit_cpu, rlimit_data, rlimit_fsize, rlimit_locks, rlimit_memlock, rlimit_nofile, rlimit_nproc, rlimit_rss, rlimit_stack
+Resource limits for commands, as in setrlimit(2): one number, or a soft and a hard one with a comma between them, all in quotation marks. infinity is no limit, and user is the caller's limit, whatever limits.conf(5) says. With default, or an exclamation mark before the setting, the limit of limits.conf(5) for the user who runs the command holds, or the caller's if that has none. This is the default for all but rlimit_core, which is 0. When the system refuses a limit, for example because sudo has no right to raise one in a container, the caller's hard limit is the most. If limits.conf(5) has a lower one that sudo cannot raise either, that one stays, and sudo says so and runs the command. Linux and Breenix take the limits rlimit_locks and rlimit_rss, but hold no program to them. On other systems LIMITS holds for these two and for rlimit_memlock.
 .TP
 .B listpw, verifypw
 When \-l, or \-v, asks for a password: always, never, any (not if one of the caller's commands needs none), or all (not if none of them needs one, nor if the caller has no command). The defaults are any for \-l, and all for \-v.
@@ -287,10 +287,10 @@ Put the process ID in these messages. Off by default.
 Send a message to syslogd, and write a record to the log file, about calls that are allowed, and about those that are refused. On by default. RECORDS in sudo(8) has the exceptions. The authentication log has all of them in any case.
 .TP
 .B log_exit_status
-Record how a command ended too, to syslogd and in the log file, as SIGNAL and EXIT. Off by default.
+Record how a command ended too, to syslogd and in the log file, as SIGNAL and EXIT, also with !log_allowed. Off by default.
 .TP
 .B mail_always
-Mail a record of every call. Off by default.
+Mail a record of every call, and of the end of each command. As in the original, what is mailed goes into the log file too, if syslogd is asked as well. Off by default.
 .TP
 .B mail_all_cmnds
 Mail a record of every command that a caller runs, or tries to run. Off by default.
@@ -406,7 +406,7 @@ These things are safer here than in the original. sudo refuses to put a log wher
 .SH INCLUDES
 @include PATH reads another file at this point. @includedir PATH reads the files of a directory in byte order, except those with a period in the name or a tilde at its end. #include and #includedir mean the same. A relative path starts at the directory of the including file, and %h is the host name up to its first period. Includes can nest 128 deep. A missing directory is not an error. A missing file is one, and sudo names it and goes on.
 .SH MISTAKES
-sudo names each mistake with its file, line, and column at every call but one with only \-k, \-K, or \-V, until it is repaired, and goes on without the line that has it. In a Defaults entry whose form is right, only the setting with a wrong name or value is left out. For visudo every mistake is an error.
+sudo names each mistake with its file, line, and column at every call, also one with \-k, \-K, or \-V, until it is repaired, and goes on without the line that has it. syslogd, the log file, and the mail of mailto get it as well. Several mistakes are named in the order of their lines, where the original names those of the syntax first. In a Defaults entry whose form is right, only the setting with a wrong name or value is left out. For visudo every mistake is an error.
 .PP
 A line that is left out must not let anybody do more than its author meant. So sudo refuses everyone, root too, when a mistake is one of these:
 .IP \(bu 2
@@ -428,17 +428,17 @@ The tag INTERCEPT.
 .IP \(bu 2
 The options APPARMOR_PROFILE, LIMITPRIVS, PRIVS, ROLE, and TYPE.
 .IP \(bu 2
-The settings apparmor_profile, group_plugin, intercept, log_servers, log_subcmds, rlimit_memlock, role, stay_setuid, and type. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
+The settings apparmor_profile, group_plugin, intercept, log_servers, log_subcmds, role, stay_setuid, and type, and rlimit_memlock on systems other than Linux and Breenix. The same goes for pam_service, pam_login_service, and pam_askpass_service with another name than sudo, sudo\-i, and sudo.
 .PP
 It names the following ones and goes on without them, because nobody can do more then:
 .IP \(bu 2
-The settings exec_background, log_format other than sudo, rlimit_locks, rlimit_rss, runas_allow_unknown_id, set_utmp, sudoers_locale other than C.UTF\-8, timestampdir, timestampowner other than root, and utmp_runas.
+The settings exec_background, log_format other than sudo, runas_allow_unknown_id, set_utmp, sudoers_locale other than C.UTF\-8, timestampdir, timestampowner other than root, and utmp_runas, and rlimit_locks and rlimit_rss on systems other than Linux and Breenix.
 .IP \(bu 2
 Rules, aliases, and Defaults entries with a group of another database (%:NAME). The line is left out, also for its other members, and what MISTAKES says about a line holds for it.
 .PP
 A netgroup that is not known has nobody in it. sudo names it and goes on, and the earlier rules lose what MISTAKES says, for everyone if the name stands among the users of its rule. But it refuses the whole policy when the name stands in an alias, or in a line that MISTAKES says must not be left out, such as one with an exclamation mark. That goes for each netgroup when /etc/nsswitch.conf has another service for them than files, such as sss, or nis with an NIS domain, because sudo asks no server, and for each one in such a line when use_netgroups is off.
 .PP
-A script with a digest and another root directory runs only if /dev/fd is there too, or with fdexec=never, and so does any command with NOEXEC, or on Breenix. sudoedit does not edit files in another root directory, and refuses a call for which a rule or a setting has one: an editor that runs there has no way to the copies, which are outside.
+A script with a digest and another root directory runs only if /dev/fd is there too, or with fdexec=never, and so does any command with NOEXEC, or on Breenix. sudoedit does not edit files in another root directory, and refuses a call for which a rule, a setting, or limits.conf(5) has one: an editor that runs there has no way to the copies, which are outside.
 .SH FILES
 .TP
 .I /etc/sudoers
@@ -473,4 +473,4 @@ Defaults!/bin/cat !log_output
 uc ALL=(root) /usr/bin/tail ^\-n [0\-9]+ /var/log/[a\-z]+\e.log$
 .fi
 .SH SEE ALSO
-sudo(8), sudoedit(8), sudoreplay(8), visudo(8)
+sudo(8), limits.conf(5), sudoedit(8), sudoreplay(8), visudo(8)

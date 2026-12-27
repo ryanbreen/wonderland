@@ -11,9 +11,7 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 18 of its [33 test
 > [!NOTE]
 > **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
 >
-> **Limits:** The limits of `/etc/security/limits.conf` do not take effect. A command has the limits of the caller, or those that the policy sets with the `rlimit_` options.
->
-> A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
+> **Limits:** A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
@@ -56,7 +54,7 @@ Unless the rule says otherwise, sudo asks for the caller's own password, not the
 
 sudo checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes, with the system's libcrypt. With any other hash, sudo says that it cannot check the password, and does not ask again. [passwd(5)](passwd.5.md) says more.
 
-A mistake in a file of the policy is named with its line and column at every call but one with only `-k`, `-K`, or `-V`, and sudo goes on without that line, unless somebody could then do more than the policy means. In that case it refuses everyone. [sudoers(5)](sudoers.5.md) describes this under MISTAKES. [visudo(8)](visudo.md) finds mistakes before they count.
+A mistake in a file of the policy is named with its line and column at every call, and sudo goes on without that line, unless somebody could then do more than the policy means. In that case it refuses everyone. [sudoers(5)](sudoers.5.md) describes this under MISTAKES. [visudo(8)](visudo.md) finds mistakes before they count.
 
 The rules judge the path of the command after the symbolic links in its directory are resolved, and sudo runs that path. So a script gets the whole path as its name, and `SUDO_COMMAND` has it too, also after sudo ./script, where the original keeps what was written. A name without a slash is searched for in the `secure_path` of the policy, or else in PATH, with the current directory last.
 
@@ -91,7 +89,7 @@ A caller whose account has expired, or whose password is past its grace period, 
   Keep the caller's supplementary groups.
 
 - **`-b`**, **`--background`**\
-  Run COMMAND in the background. The password is read first. No shell can continue or stop the command as a job.
+  Run COMMAND in the background. The password is read first. No shell can continue or stop the command as a job. The status is 0 once the command is on its way, as in the original. When it then cannot start, for example because its user has too many logins, only a message says so.
 
 - **`-C`**, **`--close-from=NUM`**\
   Close the descriptors from NUM up before COMMAND runs, and not those from the policy's closefrom setting up. NUM is at least 3. A NUM other than that setting needs the `closefrom_override` setting.
@@ -208,6 +206,9 @@ If the policy logs the session, with `log_output` for example, the record has th
 - **`/etc/sudo.conf`**\
   A line "Path askpass FILE" names the program for `-A`, and the last such line counts. sudo takes nothing else from this file: it has no plugins and no debug files, and it does not say that it left such a line out. A file that is not root's own, or that others can write, does not count, with a message.
 
+- **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
+  The limits of the user who runs the command, and how many sessions there can be. With too many, sudo says so and ends with 1. The settings `rlimit_` of the policy count for more. See [limits.conf(5)](limits.conf.5.md).
+
 - **`/run/sudo/sessions`**\
   The remembered authentications. They do not survive a restart.
 
@@ -233,6 +234,6 @@ On macOS sudo refuses at the start with status 1. Passwords and sessions belong 
 
 ## Related
 
-[sudoers(5)](sudoers.5.md), [sudoedit(8)](sudoedit.md), [sudoreplay(8)](sudoreplay.md), [visudo(8)](visudo.md), [su(1)](su.md), [passwd(5)](passwd.5.md)
+[sudoers(5)](sudoers.5.md), [limits.conf(5)](limits.conf.5.md), [sudoedit(8)](sudoedit.md), [sudoreplay(8)](sudoreplay.md), [visudo(8)](visudo.md), [su(1)](su.md), [passwd(5)](passwd.5.md)
 
 [Manual page](../../userland/man/pages/man8/sudo.8) · [All commands](README.md)

@@ -60,14 +60,14 @@ pub fn as_user<T>(account: &Account, what: impl FnOnce() -> io::Result<T>) -> io
     done
 }
 
-/// The paths of the file system as a user has them, from the directory of ChrootDirectory on if
-/// there is one.
-struct Reach {
-    account: Account,
+/// The paths of the file system as a user has them, from the root directory that limits.conf(5) or
+/// ChrootDirectory gives the user on, if there is one.
+struct Reach<'a> {
+    visit: &'a Visit<'a>,
     root: Option<PathBuf>,
 }
-impl Reach {
-    fn new(visit: &Visit) -> io::Result<Self> {
+impl<'a> Reach<'a> {
+    fn new(visit: &'a Visit<'a>) -> io::Result<Self> {
         let root = visit.confinement().map_err(|why| {
             bu_sys::eprintln!(
                 "sshd: forwarding for '{}' refused: {why}",
@@ -75,21 +75,19 @@ impl Reach {
             );
             io::Error::from(io::ErrorKind::PermissionDenied)
         })?;
-        Ok(Self {
-            account: visit.account.clone(),
-            root,
-        })
+        Ok(Self { visit, root })
     }
     /// Do something with paths as the user. Nobody leaves a root directory again, so that another
     /// process enters it. What that one does to a socket of ours is done for us too.
     fn act(&self, what: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-        let Some(root) = &self.root else {
-            return as_user(&self.account, what);
-        };
+        let Visit { account, rules, .. } = self.visit;
+        if self.root.is_none() && self.visit.jail().is_none() {
+            return as_user(account, what);
+        }
         let pid = match shell::fork()? {
             Fork::Parent(pid) => pid,
-            Fork::Child => exit(match session::enter(&self.account, Some(root)) {
-                Ok(()) => match what() {
+            Fork::Child => exit(match session::enter(account, self.root.as_deref(), rules.as_ref()) {
+                Ok(_) => match what() {
                     Ok(()) => 0,
                     Err(error) => error.raw_os_error().unwrap_or(FAULT),
                 },
@@ -137,11 +135,15 @@ const FAULT: i32 = 22;
 fn allowed(visit: &Visit, name: &str, local: bool) -> bool {
     let way: &[u8] = if local { b"local" } else { b"remote" };
     let word = visit.word(name);
-    visit.grant.forwards && !visit.says_yes("disableforwarding") && (word == b"yes" || word == way)
+    visit.barred.is_none()
+        && visit.grant.forwards
+        && !visit.says_yes("disableforwarding")
+        && (word == b"yes" || word == way)
 }
 /// Whether the client may use its agent from here.
 pub fn agent_allowed(visit: &Visit) -> bool {
-    visit.grant.agent
+    visit.barred.is_none()
+        && visit.grant.agent
         && !visit.says_yes("disableforwarding")
         && visit.says_yes("allowagentforwarding")
 }
@@ -261,7 +263,7 @@ fn refused(visit: &Visit, what: &str, place: &[u8], port: Option<u16>) {
 }
 
 /// A socket that listens for the client.
-pub struct Ear {
+pub struct Ear<'a> {
     socket: Heard,
     /// The host or the path as the client named it, and the port, which say what a connection to
     /// it is for.
@@ -269,13 +271,13 @@ pub struct Ear {
     port: u32,
     pub kind: &'static str,
     /// The file and its directory that go away with it.
-    files: Option<(Reach, [PathBuf; 2])>,
+    files: Option<(Reach<'a>, [PathBuf; 2])>,
 }
 enum Heard {
     Tcp(TcpListener),
     Unix(UnixListener),
 }
-impl AsFd for Ear {
+impl AsFd for Ear<'_> {
     fn as_fd(&self) -> BorrowedFd<'_> {
         match &self.socket {
             Heard::Tcp(socket) => socket.as_fd(),
@@ -283,7 +285,7 @@ impl AsFd for Ear {
         }
     }
 }
-impl Drop for Ear {
+impl Drop for Ear<'_> {
     fn drop(&mut self) {
         if let Some((reach, [path, dir])) = &self.files {
             // A program of the session may have removed the socket before.
@@ -292,7 +294,7 @@ impl Drop for Ear {
         }
     }
 }
-impl Ear {
+impl Ear<'_> {
     /// The next connection to it, with the kind of a channel for it and what follows the numbers
     /// in the message that opens one.
     pub fn next(&self) -> io::Result<(OwnedFd, &'static str, Vec<u8>)> {
@@ -460,7 +462,7 @@ pub fn from_unix(
 }
 
 /// A socket that programs of the user find in SSH_AUTH_SOCK. Its directory is the user's alone.
-pub fn agent(visit: &Visit) -> io::Result<(Ear, PathBuf)> {
+pub fn agent<'a>(visit: &'a Visit<'a>) -> io::Result<(Ear<'a>, PathBuf)> {
     const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     let mut name = String::from("/tmp/ssh-");
     for byte in bu_cipher::random::<12>()? {
