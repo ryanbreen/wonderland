@@ -13,7 +13,8 @@ mod prefix;
 mod scanner;
 mod separator;
 mod union;
-pub use prefix::find_byte;
+mod windows;
+pub use prefix::{count_byte, find_byte};
 pub use separator::Separator;
 pub use union::Union;
 

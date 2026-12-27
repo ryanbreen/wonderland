@@ -1,7 +1,8 @@
 //! Texts of which every match has to contain one, for the search of many lines
 //! at a time. Most lines hold none of them, and a scan for a few texts passes
 //! those far faster than any automaton can.
-use super::prefix::{chunk, splat, zeros};
+use super::prefix::{chunk, find_last_byte, splat, zeros};
+use super::windows::Window;
 use super::{Assert, Charset, Context, Inst, Item, Prog, Unit};
 
 /// Starts looked at together.
@@ -37,7 +38,7 @@ struct Needle {
 
 /// How often a byte turns up among a thousand of an ordinary text. Only the
 /// order of these matters, and a wrong guess costs time and nothing else.
-fn share(b: u8) -> u32 {
+pub(super) fn share(b: u8) -> u32 {
     match b {
         b' ' => 140,
         b'e' => 80,
@@ -201,6 +202,8 @@ pub(super) struct Needles {
     /// what has to hold before and after it.
     whole: bool,
     edges: [Option<Assert>; 2],
+    /// What to look for in place of the list, where that is far rarer.
+    window: Option<Window>,
 }
 
 impl Needles {
@@ -211,15 +214,26 @@ impl Needles {
             return None;
         }
         let mut apart = Vec::new();
+        let found = search(p, 0, p.insts.len(), 0, &mut apart);
+        let found = found.filter(|f| f.cost() <= if f.whole { 200_000 } else { 20_000 });
+        if !found.as_ref().is_some_and(|found| found.whole) {
+            let most = found.as_ref().map_or(40_000, |found| found.cost() / 4);
+            let window = Window::new(p).filter(|window| window.cost <= most);
+            if window.is_some() {
+                return Some(Self {
+                    list: Vec::new(),
+                    reach: 0,
+                    whole: false,
+                    edges: [None; 2],
+                    window,
+                });
+            }
+        }
         let Found {
             mut list,
             whole,
             edges,
-        } = search(p, 0, p.insts.len(), 0, &mut apart)?;
-        let cost: u32 = list.iter().map(|n| n.cost).sum();
-        if cost > if whole { 200_000 } else { 20_000 } {
-            return None;
-        }
+        } = found?;
         // A letter can have a case of another length, which hardly any text has.
         apart.sort_unstable();
         apart.dedup();
@@ -237,7 +251,63 @@ impl Needles {
             reach,
             whole,
             edges,
+            window: None,
         })
+    }
+
+    /// Whether an automaton finds many of them faster.
+    pub(super) fn slow(&self) -> bool {
+        self.list.len() > 2
+    }
+
+    /// Whether `count` can count, which takes a pass for each byte of a needle.
+    pub(super) fn counts(&self) -> bool {
+        let bytes = || self.list.iter().flat_map(|n| &n.bytes);
+        self.whole
+            && self.edges == [None; 2]
+            && self.list.iter().all(|n| n.sure)
+            && bytes().count() <= 12
+            && !bytes().any(|&b| b == b'\n')
+    }
+
+    /// How many lines at the front of TEXT have a needle, and where the first one starts
+    /// that was not looked at. It takes the same time however many there are.
+    pub(super) fn count(&self, text: &[u8]) -> (usize, usize) {
+        const BLOCK: usize = 256;
+        const TOP: u64 = 0x80 << 56 | 0x80 << 48 | 0x80 << 40 | 0x80 << 32 | 0x8080_8080;
+        let (mut count, mut at) = (0, 0);
+        let mut carry = false;
+        while let Some(block) = text[at..].get(..BLOCK + self.reach) {
+            let mut hits = [0; BLOCK];
+            for n in &self.list {
+                let mut same = [u8::MAX; BLOCK];
+                for (i, (&byte, &mask)) in n.bytes.iter().zip(&n.masks).enumerate() {
+                    for (same, &b) in same.iter_mut().zip(&block[i..i + BLOCK]) {
+                        *same &= if b | mask == byte { u8::MAX } else { 0 };
+                    }
+                }
+                hits.iter_mut()
+                    .zip(&same)
+                    .for_each(|(hit, same)| *hit |= same);
+            }
+            // A sum carries from a hit through the ones of the bytes after it to the first
+            // LF, whose top bit is clear. So that bit says that its line has a hit.
+            let mut lines = 0;
+            for at in (0..BLOCK).step_by(8) {
+                let ends = zeros(chunk(block, at) ^ splat(b'\n'));
+                let (sum, over) = (chunk(&hits, at) & TOP).overflowing_add(!ends);
+                let (sum, more) = sum.overflowing_add(u64::from(carry));
+                carry = over | more;
+                lines += (sum & ends) >> 7;
+            }
+            // A line with a hit takes two bytes, so this is 128 at most.
+            count += (lines.wrapping_mul(splat(1)) >> 56) as usize;
+            at += BLOCK;
+        }
+        (
+            count,
+            find_last_byte(&text[..at], b'\n').map_or(0, |i| i + 1),
+        )
     }
 
     /// The place of the first needle in TEXT, whose lines all end at an LF,
@@ -245,6 +315,9 @@ impl Needles {
     /// needle is about, or at its end. With it comes whether that line has a
     /// match for sure.
     pub(super) fn find(&self, p: &Prog, text: &[u8], from: usize) -> Option<(usize, bool)> {
+        if let Some(window) = &self.window {
+            return Some((window.find(text, from)?, false));
+        }
         let leads = |n: &Needle| n.bytes[0] == b'\n';
         let edged = self.whole && self.edges != [None; 2];
         // Whether what is around N allows it, where START is past its first LF.
@@ -550,9 +623,9 @@ fn needles_are_in_every_match() {
         ("(abc|(de|xy))", false, Some(("abc de xy", true))),
         ("(abc|(de|xy))?", false, None),
         ("(abc|(de|xy))z", false, Some(("abc de xy", false))),
-        (r"[0-9]+[.][0-9]+", false, Some((".", false))),
+        (r"[^ ]+[.][^ ]+", false, Some((".", false))),
         ("(xy)+", false, Some(("xy", false))),
-        ("x(qz)*y", false, Some(("x", false))),
+        ("x(qz)*[^y]", false, Some(("x", false))),
         ("ab{2,3}c", false, Some(("abb", false))),
         ("(quiz|[a-z])", false, None),
         ("a.*(quiz)", false, Some(("quiz", false))),
