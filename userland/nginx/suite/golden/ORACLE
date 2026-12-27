@@ -59,6 +59,14 @@ small-cache	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afb
 sizes-of-one-cache	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
 limit-zone-unknown	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
 http2-old	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+proxy	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+proxy-uri-in-a-pattern	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+proxy-without-a-scheme	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+proxy-buffers-too-few	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+upstream-empty	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+upstream-all-spare	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+upstream-bad-weight	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+upstream-method-and-spare	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
 unsupported-directive	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this directive, which this server refuses
 unsupported-word	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this word of listen, which this server refuses
 unsupported-value	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this value, which this server refuses

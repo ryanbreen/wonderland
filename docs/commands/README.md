@@ -703,7 +703,7 @@ Locales, time zones, and system queries.
 
 ### nginx
 
-- [`nginx`](nginx.md): Serve files over HTTP
+- [`nginx`](nginx.md): Serve files over HTTP, and give requests to other servers
 
 ### Certbot
 

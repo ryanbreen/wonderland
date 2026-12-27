@@ -89,6 +89,20 @@ curl -s --unix-socket tls.sock --cacert one.pem https://a.two.test/
 curl -sS --unix-socket tls.sock --cacert one.pem -o none.txt -w '%{http_code} %{redirect_url}\n' https://one.test/docs
 curl -sS --unix-socket tls.sock --cacert one.pem https://one.test/files/letters.txt https://one.test/say/anna
 curl -sS -i --unix-socket tls.sock http://one.test/about | grep -v '^Date'
+# Another server behind this one.
+curl -sS -H 'Host: front.test' -H 'Secret: x' 'http://127.0.0.1:18099/a%20b/c?d=e'
+curl -sS -H 'Host: front.test' -d abc http://127.0.0.1:18099/app/x
+curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/app | grep -v '^Date'
+curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/app/moved | grep -v '^Date'
+curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/app/cookie | grep -v '^Date'
+curl -sS -H 'Host: front.test' -r 2-4 -i http://127.0.0.1:18099/app/files/letters.txt | grep -v '^Date'
+curl -sS -H 'Host: front.test' http://127.0.0.1:18099/app/stored
+curl -sS -H 'Host: front.test' -H 'Transfer-Encoding: chunked' -d abc -i http://127.0.0.1:18099/spare/x | grep -v '^Date'
+curl -sS -H 'Host: front.test' -w '%{http_code}\n' http://127.0.0.1:18099/app/broken
+curl -sS -H 'Host: front.test' -w '%{http_code}\n' http://127.0.0.1:18099/pages/broken
+curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/gone/
+curl -sS -H 'Host: front.test' 'http://127.0.0.1:18099/by/anna?lang=fr'
+curl -sS -H 'Host: front.test' --http2-prior-knowledge -d abc http://127.0.0.1:18099/app/x
 # Requests that curl does not make.
 nc 127.0.0.1 18099 < old-version.req | grep -v '^Date'
 nc 127.0.0.1 18099 < no-host.req | grep -v '^Date'

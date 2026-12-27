@@ -844,6 +844,118 @@
       "fixture": "config"
     },
     {
+      "id": "proxy",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "proxy"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "proxy-uri-in-a-pattern",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "proxy-uri-in-a-pattern"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "proxy-without-a-scheme",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "proxy-without-a-scheme"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "proxy-buffers-too-few",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "proxy-buffers-too-few"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "upstream-empty",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "upstream-empty"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "upstream-all-spare",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "upstream-all-spare"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "upstream-bad-weight",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "upstream-bad-weight"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "upstream-method-and-spare",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "upstream-method-and-spare"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "unsupported-directive",
       "argv": [
         "-t",

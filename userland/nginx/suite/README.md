@@ -8,7 +8,8 @@ file and the line that the message names. Most mistakes here are one directive i
 prints them all with `-T`.
 
 `-t` opens the port of the configuration, 18099, on loopback or on every address, and
-closes it again. The macOS profile of breplay allows that port.
+closes it again. The macOS profile of breplay allows that port. In `proxy`, no body can go to a
+file, because only Debian's package brings the folder for them, `/var/lib/nginx`.
 
 The messages are the reference's own, on standard error and in its form:
 `nginx: [emerg] TEXT in FILE:LINE`, where a command of the GNU project would say
@@ -25,7 +26,9 @@ curl and nc: files, ranges, conditions, rewrites, redirects, error pages, listin
 rules, passwords, and logs, with a reload in between, and a second start on the same Unix
 socket. The same site also answers over TLS, two names with a certificate each, and the reload brings
 a renewed one. Over TLS, curl asks for HTTP/2 by itself, and a few steps begin with it without
-TLS. One step asks once more than `limit_req` lets it. Its goldens come from the reference.
+TLS. One step asks once more than `limit_req` lets it. The server `front.test` of the same site gives
+requests to another one behind a Unix socket: with and without a path, with changed fields, redirects,
+and cookies, with a second server where the first is not there, and with errors that it answers itself. Its goldens come from the reference.
 
 ## Host tests
 
@@ -37,5 +40,8 @@ the places of sessions in the memory that workers share, the keys of tickets as 
 a reload that has fewer sockets than before, one that fails, an upload that the server refuses
 over TLS while the client still sends it, the counts of `limit_req` and `limit_conn`, also behind a
 worker that is killed, an error page that has to wait, and answers over HTTP/2 to a client that is
-slow to read. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
+slow to read. For proxying, they cover the heads of answers, addresses in `proxy_pass`, the choice of a server in a group,
+a body that is in memory and in a file, a conversation after an upgrade, a body that stops when
+the buffer is just full, and what a server gets of a body that comes late, is refused, or went to another one before, a 101 for another protocol, an upload over HTTP/2 that
+just fills the memory, and a start without the folder for bodies. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
 tests of `bu-http`.

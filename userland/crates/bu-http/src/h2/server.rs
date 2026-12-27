@@ -37,7 +37,7 @@ const CUT: usize = 64;
 pub struct Limits {
     /// The streams at a time.
     pub streams: u32,
-    /// The bytes of a body that nobody has taken yet.
+    /// The bytes of a body that come before the caller asks for more of them.
     pub window: u32,
     /// The bytes of a name or of a value, and those of all fields of a request.
     pub field: usize,
@@ -55,10 +55,10 @@ pub enum Event {
         /// Whether no body follows.
         has_ended: bool,
     },
-    /// A part of a body, or the fields behind it, as so many bytes.
+    /// A part of a body, or the fields behind it, as no bytes.
     Data {
         stream: u32,
-        size: usize,
+        bytes: Vec<u8>,
         has_ended: bool,
     },
     /// The stream is over, because the client says so, or for what it did.
@@ -164,6 +164,18 @@ impl Server {
     /// Whether an answer can still go to this stream.
     pub fn is_open(&self, stream: u32) -> bool {
         self.streams.contains_key(&stream)
+    }
+    /// Let the client send more of a body, so that so many bytes may come.
+    pub fn grant(&mut self, id: u32, room: u32) {
+        let Some(stream) = self.streams.get_mut(&id).filter(|own| !own.has_ended) else {
+            return;
+        };
+        let more = i64::from(room).min(WIDEST) - stream.credit;
+        // Many small steps would cost more frames than they carry bytes.
+        if more > i64::from(room) / 2 {
+            stream.credit += more;
+            grant(&mut self.out, id, more);
+        }
     }
     /// Whether no further request gets an answer.
     pub fn is_ending(&self) -> bool {
@@ -380,7 +392,7 @@ impl Server {
             stream.has_ended = has_ended;
             events.push(Event::Data {
                 stream: id,
-                size: content.len(),
+                bytes: content.to_vec(),
                 has_ended,
             });
         }
@@ -465,7 +477,7 @@ impl Server {
             stream.has_ended = true;
             events.push(Event::Data {
                 stream: id,
-                size: 0,
+                bytes: Vec::new(),
                 has_ended,
             });
             return Ok(());
@@ -748,16 +760,16 @@ mod tests {
                 size: get().len(),
                 has_ended,
             };
-            let data = |size, has_ended| Event::Data {
+            let data = |bytes: &[u8], has_ended| Event::Data {
                 stream: 3,
-                size,
+                bytes: bytes.to_vec(),
                 has_ended,
             };
             let all = [
                 request(1, true),
                 request(3, false),
-                data(3, false),
-                data(0, true),
+                data(b"abc", false),
+                data(b"", true),
             ];
             assert_eq!(events, all);
             server.out.clear();
@@ -779,6 +791,22 @@ mod tests {
             ];
             assert_eq!(frames(&server.out), want);
         }
+    }
+
+    /// A client gets more room for a body once that is worth a frame.
+    #[test]
+    fn room_for_a_body() {
+        let mut input = PREFACE.to_vec();
+        frame(&mut input, HEADERS, END_HEADERS, 1, &get());
+        frame(&mut input, DATA, 0, 1, &[0; 1000]);
+        let mut server = Server::new(LIMITS);
+        server.take(&input, &mut Vec::new()).unwrap();
+        server.out.clear();
+        server.grant(1, 65535);
+        assert!(server.out.is_empty());
+        server.grant(1, 1 << 20);
+        let more = ((1u32 << 20) - 64535).to_be_bytes().to_vec();
+        assert_eq!(frames(&server.out), [(WINDOW_UPDATE, 0, 1, more)]);
     }
 
     #[test]

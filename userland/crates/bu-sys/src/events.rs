@@ -14,6 +14,7 @@ use std::{
 pub enum Interest {
     Read,
     Write,
+    Both,
     /// Input, of which only one of the processes that wait for it needs to hear.
     Accept,
     /// Only an error, or the end of the connection.
@@ -184,6 +185,7 @@ mod epoll {
             let events = match interest {
                 Interest::Read => IN,
                 Interest::Write => OUT,
+                Interest::Both => IN | OUT,
                 Interest::Accept => IN | EXCLUSIVE,
                 Interest::Nothing => 0,
             };
@@ -265,6 +267,7 @@ mod poll {
             let events = match interest {
                 Interest::Read | Interest::Accept => IN,
                 Interest::Write => OUT,
+                Interest::Both => IN | OUT,
                 Interest::Nothing => 0,
             };
             let record = PollFd {

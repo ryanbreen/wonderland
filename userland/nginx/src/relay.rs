@@ -1,0 +1,1113 @@
+//! One request at another server: the connection, the request on its way there, and the answer
+//! on its way back.
+use crate::{
+    body::Intake,
+    conf::*,
+    log::{cause, failure, shown},
+    proxy::{framing, next, Framing, Head, Pass, Target},
+    request::Length,
+    serve::{Exchange, Outcome},
+    spool::Spool,
+    units,
+    upstream::{Choice, Net, Socket, Use},
+};
+use bu_sys::events::Interest;
+use std::{
+    io,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+/// What the variables say of one server that a request had.
+#[derive(Default)]
+pub struct Attempt {
+    pub address: String,
+    pub status: Option<u16>,
+    pub sent: u64,
+    pub received: u64,
+    /// The bytes of the body, with those that frame its chunks.
+    pub length: u64,
+    pub connected: Option<Duration>,
+    pub answered: Option<Duration>,
+    pub ended: Option<Duration>,
+    /// Whether it begins a list of its own, behind a new URI.
+    pub is_first: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    /// The body of the request has to be here first.
+    Body,
+    Connect,
+    Talk,
+    /// The head of the answer went on, and its body follows.
+    Relay,
+    /// Both sides speak another protocol.
+    Tunnel,
+    /// All of the answer is here, or no more of it comes.
+    Over,
+    Broken,
+}
+
+/// The largest part that is read or written at once.
+const PART: usize = 1 << 16;
+/// How much of an answer goes to a file at once.
+const TURN: u64 = 1 << 20;
+/// What came of a look for more of an answer.
+pub enum Pulled {
+    Some,
+    /// Nothing is here now.
+    Dry,
+    End,
+    Broken,
+}
+
+pub struct Relay {
+    net: Option<Rc<Net>>,
+    pass: Rc<Pass>,
+    target: Target,
+    settings: Rc<Settings>,
+    choice: Choice,
+    number: Option<usize>,
+    socket: Option<Socket>,
+    use_: Use,
+    /// Whether an earlier request had the connection.
+    is_kept: bool,
+    stage: Stage,
+    /// When the first attempt began, and when this one did.
+    first: Instant,
+    began: Instant,
+    /// When something has to have happened.
+    until: Option<Instant>,
+    /// Whether proxy_limit_rate lets the server wait until then.
+    is_paused: bool,
+    tries: usize,
+    is_idempotent: bool,
+    /// Whether the next attempt is the first one for its URI.
+    is_first: bool,
+    /// Whether the body of the request goes on while it comes in, and is not kept.
+    is_streamed: bool,
+    is_head: bool,
+    /// Whether the request asks for another protocol.
+    upgrades: bool,
+    framing: Framing,
+    /// A body that proxy_set_body has in place of that of the client.
+    own_body: Option<Vec<u8>>,
+    /// The bytes that go out next, and how many of them did.
+    out: Vec<u8>,
+    gone: usize,
+    /// Whether all of the request is in there, or out.
+    is_all: bool,
+    /// Whether the server gets no more of it, or has all.
+    is_cut: bool,
+    /// What came and was not looked at.
+    pub input: Vec<u8>,
+    frames: Intake,
+    /// Whether the end of the connection is the end of the answer.
+    ends_with_it: bool,
+    may_keep: bool,
+    pub spool: Spool,
+    is_buffered: bool,
+    rate: u64,
+}
+
+/// Why an attempt fails.
+struct Failure {
+    kind: u16,
+    status: u16,
+    level: Level,
+    text: String,
+}
+impl Failure {
+    fn new(kind: u16, level: Level, text: impl Into<String>) -> Self {
+        Self {
+            kind,
+            status: if kind == next::TIMEOUT { 504 } else { 502 },
+            level,
+            text: text.into(),
+        }
+    }
+}
+const TIMED_OUT: i32 = if cfg!(target_os = "macos") { 60 } else { 110 };
+fn timed_out() -> String {
+    let error = io::Error::from_raw_os_error(TIMED_OUT);
+    format!("upstream timed out ({})", cause(&error))
+}
+const BAD_CHUNKS: &str = "upstream sent invalid chunked response";
+const READS_HEAD: &str = "reading response header from upstream";
+
+impl Exchange {
+    /// Give the request to another server.
+    pub fn proxy(&mut self, pass: &Rc<Pass>) -> Outcome {
+        let target = match self.target(pass) {
+            Ok(target) => target,
+            Err(code) => return Outcome::Status(code),
+        };
+        let settings = self.settings();
+        let method = self.upstream_method(&settings);
+        if let Err(code) = self.have_body(&method) {
+            return Outcome::Status(code);
+        }
+        self.has_upload = true;
+        self.upload.rewind();
+        let is_buffered = settings.proxy_buffering;
+        let now = Instant::now();
+        self.upstream = Some(Box::new(Relay {
+            net: None,
+            choice: Choice {
+                key: self.choice_key(&target.group.way),
+                ..Choice::default()
+            },
+            pass: Rc::clone(pass),
+            target,
+            number: None,
+            socket: None,
+            use_: Use {
+                since: now,
+                requests: 0,
+            },
+            is_kept: false,
+            stage: Stage::Body,
+            first: now,
+            began: now,
+            until: None,
+            is_paused: false,
+            tries: 0,
+            is_idempotent: !matches!(&method[..], b"POST" | b"LOCK" | b"PATCH"),
+            is_first: true,
+            is_streamed: false,
+            is_head: method == b"HEAD",
+            upgrades: false,
+            framing: Framing::None,
+            own_body: None,
+            out: Vec::new(),
+            gone: 0,
+            is_all: false,
+            is_cut: false,
+            input: Vec::new(),
+            frames: Intake::default(),
+            ends_with_it: false,
+            may_keep: false,
+            spool: Spool::default(),
+            is_buffered,
+            rate: settings.proxy_limit_rate,
+            settings,
+        }));
+        // What came while limit_req let the request wait can be more than has room.
+        match self.make_room() {
+            Ok(()) => Outcome::Upstream,
+            Err(code) => {
+                self.end_upstream();
+                self.drop_body();
+                Outcome::Status(code)
+            }
+        }
+    }
+    /// Go on with the request at the other server until its answer begins. Nothing means that
+    /// something has to happen first.
+    pub fn fetch(&mut self, net: &Rc<Net>, owner: u64) -> Option<Outcome> {
+        let mut upstream = self.upstream.take()?;
+        let outcome = upstream.go(self, net, owner);
+        match outcome {
+            None | Some(Outcome::Reply(_)) => self.upstream = Some(upstream),
+            Some(_) => upstream.leave(self),
+        }
+        outcome
+    }
+    /// Look for more of the body of the answer, and wait for it if there is none.
+    pub fn pull(&mut self) -> Pulled {
+        let Some(mut upstream) = self.upstream.take() else {
+            return Pulled::End;
+        };
+        let pulled = upstream.pull(self);
+        self.upstream = Some(upstream);
+        pulled
+    }
+    /// Take what the server has while the client has no room for it.
+    pub fn absorb(&mut self) {
+        if let Some(mut upstream) = self.upstream.take() {
+            upstream.absorb(self);
+            self.upstream = Some(upstream);
+        }
+    }
+    /// When to go on even if nothing happens.
+    pub fn wake(&self) -> Option<Instant> {
+        self.upstream.as_ref()?.until
+    }
+    pub fn is_late(&self) -> bool {
+        self.wake().is_some_and(|until| until <= Instant::now())
+    }
+    /// Whether more of the answer may come.
+    pub fn is_relaying(&self) -> bool {
+        let is_open = |own: &Relay| !matches!(own.stage, Stage::Over | Stage::Broken);
+        self.upstream.as_deref().is_some_and(is_open)
+    }
+    /// Whether all of the answer went on.
+    pub fn is_drained(&self) -> bool {
+        let is_over = |own: &Relay| own.stage == Stage::Over && own.spool.len() == 0;
+        self.upstream.as_deref().is_none_or(is_over)
+    }
+    pub fn is_buffered(&self) -> bool {
+        self.upstream.as_deref().is_none_or(|own| own.is_buffered)
+    }
+    /// Whether the server waits for more of the body of the request than is here.
+    pub fn needs_body(&self) -> bool {
+        self.is_relaying() && !self.is_uploaded
+    }
+    /// Whether there is room for more of it.
+    pub fn takes_body(&self) -> bool {
+        self.needs_body() && self.upload.held() <= self.settings().client_body_buffer_size
+    }
+    /// Take a part of the body of the request. The error is the code of the answer to a body
+    /// that is too large, or that finds no room.
+    pub fn take_body(&mut self, bytes: &[u8], has_ended: bool) -> Result<(), u16> {
+        if self.request.body == Length::Nothing {
+            return Ok(());
+        }
+        self.is_uploaded = has_ended;
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let settings = self.settings();
+        let most = settings.client_max_body_size;
+        let size = self.uploaded + bytes.len() as u64;
+        if self.request.body == Length::Chunked && most != 0 && size > most {
+            let text = format!(
+                "client intended to send too large chunked body: {}+{} bytes",
+                self.uploaded,
+                bytes.len()
+            );
+            self.log(Level::Error, &text);
+            self.closes = true;
+            return Err(413);
+        }
+        self.uploaded = size;
+        self.upload.put(bytes);
+        // One that came whole along with its head is there already.
+        if has_ended && size == bytes.len() as u64 {
+            return Ok(());
+        }
+        self.make_room()
+    }
+    /// Move a body that is too large for the memory to a file, so that more of it can come. A
+    /// server that gets it as it comes takes it out of memory.
+    fn make_room(&mut self) -> Result<(), u16> {
+        let settings = self.settings();
+        let body = self.request.body;
+        let is_kept = |own: &Relay| own.stage == Stage::Body && own.needs_whole(body);
+        if self.upload.held() <= settings.client_body_buffer_size
+            || !self.upstream.as_deref().is_some_and(is_kept)
+        {
+            return Ok(());
+        }
+        let folder = &settings.client_body_temp_path;
+        match self.upload.spill(&folder.0, u64::MAX) {
+            Ok(Some(path)) => {
+                let text = "a client request body is buffered to a temporary file";
+                self.log(Level::Warn, &format!("{text} {}", shown(&path)));
+                Ok(())
+            }
+            Ok(None) => Ok(()),
+            Err(error) => {
+                self.log(Level::Crit, &failure("open()", &folder.0, &error));
+                Err(500)
+            }
+        }
+    }
+    /// What the server was asked for when the client went away.
+    pub fn doing(&self) -> &'static str {
+        match self.upstream.as_ref().map(|own| own.stage) {
+            Some(Stage::Connect) => " while connecting to upstream",
+            Some(Stage::Talk) => " while sending request to upstream",
+            Some(Stage::Relay) => " while reading upstream",
+            _ => "",
+        }
+    }
+    /// Whether the request is still on its way in.
+    pub fn is_in_body(&self) -> bool {
+        self.needs_body() || matches!(&self.upstream, Some(own) if own.stage == Stage::Body)
+    }
+    pub fn has_tunnel(&self) -> bool {
+        matches!(&self.upstream, Some(own) if own.stage == Stage::Tunnel)
+    }
+    /// Give up the connection to the server.
+    pub fn end_upstream(&mut self) {
+        if let Some(mut upstream) = self.upstream.take() {
+            upstream.leave(self);
+        }
+    }
+}
+
+/// Have a buffer that another request is done with, in place of none.
+fn have_buffer(net: &Option<Rc<Net>>, buffer: &mut Vec<u8>) {
+    if let Some(net) = net.as_ref().filter(|_| buffer.capacity() == 0) {
+        *buffer = net.buffer();
+    }
+}
+/// Whether an Upgrade field names a protocol, and none that the other one lacks: RFC 9110
+/// section 7.8.
+fn is_among(chosen: Option<&[u8]>, asked: Option<&[u8]>) -> bool {
+    let names = |list: Option<&[u8]>| -> Vec<Vec<u8>> {
+        let names = list.unwrap_or_default().split(|byte| *byte == b',');
+        let names = names.map(|name| name.trim_ascii().to_ascii_lowercase());
+        names.filter(|name| !name.is_empty()).collect()
+    };
+    let (chosen, asked) = (names(chosen), names(asked));
+    !chosen.is_empty() && chosen.iter().all(|name| asked.contains(name))
+}
+#[test]
+fn a_protocol_that_was_asked_for() {
+    let is_right =
+        |chosen: &str, asked: &str| is_among(Some(chosen.as_bytes()), Some(asked.as_bytes()));
+    assert!(is_right("WebSocket", "h2c, websocket"));
+    assert!(!is_right("h2c", "websocket"));
+    assert!(!is_right("websocket, h2c", "websocket"));
+    assert!(!is_right("", "websocket"));
+}
+/// Note something of the present attempt.
+fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
+    if let Some(attempt) = x.attempts.last_mut() {
+        act(attempt);
+    }
+}
+
+impl Relay {
+    fn leave(&mut self, x: &mut Exchange) {
+        let since = self.began.elapsed();
+        if self.tries > 0 {
+            note(x, |attempt| {
+                attempt.ended.get_or_insert(since);
+            });
+        }
+        self.socket = None;
+        if let Some(number) = self.number.take() {
+            self.target.group.forget(number);
+        }
+    }
+
+    /// Whether all of the body has to be here before the server gets any of it.
+    fn needs_whole(&self, body: Length) -> bool {
+        // HTTP/1.0 has no chunks, so that the size has to be known.
+        self.settings.proxy_request_buffering
+            || body == Length::Chunked && self.settings.proxy_http_version == 10
+    }
+    fn go(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> Option<Outcome> {
+        if self.stage == Stage::Body {
+            if !x.is_uploaded && self.needs_whole(x.request.body) {
+                return None;
+            }
+            x.toward = [b"http://", &self.target.group.name[..], &self.target.uri].concat();
+            self.begin(x);
+            self.net = Some(Rc::clone(net));
+            self.number = self.target.group.pick(&mut self.choice);
+            if self.number.is_none() {
+                x.attempts.push(Attempt {
+                    address: String::from_utf8_lossy(&self.target.group.name).into(),
+                    status: Some(502),
+                    ended: Some(Duration::ZERO),
+                    is_first: true,
+                    ..Attempt::default()
+                });
+                x.log(
+                    Level::Error,
+                    "no live upstreams while connecting to upstream",
+                );
+                return Some(Outcome::Status(502));
+            }
+            self.stage = Stage::Connect;
+        }
+        loop {
+            let result = match self.stage {
+                Stage::Connect if self.socket.is_none() => self.connect(x, net, owner),
+                Stage::Connect | Stage::Talk => match self.talk(x) {
+                    Ok(Some(head)) => match self.judge(x, head) {
+                        Some(outcome) => return Some(outcome),
+                        None => Ok(()),
+                    },
+                    Ok(None) if self.socket.is_some() => return None,
+                    Ok(None) => Ok(()),
+                    Err(failure) => Err(failure),
+                },
+                _ => return None,
+            };
+            if let Err(failure) = result {
+                if let Some(outcome) = self.fail(x, failure) {
+                    return Some(outcome);
+                }
+            }
+        }
+    }
+    /// Settle what goes out, now that it is known how much of a body there is.
+    fn begin(&mut self, x: &mut Exchange) {
+        let settings = Rc::clone(&self.settings);
+        let own = settings.proxy_set_body.as_ref().map(|body| x.expand(body));
+        self.framing = match &own {
+            Some(own) => Framing::Length(own.len() as u64),
+            None if !settings.proxy_pass_request_body => Framing::None,
+            None => framing(x.request.body, x.uploaded, x.is_uploaded),
+        };
+        self.own_body = own;
+        self.is_streamed = !x.is_uploaded;
+        self.first = Instant::now();
+    }
+    /// Take a connection to the server that was chosen, and put the request into the buffer.
+    fn connect(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> Result<(), Failure> {
+        let settings = Rc::clone(&self.settings);
+        let Some(number) = self.number else {
+            return Err(Failure::new(next::ERROR, Level::Alert, "no server"));
+        };
+        let group = Rc::clone(&self.target.group);
+        let address = &group.peers[number].address;
+        // The first server gets the request at once.
+        self.began = match self.tries {
+            0 => self.first,
+            _ => Instant::now(),
+        };
+        self.tries += 1;
+        let shown = address.to_string();
+        let colon = if shown.starts_with("unix:") { ":" } else { "" };
+        x.toward = [
+            b"http://",
+            shown.as_bytes(),
+            colon.as_bytes(),
+            &self.target.uri,
+        ]
+        .concat();
+        x.attempts.push(Attempt {
+            address: shown,
+            is_first: std::mem::take(&mut self.is_first),
+            ..Attempt::default()
+        });
+        x.upstream_fields.clear();
+        (self.out, self.upgrades) = x.request_head(&settings, &self.target.uri, self.framing);
+        (self.gone, self.is_cut) = (0, false);
+        self.is_all = matches!(self.framing, Framing::None | Framing::Length(0));
+        if let Some(own) = &self.own_body {
+            self.out.extend(own);
+            self.is_all = true;
+        }
+        self.input.clear();
+        (self.is_kept, self.stage) = (false, Stage::Connect);
+        self.until = Some(self.began + settings.proxy_connect_timeout);
+        let wrong = |text| Failure::new(next::ERROR, Level::Error, text);
+        let ways = x.ways(&settings).map_err(wrong)?;
+        if let Some((socket, use_)) = group.kept(number, owner, &ways) {
+            (self.socket, self.use_, self.is_kept) = (Some(socket), use_, true);
+            return Ok(());
+        }
+        let opened = Socket::open(net, address, &ways, owner);
+        let (socket, _) = opened.map_err(|error| self.not_connected(&error))?;
+        self.socket = Some(socket);
+        self.use_ = Use {
+            since: self.began,
+            requests: 0,
+        };
+        Ok(())
+    }
+    fn not_connected(&self, error: &io::Error) -> Failure {
+        let number = self.number.unwrap_or(0);
+        let to = match &self.target.group.peers[number].address {
+            address @ crate::listen::Address::Local(_) => format!(" to {address}"),
+            _ => String::new(),
+        };
+        let level = match error.kind() {
+            io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::HostUnreachable
+            | io::ErrorKind::NetworkUnreachable
+            | io::ErrorKind::TimedOut => Level::Error,
+            _ => Level::Crit,
+        };
+        let text = format!(
+            "connect(){to} failed ({}) while connecting to upstream",
+            cause(error)
+        );
+        Failure::new(next::ERROR, level, text)
+    }
+
+    /// Send what there is of the request. True means that all of it is out.
+    fn push(&mut self, x: &mut Exchange) -> io::Result<bool> {
+        let Some(socket) = &mut self.socket else {
+            return Ok(true);
+        };
+        loop {
+            // A small body goes along with the head.
+            if self.out.len() - self.gone < PART / 2 && !self.is_all && !self.is_cut {
+                // What is out of a long request needs no room any more.
+                self.out.drain(..std::mem::take(&mut self.gone));
+                // Nobody asks again for a body that the server gets as it comes.
+                let is_passed = self.is_streamed && self.stage != Stage::Connect;
+                if self.framing == Framing::Chunked {
+                    let mut body = Vec::new();
+                    x.upload.read(&mut body, PART)?;
+                    if !body.is_empty() {
+                        let size = format!("{:x}\r\n", body.len());
+                        self.out.extend([size.as_bytes(), &body, b"\r\n"].concat());
+                    }
+                } else if !(is_passed && self.out.is_empty() && x.upload.swap(&mut self.out)) {
+                    x.upload.read(&mut self.out, PART)?;
+                }
+                self.is_all = x.is_uploaded && x.upload.len() == 0;
+                if self.is_all && self.framing == Framing::Chunked {
+                    self.out.extend(b"0\r\n\r\n");
+                }
+                if is_passed && x.upload.len() == 0 {
+                    x.is_spent |= x.uploaded > 0;
+                    x.upload.forget();
+                }
+            }
+            if self.is_cut || self.gone == self.out.len() {
+                self.out.clear();
+                self.gone = 0;
+                return Ok(self.is_all || self.is_cut);
+            }
+            match socket.write(&self.out[self.gone..]) {
+                Ok(count) => {
+                    self.gone += count;
+                    let now = Instant::now();
+                    let since = now - self.began;
+                    note(x, |attempt| {
+                        attempt.sent += count as u64;
+                        attempt.connected.get_or_insert(since);
+                    });
+                    if self.stage == Stage::Connect {
+                        self.stage = Stage::Talk;
+                    }
+                    self.until = Some(now + self.settings.proxy_send_timeout);
+                    if self.gone == self.out.len() {
+                        self.out.clear();
+                        self.gone = 0;
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    /// Send the request, and read the head of the answer. Nothing means that it is not here.
+    fn talk(&mut self, x: &mut Exchange) -> Result<Option<Head>, Failure> {
+        if self.stage == Stage::Connect && !self.is_kept {
+            let state = self.socket.as_ref().map(Socket::is_connected);
+            if let Some(Err(error)) = state {
+                return Err(self.not_connected(&error));
+            }
+        }
+        let is_sent = match self.push(x) {
+            Ok(is_sent) => is_sent,
+            Err(error) if self.stage == Stage::Connect && !self.is_kept => {
+                return Err(self.not_connected(&error));
+            }
+            // The answer can be here all the same.
+            Err(error) => {
+                self.is_cut = true;
+                let head = self.read_head(x);
+                return match head {
+                    Ok(Some(head)) => Ok(Some(head)),
+                    Ok(None) if self.socket.is_none() => Ok(None),
+                    _ => {
+                        let cause = cause(&error);
+                        let text =
+                            format!("send() failed ({cause}) while sending request to upstream");
+                        Err(Failure::new(next::ERROR, Level::Error, text))
+                    }
+                };
+            }
+        };
+        let now = Instant::now();
+        let is_late = |this: &Self| this.until.is_some_and(|until| until <= now);
+        if self.stage == Stage::Connect {
+            if is_late(self) {
+                let text = timed_out() + " while connecting to upstream";
+                return Err(Failure::new(next::TIMEOUT, Level::Error, text));
+            }
+            self.watch(Interest::Write);
+            return Ok(None);
+        }
+        if let Some(head) = self.read_head(x)? {
+            return Ok(Some(head));
+        }
+        if self.socket.is_none() {
+            return Ok(None);
+        }
+        let is_waiting = !is_sent && self.gone == self.out.len();
+        // Time is up for a server that did nothing, and not for one whose client does nothing.
+        if is_late(self) && !is_waiting {
+            let doing = if is_sent {
+                READS_HEAD
+            } else {
+                "sending request to upstream"
+            };
+            let text = format!("{} while {doing}", timed_out());
+            return Err(Failure::new(next::TIMEOUT, Level::Error, text));
+        }
+        let settings = Rc::clone(&self.settings);
+        if is_waiting {
+            self.until = None;
+        } else if is_sent && !std::mem::replace(&mut self.is_cut, true) {
+            self.until = Some(now + settings.proxy_read_timeout);
+        }
+        self.watch(match is_sent || is_waiting {
+            true => Interest::Read,
+            false => Interest::Both,
+        });
+        Ok(None)
+    }
+    fn watch(&mut self, interest: Interest) {
+        if let Some(socket) = &mut self.socket {
+            let _ = socket.watch(interest);
+        }
+    }
+    fn read_head(&mut self, x: &mut Exchange) -> Result<Option<Head>, Failure> {
+        let most = self.settings.proxy_buffer_size;
+        let wrong = |text: String| {
+            let text = format!("{text} while {READS_HEAD}");
+            Failure::new(next::INVALID, Level::Error, text)
+        };
+        let mut has_more = false;
+        loop {
+            if !self.input.is_empty() {
+                match Head::read(&self.input).map_err(wrong)? {
+                    Some((_, size)) if size > most => {
+                        return Err(wrong("upstream sent too big header".into()));
+                    }
+                    Some((head, size)) => {
+                        self.input.drain(..size);
+                        // An interim answer says nothing that this side could not know.
+                        if head.status >= 200 || head.status == 101 {
+                            return Ok(Some(head));
+                        }
+                        continue;
+                    }
+                    None if self.input.len() >= most => {
+                        return Err(wrong("upstream sent too big header".into()));
+                    }
+                    None => (),
+                }
+            }
+            let Some(socket) = &mut self.socket else {
+                return Ok(None);
+            };
+            let start = self.input.len();
+            have_buffer(&self.net, &mut self.input);
+            let result = socket.read(&mut self.input, PART);
+            let count = *result.as_ref().unwrap_or(&0);
+            note(x, |attempt| attempt.received += count as u64);
+            let is_unused = self.is_kept && start == 0 && self.is_idempotent && !self.is_streamed;
+            match result {
+                Ok(0) if is_unused => return Ok(self.connect_again(x)),
+                Ok(0) => {
+                    let text = "upstream prematurely closed connection";
+                    let text = format!("{text} while {READS_HEAD}");
+                    return Err(Failure::new(next::ERROR, Level::Error, text));
+                }
+                Ok(_) => has_more = true,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    if has_more {
+                        self.until = Some(Instant::now() + self.settings.proxy_read_timeout);
+                    }
+                    return Ok(None);
+                }
+                Err(_) if is_unused => return Ok(self.connect_again(x)),
+                Err(error) => {
+                    let text = format!("recv() failed ({}) while {READS_HEAD}", cause(&error));
+                    return Err(Failure::new(next::ERROR, Level::Error, text));
+                }
+            }
+        }
+    }
+    /// The server closed a connection that was kept while the request was on its way there. That
+    /// is no failure of the server, and the same one gets the request again.
+    fn connect_again(&mut self, x: &mut Exchange) -> Option<Head> {
+        self.is_first = x.attempts.pop().is_some_and(|attempt| attempt.is_first);
+        x.upload.rewind();
+        self.tries -= 1;
+        (self.socket, self.stage) = (None, Stage::Connect);
+        None
+    }
+
+    /// End an attempt that failed. Nothing means that another server has the request now.
+    fn fail(&mut self, x: &mut Exchange, failure: Failure) -> Option<Outcome> {
+        x.log(failure.level, &failure.text);
+        note(x, |attempt| attempt.status = Some(failure.status));
+        let doing = failure.text.rfind(" while ").map(|at| &failure.text[at..]);
+        match self.turn_to_next(x, failure.kind, true, doing.unwrap_or_default()) {
+            true => None,
+            false => Some(Outcome::Status(failure.status)),
+        }
+    }
+    /// Give the request to the next server, if there is one and the configuration lets it.
+    fn turn_to_next(&mut self, x: &mut Exchange, kind: u16, is_bad: bool, doing: &str) -> bool {
+        let settings = Rc::clone(&self.settings);
+        let group = Rc::clone(&self.target.group);
+        let is_sent = self.stage != Stage::Connect;
+        let may_go_on = settings.proxy_next_upstream & kind != 0
+            && (self.is_idempotent
+                || !is_sent
+                || settings.proxy_next_upstream & next::NOT_IDEMPOTENT != 0)
+            && (!self.is_streamed || !is_sent)
+            && (settings.proxy_next_upstream_tries == 0
+                || self.tries < settings.proxy_next_upstream_tries)
+            && (settings.proxy_next_upstream_timeout.is_zero()
+                || self.first.elapsed() < settings.proxy_next_upstream_timeout);
+        let other = match may_go_on {
+            true => group.pick(&mut self.choice),
+            false => None,
+        };
+        // An answer that is passed on has its server still.
+        if other.is_none() && kind >= next::CODES[0].1 {
+            return false;
+        }
+        if let Some(number) = self.number.take() {
+            if group.leave(number, is_bad) {
+                let text = format!("upstream server temporarily disabled{doing}");
+                x.log(Level::Warn, &text);
+            }
+        }
+        let since = self.began.elapsed();
+        note(x, |attempt| attempt.ended = Some(since));
+        (self.socket, self.number) = (None, other);
+        if other.is_some() {
+            x.upload.rewind();
+            self.stage = Stage::Connect;
+        }
+        other.is_some()
+    }
+
+    /// Decide what becomes of an answer whose head is here. Nothing means that another server
+    /// is asked.
+    fn judge(&mut self, x: &mut Exchange, head: Head) -> Option<Outcome> {
+        let settings = Rc::clone(&self.settings);
+        let since = self.began.elapsed();
+        let doing = format!(" while {READS_HEAD}");
+        for text in &head.again {
+            x.log(Level::Warn, &(text.clone() + &doing));
+        }
+        note(x, |attempt| {
+            attempt.status = Some(head.status);
+            attempt.answered = Some(since);
+        });
+        let kind = next::CODES.iter().find(|(code, _)| *code == head.status);
+        if let Some((code, kind)) = kind {
+            // The documentation takes these two for good answers in any case.
+            let is_bad = !matches!(code, 403 | 404);
+            if settings.proxy_next_upstream & kind != 0
+                && self.turn_to_next(x, *kind, is_bad, &doing)
+            {
+                return None;
+            }
+        }
+        x.upstream_fields.clone_from(&head.fields);
+        self.until = None;
+        let has_own_page = settings.proxy_intercept_errors
+            && head.status >= 300
+            && settings
+                .error_page
+                .iter()
+                .any(|page| page.codes.contains(&head.status));
+        if has_own_page && x.may_fail() {
+            if head.status == 401 {
+                let asks =
+                    |(name, _): &&(Vec<u8>, _)| name.eq_ignore_ascii_case(b"www-authenticate");
+                x.carried.extend(head.fields.iter().filter(asks).cloned());
+            }
+            self.settle_server();
+            return Some(Outcome::Status(head.status));
+        }
+        let accel = |name: &str, bit: u16| {
+            let is_ignored = settings.proxy_ignore_headers & bit != 0;
+            head.field(name)
+                .filter(|value| !is_ignored && !value.is_empty())
+        };
+        use crate::proxy::ignored;
+        if let Some(rate) = accel("x-accel-limit-rate", ignored::LIMIT_RATE) {
+            x.rate = units::size(rate).or(x.rate);
+        }
+        match accel("x-accel-buffering", ignored::BUFFERING) {
+            Some(word) if word.eq_ignore_ascii_case(b"no") => self.is_buffered = false,
+            Some(word) if word.eq_ignore_ascii_case(b"yes") => self.is_buffered = true,
+            _ => (),
+        }
+        if let Some(to) = accel("x-accel-redirect", ignored::REDIRECT) {
+            for (name, value) in &head.fields {
+                let is_kept = [
+                    "Set-Cookie",
+                    "Content-Disposition",
+                    "Cache-Control",
+                    "Accept-Ranges",
+                    "Expires",
+                ]
+                .iter()
+                .any(|known| name.eq_ignore_ascii_case(known.as_bytes()));
+                if is_kept {
+                    x.carried.push((name.clone(), value.clone()));
+                } else if name.eq_ignore_ascii_case(b"content-type") {
+                    x.kind = Some(value.clone());
+                }
+            }
+            self.settle_server();
+            return Some(x.go_encoded(to));
+        }
+        let mut reply = x.reply_of(&head, &self.pass, &settings);
+        if let Some(charset) = accel("x-accel-charset", ignored::CHARSET) {
+            x.charset = Some(charset.into());
+        }
+        reply.has_ranges =
+            settings.proxy_force_ranges && head.status == 200 && head.length.is_some();
+        if head.status == 101 {
+            let is_asked = is_among(head.field("upgrade"), x.request.field("upgrade"));
+            if x.request.version != 11 || !is_asked || !self.upgrades {
+                let text = "upstream switched to a protocol that nobody asked for";
+                x.log(Level::Error, &(text.to_owned() + &doing));
+                return Some(Outcome::Status(502));
+            }
+            self.stage = Stage::Tunnel;
+            return Some(Outcome::Reply(reply));
+        }
+        self.stage = Stage::Relay;
+        reply.body.is_open = true;
+        let has_none = self.is_head || matches!(head.status, 204 | 304);
+        if self.is_head && !x.is_head() && !matches!(head.status, 204 | 304) {
+            // proxy_method leaves nothing of the body that the length is about.
+            (reply.length, reply.has_ranges) = (Some(0), false);
+        }
+        self.frames = match (head.is_chunked, head.length) {
+            _ if has_none => Intake::new(Length::Nothing),
+            (true, _) => Intake::new(Length::Chunked),
+            (false, Some(length)) => Intake::new(Length::Bytes(length)),
+            (false, None) => Intake::endless(),
+        };
+        self.ends_with_it = !has_none && !head.is_chunked && head.length.is_none();
+        self.may_keep = !head.closes && !self.ends_with_it;
+        if !self.unframe(x) {
+            self.break_off(x, BAD_CHUNKS);
+        }
+        if self.stage == Stage::Relay {
+            self.until = Some(Instant::now() + settings.proxy_read_timeout);
+        }
+        Some(Outcome::Reply(reply))
+    }
+    /// The server did its part, whatever becomes of the answer.
+    fn settle_server(&mut self) {
+        if let Some(number) = self.number.take() {
+            self.target.group.leave(number, false);
+        }
+    }
+
+    /// Take the body out of what came. False means that its chunks do not hold.
+    fn unframe(&mut self, x: &mut Exchange) -> bool {
+        let is_plain = self
+            .frames
+            .left()
+            .is_some_and(|left| self.input.len() as u64 <= left);
+        let result = if is_plain && self.spool.held() == 0 {
+            self.frames.skip(self.input.len() as u64);
+            std::mem::swap(&mut self.input, self.spool.end());
+            Ok(())
+        } else {
+            self.frames.pass(&mut self.input, Some(self.spool.end()))
+        };
+        let size = self.frames.size;
+        note(x, |attempt| attempt.length = size);
+        if self.frames.is_done() {
+            if !self.input.is_empty() {
+                self.may_keep = false;
+            }
+            if !std::mem::take(&mut self.input).is_empty() && !self.is_head {
+                let text = "upstream sent more data than specified in \"Content-Length\" header \
+                            while reading upstream";
+                x.log(Level::Warn, text);
+            }
+            self.finish(x, Stage::Over);
+        }
+        result.is_ok()
+    }
+    /// The answer is over, one way or the other.
+    fn finish(&mut self, x: &mut Exchange, stage: Stage) {
+        let since = self.began.elapsed();
+        note(x, |attempt| attempt.ended = Some(since));
+        (self.stage, self.until, self.is_paused) = (stage, None, false);
+        let socket = self.socket.take();
+        let Some(number) = self.number.take() else {
+            return;
+        };
+        self.target.group.leave(number, stage == Stage::Broken);
+        let is_all_out = self.is_all && self.gone == self.out.len();
+        if let Some(socket) = socket.filter(|_| self.may_keep && is_all_out) {
+            let use_ = Use {
+                requests: self.use_.requests + 1,
+                ..self.use_
+            };
+            if stage == Stage::Over {
+                self.target.group.keep(number, socket, use_);
+            }
+        }
+    }
+    fn break_off(&mut self, x: &mut Exchange, text: &str) {
+        x.log(Level::Error, &format!("{text} while reading upstream"));
+        self.finish(x, Stage::Broken);
+    }
+
+    /// Read what the server has, up to so many bytes in memory.
+    fn read_on(&mut self, x: &mut Exchange, most: usize) {
+        if self.stage != Stage::Relay {
+            return;
+        }
+        // The rest of a request whose answer came early.
+        if !(self.is_all && self.out.is_empty() || self.is_cut) && self.push(x).is_err() {
+            (self.is_cut, self.may_keep) = (true, false);
+        }
+        while self.stage == Stage::Relay && self.spool.held() < most {
+            let mut part = (most - self.spool.held()).min(PART);
+            if self.rate != 0 {
+                let got = self.frames.size;
+                let allowed = self.rate.saturating_mul(self.began.elapsed().as_secs() + 1);
+                if got >= allowed {
+                    let next = Duration::from_secs(got / self.rate);
+                    let pause = (self.began + next).max(Instant::now() + Duration::from_millis(10));
+                    (self.until, self.is_paused) = (Some(pause), true);
+                    return self.watch(Interest::Nothing);
+                }
+                part = part.min((allowed - got) as usize);
+            }
+            let Some(socket) = &mut self.socket else {
+                return;
+            };
+            // Without chunks the bytes go right to their place.
+            let left = self.frames.left();
+            let room = match left {
+                Some(_) => self.spool.end(),
+                None => &mut self.input,
+            };
+            let start = room.len();
+            // One more byte than there should be tells of a server that sends too much.
+            let part = left.map_or(part, |left| {
+                part.min(
+                    usize::try_from(left)
+                        .unwrap_or(usize::MAX)
+                        .saturating_add(1),
+                )
+            });
+            have_buffer(&self.net, room);
+            let result = socket.read(room, part);
+            let count = *result.as_ref().unwrap_or(&0);
+            note(x, |attempt| attempt.received += count as u64);
+            match result {
+                Ok(0) if self.ends_with_it => self.finish(x, Stage::Over),
+                Ok(0) => self.break_off(x, "upstream prematurely closed connection"),
+                Ok(count) => {
+                    self.until = None;
+                    if let Some(left) = left {
+                        let own = (count as u64).min(left);
+                        room.truncate(start + own as usize);
+                        self.frames.skip(own);
+                        self.input.resize(count - own as usize, 0);
+                    }
+                    if !self.unframe(x) {
+                        self.break_off(x, BAD_CHUNKS);
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    let now = Instant::now();
+                    let until = self.until.filter(|_| !self.is_paused);
+                    if until.is_some_and(|until| until <= now) {
+                        return self.break_off(x, &timed_out());
+                    }
+                    self.is_paused = false;
+                    self.until = until.or(Some(now + self.settings.proxy_read_timeout));
+                    let is_out = self.is_cut || self.gone == self.out.len();
+                    self.watch(if is_out {
+                        Interest::Read
+                    } else {
+                        Interest::Both
+                    });
+                    return;
+                }
+                Err(error) => {
+                    let text = format!("recv() failed ({})", cause(&error));
+                    self.break_off(x, &text);
+                }
+            }
+        }
+        if self.stage == Stage::Relay {
+            // It waits for the client.
+            (self.until, self.is_paused) = (None, false);
+        }
+    }
+    /// How much of the answer is in memory at most.
+    fn most(&self) -> usize {
+        let (count, size) = self.settings.proxy_buffers;
+        let first = self.settings.proxy_buffer_size.max(1024);
+        match self.is_buffered {
+            true => count.saturating_mul(size).saturating_add(first).max(PART),
+            false => first,
+        }
+    }
+    fn pull(&mut self, x: &mut Exchange) -> Pulled {
+        self.spool.forget();
+        if self.spool.len() == 0 {
+            self.read_on(x, self.most().min(PART));
+        }
+        match self.stage {
+            _ if self.spool.len() > 0 => Pulled::Some,
+            Stage::Broken => Pulled::Broken,
+            Stage::Relay => Pulled::Dry,
+            _ => Pulled::End,
+        }
+    }
+    fn absorb(&mut self, x: &mut Exchange) {
+        let largest = self.settings.proxy_max_temp_file_size;
+        let start = self.frames.size;
+        loop {
+            self.read_on(x, self.most());
+            // A part of what is in memory may still fit into the file.
+            let may_spill = self.is_buffered && self.spool.filed() < largest;
+            if self.stage != Stage::Relay || self.spool.held() < self.most() {
+                return;
+            }
+            if self.frames.size - start >= TURN {
+                // There is more, and other connections have their turn.
+                return self.watch(Interest::Read);
+            }
+            if !may_spill {
+                return self.watch(Interest::Nothing);
+            }
+            let folder = Rc::clone(&self.settings);
+            let folder = &folder.proxy_temp_path.0;
+            match self.spool.spill(folder, largest) {
+                Ok(Some(path)) => {
+                    let text = "an upstream response is buffered to a temporary file";
+                    let text = format!("{text} {} while reading upstream", shown(&path));
+                    x.log(Level::Warn, &text);
+                }
+                Ok(None) => (),
+                Err(error) => {
+                    x.log(Level::Crit, &failure("open()", folder, &error));
+                    self.is_buffered = false;
+                    return self.watch(Interest::Nothing);
+                }
+            }
+        }
+    }
+
+    // The tunnel.
+    pub fn tunnel_socket(&mut self) -> Option<&mut Socket> {
+        self.socket.as_mut()
+    }
+    pub fn tunnel_time(&self) -> Duration {
+        self.settings.proxy_read_timeout
+    }
+}
+impl Drop for Relay {
+    fn drop(&mut self) {
+        if let Some(net) = &self.net {
+            net.give_back(std::mem::take(&mut self.input));
+            net.give_back(std::mem::take(self.spool.end()));
+        }
+        if let Some(number) = self.number {
+            self.target.group.forget(number);
+        }
+    }
+}

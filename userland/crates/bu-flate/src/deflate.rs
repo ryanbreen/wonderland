@@ -522,6 +522,12 @@ impl GzipPacker {
         self.bits.drain_bytes();
         Ok(std::mem::take(&mut self.bits.bytes))
     }
+    /// End what went in so far at a whole byte, so that a reader can have all of it now.
+    pub fn flush(&mut self) -> Vec<u8> {
+        self.bits.put(0, 3);
+        self.bits.stored(&[]);
+        std::mem::take(&mut self.bits.bytes)
+    }
 }
 
 /// A member in parts is the member of the whole, however it was cut.
@@ -537,6 +543,8 @@ fn gzip_in_parts() {
             let mut packed = Vec::new();
             for part in whole.chunks(cut) {
                 packed.extend(packer.pack(part, false).unwrap());
+                packed.extend(packer.flush());
+                assert!(packed.ends_with(&[0, 0, 0xff, 0xff]));
             }
             packed.extend(packer.pack(&[], true).unwrap());
             let mut one = GzipPacker::new(1).pack(whole, true).unwrap();
