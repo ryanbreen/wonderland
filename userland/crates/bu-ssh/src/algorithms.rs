@@ -243,7 +243,7 @@ impl Family {
         ..Self::KEY
     };
 
-    /// The names that LIST comes to, or the one that is not known.
+    /// The names that LIST comes to, or the one that is not known. A list with - can take away all.
     pub fn names<'a>(&self, list: &'a [u8]) -> Result<Vec<&'static str>, &'a [u8]> {
         let (sign, rest) = match list {
             [sign @ (b'+' | b'-' | b'^'), rest @ ..] => (*sign, rest),
@@ -251,13 +251,7 @@ impl Family {
         };
         if sign == b'-' {
             let kept = |name: &&&str| !patterns::list(rest, name.as_bytes());
-            let left: Vec<&'static str> = self.usual.iter().filter(kept).copied().collect();
-            // The original goes on with its defaults when nothing is left.
-            return Ok(if left.is_empty() {
-                self.usual.to_vec()
-            } else {
-                left
-            });
+            return Ok(self.usual.iter().filter(kept).copied().collect());
         }
         let mut found: Vec<&'static str> = Vec::new();
         for entry in wire::names(rest) {

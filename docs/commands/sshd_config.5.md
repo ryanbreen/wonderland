@@ -127,7 +127,7 @@ Those with an asterisk may be in a Match block.
   How many connections may be waiting to log in (default 10:30:100). Once START are, sshd turns away RATE percent of the new ones, more as their number grows, and all of them from FULL on. START alone turns away every one from there on.
 
 - **`PidFile FILE|none`**\
-  The file that has the process ID of the server while it runs (default `/run/sshd.pid`). When it cannot be written, the log says so and sshd goes on.
+  The file that has the process ID of the server while it runs (default `/run/sshd.pid`). When it cannot be written, the log says so and sshd goes on. Each server on the same machine needs a file of its own. When two have the same one, it names the one that started last, and stays until that one ends. OpenSSH's takes it away when any of them ends.
 
 - **`PerSourceMaxStartups N`**, **`PerSourceNetBlockSize BITS`**\
   How many of them may come from one network of so many address bits (defaults none and 32, for one address).
@@ -154,7 +154,7 @@ Those with an asterisk may be in a Match block.
   Whether a login shell first shows the last login and `/etc/motd` (default yes). An account with a file `~/.hushlogin` sees neither.
 
 - **`PubkeyAcceptedAlgorithms LIST *`**\
-  The signatures that a client may log in with. + in front of LIST adds to OpenSSH's defaults, `-` takes away from them, and ^ puts LIST first. sshd takes ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-256, and rsa-sha2-512, and for certificates each of them with `-cert-v01@openssh.com` after it. When LIST names them, it also takes ssh-rsa and `ssh-rsa-cert-v01@openssh.com`, whose hash SHA-1 is broken. `-T` prints none when no key can log in.
+  The signatures that a client may log in with. + in front of LIST adds to OpenSSH's defaults, `-` takes away from them, and ^ puts LIST first. When `-` leaves none, the defaults count, as with OpenSSH's. sshd takes ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-256, and rsa-sha2-512, and for certificates each of them with `-cert-v01@openssh.com` after it. When LIST names them, it also takes ssh-rsa and `ssh-rsa-cert-v01@openssh.com`, whose hash SHA-1 is broken. `-T` prints none when no key can log in.
 
 - **`PubkeyAuthentication yes|no *`**\
   With no, no login can succeed.

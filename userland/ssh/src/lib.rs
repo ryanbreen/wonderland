@@ -94,6 +94,8 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
     let mut book = Book::read(plan);
     let Reached { line, mut from } = reach::connect(plan)?;
     let mut offer = Offer::default();
+    // An empty list means none, and not each kind.
+    offer.hosts.clear();
     offer.signatures = settings.list("hostkeyalgorithms");
     // The key that is known comes first, unless the user has an order.
     let usual = keywords::usual_list(&bu_ssh::algorithms::Family::KEY);

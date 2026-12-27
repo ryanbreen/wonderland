@@ -3,7 +3,7 @@ use crate::{config::Startups, file::Config, patterns, penalty::Penalties};
 use bu_sys::{
     handlers::caught,
     shell::wait,
-    signal::{SIGCHLD, SIGQUIT, SIGTERM},
+    signal::{SIGCHLD, SIGHUP, SIGQUIT, SIGTERM},
     socket::{self, Kind, Setting},
 };
 use std::{
@@ -68,6 +68,9 @@ pub struct Door {
     seen: u32,
     limits: Limits,
     pub penalties: Option<Penalties>,
+    /// Whether other children can end here: the connections from before the server started itself
+    /// again.
+    pub heir: bool,
     /// The listener to serve first, so that a busy one leaves room.
     turn: usize,
 }
@@ -75,6 +78,8 @@ struct Guest {
     pipe: PipeReader,
     peer: SocketAddr,
     pid: i32,
+    /// How it ended, when `inherit` was told before its pipe was read.
+    status: Option<ExitStatus>,
 }
 /// A connection whose process has ended.
 pub struct End {
@@ -92,8 +97,8 @@ pub enum Event {
     /// One of `ENDS` has come.
     Stop(i32),
 }
-/// The signals that end the server.
-pub const ENDS: [i32; 2] = [SIGTERM, SIGQUIT];
+/// The signals that end the server, or start it again.
+pub const ENDS: [i32; 3] = [SIGTERM, SIGQUIT, SIGHUP];
 
 impl Door {
     /// Listen on each address. One that cannot be had is reported, and is no
@@ -122,6 +127,7 @@ impl Door {
             seen: 0,
             limits,
             penalties: None,
+            heir: false,
             turn: 0,
         })
     }
@@ -131,7 +137,12 @@ impl Door {
     /// Keep a connection until its process ends. It counts as one without a login until that
     /// writes to the pipe.
     pub fn count(&mut self, pipe: PipeReader, peer: SocketAddr, pid: i32) {
-        self.guests.push(Guest { pipe, peer, pid });
+        self.guests.push(Guest {
+            pipe,
+            peer,
+            pid,
+            status: None,
+        });
     }
     /// Stop listening. The connections go on, and another server can have the addresses.
     #[cfg(any(test, target_os = "breenix"))]
@@ -164,6 +175,24 @@ impl Door {
             });
             false
         });
+        if self.heir {
+            self.inherit();
+        }
+    }
+    /// Take the statuses of all other children too, so that no process stays because of them.
+    fn inherit(&mut self) {
+        while let Ok(Some((pid, status))) = wait(-1, false, false) {
+            let status = Some(status);
+            if let Some(guest) = self.guests.iter_mut().find(|guest| guest.pid == pid) {
+                guest.status = status;
+            } else if let Some(peer) = self.users.remove(&pid) {
+                self.ended.push(End {
+                    peer,
+                    known: true,
+                    status,
+                });
+            }
+        }
     }
     /// The limit that a new connection of this peer is over.
     fn full(&self, peer: SocketAddr) -> Option<&'static str> {
@@ -229,7 +258,9 @@ impl Door {
                 return Ok(Event::Over(End {
                     peer: guest.peer,
                     known: false,
-                    status: status(guest.pid, true).unwrap_or(None),
+                    status: guest
+                        .status
+                        .or_else(|| status(guest.pid, true).unwrap_or(None)),
                 }));
             }
             let count = self.listeners.len();

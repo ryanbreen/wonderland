@@ -389,6 +389,8 @@ What to offer, with commas between the names and the best one first. A list that
 at the head of it, and one with \- takes them out. ssh \-Q shows the names. The
 same goes for HostKeyAlgorithms, PubkeyAcceptedAlgorithms, HostbasedAcceptedAlgorithms, and
 CASignatureAlgorithms. Names that ssh knows and lacks are left out. A list with nothing else is an error.
+When \- takes out every name, ssh connects and then ends, because nothing is left that both sides have. Only MACs can be empty for a cipher
+that needs none.
 .PP
 The usual lists:
 .IP \(bu 2

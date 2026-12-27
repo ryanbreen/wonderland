@@ -271,7 +271,8 @@ yes). An account with a file ~/.hushlogin sees neither.
 .TP
 .B PubkeyAcceptedAlgorithms LIST *
 The signatures that a client may log in with. + in front of LIST adds to
-OpenSSH's defaults, \- takes away from them, and ^ puts LIST first. sshd takes
+OpenSSH's defaults, \- takes away from them, and ^ puts LIST first. When \- leaves
+none, the defaults count, as with OpenSSH's. sshd takes
 ssh\-ed25519, ecdsa\-sha2\-nistp256, ecdsa\-sha2\-nistp384, ecdsa\-sha2\-nistp521,
 rsa\-sha2\-256, and rsa\-sha2\-512, and for certificates each of them with
 \-cert\-v01@openssh.com after it. When LIST names them, it also takes ssh\-rsa and

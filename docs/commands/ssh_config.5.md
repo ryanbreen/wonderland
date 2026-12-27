@@ -109,7 +109,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   The port of the server. It is 22 otherwise.
 
 - **`CanonicalizeHostname`**\
-  yes: look for the whole name of a host that you name by its first part, and read the files again for that name. ssh puts each of CanonicalDomains behind the name, and the first one that DNS knows counts. An address stays as it is. So does a name with a dot at its end, without the dot. With ProxyJump or ProxyCommand, only always looks for the name. It is no otherwise.
+  yes: look for the whole name of a host that you name by its first part, and read the files again for that name. ssh puts each of CanonicalDomains behind the name, and the first one that DNS knows counts. ssh then connects to the address that it found. An address stays as it is. So does a name with a dot at its end, without the dot. With ProxyJump or ProxyCommand, only always looks for the name. It is no otherwise.
 
 - **`CanonicalDomains`**\
   The domains to try, with spaces between them.
@@ -121,7 +121,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   no: end with an error when no domain has the name. yes, the usual value, leaves the name to the system.
 
 - **`CanonicalizePermittedCNAMEs`**\
-  Which aliases ssh may follow to another name, as SOURCES:TARGETS with a list of patterns on each side, such as `*.a.example.com:*.b.example.com`. \* alone lets each name lead to any other. Without a line, or with none, a name never leads to another one.
+  Which aliases ssh may follow to another name, as SOURCES:TARGETS with a list of patterns on each side, such as `*.a.example.com:*.b.example.com`. \* alone lets each name lead to any other. Without a line, or with none, a name never leads to another one. ssh follows none to a name with other characters than letters, digits, `-`, `_`, and dots.
 
 - **`User`**\
   The name to log in with. It is your own otherwise.
@@ -376,7 +376,7 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
 ## Algorithms
 
 - **`Ciphers`**, **`MACs`**, **`KexAlgorithms`**\
-  What to offer, with commas between the names and the best one first. A list that starts with + adds to the usual one, one with ^ puts its names at the head of it, and one with `-` takes them out. ssh `-Q` shows the names. The same goes for HostKeyAlgorithms, PubkeyAcceptedAlgorithms, HostbasedAcceptedAlgorithms, and CASignatureAlgorithms. Names that ssh knows and lacks are left out. A list with nothing else is an error.
+  What to offer, with commas between the names and the best one first. A list that starts with + adds to the usual one, one with ^ puts its names at the head of it, and one with `-` takes them out. ssh `-Q` shows the names. The same goes for HostKeyAlgorithms, PubkeyAcceptedAlgorithms, HostbasedAcceptedAlgorithms, and CASignatureAlgorithms. Names that ssh knows and lacks are left out. A list with nothing else is an error. When `-` takes out every name, ssh connects and then ends, because nothing is left that both sides have. Only MACs can be empty for a cipher that needs none.
 
 The usual lists:
 
@@ -435,7 +435,7 @@ ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These 
 
 These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, ForwardX11Timeout, ForwardX11Trusted, the other keywords that start with GSSAPI, HostbasedAcceptedAlgorithms, TunnelDevice, and XAuthLocation. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
 
-Two checks are stricter than the original's. A key with the mark `@revoked` in a file of known hosts is refused even when VerifyHostKeyDNS finds it in DNS, and also when only a line about the address has the mark and CheckHostIP is on.
+Three checks are stricter than the original's. A key with the mark `@revoked` in a file of known hosts is refused even when VerifyHostKeyDNS finds it in DNS, and also when only a line about the address has the mark and CheckHostIP is on. When the address of a new host has another key in the files, ssh writes the new host down only if the connection goes on. The original writes it down first, and its key then counts as known.
 
 LogVerbose names files and lines of this ssh, which are not those of OpenSSH, and a place has no name of a function.
 

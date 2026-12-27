@@ -461,3 +461,18 @@ fn a_host_in_between_is_not_in_its_own_way() {
         assert_eq!(before(jumps, argv).as_deref(), want, "{jumps} {argv:?}");
     }
 }
+
+#[test]
+fn a_list_can_lose_every_name() {
+    let plan = |words: &[&str]| planned([&["-q", "-F", "/dev/null"], words, &["web"]].concat());
+    for name in ["Ciphers", "MACs", "KexAlgorithms", "HostKeyAlgorithms"] {
+        let left = |value: &str| {
+            let plan = plan(&["-o", &format!("{name}={value}")]).unwrap();
+            plan.settings.list(&name.to_ascii_lowercase())
+        };
+        assert!(left("-*").is_empty(), "{name}");
+        assert!(!left("-none").is_empty(), "{name}");
+    }
+    assert!(plan(&["-c", "-*"]).is_none() && plan(&["-m", "-*"]).is_none());
+    assert!(plan(&["-c", "-aes*"]).is_some());
+}

@@ -58,7 +58,7 @@ ssh -S ~/.ssh/%C -O exit web.example.com
 ## Usage
 
 ```
-ssh [-46AaCfGgkNnqsTtVvx] [-B INTERFACE] [-b ADDRESS] [-c CIPHERS] [-D LISTEN]
+ssh [-46AaCfGgkMNnqsTtVvxy] [-B INTERFACE] [-b ADDRESS] [-c CIPHERS] [-D LISTEN]
     [-E FILE] [-e KEY] [-F FILE] [-i FILE] [-J HOSTS] [-L FORWARD] [-l USER]
     [-m MACS] [-o KEYWORD=VALUE] [-O REQUEST] [-P TAG] [-p PORT] [-R FORWARD]
     [-S PATH] [-W HOST:PORT] [USER@]HOST [COMMAND [ARGUMENT...]]
@@ -135,7 +135,7 @@ A session lets programs on the server reach an agent only when its own command s
 
 `-L`, `-R`, and `-D` of a shared session, and of `-O` forward, are the work of the master, and stay when the session ends. If the master cannot do one of those of a session, it ends the others that it began for that session. Then ssh makes a connection of its own and tries all of them there, and ExitOnForwardFailure decides what a second failure means.
 
-`-O` forward makes no connection. When the master cannot do one of its forwardings, ssh ends with status 255. Those that came before it stay, and those after it are not tried.
+`-O` forward makes no connection. When the master cannot do one of its forwardings, ssh ends with status 255. It still makes all the others, and they stay.
 
 An ssh that ControlPersist, or `-f` with `-N`, keeps in the background writes no more to the standard error, except with `-v`. A program that reads the standard error of ssh `-v` to its end then waits for the end of that ssh too. `-E` avoids that.
 

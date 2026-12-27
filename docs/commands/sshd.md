@@ -35,7 +35,9 @@ A connection has two minutes to log in, or the time that LoginGraceTime gives. M
 
 Without `-D`, sshd binds its listeners, prepares its host key, and then detaches into a new session, so the command returns once they are ready. An address that it cannot listen on is reported, and sshd goes on with the others, if there are any. The detached server works in / with `/dev/null` for its standard input, output, and error, so without `-E` its log is discarded. A service manager that supervises the server runs it with `-D`.
 
-The file of PidFile has the process ID of the server while it runs. SIGTERM and SIGQUIT end the server, and it takes the file away. Connections that are open then go on. sshd does not read its configuration again at SIGHUP, as OpenSSH's does: it ends.
+The file of PidFile has the process ID of the server while it runs. SIGTERM and SIGQUIT end the server, and it takes the file away. Connections that are open then go on.
+
+At SIGHUP sshd starts itself again, with the same arguments and process ID, and so it reads its configuration again and takes a new program that was installed in its place. Connections that are open go on with the old configuration. For a moment nobody can connect. sshd writes PidFile again. With a mistake in the configuration the server ends, says why in its log, and leaves no PidFile, as OpenSSH's does, so check the file with `-t` first. Names of files in the arguments that do not begin with / still work then. OpenSSH's sshd ends with such a name, unless `-D` keeps it in its folder.
 
 Serving connections needs Linux or Breenix, and root. On other systems sshd reads its options, configuration, and host keys, and only `-t`, `-T`, and `-G` are useful.
 
@@ -156,11 +158,11 @@ The ssh of OpenSSH hides the rhythm of your typing with a server that offers a m
 
 ## Configuration
 
-[sshd\_config(5)](sshd_config.5.md) describes the file. sshd reads all that OpenSSH's sshd does. It warns about a line that asks for a comfort that it lacks, such as X11Forwarding, and goes on. It does not start with a line that restricts or protects something in a way that it cannot, such as a list of ciphers without one that it offers. The page lists the lines of both kinds.
+[sshd\_config(5)](sshd_config.5.md) describes the file. sshd reads all that OpenSSH's sshd does. It warns about a line that asks for a comfort that it lacks, such as X11Forwarding, and goes on. It does not start with a line that restricts or protects something in a way that it cannot, such as HostKeyAlgorithms with only keys of security devices. The page lists the lines of both kinds.
 
 ## Exit status
 
-0 when `-t`, `-T`, or `-G` finds what it checks usable, or when a detaching server's listeners are ready; 1 for an option or host key error; 255 for an error in the configuration, or when sshd can listen nowhere.
+0 when `-t`, `-T`, or `-G` finds what it checks usable, or when a detaching server's listeners are ready; 1 for an option or host key error; 255 for an error in the configuration, also at SIGHUP, or when sshd can listen nowhere. A server that runs with `-D` ends with 0 at SIGTERM, and with 255 at SIGQUIT.
 
 ## Files
 

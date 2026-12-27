@@ -3,7 +3,7 @@
 ssh \- log in on another computer, and run commands there
 .SH SYNOPSIS
 .B ssh
-.RB [ \-46AaCfGgkNnqsTtVvx ]
+.RB [ \-46AaCfGgkMNnqsTtVvxy ]
 .RB [ \-B " INTERFACE" ]
 .RB [ \-b " ADDRESS" ]
 .RB [ \-c " CIPHERS" ]
@@ -113,8 +113,8 @@ It is the agent of the master.
 those of a session, it ends the others that it began for that session. Then ssh makes a connection of its own and tries all of them there, and
 ExitOnForwardFailure decides what a second failure means.
 .PP
-\-O forward makes no connection. When the master cannot do one of its forwardings, ssh ends with status 255. Those that came before it stay, and
-those after it are not tried.
+\-O forward makes no connection. When the master cannot do one of its forwardings, ssh ends with status 255. It still
+makes all the others, and they stay.
 .PP
 An ssh that ControlPersist, or \-f with \-N, keeps in the background writes no more to the standard error, except with \-v. A program that
 reads the standard error of ssh \-v to its end then waits for the end of that ssh too. \-E avoids that.

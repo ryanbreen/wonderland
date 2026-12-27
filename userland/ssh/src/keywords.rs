@@ -406,9 +406,11 @@ fn list(family: &Family, what: &str, word: &[u8]) -> Result<Vec<u8>, String> {
         ),
         _ => format!("Bad {what} '{shown}'."),
     })?;
+    // As in the original, - can take away all, and then there is nothing to agree on.
+    let nothing = names.is_empty() && word.starts_with(b"-");
     let ours = names.into_iter().filter(|name| family.has(name.as_bytes()));
     let ours: Vec<_> = ours.collect();
-    if ours.is_empty() {
+    if ours.is_empty() && !nothing {
         return Err(format!("no algorithm of '{shown}' is supported"));
     }
     Ok(ours.join(",").into_bytes())

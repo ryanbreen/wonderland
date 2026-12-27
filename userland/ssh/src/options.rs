@@ -391,13 +391,13 @@ impl Line<'_> {
             b'B' => settings.set("bindinterface", text),
             b'b' => settings.set("bindaddress", text),
             b'c' => {
-                let list = checked("ciphers");
-                let list = list.map_err(|_| wrong(&format!("Unknown cipher type '{shown}'")))?;
+                let list = checked("ciphers").ok().filter(|list| !list.is_empty());
+                let list = list.ok_or_else(|| wrong(&format!("Unknown cipher type '{shown}'")))?;
                 settings.set("ciphers", list);
             }
             b'm' => {
-                let list = checked("macs");
-                let list = list.map_err(|_| wrong(&format!("Unknown mac type '{shown}'")))?;
+                let list = checked("macs").ok().filter(|list| !list.is_empty());
+                let list = list.ok_or_else(|| wrong(&format!("Unknown mac type '{shown}'")))?;
                 settings.set("macs", list);
             }
             b'D' | b'L' | b'R' => {

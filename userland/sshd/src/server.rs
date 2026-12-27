@@ -16,6 +16,8 @@
 //! - A connection has LoginGraceTime to log in, and MaxStartups limits how many can be waiting to
 //!   (`door.rs`), and PerSourcePenalties how soon one can come again after a bad one
 //!   (`penalty.rs`).
+//! - At SIGHUP the server runs its program again in the same process, with the same arguments and in
+//!   the folder where it was started, and so it reads its configuration again.
 //! - On Breenix, `--allow-peer ADDR [--lease-done PATH]` serves one peer in the foreground and
 //!   stops after 45 seconds, or once PATH exists.
 use crate::{
@@ -39,17 +41,23 @@ use bu_ssh::{
     Error, Key, Line,
 };
 use bu_sys::{
-    shell::{fork, Fork},
+    shell::{self, fork, Fork},
     signal::{self, Sigaction},
+    Signal, SignalSet,
 };
 use bu_utmp::session::Store;
 use std::{
-    ffi::OsStr,
-    io::{ErrorKind, PipeWriter, Write},
+    ffi::{CString, OsStr},
+    fs::File,
+    io::{ErrorKind, PipeWriter, Read, Write},
     net::{SocketAddr, TcpStream},
     os::{
-        fd::AsFd,
-        unix::{ffi::OsStrExt, fs::OpenOptionsExt, process::ExitStatusExt},
+        fd::{AsFd, AsRawFd},
+        unix::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+            process::ExitStatusExt,
+        },
     },
     path::{Path, PathBuf},
     process::{exit, ExitStatus},
@@ -161,15 +169,20 @@ pub fn signatures(list: &[u8]) -> String {
 /// the host key is ready, and the server continues in a new session at /,
 /// with /dev/null for its standard input, output, and error, so it keeps
 /// its starter's pipes and terminal open no longer, and a closed reader
-/// cannot stop it. A log that goes to a file goes on.
-fn detach(logged: bool) -> Result<(), Exit> {
+/// cannot stop it. A log that goes to a file goes on. A server that started itself again has done
+/// all of this but for the folder.
+fn detach(logged: bool, again: bool) -> Result<(), Exit> {
     let said = |what: &'static str| {
         move |error: std::io::Error| {
             let reason = bu_diag::file_error(&error);
             report(&[format!("sshd: {what}: {reason}").as_bytes()], 1)
         }
     };
-    let mut options = std::fs::OpenOptions::new();
+    let home = || std::env::set_current_dir("/").map_err(said("chdir"));
+    if again {
+        return home();
+    }
+    let mut options = File::options();
     let null = options.read(true).write(true).open("/dev/null");
     let null = null.map_err(said("/dev/null"))?;
     if let Fork::Parent(_) = fork().map_err(said("fork"))? {
@@ -179,11 +192,44 @@ fn detach(logged: bool) -> Result<(), Exit> {
     for stdio in 0..if logged { 1 } else { 3 } {
         bu_sys::launch::redirect(&null.as_fd(), stdio).map_err(said("dup2"))?;
     }
-    std::env::set_current_dir("/").map_err(said("chdir"))
+    home()
+}
+
+/// The variable with the process ID of a server that started itself again. Another process that
+/// has it from there has another number.
+const AGAIN: &str = "WONDERLAND_SSHD_AGAIN";
+fn started_again() -> bool {
+    std::env::var(AGAIN).is_ok_and(|own| own == std::process::id().to_string())
+}
+/// Run this program again in this process, for SIGHUP. Every socket and pipe closes with that, and
+/// the connections have processes of their own. This returns only when it cannot be done.
+fn start_again(own: &Path, folder: Option<&Path>) -> Exit {
+    // The names of files in the arguments begin there.
+    if let Some(folder) = folder {
+        let _ = std::env::set_current_dir(folder);
+    }
+    // One more that comes before the new program is ready for it would end that. It waits.
+    let mut hangup = SignalSet::default();
+    hangup.insert(Signal::HUP);
+    let _ = hangup.block();
+    let string = |bytes: &[u8]| CString::new(bytes).unwrap_or_default();
+    let words: Vec<_> = std::env::args_os()
+        .map(|word| string(word.as_bytes()))
+        .collect();
+    let variables = std::env::vars_os().filter(|(name, _)| name != AGAIN);
+    let mut variables: Vec<_> = variables
+        .map(|(name, value)| string(&[name.as_bytes(), b"=", value.as_bytes()].concat()))
+        .collect();
+    variables.push(string(format!("{AGAIN}={}", std::process::id()).as_bytes()));
+    let error = shell::execute(&string(own.as_os_str().as_bytes()), &words, &variables);
+    let reason = bu_diag::file_error(&error);
+    let line = format!("sshd: cannot start {} again: {reason}", own.display());
+    log(&[line.as_bytes()], 255)
 }
 
 /// The file with the process ID of the server, for as long as it runs. Another server can have
-/// taken the same file since, and then it stays.
+/// taken the same file since, and then it stays. Each holds the lock of the file while it looks
+/// at it and changes it.
 struct PidFile(PathBuf);
 impl PidFile {
     fn line() -> String {
@@ -194,10 +240,7 @@ impl PidFile {
         if path.as_os_str() == "none" {
             return None;
         }
-        let mut options = std::fs::OpenOptions::new();
-        let options = options.write(true).create(true).truncate(true).mode(0o644);
-        let opened = options.open(&path);
-        match opened.and_then(|mut file| file.write_all(Self::line().as_bytes())) {
+        match Self::write(&path) {
             Ok(()) => Some(Self(path)),
             Err(error) => {
                 let reason = bu_diag::file_error(&error);
@@ -206,10 +249,55 @@ impl PidFile {
             }
         }
     }
+    fn write(path: &Path) -> std::io::Result<()> {
+        let mut options = File::options();
+        options.write(true).create(true).truncate(false).mode(0o644);
+        let mut file = options.open(path)?;
+        Self::lock(&file);
+        // The one that had the lock can have taken the file away.
+        let place = |of: std::fs::Metadata| (of.dev(), of.ino());
+        for _ in 0..10 {
+            if std::fs::metadata(path).map(place).ok() == Some(place(file.metadata()?)) {
+                break;
+            }
+            file = options.open(path)?;
+            Self::lock(&file);
+        }
+        let about = file.metadata()?;
+        // What is no file, such as /dev/null, has a mode that others need.
+        if about.is_file() {
+            file.set_len(0)?;
+            // Whoever can write to it chooses the process that a script ends.
+            let mode = about.mode() & 0o7777;
+            if mode & 0o022 != 0 {
+                file.set_permissions(PermissionsExt::from_mode(mode & !0o022))?;
+            }
+        }
+        file.write_all(Self::line().as_bytes())
+    }
+    /// Take the lock of the file. A program that keeps it for longer than a second is no reason to
+    /// wait.
+    fn lock(file: &File) {
+        // LOCK_EX and LOCK_NB of flock(2).
+        const NOW: i32 = 2 | 4;
+        for _ in 0..50 {
+            match bu_sys::launch::lock_number(file.as_raw_fd(), NOW) {
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                _ => return,
+            }
+        }
+    }
 }
 impl Drop for PidFile {
     fn drop(&mut self) {
-        if std::fs::read(&self.0).is_ok_and(|text| text == Self::line().as_bytes()) {
+        let Ok(mut file) = File::open(&self.0) else {
+            return;
+        };
+        Self::lock(&file);
+        let mut text = Vec::new();
+        if file.read_to_end(&mut text).is_ok() && text == Self::line().as_bytes() {
             let _ = std::fs::remove_file(&self.0);
         }
     }
@@ -240,6 +328,8 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         return Err(log(&[b"Cannot bind any address."], 255));
     };
     door.penalties = Penalties::new(&config, limits.bits);
+    let again = started_again();
+    door.heir = again;
     // The listeners are bound before the host key is read or generated, which
     // can wait for the random pool: early clients queue in the backlog
     // rather than being refused. A detaching server prepares the key first,
@@ -252,10 +342,10 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     for address in door.addresses() {
         note!("sshd: listening on {address}");
     }
+    let folder = std::env::current_dir().ok();
     if !settings.foreground && !leased {
-        detach(logged)?;
+        detach(logged, again)?;
     }
-    let pid_file = PidFile::new(&config);
 
     // The end of a connection interrupts the wait for the next one.
     let _ = signal::sigaction(signal::SIGCHLD, Some(&Sigaction::counted()), None);
@@ -263,7 +353,13 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         for end in ENDS {
             let _ = signal::sigaction(end, Some(&Sigaction::counted()), None);
         }
+        let mut mask = 0;
+        let _ = signal::sigprocmask(signal::SIG_BLOCK, None, Some(&mut mask));
+        mask &= !signal::sigmask(signal::SIGHUP);
+        let _ = signal::sigprocmask(signal::SIG_SETMASK, Some(&mask), None);
     }
+    // Whoever reads the number can send a signal at once.
+    let pid_file = PidFile::new(&config);
     #[cfg(target_os = "breenix")]
     if let Some(lease) = &mut lease {
         lease.start();
@@ -279,6 +375,11 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         let (client, from) = match door.next(timeout) {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
+            Ok(Event::Stop(signal::SIGHUP)) => {
+                bu_sys::eprintln!("Received SIGHUP; restarting.");
+                drop(pid_file);
+                return Err(start_again(&own, folder.as_deref()));
+            }
             Ok(Event::Stop(signal)) => {
                 bu_sys::eprintln!("Received signal {signal}; terminating.");
                 return match signal {

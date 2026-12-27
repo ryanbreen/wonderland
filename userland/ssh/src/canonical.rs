@@ -65,12 +65,17 @@ pub fn find(settings: &Settings, name: &[u8]) -> Result<Whole, String> {
 /// The canonical name that belongs to a name, and its addresses, if there is a host behind that.
 fn look(settings: &Settings, name: &[u8]) -> Result<(Vec<u8>, Vec<SocketAddr>), String> {
     let why = |error| bu_inet::lookup_reason(&error).to_string();
-    let (mut found, addresses) =
+    let (mut found, mut addresses) =
         bu_inet::named_endpoints(name, 0, family(settings)).map_err(why)?;
     // Some systems give the name back that was asked for, unless the question is for that alone.
+    // The addresses are then those of the same answer: another one can be of another host.
     if found == name && rules(settings).next().is_some() {
-        if let Ok((own, _)) = bu_inet::host(name) {
-            found = own;
+        if let Ok((own, all)) = bu_inet::host(name) {
+            let all = all.into_iter().map(|ip| SocketAddr::new(ip, 0));
+            let all: Vec<_> = all.filter(|one| family(settings).has(one)).collect();
+            if !all.is_empty() {
+                (found, addresses) = (own, all);
+            }
         }
     }
     let found = found.strip_suffix(b".").unwrap_or(&found).to_vec();
