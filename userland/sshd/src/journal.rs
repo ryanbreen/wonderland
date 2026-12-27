@@ -34,6 +34,12 @@ static SYSTEM: AtomicBool = AtomicBool::new(false);
 /// The level of the command line, which counts for more than that of the configuration.
 static ASKED: OnceLock<Level> = OnceLock::new();
 
+/// Whether -d asks for all there is to know.
+static DEBUGS: AtomicBool = AtomicBool::new(false);
+pub fn debugs() -> bool {
+    DEBUGS.load(Relaxed)
+}
+
 /// Begin the log that the settings ask for.
 pub fn open(settings: &Settings) {
     let config = &settings.config;
@@ -41,6 +47,7 @@ pub fn open(settings: &Settings) {
     // The console of Breenix is the log of a server that stays in the foreground.
     let shown = settings.shown || cfg!(target_os = "breenix") && settings.foreground;
     SYSTEM.store(!shown, Relaxed);
+    DEBUGS.store(settings.debugs > 0, Relaxed);
     if let Some(asked) = settings.level {
         let _ = ASKED.set(asked);
     }

@@ -285,12 +285,7 @@ pub const TABLE: &[Keyword] = &[
     matched("x11forwarding", FLAG, "no", Only(&["no"], X11)),
     matched("x11uselocalhost", FLAG, "", Only(&[], X11)),
     matched("permittty", FLAG, "yes", Every),
-    matched(
-        "permituserrc",
-        FLAG,
-        "no",
-        Only(&["no"], "this server does not run ~/.ssh/rc"),
-    ),
+    matched("permituserrc", FLAG, "yes", Every),
     global(
         "strictmodes",
         FLAG,
@@ -321,12 +316,7 @@ pub const TABLE: &[Keyword] = &[
         "no",
         Every,
     ),
-    global(
-        "usedns",
-        FLAG,
-        "no",
-        Only(&["no"], "this server knows clients by address only"),
-    ),
+    global("usedns", FLAG, "no", Every),
     matched("allowtcpforwarding", Choice(FORWARD, OPTION), "yes", Every),
     matched("allowagentforwarding", FLAG, "yes", Every),
     matched("disableforwarding", FLAG, "no", Every),
@@ -357,7 +347,7 @@ pub const TABLE: &[Keyword] = &[
         "debianbanner",
         FLAG,
         "no",
-        Only(&["no"], "the server's version has no addition"),
+        Only(&["no"], "the server's version does not name Debian"),
     ),
     global("pidfile", File, "/run/sshd.pid", Every),
     global(
@@ -396,12 +386,7 @@ pub const TABLE: &[Keyword] = &[
         "none",
         Every,
     ),
-    global(
-        "versionaddendum",
-        Rest,
-        "none",
-        Only(&["none"], "the server's version has no addition"),
-    ),
+    global("versionaddendum", Rest, "none", Every),
     matched("authorizedkeyscommand", Command, "none", Every),
     matched(
         "authorizedkeyscommanduser",
@@ -420,7 +405,7 @@ pub const TABLE: &[Keyword] = &[
         "hostkeyagent",
         Word("missing socket name."),
         "none",
-        Only(&["none"], "this server reads host keys from files only"),
+        Every,
     ),
     global(
         "kexalgorithms",
@@ -520,7 +505,7 @@ pub const TABLE: &[Keyword] = &[
         "permituserenvironment",
         Word("{k} missing argument."),
         "no",
-        Only(&["no"], "this server does not read an account's variables"),
+        Every,
     ),
     matched("pubkeyauthoptions", Own(key_options), "none", Every),
     global("persourcepenalties", Own(penalties), "yes", Every),

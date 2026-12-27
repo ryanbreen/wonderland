@@ -1,20 +1,25 @@
 //! Host key files: private keys without a password, in the format of OpenSSH or in PEM. A file
-//! has to be the server's alone, and both halves of its key have to belong together.
+//! has to be the server's alone, and both halves of its key have to belong together. With
+//! HostKeyAgent, an agent can have the private halves.
 use crate::{
     config::{Settings, Task},
     file::Config,
     log, Exit,
 };
+pub use bu_ssh::key::{fingerprint, title as kind};
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
-pub use bu_ssh::key::{encode, fingerprint, title as kind};
+pub use bu_ssh::key::encode;
 pub use bu_ssh::rsa_bits;
-use bu_ssh::{certificate::Certificate, config::shown, Shut};
+use bu_ssh::{
+    certificate::Certificate, config::shown, key::lines, log::debug, serve::Signer, Shut,
+};
 use std::{
     fs,
     io::Read,
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
+        net::UnixStream,
     },
     path::{Path, PathBuf},
     sync::Arc,
@@ -30,7 +35,7 @@ pub const DEFAULT_HOST_KEYS: [&str; 3] = [
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub struct Key {
     pub path: PathBuf,
-    pub key: Arc<bu_ssh::Key>,
+    pub key: Signer,
 }
 
 /// The keys that loaded.
@@ -48,15 +53,11 @@ fn read(path: PathBuf, mut text: Vec<u8>, least: usize) -> Result<Key, PathBuf> 
     bu_sys::wipe(&mut text);
     let why: &[u8] = match key {
         Ok(key) if rsa_bits(key.public()).is_some_and(|bits| bits < least) => {
-            let name = path.as_os_str().as_bytes();
-            log(
-                &[&[b"main: Host key ", name, b": Invalid key length"].concat()],
-                0,
-            );
+            short(&path);
             return Err(path);
         }
         Ok(key) => {
-            let key = Arc::new(key);
+            let key = Signer::Own(Arc::new(key));
             return Ok(Key { path, key });
         }
         Err(Shut::Locked | Shut::Sealed) => b"incorrect passphrase supplied to decrypt private key",
@@ -66,9 +67,14 @@ fn read(path: PathBuf, mut text: Vec<u8>, least: usize) -> Result<Key, PathBuf> 
     Err(path)
 }
 
+fn short(path: &Path) {
+    let name = path.as_os_str().as_bytes();
+    log(&[&[b"main: Host key ", name, b": Invalid key length"].concat()], 0);
+}
+
 /// The certificate of each key, from the files of HostCertificate. The log has those files that
 /// give none.
-pub fn certificates(config: &Config, keys: &[Arc<bu_ssh::Key>]) -> Vec<Option<Vec<u8>>> {
+pub fn certificates(config: &Config, keys: &[Signer]) -> Vec<Option<Vec<u8>>> {
     let mut found = vec![None; keys.len()];
     let files = config.every("hostcertificate", None).into_iter().flatten();
     for file in files.filter(|file| *file != b"none") {
@@ -224,19 +230,63 @@ fn load(path: &Path, serving: bool, least: usize) -> Option<Key> {
     read(path, text, least).ok()
 }
 
+/// The socket of HostKeyAgent, if an agent answers there. The log has why none does.
+fn agent(config: &Config) -> Option<Arc<PathBuf>> {
+    let socket = match config.given("hostkeyagent", None)? {
+        b"SSH_AUTH_SOCK" => std::env::var_os("SSH_AUTH_SOCK").unwrap_or_default(),
+        socket => bu_sys::os_str(socket).to_owned(),
+    };
+    match UnixStream::connect(&socket) {
+        Ok(_) => Some(Arc::new(socket.into())),
+        Err(error) => {
+            let (name, why) = (shown(socket.as_bytes()), bu_diag::file_error(&error));
+            let line = format!("Could not connect to agent \"{name}\": {why}");
+            log(&[line.as_bytes()], 0);
+            None
+        }
+    }
+}
+/// The public half beside a key that is not here itself: in the file, or in the one with `.pub`
+/// after its name.
+fn public(path: &Path) -> Option<Vec<u8>> {
+    let read = |path: &Path| match fs::read(path) {
+        Ok(text) => Some(lines(&text).next().and_then(bu_ssh::key::line)),
+        Err(_) => None,
+    };
+    read(path).or_else(|| read(&beside(path))).flatten()
+}
+fn beside(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".pub");
+    name.into()
+}
+
 pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
     let named = settings.key_files();
     let serving = settings.task == Task::Serve;
     let generate = cfg!(target_os = "breenix") && named.is_none() && serving;
     let least = settings.config.values("requiredrsasize", None);
     let least = least.and_then(|v| std::str::from_utf8(&v[0]).ok()?.parse().ok());
-    let load = |path: &Path| load(path, serving, least.unwrap_or(0));
+    let least = least.unwrap_or(0);
+    let agent = agent(&settings.config);
+    let load = |path: &Path| match agent.clone().and_then(|agent| Some((agent, public(path)?))) {
+        Some((_, public)) if rsa_bits(&public).is_some_and(|bits| bits < least) => {
+            short(path);
+            None
+        }
+        Some((agent, public)) => Some(Key {
+            path: path.to_owned(),
+            key: Signer::agent(agent, public)?,
+        }),
+        None => load(path, serving, least),
+    };
     let keys: Vec<Key> = match named {
         Some(named) => named.iter().filter_map(|path| load(path)).collect(),
         // One that was never made is no error while there is another.
         None => {
             let usual = DEFAULT_HOST_KEYS.iter().map(Path::new);
-            let made = usual.filter(|path| path.exists());
+            let there = |path: &&Path| path.exists() || agent.is_some() && beside(path).exists();
+            let made = usual.filter(there);
             // The server looks after the last one itself where it makes it.
             let own = made.filter(|path| !generate || !path.ends_with("ssh_host_ed25519_key"));
             own.filter_map(load).collect()
@@ -246,6 +296,14 @@ pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
     if !serving {
         let own: Vec<_> = keys.iter().map(|own| own.key.clone()).collect();
         certificates(&settings.config, &own);
+    }
+    for (at, own) in keys.iter().enumerate() {
+        let public = own.key.public();
+        debug(&format!(
+            "private host key #{at}: {} {}",
+            kind(public),
+            fingerprint(public)
+        ));
     }
     let loaded = Loaded { keys, generate };
     if loaded.keys.is_empty() && !generate {

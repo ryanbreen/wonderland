@@ -2,11 +2,12 @@
 //! account, with signals as a new program has them.
 use crate::{
     access::{self, Owner},
-    file::{Config, Connection},
+    file::{address, Config, Connection},
     forward::as_user,
     grant::Grant,
     journal::{self, fault, note},
     login::Ends,
+    patterns,
     terminal::Terminal,
     visit::{self, Program},
 };
@@ -52,6 +53,8 @@ pub struct Visit<'a> {
     pub barred: Option<String>,
     /// The password has to be changed, and a session does that and nothing else.
     pub stale: bool,
+    /// The longest name of a client in the records of logins.
+    pub width: usize,
 }
 /// Read limits.conf(5) for a connection, and give this process the limits. So they hold for what
 /// it forwards too, and all that it starts gets them from here. Nobody but root can.
@@ -132,15 +135,31 @@ impl Visit<'_> {
         let own = lines.into_iter().find(|values| values[0] == name);
         own.map(|values| values[1].clone())
     }
+    /// The variables that the key and ~/.ssh/environment set, as far as PermitUserEnvironment
+    /// lets them. The process is the user's by now.
+    fn variables(&self) -> Vec<Vec<u8>> {
+        let may = self.word("permituserenvironment");
+        if may == b"no" {
+            return Vec::new();
+        }
+        let path = Path::new(&self.account.home).join(".ssh/environment");
+        let text = std::fs::read(&path).unwrap_or_default();
+        let (own, wrong) = visit::variables(&text);
+        for at in wrong {
+            bu_sys::eprintln!("Bad line {at} in {}", path.display());
+        }
+        let lets = |entry: &Vec<u8>| {
+            let name = entry.split(|b| *b == b'=').next().unwrap_or_default();
+            may == b"yes" || patterns::list(may, name)
+        };
+        let all = self.grant.variables.iter().cloned().chain(own);
+        all.filter(lets).collect()
+    }
     /// The variables of a session, in which those of the server count for more than those of
-    /// the client. SetEnv counts for more than all but `last` and the ends of the connection.
-    fn environment(
-        &self,
-        client: &[Vec<u8>],
-        more: Vec<Vec<u8>>,
-        last: Vec<Vec<u8>>,
-    ) -> Vec<Vec<u8>> {
-        let mut found = client.to_vec();
+    /// the client, and those of the user for more than both. SetEnv counts for more than all but
+    /// `last` and the ends of the connection.
+    fn environment(&self, wanted: &Wanted, user: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+        let mut found = wanted.client.to_vec();
         let mut base = session::login_environment(&self.account, None);
 
         #[cfg(target_os = "linux")]
@@ -148,23 +167,27 @@ impl Visit<'_> {
         let system = session::system_variables(&self.account.name).into_iter();
         base.extend(system.map(|(name, value)| format!("{name}={value}")));
         let Ends { peer, local } = self.ends;
-        let (ip, port, here) = (peer.ip(), peer.port(), local.port());
+        let (ip, port, here) = (address(peer.ip()), peer.port(), local.port());
         let ends = [
             format!("SSH_CLIENT={ip} {port} {here}"),
-            format!("SSH_CONNECTION={ip} {port} {} {here}", local.ip()),
+            format!("SSH_CONNECTION={ip} {port} {} {here}", address(local.ip())),
         ];
         let set = self.config.values("setenv", Some(&self.to));
-        let own = base.into_iter().map(String::into_bytes).chain(more);
+        let own = base.into_iter().map(String::into_bytes);
+        let own = own.chain(wanted.more.iter().cloned()).chain(user);
         let own = own.chain(set.into_iter().flatten().cloned());
         let ends = ends.into_iter().map(String::into_bytes);
-        for entry in own.chain(ends).chain(last) {
+        for entry in own.chain(ends).chain(wanted.last.iter().cloned()) {
             visit::put(&mut found, entry);
         }
         found
     }
     /// The records that a session with a terminal leaves, and the login before it.
     fn record(&self, terminal: &mut Terminal, pid: u32) -> bu_utmp::LastLogin {
-        let host = self.ends.peer.ip().to_string();
+        // -u0 is there so that nobody waits for DNS.
+        let name = Some(self.width).filter(|width| *width > 0).and_then(|_| self.to.host());
+        let name = name.filter(|name| name.len() <= self.width).map(bu_ssh::config::shown);
+        let host = name.unwrap_or_else(|| address(self.ends.peer.ip()));
         let origin = origin(&terminal.name, self.ends.peer.ip(), &host);
         let records = Store(Path::new("/"));
         let done = records
@@ -184,6 +207,13 @@ pub fn origin<'a>(line: &'a str, peer: IpAddr, host: &'a str) -> Origin<'a> {
         IpAddr::V6(peer) => origin.address = peer.octets(),
     }
     origin
+}
+
+/// The variables of a session that neither the account nor the configuration has.
+struct Wanted<'a> {
+    client: &'a [Vec<u8>],
+    more: Vec<Vec<u8>>,
+    last: Vec<Vec<u8>>,
 }
 
 /// What a client asks for.
@@ -242,6 +272,8 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
         }
     };
     let rule = Some(visit.word("forcecommand")).filter(|rule| !rule.eq_ignore_ascii_case(b"none"));
+    // Neither a subsystem nor the command of the configuration comes with it.
+    let rc = !subsystem && rule.is_none();
     let rule = rule.or(visit.grant.command.as_deref());
     forced |= rule.is_some();
     let (program, original) = visit::program(rule, asked);
@@ -265,9 +297,10 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
         Program::Sftp(_) => &[],
         _ => setting.variables,
     };
-    let environment = variables(&visit.environment(client, more, last));
+    let wanted = Wanted { client, more, last };
     let confinement = visit.confinement()?;
-    let plan = Plan::new(visit, program, confinement)?;
+    let mut plan = Plan::new(visit, program, confinement)?;
+    plan.rc = rc;
 
     let said = |what: &str| {
         let what = what.to_owned();
@@ -290,7 +323,7 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     };
     match shell::fork().map_err(said("fork"))? {
         Fork::Child => {
-            let why = plan.run(theirs, setting.terminal, &setting.others, &environment);
+            let why = plan.run(theirs, setting.terminal, &setting.others, &wanted);
             // Standard error is the client's by now.
             let line = format!("sshd: session for '{}' refused: {why}", visit.account.name);
             journal::also(&line);
@@ -368,6 +401,10 @@ struct Plan<'a> {
     what: &'static str,
     /// A login shell begins with the message of the day.
     greets: bool,
+    /// Whether ~/.ssh/rc or /etc/ssh/sshrc runs before it.
+    rc: bool,
+    /// It is the SFTP server that is this program too.
+    own: bool,
     confinement: Option<PathBuf>,
     /// The program becomes the account by itself, because it is not in the directory.
     later: bool,
@@ -417,6 +454,8 @@ impl<'a> Plan<'a> {
                     words,
                     what: "sftp started",
                     greets: false,
+                    rc: false,
+                    own: true,
                     confinement,
                     later,
                 });
@@ -428,6 +467,8 @@ impl<'a> Plan<'a> {
             path,
             words,
             what,
+            rc: false,
+            own: false,
             confinement,
             later: false,
         })
@@ -438,11 +479,25 @@ impl<'a> Plan<'a> {
         ends: Theirs,
         terminal: Option<&mut Terminal>,
         others: &[i32],
-        environment: &Environment,
+        wanted: &Wanted,
     ) -> String {
         match self.prepare(ends, terminal, others) {
             Ok(()) => {}
             Err(why) => return why,
+        }
+        let user = match self.own {
+            true => Vec::new(),
+            false => self.visit.variables(),
+        };
+        let environment = self.visit.environment(wanted, user);
+        if journal::debugs() && !self.own {
+            let lines = environment.iter().map(|entry| bu_ssh::config::shown(entry));
+            let lines: String = lines.map(|entry| format!("  {entry}\n")).collect();
+            bu_sys::eprint!("Environment:\n{lines}");
+        }
+        let environment = variables(&environment);
+        if self.rc {
+            self.begin(&environment);
         }
         let words: Vec<&OsStr> = self
             .words
@@ -521,6 +576,41 @@ impl<'a> Plan<'a> {
             self.greet(&previous);
         }
         Ok(())
+    }
+    /// Run ~/.ssh/rc, or /etc/ssh/sshrc for a user without one, and go on after it, whatever
+    /// became of it. The shell of the account runs sh(1) for it, as for any command, so that an
+    /// account without a shell has none of it.
+    fn begin(&self, environment: &Environment) {
+        let account = &self.visit.account;
+        let own = Path::new(&account.home).join(".ssh/rc");
+        let may = self.visit.says_yes("permituserrc") && self.visit.grant.rc;
+        let system = Path::new("/etc/ssh/sshrc");
+        let file = match may && own.is_file() {
+            true => own.as_path(),
+            false if system.is_file() => system,
+            false => return,
+        };
+        let shell = account.shell.as_bytes();
+        let name = shell.rsplit(|b| *b == b'/').next().unwrap_or(shell);
+        let command = [b"/bin/sh ", &visit::quoted(file.as_os_str().as_bytes())[..]].concat();
+        let words = [name, b"-c", &command].map(OsStr::from_bytes);
+        match shell::fork() {
+            Ok(Fork::Child) => {
+                let null = File::open("/dev/null").and_then(|null| redirect(&null.as_fd(), 0));
+                let error = match null {
+                    Ok(()) => environment.exec_first(&[shell.to_vec()], &words),
+                    Err(error) => error,
+                };
+                bu_sys::eprintln!("{}: {}", account.shell, bu_diag::file_error(&error));
+                exit(1)
+            }
+            Ok(Fork::Parent(pid)) => {
+                while matches!(shell::wait(pid, true, false), Err(e) if e.kind() == io::ErrorKind::Interrupted) {}
+            }
+            Err(error) => {
+                bu_sys::eprintln!("{}: {}", file.display(), bu_diag::file_error(&error));
+            }
+        }
     }
     /// What a login shell shows first: when the account logged in before, and the
     /// message of the day. A ~/.hushlogin file keeps both away.
@@ -657,9 +747,10 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
     let user = String::from_utf8_lossy(user);
     // The names of -d come from the files outside of the directory.
     let task = sftp_server::read(options, &user);
-    let entered = session::validate(Path::new("/"), &user).and_then(|entry| {
-        let rules = Rules::read("sshd", &entry.account);
-        enter(&entry.account, Some(dir), Some(&rules))
+    let entered = session::inspect(Path::new("/"), &user).and_then(|status| {
+        let account = &status.entry.account;
+        let rules = Rules::read("sshd", account);
+        enter(account, Some(dir), Some(&rules))
     });
     match entered {
         Ok(_) => crate::sftp_worker(task),
@@ -704,6 +795,7 @@ mod tests {
             rules: None,
             barred: None,
             stale: false,
+            width: 0,
         };
         let setting = Setting {
             others: Vec::new(),

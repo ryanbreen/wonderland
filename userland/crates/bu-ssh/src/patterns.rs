@@ -82,6 +82,14 @@ pub fn address(list: &[u8], address: IpAddr) -> bool {
     })
 }
 
+/// A client by its address or by its name. An entry that is turned around keeps out what either of
+/// the two matches.
+pub fn client(list: &[u8], name: Option<&[u8]>, ip: Option<IpAddr>) -> bool {
+    let named = |entry: &[u8]| name.is_some_and(|name| host(entry, name));
+    let one = |entry: &[u8]| ip.is_some_and(|ip| address(entry, ip)) || named(entry);
+    listed(list, one)
+}
+
 /// An address by the networks of a certificate, which are all it can have.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn networks(list: &[u8], address: IpAddr) -> bool {
@@ -162,14 +170,6 @@ pub fn networks_hold(list: &[u8]) -> bool {
         .all(|entry| !matches!(network(entry), Some(Err(()))))
 }
 
-/// Whether LIST names a host by more than addresses and wildcards.
-pub fn names_a_host(list: &[u8]) -> bool {
-    list.split(|b| *b == b',').any(|entry| {
-        let entry = entry.strip_prefix(b"!").unwrap_or(entry);
-        // An IPv6 address has a colon, and letters that are not a name.
-        entry.iter().any(u8::is_ascii_alphabetic) && !entry.contains(&b':')
-    })
-}
 
 /// USER@HOST, or USER for any host.
 pub fn split(entry: &[u8]) -> (&[u8], Option<&[u8]>) {
@@ -272,7 +272,16 @@ mod tests {
         }
         assert!(networks_hold(b"10.0.0.0/8,!1.2.3.4,x"));
         assert!(host(b"*.Example", b"h.example"));
-        assert!(names_a_host(b"10.*,*.example") && !names_a_host(b"10.*,fe80::1,*"));
+        for (entries, found) in [
+            ("NAMEB.example", true),
+            ("10.0.0.0/8", true),
+            ("!nameb.example,10.*", false),
+            ("!10.0.0.2,nameb*", false),
+            ("other.example", false),
+        ] {
+            let ip = "10.0.0.2".parse().ok();
+            assert_eq!(client(entries.as_bytes(), Some(b"nameb.example"), ip), found, "{entries}");
+        }
     }
 
     #[test]

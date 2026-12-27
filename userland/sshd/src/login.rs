@@ -4,7 +4,7 @@
 use crate::{
     access::{self, Judge, Offered, Owner},
     command,
-    file::{group_names, Config, Connection},
+    file::{address, group_names, Config, Connection},
     grant::Grant,
     journal::{self, fault, note},
     keys::{fingerprint, kind},
@@ -19,14 +19,17 @@ use bu_login::{
 use bu_ssh::{
     certificate::{plain, Certificate},
     config::shown,
+    log::debug,
     number::{DISCONNECT, SERVICE_ACCEPT, SERVICE_REQUEST},
     serve::{self, Server},
     wire::{Fields, Put},
     Error, Line,
 };
 use std::{
+    cell::OnceCell,
     fs,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
+    os::unix::fs::MetadataExt,
     path::Path,
     time::{Duration, Instant},
 };
@@ -49,18 +52,33 @@ pub struct Ends {
     pub peer: SocketAddr,
     pub local: SocketAddr,
 }
+
 impl Ends {
+    /// Those of a connection that is not over TCP, with the port that the original has for it.
+    pub const UNKNOWN: Self = {
+        let none = SocketAddr::new(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 65535);
+        Self {
+            peer: none,
+            local: none,
+        }
+    };
     /// The connection as the Match lines see it, once it has a user.
-    fn of(self, user: &str) -> Connection {
+    fn of(self, user: &str, asks: bool) -> Connection {
+        let known = |ip: IpAddr| (!ip.is_unspecified()).then_some(ip);
+        let name = OnceCell::new();
+        if known(self.peer.ip()).is_none() {
+            let _ = name.set(address(self.peer.ip()).into_bytes());
+        }
         let account = Database::read_for_login(Path::new("/")).ok();
         let account = account.and_then(|all| all.account(user));
         Connection {
             user: Some(user.into()),
             invalid: account.is_none(),
             groups: account.map_or_else(Vec::new, |a| group_names(&a.groups)),
-            host: Some(self.peer.ip().to_string().into_bytes()),
-            address: Some(self.peer.ip()),
-            local: Some(self.local.ip()),
+            name,
+            asks: Some(asks),
+            address: known(self.peer.ip()),
+            local: known(self.local.ip()),
             port: Some(self.local.port()),
         }
     }
@@ -173,7 +191,8 @@ impl<'a> Gate<'a> {
 
     /// Where the client is, as the lines of the original have it, which other programs read.
     fn from(&self) -> String {
-        format!("{} port {} ssh2", self.ends.peer.ip(), self.ends.peer.port())
+        let peer = self.ends.peer;
+        format!("{} port {} ssh2", address(peer.ip()), peer.port())
     }
 
     /// The account, if it and the configuration let this user log in at all.
@@ -184,11 +203,20 @@ impl<'a> Gate<'a> {
             let why = "this server is not root's, and lets in only the account that runs it";
             return Err(why.into());
         }
-        if !status.shell_listed {
-            let user = &asker.user;
-            return Err(format!(
-                "User {user} not allowed because the login shell is not listed in /etc/shells"
-            ));
+        // With ChrootDirectory the shell is in there.
+        if self.config.given("chrootdirectory", Some(&asker.to)).is_none() {
+            let shell = &status.entry.account.shell;
+            let wrong = match fs::metadata(shell) {
+                Err(_) => Some("does not exist"),
+                Ok(file) if !file.is_file() || file.mode() & 0o111 == 0 => {
+                    Some("is not executable")
+                }
+                Ok(_) => None,
+            };
+            if let Some(why) = wrong {
+                let user = &asker.user;
+                return Err(format!("User {user} not allowed because shell {shell} {why}"));
+            }
         }
         match access::refusal(self.config, &asker.to) {
             Some(why) => Err(why),
@@ -269,7 +297,7 @@ impl<'a> Gate<'a> {
         let mut begun: Option<(Vec<u8>, Asker, Steps)> = None;
         let mut granted: Option<Grant> = None;
         let mut next = None;
-        for _ in 0..REQUESTS {
+        for tried in 0..REQUESTS {
             let mut request = match next.take() {
                 Some(request) => request,
                 None => line.recv()?,
@@ -293,6 +321,12 @@ impl<'a> Gate<'a> {
                 return Err(wrong("nothing"));
             };
             let method = Method::named(name);
+            debug(&format!(
+                "userauth-request for user {} service ssh-connection method {}",
+                shown(user),
+                shown(name)
+            ));
+            debug(&format!("attempt {tried} failures {}", self.failures));
             let answer = match method.filter(|method| steps.takes(*method)) {
                 Some(method) if !steps.has(method) => {
                     Answer::Bad("the server does not have what AuthenticationMethods names".into())
@@ -392,7 +426,7 @@ impl<'a> Gate<'a> {
     /// The first request, which says who the user is.
     fn begin(&mut self, line: &mut Server<Line>, user: &[u8]) -> Result<Asker, Failed> {
         let user = String::from_utf8_lossy(user).into_owned();
-        let to = self.ends.of(&user);
+        let to = self.ends.of(&user, self.config.says_yes("usedns", None));
         journal::level(self.config, Some(&to));
         let mut asker = Asker {
             user,
@@ -408,7 +442,7 @@ impl<'a> Gate<'a> {
             self.user = Some(asker.user);
             return Err(Failed::Refused);
         }
-        let from = format!("{} port {}", peer.ip(), peer.port());
+        let from = format!("{} port {}", address(peer.ip()), peer.port());
         if asker.to.invalid {
             note!("Invalid user {} from {from}", shown(asker.user.as_bytes()));
         }

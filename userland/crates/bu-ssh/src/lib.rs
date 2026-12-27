@@ -58,7 +58,7 @@ pub use link::{number, Link, Stream};
 pub use login::{Asked, Login, Method};
 pub use pulse::{Beat, Pulse};
 pub use sealed::Sealed;
-pub use transport::{Agreed, Greeted, Offer, Unproven};
+pub use transport::{Greeted, Offer, Unproven};
 
 use std::{fmt, io};
 
