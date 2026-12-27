@@ -15,7 +15,7 @@ pub enum Length {
 }
 
 /// A request as it came. The names of its fields are in small letters.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Request {
     /// The lines, without what ends them.
     bytes: Vec<u8>,

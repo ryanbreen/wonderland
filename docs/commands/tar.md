@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 407 of its [423 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 414 of its [430 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -149,6 +149,8 @@ Choose one operation. Creation walks directories recursively. Listing and extrac
 - **`-A`**, **`--catenate`**, **`--concatenate`**\
   Append archives in operand order. The destination loses its end marker. Each input keeps its own end marker, so a normal listing stops at the end of the first appended archive. Append one archive per invocation to keep all members visible to a normal reader. Skip sources without a complete first header or zero block, report their names, and exit with status 2.
 
+  What `-A`, `-r`, or `-u` adds replaces the end marker, and what follows it. When there is nothing to add, as when no source can be read, the archive stays as it is, also what follows its end marker, such as a second archive. GNU tar then writes a new end marker over that. The totals and checkpoints count that record all the same, as in GNU tar.
+
 - **`--delete`**\
   Remove the named members, including earlier copies and descendants. With `-f` `-`, read from standard input and write the edited archive to standard output. Editing a named archive needs space for a temporary copy. Try the archive directory first. If permission is denied, use the temporary directory selected by TMPDIR or the system default. Archive edits require uncompressed data.
 
@@ -190,7 +192,7 @@ A file that is named twice is stored once, and the second time as a hard link to
   Order each directory by name or inode. The default, none, keeps directory order. Explicit operands stay in command line order.
 
 - **`--pax-option=LIST`**\
-  Separate settings with commas. Use `delete=PATTERN` to omit matching keys, `KEY=VALUE` for global records, and KEY:=VALUE for per-file overrides. Use exthdr.name and exthdr.mtime to control the extended header name and timestamp. Use globexthdr.name and globexthdr.mtime for global headers. Name templates accept %d for the directory, %f for the leaf, %p for the process ID, %n for the global header number, and %% for a percent sign. Enclose a date or reference path in braces to use its timestamp as a value.
+  Separate settings with commas. Use `delete=PATTERN` to omit matching keys, `KEY=VALUE` for global records, and KEY:=VALUE for per-file overrides. Use exthdr.name and exthdr.mtime to control the extended header name and timestamp. Use globexthdr.name and globexthdr.mtime for global headers. Global records go at the start of an archive, so `-A`, `-r`, and `-u` refuse them, as in GNU tar. Name templates accept %d for the directory, %f for the leaf, %p for the process ID, %n for the global header number, and %% for a percent sign. Enclose a date or reference path in braces to use its timestamp as a value.
 
 - **`--remove-files`**\
   Remove archived sources after output succeeds, even when another file was missing or could not be read. A failed filter or snapshot commit keeps the sources. Remove children before their directories. A file that cannot be removed, that changed after it was read, or a directory that still has contents is reported, and stays. The others go, and the exit status is 2. A new mode, owner, or hard link counts as a change, because the archive does not have it. GNU tar also removes a file that changed after it was read.
@@ -260,10 +262,10 @@ tar -xM -V backup -f first -f second
   Perform actions in argument order, every ten records by default. Choose dot, bell, echo, `echo=TEXT`, `ttyout=TEXT`, totals, `sleep=SECONDS`, `wait=SIGNAL`, or `exec=COMMAND`. Text accepts %u for the checkpoint number, %s for the direction, %d for elapsed seconds, %t for the time, %T for transfer statistics, %\* for padding, and %c for a progress line. The shell receives `TAR_CHECKPOINT`, `TAR_ARCHIVE`, `TAR_SUBCOMMAND`, `TAR_VERSION`, `TAR_FORMAT`, and `TAR_BLOCKING_FACTOR`.
 
 - **`--checkpoint[=N]`**\
-  Report each Nth record on standard error. The default interval is ten records. Use a leading dot, as in `--checkpoint=.5`, to put a dot in the listing after each interval instead.
+  Report each Nth record on standard error. The default interval is ten records. Use a leading dot, as in `--checkpoint=.5`, to put a dot in the listing after each interval instead. With `-r`, `-u`, and `-A` the records that are read to find the end of the archive count too, before those that are written. With `--delete` there are no checkpoints, where GNU tar has them.
 
 - **`--totals[=SIGNAL]`**\
-  Print the archive byte count and average transfer rate on standard error. Counts use uncompressed records, including padding. Without an argument, print at completion. With HUP, INT, QUIT, USR1, or USR2 (optionally prefixed by SIG), report on request at a record boundary. Use both forms to request both reports.
+  Print the archive byte count and average transfer rate on standard error. Counts use uncompressed records, including padding. Without an argument, print at completion. With HUP, INT, QUIT, USR1, or USR2 (optionally prefixed by SIG), report on request at a record boundary. Use both forms to request both reports. `-r`, `-u`, and `-A` count from the start of the record that held the old end of the archive. With `--delete` the count is 0. GNU tar prints there what it read, what it wrote, and what it deleted.
 
 - **`--index-file=FILE`**\
   Write the listing to FILE. Ordinarily it goes to standard output, or to standard error when standard output carries the archive.

@@ -69,7 +69,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("separate-dirs", Some('S'), Arg::Flag),
     Spec::new("si", None, Arg::Flag),
     Spec::new("summarize", Some('s'), Arg::Flag),
-    Spec::new("threshold", Some('t'), Arg::Required),
+    Spec::new("threshold", None, Arg::Required),
+    Spec::short_value("-t", 't'),
     Spec::new("time", None, Arg::Optional),
     Spec::new("time-style", None, Arg::Required),
     Spec::new("exclude-from", Some('X'), Arg::Required),
@@ -283,6 +284,54 @@ fn walk(
     Ok(())
 }
 
+/// Whether the value of `option` is negative, and its size. It takes fewer forms than --block-size.
+fn threshold(option: &str, value: &str) -> Result<(bool, u128), String> {
+    let shown = format!("'{value}'");
+    let number = value.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let unsigned = number.strip_prefix(['+', '-']).unwrap_or(number);
+    let prefixed = |prefix: [&str; 2], radix| {
+        let digits = prefix.iter().find_map(|p| unsigned.strip_prefix(p))?;
+        digits
+            .starts_with(|c: char| c.is_digit(radix))
+            .then_some((digits, radix))
+    };
+    let (digits, radix) = prefixed(["0x", "0X"], 16)
+        .or_else(|| prefixed(["0b", "0B"], 2))
+        .unwrap_or((unsigned, if unsigned.starts_with('0') { 8 } else { 10 }));
+    let unit = digits.trim_start_matches(|c: char| c.is_digit(radix));
+    let digits = &digits[..digits.len() - unit.len()];
+    let mut letters = unit.chars();
+    let power = match letters.next() {
+        Some('k') => Some(0),
+        Some('m') => Some(1),
+        Some(c) => "KMGTPEZYRQ".find(c),
+        None => None,
+    };
+    if digits.is_empty() && (power.is_none() || unit != value) {
+        return Err(format!("invalid {option} argument {shown}"));
+    }
+    let scale = match (power, letters.as_str()) {
+        _ if unit.is_empty() => 1,
+        (Some(power), "" | "iB") => 1024_u128.pow(power as u32 + 1),
+        (Some(power), "B") => 1000_u128.pow(power as u32 + 1),
+        _ => return Err(format!("invalid suffix in {option} argument {shown}")),
+    };
+    let count = match digits {
+        "" => Ok(1),
+        _ => u128::from_str_radix(digits, radix),
+    };
+    let negative = number.starts_with('-');
+    let most = i64::MAX as u128 + u128::from(negative);
+    let size = count.ok().and_then(|count| count.checked_mul(scale));
+    match size.filter(|&size| size <= most) {
+        Some(0) if value.starts_with('-') => Err("invalid --threshold argument '-0'".into()),
+        // Every size is at least zero.
+        Some(0) => Ok((false, 0)),
+        Some(size) => Ok((negative, size)),
+        None => Err(format!("{option} argument {shown} too large")),
+    }
+}
+
 fn input(file: &OsStr) -> io::Result<Box<dyn BufRead>> {
     if file == "-" {
         Ok(Box::new(io::stdin().lock()))
@@ -377,21 +426,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Err(e) => return DIAG.error(e, 1),
                 }
             }
-            "threshold" => {
-                let mag = value.strip_prefix('-').unwrap_or(value);
-                let amount = if mag == "0" && value == "0" {
-                    0
-                } else if let Some(BlockSize::Fixed(n, _)) = bu_human::parse(mag) {
-                    n.get()
+            "threshold" | "-t" => {
+                let name = if opt.name == "-t" {
+                    "-t"
                 } else {
-                    // The value without its sign says what is wrong with it.
-                    let problem = bu_human::size("-t", OsStr::new(mag)).err();
-                    let problem = problem.unwrap_or_else(|| "invalid -t argument".into());
-                    let start = problem.split(" argument").next().unwrap_or_default();
-                    let shown = bu_quote::diagnostic(raw);
-                    return DIAG.error(format!("{start} argument {shown}"), 1);
+                    "--threshold"
                 };
-                settings.threshold = Some((value.starts_with('-'), amount));
+                match threshold(name, value) {
+                    Ok(threshold) => settings.threshold = Some(threshold),
+                    Err(e) => return DIAG.error(e, 1),
+                }
             }
             "exclude" => settings.patterns.push(raw.to_owned()),
             "exclude-from" => {

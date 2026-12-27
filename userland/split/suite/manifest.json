@@ -103,6 +103,7 @@
     {"id": "count-among-letters", "argv": ["-d2e", "in", "p"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "count-among-letters", "tree": ["p00", "p01"]},
     {"id": "decimal-size", "argv": ["-b", "010", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "decimal-size", "tree": ["xaa", "xab"]},
     {"id": "bare-unit", "argv": ["-b", "10B", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "bare-unit"},
-    {"id": "blank-before-count", "argv": ["-l", " 2", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "blank-before-count", "tree": ["xaa", "xab"]}
+    {"id": "blank-before-count", "argv": ["-l", " 2", "in"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "blank-before-count", "tree": ["xaa", "xab"]},
+    {"id": "no-empty-files", "argv": ["-e", "-n", "5", "--verbose"], "source": "gnu"}
   ]
 }

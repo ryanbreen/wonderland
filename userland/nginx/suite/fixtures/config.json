@@ -390,6 +390,30 @@
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { proxy_pass http://127.0.0.1:1; proxy_busy_buffers_size 32k; }\n    }\n}\n"
     },
     {
+      "path": "cache-unknown",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 127.0.0.1:18099; proxy_cache kept; }\n}\n"
+    },
+    {
+      "path": "cache-levels",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    proxy_cache_path kept levels=1:3 keys_zone=kept:1m;\n}\n"
+    },
+    {
+      "path": "cache-without-a-zone",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    proxy_cache_path kept inactive=1h;\n}\n"
+    },
+    {
+      "path": "cache-folder-twice",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    proxy_cache_path kept keys_zone=a:1m;\n    proxy_cache_path kept keys_zone=b:1m;\n}\n"
+    },
+    {
       "path": "upstream-empty",
       "kind": "file",
       "mode": "0644",

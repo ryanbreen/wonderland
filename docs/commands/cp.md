@@ -4,7 +4,7 @@
 
 Copy files or directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 91 of its [92 test cases](../../userland/cp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 93 of its [94 test cases](../../userland/cp/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -109,8 +109,6 @@ With several directories, a file of a later one is written through a link to a f
 With `-rl`, a symbolic link gets another name itself. The original makes a link to the file that it leads to, and fails where there is none, unless `-P` or `-a` is given. With `-al`, a symbolic link does not take the place of an existing file, and in the original it does: add `-f`.
 
 `--parents` replaces an existing file at the top of DEST. The original refuses to after an earlier source for which it made a directory there. An empty DEST is an error, and the original copies the contents of a directory into the current one then.
-
-Where DEST is a symbolic link that leads nowhere, `-n` and `--update=none` leave it alone and cp ends with status 0. The original leaves it alone too, but gives an error and ends with 1.
 
 On Linux, `-u` can copy a file that changed within a few milliseconds of DEST, where the original finds the two times the same and skips it.
 

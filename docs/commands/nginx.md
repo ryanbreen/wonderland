@@ -4,10 +4,10 @@
 
 Serve files over HTTP, and give requests to other servers.
 
-Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [78 test cases](../../userland/nginx/suite).
+Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [82 test cases](../../userland/nginx/suite).
 
 > [!NOTE]
-> **What's missing:** HTTP/3, FastCGI, and caches. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
+> **What's missing:** HTTP/3, FastCGI, gRPC, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. The workers have few rights, no path leads out of a root with .., and what clients send cannot begin a line in a log or a header.
@@ -149,7 +149,7 @@ The last two are directories for bodies that are too large for memory, and the s
 
 ## Limits
 
-nginx serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to other servers over HTTP/1.1 and 1.0, plain or with TLS. HTTP/3, FastCGI, caches, mail, and other streams are missing. [nginx.conf(5)](nginx.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
+nginx serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to other servers over HTTP/1.1 and 1.0, plain or with TLS. HTTP/3, FastCGI, gRPC, mail, and other streams are missing. [nginx.conf(5)](nginx.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
 
 The Server field and the pages for errors name this program and its own version, as in nginx/0.1.0 (Wonderland), and `$nginx_version` has that version, too. None of them says 1.26.3, the version whose behavior it follows.
 

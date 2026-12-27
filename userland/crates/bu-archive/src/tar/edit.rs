@@ -15,7 +15,6 @@ impl Times {
         self.0.contains_key(name)
     }
 
-
     pub(crate) fn older(&self, name: &[u8], file: &Metadata) -> bool {
         self.0
             .get(name)
@@ -62,6 +61,9 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
     let mut times = Times::default();
     let prefix = probe(file)?;
     if prefix.is_empty() {
+        // An empty archive is a record that was read too.
+        let mut records = progress::Records { inner: file, options: o };
+        let _ = records.read(&mut [0; 512])?;
         return Ok((0, times));
     }
     // POSIX pax magic and GNU tar, Basic Tar Format. Inherit the
@@ -75,8 +77,14 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
             _ => Format::V7,
         });
     }
+    let o: &Options = o;
+    let size = file.metadata()?.len();
     file.rewind()?;
-    let mut r = input(BufReader::with_capacity(o.blocking.buffer(), file));
+    let records = progress::Records {
+        inner: &*file,
+        options: o,
+    };
+    let mut r = input(BufReader::with_capacity(o.blocking.buffer(), records));
     let mut global = Pax::default();
     let mut budget = unpack::METADATA_LIMIT;
     let mut failure = None;
@@ -89,13 +97,42 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
             return Err(error);
         }
         let Some(e) = entry else {
+            // What comes after the last whole block can be a member that is cut.
+            if start < size && size - start < 512 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
             return Ok((start, times));
         };
         e.validate()?;
-        skip(&mut r, e.stored + pad(e.stored, 512))?;
+        unpack::skip_payload(o, &mut r, Some(file), e.stored)?;
         if o.op == b'u' {
             times.record(e, &mut budget)?;
         }
+    }
+}
+
+/// The end of an archive that grows. What is written there replaces the end marker, and what
+/// follows it, which can be another archive. So zeros wait for the first other byte. If none
+/// comes, nothing was added, and the file stays as it is.
+struct Tail<'a> {
+    file: &'a mut File,
+    zeros: u64,
+    begun: bool,
+}
+impl Write for Tail<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        if !self.begun {
+            if data.iter().all(|&b| b == 0) {
+                self.zeros += data.len() as u64;
+                return Ok(data.len());
+            }
+            self.begun = true;
+            zeros(self.file, self.zeros)?;
+        }
+        self.file.write(data)
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.file.flush()
     }
 }
 
@@ -126,9 +163,12 @@ pub(crate) fn operand_error(name: &[u8], message: impl std::fmt::Display) -> Res
     Ok(bad(FAILED))
 }
 
-fn concatenate(o: &Options, dest: Identity, file: &mut File, pos: u64) -> Result<()> {
+fn concatenate(o: &Options, dest: Identity, tail: Tail, pos: u64) -> Result<()> {
     let mut w = Output {
-        inner: standard::Sink::new(o, file),
+        inner: progress::Records {
+            inner: standard::Sink::new(o, tail),
+            options: o,
+        },
         pos,
         failed: false,
     };
@@ -163,9 +203,7 @@ fn concatenate(o: &Options, dest: Identity, file: &mut File, pos: u64) -> Result
         exact(&mut prefix.as_slice().chain(source), &mut w, m.len())?;
         zeros(&mut w, pad(m.len(), 512))?;
     }
-    if w.pos != pos || failure.is_none() {
-        finish(&mut w, o)?;
-    }
+    finish(&mut w, o)?;
     failure.map_or(Ok(()), Err)
 }
 
@@ -329,6 +367,10 @@ pub(crate) fn run(
     if o.compression.is_some() {
         return Err(metadata::usage("Cannot update compressed archives"));
     }
+    // Such a header goes first, and an archive that grows has its beginning already.
+    if o.op != DELETE && !o.metadata.pax.global.is_empty() {
+        return Err(metadata::usage("can't update global extended header record"));
+    }
     if o.archive == b"-" {
         if o.op != DELETE {
             return Err(metadata::usage(
@@ -372,12 +414,23 @@ pub(crate) fn run(
         return Ok(());
     }
     let dest = (meta.dev(), meta.ino());
-    let (pos, previous) = end(&mut file, o)?;
+    let (pos, previous) = end(&mut file, o).inspect_err(|_| {
+        // The totals are of what was written.
+        o.progress.bytes.set(0);
+        o.progress.skipped.set(0);
+    })?;
     file.seek(SeekFrom::Start(pos))?;
+    o.progress.append(pos, o.blocking.size as u64);
+    let tail = Tail {
+        file: &mut file,
+        zeros: 0,
+        // An empty file has nothing to lose, and becomes an archive.
+        begun: meta.len() == 0,
+    };
     if o.op == b'A' {
-        concatenate(o, dest, &mut file, pos)
+        concatenate(o, dest, tail, pos)
     } else {
-        let mut sink = standard::Sink::new(o, &mut file);
+        let mut sink = standard::Sink::new(o, tail);
         create::archive(o, Some(dest), &mut sink, pos, &previous, None, rejected)
     }?;
     if o.verify {

@@ -506,6 +506,19 @@ impl Chunks {
     }
 }
 
+/// What can be read without a wait, or nothing at the end. It asks twice, so only an input
+/// that remembers its end will do.
+fn ready<R: BufRead>(input: &mut bu_io::ToEnd<R>) -> io::Result<&[u8]> {
+    loop {
+        match input.fill_buf() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+            Ok(_) => break,
+        }
+    }
+    input.fill_buf()
+}
+
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut mode = None;
     let mut names = Names {
@@ -684,7 +697,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 ));
             }
             names.original = Some((meta, 0));
-            Box::new(BufReader::new(file))
+            Box::new(BufReader::with_capacity(4 * bu_io::PIECE, file))
         }
         _ => {
             let input = bu_io::stdin().map_err(|e| bu_diag::labeled("-", e))?;
@@ -701,7 +714,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         .operands
         .first()
         .map_or("-".into(), |path| bu_diag::input_name(path));
-    let mut input = bu_diag::Labeled::new(name, input);
+    let mut input = bu_io::ToEnd::new(bu_diag::Labeled::new(name, input));
     if let Some(c) = chunks {
         c.write(&mut input, &mut names, sep, elide, flush)?;
     } else {
@@ -710,29 +723,56 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             names.piece(|out| {
                 match mode {
                     Mode::Bytes(n) => {
-                        io::copy(&mut input.by_ref().take(n as u64), out)?;
-                    }
-                    Mode::Lines(n) => {
-                        for _ in 0..n {
-                            pending.clear();
-                            if input.read_until(sep, &mut pending)? == 0 {
+                        let mut left = n;
+                        while left > 0 {
+                            let ready = ready(&mut input)?;
+                            let count = ready.len().min(left);
+                            if count == 0 {
                                 break;
                             }
-                            out.write_all(&pending)?;
-                            pending.clear()
+                            out.write_all(&ready[..count])?;
+                            input.consume(count);
+                            left -= count;
+                        }
+                    }
+                    Mode::Lines(n) => {
+                        let mut left = n;
+                        while left > 0 {
+                            let ready = ready(&mut input)?;
+                            if ready.is_empty() {
+                                break;
+                            }
+                            let count = match bu_bytes::nth_byte(ready, sep, left) {
+                                Ok(last) => {
+                                    left = 0;
+                                    last + 1
+                                }
+                                Err(lines) => {
+                                    left -= lines;
+                                    ready.len()
+                                }
+                            };
+                            out.write_all(&ready[..count])?;
+                            input.consume(count);
                         }
                     }
                     Mode::Pack(n) => {
                         let mut left = n;
                         while left > 0 {
-                            if pending.is_empty()
-                                && input
-                                    .by_ref()
-                                    .take(n as u64)
-                                    .read_until(sep, &mut pending)?
-                                    == 0
-                            {
-                                break;
+                            if pending.is_empty() {
+                                // All whole lines that are ready and have room go at once.
+                                let ready = ready(&mut input)?;
+                                let room = &ready[..ready.len().min(left)];
+                                if let Ok(last) = bu_bytes::nth_last_byte(room, sep, 1) {
+                                    out.write_all(&room[..=last])?;
+                                    input.consume(last + 1);
+                                    left -= last + 1;
+                                    continue;
+                                }
+                                let mut line = input.by_ref().take(n as u64);
+                                if bu_io::read_until(&mut line, sep, &mut pending)? == 0 {
+                                    break;
+                                }
                             }
                             // At the boundary an unterminated fragment may still
                             // continue. Start it in a fresh piece.

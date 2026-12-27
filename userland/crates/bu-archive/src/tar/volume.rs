@@ -233,7 +233,10 @@ pub(super) fn first(o: &Options, h: &Block, label: Option<&[u8]>) -> Result<()> 
     o.volume.check(label)?;
     if let Some(name) = label {
         if (o.op == b't' || o.op == b'x' && o.verbose) && o.files.is_empty() {
+            // GNU tar writes a label without a mode, and others can give it one.
+            let mode = if h[156] == b'V' { &h[100..108] } else { b"0" };
             let entry = Entry {
+                mode: value(mode)? as u32 & 0o7777,
                 mtime: (value(&h[136..148])?, 0),
                 ..Entry::default()
             };

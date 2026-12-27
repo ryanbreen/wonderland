@@ -34,6 +34,8 @@
     {"id": "raw-name", "argv": [{"hex": "642f78ff2de9"}], "source": "gnu"},
     {"id": "raw-input", "argv": [], "source": "gnu"},
     {"id": "raw-delimiters", "argv": ["-s", "-d", {"hex": "ffe9"}], "source": "gnu"},
-    {"id": "bad-list", "argv": ["-d", "a\\"], "source": "gnu"}
+    {"id": "bad-list", "argv": ["-d", "a\\"], "source": "gnu"},
+    {"id": "zero-ended", "argv": ["-z", "-d:", "-", "-"], "source": "gnu"},
+    {"id": "line-ends-between", "argv": ["-d", "\\n:", "-", "-", "-"], "source": "gnu"}
   ]
 }

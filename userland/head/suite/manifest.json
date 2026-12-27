@@ -55,6 +55,7 @@
     {"id": "zero-size", "argv": ["-n", "0K"], "source": "gnu"},
     {"id": "directory-first", "argv": [".", "-"], "source": "gnu"},
     {"id": "huge-count", "argv": ["-n", "99999999999999999999K"], "source": "gnu"},
-    {"id": "zero-with-zeros", "argv": ["-c", "00K"], "source": "gnu"}
+    {"id": "zero-with-zeros", "argv": ["-c", "00K"], "source": "gnu"},
+    {"id": "zero-ended", "argv": ["-z", "-n", "2"], "source": "gnu"}
   ]
 }

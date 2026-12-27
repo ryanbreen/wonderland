@@ -79,7 +79,5 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     result
 }
 fn complain(text: &[u8]) {
-    let _ = std::io::stderr()
-        .lock()
-        .write_all(&[b"ranlib: ", text, b"\n"].concat());
+    let _ = bu_ar::tell(&[b"ranlib: ", text].concat());
 }

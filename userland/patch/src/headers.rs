@@ -334,7 +334,8 @@ fn git_mode(digits: &[u8]) -> (Option<Kind>, Option<u32>) {
     let digits = std::str::from_utf8(digits.trim_ascii_end());
     let mode = digits.ok().and_then(|d| u32::from_str_radix(d, 8).ok());
     match mode {
-        Some(0o120000) => (Some(Kind::Link), None),
+        // Subversion writes 120644.
+        Some(mode) if mode & !0o777 == 0o120000 => (Some(Kind::Link), None),
         Some(mode) if mode & !0o777 == 0o100000 => (Some(Kind::File), Some(mode & 0o777)),
         _ => (None, None),
     }

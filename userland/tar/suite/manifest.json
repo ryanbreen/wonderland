@@ -1241,6 +1241,13 @@
     {"id": "gzip-variable-wrong", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "x"}},
     {"id": "gzip-variable-quiet", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "-q"}},
     {"id": "bzip2-variable-verbose", "argv": ["-tjf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "BZIP2": "-ct", "BZIP": "-v"}},
-    {"id": "bzip2-variable-force", "argv": ["-tjf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"LC_ALL": "C", "BZIP2": "-f"}}
+    {"id": "bzip2-variable-force", "argv": ["-tjf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"LC_ALL": "C", "BZIP2": "-f"}},
+    {"id": "label-with-mode", "argv": ["-tvf", "label.tar"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "label-with-mode"},
+    {"id": "pax-wide-name", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "--format=pax", "--pax-option=delete=atime,delete=ctime,exthdr.name=%d/E/%f", "é"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "wide-name"},
+    {"id": "append-checkpoints", "argv": ["-rf", "a", "--checkpoint=1", "--checkpoint-action=echo=%u %s", "--checkpoint-action=exec=echo ran $TAR_CHECKPOINT", "new"], "source": "gnu", "fixture": "edit"},
+    {"id": "update-checkpoints", "argv": ["-b1", "-uf", "a", "--checkpoint=1", "new"], "source": "gnu", "fixture": "edit"},
+    {"id": "concat-checkpoints", "argv": ["-Af", "a", "--checkpoint=1", "b", "b"], "source": "gnu", "fixture": "edit"},
+    {"id": "label-checkpoints", "argv": ["-b1", "-rf", "label.tar", "--checkpoint=1", "new"], "source": "gnu", "fixture": "label-alone"},
+    {"id": "pax-raw-name", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "--format=pax", "--pax-option=delete=atime,delete=ctime,exthdr.name=%d/E/%f", {"hex": "636166e9"}], "source": "gnu", "fixture": "raw-name"}
   ]
 }

@@ -7,6 +7,8 @@ Decode Itanium C++ symbol names.
 Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [6 test cases](../../userland/cxxfilt/suite).
 
 > [!NOTE]
+> **What's missing:** C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are.
+>
 > **Limits:** The decoder handles common types, functions, methods, templates, operators, and special names. Complex template expressions, other mangling styles, and response files are unsupported.
 
 ## Examples

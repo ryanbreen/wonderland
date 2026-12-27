@@ -272,15 +272,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         match result {
             Ok(true) if verbose => {
-                let arrow = if symbolic { "->" } else { "=>" };
+                // -L leads to another path, and the name is still the one that was given.
+                let (arrow, from) = match symbolic {
+                    true => ("->", source.as_path()),
+                    false => ("=>", src),
+                };
                 let prefix = saved.map(|p| format!("{} ~ ", q(&p))).unwrap_or_default();
-                reports.line(format_args!("{prefix}{} {arrow} {}", q(&dst), q(&source)))
+                reports.line(format_args!("{prefix}{} {arrow} {}", q(&dst), q(from)))
             }
             Err(e) => {
-                if !symbolic
-                    && e.kind() == io::ErrorKind::NotFound
-                    && source.symlink_metadata().is_err()
-                {
+                let is_gone = match logical {
+                    true => source.metadata().is_err(),
+                    false => source.symlink_metadata().is_err(),
+                };
+                if !symbolic && e.kind() == io::ErrorKind::NotFound && is_gone {
                     status = diag.error(
                         format!("failed to access {}: {}", q(src), bu_diag::file_error(&e)),
                         1,
@@ -297,19 +302,18 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     continue;
                 }
                 let kind = if symbolic { "symbolic" } else { "hard" };
-                let detail = if symbolic || e.kind() == io::ErrorKind::AlreadyExists {
-                    String::new()
-                } else {
-                    format!(" => {}", q(src))
+                // Name the file that the reason is about.
+                let what = match e.kind() {
+                    io::ErrorKind::TooManyLinks if !symbolic => format!("to {}", q(src)),
+                    io::ErrorKind::AlreadyExists
+                    | io::ErrorKind::QuotaExceeded
+                    | io::ErrorKind::ReadOnlyFilesystem
+                    | io::ErrorKind::StorageFull => q(&dst),
+                    _ if symbolic => q(&dst),
+                    _ => format!("{} => {}", q(&dst), q(src)),
                 };
-                status = diag.error(
-                    format!(
-                        "failed to create {kind} link {}{detail}: {}",
-                        q(&dst),
-                        bu_diag::file_error(&e)
-                    ),
-                    1,
-                )
+                let reason = bu_diag::file_error(&e);
+                status = diag.error(format!("failed to create {kind} link {what}: {reason}"), 1)
             }
             _ => {}
         }

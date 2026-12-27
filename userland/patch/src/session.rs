@@ -37,6 +37,9 @@ fn number(p: &Parsed, key: &str, what: &str) -> io::Result<Option<usize>> {
 }
 pub(crate) fn os_reason(what: &str, name: &OsStr, e: &io::Error) -> io::Error {
     let reason = bu_diag::file_error(e);
+    if e.kind() == io::ErrorKind::StorageFull {
+        return invalid(format!("write error : {reason}"));
+    }
     invalid(format!("Can't {what} {} : {reason}", name.display()))
 }
 fn plural(n: usize) -> &'static str {

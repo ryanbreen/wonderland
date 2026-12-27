@@ -45,8 +45,8 @@ Lines before `# commands:` are comments and settings:
   to its address.
 - `# mask: loopback REASON` writes the fixture address as `{loopback}` in
   recorded output, because the address differs between hosts.
-- `# mask: encoded .SUFFIX,... REASON` records a file whose name ends in one
-  of the suffixes by mode and path, without its digest. Compressed formats
+- `# mask: encoded .SUFFIX|FOLDER/,... REASON` records a file whose name ends in one
+  of the suffixes, or that is below the folder, by mode and path, without its digest. Compressed formats
   allow more than one encoding of the same input, so the steps check those
   files by unpacking them and listing them, not by their bytes.
 

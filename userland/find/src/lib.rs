@@ -737,6 +737,8 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
         let mut display = root.clone();
         let mut frames: Vec<Frame> = Vec::new();
         let mut ancestors = HashSet::new();
+        // One list for all folders, because the system would give its memory anew each time.
+        let mut names = Vec::new();
         let mut device = None;
         let mut level = 0;
         while let Some(step) = stack.pop() {
@@ -904,9 +906,10 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 }
                 if descend && !s.quit {
                     if !s.prune {
-                        let children = entry
-                            .directory()
-                            .and_then(|dir| Ok((bu_sys::children(&dir)?, Rc::new(dir))));
+                        let children = entry.directory().and_then(|dir| {
+                            bu_sys::children_into(&dir, &mut names)?;
+                            Ok(Rc::new(dir))
+                        });
                         let depth = frames.len();
                         if depth > WINDOW {
                             frames[depth - WINDOW].dir = None;
@@ -919,12 +922,12 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                             display_len: display.as_os_str().len(),
                             meta,
                             identity,
-                            dir: children.as_ref().ok().map(|(_, dir)| dir.clone()),
+                            dir: children.as_ref().ok().cloned(),
                         });
                         stack.push(Step::Leave);
                         // In the order of the file system, as the reference has it.
-                        let (names, _) = children?;
-                        let steps = names.into_iter().rev();
+                        children?;
+                        let steps = names.drain(..).rev();
                         stack.extend(steps.map(|child| Step::Enter(child.name.into(), child.kind)));
                     } else {
                         ancestors.remove(&id);

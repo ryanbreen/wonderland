@@ -32,10 +32,10 @@ Report the first disorder, check silently or annotate key positions.
 .TP
 .B \-m, \-o FILE
 Merge already sorted inputs or send the result to a file. A merge writes while
-it reads, unless its output is a file that is already there with -o, or one of
-its inputs. It then reads all of them first, into temporary files if need be. So
-a merge that fails leaves the file as it was, where the original can have begun to
-replace it.
+it reads, unless it has two or more inputs and its output is a file that is already
+there with -o, or its output is one of its inputs. It then reads all of them first,
+into temporary files if need be. So such a merge that fails leaves the file as it was,
+where the original can have begun to replace it.
 .TP
 .B \-S SIZE, \-T DIR, \-\-batch\-size=N
 Set the buffer budget, temporary directory, and number of runs per merge.
@@ -131,10 +131,12 @@ changes a file of -o that is already there. The original can empty that file and
 then run out of memory. sort never does: it has all the memory that it needs
 before it opens the file.
 .PP
-When the file of -o is an input too, or -m merges into a file that is there, the whole
-result goes to a temporary file first, and stays there until the last byte is in the file of
+When the file of -o is an input too, or -m merges two or more files into one that is there, the
+whole result goes to a temporary file first, and stays there until the last byte is in the file of
 -o. So this needs that much room in the temporary directory, and without it the file stays
-as it was. After an error, such as a full disk, the temporary file is kept, and sort names
+as it was. Such a merge also needs one more file descriptor than in the original: with only 5, it
+fails, and the file stays as it was. A merge of one input that is another file is written over the
+file at once, as in the original, so an error can leave a part of it. After an error, such as a full disk, the temporary file is kept, and sort names
 it. A signal such as that of Ctrl\-C waits until all is written. The original writes over
 the file at once, and an error or a signal can leave a part of the rows.
 .PP

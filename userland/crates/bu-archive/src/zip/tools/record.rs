@@ -965,7 +965,19 @@ impl Archive {
     }
     /// Write the items at `indices` that aren't deleted. The status is 18
     /// when a file couldn't be read.
-    pub fn write(&mut self, mut out: Output<'_>, indices: &[usize]) -> Result<u8> {
+    pub fn write(&mut self, out: Output<'_>, indices: &[usize]) -> Result<u8> {
+        // What says why the writing failed needs the report too.
+        let mut progress = self.progress.take();
+        let status = self.write_items(out, indices, &mut progress);
+        self.progress = progress;
+        status
+    }
+    fn write_items(
+        &mut self,
+        mut out: Output<'_>,
+        indices: &[usize],
+        progress: &mut Option<Progress>,
+    ) -> Result<u8> {
         let mut offset = self.stub;
         if let (Some(source), 1..) = (&mut self.source, self.stub) {
             source.rewind()?;
@@ -973,7 +985,6 @@ impl Archive {
                 return Err(bad("short archive"));
             }
         }
-        let mut progress = self.progress.take();
         let step = |progress: &mut Option<Progress>, text: &[u8]| match progress {
             Some(p) => p.report.step(&[text]),
             None => Ok(()),
@@ -984,18 +995,18 @@ impl Archive {
         let added = indices.iter().position(|&i| added(&self.items[i]));
         let added = added.unwrap_or(indices.len());
         if added > 0 {
-            step(&mut progress, b"Going through old zip file")?;
+            step(progress, b"Going through old zip file")?;
         }
         for (at, &index) in indices.iter().enumerate() {
             if at == added {
-                step(&mut progress, b"Zipping up new entries")?;
+                step(progress, b"Zipping up new entries")?;
             }
             let item = &mut self.items[index];
             let volume = match &out {
                 Output::Volumes(v, _) => v.place().0,
                 _ => 0,
             };
-            if let Some(p) = &mut progress {
+            if let Some(p) = progress {
                 p.begin(item, volume)?;
                 if item.verb == Verb::Delete {
                     p.finish(item)?;
@@ -1010,7 +1021,7 @@ impl Archive {
             };
             let made = loop {
                 if matches!(item.input, Input::Other) {
-                    if let (Some(old), Some(p)) = (item.old.take(), &mut progress) {
+                    if let (Some(old), Some(p)) = (item.old.take(), &mut *progress) {
                         p.replaced(item)?;
                         *item = *old;
                         continue;
@@ -1046,7 +1057,7 @@ impl Archive {
                         }
                     }
                 };
-                let Some(p) = &mut progress else {
+                let Some(p) = progress else {
                     return Err(cause);
                 };
                 if p.strict || begun && matches!(out, Output::Stream(_)) {
@@ -1082,7 +1093,7 @@ impl Archive {
                     let place = volumes.place();
                     scratch.rewind()?;
                     io::copy(*scratch, *volumes)?;
-                    if let Some(p) = &mut progress {
+                    if let Some(p) = progress {
                         // The volume with the local header counts as open
                         // until the entry is complete.
                         if !volumes.filled.is_empty() {
@@ -1095,17 +1106,17 @@ impl Archive {
                 _ => (0, offset),
             };
             offset += len;
-            if let Some(p) = &mut progress {
+            if let Some(p) = progress {
                 p.finish(item)?;
                 p.written(&item.entry);
             }
             written.push((index, place, wide));
         }
         if added == indices.len() {
-            step(&mut progress, b"Zipping up new entries")?;
+            step(progress, b"Zipping up new entries")?;
         }
         let mut status = 0;
-        if let Some(p) = &mut progress {
+        if let Some(p) = progress {
             status = p.end(written.len())?;
             p.report.step(&[b"Get comment if any"])?;
             // An input on stdin has been read by the time -c and -z read it.
@@ -1113,7 +1124,6 @@ impl Archive {
             p.report.step(&[b"Writing central directory"])?;
             p.report.step(&[b"Writing end of central directory"])?;
         }
-        self.progress = progress;
         let mut central = Vec::new();
         for &(index, place, wide) in &written {
             let e = &self.items[index].entry;

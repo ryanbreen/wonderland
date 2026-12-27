@@ -118,8 +118,8 @@ type Tree = BTreeMap<Vec<u8>, Entry>;
 /// Walk the work directory, hashing each file. No digest is reused from
 /// an earlier walk: a step can rewrite a file and restore its size and
 /// times (`cp -p`, `touch -r`, an extractor), so metadata cannot show that
-/// the contents are unchanged. A file whose name ends in one of `encoded`
-/// gets the digest `encoded`,
+/// the contents are unchanged. A file whose name ends in one of `encoded`,
+/// or that is below a folder there, gets the digest `encoded`,
 /// and a named pipe, a socket, or a device the digest `special`.
 fn snapshot(root: &Path, encoded: &[String]) -> Result<Tree, String> {
     let mut tree = Tree::new();
@@ -145,7 +145,7 @@ fn snapshot(root: &Path, encoded: &[String]) -> Result<Tree, String> {
                 // Reading a pipe or a device would wait, or never end.
                 let sha = if !meta.is_file() {
                     "special".into()
-                } else if encoded.iter().any(|s| key.ends_with(s.as_bytes())) {
+                } else if encoded.iter().any(|s| key.ends_with(s.as_bytes()) || s.ends_with('/') && key.starts_with(s.as_bytes())) {
                     "encoded".into()
                 } else {
                     sha256(&path).map_err(context(path.display()))?
@@ -398,7 +398,9 @@ mod tests {
         fs::create_dir(&root).unwrap();
         fs::write(root.join("a.gz"), b"x").unwrap();
         fs::write(root.join("b.txt"), b"x").unwrap();
-        let tree = snapshot(&root, &[".gz".into()]);
+        fs::create_dir(root.join("c")).unwrap();
+        fs::write(root.join("c/d"), b"x").unwrap();
+        let tree = snapshot(&root, &[".gz".into(), "c/".into()]);
         fs::remove_dir_all(&root).unwrap();
         let tree = tree.unwrap();
         let x = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
@@ -407,7 +409,7 @@ mod tests {
                 .iter()
                 .map(|l| l.split(' ').skip(2).collect::<Vec<_>>().join(" "))
                 .collect::<Vec<_>>(),
-            ["encoded a.gz".to_owned(), format!("{x} b.txt")]
+            ["encoded a.gz".to_owned(), format!("{x} b.txt"), "c".to_owned(), "encoded c/d".to_owned()]
         );
     }
 }
