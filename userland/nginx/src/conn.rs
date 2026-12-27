@@ -8,7 +8,7 @@ use crate::{
     names::Match,
     reply::{self, Output, Turn},
     request::{Next, Parser},
-    serve::{Exchange, Link},
+    serve::{Exchange, Link, Reply},
     tls::Choice,
     units,
     vars::is_wanted,
@@ -39,6 +39,8 @@ enum State {
     Idle,
     Head,
     Answer(Box<Exchange>, Output),
+    /// limit_req lets the request wait.
+    Held(Box<Exchange>),
     /// The answer is out, and the rest of the body of the request is not here yet.
     Rest(Box<Exchange>),
     /// The answer said that the connection ends, and the client may still be sending.
@@ -182,6 +184,16 @@ impl Connection {
                         self.next()?;
                     }
                 }
+                State::Held(_) => {
+                    if !self.may_read(&mut is_readable) || !self.receive(shared)? {
+                        return Some(self.held());
+                    }
+                    if self.intake.take(&mut self.input).is_err() {
+                        self.close_exchange();
+                        return None;
+                    }
+                    return Some(self.held());
+                }
                 State::Linger => {
                     if !std::mem::take(&mut is_readable) || !self.receive(shared)? {
                         return Some(Interest::Read);
@@ -193,6 +205,14 @@ impl Connection {
         }
     }
 
+    /// What to wait for while a request does: news of the client, unless it has sent so much
+    /// already that only its end is of any interest.
+    fn held(&self) -> Interest {
+        match self.input.len() < 1 << 16 {
+            true => Interest::Read,
+            false => Interest::Nothing,
+        }
+    }
     /// Go on with the handshake. The answer is what to wait for, or nothing once it is over.
     fn greet(&mut self, is_readable: bool, shared: &mut Shared) -> Option<Option<Interest>> {
         let config = Rc::clone(&self.config);
@@ -292,6 +312,14 @@ impl Connection {
                     shared,
                 );
             }
+            State::Held(x) => {
+                let text = match &error {
+                    Some(error) => failed(error),
+                    None => "client prematurely closed connection".into(),
+                };
+                x.log(Level::Info, &text);
+                self.close_exchange();
+            }
             State::Rest(_) => self.close_exchange(),
             _ => (),
         }
@@ -321,6 +349,14 @@ impl Connection {
     pub fn expire(&mut self, shared: &mut Shared) -> Option<Interest> {
         if std::mem::take(&mut self.is_paused) {
             return self.go(false, shared);
+        }
+        match std::mem::replace(&mut self.state, State::Linger) {
+            State::Held(mut x) => {
+                let reply = x.go_on();
+                self.reply(x, reply, shared)?;
+                return self.go(false, shared);
+            }
+            state => self.state = state,
         }
         let timed = format!(
             "client timed out ({})",
@@ -446,6 +482,23 @@ impl Connection {
             x.refuse(497)
         } else {
             x.answer()
+        };
+        self.reply(x, reply, shared)
+    }
+    /// Begin to send an answer, or wait with it.
+    fn reply(
+        &mut self,
+        mut x: Box<Exchange>,
+        reply: Result<Reply, Duration>,
+        shared: &mut Shared,
+    ) -> Option<()> {
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(pause) => {
+                self.deadline = Instant::now() + pause;
+                self.state = State::Held(x);
+                return Some(());
+            }
         };
         if reply.is_silent {
             x.status = reply.status;
@@ -662,11 +715,13 @@ impl Connection {
     }
     /// Log a request whose connection breaks, or is broken off.
     pub fn close_exchange(&mut self) {
-        let state = std::mem::replace(&mut self.state, State::Linger);
-        if matches!(state, State::Answer(..)) {
-            self.stream.break_off();
+        let mut state = std::mem::replace(&mut self.state, State::Linger);
+        match &mut state {
+            State::Answer(..) => self.stream.break_off(),
+            State::Held(x) => x.status = 499,
+            _ => (),
         }
-        if let State::Answer(mut x, _) | State::Rest(mut x) = state {
+        if let State::Answer(mut x, _) | State::Held(mut x) | State::Rest(mut x) = state {
             x.length = x.request.size + self.intake.size;
             write_logs(&mut x);
         }

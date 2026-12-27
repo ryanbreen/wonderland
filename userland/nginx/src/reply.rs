@@ -604,7 +604,8 @@ impl Exchange {
     /// The page for a range that the file does not have.
     fn fail_range(&mut self, size: u64) -> Option<Reply> {
         self.unsatisfied = Some(size);
-        let reply = self.finish(Outcome::Status(416));
+        // A request that got as far as this does not wait again.
+        let reply = self.finish(Outcome::Status(416)).ok()?;
         (!reply.is_silent).then_some(reply)
     }
 }

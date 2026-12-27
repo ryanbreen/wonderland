@@ -1,5 +1,6 @@
 //! What a configuration says, as the server uses it.
 use crate::{
+    limits::Requests,
     listen::Listener,
     log::{Format, LogFile},
     names::ServerNames,
@@ -208,6 +209,14 @@ settings! {
     reset_timedout_connection: bool = false;
     limit_rate: Value = Value::text(b"0");
     limit_rate_after: Value = Value::text(b"0");
+    limit_req: Rc<Vec<Requests>> = Rc::default();
+    limit_req_status: u16 = 503;
+    limit_req_log_level: Level = Level::Error;
+    limit_req_dry_run: bool = false;
+    limit_conn: Rc<Vec<(usize, u16)>> = Rc::default();
+    limit_conn_status: u16 = 503;
+    limit_conn_log_level: Level = Level::Error;
+    limit_conn_dry_run: bool = false;
     error_page: Rc<Vec<ErrorPage>> = Rc::default();
     recursive_error_pages: bool = false;
     log_not_found: bool = true;
@@ -485,7 +494,7 @@ pub struct Config {
     /// What the variables with a prefix stand for, by their numbers.
     pub stands: Vec<Option<Var>>,
     pub listeners: Vec<Listener>,
-    /// What the clients of TLS can come back to.
+    /// What the workers share.
     pub memory: Memory,
     /// Whether there are private keys in the memory of this process.
     pub has_keys: bool,

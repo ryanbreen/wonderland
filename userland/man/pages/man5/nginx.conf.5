@@ -298,6 +298,35 @@ Reset connections that take too long, and those that end with 444 (default off).
 .BR ignore_invalid_headers ", " underscores_in_headers ", " merge_slashes " on|off"
 Leave out fields with an invalid name (default on), take an underscore in names as valid (default off), and make one slash of
 several in a URI (default on).
+.SS How much one client may
+These limits count by a KEY, a text with variables in it, such as $binary_remote_addr for the address of the client. A request
+whose KEY is empty is not counted. The workers share the counts in the memory of a zone, and a reload keeps them.
+.TP
+.BR limit_req_zone " KEY zone=NAME:SIZE rate=NUMBERr/s|NUMBERr/m"
+In http: memory for the rates of clients, and how many requests may come in a second or in a minute. The requests have to be spread
+over that time: with 10r/s there is one in each tenth of a second. A megabyte has room for 65536 clients. When there is no more,
+one that was quiet for long is forgotten.
+.TP
+.BR limit_req " zone=NAME [burst=NUMBER] [nodelay|delay=NUMBER]"
+Hold requests to that rate. So many as burst says (default 0) may come ahead of their time, and wait until it comes. With delay, the first NUMBER of
+those do not wait, and with nodelay none does. Any others get 503. There can be several, and the longest wait counts. A page that
+error_page, try_files, or rewrite leads to does not count again, and an answer of return does not count at all.
+.TP
+.BR limit_conn_zone " KEY zone=NAME:SIZE"
+In http: memory for the connections of clients, 131072 of them in a megabyte.
+.TP
+.BR limit_conn " NAME NUMBER"
+How many connections may have a request at the same time, each of which counts from the end of its head to the end of the answer. Others get 503,
+and so does a client for which the memory has no room.
+.TP
+.BR limit_req_status " STATUS, " limit_conn_status " STATUS"
+The answer for requests that are too many, of 400 to 599 (default 503), for example 429.
+.TP
+.BR limit_req_log_level " LEVEL, " limit_conn_log_level " LEVEL"
+The level of the message about those: info, notice, warn, or error (the default). A request that waits has a message one level below.
+.TP
+.BR limit_req_dry_run " on|off, " limit_conn_dry_run " on|off"
+Count and log, but let every request go on, to try out a limit (default off).
 .SS Who may
 .TP
 .BR allow " ADDRESS|NETWORK|unix:|all, " deny " ADDRESS|NETWORK|unix:|all"
@@ -393,6 +422,7 @@ $request, $request_method, $server_protocol, $scheme, $host, $http_NAME, $cookie
 $request_completion, and $request_time are about the request.
 .PP
 $status, $body_bytes_sent, $bytes_sent, $sent_http_NAME, $sent_trailer_NAME, $gzip_ratio, and $limit_rate are about the answer.
+$limit_req_status and $limit_conn_status say what came of the limits: PASSED, DELAYED, REJECTED, DELAYED_DRY_RUN, or REJECTED_DRY_RUN.
 .PP
 $remote_addr, $binary_remote_addr, $remote_port, $proxy_add_x_forwarded_for, $server_addr, $server_port, $server_name, $connection, $connection_requests, $connection_time, and $pipe are about the connection.
 .PP
@@ -472,6 +502,24 @@ server {
 }
 .fi
 .RE
+.PP
+A site on a small machine, where one address may have ten pages a second, and twenty more at once as a browser asks
+for them, and ten connections at a time:
+.PP
+.RS
+.nf
+limit_req_zone $binary_remote_addr zone=pages:1m rate=10r/s;
+limit_conn_zone $binary_remote_addr zone=clients:1m;
+limit_req_status 429;
+limit_conn_status 429;
+server {
+    listen 80;
+    root /srv/site;
+    limit_req zone=pages burst=20 nodelay;
+    limit_conn clients 10;
+}
+.fi
+.RE
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
@@ -482,8 +530,6 @@ ssl_ocsp_cache, ssl_ocsp_responder, ssl_stapling_responder, ssl_early_data excep
 and ssl_certificate_key
 .IP \(bu 2
 proxying and everything that uses it: proxy_*, upstream, fastcgi_*, uwsgi_*, scgi_*, grpc_*, memcached_*, mirror, auth_request, and resolver
-.IP \(bu 2
-limit_req, limit_conn, and their zones
 .IP \(bu 2
 ssi, sub_filter, addition, dav, flv, mp4, slice, secure_link, geo, split_clients, userid, valid_referers, random_index, stub_status, real_ip_*, image_filter, xslt, and perl
 .IP \(bu 2

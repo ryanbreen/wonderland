@@ -119,6 +119,13 @@ impl Exchange {
                 None | Some(b"") => Vec::new(),
                 Some(_) => b"?".into(),
             }),
+            Var::LimitConnStatus | Var::LimitReqStatus => {
+                let limit = match var {
+                    Var::LimitConnStatus => self.connection_limit,
+                    _ => self.request_limit,
+                };
+                limit.map(|(verdict, is_dry)| verdict.name(is_dry).into())
+            }
             Var::LimitRate => text(self.rate.unwrap_or(0).to_string()),
             Var::Msec => {
                 let now = since_epoch();

@@ -346,7 +346,7 @@ either, it isn't here.
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
 | [`ssh`](docs/commands/ssh.md) | Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
-| [`nginx`](docs/commands/nginx.md) | HTTP/2, proxying, FastCGI, caches, and limits on the rate of requests. It refuses a directive that it lacks, and names its line. |
+| [`nginx`](docs/commands/nginx.md) | HTTP/2, proxying, FastCGI, and caches. It refuses a directive that it lacks, and names its line. |
 | [`certbot`](docs/commands/certbot.md) | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |

@@ -1,5 +1,9 @@
 //! What all workers know of TLS sessions, so that a client can go on with one at any of them.
-use crate::log::since_epoch;
+use crate::{
+    limits::{self, Table, Use},
+    log::{cause, shown, since_epoch},
+    value::Value,
+};
 use bu_cipher::{hash, hmac, random};
 use bu_sys::Common;
 use bu_tls::server::{Keys, Sessions, TicketKey};
@@ -163,38 +167,90 @@ impl Keys for Given {
     }
 }
 
-/// The sessions and keys of a configuration. A reload takes them from the one before, so that
-/// what its clients have stays good.
+/// What the workers share under a configuration. A reload takes it from the one before, so that
+/// what its clients have stays good, and what they did still counts.
 #[derive(Default)]
 pub struct Memory {
     /// The zones by name, with the sizes that the configuration gives them.
     pub zones: Vec<(Vec<u8>, usize, Rc<Kept>)>,
+    /// Nothing for a server without TLS.
     pub keys: Option<Rc<Changing>>,
+    /// Those of limit_req_zone and limit_conn_zone, by the numbers that the settings have.
+    pub limits: Vec<Option<limits::Zone>>,
+}
+/// Memory that a directive names. One can speak of it ahead of the one that makes it.
+pub struct Declared {
+    pub name: Vec<u8>,
+    pub kind: Use,
+    pub size: Option<usize>,
+    /// The key as it is written and as it is used, and the time between two requests.
+    pub key: Option<(Vec<u8>, Value, u64)>,
 }
 impl Memory {
-    /// Get zones of these names and sizes, and keys that each last for LIFE.
+    /// Get the zones, and for a server with TLS keys that each last for LIFE.
     pub fn new(
-        zones: &[(Vec<u8>, usize)],
-        life: Duration,
+        zones: &[Declared],
+        life: Option<Duration>,
         before: Option<&Self>,
-    ) -> io::Result<Self> {
-        let zone = |(name, size): &(Vec<u8>, usize)| {
-            let zones = before.iter().flat_map(|before| &before.zones);
-            let mut same = zones.filter(|known| known.0 == *name && known.1 == *size);
-            let kept = match same.next() {
-                Some((.., kept)) => Rc::clone(kept),
-                None => Rc::new(Kept::new(*size)?),
+    ) -> Result<Self, String> {
+        let failed = |error| format!("mmap() failed ({})", cause(&error));
+        let mut memory = Self::default();
+        for zone in zones {
+            let name = shown(&zone.name);
+            let size = zone.size;
+            let size = size.ok_or_else(|| format!("zero size shared memory zone \"{name}\""))?;
+            let Some((text, key, period)) = &zone.key else {
+                memory.limits.push(None);
+                let zones = before.iter().flat_map(|before| &before.zones);
+                let mut same = zones.filter(|known| known.0 == zone.name && known.1 == size);
+                let kept = match same.next() {
+                    Some((.., kept)) => Rc::clone(kept),
+                    None if life.is_none() => continue,
+                    None => Rc::new(Kept::new(size).map_err(failed)?),
+                };
+                memory.zones.push((zone.name.clone(), size, kept));
+                continue;
             };
-            Ok((name.clone(), *size, kept))
-        };
-        let keys = match before.and_then(|before| before.keys.as_ref()) {
-            Some(keys) => keys.with_life(life)?,
-            None => Changing::new(life)?,
-        };
-        Ok(Self {
-            zones: zones.iter().map(zone).collect::<io::Result<_>>()?,
-            keys: Some(Rc::new(keys)),
-        })
+            let zones = before
+                .iter()
+                .flat_map(|before| before.limits.iter().flatten());
+            let mut same = zones.filter(|known| {
+                known.name == zone.name && known.size == size && known.kind == zone.kind
+            });
+            let table = match same.next() {
+                Some(known) if known.text != *text => {
+                    let what = match zone.kind {
+                        Use::Requests => "limit_req",
+                        _ => "limit_conn_zone",
+                    };
+                    return Err(format!(
+                        "{what} \"{name}\" uses the \"{}\" key while previously it used the \
+                         \"{}\" key",
+                        shown(text),
+                        shown(&known.text)
+                    ));
+                }
+                Some(known) => Rc::clone(&known.table),
+                None => Rc::new(Table::new(size).map_err(failed)?),
+            };
+            memory.limits.push(Some(limits::Zone {
+                name: zone.name.clone(),
+                size,
+                kind: zone.kind,
+                text: text.clone(),
+                key: key.clone(),
+                period: *period,
+                table,
+            }));
+        }
+        if let Some(life) = life {
+            let keys = match before.and_then(|before| before.keys.as_ref()) {
+                Some(keys) => keys.with_life(life),
+                None => Changing::new(life),
+            };
+            memory.keys = Some(Rc::new(keys.map_err(failed)?));
+        }
+        Ok(memory)
     }
 }
 

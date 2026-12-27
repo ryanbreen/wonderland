@@ -8,6 +8,7 @@ mod conn;
 mod content;
 mod directives;
 mod lex;
+mod limits;
 mod listen;
 mod log;
 mod master;

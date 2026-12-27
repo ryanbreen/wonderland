@@ -7,7 +7,7 @@ use crate::{
     log::{self, failure, Files, Format, STDERR},
     names::ServerNames,
     refused,
-    sessions::Memory,
+    sessions::{Declared, Memory},
     tls,
     value::{Names, Pattern, Value},
 };
@@ -86,8 +86,8 @@ pub struct Reader<'a> {
     pub logs: Files,
     pub formats: Vec<Rc<Format>>,
     pub sites: Vec<Site>,
-    /// The memory that the workers share, by name, with the sizes.
-    pub zones: Vec<(Vec<u8>, usize)>,
+    /// The memory that the workers share.
+    pub zones: Vec<Declared>,
     pub hostname: Vec<u8>,
     /// The block that directives go to, and its place.
     pub at: usize,
@@ -288,14 +288,8 @@ impl Reader<'_> {
         let servers: Vec<_> = self.servers.iter().map(place).collect();
         let is_used = |(settings, _): &(Rc<Settings>, _)| !settings.ssl_certificate.is_empty();
         let has_keys = servers.iter().any(is_used);
-        let memory = match has_keys {
-            true => {
-                let life = tls::longest(servers.iter().map(|(settings, _)| settings));
-                let failed = |error| format!("mmap() failed ({})", log::cause(&error));
-                Memory::new(&self.zones, life, before).map_err(failed)
-            }
-            false => Ok(Memory::default()),
-        };
+        let life = has_keys.then(|| tls::longest(servers.iter().map(|(settings, _)| settings)));
+        let memory = Memory::new(&self.zones, life, before);
         let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;
         if has_keys {
             if let Err(error) = tls::guard() {
