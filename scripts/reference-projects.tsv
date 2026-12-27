@@ -167,7 +167,7 @@ own	sa1	usage
 own	setfont	save-only map-only save-load raw default reset byte-map double bad-map
 own	setkeycodes	extended fixed overflow
 own	showkey	keys scan
-own	ssh	names no-sharing
+own	ssh	names
 own	sshd	unsupported-keyword
 own	su	no-set-id
 own	sudo	no-set-id
