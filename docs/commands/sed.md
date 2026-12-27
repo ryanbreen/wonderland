@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in 140 of its [141 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in 141 of its [142 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -54,7 +54,7 @@ Use s/old/new/g to replace every match, y/abc/ABC/ to map characters, p to print
   Restart ranges for each file, read NUL records, flush promptly or select native byte streams.
 
 - **`-l N`**, **`--debug`**, **`--posix`**\
-  Set the wrap width of the l command, trace execution, or keep to what POSIX defines. With `--posix` the commands e, F, Q, R, T, v, W, and z, the flags I, M, and e, the addresses FIRST\~STEP, 0, +N, and \~N, one-line text for a, c, and i, the case conversions, and the expression operators \\w, \\b, \\+, and their kind are not special, and N at the end of the input prints nothing. The commands =, a, i, l, q, and r take one address at most.
+  Set the wrap width of the l command, trace execution, or keep to what POSIX defines. The trace goes to standard output, also with `-i`, so the files get nothing of it. With `--posix` the commands e, F, Q, R, T, v, W, and z, the flags I, M, and e, the addresses FIRST\~STEP, 0, +N, and \~N, one-line text for a, c, and i, the case conversions, and the expression operators \\w, \\b, \\+, and their kind are not special, and N at the end of the input prints nothing. The commands =, a, i, l, q, and r take one address at most.
 
 - **`--sandbox`**\
   Reject the commands e, r, and w, their variants R and W, and the flags e and w, before any input is read.

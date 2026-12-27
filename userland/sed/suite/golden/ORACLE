@@ -139,3 +139,4 @@ posix-one-address-inverted	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767ac
 posix-one-address-change	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1
 read-the-rest-of-a-pipe	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1
 debug-spaces	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1
+debug-in-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sed	sed 4.9-2+deb13u1
