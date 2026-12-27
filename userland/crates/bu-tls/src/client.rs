@@ -706,9 +706,10 @@ impl<S: Read + Write> Client<S> {
     pub fn buffered(&self) -> bool {
         !self.plain.is_empty()
     }
-    /// Whether something came that nobody read, even if it is only a part of a record.
+    /// Whether something came that the stream does not tell of any more: data that nobody read, a
+    /// part of a record, or the end.
     pub fn holds(&self) -> bool {
-        self.buffered() || !self.next.is_empty()
+        self.buffered() || self.closed || !self.next.is_empty()
     }
     pub fn get_ref(&self) -> &S {
         &self.stream

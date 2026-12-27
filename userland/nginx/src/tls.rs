@@ -154,10 +154,9 @@ pub fn identity(paths: &[Vec<u8>; 2], passwords_file: Option<&[u8]>) -> Result<I
 impl Maker<'_> {
     fn identity(
         &mut self,
-        paths: [&[u8]; 2],
+        paths: [Vec<u8>; 2],
         passwords: Option<&[u8]>,
     ) -> Result<Rc<Identity>, Fault> {
-        let paths = paths.map(|path| self.ways.whole(path, true));
         if let Some(own) = self.known.get(&paths) {
             return Ok(Rc::clone(own));
         }
@@ -238,7 +237,8 @@ impl Maker<'_> {
         }
         let mut identities = Vec::new();
         for (certificate, key) in certificates.iter().zip(keys.iter()) {
-            let own = self.identity([certificate, key], settings.ssl_password_file.as_deref())?;
+            let paths = [certificate, key].map(|path| self.ways.whole(path, true));
+            let own = self.identity(paths, settings.ssl_password_file.as_deref())?;
             let staple = match identities.is_empty() {
                 true => self.staple(settings, &own)?,
                 false => None,
@@ -306,7 +306,8 @@ impl Maker<'_> {
                 let passwords = settings.proxy_ssl_password_file.as_deref();
                 match (certificate.value.plain(), key.value.plain()) {
                     (Some(certificate), Some(key)) => {
-                        Own::Read(self.identity([certificate, key], passwords)?)
+                        let paths = [certificate, key].map(<[u8]>::to_vec);
+                        Own::Read(self.identity(paths, passwords)?)
                     }
                     _ => Own::Named(
                         [certificate.value.clone(), key.value.clone()],

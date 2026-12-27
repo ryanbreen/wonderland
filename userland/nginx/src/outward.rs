@@ -127,6 +127,9 @@ impl Watch for Slot {
     }
 }
 
+/// The most that waits to go out before one more part of it. A handshake and a request need less,
+/// so this is for a server that asks TLS for one answer after the other, and reads none.
+const WAITING: usize = 1 << 20;
 /// The socket below TLS. What goes out waits in its memory if the system has no room.
 pub struct Pipe(Rc<Raw>);
 impl io::Read for Pipe {
@@ -136,6 +139,9 @@ impl io::Read for Pipe {
 }
 impl io::Write for Pipe {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.0.waiting() > WAITING {
+            return Err(io::Error::other("the server does not read"));
+        }
         self.0.put(bytes);
         Ok(bytes.len())
     }

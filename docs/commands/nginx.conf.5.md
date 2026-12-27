@@ -519,7 +519,7 @@ Each worker counts turns, failures, and connections for itself.
 
 ### Upgrades
 
-An application that speaks WebSocket needs `proxy_http_version` 1.1 and the fields Upgrade and Connection, as in the example with a map. When the server answers 101, both sides send what they like, until one of them ends it or `proxy_read_timeout` has passed without a word from either. Only a client of HTTP/1.1 can do that, and only for a protocol that its own Upgrade field names.
+An application that speaks WebSocket needs `proxy_http_version` 1.1 and the fields Upgrade and Connection, as in the example with a map. When the server answers 101, both sides send what they like, until one of them ends it or `proxy_read_timeout` has passed without a word from either. What a side said before it ended still goes to the other one, for at most `proxy_read_timeout`. Only a client of HTTP/1.1 can do that, and only for a protocol that its own Upgrade field names.
 
 ### Servers with TLS
 
@@ -538,7 +538,7 @@ With https:// in `proxy_pass`, TLS 1.3 or 1.2 hides what the two servers say fro
   The name of the server, which can have variables (default `$proxy_host`, without its port), and whether to tell the server that name (SNI, default off). A server with several names often needs that to find the right certificate. An address in numbers is never told.
 
 - **`proxy_ssl_certificate FILE`**, **`proxy_ssl_certificate_key FILE`**, **`proxy_ssl_password_file FILE`**\
-  A certificate for this side, its private key, and passwords for keys, one a line, for a server that asks its clients for one. The master reads them at the start. With variables in the names, a worker reads all three for each new connection, with its own rights, and the client gets 500 if it cannot.
+  A certificate for this side, its private key, and passwords for keys, one a line, for a server that asks its clients for one. The master reads them at the start. With variables in the names, a worker reads all three for each new connection, with its own rights, and the client gets 500 if it cannot. A new certificate in the same file begins with a session of its own, and a connection that is kept goes on with the one that it began with.
 
 - **`proxy_ssl_protocols VERSION ...`**, **`proxy_ssl_ciphers LIST`**\
   The versions of TLS, of TLSv1.2 and TLSv1.3 (the default is both), and the suites for TLS 1.2, as in `ssl_ciphers` (default DEFAULT).

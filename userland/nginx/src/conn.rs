@@ -1034,7 +1034,8 @@ impl Connection {
             return Ok(None);
         };
         let mut is_readable = is_readable || self.stream.is_over();
-        let (mut has_moved, mut is_over) = (false, false);
+        let was_over = self.is_gone || upstream.has_ended;
+        let mut has_moved = false;
         // Whether the server has all that TLS sealed for it.
         let mut is_flushed = true;
         let mut left = TURN;
@@ -1047,21 +1048,19 @@ impl Connection {
                         upstream.input.drain(..count);
                         (moved, x.sent) = (moved + count, x.sent + count as u64);
                     }
+                    // The server still gets the last words of a client that hears nothing more.
+                    Err(_) if self.is_gone => upstream.input.clear(),
                     Err(error) => break Err(("send()", error)),
                 }
             }
             let back = &mut upstream.input;
             let mut back = std::mem::take(back);
-            let mut is_done = false;
+            let mut has_ended = upstream.has_ended;
             let mut failed = None;
-            if let Some(socket) = upstream.tunnel_socket() {
-                match socket.flush() {
-                    Ok(is_done) => is_flushed = is_done,
-                    Err(error) => failed = Some(("send()", error)),
-                }
+            if let Some(socket) = upstream.tunnel_socket().filter(|_| !has_ended) {
                 if back.is_empty() && socket.has_input() {
                     match socket.read(&mut back, 1 << 16) {
-                        Ok(0) => is_done = true,
+                        Ok(0) => has_ended = true,
                         Ok(count) => {
                             x.attempts
                                 .last_mut()
@@ -1086,14 +1085,23 @@ impl Connection {
                         Err(error) => failed = Some(("send()", error)),
                     }
                 }
+                match socket.flush() {
+                    Ok(is_done) => is_flushed = is_done,
+                    Err(error) => failed = Some(("send()", error)),
+                }
             }
-            upstream.input = back;
+            (upstream.input, upstream.has_ended) = (back, has_ended);
+            if has_ended {
+                // Nobody waits for what the client says now, and the client still gets the rest.
+                self.input.clear();
+                (failed, is_flushed) = (None, true);
+            }
             if let Some(failed) = failed {
                 break Err(failed);
             }
-            if is_readable && self.input.len() < 1 << 16 {
+            if is_readable && !self.is_gone && self.input.len() < 1 << 16 {
                 match self.stream.read(&mut shared.room) {
-                    Ok(0) => is_done = true,
+                    Ok(0) => self.is_gone = true,
                     Ok(count) => {
                         self.input.extend(&shared.room[..count]);
                         moved += count;
@@ -1103,14 +1111,18 @@ impl Connection {
                 }
             }
             has_moved |= moved > 0;
-            is_over |= is_done;
             left = left.saturating_sub(moved);
-            if is_over && moved == 0 && is_flushed {
-                break Ok(None);
-            }
             if moved == 0 || left == 0 {
-                let is_flushed = self.stream.flush().unwrap_or(true);
-                let writes = !upstream.input.is_empty() || !is_flushed;
+                let writes = !upstream.input.is_empty() || !self.stream.flush().unwrap_or(true);
+                // It is over once the other side has all that came before the end.
+                let is_heard = self.is_gone && self.input.is_empty() && is_flushed;
+                if moved == 0 && (is_heard || has_ended && !writes) {
+                    break Ok(None);
+                }
+                // The end of a client would be news again and again.
+                if self.is_gone {
+                    break Ok(Some(Interest::Nothing));
+                }
                 break Ok(Some(match (self.input.len() < 1 << 16, writes) {
                     (true, true) => Interest::Both,
                     (false, true) => Interest::Write,
@@ -1119,12 +1131,15 @@ impl Connection {
                 }));
             }
         };
-        if has_moved || self.stuck.is_none() {
+        // What is left behind an end gets this time once.
+        let is_over = self.is_gone || upstream.has_ended;
+        if self.stuck.is_none() || !was_over && (has_moved || is_over) {
             self.stuck = Some(Instant::now() + upstream.tunnel_time());
         }
         self.deadline = self.stuck.unwrap_or(self.deadline);
         let has_none = self.input.is_empty() && is_flushed;
         let interest = match (upstream.input.is_empty(), has_none) {
+            _ if upstream.has_ended => Interest::Nothing,
             (true, true) => Interest::Read,
             (true, false) => Interest::Both,
             (false, false) => Interest::Write,

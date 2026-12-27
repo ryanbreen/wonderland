@@ -92,12 +92,13 @@ pub struct Relay {
     /// Whether proxy_limit_rate lets the server wait until then.
     is_paused: bool,
     tries: usize,
-    is_idempotent: bool,
     /// Whether the next attempt is the first one for its URI.
     is_first: bool,
     /// Whether the body of the request goes on while it comes in, and is not kept.
     is_streamed: bool,
+    /// Empty until the request begins, unless the loss of its body settled it before.
     method: Vec<u8>,
+    is_idempotent: bool,
     is_head: bool,
     /// Whether the request asks for another protocol.
     upgrades: bool,
@@ -120,6 +121,8 @@ pub struct Relay {
     pub spool: Spool,
     is_buffered: bool,
     rate: u64,
+    /// Whether the server ended a conversation.
+    pub has_ended: bool,
 }
 
 /// Why an attempt fails.
@@ -156,20 +159,17 @@ impl Exchange {
             Err(code) => return Outcome::Status(code),
         };
         let settings = self.settings();
-        let method = self.upstream_method(&settings);
-        if let Err(code) = self.have_body(&method) {
-            return Outcome::Status(code);
-        }
+        let method = match self.have_body(&settings) {
+            Ok(method) => method.unwrap_or_default(),
+            Err(code) => return Outcome::Status(code),
+        };
         self.has_upload = true;
         self.upload.rewind();
         let is_buffered = settings.proxy_buffering;
         let now = Instant::now();
         self.upstream = Some(Box::new(Relay {
             net: None,
-            choice: Choice {
-                key: self.choice_key(&target.group.way),
-                ..Choice::default()
-            },
+            choice: Choice::default(),
             pass: Rc::clone(pass),
             target,
             number: None,
@@ -185,11 +185,11 @@ impl Exchange {
             until: None,
             is_paused: false,
             tries: 0,
-            is_idempotent: !matches!(&method[..], b"POST" | b"LOCK" | b"PATCH"),
             is_first: true,
             is_streamed: false,
-            is_head: method == b"HEAD",
             method,
+            is_idempotent: false,
+            is_head: false,
             upgrades: false,
             framing: Framing::None,
             own_body: None,
@@ -204,6 +204,7 @@ impl Exchange {
             spool: Spool::default(),
             is_buffered,
             rate: settings.proxy_limit_rate,
+            has_ended: false,
             settings,
         }));
         // What came while limit_req let the request wait can be more than has room.
@@ -455,9 +456,15 @@ impl Relay {
             }
         }
     }
-    /// Settle what goes out, now that it is known how much of a body there is.
+    /// Settle what goes out, and what chooses the server, now that variables have the body.
     fn begin(&mut self, x: &mut Exchange) {
         let settings = Rc::clone(&self.settings);
+        self.choice.key = x.choice_key(&self.target.group.way);
+        if self.method.is_empty() {
+            self.method = x.upstream_method(&settings);
+        }
+        self.is_idempotent = !matches!(&self.method[..], b"POST" | b"LOCK" | b"PATCH");
+        self.is_head = self.method == b"HEAD";
         let own = settings.proxy_set_body.as_ref().map(|body| x.expand(body));
         self.framing = match &own {
             Some(own) => Framing::Length(own.len() as u64),
@@ -521,7 +528,7 @@ impl Relay {
                 status: 500,
                 ..Failure::new(0, Level::Error, text + " while connecting to upstream")
             })?;
-            start.slot = group.slot(number, safety);
+            start.slot = group.slot(number, safety, start.identity.as_deref());
         }
         let opened = Socket::open(net, address, &ways, start, owner);
         let socket = opened.map_err(|error| self.not_connected(&error))?;

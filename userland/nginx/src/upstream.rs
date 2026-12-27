@@ -149,6 +149,10 @@ impl Raw {
             result => result,
         }
     }
+    /// How many bytes wait for `flush`.
+    pub fn waiting(&self) -> usize {
+        self.waiting.borrow().len()
+    }
     /// Let these bytes wait for `flush`.
     pub fn put(&self, bytes: &[u8]) {
         self.waiting.borrow_mut().extend(bytes);
@@ -382,8 +386,9 @@ struct State {
     peers: Vec<Status>,
     /// The one that was used last is at the end.
     kept: VecDeque<Kept>,
-    /// The sessions of TLS that can go on, by the server and by what they were for.
-    sessions: VecDeque<(usize, Safety, Arc<Slot>)>,
+    /// The sessions of TLS that can go on, by the server, by what they were for, and by the
+    /// certificate of this side, whose file can change.
+    sessions: VecDeque<(usize, Safety, Vec<u8>, Arc<Slot>)>,
 }
 /// How many sessions a group keeps. A name that comes from requests can make any number.
 const SESSIONS: usize = 64;
@@ -547,18 +552,26 @@ impl Group {
     }
 
     /// Where the session with a server is that a new connection can go on with.
-    pub fn slot(&self, number: usize, safety: &Safety) -> Option<Arc<Slot>> {
+    pub fn slot(
+        &self,
+        number: usize,
+        safety: &Safety,
+        own: Option<&Identity>,
+    ) -> Option<Arc<Slot>> {
         if !safety.outward.reuses {
             return None;
         }
         let sessions = &mut self.state.borrow_mut().sessions;
-        let is_it = |own: &(usize, Safety, _)| own.0 == number && own.1 == *safety;
+        let shown = own.map_or(&[][..], Identity::certificate);
+        let is_it = |own: &(usize, Safety, Vec<u8>, _)| {
+            (own.0, &own.2[..]) == (number, shown) && own.1 == *safety
+        };
         let own = match sessions.iter().position(is_it) {
             Some(place) => sessions.remove(place),
             None => None,
         };
-        let own = own.unwrap_or_else(|| (number, safety.clone(), Arc::default()));
-        let slot = Arc::clone(&own.2);
+        let own = own.unwrap_or_else(|| (number, safety.clone(), shown.into(), Arc::default()));
+        let slot = Arc::clone(&own.3);
         if sessions.len() >= SESSIONS {
             sessions.pop_front();
         }
