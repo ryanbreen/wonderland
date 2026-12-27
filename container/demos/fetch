@@ -1,0 +1,92 @@
+#!/bin/bash
+# fetch: curl and wget, Debian's and ours, against a web server in this machine
+. /usr/lib/wonderland/demos/lib.sh
+
+# The server is Debian's nginx, or ours with: fetch nginx
+server=${1:-debian-nginx}
+case $server in
+    nginx | debian-nginx) ;;
+    *) echo "usage: fetch [nginx]" >&2; exit 2 ;;
+esac
+
+mkdir -p www/small
+tar -cf www/data.tar --exclude __pycache__ -C /usr/lib python3.13
+head -c 1000000 www/data.tar | split -b 10000 -d -a 3 - www/small/
+
+# A certificate for this run alone.
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=localhost \
+    -addext subjectAltName=DNS:localhost -keyout key.pem -out ca.pem 2> openssl.log || { cat openssl.log; exit 1; }
+
+cat > nginx.conf << END
+worker_processes 1;
+daemon off;
+pid $room/nginx.pid;
+error_log $room/error.log;
+events { worker_connections 256; }
+http {
+    log_format short '\$request_method \$uri \$server_protocol \$status \$body_bytes_sent';
+    access_log $room/access.log short;
+    sendfile on;
+    keepalive_requests 10000;
+    server {
+        listen 127.0.0.1:8080;
+        listen 127.0.0.1:8443 ssl;
+        http2 on;
+        ssl_certificate $room/ca.pem;
+        ssl_certificate_key $room/key.pem;
+        root $room/www;
+    }
+}
+END
+chmod 755 "$room"
+chmod -R a+rX www
+"$server" -c "$room/nginx.conf" -e "$room/error.log" &
+started+=($!)
+for ((try = 0; try < 100; try++)); do
+    if curl -s -o /dev/null http://localhost:8080/small/000; then break; fi
+    sleep 0.05
+done
+[ "$try" -lt 100 ] || { echo "$server did not start:"; cat error.log; exit 1; }
+
+plain=http://localhost:8080 secure=https://localhost:8443
+trust="--cacert ca.pem"
+same() { cmp -s "$1" "$2" || fail "$3: another file"; }
+cat "$originals"/{curl,wget} "$everything" > /dev/null
+
+echo "The server is $server, on this machine: $("$server" -v 2>&1 | tail -n 1)"
+echo "The file has $(stat -c %s www/data.tar | numfmt --to=si --suffix=B), and the middle time of five counts."
+echo
+table "curl"
+for each in "HTTP/1.1|--http1.1|$plain" "HTTP/1.1 over TLS|--http1.1 $trust|$secure" "HTTP/2 over TLS|--http2 $trust|$secure"; do
+    IFS='|' read -r label options url <<< "$each"
+    race 5 "  $label" "debian-curl -s $options $url/data.tar" "curl -s $options $url/data.tar"
+    same theirs www/data.tar "debian-curl, $label"
+    same ours www/data.tar "curl, $label"
+done
+race 5 "  100 small files over HTTP/2" "debian-curl -s -Z --http2 $trust '$secure/small/[000-099]' | wc -c" \
+    "curl -s -Z --http2 $trust '$secure/small/[000-099]' | wc -c"
+[ "$(cat theirs ours | uniq)" = 1000000 ] || fail "the small files: $(cat theirs ours | tr '\n' ' ')"
+echo
+table "wget"
+race 5 "  HTTP/1.1" "debian-wget -q -O- $plain/data.tar" "wget -q -O- $plain/data.tar"
+same theirs www/data.tar "debian-wget"
+same ours www/data.tar "wget"
+race 5 "  HTTP/1.1 over TLS" "debian-wget -q -O- --ca-certificate=ca.pem $secure/data.tar" "wget -q -O- --ca-certificate=ca.pem $secure/data.tar"
+same theirs www/data.tar "debian-wget over TLS"
+same ours www/data.tar "wget over TLS"
+
+echo
+echo "A download that broke off after 10 MB, taken up again, and the status and the"
+echo "bytes in the server's log:"
+for each in "debian-curl -s -C - -o NAME" "curl -s -C - -o NAME" "debian-wget -q -c -O NAME" "wget -q -c -O NAME"; do
+    head -c 10000000 www/data.tar > broken.tar
+    : > access.log
+    line="${each/NAME/broken.tar} $plain/data.tar"
+    $line || fail "$line"
+    same broken.tar www/data.tar "$line"
+    for ((try = 0; try < 40; try++)); do [ -s access.log ] && break; sleep 0.05; done
+    printf '  %-62s %s\n' "$line" "$(awk '{ print $4, $5 }' access.log)"
+done
+echo
+[ "$failures" = 0 ] && echo "Every download was the same as the file, byte for byte."
+ending

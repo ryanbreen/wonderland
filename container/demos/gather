@@ -1,0 +1,22 @@
+#!/bin/sh
+# gather HOST...: which pages of four web servers were read most, from their logs
+set -e
+for host; do
+    # The commands on the host are of the same set as those here, because they are found by the same PATH.
+    ssh -F config "$host" "PATH=$PATH; cd /srv/$host && tar -czf - logs" > "$host.tgz"
+    mkdir "$host"
+    tar -xzf "$host.tgz" -C "$host"
+    scp -q -F config -S "$(command -v ssh)" "$host:/srv/$host/about.txt" "$host/"
+done
+cat ./*/logs/access-*.log > all.log
+awk '$9 == 200 { reads[$7]++; bytes[$7] += $10 }
+    END { for (page in reads) print page "\t" reads[page] "\t" bytes[page] }' all.log | sort > pages.tsv
+curl -s -S http://web1:8080/titles.tsv | sort > titles.tsv
+join -t "$(printf '\t')" titles.tsv pages.tsv | sort -t "$(printf '\t')" -k 3,3nr |
+    awk -F '\t' '{ printf "%-16s %6d times %9.1f MB\n", $2, $3, $4 / 1e6 }' > report.txt
+awk '{ print $1 }' all.log | sort | uniq -c | sort -k 1,1nr -k 2,2 | head -n 3 > visitors.txt
+tar -cJf report.txz report.txt visitors.txt
+for host; do
+    scp -q -F config -S "$(command -v ssh)" report.txz "$host:"
+    ssh -F config "$host" "PATH=$PATH; tar -xJOf report.txz report.txt | sha256sum"
+done > received.txt
