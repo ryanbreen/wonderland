@@ -147,7 +147,102 @@ fn shown(b: u8, ebcdic: bool) -> (u8, u8) {
     (text.unwrap_or(b'.'), color)
 }
 
+/// The two hex digits of each byte.
+const fn pairs(digits: &[u8; 16]) -> [[u8; 2]; 256] {
+    let mut pairs = [[0; 2]; 256];
+    let mut b = 0;
+    while b < 256 {
+        pairs[b] = [digits[b >> 4], digits[b & 15]];
+        b += 1;
+    }
+    pairs
+}
+static PAIRS: [[[u8; 2]; 256]; 2] = [pairs(b"0123456789abcdef"), pairs(b"0123456789ABCDEF")];
+
+fn paint(out: &mut Vec<u8>, color: u8, text: &[u8]) {
+    out.extend_from_slice(&[0x1b, b'[', b'1', b';', b'3', color, b'm']);
+    out.extend_from_slice(text);
+    out.extend_from_slice(b"\x1b[0m");
+}
+
+fn binary(b: u8) -> [u8; 8] {
+    std::array::from_fn(|i| b'0' + (b >> (7 - i) & 1))
+}
+
+/// Where everything stands in a row without colors.
+struct Layout {
+    /// The first column of each byte's digits, after the address.
+    cells: Vec<usize>,
+    /// The first column of the text.
+    text: usize,
+    /// What the text has for each byte.
+    shown: [u8; 256],
+}
+
 impl Config {
+    fn layout(&self) -> Layout {
+        let (group, width) = (self.group, if self.bits { 8 } else { 2 });
+        let slots = if self.little {
+            self.cols.next_multiple_of(group)
+        } else {
+            self.cols
+        };
+        let cell = |i: usize| {
+            // The last byte of a group comes first, also where others are missing.
+            let slot = if self.little {
+                i / group * group + group - 1 - i % group
+            } else {
+                i
+            };
+            slot * width + slot / group
+        };
+        Layout {
+            cells: (0..self.cols).map(cell).collect(),
+            text: slots * width + slots.div_ceil(group).max(1) + 1,
+            shown: std::array::from_fn(|b| shown(b as u8, self.ebcdic).0),
+        }
+    }
+    /// One row of a dump without colors.
+    fn plain_row(
+        &self,
+        layout: &Layout,
+        at: u64,
+        data: &[u8],
+        out: &mut Vec<u8>,
+    ) -> io::Result<()> {
+        self.address(at, out)?;
+        let start = out.len();
+        out.resize(start + layout.text, b' ');
+        let row = &mut out[start..];
+        let pairs = self.pairs();
+        for (&b, &at) in data.iter().zip(&layout.cells) {
+            if self.bits {
+                bu_bytes::copy(&mut row[at..at + 8], &binary(b));
+            } else {
+                row[at..at + 2].copy_from_slice(&pairs[usize::from(b)]);
+            }
+        }
+        out.extend(data.iter().map(|&b| layout.shown[usize::from(b)]));
+        out.push(b'\n');
+        Ok(())
+    }
+    fn pairs(&self) -> &'static [[u8; 2]; 256] {
+        &PAIRS[usize::from(self.upper)]
+    }
+    fn address(&self, at: u64, out: &mut Vec<u8>) -> io::Result<()> {
+        let at = at.wrapping_add_signed(self.offset);
+        match u32::try_from(at) {
+            Ok(at) if !self.decimal => {
+                for b in at.to_be_bytes() {
+                    out.extend_from_slice(&PAIRS[0][usize::from(b)]);
+                }
+                out.extend_from_slice(b": ");
+                Ok(())
+            }
+            _ if self.decimal => write!(out, "{:08}: ", at as i64),
+            _ => write!(out, "{at:08x}: "),
+        }
+    }
     fn reverse(
         &self,
         input: impl Read,
@@ -253,22 +348,9 @@ impl Config {
         }
         Ok(())
     }
-    /// One row of a dump: its address, its cells, and its text.
+    /// One row of a dump in colors: its address, its cells, and its text.
     fn row(&self, at: u64, data: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
-        let at = at.wrapping_add_signed(self.offset);
-        if self.decimal {
-            write!(out, "{:08}: ", at as i64)?;
-        } else {
-            write!(out, "{at:08x}: ")?;
-        }
-        let colored = self.color && !self.bits;
-        let paint = |out: &mut Vec<u8>, color: u8, text: &str| {
-            if colored {
-                write!(out, "\x1b[1;3{}m{text}\x1b[0m", char::from(color))
-            } else {
-                write!(out, "{text}")
-            }
-        };
+        self.address(at, out)?;
         let (group, width) = (self.group, if self.bits { 8 } else { 2 });
         let (slots, filled) = if self.little {
             (
@@ -283,95 +365,92 @@ impl Config {
                 out.push(b' ');
             }
             if !self.little {
-                self.cell(data[i], out, paint)?;
+                self.cell(data[i], out);
                 continue;
             }
             let start = i / group * group;
             let missing = (start + group).saturating_sub(data.len());
             // The bytes that a last group lacks come before the ones it has.
             if i - start >= missing {
-                self.cell(data[start + group - 1 - (i - start)], out, paint)?;
+                self.cell(data[start + group - 1 - (i - start)], out);
             } else if i == start {
                 for _ in 0..missing {
-                    paint(out, b'1', " ")?;
+                    paint(out, b'1', b" ");
                 }
-                write!(out, "{:missing$}", "")?;
+                bu_io::pad(out, b' ', missing)?;
             }
         }
-        // Colored output has a colored space for each cell that is not there,
-        // within the same width.
+        // There is a colored space for each cell that is not there, within the
+        // same width. Bits have no colors.
         let end = |cells: usize| cells * width + cells.div_ceil(group).max(1) - 1;
         let empty = end(slots) - end(filled) + 2;
         let missing = slots - filled;
-        if colored && missing > 0 {
+        if !self.bits && missing > 0 {
             let before = (2 * group + 1) * missing / group - missing
                 + usize::from(filled.is_multiple_of(group));
-            write!(out, "{:before$}", "")?;
+            bu_io::pad(out, b' ', before)?;
             for _ in 0..missing {
-                paint(out, b'1', " ")?;
+                paint(out, b'1', b" ");
             }
-            write!(out, "{:1$}", "", empty - before - missing)?;
+            bu_io::pad(out, b' ', empty - before - missing)?;
         } else {
-            write!(out, "{:empty$}", "")?;
+            bu_io::pad(out, b' ', empty)?;
         }
         for &b in data {
             let (c, color) = shown(b, self.ebcdic);
-            if self.color {
-                write!(
-                    out,
-                    "\x1b[1;3{}m{}\x1b[0m",
-                    char::from(color),
-                    char::from(c)
-                )?;
-            } else {
-                out.push(c);
-            }
+            paint(out, color, &[c]);
         }
         out.push(b'\n');
         Ok(())
     }
-    fn cell(
-        &self,
-        b: u8,
-        out: &mut Vec<u8>,
-        paint: impl Fn(&mut Vec<u8>, u8, &str) -> io::Result<()>,
-    ) -> io::Result<()> {
+    fn cell(&self, b: u8, out: &mut Vec<u8>) {
         if self.bits {
-            return write!(out, "{b:08b}");
+            out.extend(binary(b));
+        } else {
+            let color = shown(b, self.ebcdic).1;
+            paint(out, color, &self.pairs()[usize::from(b)]);
         }
-        const DIGITS: [&[u8; 16]; 2] = [b"0123456789abcdef", b"0123456789ABCDEF"];
-        let digits = DIGITS[usize::from(self.upper)];
-        let pair = [digits[usize::from(b >> 4)], digits[usize::from(b & 15)]];
-        if self.color {
-            let text = pair.map(char::from).iter().collect::<String>();
-            return paint(out, shown(b, self.ebcdic).1, &text);
+    }
+    /// The digits of all bytes, in lines of so many, or in one line.
+    fn digits(&self, mut input: impl Read, out: &mut impl Write) -> io::Result<()> {
+        let mut block = vec![0; bu_io::PIECE];
+        let mut text = Vec::new();
+        let mut col = 0;
+        loop {
+            let n = match input.read(&mut block) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            let mut data = &block[..n];
+            while !data.is_empty() {
+                let room = match self.cols {
+                    0 => data.len(),
+                    cols => data.len().min(cols - col),
+                };
+                let (row, rest) = data.split_at(room);
+                text.clear();
+                text.extend(row.iter().flat_map(|&b| self.pairs()[usize::from(b)]));
+                (data, col) = (rest, col + room);
+                if col == self.cols {
+                    text.push(b'\n');
+                    col = 0;
+                }
+                out.write_all(&text)?;
+            }
         }
-        out.extend(pair);
+        if col > 0 {
+            writeln!(out)?;
+        }
         Ok(())
     }
-    fn dump(&self, mut input: impl Read, out: &mut impl Write) -> io::Result<()> {
-        let hex = |b: u8| {
-            if self.upper {
-                format!("{b:02X}")
-            } else {
-                format!("{b:02x}")
-            }
-        };
+    fn dump(&self, input: impl Read, out: &mut impl Write) -> io::Result<()> {
         if self.plain {
-            let mut col = 0;
-            for b in BufReader::new(input).bytes() {
-                write!(out, "{}", hex(b?))?;
-                col += 1;
-                if col == self.cols {
-                    writeln!(out)?;
-                    col = 0
-                }
-            }
-            if col > 0 {
-                writeln!(out)?
-            }
-            return Ok(());
+            return self.digits(input, out);
         }
+        let mut input = BufReader::with_capacity(bu_io::PIECE, input);
+        let layout = (!self.color && !self.include).then(|| self.layout());
         let mut total = 0u64;
         let mut row = vec![0; self.cols];
         let (mut line, mut held, mut between) = (Vec::new(), Vec::new(), Vec::new());
@@ -398,20 +477,24 @@ impl Config {
                 if total > 0 {
                     writeln!(out, ",")?
                 }
-                write!(out, "  ")?;
+                line.clear();
                 for (i, &b) in data.iter().enumerate() {
-                    if i != 0 {
-                        write!(out, ", ")?
-                    }
+                    line.extend_from_slice(if i == 0 { b"  0" } else { b", 0" });
                     if self.bits {
-                        write!(out, "0b{b:08b}")?
+                        line.push(b'b');
+                        line.extend(binary(b));
                     } else {
-                        write!(out, "0{}{}", if self.upper { 'X' } else { 'x' }, hex(b))?
+                        line.push(if self.upper { b'X' } else { b'x' });
+                        line.extend(self.pairs()[usize::from(b)]);
                     }
                 }
+                out.write_all(&line)?;
             } else {
                 line.clear();
-                self.row(total, data, &mut line)?;
+                match &layout {
+                    Some(layout) => self.plain_row(layout, total, data, &mut line)?,
+                    None => self.row(total, data, &mut line)?,
+                }
                 // The first of the rows of zeros is shown, and so is the last
                 // of the dump. One row between is, but more become an asterisk.
                 if self.autoskip && data.iter().all(|b| *b == 0) {

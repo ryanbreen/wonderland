@@ -3,7 +3,7 @@
 //! U+FFFD. In the C locale each byte is a character.
 #![forbid(unsafe_code)]
 mod search;
-pub use search::{copy, count_byte, find_byte, nth_byte, nth_last_byte, replace};
+pub use search::{copy, count_byte, find_byte, find_last_byte, nth_byte, nth_last_byte, replace};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -298,11 +298,9 @@ fn malformed_sequences_have_symmetric_boundaries() {
         each,
         [Unit::Scalar('a'), Unit::Invalid(0xc3), Unit::Invalid(0xa9)]
     );
-    assert!(
-        Charset::Bytes
-            .units("aé".as_bytes())
-            .rev()
-            .eq(each.into_iter().rev())
-    );
+    assert!(Charset::Bytes
+        .units("aé".as_bytes())
+        .rev()
+        .eq(each.into_iter().rev()));
     assert_eq!(bytes[..2].diagnostic().to_string(), "\\342\\202");
 }

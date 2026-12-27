@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "seeds",
+      "kind": "file",
+      "hex": "5d1fa3770c92e4b8316acf08d95527be84f063129bc74ea1fd2b8e6035da7946c80b51e79f3c68b2147dd6059ae34f718c26b0f35819ecd4470a92bd6ef13384"
+    },
+    {
+      "path": "f",
+      "kind": "file",
+      "text": "one\ntwo\nthree\nfour\nfive\nsix\nseven"
+    }
+  ]
+}
