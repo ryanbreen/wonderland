@@ -43,17 +43,20 @@ impl Spool {
     pub fn end(&mut self) -> &mut Vec<u8> {
         &mut self.memory
     }
-    /// Move what is in memory to the file. The answer is the name that a new file had.
-    pub fn spill(&mut self, folder: &[u8]) -> io::Result<Option<Vec<u8>>> {
+    /// Move what is in memory to the file, or as much of it as lets the file have at most so many
+    /// bytes. The answer is the name that a new file had.
+    pub fn spill(&mut self, folder: &[u8], most: u64) -> io::Result<Option<Vec<u8>>> {
         let mut name = None;
         if self.file.is_none() {
             let (file, path) = create(folder)?;
             (self.file, name) = (Some(file), Some(path));
         }
         if let Some(file) = &self.file {
-            file.write_all_at(&self.memory, self.filed)?;
-            self.filed += self.memory.len() as u64;
-            self.memory.clear();
+            let room = usize::try_from(most.saturating_sub(self.filed)).unwrap_or(usize::MAX);
+            let count = room.min(self.memory.len());
+            file.write_all_at(&self.memory[..count], self.filed)?;
+            self.filed += count as u64;
+            self.memory.drain(..count);
         }
         Ok(name)
     }
@@ -125,10 +128,9 @@ fn a_body_in_two_places() {
     let mut out = Vec::new();
     spool.put(b"abc");
     assert_eq!(spool.read(&mut out, 2).unwrap(), 2);
-    assert!(spool.spill(folder).unwrap().is_some());
-    spool.put(b"de");
-    assert!(spool.spill(folder).unwrap().is_none());
-    spool.put(b"fg");
+    assert!(spool.spill(folder, u64::MAX).unwrap().is_some());
+    spool.put(b"defg");
+    assert!(spool.spill(folder, 5).unwrap().is_none());
     assert_eq!((spool.len(), spool.held(), spool.filed()), (5, 2, 5));
     while spool.read(&mut out, 2).unwrap() > 0 {}
     assert_eq!(out, b"abcdefg");

@@ -235,12 +235,9 @@ impl Connection {
                     }
                 }
                 State::Held(_) => {
-                    if !self.may_read(&mut is_readable) || !self.receive(shared)? {
-                        return Some(self.held());
-                    }
-                    if self.intake.take(&mut self.input).is_err() {
-                        self.close_exchange();
-                        return None;
+                    // The body waits in the input, since another server may get it.
+                    if self.may_read(&mut is_readable) {
+                        self.receive(shared)?;
                     }
                     return Some(self.held());
                 }
@@ -256,10 +253,10 @@ impl Connection {
         }
     }
 
-    /// What to wait for while a request does: news of the client, unless it has sent so much
-    /// already that only its end is of any interest.
+    /// What to wait for while a request does: news of the client, unless it is gone, or has sent
+    /// so much already that only its end is of any interest.
     fn held(&self) -> Interest {
-        match self.input.len() < 1 << 16 {
+        match !self.is_gone && self.input.len() < 1 << 16 {
             true => Interest::Read,
             false => Interest::Nothing,
         }
@@ -438,6 +435,7 @@ impl Connection {
         match std::mem::replace(&mut self.state, State::Linger) {
             State::Held(mut x) => {
                 let reply = x.go_on();
+                let reply = self.pass_over_body(&mut x, reply);
                 self.reply(x, reply, shared)?;
                 return self.go(false, shared);
             }
@@ -581,16 +579,26 @@ impl Connection {
             x.is_uploaded = self.intake.is_done();
             x.answer()
         };
-        // Only another server has any use for the body.
-        let reply = match reply {
-            Ok(_) if self.intake.take(&mut self.input).is_err() => {
-                self.intake = Intake::endless();
-                x.log(Level::Error, "client sent invalid chunked body");
-                x.refuse(400)
-            }
-            reply => reply,
-        };
+        let reply = self.pass_over_body(&mut x, reply);
         self.reply(x, reply, shared)
+    }
+    /// Take away what is here of a body, where the answer is made: only another server has any
+    /// use for it. A page that comes in place of the answer goes without it.
+    fn pass_over_body(
+        &mut self,
+        x: &mut Exchange,
+        reply: Result<Reply, Pending>,
+    ) -> Result<Reply, Pending> {
+        if reply.is_err() {
+            return reply;
+        }
+        x.drop_body();
+        if self.intake.take(&mut self.input).is_ok() {
+            return reply;
+        }
+        self.intake = Intake::endless();
+        x.log(Level::Error, "client sent invalid chunked body");
+        x.refuse(400)
     }
     /// Begin to send an answer, or wait with it.
     fn reply(
@@ -965,6 +973,7 @@ impl Connection {
                     self.intake = Intake::endless();
                     x.closes = true;
                     x.end_upstream();
+                    x.drop_body();
                     Some(Outcome::Status(code))
                 }
             };

@@ -760,6 +760,7 @@ impl Session {
         };
         if stream.has_none() {
             stream.x.end_upstream();
+            stream.x.drop_body();
             let reply = stream.x.finish(Outcome::Status(code));
             stream.answer(reply, &mut self.server);
         } else {

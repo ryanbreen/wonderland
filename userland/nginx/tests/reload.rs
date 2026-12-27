@@ -3,7 +3,8 @@
 //! shell has: one that sends on over TLS though the server refuses its upload, and one of HTTP/2
 //! that takes a while to read. And a worker that is killed. And two requests to another server
 //! that no shell sends: one that becomes a conversation, and one whose body stops for a moment
-//! when exactly the buffer is full.
+//! when exactly the buffer is full. And requests that could reach such a server as two, or
+//! without their body.
 use bu_tls::{Client, Settings, Trust};
 use std::{
     fs,
@@ -362,6 +363,116 @@ fn a_server_behind_gets_a_conversation_and_a_body_that_fills_the_buffer() {
     assert!(whole.iter().all(|&byte| byte == b'x'));
     write!(other, "HTTP/1.1 204 No Content\r\n\r\n").unwrap();
     assert!(head(&mut client).starts_with("HTTP/1.1 204 "));
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// What comes in between a request and its body, or in place of an answer, must not let a client
+/// make two requests of one, or have a server take an upload for an empty one.
+#[test]
+fn a_server_behind_gets_requests_whole() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-whole-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let behind = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = behind.local_addr().unwrap();
+    behind.set_nonblocking(true).unwrap();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; http2 on;
+        limit_req_zone $server_port zone=slow:1m rate=2r/s; client_max_body_size 1k;
+        client_body_temp_path bodies; proxy_set_header Host x; proxy_http_version 1.1;
+        server {{ listen 127.0.0.1:{port}; root .; error_page 400 413 /page;
+        location / {{ proxy_pass http://{to}; }}
+        location /files {{ try_files $uri /app?q=$uri; }}
+        location /slow {{ limit_req zone=slow burst=9; proxy_pass http://{to}; }}
+        location /through {{ proxy_request_buffering off; error_page 502 = @other;
+        proxy_pass http://{to}; }}
+        location @other {{ proxy_pass http://{to}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    let connect = || TcpStream::connect(("127.0.0.1", port));
+    wait_for("the start", || connect().is_ok());
+    let pause = || std::thread::sleep(Duration::from_millis(100));
+    // Send the parts of a request, and see what the server behind gets before it answers, or
+    // before it closes the connection.
+    let send = |parts: &[&[u8]], answer: &[u8]| {
+        let mut client = connect().unwrap();
+        for part in parts {
+            client.write_all(part).unwrap();
+            pause();
+        }
+        let start = Instant::now();
+        let mut other = loop {
+            match behind.accept() {
+                Ok((other, _)) => break other,
+                Err(_) => assert!(start.elapsed() < Duration::from_secs(10), "no request"),
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        other.set_nonblocking(false).unwrap();
+        other
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        let (mut got, mut room) = (Vec::new(), [0; 4096]);
+        while let Ok(count @ 1..) = other.read(&mut room) {
+            got.extend(&room[..count]);
+        }
+        other.write_all(answer).unwrap();
+        (client, String::from_utf8(got).unwrap())
+    };
+    let ok = b"HTTP/1.1 204 No Content\r\n\r\n";
+    let head = "HTTP/1.1\r\nHost: x\r\nConnection: close\r\n";
+
+    let path = "/files%20HTTP/1.1%0D%0A%0D%0AGET%20/x";
+    let request = format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n");
+    let (_, got) = send(&[request.as_bytes()], ok);
+    assert_eq!(got, format!("GET /app?q={path} {head}\r\n"));
+
+    // The body comes while limit_req lets the second one wait.
+    let start = "PUT /slow HTTP/1.1\r\nHost: x\r\n";
+    for (fields, body) in [
+        ("Content-Length: 5\r\n", "hello"),
+        ("Transfer-Encoding: chunked\r\n", "5\r\nhello\r\n0\r\n\r\n"),
+    ] {
+        send(&[b"GET /slow HTTP/1.1\r\nHost: x\r\n\r\n"], ok);
+        let first = format!("{start}{fields}\r\n");
+        let (_, got) = send(&[first.as_bytes(), body.as_bytes()], ok);
+        assert_eq!(
+            got,
+            format!("PUT /slow {head}Content-Length: 5\r\n\r\nhello")
+        );
+    }
+
+    // The page for a request that is wrong, or too large, is for one without a body.
+    for wrong in ["5\r\nX : y", "1000000000000"] {
+        let request = format!(
+            "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: {wrong}\r\n\r\nhelloGET /x HTTP/1.1\r\n"
+        );
+        let (_, got) = send(&[request.as_bytes()], ok);
+        assert_eq!(got, format!("GET /page {head}\r\n"));
+    }
+
+    // Nobody has the first part of this body any more once its server is gone.
+    let request = b"PUT /through HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nhello";
+    let (mut client, got) = send(&[request], b"");
+    let fields = "Content-Length: 10\r\n\r\nhello";
+    assert_eq!(got, format!("PUT /through {head}{fields}"));
+    client
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut answer = [0; 13];
+    client.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 502 ");
+    assert!(behind.accept().is_err(), "a request without its body");
+
+    // Two fields of cookies in frames, and an empty SETTINGS frame ahead of them.
+    let mut frames = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0".to_vec();
+    frames.extend(b"\0\0\x12\x01\x05\0\0\0\x01\x82\x86\x84\x41\x01x");
+    frames.extend(b"\x0f\x11\x03a=1\x0f\x11\x03b=2");
+    let (_, got) = send(&[&frames], ok);
+    assert_eq!(got, format!("GET / {head}cookie: a=1; b=2\r\n\r\n"));
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

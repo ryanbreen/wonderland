@@ -82,7 +82,7 @@ impl Net {
 }
 
 /// How to reach a server.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Ways {
     pub from: Option<SocketAddr>,
     pub keeps_alive: bool,
@@ -95,6 +95,7 @@ pub struct Socket {
     place: usize,
     token: u64,
     interest: Interest,
+    ways: Ways,
 }
 impl Socket {
     /// Begin to connect, on behalf of a client. The answer has whether that is done already.
@@ -142,6 +143,7 @@ impl Socket {
             place: number,
             token,
             interest: Interest::Nothing,
+            ways: ways.clone(),
         };
         Ok((socket, is_connected))
     }
@@ -442,11 +444,12 @@ impl Group {
         status.active = status.active.saturating_sub(1);
     }
 
-    /// A connection to a server that an earlier request left.
-    pub fn kept(&self, number: usize, owner: u64) -> Option<(Socket, Use)> {
+    /// A connection to a server that an earlier request left, and that began in the same way.
+    pub fn kept(&self, number: usize, owner: u64, ways: &Ways) -> Option<(Socket, Use)> {
         let kept = &mut self.state.borrow_mut().kept;
         loop {
-            let place = kept.iter().rposition(|own| own.peer == number)?;
+            let fits = |own: &Kept| own.peer == number && own.socket.ways == *ways;
+            let place = kept.iter().rposition(fits)?;
             let mut own = kept.remove(place)?;
             // Something to read is the end, or an answer that nobody asked for.
             if !own.socket.has_input() {

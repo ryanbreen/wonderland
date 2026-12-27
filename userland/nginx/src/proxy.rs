@@ -260,7 +260,8 @@ impl Head {
             return None;
         }
         self.reason = reason.strip_prefix(b" ").unwrap_or(reason).into();
-        (!self.reason.contains(&0)).then_some(())
+        let is_bad = |byte: &u8| b"\0\r".contains(byte);
+        (!self.reason.iter().any(is_bad)).then_some(())
     }
     fn line(&mut self, line: &[u8]) -> Result<(), Wrong> {
         let size = line.iter().take_while(|byte| **byte != b':').count();
@@ -368,7 +369,15 @@ impl Exchange {
             path
         };
         let own = match is_as_it_came {
-            true => self.request.target().to_vec(),
+            // A fragment had no part in the choice of the location, and one without a path is
+            // for the root.
+            true => {
+                let target = self.request.target();
+                let end = target.iter().position(|byte| *byte == b'#');
+                let target = &target[..end.unwrap_or(target.len())];
+                let slash = if target.starts_with(b"/") { "" } else { "/" };
+                [slash.as_bytes(), target].concat()
+            }
             false => behind(encode(&self.path, Escaped::Path)),
         };
         let (group, host, port, uri) = match &pass.to {
@@ -416,9 +425,10 @@ impl Exchange {
                     }
                 };
                 let (host, port) = url.names();
-                (group, host, port, url.uri.map_or(own, only_plain))
+                (group, host, port, url.uri.unwrap_or(own))
             }
         };
+        let uri = only_plain(uri);
         (self.proxy_host, self.proxy_port) = (Some(host), Some(port));
         Ok(Target { group, uri })
     }
@@ -447,8 +457,14 @@ impl Exchange {
             keeps_alive: settings.proxy_socket_keepalive,
         })
     }
-    /// The head of the request for the server.
-    pub fn request_head(&mut self, settings: &Settings, uri: &[u8], framing: Framing) -> Vec<u8> {
+    /// The head of the request for the server, and whether it asks for another protocol, as one
+    /// with a WebSocket does.
+    pub fn request_head(
+        &mut self,
+        settings: &Settings,
+        uri: &[u8],
+        framing: Framing,
+    ) -> (Vec<u8>, bool) {
         let method = self.upstream_method(settings);
         let version = match settings.proxy_http_version {
             10 => "1.0",
@@ -472,6 +488,7 @@ impl Exchange {
             }
         };
         let mut set: Vec<&[u8]> = Vec::new();
+        let mut upgrades = false;
         for (name, value) in settings.proxy_set_header.iter() {
             set.push(name);
             let is_frame = [&b"content-length"[..], b"transfer-encoding"]
@@ -480,6 +497,7 @@ impl Exchange {
             let value = on_one_line(self.expand(value));
             if !value.is_empty() && !name.is_empty() && !is_frame {
                 line(name, &value);
+                upgrades |= name.eq_ignore_ascii_case(b"upgrade");
             }
         }
         let is_set = |name: &[u8]| set.iter().any(|known| known.eq_ignore_ascii_case(name));
@@ -497,6 +515,9 @@ impl Exchange {
             _ => (),
         }
         if settings.proxy_pass_request_headers {
+            // HTTP/2 lets a client cut its cookies up, and before HTTP/2 there is one field of
+            // them: RFC 9113 section 8.2.3.
+            let mut cookies: Vec<&[u8]> = Vec::new();
             for (name, lower, value) in self.request.raw_fields() {
                 const OURS: [&[u8]; 9] = [
                     b"host",
@@ -509,13 +530,20 @@ impl Exchange {
                     b"content-length",
                     b"http2-settings",
                 ];
-                if !OURS.contains(&lower) && !is_set(lower) {
-                    line(name, value);
+                if OURS.contains(&lower) || is_set(lower) {
+                    continue;
                 }
+                match lower == b"cookie" && self.request.version == 20 {
+                    true => cookies.push(value),
+                    false => line(name, value),
+                }
+            }
+            if !cookies.is_empty() {
+                line(b"cookie", &cookies.join(&b"; "[..]));
             }
         }
         head.extend(b"\r\n");
-        head
+        (head, upgrades)
     }
     pub fn upstream_method(&mut self, settings: &Settings) -> Vec<u8> {
         let method = settings.proxy_method.as_ref();
@@ -749,7 +777,7 @@ fn named(url: &Url) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     let (host, port) = url.names();
     (Some(host), Some(port))
 }
-/// A URI that came of variables, whose bytes cannot end the line or its part of it.
+/// A URI whose bytes cannot end the line or its part of it, whatever variables put there.
 fn only_plain(uri: Vec<u8>) -> Vec<u8> {
     let mut out = Vec::with_capacity(uri.len());
     for byte in uri {
@@ -800,13 +828,6 @@ pub fn has_variables(value: &Value) -> bool {
         .iter()
         .any(|part| matches!(part, Part::Var(_) | Part::Group(_)))
 }
-/// Whether the request asks for another protocol, as one with a WebSocket does.
-pub fn upgrades(settings: &Settings) -> bool {
-    settings
-        .proxy_set_header
-        .iter()
-        .any(|(name, _)| name.eq_ignore_ascii_case(b"upgrade"))
-}
 /// The body that a request has: none, one of a known size, or chunks.
 pub fn framing(length: Length, size: u64, is_whole: bool) -> Framing {
     match length {
@@ -839,6 +860,7 @@ fn heads_of_answers() {
         "<html>",
         "HTTP/1.1 20\r\n",
         "HTTP/1.1 2000 a\r\n",
+        "HTTP/1.1 200 a\rB: c\r\n",
         "HTTP/1.1 200\r\nA b: c\r\n",
         "HTTP/1.1 200\r\nA : c\r\n",
         "HTTP/1.1 200\r\nA: b\r\n c\r\n",

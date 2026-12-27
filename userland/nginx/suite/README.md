@@ -40,6 +40,6 @@ a reload that has fewer sockets than before, one that fails, an upload that the 
 over TLS while the client still sends it, the counts of `limit_req` and `limit_conn`, also behind a
 worker that is killed, an error page that has to wait, and answers over HTTP/2 to a client that is
 slow to read. For proxying, they cover the heads of answers, addresses in `proxy_pass`, the choice of a server in a group,
-a body that is in memory and in a file, a conversation after an upgrade, and a body that stops when
-the buffer is just full. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
+a body that is in memory and in a file, a conversation after an upgrade, a body that stops when
+the buffer is just full, and what a server gets of a body that comes late, is refused, or went to another one before. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
 tests of `bu-http`.

@@ -219,6 +219,10 @@ pub struct Exchange {
     pub uploaded: u64,
     pub is_uploaded: bool,
     pub has_upload: bool,
+    /// Whether a server got a part of it that is not here any more.
+    pub is_spent: bool,
+    /// Whether its size was right for a location.
+    is_weighed: bool,
     /// What an answer that another one stands for leaves to it: fields and its type.
     pub carried: Vec<(Vec<u8>, Vec<u8>)>,
     pub kind: Option<Vec<u8>>,
@@ -286,6 +290,8 @@ impl Exchange {
             uploaded: 0,
             is_uploaded: false,
             has_upload: false,
+            is_spent: false,
+            is_weighed: false,
             is_rewritten: false,
             carried: Vec::new(),
             kind: None,
@@ -351,8 +357,34 @@ impl Exchange {
     /// The answer to one whose head does not.
     pub fn refuse(&mut self, code: u16) -> Result<Reply, Pending> {
         self.closes = true;
+        self.drop_body();
         let outcome = self.fail(code);
         self.finish(outcome)
+    }
+    /// Go on as if the request had no body. Nobody gets what is here of it, or what still comes.
+    pub fn drop_body(&mut self) {
+        (self.request.body, self.is_uploaded) = (Length::Nothing, true);
+        (self.upload, self.uploaded, self.is_spent) = (Spool::default(), 0, false);
+    }
+    /// Whether the head names a body above client_max_body_size.
+    fn is_too_large(&self) -> bool {
+        let most = self.settings().client_max_body_size;
+        most != 0 && matches!(self.request.body, Length::Bytes(length) if length > most)
+    }
+    /// See to it that another server can get the body from its beginning, or goes without one. The
+    /// error is a code: a request that means something else without its body goes nowhere.
+    pub fn have_body(&mut self, is_needed: bool) -> Result<(), u16> {
+        // An error page can come ahead of the look at the size.
+        if self.is_spent && !is_needed || !self.is_weighed && self.is_too_large() {
+            self.drop_body();
+        }
+        if !self.is_spent {
+            return Ok(());
+        }
+        let text = "the body of the request went to another server already";
+        self.log(Level::Error, text);
+        self.has_failed = true;
+        Err(if self.status < 400 { 502 } else { self.status })
     }
     /// The answer to one that has waited.
     pub fn go_on(&mut self) -> Result<Reply, Pending> {
@@ -451,17 +483,19 @@ impl Exchange {
             self.location = Some(Location::new(self.with_slash()));
             return Outcome::Status(301);
         }
-        let most = self.settings().client_max_body_size;
+        let is_too_large = self.is_too_large();
         if let Length::Bytes(length) = self.request.body {
-            if most != 0 && length > most && !self.has_failed {
+            if is_too_large && !self.has_failed {
                 self.log(
                     Level::Error,
                     &format!("client intended to send too large body: {length} bytes"),
                 );
                 self.closes = true;
+                self.drop_body();
                 return Outcome::Status(413);
             }
         }
+        self.is_weighed |= !is_too_large;
         self.within()
     }
     /// The present URI with a slash at the end of its path, for a redirect.

@@ -4,7 +4,7 @@ use crate::{
     body::Intake,
     conf::*,
     log::{cause, failure, shown},
-    proxy::{framing, next, upgrades, Framing, Head, Pass, Target},
+    proxy::{framing, next, Framing, Head, Pass, Target},
     request::Length,
     serve::{Exchange, Outcome},
     spool::Spool,
@@ -88,6 +88,8 @@ pub struct Relay {
     /// Whether the body of the request goes on while it comes in, and is not kept.
     is_streamed: bool,
     is_head: bool,
+    /// Whether the request asks for another protocol.
+    upgrades: bool,
     framing: Framing,
     /// A body that proxy_set_body has in place of that of the client.
     own_body: Option<Vec<u8>>,
@@ -143,6 +145,12 @@ impl Exchange {
         };
         let settings = self.settings();
         let method = self.upstream_method(&settings);
+        let is_needed = !matches!(&method[..], b"GET" | b"HEAD")
+            && settings.proxy_pass_request_body
+            && settings.proxy_set_body.is_none();
+        if let Err(code) = self.have_body(is_needed) {
+            return Outcome::Status(code);
+        }
         self.has_upload = true;
         self.upload.rewind();
         let is_buffered = settings.proxy_buffering;
@@ -172,6 +180,7 @@ impl Exchange {
             is_first: true,
             is_streamed: false,
             is_head: method == b"HEAD",
+            upgrades: false,
             framing: Framing::None,
             own_body: None,
             out: Vec::new(),
@@ -187,7 +196,15 @@ impl Exchange {
             rate: settings.proxy_limit_rate,
             settings,
         }));
-        Outcome::Upstream
+        // What came while limit_req let the request wait can be more than has room.
+        match self.make_room() {
+            Ok(()) => Outcome::Upstream,
+            Err(code) => {
+                self.end_upstream();
+                self.drop_body();
+                Outcome::Status(code)
+            }
+        }
     }
     /// Go on with the request at the other server until its answer begins. Nothing means that
     /// something has to happen first.
@@ -247,6 +264,9 @@ impl Exchange {
     /// Take a part of the body of the request. The error is the code of the answer to a body
     /// that is too large, or that finds no room.
     pub fn take_body(&mut self, bytes: &[u8], has_ended: bool) -> Result<(), u16> {
+        if self.request.body == Length::Nothing {
+            return Ok(());
+        }
         self.is_uploaded = has_ended;
         if bytes.is_empty() {
             return Ok(());
@@ -266,19 +286,25 @@ impl Exchange {
         }
         self.uploaded = size;
         self.upload.put(bytes);
-        // A server that gets the body as it comes takes it out of memory, and one that came whole
-        // along with its head is there already.
+        // One that came whole along with its head is there already.
+        if has_ended && size == bytes.len() as u64 {
+            return Ok(());
+        }
+        self.make_room()
+    }
+    /// Move a body that is too large for the memory to a file, so that more of it can come. A
+    /// server that gets it as it comes takes it out of memory.
+    fn make_room(&mut self) -> Result<(), u16> {
+        let settings = self.settings();
         let body = self.request.body;
         let is_kept = |own: &Relay| own.stage == Stage::Body && own.needs_whole(body);
-        let is_whole = has_ended && size == bytes.len() as u64;
         if self.upload.held() <= settings.client_body_buffer_size
-            || is_whole
             || !self.upstream.as_deref().is_some_and(is_kept)
         {
             return Ok(());
         }
         let folder = &settings.client_body_temp_path;
-        match self.upload.spill(&folder.0) {
+        match self.upload.spill(&folder.0, u64::MAX) {
             Ok(Some(path)) => {
                 let text = "a client request body is buffered to a temporary file";
                 self.log(Level::Warn, &format!("{text} {}", shown(&path)));
@@ -436,7 +462,7 @@ impl Relay {
             ..Attempt::default()
         });
         x.upstream_fields.clear();
-        self.out = x.request_head(&settings, &self.target.uri, self.framing);
+        (self.out, self.upgrades) = x.request_head(&settings, &self.target.uri, self.framing);
         (self.gone, self.is_cut) = (0, false);
         self.is_all = matches!(self.framing, Framing::None | Framing::Length(0));
         if let Some(own) = &self.own_body {
@@ -446,12 +472,12 @@ impl Relay {
         self.input.clear();
         (self.is_kept, self.stage) = (false, Stage::Connect);
         self.until = Some(self.began + settings.proxy_connect_timeout);
-        if let Some((socket, use_)) = group.kept(number, owner) {
+        let wrong = |text| Failure::new(next::ERROR, Level::Error, text);
+        let ways = x.ways(&settings).map_err(wrong)?;
+        if let Some((socket, use_)) = group.kept(number, owner, &ways) {
             (self.socket, self.use_, self.is_kept) = (Some(socket), use_, true);
             return Ok(());
         }
-        let wrong = |text| Failure::new(next::ERROR, Level::Error, text);
-        let ways = x.ways(&settings).map_err(wrong)?;
         let opened = Socket::open(net, address, &ways, owner);
         let (socket, _) = opened.map_err(|error| self.not_connected(&error))?;
         self.socket = Some(socket);
@@ -490,6 +516,8 @@ impl Relay {
         loop {
             // A small body goes along with the head.
             if self.out.len() - self.gone < PART / 2 && !self.is_all && !self.is_cut {
+                // What is out of a long request needs no room any more.
+                self.out.drain(..std::mem::take(&mut self.gone));
                 // Nobody asks again for a body that the server gets as it comes.
                 let is_passed = self.is_streamed && self.stage != Stage::Connect;
                 if self.framing == Framing::Chunked {
@@ -506,7 +534,8 @@ impl Relay {
                 if self.is_all && self.framing == Framing::Chunked {
                     self.out.extend(b"0\r\n\r\n");
                 }
-                if is_passed {
+                if is_passed && x.upload.len() == 0 {
+                    x.is_spent |= x.uploaded > 0;
                     x.upload.forget();
                 }
             }
@@ -613,7 +642,7 @@ impl Relay {
         }
     }
     fn read_head(&mut self, x: &mut Exchange) -> Result<Option<Head>, Failure> {
-        let most = self.settings.proxy_buffer_size.max(1024);
+        let most = self.settings.proxy_buffer_size;
         let wrong = |text: String| {
             let text = format!("{text} while {READS_HEAD}");
             Failure::new(next::INVALID, Level::Error, text)
@@ -810,7 +839,8 @@ impl Relay {
         reply.has_ranges =
             settings.proxy_force_ranges && head.status == 200 && head.length.is_some();
         if head.status == 101 {
-            if x.request.version != 11 || !upgrades(&settings) {
+            let is_asked = x.request.field("upgrade").is_some_and(|to| !to.is_empty());
+            if x.request.version != 11 || !is_asked || !self.upgrades {
                 let text = "upstream switched to a protocol that nobody asked for";
                 x.log(Level::Error, &(text.to_owned() + &doing));
                 return Some(Outcome::Status(502));
@@ -821,6 +851,10 @@ impl Relay {
         self.stage = Stage::Relay;
         reply.body.is_open = true;
         let has_none = self.is_head || matches!(head.status, 204 | 304);
+        if self.is_head && !x.is_head() && !matches!(head.status, 204 | 304) {
+            // proxy_method leaves nothing of the body that the length is about.
+            (reply.length, reply.has_ranges) = (Some(0), false);
+        }
         self.frames = match (head.is_chunked, head.length) {
             _ if has_none => Intake::new(Length::Nothing),
             (true, _) => Intake::new(Length::Chunked),
@@ -1011,6 +1045,7 @@ impl Relay {
         let start = self.frames.size;
         loop {
             self.read_on(x, self.most());
+            // A part of what is in memory may still fit into the file.
             let may_spill = self.is_buffered && self.spool.filed() < largest;
             if self.stage != Stage::Relay || self.spool.held() < self.most() {
                 return;
@@ -1024,7 +1059,7 @@ impl Relay {
             }
             let folder = Rc::clone(&self.settings);
             let folder = &folder.proxy_temp_path.0;
-            match self.spool.spill(folder) {
+            match self.spool.spill(folder, largest) {
                 Ok(Some(path)) => {
                     let text = "an upstream response is buffered to a temporary file";
                     let text = format!("{text} {} while reading upstream", shown(&path));
