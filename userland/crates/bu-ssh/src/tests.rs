@@ -245,7 +245,7 @@ fn nothing_in_common() {
     let (own, mut theirs) = UnixStream::pair().unwrap();
     theirs.write_all(b"220 hello\r\nSSH-1.5-old\r\n").unwrap();
     let error = Unproven::open(own, Offer::default()).err().unwrap();
-    assert!(matches!(error, Error::Foreign));
+    assert!(matches!(error, Error::Version(1)));
 }
 
 /// The lists of a client can come together with its name. It is still told what the server has.

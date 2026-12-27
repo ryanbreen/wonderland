@@ -42,16 +42,19 @@ fn rules() -> Rules {
 fn collation() -> Rc<Collation> {
     Rc::new(Collation::default())
 }
-/// The files of this computer that a pattern names.
+/// A pattern for one name.
+pub fn one(text: &Text) -> Pattern {
+    Pattern::new(text, rules(), &collation)
+}
+/// The files of this computer that a pattern names. Its braces are letters.
 pub fn here(pattern: &Text) -> Vec<PathBuf> {
     let how = Paths {
         rules: rules(),
         ..Paths::default()
     };
-    let found = bu_glob::glob(pattern, &how, &collation);
+    let found = bu_glob::glob(pattern, &how, &collation).into_iter();
     found
-        .iter()
-        .map(|path| PathBuf::from(bu_sys::os_str(path)))
+        .map(|path| PathBuf::from(bu_sys::os_str(&path)))
         .collect()
 }
 /// What is known of a file, or nothing if there is none.
@@ -109,8 +112,21 @@ pub fn entries(
     }
     Ok(result.map(|()| all))
 }
-/// The files of the server that a pattern below a folder names, sorted by their bytes. False says
-/// that there can be more, because a folder could not be read, and that this has been told.
+/// The files of the server that a pattern names, whose braces stand for several. If those are too
+/// many, the braces are only letters.
+pub fn listed(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<(Vec<Vec<u8>>, bool)> {
+    let (mut found, mut whole) = (Vec::new(), true);
+    let patterns = pattern.braces(10_000);
+    for pattern in patterns.unwrap_or_else(|| vec![pattern.clone()]) {
+        let (more, all) = find(server, folder, &pattern)?;
+        found.extend(more);
+        whole &= all;
+    }
+    Ok((found, whole))
+}
+/// The files of the server that a pattern below a folder names, sorted by their bytes. Its braces
+/// are letters. False says that there can be more, because a folder could not be read, and that this
+/// has been told.
 pub fn find(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<(Vec<Vec<u8>>, bool)> {
     let start = match pattern.bytes().first() {
         Some(b'/') => Vec::new(),
@@ -163,7 +179,7 @@ pub fn find(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<(Vec<V
             0 => join(&path, &bytes[..magic.start]),
             _ => [&path[..], &bytes[at..magic.start]].concat(),
         };
-        let own = Pattern::new(&pattern.range(magic.clone()), rules(), &collation);
+        let own = one(&pattern.range(magic.clone()));
         let hidden = bytes[magic.start] == b'.';
         let entries = match entries(server, &path)? {
             Ok(entries) => entries,

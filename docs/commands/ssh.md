@@ -353,6 +353,8 @@ It differs from the original here:
 - With ControlPersist, and with `-f` and `-N`, ssh waits for the answers to `-R` before it goes to the background, so that you see which port the server picked, or that it refused. The original does that only with ExitOnForwardFailure yes.
 - `-v` shows fewer lines, and \~# fewer facts about each connection.
 - An ssh:// address can have an IPv6 address in brackets, which the original refuses.
+- When a host has several addresses, ssh tries the next one a quarter of a second after one that does not answer, and ConnectTimeout counts once for all of them. The original waits for the end of the first attempt, and its ConnectTimeout counts for each address.
+- A server that says SSH-2.1 is refused. The original goes on with it.
 - When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it has, as if that were all, and the command on the server can take a part of a file for the whole.
 - A name of a user with a \$ is an error. In a ProxyCommand, a LocalCommand, or a Match exec with %r, your shell would expand it, and someone who gives you an address could add options with it.
 - A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.

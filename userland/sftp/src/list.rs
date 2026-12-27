@@ -39,7 +39,7 @@ impl Session {
         let whole = Text::pattern(b"");
         let pattern = path.unwrap_or(&whole);
         let (found, mut fine) = match path {
-            Some(path) => paths::find(&mut self.server, &self.here, path)?,
+            Some(path) => paths::listed(&mut self.server, &self.here, path)?,
             None => (vec![self.here.clone()], true),
         };
         let folder = match &found[..] {

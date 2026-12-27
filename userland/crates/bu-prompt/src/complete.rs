@@ -587,6 +587,9 @@ impl Editor {
         let Some(matches) = found.filter(|found| !found.names.is_empty()) else {
             return Alert;
         };
+        if matches.names.len() > 1 && !host.has_braces() {
+            return Alert;
+        }
         let start = matches.start.min(self.point);
         let mut text = matches.head.clone();
         text.extend(matches.quote.filter(|_| matches.opens));
