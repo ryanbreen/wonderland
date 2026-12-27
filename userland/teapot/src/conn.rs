@@ -729,6 +729,14 @@ impl Connection {
                 self.state = State::Held(x);
                 return Some(());
             }
+            // The client left while auth_request had its say, or before an error, and nobody goes
+            // on without it here.
+            Err(Pending::Upstream) if self.is_gone && (x.needs_body() || !x.goes_on_alone()) => {
+                x.log(Level::Info, "client prematurely closed connection");
+                self.state = State::Fetch(x);
+                self.break_exchange(499);
+                return None;
+            }
             Err(Pending::Upstream) => {
                 if must_ask {
                     let _ = self.stream.write(b"HTTP/1.1 100 Continue\r\n\r\n");

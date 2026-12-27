@@ -105,8 +105,8 @@ impl Records {
         &mut self.input
     }
     /// Take what came apart. The content of STDOUT goes to `out`, and the texts of STDERR come
-    /// back.
-    pub fn take(&mut self, out: &mut Vec<u8>) -> Vec<Vec<u8>> {
+    /// back, each with the size that `out` had by then.
+    pub fn take(&mut self, out: &mut Vec<u8>) -> Vec<(usize, Vec<u8>)> {
         let mut errors = Vec::new();
         let mut at = 0;
         while self.fault.is_none() && !self.is_over {
@@ -124,7 +124,7 @@ impl Records {
                     break;
                 }
                 if self.kind == STDERR {
-                    errors.push(std::mem::take(&mut self.error));
+                    errors.push((out.len(), std::mem::take(&mut self.error)));
                 }
                 continue;
             }
@@ -179,6 +179,10 @@ impl Records {
     /// Whether the application has said all: at the end of its output or of the request.
     pub fn has_all(&self) -> bool {
         self.has_all || self.is_over
+    }
+    /// Whether it has said that the request is over, too.
+    pub fn is_over(&self) -> bool {
+        self.is_over
     }
     /// Whether another request can have the connection.
     pub fn is_free(&self) -> bool {
@@ -335,6 +339,7 @@ fn records_of_an_answer() {
     record(&mut whole, STDERR, b"a warning");
     record(&mut whole, STDOUT, b"Status: 404\n\nab");
     record(&mut whole, STDOUT, b"c");
+    record(&mut whole, STDERR, b"another");
     end_stream(&mut whole, STDOUT);
     record(&mut whole, END_REQUEST, &[0; 8]);
     // Whole, and one byte after the other.
@@ -347,7 +352,10 @@ fn records_of_an_answer() {
         }
         assert_eq!(
             (&out[..], &errors[..]),
-            (&b"Status: 404\n\nabc"[..], &[b"a warning".to_vec()][..])
+            (
+                &b"Status: 404\n\nabc"[..],
+                &[(0, b"a warning".to_vec()), (16, b"another".to_vec())][..]
+            )
         );
         assert!(records.is_free() && records.fault().is_none());
         let (head, size) = Head::of_cgi(&out).unwrap().unwrap();

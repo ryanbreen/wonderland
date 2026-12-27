@@ -1387,7 +1387,9 @@ fn values_that_need_themselves_and_a_304_from_a_cache() {
 }
 
 /// Something in place of PHP: it takes requests in records, as many as come on one connection, and
-/// says what it got. An answer to /cut ends in the middle of a record.
+/// says what it got. An answer to /cut ends in the middle of a record. One to /sized has its size,
+/// a warning behind the head, and its end later; with /sized/cut that never comes. /leave says yes,
+/// and takes its time.
 fn application() -> u16 {
     fn record(out: &mut Vec<u8>, kind: u8, content: &[u8]) {
         let [high, low] = u16::try_from(content.len()).unwrap().to_be_bytes();
@@ -1416,8 +1418,30 @@ fn application() -> u16 {
                 }
             }
             let mut out = Vec::new();
+            let has = |path: &[u8]| got[0].windows(path.len()).any(|part| part == path);
+            let is_cut = has(b"/cut");
+            if has(b"/leave") {
+                std::thread::sleep(Duration::from_millis(600));
+                record(&mut out, 6, b"Status: 204 Yes\n\n");
+                record(&mut out, 3, &[0; 8]);
+                stream.write_all(&out).unwrap();
+                continue;
+            }
+            if has(b"/sized") {
+                let text = format!("Cache-Control: max-age=60\nContent-Length: 1\n\n{count}");
+                record(&mut out, 6, text.as_bytes());
+                record(&mut out, 7, b"a warning\n");
+                stream.write_all(&out).unwrap();
+                std::thread::sleep(Duration::from_millis(200));
+                if is_cut {
+                    return;
+                }
+                out.clear();
+                record(&mut out, 3, &[0; 8]);
+                stream.write_all(&out).unwrap();
+                continue;
+            }
             record(&mut out, 7, b"a warning\n");
-            let is_cut = got[0].windows(4).any(|part| part == b"/cut");
             let sum: u64 = got[1].iter().map(|byte| u64::from(*byte)).sum();
             let size = got[1].len();
             let head = "Status: 201 Made\nCache-Control: max-age=60\n\n";
@@ -1441,9 +1465,9 @@ fn application() -> u16 {
     port
 }
 
-/// A body that comes in chunks goes to an application as it comes, and a client names no proxy to
-/// it. An answer without its end is not whole for the client, nor for a cache, where the original
-/// takes it for a good one.
+/// A body that comes in chunks goes to an application with its size, which the original leaves
+/// out, so that PHP takes it for an empty one. And a client names no proxy to it. An answer without
+/// its end is not whole for the client, nor for a cache, where the original takes it for a good one.
 #[test]
 fn an_application_gets_requests_in_records() {
     let _turn = TURN.lock();
@@ -1458,6 +1482,7 @@ fn an_application_gets_requests_in_records() {
         location /up {{ return 200 up; }}
         location / {{ fastcgi_pass app; fastcgi_keep_conn on; fastcgi_request_buffering off;
             fastcgi_param SCRIPT $fastcgi_script_name; fastcgi_param INFO $fastcgi_path_info;
+            fastcgi_param SIZE $content_length;
             fastcgi_split_path_info ^(/[^/]*)(/.*)$; }}
         location /cut {{ fastcgi_pass app; fastcgi_param SCRIPT $uri; fastcgi_cache c;
             fastcgi_cache_key $uri; fastcgi_cache_valid any 1m;
@@ -1485,7 +1510,9 @@ fn an_application_gets_requests_in_records() {
         stream.read_to_string(&mut answer).unwrap();
         assert!(answer.starts_with("HTTP/1.1 201 Made\r\n"), "{answer}");
         // The second one has the connection of the first one.
-        let text = format!("request {count}, body 70005 70010, \x06\x02SCRIPT/a\x04\x02INFO/b");
+        let text = format!(
+            "request {count}, body 70005 70010, \x06\x02SCRIPT/a\x04\x02INFO/b\x04\x05SIZE70005"
+        );
         assert!(answer.contains(&text), "{answer}");
         assert!(answer.contains("\x0a\x04HTTP_X_TWO1, 2") && !answer.contains("evil"));
         assert!(answer.ends_with("\r\n0\r\n\r\n"), "{answer}");
@@ -1505,5 +1532,95 @@ fn an_application_gets_requests_in_records() {
         log.contains("FastCGI sent in stderr: \"a warning\" while"),
         "{log}"
     );
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// An application says itself when a request is over, whatever size its answer has: only then is
+/// its connection free, and its answer good for a cache. What it warns of behind the head is too
+/// late for another answer.
+#[test]
+fn an_application_says_when_a_request_is_over() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-over-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], app) = (ports(), application());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        fastcgi_cache_path cache keys_zone=c:1m; fastcgi_temp_path temp;
+        client_body_temp_path body; upstream app {{ server 127.0.0.1:{app}; keepalive 1; }}
+        fastcgi_keep_conn on; fastcgi_catch_stderr warning; fastcgi_param SCRIPT $uri;
+        server {{ listen 127.0.0.1:{port};
+        location /up {{ return 200 up; }}
+        location /sized {{ fastcgi_pass app; }}
+        location /sized/cut {{ fastcgi_pass app; fastcgi_cache c; fastcgi_cache_key $uri;
+            add_header X-Cache $upstream_cache_status; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/up", "").is_some());
+    for count in ["1", "2"] {
+        assert_eq!(
+            ask_for(port, "/sized", "")
+                .unwrap()
+                .split("\r\n\r\n")
+                .nth(1),
+            Some(count)
+        );
+    }
+    for _ in 0..2 {
+        let answer = ask_for(port, "/sized/cut", "").unwrap();
+        assert!(answer.contains("X-Cache: MISS"), "{answer}");
+    }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// The location that has the request when its client leaves says whether it goes on, and while
+/// auth_request has its say, that is the one of the question.
+#[test]
+fn a_client_that_leaves_while_another_server_is_asked() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-asked-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], app) = (ports(), application());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{
+        log_format own '$uri $request_method $status'; access_log access.log own;
+        fastcgi_temp_path temp; client_body_temp_path body; fastcgi_param SCRIPT $uri;
+        server {{ listen 127.0.0.1:{port};
+        location /up {{ return 200 up; }}
+        location /goes {{ auth_request /leave/goes; fastcgi_ignore_client_abort on;
+            fastcgi_pass 127.0.0.1:{app}; }}
+        location /ends {{ auth_request /leave/goes; fastcgi_pass 127.0.0.1:{app}; }}
+        location /stops {{ auth_request /leave/stops; fastcgi_ignore_client_abort on;
+            fastcgi_pass 127.0.0.1:{app}; }}
+        location /leave {{ log_subrequest on; fastcgi_pass 127.0.0.1:{app}; }}
+        location /leave/goes {{ log_subrequest on; fastcgi_ignore_client_abort on;
+            fastcgi_pass 127.0.0.1:{app}; }}
+        location /lost {{ error_page 404 /page; return 404; }}
+        location /page {{ auth_request /leave/page; fastcgi_pass 127.0.0.1:{app}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/up", "").is_some());
+    for path in ["/goes", "/ends", "/stops"] {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    // The question of a page for an error has the method of that page.
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(stream, "POST /lost HTTP/1.0\r\n\r\n").unwrap();
+    stream.read_to_string(&mut String::new()).unwrap();
+    let log = || fs::read_to_string(folder.join("access.log")).unwrap();
+    let lines = [
+        "/goes GET 201\n",
+        "/leave/goes GET 204\n/ends GET 499\n",
+        "/stops GET 499\n",
+        "/leave/page GET 204\n",
+    ];
+    wait_for("the log", || lines.iter().all(|line| log().contains(line)));
+    drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

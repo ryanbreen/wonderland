@@ -198,6 +198,8 @@ pub struct Exchange {
     is_internal: bool,
     /// Whether this server made the request, beside the one of a client.
     pub is_inner: bool,
+    /// The method that the one of the client had then, for the variable.
+    pub asked_method: Vec<u8>,
     /// Whether it goes on for a cache only.
     pub is_alone: bool,
     /// Whether it gets a new answer for a cache while a client has the old one.
@@ -309,6 +311,7 @@ impl Exchange {
             has_failed: false,
             is_internal: false,
             is_inner: false,
+            asked_method: Vec::new(),
             is_alone: false,
             is_update: false,
             beside: None,

@@ -79,6 +79,21 @@ impl Url {
         let url = Self::parse(&word[7 + usize::from(is_safe)..])?;
         Ok(Self { is_safe, ..url })
     }
+    /// A path of a socket, with a URI behind it. The error is what is wrong with it.
+    fn local(path: &[u8], uri: &[u8]) -> Result<Self, &'static str> {
+        if path.is_empty() {
+            return Err("no path in the unix domain socket");
+        }
+        if path.len() > 107 {
+            return Err("too long path in the unix domain socket");
+        }
+        Ok(Self {
+            host: [b"unix:", path].concat(),
+            port: None,
+            uri: Some(uri.to_vec()).filter(|uri| !uri.is_empty()),
+            is_safe: false,
+        })
+    }
     /// The port, or that of the scheme.
     pub fn port(&self) -> u16 {
         self.port.unwrap_or(if self.is_safe { 443 } else { 80 })
@@ -93,18 +108,7 @@ impl Url {
                 Some(end) => (&rest[..end], &rest[end + 1..]),
                 None => (rest, &b""[..]),
             };
-            if path.is_empty() {
-                return fail("no path in the unix domain socket");
-            }
-            if path.len() > 107 {
-                return fail("too long path in the unix domain socket");
-            }
-            return Ok(Self {
-                host: [b"unix:", path].concat(),
-                port: None,
-                uri: Some(uri.to_vec()).filter(|uri| !uri.is_empty()),
-                is_safe: false,
-            });
+            return Self::local(path, uri).or_else(fail);
         }
         let end = word.iter().position(|byte| b"/?#".contains(byte));
         let (authority, uri) = word.split_at(end.unwrap_or(word.len()));
@@ -172,14 +176,18 @@ impl Url {
         }
         (!list.is_empty()).then_some(list)
     }
-    /// Read the address of an application, which has a port and no URI, or is a path. The port
-    /// of a name can miss, since it can be that of a group.
+    /// Read the address of an application, which has a port and no URI, or is a path, colons
+    /// and all. The port of a name can miss, since it can be that of a group.
     pub fn of_program(word: &[u8]) -> Result<Self, String> {
-        if word.contains(&b'/') && !word.starts_with(b"unix:") {
+        let fail = |what: &str| {
             let shown = String::from_utf8_lossy(word);
-            return Err(format!("invalid host in upstream \"{shown}\""));
+            Err(format!("{what} in upstream \"{shown}\""))
+        };
+        match word.strip_prefix(b"unix:") {
+            Some(path) => Self::local(path, b"").or_else(fail),
+            None if word.contains(&b'/') => fail("invalid host"),
+            None => Self::parse(word),
         }
-        Self::parse(word)
     }
     /// The values of $proxy_host and $proxy_port.
     pub fn names(&self) -> (Vec<u8>, Vec<u8>) {
@@ -1021,5 +1029,11 @@ fn addresses_of_servers() {
     assert_eq!(parse("a?b"), url("a", None, Some("/?b")));
     for bad in ["", "a:", "a:0", "a:65536", "[::1", "[::1]x", "unix:", ":1"] {
         assert!(parse(bad).is_err(), "{bad}");
+    }
+    let program = |word: &str| Url::of_program(word.as_bytes());
+    assert_eq!(program("unix:/a:8.4"), url("unix:/a:8.4", None, None));
+    assert_eq!(program("a:1"), url("a", Some(1), None));
+    for bad in ["a:1/b", "unix:"] {
+        assert!(program(bad).is_err(), "{bad}");
     }
 }

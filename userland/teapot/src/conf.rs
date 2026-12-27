@@ -438,9 +438,14 @@ impl Settings {
             Protocol::FastCgi => &self.fastcgi,
         }
     }
-    /// Whether another server takes no body whose size is not known.
+    /// Whether another server takes no body whose size is not known. An application learns the
+    /// size from a parameter ahead of the body, and many, such as those in PHP, read no more of it
+    /// than that says: RFC 3875 section 4.2.
     pub fn needs_size(&self, protocol: Protocol) -> bool {
-        protocol == Protocol::Http && self.proxy_http_version == 10
+        match protocol {
+            Protocol::Http => self.proxy_http_version == 10,
+            Protocol::FastCgi => true,
+        }
     }
     /// Whether another server can have the body of a request written to a file.
     pub fn keeps_bodies(&self, protocol: Protocol) -> bool {

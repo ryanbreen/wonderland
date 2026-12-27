@@ -227,9 +227,12 @@ pub fn upstream(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) 
 }
 pub fn server(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let shown = text(&words[0]);
-    let url = Url::parse(&words[0])?;
-    let is_plain = url.uri.is_none() && !url.is_local() || url.is_local() && !shown.ends_with(':');
-    if !is_plain {
+    let url = match words[0].starts_with(b"unix:") {
+        // No URI can stand behind a path here, so that a colon is a part of it.
+        true => Url::of_program(&words[0])?,
+        false => Url::parse(&words[0])?,
+    };
+    if url.uri.is_some() {
         return Err(format!("invalid host in upstream \"{shown}\"").into());
     }
     let mut model = Peer::new(crate::listen::Address::Local(Default::default()));

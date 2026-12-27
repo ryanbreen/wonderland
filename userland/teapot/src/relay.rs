@@ -141,6 +141,8 @@ pub struct Relay {
     frames: Intake,
     /// Whether the end of the connection is the end of the answer.
     ends_with_it: bool,
+    /// Whether more came than the head says.
+    has_surplus: bool,
     may_keep: bool,
     pub spool: Spool,
     cache: Option<Caching>,
@@ -231,6 +233,7 @@ impl Exchange {
             head: 0,
             frames: Intake::default(),
             ends_with_it: false,
+            has_surplus: false,
             may_keep: false,
             spool: Spool::default(),
             cache: None,
@@ -362,8 +365,12 @@ impl Exchange {
             }
         }
     }
-    /// Whether the request goes on without its client.
+    /// Whether the request goes on without its client. The server that has it now decides, and
+    /// that can be the one of auth_request.
     pub fn goes_on_alone(&self) -> bool {
+        if let Some(question) = self.question() {
+            return question.goes_on_alone();
+        }
         let upstream = self.upstream.as_deref();
         upstream.is_some_and(|own| own.onward.ignore_client_abort)
     }
@@ -510,8 +517,8 @@ impl Relay {
             });
         }
         self.socket = None;
-        if x.is_inner && self.stage == Stage::Relay {
-            // The beginning of its answer was all that this server wanted.
+        if (x.is_inner || self.frames.is_done()) && self.stage == Stage::Relay {
+            // What came of its answer was all that this server wanted.
             self.settle_server();
         }
         if let Some(number) = self.number.take() {
@@ -1050,7 +1057,10 @@ impl Relay {
             let text = format!("{text} while {READS_HEAD}");
             Failure::new(next::INVALID, Level::Error, text)
         };
-        let mut has_more = false;
+        let caught = "FastCGI sent what fastcgi_catch_stderr names in stderr";
+        // Where in the answer the application said such a thing, and how much came in this turn.
+        let mut caught_at = None;
+        let mut taken = 0;
         loop {
             if !self.input.is_empty() {
                 let head = match self.records {
@@ -1058,6 +1068,10 @@ impl Relay {
                     None => Head::read(&self.input),
                 };
                 match head.map_err(wrong)? {
+                    // Behind the head it is too late for another answer.
+                    Some((_, size)) if caught_at.is_some_and(|at| at < size) => {
+                        return Err(wrong(caught.into()));
+                    }
                     Some((_, size)) if size > most => {
                         return Err(wrong("upstream sent too big header".into()));
                     }
@@ -1076,8 +1090,15 @@ impl Relay {
                     None => (),
                 }
             }
+            if caught_at.is_some() {
+                return Err(wrong(caught.into()));
+            }
             if let Some(text) = self.records.as_ref().and_then(Records::no_head) {
                 return Err(wrong(text));
+            }
+            if self.has_turn_over(taken) {
+                self.until = Some(Instant::now() + self.onward.read_timeout);
+                return Ok(None);
             }
             let Some(socket) = &mut self.socket else {
                 return Ok(None);
@@ -1103,19 +1124,18 @@ impl Relay {
                     return Err(Failure::new(next::ERROR, Level::Error, text));
                 }
                 Ok(_) => {
-                    has_more = true;
-                    for text in self.take_records(x, READS_HEAD) {
-                        let list = &self.settings.fastcgi_catch_stderr;
+                    taken += count;
+                    let errors = self.take_records(x, READS_HEAD);
+                    let list = &self.settings.fastcgi_catch_stderr;
+                    let is_caught = |(_, text): &&(usize, Vec<u8>)| {
                         let has = |own: &Vec<u8>| text.windows(own.len()).any(|part| part == own);
-                        if list.iter().any(|own| !own.is_empty() && has(own)) {
-                            let text = "FastCGI sent what fastcgi_catch_stderr names in stderr";
-                            return Err(wrong(text.into()));
-                        }
-                    }
+                        list.iter().any(|own| !own.is_empty() && has(own))
+                    };
+                    caught_at = errors.iter().find(is_caught).map(|(at, _)| *at);
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    if has_more {
+                    if taken > 0 {
                         self.until = Some(Instant::now() + self.onward.read_timeout);
                     }
                     return Ok(None);
@@ -1128,13 +1148,18 @@ impl Relay {
             }
         }
     }
+    /// Whether others have their turn after so many bytes. Of what an application sends, much can
+    /// be for nobody, so that no buffer fills up.
+    fn has_turn_over(&self, taken: usize) -> bool {
+        self.records.is_some() && taken as u64 >= TURN
+    }
     /// Take what came of the records of an application apart, and log what it says of errors.
-    fn take_records(&mut self, x: &Exchange, doing: &str) -> Vec<Vec<u8>> {
+    fn take_records(&mut self, x: &Exchange, doing: &str) -> Vec<(usize, Vec<u8>)> {
         let Some(records) = &mut self.records else {
             return Vec::new();
         };
         let errors = records.take(&mut self.input);
-        for text in &errors {
+        for (_, text) in &errors {
             let text = shown(text.trim_ascii_end());
             let text = format!("FastCGI sent in stderr: \"{text}\" while {doing}");
             x.log(Level::Error, &text);
@@ -1240,6 +1265,8 @@ impl Relay {
                     None => !head.closes,
                 };
                 self.unframe(x);
+                self.settle_server();
+                self.socket = None;
                 return Some(self.give_kept(x, Kept::Revalidated, *entry));
             }
         }
@@ -1400,20 +1427,28 @@ impl Relay {
             if !self.input.is_empty() {
                 self.may_keep = false;
             }
-            if !std::mem::take(&mut self.input).is_empty() && !self.is_head {
+            let has_more = !std::mem::take(&mut self.input).is_empty();
+            if has_more && !self.is_head && !std::mem::replace(&mut self.has_surplus, true) {
                 let text = "upstream sent more data than specified in \"Content-Length\" header \
                             while reading upstream";
                 x.log(Level::Warn, text);
             }
-            self.finish(x, Stage::Over);
-        } else if let Some(records) = &self.records {
-            // The size that the head has may still ask for more.
-            match (records.has_all(), records.fault().map(str::to_owned)) {
-                (true, _) if self.frames.left() == Some(u64::MAX) => self.finish(x, Stage::Over),
-                (true, _) => self.break_off(x, "upstream prematurely closed FastCGI request"),
-                (_, Some(text)) => self.break_off(x, &text),
-                _ => (),
+        }
+        let Some(records) = &self.records else {
+            if self.frames.is_done() {
+                self.finish(x, Stage::Over);
             }
+            return result.is_ok();
+        };
+        // Whatever size the head has, the application says itself that the request is over.
+        let needs_more = !self.frames.is_done() && self.frames.left() != Some(u64::MAX);
+        match records.fault().map(str::to_owned) {
+            Some(text) => self.break_off(x, &text),
+            None if records.has_all() && needs_more => {
+                self.break_off(x, "upstream prematurely closed FastCGI request");
+            }
+            None if records.is_over() => self.finish(x, Stage::Over),
+            None => (),
         }
         result.is_ok()
     }
@@ -1457,7 +1492,11 @@ impl Relay {
         if !(self.is_all && self.out.is_empty() || self.is_cut) && self.push(x).is_err() {
             (self.is_cut, self.may_keep) = (true, false);
         }
+        let mut taken = 0;
         while self.stage == Stage::Relay && self.spool.held() < most {
+            if self.has_turn_over(taken) {
+                return self.wait_for_more(x);
+            }
             let mut part = (most - self.spool.held()).min(PART);
             if self.rate != 0 {
                 let got = self.frames.size;
@@ -1470,6 +1509,8 @@ impl Relay {
                 }
                 part = part.min((allowed - got) as usize);
             }
+            // Where the end of the output came, only that of the request is missing.
+            let has_all = self.records.as_ref().is_some_and(Records::has_all);
             let Some(socket) = &mut self.socket else {
                 return;
             };
@@ -1495,8 +1536,10 @@ impl Relay {
             note(x, |attempt| attempt.received += count as u64);
             match result {
                 Ok(0) if self.ends_with_it => self.finish(x, Stage::Over),
+                Ok(0) if has_all => self.finish(x, Stage::Over),
                 Ok(0) => self.break_off(x, "upstream prematurely closed connection"),
                 Ok(count) => {
+                    taken += count;
                     self.until = None;
                     if let Some(left) = left {
                         let own = (count as u64).min(left);
@@ -1519,15 +1562,8 @@ impl Relay {
                     if until.is_some_and(|until| until <= now) {
                         return self.break_off(x, &timed_out());
                     }
-                    self.is_paused = false;
-                    self.until = until.or(Some(now + self.onward.read_timeout));
-                    let is_out = self.is_cut || self.is_out(x);
-                    self.watch(if is_out {
-                        Interest::Read
-                    } else {
-                        Interest::Both
-                    });
-                    return;
+                    (self.is_paused, self.until) = (false, until);
+                    return self.wait_for_more(x);
                 }
                 Err(error) => {
                     let text = format!("recv() failed ({})", trouble(&error));
@@ -1539,6 +1575,16 @@ impl Relay {
             // It waits for the client.
             (self.until, self.is_paused) = (None, false);
         }
+    }
+    /// Have the server go on, and give it time for that.
+    fn wait_for_more(&mut self, x: &Exchange) {
+        let next = Instant::now() + self.onward.read_timeout;
+        self.until.get_or_insert(next);
+        let is_out = self.is_cut || self.is_out(x);
+        self.watch(match is_out {
+            true => Interest::Read,
+            false => Interest::Both,
+        });
     }
     /// How much of the answer is in memory at most.
     fn most(&self) -> usize {

@@ -512,7 +512,7 @@ http_403, http_404, http_429, or off (default error timeout). A POST, LOCK, or P
 How many servers get a request, and for how long another one may (default 0 for no limit).
 .TP
 .BR proxy_ignore_client_abort " on|off"
-Go on with the server when the client has gone (default off). It has no effect over HTTP/2.
+Go on with the server when the client has gone (default off). While auth_request has its say, the location of its URI decides. It has no effect over HTTP/2.
 .TP
 .BR proxy_limit_rate " SIZE"
 How many bytes of an answer are read from the server in a second (default 0 for any number), with proxy_buffering on.
@@ -608,7 +608,7 @@ fastcgi_ignore_client_abort, fastcgi_ignore_headers, fastcgi_intercept_errors, f
 fastcgi_next_upstream_tries, fastcgi_pass_header, fastcgi_pass_request_body, fastcgi_pass_request_headers, fastcgi_read_timeout, fastcgi_request_buffering, fastcgi_send_timeout,
 fastcgi_socket_keepalive, fastcgi_temp_file_write_size, and fastcgi_temp_path (default /var/lib/nginx/fastcgi).
 fastcgi_next_upstream does not have http_502 and http_504, and of the fields of an answer only Status and those that begin with X\-Accel\- are kept back. With fastcgi_request_buffering off, a body whose length the client does not say
-goes on all the same, and $content_length is empty.
+still has to be here first, because $content_length has to tell the application how much to read.
 .PP
 So do these for a cache:
 fastcgi_cache, fastcgi_cache_background_update, fastcgi_cache_bypass, fastcgi_cache_key, fastcgi_cache_lock, fastcgi_cache_lock_age, fastcgi_cache_lock_timeout,
@@ -1216,7 +1216,8 @@ Where auth_request fails with an error, and a password was asked for too, the pa
 $upstream_response_length counts what was read of the answer to a copy, or to the question of auth_request, where the original has 0.
 .PP
 An application behind fastcgi_pass gets no Proxy field as HTTP_PROXY, because many programs take that for the proxy of their own requests, and a client could then choose it. The original sends it, unless fastcgi_param HTTP_PROXY "" takes it away.
-An answer whose connection closes before the application says that it is over is cut: the client learns that, and no cache keeps it. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends
+A body whose length the client does not say goes to an application once it is whole, whatever fastcgi_request_buffering says. With off, the original sends it on as it comes, with $content_length empty, and PHP then takes it for an empty body: a PUT could empty a file.
+An answer whose connection closes before the application says that it is over is cut, even where it has all of its Content\-Length: the client learns that, and no cache keeps it. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends
 100, 101, and longer ones on. Without fastcgi_cache_key, the original keeps one answer for all requests, and it keeps the answer to a HEAD, without its body, for a GET with the same key. Neither is kept here.
 The text of standard error is one line in error_log, with ? for the end of each of its lines.
 .PP
