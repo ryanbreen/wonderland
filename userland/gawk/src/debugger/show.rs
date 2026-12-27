@@ -58,11 +58,11 @@ impl Debugger {
     pub(super) fn list(&mut self, vm: &Vm, list: List) -> Result<(), String> {
         let size = self.input.options.listsize;
         let (first, last) = match list {
-            List::More => (self.next, self.next + size - 1),
+            List::More => (self.next, self.next.saturating_add(size - 1)),
             List::Before if self.first <= 1 => return Ok(()),
             List::Before => {
                 let first = self.first.saturating_sub(size).max(1);
-                (first, first + size - 1)
+                (first, first.saturating_add(size - 1))
             }
             List::Lines(first, last) => (first, last),
             List::Around(place) => {
@@ -78,7 +78,7 @@ impl Debugger {
                     }
                 };
                 let first = line.saturating_sub(size / 2).max(1);
-                (first, first + size - 1)
+                (first, first.saturating_add(size - 1))
             }
         };
         let text = &self.texts[self.file];
@@ -197,7 +197,7 @@ impl Debugger {
                         point.number,
                         self.name(file)
                     ));
-                    let ignore = point.ignore + usize::from(point.here);
+                    let ignore = point.ignore.saturating_add(usize::from(point.here));
                     if ignore > 0 {
                         lines.push(format!("\tignore next {ignore} hit(s)"));
                     }

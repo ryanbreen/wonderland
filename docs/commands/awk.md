@@ -7,7 +7,7 @@ Process records with the Wonderland awk interpreter.
 Compared with **GNU Awk 5.2.1**, the version in Debian 13, in all of its [20 test cases](../../userland/awk/suite).
 
 > [!NOTE]
-> **What's missing:** The debugger, and tracing with `-I`. [Limits](#limits) has more.
+> **What's missing:** Tracing with `-I`, and the debugger's commands for single inner instructions. [Limits](#limits) has more.
 
 ## Examples
 
@@ -71,7 +71,7 @@ Use print with OFS between values or printf for an explicit format. split fills 
 
 ## Limits
 
-`-D` (`--debug`) and `-I` (`--trace`) are refused. `-r`, `-O`, and `-s` do not change evaluation. [gawk(1)](gawk.md) describes the other options, the modules, and what they lack.
+`-I` (`--trace`) is refused. `-r`, `-O`, and `-s` do not change evaluation. [gawk(1)](gawk.md) describes the other options, the debugger of `-D`, the modules, and what they lack.
 
 As in gawk, a program can print to more files than a process may have open, and an output file is closed for a while to make room. [gawk(1)](gawk.md) says which one, what that means for a FIFO, and what differs from the original when too many files are open.
 

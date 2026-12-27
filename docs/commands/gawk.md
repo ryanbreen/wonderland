@@ -4,12 +4,12 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 345 and with **GNU Awk 5.4.2** in 1 of its [346 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 351 and with **GNU Awk 5.4.2** in 1 of its [352 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Network](#network) · [Modules](#modules) · [Exact arithmetic](#exact-arithmetic) · [Editing in place](#editing-in-place) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Network](#network) · [Modules](#modules) · [Exact arithmetic](#exact-arithmetic) · [Editing in place](#editing-in-place) · [Debugging](#debugging) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -35,6 +35,13 @@ Print the square root of two with 50 digits.
 
 ```sh
 gawk -M -v PREC=200 'BEGIN {printf "%.50f\n", sqrt(2)}'
+```
+
+Stop at line 3 of a program for a record with a negative amount, and show the total before it. The commands are in find.gdb.
+
+```sh
+printf 'break 3 "$2 < 0"\nrun\nprint total $0\nquit\n' > find.gdb
+gawk -Dfind.gdb -f sum.awk accounts
 ```
 
 ## Usage
@@ -84,6 +91,9 @@ Use print with OFS between values or printf for an explicit format. split fills 
 
 - **`-p[FILE]`**, **`--profile[=FILE]`**\
   Run the program, then write it to FILE or awkprof.out with a count in front of each part that ran. After a pattern or a condition comes the number of times it held. With `-o` as well, only the profile is written, to the file named last.
+
+- **`-D[FILE]`**, **`--debug[=FILE]`**\
+  Run a program that comes from `-f` under the debugger, which reads commands from the terminal, from standard input, or from FILE. See [Debugging](#debugging).
 
 - **`-g`**, **`--gen-pot`**\
   Write a template with the strings marked for translation, `_"text"` and the arguments of dcgettext and dcngettext, and do not run the program.
@@ -200,6 +210,63 @@ The original can lose a file where this gawk does not:
 
 A file called inplace or inplace.awk in a folder of AWKPATH, which starts with the current folder, is read instead of this library. Use `-i` `/usr/share/awk/inplace.awk` where others can create files: that always means this library, and the file need not exist.
 
+## Debugging
+
+With `-D` the program waits for the command run. It stops before a line with a breakpoint, or when a value that is watched changes, and then takes commands until one of them lets it go on. A command can be cut short while no other one starts so. An empty line at the terminal repeats list, step, next, and continue. Behind # is a comment. PLACE is a line, as in 12 or lib.awk:12, or a function. ITEM is a variable, an element such as n\["a"], or a field such as `$1`, as the selected function sees it. A CONDITION is an expression in double quotes.
+
+- **`break [PLACE] ["CONDITION"]`**, **`tbreak [PLACE] ["CONDITION"]`**\
+  Stop at PLACE each time, or only once. Without PLACE, that is where the selected function goes on.
+
+- **`clear [PLACE]`**, **`delete [N | N-M]...`**, **`disable [N | N-M]...`**\
+  Delete the breakpoints at PLACE or those with these numbers, or keep them without use. delete and disable alone mean all.
+
+- **`enable [once | del] [N | N-M]...`**\
+  Use breakpoints again: with once for one stop, and with del until they are deleted at their next stop.
+
+- **`condition N ["CONDITION"]`**, **`ignore N COUNT`**\
+  Stop at breakpoint or watchpoint N only if CONDITION holds, or always without one. Pass breakpoint N COUNT times first.
+
+- **`commands [N]`**\
+  Run the commands on the next lines, up to one with end, when breakpoint or watchpoint N stops the program, or the last one that was made. If silent is among them, the stop itself is not shown.
+
+- **`watch ITEM ["CONDITION"]`**, **`unwatch [N]...`**\
+  Stop when the value of ITEM changes, or for an array when it has more or fewer elements. unwatch ends that.
+
+- **`run`**, **`continue [N]`**\
+  Start the program, or start it again. Go on to the next stop, and pass this breakpoint N times.
+
+- **`step [N]`**, **`next [N]`**, **`until [PLACE]`**\
+  Go on to the next line, N times. step goes into the functions that are called, and next runs them to their end. until goes on to a later line, or to PLACE, or until the function returns.
+
+- **`finish`**, **`return [VALUE]`**\
+  Go on until the selected function has returned, and show what it gives. Or leave it at once with VALUE.
+
+- **`backtrace [N]`**, **`where [N]`**, **`frame [N]`**, **`up [N]`**, **`down [N]`**\
+  Show the functions that are active, where a negative N means the outermost ones. Select one of them, where 0 is the innermost, and up goes to its caller.
+
+- **`print ITEM...`**, **`printf FORMAT[,ITEM]...`**, **`set ITEM = VALUE`**\
+  Show values, and with `@NAME` all the elements of an array. Print them with a format. Give ITEM a number, or a string in double quotes.
+
+- **`display [ITEM]`**, **`undisplay [N]...`**\
+  Show ITEM at every stop, or no longer.
+
+- **`eval "STATEMENTS"`**, **`eval [NAME[,NAME]...]`**\
+  Run statements of the language where the program stands. Without them, they are on the next lines, up to one with end, and each NAME is a variable of their own.
+
+- **`list [- | + | PLACE | N-M]`**\
+  Show lines of the program, with `:b` at a breakpoint and => at the line that comes next.
+
+- **`info KIND`**\
+  Tell of args, break, display, frame, functions, locals, source, sources, variables, or watch.
+
+- **`option [NAME[=VALUE]]`**\
+  Show or set `history_size`, listsize, which is how many lines list shows, outfile, where the program prints, prompt, `save_history`, and `save_options`.
+
+- **`save FILE`**, **`source FILE`**, **`help [COMMAND]`**, **`quit`**\
+  Write the commands that were typed to a file, run the commands of a file, describe a command, or leave.
+
+The status is that of the program if it ran to its end, and 0 after quit if it did not. It is 2 when standard input ends without quit. At a terminal, lines are edited as in bash, Tab completes the names of commands, functions, and variables, and quit leaves the lines in `.gawk_history` and the options in `.gawkrc` of the current folder, for the next session there.
+
 ## Environment
 
 - **`LC_ALL`**, **`LC_TIME`**, **`LANG`**\
@@ -218,7 +285,9 @@ A file called inplace or inplace.awk in a folder of AWKPATH, which starts with t
 
 After a connection that failed, ERRNO names the reason, such as Connection refused. The original often names another, such as Address family not supported by protocol, and prints a warning for a host or port that is not known. It heeds `GAWK_READ_TIMEOUT` only with `--posix` or `--traditional`, and waits at LPORT without a limit. There, a process that `fork()` made ends a TCP connection for the old one too when it ends. An empty datagram is the end of the input, but a server passes over one that comes first, where the original ends there too.
 
-`-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
+`-I` (`--trace`) is refused, and so are modules not listed here. In the debugger, so are dump, stepi, nexti, and trace on. All of these show or count the inner instructions of the original, which its manual does not describe. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
+
+In the debugger, a condition and the text of eval that have an error are refused with a message, and the session goes on. The original can end or crash there, and also at return from a function that a sort calls to compare, which ours refuses. getline without a file, next, nextfile, exit, and return do nothing in eval but say so. A watch of NR, FNR, or NF stops when a record is read, which the original passes over. Of a `.gawkrc`, only the lines with option count, and not outfile, because the folder can be someone else's. The words of help are ours.
 
 A pattern of `fnmatch()` cannot name an equivalence class with accented letters, so \[\[=e=]] matches e alone.
 
