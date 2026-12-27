@@ -1,0 +1,6 @@
+# Programs of ours that have a name of their own, for the tools that compare them with the
+# originals: our name, the original's, which a capture, a battery, and a package have, and what the
+# original calls itself inside its messages, where ours has its own name ("-": no golden has it).
+# userland/crates/bu-case/src/renamed.rs says what else differs with the name.
+teapot	nginx	-
+waxseal	certbot	Certbot

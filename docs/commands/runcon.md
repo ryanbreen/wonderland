@@ -23,7 +23,7 @@ runcon -t unconfined_t id -Z
 Run a server in the context that the policy gives it, at another level.
 
 ```sh
-runcon -c -l s0:c42 /usr/sbin/nginx
+runcon -c -l s0:c42 /usr/sbin/teapot
 ```
 
 ## Usage

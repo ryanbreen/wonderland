@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 
-/// The modulus of the key of the account in the fixtures of certbot's suite. Its private
+/// The modulus of the key of the account in the fixtures of waxseal's suite. Its private
 /// parts stand there too, so it is nobody's secret.
 const KNOWN: &str = concat!(
     "npxeNbGbO1gP7kI_6PgFlITHkt-uFxsJhKLWekzhiOaqtRzvGURWFVgA63__GxGsqvgJn8yTEe4OBs0U",

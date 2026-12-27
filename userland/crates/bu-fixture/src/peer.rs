@@ -51,7 +51,7 @@ const CLOCK: u16 = 29491;
 const DATAGRAMS: u16 = 29482;
 /// curl's cases of SFTP and scp.
 const SESSIONS: u16 = 29487;
-/// The authority of certbot's cases, and the port where it looks for the answers.
+/// The authority of waxseal's cases, and the port where it looks for the answers.
 const AUTHORITY: u16 = 29494;
 const ANSWERS: u16 = 29495;
 fn check(ok: bool) -> io::Result<()> {
@@ -221,8 +221,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", id) if id.starts_with("h3-") => DATAGRAMS,
         ("curl", id) if id.starts_with("sftp-") || id.starts_with("scp-") => SESSIONS,
         ("curl" | "wget", id) if id.starts_with("refused-") => CLOSED,
-        ("certbot", id) if id.starts_with("acme-") => AUTHORITY,
-        ("certbot", "refused-server") => CLOSED,
+        ("waxseal", id) if id.starts_with("acme-") => AUTHORITY,
+        ("waxseal", "refused-server") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         ("rdate", id) if id.starts_with("refused-") => CLOSED,
         _ => return None,

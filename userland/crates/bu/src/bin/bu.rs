@@ -45,12 +45,17 @@ const OBJECT_TOOLS: &[&str] = &[
     "ar", "nm", "objcopy", "objdump", "ranlib", "readelf", "size", "strip",
 ];
 
+/// The names of the originals that two commands have names of their own beside. bu answers to
+/// both, and --install links the originals' only if --original-names asks for them.
+const ORIGINALS: &[(&str, &str)] = &[("nginx", "teapot"), ("certbot", "waxseal")];
+
 const USAGE: &str = "\
 Usage: bu COMMAND [ARG...]
        bu --list
        bu --help
        bu --version
        bu --install DIR [--symlink|--hardlink] [--privileged] [--object-tools]
+                        [--original-names]
 ";
 
 fn main() -> ExitCode {
@@ -112,13 +117,15 @@ fn main() -> ExitCode {
                 let Some((dir, options)) = argv[1..].split_first() else {
                     return usage();
                 };
-                let (mut hard, mut privileged, mut object_tools) = (None, false, false);
+                let (mut hard, mut originals) = (None, false);
+                let (mut privileged, mut object_tools) = (false, false);
                 for option in options {
                     match option.as_bytes() {
                         b"--symlink" if hard.is_none() => hard = Some(false),
                         b"--hardlink" if hard.is_none() => hard = Some(true),
                         b"--privileged" if !privileged => privileged = true,
                         b"--object-tools" if !object_tools => object_tools = true,
+                        b"--original-names" if !originals => originals = true,
                         _ => return usage(),
                     }
                 }
@@ -128,6 +135,7 @@ fn main() -> ExitCode {
                     hard.unwrap_or(false),
                     privileged,
                     object_tools,
+                    originals,
                 ));
             }
             _ => name = command,
@@ -158,6 +166,8 @@ fn find(name: &OsStr) -> Option<&'static Command> {
         RESTRICTED => OsStr::new("bash"),
         _ => name,
     };
+    let ours = ORIGINALS.iter().find(|(original, _)| name == *original);
+    let name = ours.map_or(name, |(_, ours)| OsStr::new(ours));
     COMMANDS.iter().find(|(key, ..)| name == *key)
 }
 
@@ -178,7 +188,13 @@ fn version() -> io::Result<()> {
     writeln!(io::stdout(), "{}", bu_diag::version_line("bu", release))
 }
 
-fn install(dir: &Path, hard: bool, privileged: bool, object_tools: bool) -> io::Result<()> {
+fn install(
+    dir: &Path,
+    hard: bool,
+    privileged: bool,
+    object_tools: bool,
+    originals: bool,
+) -> io::Result<()> {
     let exe = std::env::current_exe()?;
     let file = exe.canonicalize()?;
     let this = file.metadata()?;
@@ -206,7 +222,9 @@ fn install(dir: &Path, hard: bool, privileged: bool, object_tools: bool) -> io::
     };
     let names = COMMANDS.iter().map(|(name, ..)| *name);
     let names = names.filter(|name| wanted(name)).map(OsStr::new);
-    for name in names.chain([OsStr::from_bytes(RESTRICTED)]) {
+    let linked = if originals { ORIGINALS } else { &[] };
+    let more = linked.iter().map(|(original, _)| OsStr::new(original));
+    for name in names.chain([OsStr::from_bytes(RESTRICTED)]).chain(more) {
         let dest = dir.join(name);
         match link(&dest) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
@@ -253,6 +271,12 @@ fn install(dir: &Path, hard: bool, privileged: bool, object_tools: bool) -> io::
             OBJECT_TOOLS.len(),
             OBJECT_TOOLS.join(" ")
         )?;
+    }
+    if !originals {
+        for (original, ours) in ORIGINALS {
+            writeln!(out, "{ours} is compatible with {original}, and answers to that name too.")?;
+        }
+        writeln!(out, "Add --original-names to link those names.")?;
     }
     writeln!(
         out,
