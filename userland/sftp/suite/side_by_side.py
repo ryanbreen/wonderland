@@ -182,13 +182,14 @@ def commands(lab):
 
 
 def copied_keys(lab):
-    """The key that logs in is in the configuration, so that a test finds all keys there."""
+    """The first of them finds the key there. With one that is not there, ours differs: the key that
+    logs in is in the configuration, and Debian's takes that for the other one."""
     lab.fresh()
     own = HOME / ".ssh/authorized_keys"
     first = own.read_bytes()
     new = str(WORK / "new")
     for words in (
-        ["-i", new, "h"], ["-n", "-f", "-i", new, "h"], ["-f", "-i", new, "h"], ["-sf", "-i", new, "h"],
+        ["-i", str(WORK / "key"), "h"], ["-n", "-f", "-i", new, "h"], ["-f", "-i", new, "h"], ["-sf", "-i", new, "h"],
         ["-t", "o/a b/keys", "-f", "-i", new, "h"], ["-t", "o/keys", "-sf", "-i", new, "h"],
     ):  # fmt: skip
         # Neither file ends its last line.

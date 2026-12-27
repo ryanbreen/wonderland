@@ -10,7 +10,7 @@ use bu_cipher::pem;
 use bu_ssh::{
     certificate::Certificate,
     config, file, granted,
-    key::{self, encode, fingerprint, title},
+    key::{self, encode, fingerprint, title, Key},
     log, patterns, revoked,
     wire::{Fields, Put},
     Kind,
@@ -151,12 +151,31 @@ fn known(hash: &[u8]) -> Option<&'static str> {
     all.find(|own| own.as_bytes() == hash)
 }
 
+/// Whether a file has a private key that a passphrase locks.
+fn is_locked(path: &Path) -> bool {
+    let text = fs::read(path).map(file::File::new);
+    text.is_ok_and(|file| file.key().err() == Some(file::Stuck::Passphrase))
+}
+fn open(options: &Options, private: &Path) -> Result<Key> {
+    let own = private.display();
+    let prompt = format!("Enter passphrase for \"{own}\": ");
+    let failed = format!("Load key \"{own}\"");
+    load(private, options.old.as_deref(), &prompt, &failed).map(|(key, _)| key)
+}
 /// The key that signs, and what stands for it in the signature, which can be its certificate. A key
 /// in the agent comes before one in a file, as in the original.
 fn signer(options: &Options, path: &Path) -> Result<(Authority, Vec<u8>)> {
     let name = path.display().to_string();
+    let mut opened = None;
     let shown = match file::public(path) {
         Ok(Some((key, _))) => key,
+        // Only the passphrase shows which key it is.
+        Ok(None) if !options.wish.kept && is_locked(path) => {
+            let key = open(options, path)?;
+            let public = key.public().to_vec();
+            opened = Some(key);
+            public
+        }
         found => {
             let why = found.map_or_else(|error| why(&error), |_| "it has no key".into());
             return Err(fatal(&format!("Couldn't load public key {name}: {why}")));
@@ -197,11 +216,12 @@ fn signer(options: &Options, path: &Path) -> Result<(Authority, Vec<u8>)> {
     if bare {
         return Err(none());
     }
-    let own = private.display();
-    let prompt = format!("Enter passphrase for \"{own}\": ");
-    let failed = format!("Load key \"{own}\"");
-    let (key, _) = load(private, options.old.as_deref(), &prompt, &failed)?;
+    let key = match opened {
+        Some(key) => key,
+        None => open(options, private)?,
+    };
     if key.public() != public {
+        let own = private.display();
         let text = format!("Public key {name} doesn't match private {own}");
         return Err(fatal(&text));
     }
@@ -670,7 +690,7 @@ impl Line<'_> {
         self.timely(now).map(|()| true)
     }
     /// The names for which the key of a signature may sign, or None for another key. With a
-    /// certificate, they are those of its names that the line has too.
+    /// certificate, they are those of its names that the line has too, and does not take out.
     fn names<'a>(
         &'a self,
         own: &'a Signature,
@@ -686,6 +706,7 @@ impl Line<'_> {
         };
         let own = &certificate.principals;
         let fit = |name| own.iter().filter(move |own| patterns::matches(name, own));
+        let fit = |name| fit(name).filter(|own| self.is_for(own));
         let found: Vec<_> = names.flat_map(fit).copied().collect();
         match refusal(&certificate, now).is_some() || found.is_empty() {
             true => Err("no valid principals found".into()),

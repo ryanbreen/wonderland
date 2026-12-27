@@ -33,7 +33,7 @@ ssh-copy-id [-fnsx] [-i [FILE]] [-t PATH] [-p PORT] [-F FILE] [-o OPTION]
 
 ssh-copy-id adds your public keys to `~/.ssh/authorized_keys` of an account on another computer. After that, [ssh(1)](ssh.md) logs in there with the keys, and does not ask for the password of the account. ssh-copy-id itself runs ssh, which asks for that password now, unless it can log in already.
 
-It first tries to log in with each key, and adds only those that the server does not take yet. Then it makes the folder and the file when they are missing, for the owner alone, and adds one line for each key. Nothing that is there gets lost: a last line without an end gets one, and folders and files keep their rights.
+It first tries to log in with each key, and adds only those that the server does not take yet. Whether another key logs in, such as one that `~/.ssh/config` names, does not count. Then it makes the folder and the file when they are missing, for the owner alone, and adds one line for each key. Nothing that is there gets lost: a last line without an end gets one, and folders and files keep their rights.
 
 Without `-i`, it takes all keys that [ssh-agent(1)](ssh-agent.md) has. When there is no agent, or it has no key, ssh-copy-id takes the newest file in `~/.ssh` whose name begins with id and ends with `.pub`. A certificate does not count, because a server takes one through its authority.
 
@@ -49,7 +49,7 @@ Without `-i`, it takes all keys that [ssh-agent(1)](ssh-agent.md) has. When ther
   Only show which keys would be added.
 
 - **`-s`**\
-  Read and write the file with [sftp(1)](sftp.md), for an account that cannot run commands.
+  Read and write the file with [sftp(1)](sftp.md), for an account that cannot run commands. The new keys go behind what is there, so nothing gets lost when the disk is full or the connection breaks off. A folder with `.lock` behind the name of the file keeps a second ssh-copy-id `-s` out for that time, which waits up to 20 seconds.
 
 - **`-t PATH`**\
   Add the keys to this file on the other computer. A PATH without / in front begins in the home folder of the account. Usual is `.ssh/authorized_keys`.
@@ -77,7 +77,7 @@ Without `-i`, it takes all keys that [ssh-agent(1)](ssh-agent.md) has. When ther
 
 ## Exit status
 
-0 when the keys are there, and 1 otherwise.
+0 when the server has the keys, and 1 otherwise.
 
 ## Environment
 
@@ -94,11 +94,14 @@ Without `-i`, it takes all keys that [ssh-agent(1)](ssh-agent.md) has. When ther
 
 `-x` shows the programs that run, where the original, which is a script, shows each step of its shell.
 
+When ssh-copy-id `-s` is killed, or the connection breaks off, the folder `.ssh/authorized_keys.lock` can stay on the other computer. The next `-s` then ends with an error that names it, and you have to remove it. Only `-s` looks at that folder. When another program changes the file at the same moment, `-s` ends with an error, and the end of the file can have a part of a line.
+
 It differs from the original here:
 
+- When a key that `~/.ssh/config` names logs in, the original takes the key of `-i` for one that is there, and does not add it. This one asks the server about the key itself.
 - The original looks at the version of the server first, for some that keep the keys elsewhere. This one does not. Use `-t` for these.
 - Of several keys in one FILE.pub, the original tries the first private key for all. So it leaves out the others when the first one logs in.
-- With `-s`, ssh-copy-id ends with an error when the file is there and cannot be read. The original writes a new one in its place, and the old keys are gone. It also gives a folder that was there new rights, which this one leaves alone.
+- With `-s`, ssh-copy-id ends with an error when the file is there and cannot be read. The original writes a new one in its place, and the old keys are gone. The original also writes the whole file again, and can lose keys when the disk is full, or when two of them run at the same time. It also gives a folder that was there new rights, which this one leaves alone.
 - `-s` takes no path with one of the characters \*?\[]\\", which sftp reads as patterns and quotes.
 - `-s` shares one connection between ssh and sftp, and so needs both from the same project.
 - A HOST that begins with `-` is refused, because ssh would take it for an option.

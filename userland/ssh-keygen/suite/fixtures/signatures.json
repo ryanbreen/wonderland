@@ -29,6 +29,12 @@
             "kind": "file",
             "mode": "0644",
             "text": "# who may sign what\n*@web,!eve@web namespaces=\"git,file\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M\nuna cert-authority,valid-before=\"20300101Z\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINCzyXgltA8VEHAzorSvWKRc7jjZkJgiwQnnpcy66C/S the authority\ndue valid-before=\"20200101Z\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M\ntre ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M tre@web\n"
+        },
+        {
+            "path": "excluded",
+            "kind": "file",
+            "mode": "0644",
+            "text": "*,!una cert-authority ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINCzyXgltA8VEHAzorSvWKRc7jjZkJgiwQnnpcy66C/S\n"
         }
     ]
 }

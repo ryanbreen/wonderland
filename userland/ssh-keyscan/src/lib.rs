@@ -24,7 +24,7 @@ use std::{
     process::ExitCode,
     sync::{mpsc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// The end of the program with this status, after it said why.
@@ -37,6 +37,9 @@ usage: ssh-keyscan [-46cDHqv] [-f file] [-O option] [-p port] [-T timeout]
 ";
 /// The most servers that are asked at the same time.
 const MANY: u64 = 256;
+/// How many times the patience of a wait a whole connection can take. A server has to answer three
+/// times: with its name, with what it knows, and with its key.
+const WAITS: u32 = 4;
 
 fn usage() -> Exit {
     log::raw(USAGE.as_bytes());
@@ -190,6 +193,10 @@ fn connect(addresses: &[SocketAddr], options: &Options) -> Option<(Line, SocketA
             socket::set_remote(socket.as_fd(), *address, Some(options.patience))?;
             let line = Line::new(socket, None)?;
             line.be_patient(Some(options.patience));
+            let most = options.patience.saturating_mul(WAITS);
+            if let Some(end) = Instant::now().checked_add(most) {
+                line.end_at(end);
+            }
             Ok(line)
         };
         match done() {
@@ -218,7 +225,11 @@ fn ask(line: Line, host: &str, place: &Place, kinds: Kinds, options: &Options) -
         if !options.quiet {
             let mark = if options.records.is_some() { ';' } else { '#' };
             let name = log::shown(&String::from_utf8_lossy(greeted.server()));
-            told.out += &format!("{mark} {}:{} {name}\n", host, options.port);
+            // Not the name that is to be hidden. The names of records of DNS are in the open.
+            told.out += &match options.hidden && options.records.is_none() {
+                true => format!("{mark} {name}\n"),
+                false => format!("{mark} {host}:{} {name}\n", options.port),
+            };
         }
         Ok(greeted.agree()?.key().to_vec())
     };
@@ -301,14 +312,19 @@ fn scan(place: &Place, options: &Options) -> Told {
         let others: Vec<_> = others
             .iter()
             .map(|kinds| {
-                scope.spawn(|| {
+                let run = || {
                     let line = connect(&[address], options).map(|(line, _)| line);
                     line.map(|line| ask(line, host, place, *kinds, options))
-                })
+                };
+                (run, thread::Builder::new().spawn_scoped(scope, run))
             })
             .collect();
         let mut all = vec![ask(line, host, place, *first, options)];
-        let others = others.into_iter().map(|other| other.join().ok().flatten());
+        // When the system gives no more threads, this one asks for the others in turn.
+        let others = others.into_iter().map(|(run, other)| match other {
+            Ok(other) => other.join().ok().flatten(),
+            Err(_) => run(),
+        });
         all.extend(others.map(Option::unwrap_or_default));
         all
     });

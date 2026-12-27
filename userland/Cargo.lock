@@ -6779,6 +6779,7 @@ dependencies = [
  "bu-cipher",
  "bu-diag",
  "bu-ssh",
+ "bu-sys",
 ]
 
 [[package]]

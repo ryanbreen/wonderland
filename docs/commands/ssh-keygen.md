@@ -4,7 +4,7 @@
 
 Make, show, change, convert, and certify keys for SSH, and sign files.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 32 of its [37 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 37 of its [39 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
 > **What's missing:** Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
@@ -366,6 +366,8 @@ It differs from the original here:
 - `-Y` verify refuses a signer whose certificate has a critical option that ssh-keygen does not know, as draft-ietf-sshm-cert asks, or whose certificate the authority did not sign. The original takes the first kind.
 - `-Y` sign makes no use of `-t`: a key of RSA signs with the hash of `-O` hashalg. The original ignores `-t` there too.
 - `-Y` sign asks before it writes over a FILE.sig that is a link to nothing.
+- `-Y` sign takes a locked key of PEM or PKCS8 without its `.pub` file. The original ends with an error.
+- `-Y` find-principals leaves out a name of a certificate that the line takes out with !, as `-Y` verify does. The original prints it.
 - `-Y` prints control characters in names as octal numbers, and tells why the list of `-r` cannot be read. The original refuses the signer then without a word.
 - A file of PEM or PKCS8 that cannot be read has an "invalid format" where the original names its library of ciphers.
 

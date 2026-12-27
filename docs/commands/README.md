@@ -719,7 +719,9 @@ Locales, time zones, and system queries.
 - [`ssh`](ssh.md): Log in on another computer, and run commands there
 - [`ssh-add`](ssh-add.md): Give private keys to the agent, and list or remove those that it has
 - [`ssh-agent`](ssh-agent.md): Keep private keys in memory, and sign with them for ssh
+- [`ssh-copy-id`](ssh-copy-id.md): Let your keys log in to an account on another computer
 - [`ssh-keygen`](ssh-keygen.md): Make, show, change, convert, and certify keys for SSH, and sign files
+- [`ssh-keyscan`](ssh-keyscan.md): Ask SSH servers for their host keys
 - [`sshd`](sshd.md): Serve SSH logins, commands, file transfers, and forwarding
 
 ### iproute2
@@ -979,8 +981,6 @@ Commands of our own, with no counterpart package.
 - [`battery`](battery.md): Run an integration battery and compare it with its goldens
 - [`bu`](bu.md): Run any Wonderland command from one program
 - [`fixtured`](fixtured.md): Serve canned network replies for tests
-- [`ssh-copy-id`](ssh-copy-id.md): Let your keys log in to an account on another computer
-- [`ssh-keyscan`](ssh-keyscan.md): Ask SSH servers for their host keys
 
 ## Files that the commands read
 

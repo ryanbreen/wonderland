@@ -483,6 +483,34 @@
       ],
       "source": "gnu",
       "fixture": "signatures"
+    },
+    {
+      "id": "sign-locked",
+      "argv": [
+        "-Y",
+        "sign",
+        "-n",
+        "file",
+        "-P",
+        "open sesame",
+        "-f",
+        "pem"
+      ],
+      "source": "manual",
+      "fixture": "keys"
+    },
+    {
+      "id": "find-excluded",
+      "argv": [
+        "-Y",
+        "find-principals",
+        "-f",
+        "excluded",
+        "-s",
+        "cert.sig"
+      ],
+      "source": "manual",
+      "fixture": "signatures"
     }
   ]
 }

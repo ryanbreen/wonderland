@@ -65,13 +65,13 @@ The lines come in the order of the operands. A comment with what the server call
   Print only the records with this hash: sha1 or sha256.
 
 - **`-H`**\
-  Print a hash in place of each name, so that someone who gets the file does not learn which servers you use.
+  Print a hash in place of each name, so that someone who gets the file does not learn which servers you use. The comments leave the name out too. It changes nothing with `-D`.
 
 - **`-p PORT`**\
   The port of the servers. Names in the output have the form \[HOST]:PORT, unless it is 22.
 
 - **`-T TIME`**\
-  How long a server can take to connect, and then between two answers: seconds, or numbers with s, m, h, d, or w after them. 5 seconds are usual.
+  How long a server can take to connect, and then between two answers: seconds, or numbers with s, m, h, d, or w after them. 5 seconds are usual. A connection ends after four times that, also when the server still sends something.
 
 - **`-4`**, **`-6`**\
   Use only IPv4, or only IPv6.
@@ -101,6 +101,7 @@ It differs from the original here:
 - `-O` with a hash that does not exist is an error. The original says so only when it prints a record, and leaves the record out.
 - `-D` with `-c` prints the records of the keys in the certificates. The original has no records for them.
 - Control characters in what a server calls itself are printed as octal numbers.
+- With `-H`, the original prints the names of the servers in the comments.
 
 ## Exit status
 

@@ -1,6 +1,10 @@
 //! The account on the other computer, which ssh(1) and sftp(1) reach.
 use super::{fatal, quoted, why, Exit, Options, Result};
 use bu_ssh::{log, own};
+use bu_sys::{
+    handlers::caught,
+    signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGTERM},
+};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -9,6 +13,8 @@ use std::{
     os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
+    thread,
+    time::Duration,
 };
 
 const USUAL: &[u8] = b".ssh/authorized_keys";
@@ -18,6 +24,12 @@ const ADD: &str = "cd && umask 077 && mkdir -p -- \"$1\" && \
 { if [ -s \"$2\" ] && [ -n \"$(tail -c 1 \"$2\")\" ]; then echo; fi && cat; } >>\"$2\" && \
 { if command -v restorecon >/dev/null 2>&1; then restorecon -F \"$1\" \"$2\"; fi; }";
 
+/// What stands behind the name of a file for the folder that locks it, and how often to try for that.
+const LOCK: &[u8] = b".lock";
+const TRIES: usize = 20;
+/// These end the program, but not before it has cleaned up at both ends.
+const ENDS: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
+
 pub struct Remote<'a> {
     options: &'a Options,
     /// A folder of our own on this computer, once it is needed.
@@ -25,6 +37,32 @@ pub struct Remote<'a> {
     count: usize,
     /// The socket of the connection that sftp uses, while it runs.
     shared: Option<OsString>,
+    /// The folder there that keeps others from the file, while it is ours.
+    lock: Option<Vec<u8>>,
+}
+/// An error once a signal came that ends the program.
+fn go_on() -> Result<()> {
+    match ENDS.iter().any(|signal| caught(*signal) > 0) {
+        true => Err(Exit),
+        false => Ok(()),
+    }
+}
+/// What ssh said about the key with this fingerprint: whether the server takes it, or nothing. Only
+/// the last server counts, as others can be on the way to it.
+fn taken(text: &str, mark: &str) -> Option<bool> {
+    let last = text.rsplit("debug1: Authenticating to ").next()?;
+    let said = |what: &str| {
+        let mut lines = last.lines().filter_map(|line| line.strip_prefix(what));
+        lines.any(|line| line.split(' ').any(|word| word == mark))
+    };
+    match said("debug1: Server accepts key: ") {
+        true => Some(true),
+        false => said("debug1: Offering public key: ").then_some(false),
+    }
+}
+/// Whether ssh says this only because it was asked to say more.
+fn is_noise(line: &str) -> bool {
+    line.starts_with("debug1: ") || line.starts_with("OpenSSH_")
 }
 fn stuck(error: &io::Error) -> Exit {
     fatal(&why(error))
@@ -45,6 +83,7 @@ impl<'a> Remote<'a> {
             folder: None,
             count: 0,
             shared: None,
+            lock: None,
         }
     }
     fn folder(&mut self) -> io::Result<&Path> {
@@ -52,6 +91,10 @@ impl<'a> Remote<'a> {
             let random: [u8; 8] = bu_cipher::random()?;
             let name = format!("ssh-copy-id.{:016x}", u64::from_le_bytes(random));
             let path = env::temp_dir().join(name);
+            // From now on there is something to remove. The programs that run hear these too.
+            for signal in ENDS {
+                let _ = sigaction(signal, Some(&Sigaction::counted()), None);
+            }
             fs::DirBuilder::new().mode(0o700).create(&path)?;
             self.folder = Some(path);
         }
@@ -103,36 +146,55 @@ impl<'a> Remote<'a> {
         }
         command.arg(&self.options.host);
     }
-    /// Whether the key opens the account already.
-    pub fn logs_in(&self, key: &Path) -> Result<bool> {
-        let mut command = self.ssh();
-        command.arg("-i").arg(key);
-        // An open connection that is shared would let any key in.
-        for option in [
-            "ControlPath=none",
-            "LogLevel=INFO",
-            "PreferredAuthentications=publickey",
-            "IdentitiesOnly=yes",
-        ] {
-            command.args(["-o", option]);
+    /// Whether the server takes the key already. `mark` is its fingerprint: a login alone says
+    /// nothing, because ssh also tries the keys that its configuration names.
+    pub fn logs_in(&self, key: &Path, mark: &str) -> Result<bool> {
+        // The agent can have another key that logs in before this one is offered. Without an agent
+        // this one is the first, and the server says whether it takes it before anybody signs.
+        for alone in [false, true] {
+            let mut command = self.ssh();
+            command.arg("-i").arg(key);
+            // An open connection that is shared would let any key in.
+            for option in [
+                "ControlPath=none",
+                "LogLevel=DEBUG",
+                "FingerprintHash=sha256",
+                "PreferredAuthentications=publickey",
+                "IdentitiesOnly=yes",
+            ] {
+                command.args(["-o", option]);
+            }
+            if alone {
+                command.args(["-o", "IdentityAgent=none", "-o", "BatchMode=yes"]);
+            }
+            self.there(&mut command);
+            command
+                .arg("exit")
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            let output = self.run(&mut command, None)?;
+            go_on()?;
+            let text = String::from_utf8_lossy(&output.stderr);
+            let taken = taken(&text, mark);
+            if alone || taken == Some(true) {
+                return Ok(taken == Some(true));
+            }
+            // ssh has this status for its own errors, and else that of the command, which ran.
+            let failed = output.status.code().is_none_or(|status| status == 255);
+            if failed {
+                let denied = ["Permission denied", "Too many authentication failures"];
+                if denied.iter().any(|words| text.contains(words)) {
+                    return Ok(false);
+                }
+                let lines = text.lines().filter(|line| !is_noise(line));
+                let lines: Vec<_> = lines.map(log::shown).collect();
+                return Err(fatal(&lines.join("\nERROR: ")));
+            }
+            if taken.is_some() {
+                break;
+            }
         }
-        self.there(&mut command);
-        command
-            .arg("exit")
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-        let output = self.run(&mut command, None)?;
-        // ssh has this status for its own errors, and else that of the command, which ran.
-        if output.status.code() != Some(255) {
-            return Ok(true);
-        }
-        let text = String::from_utf8_lossy(&output.stderr);
-        let denied = ["Permission denied", "Too many authentication failures"];
-        if denied.iter().any(|words| text.contains(words)) {
-            return Ok(false);
-        }
-        let lines: Vec<_> = text.lines().map(log::shown).collect();
-        Err(fatal(&lines.join("\nERROR: ")))
+        Ok(false)
     }
     fn target(&self) -> &[u8] {
         self.options.target.as_deref().unwrap_or(USUAL)
@@ -163,6 +225,8 @@ impl<'a> Remote<'a> {
         command
             .args(["-q", "-b", "-", "-o"])
             .arg(option)
+            // Without that connection, there is no server of this name to look for.
+            .args(["-o", "ProxyCommand=false"])
             .arg("shared");
         command.stdout(Stdio::piped());
         if !shown {
@@ -190,31 +254,16 @@ impl<'a> Remote<'a> {
                 "TMPDIR has a character that sftp cannot take in a name",
             ));
         }
-        // One connection for both steps, so that the password is asked once.
+        // One connection for all steps, so that the password is asked once.
         let socket = ours.join("ssh").into_os_string();
         let mut command = self.ssh();
         command.args(["-f", "-N", "-M", "-S"]).arg(&socket);
         self.there(&mut command);
+        self.shared = Some(socket);
         if !self.run(&mut command, None)?.status.success() {
             return Err(fatal("the keys were not added"));
         }
-        self.shared = Some(socket);
-        // What is there now. The list tells a file that cannot be read from one that is not there:
-        // to write a new one in its place would take away the keys that it has.
-        let batch = words(&[
-            b"-ls -1a \"",
-            &folder,
-            b"\"\n-get \"",
-            &target,
-            b"\" \"",
-            &place,
-            b"\"\n",
-        ]);
-        let output = self.sftp(&batch, false)?;
-        if !output.status.success() {
-            return Err(fatal("sftp did not work there"));
-        }
-        let listed = |name: &[u8]| {
+        let has = |output: &Output, name: &[u8]| {
             let mut lines = output.stdout.split(|byte| *byte == b'\n');
             lines.any(|line| {
                 let end = line.strip_suffix(name);
@@ -222,37 +271,105 @@ impl<'a> Remote<'a> {
                     && end.is_some_and(|start| start.is_empty() || start.ends_with(b"/"))
             })
         };
-        let mut all = match fs::read(&copy) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound && !listed(&name) => Vec::new(),
-            Err(_) => {
-                let shown = log::shown(&String::from_utf8_lossy(&target));
-                return Err(fatal(&format!("{shown} is there, and cannot be read")));
+        let failed = |why: &str| {
+            let shown = log::shown(&String::from_utf8_lossy(&target));
+            fatal(&format!("{shown} {why}"))
+        };
+        let list = words(&[b"-ls -1a \"", &folder, b"\"\n"]);
+        let look = |this: &Self| {
+            let output = this.sftp(&list, false)?;
+            match output.status.success() {
+                true => Ok(output),
+                false => Err(fatal("sftp did not work there")),
             }
         };
-        let is_new = all.is_empty();
+        if !has(&look(self)?, b".") {
+            let make = words(&[b"mkdir \"", &folder, b"\"\nchmod 700 \"", &folder, b"\"\n"]);
+            // Another one that runs now can have made it.
+            if !self.sftp(&make, true)?.status.success() && !has(&look(self)?, b".") {
+                return Err(fatal("the keys were not added"));
+            }
+        }
+        // Only one ssh-copy-id at a time reads the file and writes it: a server makes a folder for
+        // one of them.
+        let (lock, own) = ([&target[..], LOCK].concat(), [&name[..], LOCK].concat());
+        let take = words(&[b"mkdir \"", &lock, b"\"\n", &list]);
+        let (mut tries, mut free) = (0, 0);
+        let now = loop {
+            go_on()?;
+            let output = self.sftp(&take, false)?;
+            if output.status.success() {
+                self.lock = Some(lock);
+                break output;
+            }
+            if !has(&look(self)?, &own) {
+                // The other one can have ended just now, but not each time.
+                free += 1;
+                if free == 5 {
+                    return Err(failed("cannot be locked: its folder takes no new folder"));
+                }
+                continue;
+            }
+            tries += 1;
+            if tries == TRIES {
+                let lock = log::shown(&String::from_utf8_lossy(&lock));
+                return Err(failed(&format!(
+                    "is in use by another ssh-copy-id. If none runs, remove the folder {lock} there"
+                )));
+            }
+            thread::sleep(Duration::from_secs(1));
+        };
+        // A file that is there and cannot be read whole stays as it is.
+        let there = has(&now, &name);
+        let mut all = Vec::new();
+        if there {
+            let get = words(&[b"get \"", &target, b"\" \"", &place, b"\"\n"]);
+            if !self.sftp(&get, false)?.status.success() {
+                return Err(failed("is there, and cannot be read"));
+            }
+            all = fs::read(&copy).map_err(|error| stuck(&error))?;
+        }
         if all.last().is_some_and(|last| *last != b'\n') {
             all.push(b'\n');
         }
         all.extend(keys);
+        go_on()?;
         fs::write(&copy, &all).map_err(|error| stuck(&error))?;
-        let mut batch = Vec::new();
-        if !listed(b".") {
-            batch = words(&[b"mkdir \"", &folder, b"\"\nchmod 700 \"", &folder, b"\"\n"]);
+        // `reput` writes only what comes after the bytes that are there. So those stay, whatever
+        // happens on the way, and the file keeps its rights, its owner, and its place behind a link.
+        let mut batch = match there {
+            true => words(&[b"reput \"", &place, b"\" \"", &target, b"\"\n"]),
+            false => {
+                let put = [
+                    b"put \"",
+                    &place[..],
+                    b"\" \"",
+                    &target,
+                    b"\"\nchmod 600 \"",
+                ];
+                words(&[&put.concat(), &target, b"\"\n"])
+            }
+        };
+        // A program that knows nothing of the lock can have written at the same time.
+        let after = ours.join("after");
+        let place = after.as_os_str().as_bytes();
+        batch.extend(words(&[b"get \"", &target, b"\" \"", place, b"\"\n"]));
+        if !self.sftp(&batch, true)?.status.success() {
+            return Err(fatal("the keys were not added"));
         }
-        batch.extend(words(&[b"put \"", &place, b"\" \"", &target, b"\"\n"]));
-        if is_new {
-            batch.extend(words(&[b"chmod 600 \"", &target, b"\"\n"]));
-        }
-        if self.sftp(&batch, true)?.status.success() {
-            Ok(())
-        } else {
-            Err(fatal("the keys were not added"))
+        match fs::read(&after) {
+            Ok(text) if text == all => Ok(()),
+            _ => Err(failed(
+                "was changed by another program at the same time. Look at it before you try again",
+            )),
         }
     }
 }
 impl Drop for Remote<'_> {
     fn drop(&mut self) {
+        if let Some(lock) = self.lock.take() {
+            let _ = self.sftp(&[b"-rmdir \"", &lock[..], b"\"\n"].concat(), false);
+        }
         if let Some(socket) = self.shared.take() {
             let mut command = self.ssh();
             command.arg("-S").arg(socket).args(["-O", "exit", "shared"]);
@@ -292,4 +409,21 @@ fn the_other_shell_adds_the_keys_after_what_is_there() {
     let text = fs::read(&file).unwrap();
     fs::remove_dir_all(&home).unwrap();
     assert_eq!(text, b"one\ntwo\nthree\n");
+}
+
+#[test]
+fn another_key_that_logs_in_says_nothing_about_this_one() {
+    // What ssh of Debian 13 and ours write.
+    let old = "debug1: Offering public key: /k/a b ED25519 SHA256:old explicit\n\
+        debug1: Server accepts key: /k/a b ED25519 SHA256:old explicit\n\
+        Authenticated to web ([192.0.2.1]:22) using \"publickey\".\n";
+    let new = "debug1: Offering public key: new ED25519 SHA256:new explicit\n";
+    let begin = "debug1: Authenticating to web:22 as 'una'\n";
+    let yes = "debug1: Server accepts key: new ED25519 SHA256:new explicit\n";
+    let said = |parts: &[&str]| taken(&parts.concat(), "SHA256:new");
+    assert_eq!(said(&[begin, new, old]), Some(false));
+    assert_eq!(said(&[begin, old]), None);
+    assert_eq!(said(&[begin, new, yes]), Some(true));
+    // The computer on the way takes it, and the last one does not.
+    assert_eq!(said(&[begin, new, yes, begin, new, old]), Some(false));
 }

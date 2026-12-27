@@ -444,6 +444,10 @@ meantime. The original writes over that change. Other programs do not wait for s
 .IP \(bu 2
 \-Y sign asks before it writes over a FILE.sig that is a link to nothing.
 .IP \(bu 2
+\-Y sign takes a locked key of PEM or PKCS8 without its .pub file. The original ends with an error.
+.IP \(bu 2
+\-Y find\-principals leaves out a name of a certificate that the line takes out with !, as \-Y verify does. The original prints it.
+.IP \(bu 2
 \-Y prints control characters in names as octal numbers, and tells why the list of \-r cannot be read. The original refuses the signer then without a word.
 .IP \(bu 2
 A file of PEM or PKCS8 that cannot be read has an "invalid format" where the original names its library of ciphers.

@@ -178,6 +178,8 @@ struct Key {
     line: Vec<u8>,
     /// What ssh takes with -i: a private key, or the public half of one in the agent.
     try_with: Option<PathBuf>,
+    /// Its fingerprint.
+    mark: String,
 }
 
 /// The newest ~/.ssh/id*.pub that is no certificate.
@@ -197,8 +199,8 @@ fn newest(folder: &Path) -> Option<PathBuf> {
     found.sort_by(|one, two| two.0.cmp(&one.0).then_with(|| one.1.cmp(&two.1)));
     found.into_iter().next().map(|(_, path)| path)
 }
-/// The keys of the agent, if there is one that has any.
-fn of_the_agent() -> Vec<Vec<u8>> {
+/// The lines and the fingerprints of the keys of the agent, if there is one that has any.
+fn of_the_agent() -> Vec<(Vec<u8>, String)> {
     let socket = env::var_os("SSH_AUTH_SOCK").filter(|path| !path.is_empty());
     let Some(Ok(stream)) = socket.map(UnixStream::connect) else {
         return Vec::new();
@@ -216,12 +218,12 @@ fn of_the_agent() -> Vec<Vec<u8>> {
             line.push(b' ');
             line.extend(comment);
         }
-        Some(line)
+        Some((line, key::fingerprint(&blob)))
     };
     keys.into_iter().filter_map(one).collect()
 }
-/// The keys of the file, and the name of its private key, which `ssh -i` takes.
-fn of_a_file(file: &Path, force: bool) -> Result<(Vec<Key>, PathBuf)> {
+/// The keys of the file, the name of its private key, which `ssh -i` takes, and that of the file.
+fn of_a_file(file: &Path, force: bool) -> Result<(Vec<Key>, PathBuf, String)> {
     let public = if file.as_os_str().as_bytes().ends_with(b".pub") {
         file.to_owned()
     } else {
@@ -240,11 +242,12 @@ fn of_a_file(file: &Path, force: bool) -> Result<(Vec<Key>, PathBuf)> {
         private = Path::new(".").join(private);
     }
     // Options can stand in front of a key, and go along with it.
-    let is_key = |line: &&[u8]| {
+    let own = |line: &[u8]| {
         let key = key::line(line).or_else(|| key::line(granted::split(line).1));
-        key.is_some_and(|key| !Certificate::is(&key))
+        let key = key.filter(|key| !Certificate::is(key))?;
+        Some((line.to_vec(), key::fingerprint(&key)))
     };
-    let lines: Vec<_> = key::lines(&text).filter(is_key).collect();
+    let lines: Vec<_> = key::lines(&text).filter_map(own).collect();
     if lines.is_empty() {
         return Err(fatal(&format!("'{shown}' has no public key")));
     }
@@ -255,12 +258,13 @@ fn of_a_file(file: &Path, force: bool) -> Result<(Vec<Key>, PathBuf)> {
         );
         return Err(failed(&shown_private, &reason));
     }
-    let keys = lines.iter().enumerate().map(|(at, line)| Key {
-        line: line.to_vec(),
+    let keys = lines.into_iter().enumerate().map(|(at, (line, mark))| Key {
+        line,
+        mark,
         // The private key belongs to the first line, and says nothing about others.
         try_with: (at == 0).then(|| private.clone()),
     });
-    Ok((keys.collect(), private))
+    Ok((keys.collect(), private, shown))
 }
 
 fn run(words: &[Vec<u8>]) -> Result<()> {
@@ -278,10 +282,14 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
     let mut private = None;
     let mut source = String::from("the agent");
     if options.identity.is_none() {
-        for line in of_the_agent() {
+        for (line, mark) in of_the_agent() {
             let try_with = (!options.force).then(|| remote.public(&line)).transpose();
             let try_with = try_with.map_err(|error| fatal(&why(&error)))?;
-            keys.push(Key { line, try_with });
+            keys.push(Key {
+                line,
+                try_with,
+                mark,
+            });
         }
     }
     if keys.is_empty() {
@@ -294,10 +302,7 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
         if options.identity.is_some() {
             private = Some(found.1);
         }
-        source = log::shown(&format!(
-            "\"{}\"",
-            file::beside(&file.with_extension(""), ".pub").display()
-        ));
+        source = format!("\"{}\"", found.2);
     }
     info(&format!("Source of key(s) to be installed: {source}"));
     if !options.force {
@@ -305,7 +310,7 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
         let mut left = Vec::new();
         for key in keys {
             let there = match &key.try_with {
-                Some(file) => remote.logs_in(file)?,
+                Some(file) => remote.logs_in(file, &key.mark)?,
                 None => false,
             };
             if !there {
