@@ -1,0 +1,41 @@
+error: program not running
+Breakpoint 1 set at file `flow.awk', line 5
+Starting program:
+Stopping in BEGIN ...
+Breakpoint 1, deep(n, arr, i, t) at `flow.awk':5
+5           for (i = 1; i <= n; i++) {
+6               t += i
+7               arr[i] = t
+17          while (t < 8)
+18          switch (t) {
+19          case 8:
+20              t = add(t, 1)
+add(a, b) at `flow.awk':2
+2           return a + b
+Run until return from #0	 add(a, b) at `flow.awk':2
+Returned value = 9
+deep(n, arr, i, t) at `flow.awk':20
+20              t = add(t, 1)
+main() at `flow.awk':38
+38          x = deep(3, z)
+Breakpoint 2 set at file `flow.awk', line 2
+'finish' not meaningful in the outermost frame main()
+Breakpoint 2, add(a, b) at `flow.awk':2
+2           return a + b
+#1	in main() at `flow.awk':39
+39          y = x ? add(1, 2) : 5; w = 3
+'finish' not meaningful in the outermost frame main()
+main() at `flow.awk':39
+39          y = x ? add(1, 2) : 5; w = 3
+40          printf "%s %s\n", x, y
+50 3
+range 3 three
+Stopping in Rule ...
+45      { sub(/o/, "0"); $2 = "new"; n++ }
+range skip me
+skip me
+Stopping in END ...
+46      END { print n; exit 3 }
+3
+Program exited normally with exit value: 3
+error: program not running

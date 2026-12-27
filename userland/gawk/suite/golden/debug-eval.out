@@ -1,0 +1,27 @@
+Breakpoint 1 set at file `eval.awk', line 14
+Starting program:
+Stopping in Rule ...
+Breakpoint 1, main() at `eval.awk':14
+14          x = $2
+error: `getline' not allowed in current context; statement ignored
+n = 1
+$0 = "3 three"
+error: `next' not allowed in current context; statement ignored
+error: `exit' not allowed in current context; statement ignored
+error: `nextfile' not allowed in current context; statement ignored
+stays 2
+Watchpoint 2: x
+Watchpoint 2: x
+  Old value: untyped variable
+  New value: "three"
+main() at `eval.awk':15
+15          y = "ME" ~ /me/
+Not stopped at any breakpoint; argument ignored.
+3 three 0
+Breakpoint 1, main() at `eval.awk':14
+14          x = $2
+Watchpoint 2: x
+  Old value: "three"
+  New value: "me"
+main() at `eval.awk':15
+15          y = "ME" ~ /me/

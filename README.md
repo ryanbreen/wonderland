@@ -9,7 +9,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **924,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **928,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **More than 15,500 test cases.** For more than 14,200 of them, the expected output was
   recorded by running the real tool.
@@ -186,9 +186,9 @@ their own right:
   `pushd`, `read`, and `type`, and completes names, properties, and arguments with Tab, by
   rules of `complete` whose words a function can give.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input,
-  arithmetic of any precision, TCP and UDP connections, profiles, editing in place, a
-  sandbox mode, and warnings about likely mistakes (`--lint`). `--posix` and
-  `--traditional` turn its extensions off.
+  arithmetic of any precision, TCP and UDP connections, profiles, a debugger (`-D`),
+  editing in place, a sandbox mode, and warnings about likely mistakes (`--lint`).
+  `--posix` and `--traditional` turn its extensions off.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
@@ -341,7 +341,7 @@ stand:
   `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 9,236 options and modes](tools/breplay/options.tsv), and
-  5,568 of them (60.3%) are used in at least one test. For the ones people use every day,
+  5,569 of them (60.3%) are used in at least one test. For the ones people use every day,
   it's 89%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -367,7 +367,7 @@ either, it isn't here.
 | [`info`](docs/commands/info.md) | More than one window, searching as you type, repeat counts, and settings files. |
 | [`iconv`](docs/commands/iconv.md) | Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. |
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
-| [`awk`](docs/commands/awk.md) | The debugger, and tracing with `-I`. |
+| [`awk`](docs/commands/awk.md) | Tracing with `-I`, and the debugger's commands for single inner instructions. |
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
@@ -642,12 +642,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,608 cases. bcapture records the 14,370 marked
+The suites' manifests hold 15,619 cases. bcapture records the 14,381 marked
 `"source":"gnu"`, and the 1,238 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,965 rows, for 592 commands: 14,823 name a pinned reference
+ORACLE files hold 14,976 rows, for 592 commands: 14,834 name a pinned reference
 program (508 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,608
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,619
 cases have no ORACLE row (681 of the 1,238 marked `manual`).
 <!-- goldens: end -->
 

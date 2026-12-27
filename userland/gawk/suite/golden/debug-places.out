@@ -1,0 +1,106 @@
+Source file (lines): p.awk (27)
+Source file (lines): lib.awk (4)
+All defined functions:
+
+add(a, b) in file `lib.awk', line 1
+fact(n, r) in file `p.awk', line 9
+1       function add(a, b) {
+2           return a + b
+3       }
+4       END { exit add(1, 2) }
+error: line number 5 out of range; `lib.awk' has 4 lines
+Current source file: lib.awk
+Number of lines: 4
+Breakpoint 1 set at file `p.awk', line 12
+Breakpoint 2 set at file `lib.awk', line 2
+error: no such function - `nosuch'
+error: line number 99 in file `lib.awk' is out of range
+Breakpoint 3 set at file `p.awk', line 21
+Note: breakpoint 3 (enabled), also set at p.awk:21Breakpoint 4 set at file `p.awk', line 21
+error: no symbol `nosuch' in current context
+breakpoint 4 set at file `p.awk', line 21 is unconditional
+2       BEGIN {
+3           total = 0
+4           name = "start"
+5           list["a"] = 1; list["b"] = "two"
+6           print "begin"
+7       }
+8       
+9       function fact(n,    r) {
+10          if (n <= 1)
+11              return 1
+12  :b      r = n * fact(n - 1)
+13          return r
+14      }
+15      
+16      /skip/ { next }
+Will ignore next 1 crossing(s) of breakpoint 1.
+error: condition: invalid breakpoint/watchpoint number
+Number  Disp  Enabled  Location
+
+1       keep  yes      file p.awk, line #12
+	ignore next 1 hit(s)
+2       keep  yes      file lib.awk, line #2
+	stop condition: b == 2
+3       del   yes      file p.awk, line #21
+4       keep  yes      file p.awk, line #21
+Starting program:
+begin
+Stopping in Rule ...
+Breakpoint 1, fact(n, r) at `p.awk':12
+12          r = n * fact(n - 1)
+#0	 fact(n, r) at `p.awk':12
+#1	in fact(n, r) at `p.awk':12
+#2	in main() at `p.awk':20
+#1	in fact(n, r) at `p.awk':12
+12          r = n * fact(n - 1)
+r = untyped variable
+#2	in main() at `p.awk':20
+20          f = fact(x)
+Current frame: #2	in main() at `p.awk':20
+Caller of frame: #1	in fact(n, r) at `p.awk':12
+14      }
+15      
+16      /skip/ { next }
+17      
+18      {
+19          x = $1 + 0
+20          f = fact(x)
+21  :b      total += f
+22          print x, f
+23      }
+24      
+25      END {
+26          print "total", total
+27      }
+Breakpoint 5 set at file `p.awk', line 20
+Deleted breakpoint 5
+#1	in fact(n, r) at `p.awk':12
+12          r = n * fact(n - 1)
+Current frame: #1	in fact(n, r) at `p.awk':12
+Called by frame: #2	in main() at `p.awk':20
+Caller of frame: #0	 fact(n, r) at `p.awk':12
+error: invalid breakpoint number
+Breakpoint 3, main() at `p.awk':21
+21          total += f
+Number  Disp  Enabled  Location
+
+1       keep  yes      file p.awk, line #12
+	number of hits = 1
+2       keep  yes      file lib.awk, line #2
+	stop condition: b == 2
+3       keep  yes      file p.awk, line #21
+	number of hits = 1
+4       keep  yes      file p.awk, line #21
+Breakpoint 4, main() at `p.awk':21
+21          total += f
+Deleted breakpoint 1
+No breakpoint at file `p.awk', line #12
+No breakpoint(s) at entry to function `fact'
+3 6
+Breakpoint 3, main() at `p.awk':21
+21          total += f
+#0	 main() at `p.awk':21
+None in main().
+Auto-display variables:
+

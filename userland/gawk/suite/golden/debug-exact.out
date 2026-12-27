@@ -1,0 +1,36 @@
+Breakpoint 1 set at file `exact.awk', line 3
+Starting program:
+Stopping in BEGIN ...
+Breakpoint 1, main() at `exact.awk':3
+3           x = x + 1e-30
+u = 1e+400
+v = 0.1
+w = "0x11"
+Watchpoint 2: x
+Watchpoint 2: x
+  Old value: 1
+  New value: 1
+main() at `exact.awk':4
+4           y = 0.1
+5           z = 2 ^ 70
+6           print x, y, z
+y = 0.1
+z = 1180591620717411303424
+x = 18446744073709551615
+18446744073709551615
+x = -9007199254740993
+-9007199254740993
+18446744073709551615 9007199254740993
+x = 100000000000000000000000
+ROUNDMODE = "Z"
+PREC = 53
+y = 0.099999999999999991
+v = 1.0999999999999998
+x = 9007199254740992
+9007199254740992
+ROUNDMODE = "U"
+x = -9007199254740994
+-9007199254740994
+x = 9007199254740994
+9007199254740994
+x = -0
