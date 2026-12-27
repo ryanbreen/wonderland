@@ -332,6 +332,10 @@ impl Reader<'_> {
         }
         let opened = self.logs.open(None);
         opened.map_err(|text| Fault::Placed(Level::Emerg, text))?;
+        if let Some(zone) = self.zones.iter().find(|zone| zone.size.is_none()) {
+            let name = crate::log::shown(&zone.name);
+            return fail(&format!("zero size shared memory zone \"{name}\""));
+        }
         Ok(furnished)
     }
     /// Give each block what it takes from the one around it.

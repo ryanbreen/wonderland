@@ -197,8 +197,8 @@ impl Memory {
         let mut memory = Self::default();
         for zone in zones {
             let name = shown(&zone.name);
-            let size = zone.size;
-            let size = size.ok_or_else(|| format!("zero size shared memory zone \"{name}\""))?;
+            // One without a size ends the reading later, behind what is said of the syntax.
+            let size = zone.size.unwrap_or(1);
             let Some((text, key, period)) = &zone.key else {
                 memory.limits.push(None);
                 let zones = before.iter().flat_map(|before| &before.zones);
