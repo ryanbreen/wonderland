@@ -8,3 +8,23 @@ b 'BASH_XTRACEFD=77; echo $?'
 b 'exec 8</dev/null; BASH_XTRACEFD=8; echo $?'
 printf '%s\n' 'BASH_XTRACEFD=255; unset BASH_XTRACEFD' 'echo on' > s
 b 'bash s'
+# Another number leaves the old file open. The end of the variable closes it.
+b 'exec 7>a 8>b; BASH_XTRACEFD=7; set -x; : one; BASH_XTRACEFD=8; : two; echo on >&7; unset BASH_XTRACEFD; set +x; echo on >&8; cat a b'
+b 'BASH_XTRACEFD=1; BASH_XTRACEFD=2; echo c'
+b 'f() { local BASH_XTRACEFD=8; : in; }; exec 7>a 8>b; BASH_XTRACEFD=" 7"; set -x; f; : out; set +x; cat a; echo; cat b'
+# When a redirection closes the file of the trace, it goes to the standard error from then on.
+b 'exec 7>a; BASH_XTRACEFD=7; set -x; : one; exec 7>&-; : two; exec 7>b; : three; unset BASH_XTRACEFD; set +x; echo on >&7; cat a; echo; cat b'
+b 'exec 7>a; BASH_XTRACEFD=7; set -x; { : in; } 7>b; { : closed; } 7>&-; : after; set +x; cat a; echo; cat b'
+# What another process closes stays the file of the trace here.
+b 'exec 7>a; BASH_XTRACEFD=7; set -x; cat 7>&- < none; cat 7>&- < /dev/null; no-such 7>&-; command cat 7>&- < /dev/null; (: in) 7>&-; x=$(cat 7>&- < /dev/null); 7>&- < none; : after; set +x; cat a'
+b 'exec 7>a; BASH_XTRACEFD=7; set -x; 7>&-; : after; set +x; cat a'
+b 'exec 2> /dev/null; BASH_XTRACEFD=1; x=$(sleep 0 >&-); set -x; : after'
+# After a function, a variable without a value ends the trace there, and so does none.
+for d in 'declare BASH_XTRACEFD' : 'export BASH_XTRACEFD'; do
+  b "$d; exec 7>a"'; f() { local BASH_XTRACEFD=7; set -x; : in; }; f; : out; set +x; echo on >&7; cat a'
+done
+b 'declare BASH_XTRACEFD; exec 7>a; set -x; BASH_XTRACEFD=7 eval ": in"; : out; set +x; echo on >&7; cat a'
+# After a command that closed the file of its own BASH_XTRACEFD, the trace goes where it went before.
+b 'exec 7>a 8>b; BASH_XTRACEFD=7; BASH_XTRACEFD=8 command true 8>&-; set -x; : after; set +x; cat a; echo; cat b'
+b 'exec 7>a 8>b; BASH_XTRACEFD=7; BASH_XTRACEFD=8 command /usr/bin/true 8>&-; set -x; : after; set +x; cat a; echo; cat b'
+b 'exec 8>b; BASH_XTRACEFD=8 command /usr/bin/true 8>&-; set -x; : after; set +x; cat b'

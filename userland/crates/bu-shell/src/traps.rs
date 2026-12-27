@@ -9,10 +9,11 @@ use crate::{
 use bu_diag::TROUBLE;
 use bu_sys::{
     handlers::caught,
+    real_time,
     signal::{
-        self, kill, sigaction, signame, Sigaction, Signal, SignalSet, SIGABRT, SIGALRM, SIGBUS,
-        SIGCHLD, SIGHUP, SIGINT, SIGIO, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSTOP, SIGTERM,
-        SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIGWINCH, SIG_IGN,
+        kill, sigaction, signame, Sigaction, Signal, SignalSet, SIGABRT, SIGALRM, SIGBUS, SIGCHLD,
+        SIGHUP, SIGINT, SIGIO, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSTOP, SIGTERM, SIGTSTP,
+        SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIGWINCH, SIG_IGN,
     },
 };
 use std::{borrow::Cow, collections::BTreeMap, ops::RangeInclusive};
@@ -100,21 +101,14 @@ pub struct Traps {
 /// The name of a condition without its prefix. A real-time signal is named
 /// from the nearer end of their range, and a signal without a name is its number.
 pub fn name(number: i32) -> Cow<'static, str> {
-    let range = signal::real_time();
-    let (first, last) = (*range.start(), *range.end());
     if number == EXIT {
         return "EXIT".into();
     }
     if let Some((_, name)) = PSEUDO.iter().find(|(own, _)| *own == number) {
         return (*name).into();
     }
-    if range.contains(&number) {
-        return match (number - first, last - number) {
-            (0, _) => "RTMIN".into(),
-            (_, 0) => "RTMAX".into(),
-            (up, _) if up <= (last - first) / 2 => format!("RTMIN+{up}").into(),
-            (_, down) => format!("RTMAX-{down}").into(),
-        };
+    if let Some(name) = real_time::name(number) {
+        return name.into();
     }
     let name = signame(number);
     if name.ends_with("UNKNOWN") {
@@ -140,7 +134,7 @@ pub fn signal_table() -> String {
 
 /// The signals that have names here, in order.
 pub fn named() -> impl Iterator<Item = i32> {
-    let range = signal::real_time();
+    let range = real_time::range();
     SIGNALS.filter(move |&n| {
         range.contains(&n) || Signal::from_number(n).is_some() && !signame(n).ends_with("UNKNOWN")
     })
@@ -154,29 +148,6 @@ pub fn conditions() -> Vec<Bytes> {
         .chain(signals)
         .chain(others)
         .collect()
-}
-
-/// A real-time signal from its distance to either end of their range.
-fn real_time(name: &[u8]) -> Option<i32> {
-    let range = signal::real_time();
-    let (base, sign, distance) = match (name.strip_prefix(b"RTMIN"), name.strip_prefix(b"RTMAX")) {
-        (Some(rest), _) => (*range.start(), b'+', rest),
-        (_, Some(rest)) => (*range.end(), b'-', rest),
-        _ => return None,
-    };
-    let distance = match distance.split_first() {
-        None => 0,
-        Some((&first, digits)) if first == sign && digits.iter().all(u8::is_ascii_digit) => {
-            std::str::from_utf8(digits).ok()?.parse().ok()?
-        }
-        Some(_) => return None,
-    };
-    let number = if sign == b'+' {
-        base.checked_add(distance)?
-    } else {
-        base.checked_sub(distance)?
-    };
-    range.contains(&number).then_some(number)
 }
 
 /// Whether the C library keeps the signal for itself. The kernel refuses an
@@ -201,7 +172,10 @@ pub fn parse(word: &[u8]) -> Option<i32> {
         b"CLD" => Some(SIGCHLD),
         b"IOT" => Some(SIGABRT),
         b"IO" | b"POLL" => Some(SIGIO),
-        short => real_time(short).or_else(|| named().find(|&n| name(n).as_bytes() == short)),
+        short => std::str::from_utf8(short)
+            .ok()
+            .and_then(real_time::number)
+            .or_else(|| named().find(|&n| name(n).as_bytes() == short)),
     }
 }
 

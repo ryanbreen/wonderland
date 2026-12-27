@@ -193,7 +193,8 @@ fn installed_names_match_list_and_preserve_existing_files() {
         };
         let result = install();
         assert!(result.status.success(), "{result:?}");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), names.len() + 1);
+        // The other two are bin and rbash, the name of bash that --list leaves out.
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), names.len() + 2);
         for name in &names {
             let path = dir.join(name);
             assert!(path.is_file());
@@ -204,6 +205,19 @@ fn installed_names_match_list_and_preserve_existing_files() {
             .status()
             .unwrap()
             .success());
+        // The link says that it is restricted, and not the name that a program gives it. On
+        // FreeBSD, a name of a command counts through a hard link.
+        let named = cfg!(target_os = "freebsd") && mode == "--hardlink";
+        for name in ["rbash", "bash", "-bash"] {
+            let mut restricted = Command::new(dir.join("rbash"));
+            let restricted = restricted
+                .arg0(name)
+                .args(["--noprofile", "-c", "echo $0; cd /"]);
+            let restricted = restricted.output().unwrap();
+            let status = i32::from(name == "rbash" || !named);
+            assert_eq!(restricted.status.code(), Some(status), "{restricted:?}");
+            assert_eq!(restricted.stdout, format!("{name}\n").as_bytes());
+        }
         assert_eq!(
             Command::new(dir.join("false")).status().unwrap().code(),
             Some(1)
@@ -212,7 +226,7 @@ fn installed_names_match_list_and_preserve_existing_files() {
         fs::remove_file(dir.join("yes")).unwrap();
         let again = install();
         assert!(again.status.success(), "{again:?}");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), names.len() + 1);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), names.len() + 2);
         // It never replaces anything else, not even a link to another program.
         let first = dir.join(names[0]);
         let refused = format!(

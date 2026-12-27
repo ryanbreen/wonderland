@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 268 of its [270 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 269 of its [271 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -114,6 +114,9 @@ The shell sets `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ALIASES`, `BASH_ARGC`, `BASH
 
 - **`BASH_ARGC`**, **`BASH_ARGV`**\
   The number of arguments of each function call and each file of `source`, the innermost first, and all of the arguments, the last one first. The calls are there only while `extdebug` is on. The parameters of the script are the last ones, as they are when a command outside every function first uses one of the two, or turns `extdebug` on.
+
+- **`BASH_XTRACEFD`**\
+  The number of an open file for the trace of `set -x`, in place of the standard error. Another number leaves the file before it open, and the end of the variable closes the file, unless that is the standard error. When a redirection closes it, the trace goes to the standard error again. One of a program or of a list in ( ) closes it only for that.
 
 - **`GLOBIGNORE`**\
   Patterns, with colons between them, for names that no pathname pattern finds. A new value also turns on `dotglob`, and without the variable that is off. A value from the environment does not count.
@@ -562,6 +565,13 @@ Different from bash:
 - A program that a function runs never gets a variable whose local one is an array. The original can still give it the value from outside, or text that starts with `NAME=`.
 - In a call with `NAME=VALUE` before it, `declare -g NAME=VALUE` is for the global variable also when that is an array. The original then changes the one of the call.
 - Text that names a subscript, as in `read 'a[$(date)]'` or in the value of a name reference, does not run commands, and is an error.
+- After `BASH_XTRACEFD=2`, `unset BASH_XTRACEFD` leaves the standard error open. The original closes it.
+- In { prog `</dev/fd/10`; } \<a, the number 10 is not open. The original keeps the input from before the group there, and prog reads that.
+- A \$( ) in `PS4` does not see `x=1` in the trace of `x=1` prog.
+- `declare -in r=x` makes a reference to x. The original fails, and makes no variable.
+- `LINENO` in the action of a trap for RETURN is the line of the call, also for a function whose body is ( ) or an `if`. The original has other numbers there.
+- `hash -l` lists the commands by name. In the original, the order has no meaning.
+- In a prompt, \\" keeps its backslash.
 
 ## Exit status
 

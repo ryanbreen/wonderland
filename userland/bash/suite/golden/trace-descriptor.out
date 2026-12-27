@@ -25,3 +25,88 @@ bash: line 1: BASH_XTRACEFD: 8: cannot open as FILE
 s: line 1: BASH_XTRACEFD: 255: cannot open as FILE
 on
 = 0
++ set +x
+bash: line 1: 8: Bad file descriptor
++ : one
++ BASH_XTRACEFD=8
+on
++ : two
++ echo on
++ unset BASH_XTRACEFD
+= 0
+c
+= 0
++ f
++ local BASH_XTRACEFD=8
++ : out
++ set +x
+
++ : in
+= 0
++ : two
++ exec
++ : three
++ unset BASH_XTRACEFD
++ set +x
++ : one
++ exec
+
+on
+= 0
++ : closed
++ : after
++ set +x
+
++ : in
+= 0
+bash: line 1: none: No such file or directory
+bash: line 1: no-such: command not found
++ : in
+bash: line 1: none: No such file or directory
++ cat
++ cat
++ no-such
++ command cat
+++ cat
++ x=
++ : after
++ set +x
+= 0
++ : after
++ set +x
+= 0
++ : after
+= 0
++ : out
++ set +x
+bash: line 1: 7: Bad file descriptor
++ : in
+= 0
++ : out
++ set +x
+bash: line 1: 7: Bad file descriptor
++ : in
+= 0
++ : out
++ set +x
+bash: line 1: 7: Bad file descriptor
++ : in
+= 0
++ : out
++ set +x
+bash: line 1: 7: Bad file descriptor
++ BASH_XTRACEFD=7
++ eval ': in'
+++ : in
+= 0
++ : after
++ set +x
+
+= 0
++ : after
++ set +x
+
+= 0
++ : after
++ set +x
+= 0

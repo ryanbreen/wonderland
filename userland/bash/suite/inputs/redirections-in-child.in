@@ -34,3 +34,6 @@ piped() { while read -r line; do echo "piped $line"; done; }
 v=$(echo e >&2) echo a 2>&1 | piped; echo out | { v=$(cat) bash -c 'cat; echo "$v"' <<< in; }
 # What a redirection runs never meets the assignments before the command, however deep it is.
 x=outer; f() { cat; echo $x; }; g() { local x; echo "g$x"; }; x=inner f <<< "$(cat <<< "$x"; echo $x; g; echo $x; y=3 g <<< 1; x=two f <<< "$x"; cat <<< "$(cat <<< $x)"; unset x; echo "[$x]")"; x=inner cat <<< "$(unset x; echo "[$x]")"
+# What a redirection replaces cannot be opened by the number of a copy that the shell keeps.
+echo new > new; cat 2> /dev/null < new < /dev/fd/10; echo "$?"
+x=1 cat 2> /dev/null < new < /dev/fd/10; echo "$?"

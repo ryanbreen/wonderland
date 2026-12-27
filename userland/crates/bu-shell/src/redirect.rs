@@ -102,6 +102,7 @@ impl Shell {
             self.saved.push(Saved {
                 fd: number,
                 copy: None,
+                traced: false,
             });
         }
         Ok(true)
@@ -204,7 +205,11 @@ impl Shell {
                 let from = file.into_raw_fd();
                 // The file can open on the very number it is meant for.
                 let done = if from == fd {
-                    self.saved.push(Saved { fd, copy: None });
+                    self.saved.push(Saved {
+                        fd,
+                        copy: None,
+                        traced: false,
+                    });
                     sys::replace(from, fd)
                 } else {
                     let done = self.save(fd).and_then(|()| sys::replace(from, fd));
@@ -515,6 +520,7 @@ impl Shell {
             let saved = self.save(fd);
             if saved.is_ok() {
                 sys::close(fd);
+                self.lose_trace(fd);
             }
             return self.report(fd, saved);
         }
@@ -556,7 +562,11 @@ impl Shell {
             Ok(_) => Some(copy(fd)?),
             Err(_) => None,
         };
-        self.saved.push(Saved { fd, copy });
+        self.saved.push(Saved {
+            fd,
+            copy,
+            traced: false,
+        });
         Ok(())
     }
 
@@ -609,11 +619,12 @@ fn can_name_descriptor(name: &[u8]) -> bool {
             .any(Path::is_symlink)
 }
 
-/// The number of a descriptor, which has only digits.
+/// The number of a descriptor, which has only digits. One that is too large is
+/// that of no open file.
 fn descriptor(text: &[u8]) -> Option<i32> {
-    let digits = text.iter().all(u8::is_ascii_digit);
+    let digits = !text.is_empty() && text.iter().all(u8::is_ascii_digit);
     let text = std::str::from_utf8(text).ok().filter(|_| digits)?;
-    text.parse().ok()
+    Some(text.parse().unwrap_or(i32::MAX))
 }
 
 /// Copy an open descriptor out of the script's way.

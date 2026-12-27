@@ -133,13 +133,21 @@ fn main() -> ExitCode {
             _ => name = command,
         }
     }
+    let restricted = name == OsStr::from_bytes(RESTRICTED);
     let Some((_, _, entry)) = find(name) else {
         let _ =
             io::stderr().write_all(&[b"bu: unknown command: ", name.as_bytes(), b"\n"].concat());
         return ExitCode::from(127);
     };
+    if restricted {
+        // A link has this name, whatever name the program that started it gave.
+        argv.insert(1, "--restricted".into());
+    }
     entry(argv.into_iter())
 }
+
+/// The other name of bash(1), which starts it restricted. --install links it too.
+const RESTRICTED: &[u8] = b"rbash";
 
 /// The command of a name.
 fn find(name: &OsStr) -> Option<&'static Command> {
@@ -147,6 +155,7 @@ fn find(name: &OsStr) -> Option<&'static Command> {
     // put another sh ahead of the system's.
     let name = match name.as_bytes() {
         b"sh" | b"ash" => OsStr::new("psh"),
+        RESTRICTED => OsStr::new("bash"),
         _ => name,
     };
     COMMANDS.iter().find(|(key, ..)| name == *key)
@@ -195,7 +204,9 @@ fn install(dir: &Path, hard: bool, privileged: bool, object_tools: bool) -> io::
         (privileged || !PRIVILEGED.contains(&name))
             && (object_tools || !OBJECT_TOOLS.contains(&name))
     };
-    for (name, ..) in COMMANDS.iter().filter(|(name, ..)| wanted(name)) {
+    let names = COMMANDS.iter().map(|(name, ..)| *name);
+    let names = names.filter(|name| wanted(name)).map(OsStr::new);
+    for name in names.chain([OsStr::from_bytes(RESTRICTED)]) {
         let dest = dir.join(name);
         match link(&dest) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}

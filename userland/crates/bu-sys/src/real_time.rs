@@ -5,11 +5,11 @@ use std::ops::RangeInclusive;
 /// The one linked here can keep more of them for itself, and a name has to mean the same
 /// signal to every program.
 #[cfg(target_os = "linux")]
-fn range() -> RangeInclusive<i32> {
+pub fn range() -> RangeInclusive<i32> {
     34..=64
 }
 #[cfg(not(target_os = "linux"))]
-fn range() -> RangeInclusive<i32> {
+pub fn range() -> RangeInclusive<i32> {
     crate::signal::real_time()
 }
 

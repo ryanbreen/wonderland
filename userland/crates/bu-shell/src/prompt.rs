@@ -134,6 +134,7 @@ impl Shell {
         }
         let mut out = Vec::new();
         let mut at = 0;
+        let expands = self.toggles.is(Toggle::PromptVars);
         while let Some(&b) = text.get(at) {
             at += 1;
             if b != b'\\' {
@@ -145,6 +146,9 @@ impl Shell {
                 break;
             };
             at += 1;
+            // What these stand for counts as if it were in the text, inside double quotes: the
+            // backslash of `\\$` keeps the `$`, and one before a newline joins the lines.
+            let raw = matches!(letter, b'\\' | b'\n' | b'"' | b'0'..=b'7') && expands;
             let time = |format: &[u8]| self.format_time(now(), format);
             let value: Bytes = match letter {
                 b'a' => vec![7],
@@ -152,8 +156,6 @@ impl Shell {
                 b'n' => vec![b'\n'],
                 b'r' => vec![b'\r'],
                 b'\\' => vec![b'\\'],
-                // As in double quotes, a line goes on here.
-                b'\n' if self.toggles.is(Toggle::PromptVars) => Vec::new(),
                 // These mark text without a width, for the editor of lines.
                 // Only a shell with prompts has the marks for its editor.
                 b'[' | b']' if !self.session => Vec::new(),
@@ -212,9 +214,13 @@ impl Shell {
                 }
                 other => vec![b'\\', other],
             };
-            literal(&mut out, &value);
+            if raw {
+                out.extend(value);
+            } else {
+                literal(&mut out, &value);
+            }
         }
-        if !self.toggles.is(Toggle::PromptVars) {
+        if !expands {
             return Ok(unprotected(out));
         }
         self.expand_or_keep(out)

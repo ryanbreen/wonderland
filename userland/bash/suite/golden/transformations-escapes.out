@@ -5,3 +5,18 @@ a"b"c'd|
 |
 	1 x	y|
 ABCAbcabc
+$h|
+\V|
+$ |
+\|
+a\b|
+$(echo q)|
+\qV|
+$h|
+V|
+z|
+ab|
+ab|
+a\
+b|
+V|
