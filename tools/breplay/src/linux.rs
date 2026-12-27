@@ -577,6 +577,10 @@ pub fn command(
     if crate::shell(program, case) {
         allow(&rules, Path::new("/bin/sh"), READ_FILE | EXECUTE)?;
     }
+    if program == "bsh" {
+        // After eval, env writes the variables of sh for the shell.
+        allow(&rules, Path::new("/usr/bin/env"), READ_FILE | EXECUTE)?;
+    }
     // open(2): O_PATH names the device without opening it. The runner
     // may have no controlling terminal when it registers /dev/tty.
     for (device, name) in [(c"/dev/null", "/dev/null"), (c"/dev/tty", "/dev/tty")] {
