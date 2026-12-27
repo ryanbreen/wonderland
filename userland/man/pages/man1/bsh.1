@@ -77,8 +77,8 @@ These have the meaning that they have in sh:
 Quotes, and a backslash before one character.
 .TP
 .BR $NAME ", " ${NAME} ", " $?
-A variable of the environment, and the status of the last command. The value stays one word, also
-if it has blanks.
+A variable of the environment, and the status of the last command, also in a line that goes to sh.
+The value stays one word, also if it has blanks.
 .TP
 .BR * ", " ? ", " [...] ", " ~
 Names of files, and the home directory of you or, with a name after it, of someone else. ~+ is the
@@ -110,7 +110,9 @@ A line with more of the language of sh, such as
 .B $(date)
 or a
 .B NAME=value
-before a command, goes to another shell as it is, and changes nothing in bsh. That shell is
+before a command, as in
+.BR "n=7 env" ,
+goes to another shell as it is, and changes nothing in bsh. That shell is
 .BR bash (1)
 if it is in
 .BR PATH ,
@@ -128,7 +130,8 @@ ${...} stays here if one of its commands is one of the shell that can change it,
 Then sh gives only the text of these parts. Without quotes it is taken apart at blanks, except in a
 value for
 .BR export ,
-and it is no pattern. If a line for sh is not finished, as with
+and it is no pattern. A part that gives a variable a value, as ${NAME:=text} does, is an error in such a line,
+because each part has an sh of its own, and the rest of the line would not see the value. If a line for sh is not finished, as with
 a here-document
 .RB ( << ),
 an open quote, or a
@@ -164,7 +167,9 @@ is a variable, and so is a line with an arrow (=>). A command in a second pair o
 start, as in ((, is JavaScript if that can read it.
 The line
 .B "[[ \-f notes ]] && cat notes"
-does so too, and so do lines that start with $(...), with an array, or with
+does so too, and so does one with ! before a command, as in
+.BR "! grep \-q x notes && echo none" ,
+if JavaScript cannot read it, and so do lines that start with $(...), with an array, or with
 .B .\&
 and a file, such as
 .BR "$(echo ls) \-d /" ,
@@ -409,7 +414,9 @@ A name that the line for sh gives a value itself, as
 and
 .B ${f:=a}
 do, is a variable of sh in all of that line, which sh takes apart at blanks without quotes. It starts with
-the text or the number that JavaScript has, and JavaScript does not see it change. An argument such as f=1 in
+the text, the number, or the array that JavaScript has, and JavaScript does not see it change. If that is a
+value that sh cannot have there, such as an object, or a text that is no number where sh computes the
+variable, the line is an error, and needs another name. An argument such as f=1 in
 .B "echo f=1"
 gives nothing a value, and neither does f=1 before a command.
 If the environment has a variable of a name that an operator of sh or such a line uses, the programs of
@@ -945,7 +952,12 @@ In a line for sh, what
 do there is not seen before it runs. A variable that they set is still the one of JavaScript for $name, if there
 is one, and a value in the text for
 .BR eval " or " trap
-is read by sh again.
+is read by sh again. If the environment has a variable of the same name, and a text for
+.B eval
+has a command that would set it but does not run, the variable gets the value of JavaScript.
+.PP
+In a line for sh, a getter or a Proxy of your own runs before the line starts, also after &&: bsh does not
+see that reading a property calls a function.
 .PP
 The commands of the shell cannot run in the background. In a pipeline, only
 .BR alias ", " export ", " history ", " jobs ", " pwd ", and " type
@@ -967,7 +979,11 @@ that the option
 .B stderr
 names for a whole pipeline is an exception: the shell empties it first.
 .PP
-JavaScript comes first, also where nobody means it: $(date) alone is a call of a function, and an error.
+JavaScript comes first, also where nobody means it: $(date) alone is a call of a function, and an error,
+.B n=7
+gives the variable of JavaScript a value if there is one, and
+.B "! false"
+is a value, which sets no status.
 .PP
 .B command
 has no

@@ -534,8 +534,8 @@ pub fn parse_lines(
 }
 /// The same for a text whose words can have parts that sh reads, such as `$(date)`. It is one for
 /// this shell if `changes` says so of the first word of some pipeline. It is one too if a pipeline
-/// after the first has an expression of JavaScript, which must not run before its turn, and this
-/// shell `runs` all of the commands.
+/// after the first has an expression of JavaScript, which must not run before its turn, this shell
+/// `runs` all of the commands, and no operator such as `${name:=text}` can need one sh for all.
 pub fn parse_own(
     line: &[u8],
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
@@ -564,10 +564,36 @@ pub fn parse_own(
     let all = || {
         let mut commands = list.iter().flat_map(|own| &own.commands);
         let plain = |own: &Command| own.words.first().and_then(Word::plain).is_some_and(runs);
-        commands.all(plain) && !list.iter().any(|own| own.background)
+        commands.all(plain)
+            && !list.iter().any(|own| own.background)
+            && !outputs(&list).any(is_operator)
     };
     let own = list.iter().any(own) || list.iter().skip(1).any(waits) && all();
     own.then_some(list)
+}
+/// The parts of a list that sh reads.
+fn outputs(list: &[Pipeline]) -> impl Iterator<Item = &[u8]> {
+    let commands = list.iter().flat_map(|own| &own.commands);
+    let words = commands.flat_map(|own| {
+        let files = own.redirects.iter().map(|own| &own.to);
+        own.words.iter().chain(files)
+    });
+    words.flat_map(|word| &word.parts).filter_map(|part| {
+        let Part::Output(source, _) = part else {
+            return None;
+        };
+        Some(&source[..])
+    })
+}
+/// Whether a part can change the sh that reads it, which no part such as `$(date)` does.
+fn is_operator(source: &[u8]) -> bool {
+    source.starts_with(b"${") || source.starts_with(b"$((")
+}
+/// A part that gives a variable a value. Each part has an sh of its own, so the rest of the list
+/// would not see it.
+pub fn loses(list: &[Pipeline]) -> Option<&[u8]> {
+    let sets = |own: &&[u8]| !crate::sh::read(own, &mut |_| None).sets.is_empty();
+    outputs(list).filter(|own| is_operator(own)).find(sets)
 }
 fn parse_all(
     pieces: Vec<Piece>,

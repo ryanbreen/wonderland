@@ -4,7 +4,7 @@
 
 A shell whose language is JavaScript.
 
-A command of our own, with no original. It has [91 test cases](../../userland/bsh/suite).
+A command of our own, with no original. It has [92 test cases](../../userland/bsh/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -121,7 +121,7 @@ These have the meaning that they have in sh:
   Quotes, and a backslash before one character.
 
 - **`$NAME`**, **`${NAME}`**, **`$?`**\
-  A variable of the environment, and the status of the last command. The value stays one word, also if it has blanks.
+  A variable of the environment, and the status of the last command, also in a line that goes to sh. The value stays one word, also if it has blanks.
 
 - **`*`**, **`?`**, **`[...]`**, **`~`**\
   Names of files, and the home directory of you or, with a name after it, of someone else. \~+ is the directory here, \~- the one before, and \~1 a directory of `pushd`.
@@ -137,11 +137,11 @@ These have the meaning that they have in sh:
 
 `$name` and `${name}` give the variable of JavaScript with that name, or that of the environment if there is none. [Values on command lines](#values-on-command-lines) below says what each value gives.
 
-A line with more of the language of sh, such as `$(date)` or a `NAME=value` before a command, goes to another shell as it is, and changes nothing in bsh. That shell is [bash(1)](bash.md) if it is in `PATH`, and `/bin/sh` only if not. This page calls it sh. bash can read all that it knows there, such as arrays, `$'...'`, `${NAME:0:2}`, `[[`, and `<<<`. It reads no startup file, except the one that `BASH_ENV` names, as for a script. A line with `$(...)`, \`...\`, or `${...}` stays here if one of its commands is one of the shell that can change it, as in `cd "$(git rev-parse --show-toplevel)"` and `export NOW=$(date)`. Then sh gives only the text of these parts. Without quotes it is taken apart at blanks, except in a value for `export`, and it is no pattern. If a line for sh is not finished, as with a here-document (`<<`), an open quote, or a `for` without its `done`, the next lines belong to it, and all of it goes to sh as one text. Nothing runs if its end never comes. The line that ends a here-document has nothing else in it, not even a blank at its end. A line that starts with // is a comment, also if it goes on with a command.
+A line with more of the language of sh, such as `$(date)` or a `NAME=value` before a command, as in `n=7 env`, goes to another shell as it is, and changes nothing in bsh. That shell is [bash(1)](bash.md) if it is in `PATH`, and `/bin/sh` only if not. This page calls it sh. bash can read all that it knows there, such as arrays, `$'...'`, `${NAME:0:2}`, `[[`, and `<<<`. It reads no startup file, except the one that `BASH_ENV` names, as for a script. A line with `$(...)`, \`...\`, or `${...}` stays here if one of its commands is one of the shell that can change it, as in `cd "$(git rev-parse --show-toplevel)"` and `export NOW=$(date)`. Then sh gives only the text of these parts. Without quotes it is taken apart at blanks, except in a value for `export`, and it is no pattern. A part that gives a variable a value, as `${NAME:=text}` does, is an error in such a line, because each part has an sh of its own, and the rest of the line would not see the value. If a line for sh is not finished, as with a here-document (`<<`), an open quote, or a `for` without its `done`, the next lines belong to it, and all of it goes to sh as one text. Nothing runs if its end never comes. The line that ends a here-document has nothing else in it, not even a blank at its end. A line that starts with // is a comment, also if it goes on with a command.
 
 `for`, `while`, `if`, and the like are JavaScript if that can read them, or if ( follows and the line does not end in `do` or `then`. All others go to sh, also in one line, and so does `for ((i = 0; i < 3; i++))`. A line that starts with `function` is JavaScript too. If it was meant for sh, it gives an error, and nothing of it runs, also if it has several lines.
 
-A line that starts with ( or { goes to sh if JavaScript cannot read it, sh can, and its first word is a command, as in `(cd src && ls)` or `{ date; who; } > log`. In parentheses this is so too if JavaScript can read the line, but could do nothing with it, because it has no variable of the name of the command, or would divide or subtract from a function of the shell, as in `(cd /tmp && ls)`. `(head / 2) * 3` is JavaScript once `head` is a variable, and so is a line with an arrow (=>). A command in a second pair of parentheses at the start, as in ((, is JavaScript if that can read it. The line `[[ -f notes ]] && cat notes` does so too, and so do lines that start with `$(...)`, with an array, or with `.` and a file, such as `$(echo ls) -d /`, `a=(1 2); echo ${a[1]}`, and `. ./settings`. What that file sets is gone after the line. `eval '. ./settings'` keeps it.
+A line that starts with ( or { goes to sh if JavaScript cannot read it, sh can, and its first word is a command, as in `(cd src && ls)` or `{ date; who; } > log`. In parentheses this is so too if JavaScript can read the line, but could do nothing with it, because it has no variable of the name of the command, or would divide or subtract from a function of the shell, as in `(cd /tmp && ls)`. `(head / 2) * 3` is JavaScript once `head` is a variable, and so is a line with an arrow (=>). A command in a second pair of parentheses at the start, as in ((, is JavaScript if that can read it. The line `[[ -f notes ]] && cat notes` does so too, and so does one with ! before a command, as in `! grep -q x notes && echo none`, if JavaScript cannot read it, and so do lines that start with `$(...)`, with an array, or with `.` and a file, such as `$(echo ls) -d /`, `a=(1 2); echo ${a[1]}`, and `. ./settings`. What that file sets is gone after the line. `eval '. ./settings'` keeps it.
 
 The commands of the shell are `alias`, `bg`, `bind`, `cd`, `command`, `compgen`, `complete`, `compopt`, `dirs`, `disown`, `eval`, `exit`, `export`, `fg`, `history`, `jobs`, `kill`, `logout`, `popd`, `pushd`, `pwd`, `read`, `set`, `source`, `trap`, `type`, `ulimit`, `umask`, `unalias`, `unset`, and `wait`. They refuse options that they do not have. If you give one of these names a value in JavaScript, a line that JavaScript can read, such as `type` alone, is about that value. These commands have more to them:
 
@@ -216,7 +216,7 @@ A line for sh gets its values in the same way, also in a here-document whose mar
 
 All values of a line for sh are taken before it starts. So an expression that calls a function, waits, or changes a variable can be only in the first command of the line, and not in the body of a loop or after &&, where it is an error. If a line has no more of sh than parts such as `$(date)`, the shell runs its commands itself, one after the other, and each expression has its turn, as in `test -f f && echo $(date) ${readFile("f")}`.
 
-A name that the line for sh gives a value itself, as `for f in *; do echo $f; done`, `f=1`, `read f`, and `${f:=a}` do, is a variable of sh in all of that line, which sh takes apart at blanks without quotes. It starts with the text or the number that JavaScript has, and JavaScript does not see it change. An argument such as `f=1` in `echo f=1` gives nothing a value, and neither does `f=1` before a command. If the environment has a variable of a name that an operator of sh or such a line uses, the programs of that line get the value of JavaScript.
+A name that the line for sh gives a value itself, as `for f in *; do echo $f; done`, `f=1`, `read f`, and `${f:=a}` do, is a variable of sh in all of that line, which sh takes apart at blanks without quotes. It starts with the text, the number, or the array that JavaScript has, and JavaScript does not see it change. If that is a value that sh cannot have there, such as an object, or a text that is no number where sh computes the variable, the line is an error, and needs another name. An argument such as `f=1` in `echo f=1` gives nothing a value, and neither does `f=1` before a command. If the environment has a variable of a name that an operator of sh or such a line uses, the programs of that line get the value of JavaScript.
 
 In exec\`...\`, run\`...\`, and `pipe`, `$name` is only the environment, because `${name}` has its meaning in JavaScript there.
 
@@ -465,7 +465,9 @@ A file and `-e` have JavaScript only, and no command lines. Write exec, run, or 
 
 `-c` gives a line with a \$ to another shell, which knows no variable of JavaScript.
 
-In a line for sh, what `eval`, `.`, and `source` do there is not seen before it runs. A variable that they set is still the one of JavaScript for `$name`, if there is one, and a value in the text for `eval` or `trap` is read by sh again.
+In a line for sh, what `eval`, `.`, and `source` do there is not seen before it runs. A variable that they set is still the one of JavaScript for `$name`, if there is one, and a value in the text for `eval` or `trap` is read by sh again. If the environment has a variable of the same name, and a text for `eval` has a command that would set it but does not run, the variable gets the value of JavaScript.
+
+In a line for sh, a getter or a Proxy of your own runs before the line starts, also after &&: bsh does not see that reading a property calls a function.
 
 The commands of the shell cannot run in the background. In a pipeline, only `alias`, `export`, `history`, `jobs`, `pwd`, and `type` can be the first command, and `bind`, `command`, `complete`, `compgen`, `compopt`, `dirs`, `set`, `trap`, `ulimit`, and `umask` if they only show something. Any other gives an error, and nothing of the pipeline runs, not even its `$(...)`. An argument of `bind`, `complete`, `dirs`, `set`, `trap`, `ulimit`, or `umask` that has a part such as `$(...)` gives an error there too, because bsh cannot know before what it says. If `$(...)` gives the name of a command there, it is that of a program.
 
@@ -473,7 +475,7 @@ A redirection of a command of the shell from or to a FIFO, such as `pwd > fifo`,
 
 A file for the output of a program is emptied only if every redirection before it worked. The file that the option `stderr` names for a whole pipeline is an exception: the shell empties it first.
 
-JavaScript comes first, also where nobody means it: `$(date)` alone is a call of a function, and an error.
+JavaScript comes first, also where nobody means it: `$(date)` alone is a call of a function, and an error, `n=7` gives the variable of JavaScript a value if there is one, and `! false` is a value, which sets no status.
 
 `command` has no `-p`, and `read` has no `-a`, `-e`, `-i`, and `-u`. It does not read from a pipeline. While it waits, no timer runs. `Ctrl-C` does not end it while its input never makes it wait, as with `/dev/zero`. `set` has no other settings, such as `-e` and `-u`, and gives a script no arguments: those are in `args`. `complete` and `compgen` have no words of the kinds arrayvar, disabled, helptopic, setopt, and shopt, because bsh has no such things, and a rule has no function of sh. `exec` with a command gives an error of JavaScript.
 

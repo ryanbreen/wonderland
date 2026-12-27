@@ -267,6 +267,7 @@ impl Shell {
         let mut own = self.fill_sh(vm, source)?;
         let script = [
             &own.start()[..],
+            &self.status_for_sh(source),
             b"x=",
             &own.text,
             b"\nprintf '%s\\n' \"$x\"",
@@ -307,6 +308,7 @@ impl Shell {
         let script = [
             &filled.start()[..],
             b"set -a\n{ ",
+            &self.status_for_sh(&own),
             &filled.text,
             b"\n} 9>&-\nset -- $?\n",
             ENV.as_bytes(),

@@ -213,9 +213,17 @@ impl Shell {
         if let Some(known) = known {
             // `env` alone is of more use than the text of the function.
             let shown = whole && rest.is_empty() && vm.is_callable(known);
-            // The output of a command is never a value of JavaScript.
+            // `n=7 env` gives a variable of sh a value. A block whose first line JavaScript can read
+            // is one of JavaScript with an error, and so is an arrow.
             let rest_of = &line[name.len()..];
-            let taken = rest_of.starts_with(b"=$(") || rest_of.starts_with(b"=`");
+            let output = rest_of.starts_with(b"=$(") || rest_of.starts_with(b"=`");
+            let first = line.split(|b| *b == b'\n').next().unwrap_or(line);
+            let taken = output
+                || rest_of.starts_with(b"=")
+                    && !rest_of.starts_with(b"==")
+                    && !calls
+                    && !line.windows(2).any(|two| two == b"=>")
+                    && !self.reads(vm, first);
             return (program || taken) && (shown || !self.reads(vm, line));
         }
         if program {
@@ -347,6 +355,13 @@ impl Shell {
                     self.is_own(name) || !words::is_of_shell(name) && self.is_program(name)
                 };
                 if let Some(list) = words::parse_own(own, &alias, &changes, &runs, &script) {
+                    if let Some(part) = words::loses(&list) {
+                        return Line::Wrong(format!(
+                            "{} would set the variable only for itself, and not for the rest of \
+                             this line: set it in a line before, with export or let",
+                            shown(part)
+                        ));
+                    }
                     return Line::Commands(list);
                 }
                 let end = |b: &u8| b.is_ascii_whitespace() || b";&|<>()'\"`$\\".contains(b);
@@ -372,10 +387,12 @@ impl Shell {
     /// See what a text is that JavaScript cannot read, and that begins with no command.
     fn read_sh(&self, vm: &mut Vm, text: &[u8]) -> Line {
         let shape = self.shape(vm, text);
-        let test = text.starts_with(b"[[ ");
+        let denied = text.strip_prefix(b"! ").map(<[u8]>::trim_ascii_start);
+        let test = denied.unwrap_or(text).starts_with(b"[[ ");
         // An arrow is one of JavaScript with an error, and never two redirections.
         let arrow = text.windows(2).any(|two| two == b"=>");
-        let other = test || !arrow && words::is_of_sh(text);
+        let denies = denied.is_some_and(|own| self.begins_block_of_sh(own));
+        let other = test || !arrow && (denies || words::is_of_sh(text));
         if other && shape.open {
             return Line::Open;
         }
@@ -424,6 +441,17 @@ impl Shell {
         words.extend(self.noglob.get().then(|| b"-f".to_vec()));
         words.extend([b"-c".to_vec(), script]);
         words
+    }
+    /// What gives a text of sh the `$?` from here, if it asks for that.
+    pub fn status_for_sh(&self, text: &[u8]) -> Bytes {
+        let asks = [&b"$?"[..], b"${?"];
+        let asks = asks
+            .iter()
+            .any(|own| text.windows(own.len()).any(|at| at == *own));
+        match self.status.get() {
+            status if asks && status != 0 => format!("(exit {status}) 2>/dev/null; ").into(),
+            _ => Bytes::new(),
+        }
     }
     /// Whether that shell can read a text. It runs none of it.
     fn sh_reads(&self, text: &[u8]) -> bool {
@@ -530,7 +558,8 @@ impl Shell {
                 let behind = words::stays_behind(&line);
                 let mut own = self.fill_sh(vm, behind.unwrap_or(&line))?;
                 let trace: &[u8] = if self.xtrace.get() { b"set -x; " } else { b"" };
-                let script = [&own.start()[..], trace, &own.text].concat();
+                let status = self.status_for_sh(&own.text);
+                let script = [&own.start()[..], trace, &status, &own.text].concat();
                 let mut order = Order::new(vec![Stage::new(self.words_for_sh(script))]);
                 own.send(&mut order);
                 order.text = trim(&line).to_vec();

@@ -94,6 +94,7 @@
     {"id": "paste-events", "source": "manual", "argv": ["-c", "exec bsh -i 2> /dev/tty"], "env": {"TERM": "xterm"}, "steps": [{"wait": "bsh ", "row": 1, "col": 1}, {"send": "cd /\r\f"}, {"wait": "bsh />", "row": 1, "col": 1, "prompt": {"row": 1, "text": "bsh />", "cursor_col": 8}}, {"send": "\u001b[200~echo first\necho !!\u001b[201~\r"}, {"wait": "bsh />", "row": 5, "col": 1, "prompt": {"row": 5, "text": "bsh />", "cursor_col": 8}}, {"send": "let echo = {}; !echo\r"}, {"wait": "bsh />", "row": 7, "col": 1, "prompt": {"row": 7, "text": "bsh />", "cursor_col": 8}}, {"send": "!echo\r"}, {"wait": "bsh />", "row": 9, "col": 1, "prompt": {"row": 9, "text": "bsh />", "cursor_col": 8}}, {"send": "!cd\r"}, {"wait": "bsh />", "row": 11, "col": 1, "prompt": {"row": 11, "text": "bsh />", "cursor_col": 8}}, {"send": "!console\r"}, {"wait": "bsh />", "row": 13, "col": 1, "prompt": {"row": 13, "text": "bsh />", "cursor_col": 8}}, {"screen": true}, {"send": "exit 0\r"}, {"exit": true}]},
     {"id": "values-on-lines", "argv": [], "source": "manual"},
     {"id": "values-in-sh", "argv": [], "source": "manual"},
-    {"id": "parentheses", "argv": [], "source": "manual"}
+    {"id": "parentheses", "argv": [], "source": "manual"},
+    {"id": "values-kept", "argv": [], "source": "manual", "tree": ["build/report.txt", "report.txt"]}
   ]
 }

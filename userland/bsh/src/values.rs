@@ -138,9 +138,31 @@ fn check(vm: &mut Vm, text: &[u8], used: Use, what: &str) -> Res<()> {
     };
     vm.type_error(format!("{what} {why}"))
 }
+/// An expression with nothing in its quotes. One that can have a regular expression, a comment, or a
+/// template stays as it is, because a quote in these may begin no text.
+fn without_texts(source: &[u8]) -> Bytes {
+    if source.iter().any(|b| b"/`".contains(b)) {
+        return source.to_vec();
+    }
+    let mut out = Bytes::new();
+    let mut quote = None;
+    let mut all = source.iter();
+    while let Some(b) = all.next() {
+        match quote {
+            Some(_) if *b == b'\\' => drop(all.next()),
+            Some(own) if own != b => {}
+            _ => {
+                out.push(*b);
+                quote = (quote.is_none() && b"'\"".contains(b)).then_some(b);
+            }
+        }
+    }
+    out
+}
 /// Whether an expression can do more than give a value: it calls something, waits, or changes a
 /// variable.
 fn acts(source: &[u8]) -> bool {
+    let source = &without_texts(source)[..];
     let calls = source.iter().enumerate().any(|(at, b)| {
         let before = source[..at].trim_ascii_end().last();
         let value = |b: &u8| b.is_ascii_alphanumeric() || b"_$)].\"'`".contains(b) || *b >= 0x80;
@@ -327,21 +349,30 @@ impl Shell {
         let Some(v) = self.own_variable(vm, name) else {
             return Ok(());
         };
-        // The line gives it another value, so one that is no text does not matter.
-        if sets && (v.is_object() || v.is_nullish()) {
+        // The line gives it a value, and until then it has none in sh either.
+        if sets && v.is_nullish() {
             return Ok(());
         }
         let what = format!("${}", shown(name));
-        let value = words_of(vm, v, &what)?;
-        let texts = match &value {
-            Words::One(text) => std::slice::from_ref(text),
-            Words::List(list) => list,
-        };
-        for text in texts {
-            if let Err(error) = check(vm, text, used, &what) {
-                return if sets { Ok(()) } else { Err(error) };
+        let value = words_of(vm, v, &what).and_then(|value| {
+            let texts = match &value {
+                Words::One(text) => std::slice::from_ref(text),
+                Words::List(list) => list,
+            };
+            let mut texts = texts.iter();
+            texts.try_for_each(|text| check(vm, text, used, &what))?;
+            Ok(value)
+        });
+        let value = match value {
+            // Whether the line gives it another value before it uses this one, only sh knows.
+            Err(_) if sets => {
+                return vm.type_error(format!(
+                "this line sets {what}, and sh cannot have the value that it has in JavaScript: \
+                     use another name in the line"
+            ))
             }
-        }
+            value => value?,
+        };
         let value = match value {
             Words::One(text) => in_quotes(&text),
             Words::List(list) => {
@@ -381,7 +412,17 @@ mod tests {
     #[test]
     fn some_expressions_do_more_than_give_a_value() {
         for source in [
-            "f()", "a.b (1)", "n++", "n = 1", "n >>= 1", "await a", "f`a`", "a[0](1)",
+            "f()",
+            "a.b (1)",
+            "n++",
+            "n = 1",
+            "n >>= 1",
+            "await a",
+            "f`a`",
+            "a[0](1)",
+            "a['b'](1)",
+            "/'/.test(f()) + \"'\"",
+            "`'${f()}'`",
         ] {
             assert!(acts(source.as_bytes()), "{source}");
         }
@@ -392,6 +433,8 @@ mod tests {
             "n == 1",
             "n >= 1 && n !== 2",
             "typeof n",
+            "a['--b']",
+            r#"a["\"f()"]"#,
         ] {
             assert!(!acts(source.as_bytes()), "{source}");
         }
