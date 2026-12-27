@@ -6,7 +6,8 @@ use crate::{
     log::{cause, report, Clock},
     serve::Link,
     signals::{self, Signals},
-    upstream::{Group, Net, Whose, UPSTREAM},
+    tally::{Counter, Doing},
+    upstream::{Group, Net, Whose, LOOKUP, UPSTREAM},
 };
 use bu_sys::events::{Event, Interest, Poller};
 use std::{
@@ -71,6 +72,7 @@ impl Worker {
     pub fn new(
         config: Rc<Config>,
         number: usize,
+        line: usize,
         title: Option<bu_sys::Title>,
     ) -> io::Result<Self> {
         let poller = match config.main.uses_poll {
@@ -85,6 +87,10 @@ impl Worker {
                 room: vec![0; 1 << 16],
                 spare: Vec::new(),
                 net: Rc::new(Net::new(poller)),
+                counter: Counter {
+                    tally: Rc::clone(&config.memory.tally),
+                    line,
+                },
             },
             before: Vec::new(),
             slots: Vec::new(),
@@ -169,7 +175,8 @@ impl Worker {
         let alarm = self.alarms.peek().map(|Reverse((when, _))| *when);
         let logs = self.configs().filter_map(|config| config.logs.due()).min();
         let kept = self.groups().filter_map(|group| group.due()).min();
-        let times = [alarm, self.resume, self.last, logs, kept];
+        let lookup = self.shared.net.due();
+        let times = [alarm, self.resume, self.last, logs, kept, lookup];
         let next = times.into_iter().flatten().min();
         let next = next.map(|next| next.saturating_duration_since(Instant::now()));
         // The keys of old tickets go in time even where no client comes.
@@ -322,7 +329,21 @@ impl Worker {
         }
     }
 
+    /// Log what the lookups had to say.
+    fn say_lookups(&self) {
+        for text in self.shared.net.said.take() {
+            self.log(Level::Error, &text);
+        }
+    }
     fn serve(&mut self, event: &Event) {
+        if event.token & LOOKUP == LOOKUP {
+            let clients = self.shared.net.hear(event);
+            self.say_lookups();
+            for token in clients {
+                self.go_on(token);
+            }
+            return;
+        }
         if event.token & LISTENER != 0 {
             if self.is_accepting {
                 self.accept((event.token & !LISTENER) as usize);
@@ -431,6 +452,7 @@ impl Worker {
             started: Instant::now(),
             requests: Cell::new(0),
             pipelined: Cell::new(false),
+            doing: Cell::new(Doing::Waits),
             agreed: OnceCell::new(),
         };
         let mut connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));
@@ -455,6 +477,7 @@ impl Worker {
             return;
         }
         self.open += 1;
+        self.shared.counter.accept();
         self.slots[index].connection = Some(Box::new(connection));
         self.settle(index, Some(Interest::Read));
     }
@@ -477,6 +500,9 @@ impl Worker {
         let Some(interest) = next else {
             return self.close(index);
         };
+        let doing = connection.doing();
+        let before = connection.link.doing.replace(doing);
+        self.shared.counter.change(before, Some(doing));
         // The end of a client that is gone would be news without an end.
         let is_watched = !connection.is_gone || interest != Interest::Nothing;
         if interest != connection.interest || is_watched != connection.is_watched {
@@ -506,6 +532,8 @@ impl Worker {
     fn close(&mut self, index: usize) {
         let slot = &mut self.slots[index];
         if let Some(connection) = slot.connection.take() {
+            let doing = connection.link.doing.get();
+            self.shared.counter.change(doing, None);
             let _ = (self.shared.net.poller.borrow_mut()).remove(connection.stream.fd());
             slot.turn = (slot.turn + 1) & 0x3fff_ffff;
             self.free.push(index as u32);
@@ -545,6 +573,8 @@ impl Worker {
             };
             self.settle(index, next);
         }
+        self.shared.net.ring(now);
+        self.say_lookups();
         for group in self.groups() {
             if group.due().is_some_and(|due| due <= now) {
                 group.sweep();

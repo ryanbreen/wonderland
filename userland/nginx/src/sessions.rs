@@ -2,6 +2,7 @@
 use crate::{
     limits::{self, Table, Use},
     log::{cause, shown, since_epoch},
+    tally::Tally,
     value::Value,
 };
 use bu_cipher::{hash, hmac, random};
@@ -169,8 +170,9 @@ impl Keys for Given {
 
 /// What the workers share under a configuration. A reload takes it from the one before, so that
 /// what its clients have stays good, and what they did still counts.
-#[derive(Default)]
 pub struct Memory {
+    /// The counts of stub_status.
+    pub tally: Rc<Tally>,
     /// The zones by name, with the sizes that the configuration gives them.
     pub zones: Vec<(Vec<u8>, usize, Rc<Kept>)>,
     /// Nothing for a server without TLS.
@@ -194,13 +196,25 @@ impl Memory {
         before: Option<&Self>,
     ) -> Result<Self, String> {
         let failed = |error| format!("mmap() failed ({})", cause(&error));
-        let mut memory = Self::default();
+        let tally = match before {
+            Some(before) => Rc::clone(&before.tally),
+            None => Rc::new(Tally::new().map_err(failed)?),
+        };
+        let mut memory = Self {
+            tally,
+            zones: Vec::new(),
+            keys: None,
+            limits: Vec::new(),
+        };
         for zone in zones {
             let name = shown(&zone.name);
             // One without a size ends the reading later, behind what is said of the syntax.
             let size = zone.size.unwrap_or(1);
             let Some((text, key, period)) = &zone.key else {
                 memory.limits.push(None);
+                if zone.kind == Use::Servers {
+                    continue;
+                }
                 let zones = before.iter().flat_map(|before| &before.zones);
                 let mut same = zones.filter(|known| known.0 == zone.name && known.1 == size);
                 let kept = match same.next() {

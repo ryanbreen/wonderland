@@ -1,7 +1,7 @@
 //! From a request to an answer: the steps of ngx_http_rewrite_module, the choice of a
 //! location, who may have the answer, and which file it is.
 use crate::{
-    access,
+    access, client,
     conf::*,
     content,
     limits::{Hold, Verdict},
@@ -12,6 +12,7 @@ use crate::{
     relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
     spool::Spool,
+    tally::Doing,
     value::{Part, Value, Var},
 };
 use bu_tls::server::Agreed;
@@ -37,6 +38,8 @@ pub struct Link {
     pub requests: Cell<usize>,
     /// Whether the request came along with the one before it.
     pub pipelined: Cell<bool>,
+    /// What the worker counts the connection as.
+    pub doing: Cell<Doing>,
     /// What came of the handshake, with TLS.
     pub agreed: OnceCell<Agreed>,
 }
@@ -152,6 +155,8 @@ pub struct Exchange {
     pub link: Rc<Link>,
     /// Which of the requests of its connection it is.
     pub number: usize,
+    /// The client, if a server that is trusted names another one than itself.
+    pub real: Option<client::Real>,
     pub request: Request,
     pub server: usize,
     pub node: usize,
@@ -249,6 +254,7 @@ impl Exchange {
             clock,
             number: link.requests.get(),
             link,
+            real: None,
             server,
             node,
             method: request.method().into(),
@@ -323,7 +329,7 @@ impl Exchange {
         }
         let mut line = format!(
             "{text}, client: {}, server: {}",
-            self.link.client(),
+            self.client(),
             shown(self.server_name())
         );
         for (name, value) in [
@@ -438,6 +444,7 @@ impl Exchange {
 
     fn by_uri(&mut self) -> Outcome {
         self.node = self.config.servers[self.server].node;
+        self.find_client();
         if let Flow::Leave(outcome) = self.steps(self.node) {
             return outcome;
         }
@@ -588,6 +595,7 @@ impl Exchange {
             }
             _ => (),
         }
+        self.find_client();
         match self.limit_requests() {
             Ok(Duration::ZERO) => self.behind_limits(),
             Ok(time) => Outcome::Wait(time),
@@ -604,6 +612,7 @@ impl Exchange {
             return outcome;
         }
         match self.config.nodes[self.node].pass.clone() {
+            _ if self.config.nodes[self.node].has_tally => self.tally(),
             Some(pass) => self.proxy(&pass),
             None => content::find(self),
         }
@@ -787,7 +796,7 @@ impl Exchange {
     /// The access rules and the password.
     fn admit(&mut self) -> Result<(), u16> {
         let settings = self.settings();
-        let verdict = access::verdict(&settings.access, self.link.peer.map(|peer| peer.ip()));
+        let verdict = access::verdict(&settings.access, self.address());
         if verdict == Some(true) && settings.satisfy_any {
             return Ok(());
         }

@@ -60,7 +60,7 @@ impl<T: Clone> ServerNames<T> {
     pub fn find(&self, name: &[u8], text: &[u8]) -> Option<Match<'_, T>> {
         self.find_plain(name).or_else(|| self.find_pattern(text))
     }
-    fn find_plain(&self, name: &[u8]) -> Option<Match<'_, T>> {
+    pub fn find_plain(&self, name: &[u8]) -> Option<Match<'_, T>> {
         let longer = |part: &Vec<u8>| name.len() > part.len();
         let end = |(part, _): &&(Vec<u8>, T)| longer(part) && name.ends_with(part);
         let start = |(part, _): &&(Vec<u8>, T)| longer(part) && name.starts_with(part);
@@ -69,7 +69,7 @@ impl<T: Clone> ServerNames<T> {
             .or_else(|| self.starts.iter().find(start).map(|(_, value)| value))?;
         Some(Match { value, by: None })
     }
-    fn find_pattern(&self, name: &[u8]) -> Option<Match<'_, T>> {
+    pub fn find_pattern(&self, name: &[u8]) -> Option<Match<'_, T>> {
         self.patterns.iter().find_map(|(pattern, value)| {
             let captures = pattern.captures(name)?;
             Some(Match {

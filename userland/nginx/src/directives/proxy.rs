@@ -2,8 +2,10 @@
 use super::*;
 use crate::{
     conf::Folder,
+    limits::Use,
     outward,
     proxy::{has_variables, ignored, next, Flags, Named, Pass, Swap, To, Url},
+    resolver::Resolver,
     upstream::{Group, Keep, Peer, Way},
 };
 use std::net::SocketAddr;
@@ -23,6 +25,8 @@ pub struct Draft {
     requests: Option<usize>,
     time: Option<Duration>,
     timeout: Option<Duration>,
+    /// Whether the workers share what they know of the servers.
+    is_shared: bool,
 }
 
 pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
@@ -64,6 +68,7 @@ pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
         return Err("invalid URL prefix".into());
     };
     let location = location.unwrap_or_default();
+    reader.nodes[reader.at].has_tally = false;
     reader.nodes[reader.at].pass = Some(Rc::new(Pass {
         to,
         is_safe,
@@ -119,6 +124,7 @@ impl Reader<'_> {
             requests: None,
             time: None,
             timeout: None,
+            is_shared: false,
         })
     }
     /// Look at the sizes of the buffers of a block together.
@@ -176,6 +182,10 @@ pub fn upstream(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) 
     }
     let mut group = Group::new(name, None, draft.peers);
     group.way = draft.way.unwrap_or_default();
+    if draft.is_shared {
+        let failed = |error| format!("mmap() failed ({})", crate::log::cause(&error));
+        group.share().map_err(failed)?;
+    }
     group.keep = draft.most.map(|most| Keep {
         most,
         requests: draft.requests.unwrap_or(1000),
@@ -222,15 +232,14 @@ pub fn server(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome 
             b"fail_timeout" => model.time = units::time(value).ok_or_else(wrong)?,
             b"down" if word == b"down" => model.is_down = true,
             b"backup" if word == b"backup" => {
-                if matches!(reader.draft().way, Some(Way::Address | Way::Key(..))) {
+                if matches!(
+                    reader.draft().way,
+                    Some(Way::Address | Way::Key(..) | Way::Random(_))
+                ) {
                     let text = "balancing method does not support parameter \"backup\"";
                     return Err(text.into());
                 }
                 model.is_backup = true;
-            }
-            b"resolve" | b"service" | b"slow_start" | b"route" | b"drain" => {
-                let name = text(name);
-                return Err(format!("the \"{name}\" parameter is not supported").into());
             }
             _ => return Err(wrong().into()),
         }
@@ -252,6 +261,83 @@ pub fn way(reader: &mut Reader<'_>, source: &Source, way: Way) -> Outcome {
     if reader.draft().way.replace(way).is_some() || is_late {
         reader.warn(source, "load balancing method redefined");
     }
+    Ok(())
+}
+pub fn resolver(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let name = "resolver";
+    if reader.said().resolver.is_some() {
+        return Err(duplicate(name).into());
+    }
+    let mut servers: Vec<SocketAddr> = Vec::new();
+    let (mut valid, mut has_v4, mut has_v6) = (None, true, true);
+    for word in words {
+        let wrong = || format!("invalid parameter: {}", text(word));
+        let is_on = |word: &[u8]| match word {
+            b"on" => Ok(true),
+            b"off" => Ok(false),
+            _ => Err(wrong()),
+        };
+        if let Some(time) = word.strip_prefix(b"valid=") {
+            valid = Some(units::time(time).ok_or_else(wrong)?);
+        } else if let Some(word) = word.strip_prefix(b"ipv4=") {
+            has_v4 = is_on(word)?;
+        } else if let Some(word) = word.strip_prefix(b"ipv6=") {
+            has_v6 = is_on(word)?;
+        } else {
+            let fail = |what: &str| format!("{what} in resolver \"{}\"", text(word));
+            let url = Url::parse(word);
+            let mut url = url.map_err(|text| text.replace(" in upstream ", " in resolver "))?;
+            if url.uri.is_some() {
+                return Err(fail("invalid host").into());
+            }
+            url.port = url.port.or(Some(53));
+            let addresses = url.addresses(true);
+            let addresses = addresses.ok_or_else(|| fail("host not found"))?;
+            servers.extend(addresses.iter().filter_map(|address| match address {
+                crate::listen::Address::Net(address) => Some(*address),
+                crate::listen::Address::Local(_) => None,
+            }));
+        }
+    }
+    if !has_v4 && !has_v6 {
+        return Err("\"ipv4\" and \"ipv6\" cannot both be \"off\"".into());
+    }
+    if servers.is_empty() {
+        return Err("no name servers defined".into());
+    }
+    let resolver = Resolver::new(servers, valid, has_v4, has_v6);
+    put(&mut reader.said().resolver, name, Some(Rc::new(resolver)))
+}
+pub fn random(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+    let wrong = |word| Err(format!("invalid parameter \"{}\"", text(word)).into());
+    let has_two = match words {
+        [] => false,
+        [two] | [two, _] if two != b"two" => return wrong(two),
+        [_, how] if how != b"least_conn" => return wrong(how),
+        _ => true,
+    };
+    way(reader, source, Way::Random(has_two))
+}
+/// The memory that the workers share for a group. Its size is only looked at: the servers here
+/// get as much as they need.
+pub fn zone(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let name = &words[0];
+    if name.is_empty() {
+        return Err("invalid zone name \"\"".into());
+    }
+    let size = match words.get(1) {
+        None => None,
+        Some(word) => {
+            let wrong = || format!("invalid zone size \"{}\"", text(word));
+            let size = units::size(word).ok_or_else(wrong)?;
+            if size < 8 * 4096 {
+                return Err(format!("zone \"{}\" is too small", text(name)).into());
+            }
+            Some(size as usize)
+        }
+    };
+    super::zone(reader, name, size, Use::Servers)?;
+    reader.draft().is_shared = true;
     Ok(())
 }
 pub fn hash(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
@@ -298,7 +384,7 @@ pub fn number(name: &str, word: &[u8]) -> Result<usize, String> {
 }
 
 /// One more of a list that a block has.
-fn push<T>(slot: &mut Option<Rc<Vec<T>>>, item: T) -> Outcome {
+pub fn push<T>(slot: &mut Option<Rc<Vec<T>>>, item: T) -> Outcome {
     let list = slot.get_or_insert_default();
     match Rc::get_mut(list) {
         Some(list) => list.push(item),

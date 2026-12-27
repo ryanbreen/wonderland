@@ -970,6 +970,62 @@
       "fixture": "config"
     },
     {
+      "id": "geo-warnings",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "geo-warnings"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "geo-ranges-overlap",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "geo-ranges-overlap"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "referers-none-alone",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "referers-none-alone"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "upstream-resolve",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "upstream-resolve"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "unsupported-directive",
       "argv": [
         "-t",

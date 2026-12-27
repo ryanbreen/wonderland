@@ -1,4 +1,5 @@
 //! Each directive: where it may stand, how many words it takes, and what it does.
+mod client;
 pub mod proxy;
 
 use crate::{
@@ -105,6 +106,23 @@ table! {
     });
     "allow" ALL_PLACES | LIMIT, 1..1, Simple(|r, s, w| rule(r, s, &w[0], true));
     "deny" ALL_PLACES | LIMIT, 1..1, Simple(|r, s, w| rule(r, s, &w[0], false));
+    "set_real_ip_from" ALL_PLACES, 1..1, Simple(client::set_real_ip_from);
+    "real_ip_header" ALL_PLACES, 1..1, Simple(client::real_ip_header);
+    "real_ip_recursive" ALL_PLACES, 1..1, Flag(|s| &mut s.real_ip_recursive);
+    "valid_referers" SERVER | LOCATION, 1..ANY, Simple(client::valid_referers);
+    "referer_hash_max_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| {
+        proxy::number("referer_hash_max_size", &w[0]).map(drop).map_err(Into::into)
+    });
+    "referer_hash_bucket_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| {
+        proxy::number("referer_hash_bucket_size", &w[0]).map(drop).map_err(Into::into)
+    });
+    "geo" HTTP, 1..2, Block(client::geo);
+    "stub_status" SERVER | LOCATION, 0..1, Simple(|r, _, _| {
+        // The last one of all that make an answer counts.
+        let node = &mut r.nodes[r.at];
+        (node.has_tally, node.pass) = (true, None);
+        Ok(())
+    });
     "auth_basic" ALL_PLACES | LIMIT, 1..1, Simple(auth_basic);
     "auth_basic_user_file" ALL_PLACES | LIMIT, 1..1, Simple(|r, _, w| {
         let path = r.path_value(&w[0], true)?;
@@ -136,6 +154,8 @@ table! {
     "client_body_in_single_buffer" ALL_PLACES, 1..1, Simple(|_, _, w| {
         flag("client_body_in_single_buffer", &w[0]).map(drop).map_err(Into::into)
     });
+    "resolver" ALL_PLACES, 1..ANY, Simple(proxy::resolver);
+    "resolver_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.resolver_timeout);
     "if_modified_since" ALL_PLACES, 1..1, Simple(|r, _, w| {
         let kinds = [("off", Since::Off), ("exact", Since::Exact), ("before", Since::Before)];
         put(&mut r.said().if_modified_since, "if_modified_since", choice(&w[0], &kinds)?)
@@ -278,12 +298,26 @@ table! {
     "gzip_proxied" ALL_PLACES, 1..ANY, Simple(gzip_proxied);
     "gzip_vary" ALL_PLACES, 1..1, Flag(|s| &mut s.gzip_vary);
     "gzip_disable" ALL_PLACES, 1..ANY, Simple(gzip_disable);
+    "sub_filter" ALL_PLACES, 2..2, Simple(|r, _, w| {
+        if w[0].is_empty() {
+            return Err("empty search pattern".into());
+        }
+        let rule = (Value::parse(&w[0], &mut r.names)?, Value::parse(&w[1], &mut r.names)?);
+        proxy::push(&mut r.said().sub_filter, rule)
+    });
+    "sub_filter_once" ALL_PLACES, 1..1, Flag(|s| &mut s.sub_filter_once);
+    "sub_filter_last_modified" ALL_PLACES, 1..1, Flag(|s| &mut s.sub_filter_last_modified);
+    "sub_filter_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| {
+        kinds(r, s, "sub_filter_types", w, "text/html", |s| &mut s.sub_filter_types)
+    });
     "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, "gzip_types", w, "text/html", |s| &mut s.gzip_types));
 
     // Other servers.
     "upstream" HTTP, 1..1, Block(proxy::upstream);
     "server" UPSTREAM, 1..ANY, Simple(proxy::server);
     "least_conn" UPSTREAM, 0..0, Simple(|r, s, _| proxy::way(r, s, Way::Least));
+    "random" UPSTREAM, 0..2, Simple(proxy::random);
+    "zone" UPSTREAM, 1..2, Simple(proxy::zone);
     "ip_hash" UPSTREAM, 0..0, Simple(|r, s, _| proxy::way(r, s, Way::Address));
     "hash" UPSTREAM, 1..2, Simple(proxy::hash);
     "keepalive" UPSTREAM, 1..1, Simple(proxy::keepalive);
@@ -1313,24 +1347,10 @@ fn rule(reader: &mut Reader<'_>, source: &Source, word: &[u8], allows: bool) -> 
         b"all" => Whom::All,
         b"unix:" => Whom::Local,
         word => {
-            let word = std::str::from_utf8(word).map_err(|_| wrong())?;
-            let (address, bits) = match word.split_once('/') {
-                Some((address, bits)) => (address, Some(bits)),
-                None => (word, None),
-            };
-            let address: IpAddr = address.parse().map_err(|_| wrong())?;
-            let most = if address.is_ipv4() { 32 } else { 128 };
-            let bits = match bits {
-                Some(bits) => units::number(bits.as_bytes()).filter(|bits| *bits <= most),
-                None => Some(most),
-            };
-            let bits = bits.ok_or_else(wrong)? as u8;
-            let net = crate::access::network(address, bits);
-            if net != address {
-                reader.warn(
-                    source,
-                    &format!("low address bits of {word} are meaningless"),
-                );
+            let ((net, bits), is_whole) = crate::access::parse_network(word).ok_or_else(wrong)?;
+            if !is_whole {
+                let text = format!("low address bits of {} are meaningless", text(word));
+                reader.warn(source, &text);
             }
             Whom::Net(net, bits)
         }
@@ -1653,7 +1673,7 @@ fn map(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> Outcom
     })?;
     let number = reader.maps.len();
     reader.names.define(&name, value::Source::Map(number))?;
-    reader.maps.push(map);
+    reader.maps.push(Lookup::Map(map));
     Ok(())
 }
 

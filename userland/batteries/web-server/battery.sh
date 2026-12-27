@@ -103,6 +103,12 @@ curl -sS -H 'Host: front.test' -w '%{http_code}\n' http://127.0.0.1:18099/pages/
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/gone/
 curl -sS -H 'Host: front.test' 'http://127.0.0.1:18099/by/anna?lang=fr'
 curl -sS -H 'Host: front.test' --http2-prior-knowledge -d abc http://127.0.0.1:18099/app/x
+# The client that another server names, its page before, a changed answer, and the counts.
+curl -sS -H 'Host: shown.test' -H 'X-Forwarded-For: 192.0.2.9, 192.0.2.7, 10.1.1.1' http://127.0.0.1:18099/who
+curl -sS -H 'Host: shown.test' -H 'X-Forwarded-For: 192.0.2.9' -e http://www.good.test/x http://127.0.0.1:18099/who
+curl -sS -H 'Host: shown.test' -e http://bad.test/ http://127.0.0.1:18099/who
+curl -sS -H 'Host: shown.test' -i http://127.0.0.1:18099/a=Get | grep -v '^Date'
+curl -sS -H 'Host: shown.test' http://127.0.0.1:18099/status | grep -o 'Reading: 0 Writing: 1'
 # The same over TLS: on one connection, on two with one session, and with a certificate that is
 # not right, which counts only where the server is checked.
 curl -sS -H 'Host: front.test' http://127.0.0.1:18099/open/x
