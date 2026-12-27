@@ -4,7 +4,7 @@
 
 Translate file color rules into shell commands.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 15 of its [16 test cases](../../userland/dircolors/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 16 of its [17 test cases](../../userland/dircolors/suite).
 
 ## Examples
 
@@ -37,6 +37,10 @@ The built-in database has the terminals, the kinds of files, and the 139 endings
 
 - **`--print-ls-colors`**\
   Preview the colors for the selected entries.
+
+## Exit status
+
+0, or 1 after an error. Each bad line of FILE is reported with its number, and nothing else is written then. A line is bad when it has only one word, or a word that is no kind of file, such as DIRS. Of the second sort, only those are reported that hold for the terminal by a line with TERM or COLORTERM above them.
 
 ## Related
 

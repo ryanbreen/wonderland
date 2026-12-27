@@ -42,6 +42,8 @@ Write the signed latitude and longitude together.
 For example, +4815+01622 means 48 degrees 15 minutes north
 and 16 degrees 22 minutes east.
 Decimal degrees and degrees with minutes and seconds are also accepted.
+Up to three digits are degrees, two more are minutes, and another two are seconds, so
++48.5+2.3 and +4852+0220 are points too.
 .TP
 .BI \-n " count"
 Offer up to this many nearby locations. The default is ten.
@@ -89,7 +91,13 @@ TZ=$(tzselect) date
 The nearest places come in the order of their true distance.
 In the original the order is only roughly that.
 .PP
-A point or a count that makes no sense is an error, where the original takes a part of it.
+A point or a count that makes no sense is an error, where the original takes what it can of it.
+A point needs both signs, 90 degrees of latitude and 180 of longitude are the most, and so are 59
+minutes and 59 seconds.
+.PP
+In a locale without UTF\-8, a question mark stands for each letter of a name that is not in
+ASCII, as in the original. So it does here for the few other signs that the original spells out,
+such as an ellipsis, which the tables of the time zones do not have.
 .SH SEE ALSO
 .BR zdump (8),
 .BR zic (8)

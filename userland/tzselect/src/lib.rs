@@ -92,6 +92,25 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
+/// A table as the locale can show it. Outside UTF-8, the names have a question mark for each
+/// letter that is not in ASCII, and are sorted as they are shown.
+fn shown(table: Vec<u8>) -> Vec<u8> {
+    // Messages have the plain mark there too.
+    if bu_quote::marks("’") == "’" {
+        return table;
+    }
+    match String::from_utf8(table) {
+        Ok(text) => text
+            .chars()
+            .map(|c| match c {
+                '‘' | '’' => b'\'',
+                _ => u8::try_from(c).ok().filter(u8::is_ascii).unwrap_or(b'?'),
+            })
+            .collect(),
+        Err(e) => e.into_bytes(),
+    }
+}
+
 /// What a row of zone1970.tab or zonenow.tab says.
 struct Zone<'a> {
     countries: Vec<&'a [u8]>,
@@ -363,7 +382,8 @@ impl<R: BufRead, W: Write> Menu<R, W> {
     fn select(&mut self, root: &Path, near: Option<Near>, limit: usize) -> io::Result<Vec<u8>> {
         let zones = fs::read(root.join("zone1970.tab"));
         let zones = zones.or_else(|_| fs::read(root.join("zone.tab")))?;
-        let countries = fs::read(root.join("iso3166.tab"))?;
+        let zones = shown(zones);
+        let countries = shown(fs::read(root.join("iso3166.tab"))?);
         let atlas = Atlas::new(&zones, &countries)?;
         let mut near = near;
         loop {
@@ -417,7 +437,7 @@ impl<R: BufRead, W: Write> Menu<R, W> {
                 Ok(choice)
             }
             _ => {
-                let table_now = fs::read(root.join("zonenow.tab"))?;
+                let table_now = shown(fs::read(root.join("zonenow.tab"))?);
                 let table_now = table(&table_now)?;
                 let (time, zones) = self.time(root, &table_now)?;
                 let mut choice = self.region(root, zones)?;
@@ -437,7 +457,7 @@ impl<R: BufRead, W: Write> Menu<R, W> {
         let codes: BTreeSet<_> = codes.collect();
         let countries = codes.into_iter().map(|code| (atlas.country(code), code));
         let mut countries: Vec<_> = countries.collect();
-        countries.sort_by_key(|country| country.0.to_ascii_lowercase());
+        countries.sort_by_key(|country| country.0.to_ascii_uppercase());
         let names: Vec<_> = countries.iter().map(|country| country.0).collect();
         let asked = self.choose(
             "Please select a country whose clocks agree with yours.",

@@ -681,6 +681,7 @@
     {"id": "svn-link", "argv": ["-p1", "-i", "change"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "svn-link", "tree": ["link", "one"]},
     {"id": "numbers", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "numbers", "tree": ["f"]},
     {"id": "half-command", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "half-command", "tree": ["f"]},
-    {"id": "number-above", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "number-above", "tree": ["f"]}
+    {"id": "number-above", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "number-above", "tree": ["f"]},
+    {"id": "numbers-below", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "numbers-below", "tree": ["f"]}
   ]
 }

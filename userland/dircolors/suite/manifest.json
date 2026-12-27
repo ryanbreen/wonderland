@@ -39,6 +39,7 @@
     {"id": "only-a-comment", "argv": ["-b", "-"], "env": {"TERM": "xterm"}, "source": "gnu"},
     {"id": "extra", "argv": ["f", "n"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
     {"id": "database-and-file", "argv": ["-p", "f"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
-    {"id": "no-shell", "argv": ["absent"], "source": "gnu"}
+    {"id": "no-shell", "argv": ["absent"], "source": "gnu"},
+    {"id": "bad-lines", "argv": ["-b", "-"], "env": {"TERM": "xterm"}, "source": "gnu"}
   ]
 }

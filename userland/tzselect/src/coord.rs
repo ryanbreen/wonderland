@@ -6,8 +6,7 @@ impl Coord {
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         let s = std::str::from_utf8(bytes).ok()?;
         let split = s.get(1..)?.find(['+', '-'])? + 1;
-        let lat = angle(&s[..split], 2)?;
-        let lon = angle(&s[split..], 3)?;
+        let (lat, lon) = (angle(&s[..split])?, angle(&s[split..])?);
         (lat.abs() <= 90. && lon.abs() <= 180.).then(|| Self(lat.to_radians(), lon.to_radians()))
     }
 
@@ -19,39 +18,38 @@ impl Coord {
     }
 }
 
-fn angle(s: &str, degrees: usize) -> Option<f64> {
-    let sign = match s.as_bytes().first()? {
-        b'+' => 1.,
-        b'-' => -1.,
+/// Up to three digits are degrees, and up to two more pairs are minutes and seconds.
+fn angle(s: &str) -> Option<f64> {
+    let (sign, s) = match s.split_at_checked(1)? {
+        ("+", s) => (1., s),
+        ("-", s) => (-1., s),
         _ => return None,
     };
-    let s = &s[1..];
-    let whole = s.split(['.', ',']).next()?;
-    if !whole.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let rest = whole.len().checked_sub(degrees)?;
-    if !matches!(rest, 0 | 2 | 4) {
-        return None;
-    }
-    let part = |s: &str| s.replace(',', ".").parse::<f64>().ok();
-    if !s
-        .bytes()
-        .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b','))
-    {
-        return None;
-    }
-    let last = part(&s[if rest == 0 { 0 } else { whole.len() - 2 }..])?;
-    if rest == 0 {
-        return Some(sign * last);
-    }
-    let d = part(&s[..degrees])?;
-    let (m, sec) = if rest == 2 {
-        (last, 0.)
-    } else {
-        (part(&s[degrees..degrees + 2])?, last)
+    let digits = s.bytes().take_while(u8::is_ascii_digit).count();
+    let pairs = match digits {
+        1..=3 => 0,
+        4 | 5 => 1,
+        6 | 7 => 2,
+        _ => return None,
     };
-    (m < 60. && sec < 60.).then_some(sign * (d + m / 60. + sec / 3600.))
+    let (degrees, rest) = s.split_at(digits - 2 * pairs);
+    let mut parts = vec![degrees];
+    parts.extend((0..pairs).map(|i| &rest[2 * i..2 * i + 2]));
+    // A fraction belongs to the last part.
+    let fraction = rest[2 * pairs..].replace(',', ".");
+    if !fraction.is_empty() && !fraction.starts_with('.') {
+        return None;
+    }
+    let last = parts.pop()?.to_owned() + &fraction;
+    let mut value = last.parse::<f64>().ok()?;
+    for part in parts.iter().rev() {
+        value = if value < 60. {
+            part.parse::<f64>().ok()? + value / 60.
+        } else {
+            return None;
+        };
+    }
+    Some(sign * value)
 }
 
 #[cfg(test)]
@@ -65,5 +63,16 @@ mod tests {
         assert!(a.distance(b) < a.distance(c));
         assert!(Coord::parse(b"+1060-17930").is_none());
         assert!(Coord::parse(b"+10.50-181.0").is_none());
+        // Digits that are missing at the start are zeros.
+        for (short, full) in [
+            ("+40-74", "+40-074"),
+            ("+8.5+2.3", "+08.5+002.3"),
+            ("+4852+22", "+4852+022"),
+            ("+4852+0220", "+4852+00220"),
+            ("+404200-740000", "+404200-0740000"),
+        ] {
+            let [short, full] = [short, full].map(|s| Coord::parse(s.as_bytes()));
+            assert_eq!(short.map(|c| (c.0, c.1)), full.map(|c| (c.0, c.1)));
+        }
     }
 }

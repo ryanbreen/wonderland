@@ -7377,6 +7377,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
  "bu-time",
  "bu-tzif",

@@ -163,7 +163,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
         return start(path, only, view, manner, lock, out, name).map(Some);
     }
     if p.operands.is_empty() {
-        return sfdisk::list_disks(name, view, out).map(|_| Some(0));
+        return sfdisk::list_disks(name, "list", view, out).map(|_| Some(0));
     }
     let mut status = 0;
     let mut shown = false;

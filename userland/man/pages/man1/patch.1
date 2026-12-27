@@ -222,7 +222,14 @@ ends with status 0 and leaves the empty line out.
 Lines after a hunk
 A hunk that follows text after a hunk of the same file still applies. A line there that
 starts with +, \-, <, >, *, or ! is more than the hunk counts, and is an error.
-GNU patch passes over both.
+GNU patch passes over both. Below a unified or context patch, a line of digits alone, or one such as
+1a25, is text for both. But a line such as 5d or 1a is an error here: GNU patch runs it as an ed
+script, which deletes line 5 of the result without a word.
+.TP
+Commands without a number
+GNU patch takes a line with nothing but the letter d for an ed script, and deletes the last line of the
+file, also below other hunks. Here it is text. The other way around, 1d with a carriage return at its end is a command here, and text for GNU
+patch.
 .TP
 A patch that ends in the names of a file, or in the line that starts a hunk
 The hunk is missing, so the exit status is 2. GNU patch passes over it, and ends with

@@ -1196,16 +1196,20 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             }
             return Ok(0);
         }
-        "list" | "show-size" if p.operands.is_empty() => {
+        "show-size" if p.operands.is_empty() => {
+            let mut total = 0;
             for (path, bytes) in disks()? {
-                if action == "show-size" {
-                    out.write_all(path.as_os_str().as_bytes())?;
-                    writeln!(out, ": {:>9}", bytes / 1024)?;
-                }
+                out.write_all(path.as_os_str().as_bytes())?;
+                writeln!(out, ": {:>9}", bytes / 1024)?;
+                total += bytes / 1024;
             }
-            if action == "list" {
-                list_disks(name, view, out)?;
+            if total > 0 {
+                writeln!(out, "total: {total} blocks")?;
             }
+            return Ok(0);
+        }
+        "list" | "list-free" | "verify" | "show-geometry" if p.operands.is_empty() => {
+            list_disks(name, action, view, out)?;
             return Ok(0);
         }
         "delete" | "activate" | "disk-id" | "reorder" | "relocate" | "part-type" | "part-label" | "part-uuid"
@@ -1285,20 +1289,24 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         let mut text = Vec::new();
         let failed = process(name, path, action, view, &mut text)?;
         status = status.max(failed);
-        // A quiet list keeps the space of a disk that it shows nothing of.
-        if text.is_empty() && !(view.quiet && action == "list" && failed == 0) {
+        // The space of a disk stays when there is nothing to show of it.
+        if text.is_empty() && failed != 0 {
             continue;
         }
         if std::mem::replace(&mut shown, true) {
-            match action {
-                "list" | "list-free" => writeln!(out, "\n")?,
-                "verify" => writeln!(out, " ")?,
-                _ => {}
-            }
+            out.write_all(separator(action, view))?;
         }
         out.write_all(&text)?
     }
     Ok(status)
+}
+/// What stands between two disks.
+fn separator(action: &str, view: View<'_>) -> &'static [u8] {
+    match action {
+        "list" | "list-free" => b"\n\n",
+        "verify" if !view.quiet => b" \n",
+        _ => b"",
+    }
 }
 /// The whole disks that the kernel lists and that have a device, which most have not in a
 /// container. RAM disks are left out. The reference leaves out nothing but devices of its own
@@ -1318,16 +1326,16 @@ pub fn disks() -> Result<Vec<(std::path::PathBuf, u64)>> {
     }
     Ok(found)
 }
-/// Show every disk that can be read, two empty lines apart.
-pub fn list_disks(name: &str, view: View<'_>, out: &mut impl Write) -> Result<()> {
+/// Carry out an action that only reads for every disk that can be read.
+pub fn list_disks(name: &str, action: &str, view: View<'_>, out: &mut impl Write) -> Result<()> {
     let mut first = true;
     for (path, _) in disks()? {
         let mut text = Vec::new();
-        if process(name, path.as_os_str(), "list", view, &mut text)? != 0 {
+        if process(name, path.as_os_str(), action, view, &mut text)? != 0 {
             continue;
         }
         if !std::mem::take(&mut first) {
-            writeln!(out, "\n")?
+            out.write_all(separator(action, view))?;
         }
         out.write_all(&text)?
     }
@@ -1417,6 +1425,9 @@ fn process(
     let len = bu_probe::size(&f)? as usize;
     let path = path.as_bytes();
     if action == "show-geometry" {
+        if view.quiet {
+            return Ok(0);
+        }
         out.write_all(path)?;
         let cylinders = len / 512 / (255 * 63);
         writeln!(out, ": {cylinders} cylinders, 255 heads, 63 sectors/track")?;
@@ -1432,6 +1443,13 @@ fn process(
         if action == "list-free" {
             return Ok(0);
         }
+        if action == "verify" {
+            if !view.quiet {
+                heading(out, path)?;
+                writeln!(out, "unrecognized partition table type")?;
+            }
+            return Ok(0);
+        }
         // Cases no-table and json-no-table.
         report(
             name,
@@ -1444,15 +1462,19 @@ fn process(
         "list-free" => free(out, t, path, view)?,
         "verify" if view.quiet => {}
         "verify" => {
-            let [on, off] = paint::bold();
-            write!(out, "{on}")?;
-            out.write_all(path)?;
-            write!(out, ":\n{off}")?;
+            heading(out, path)?;
             verify(out, t)?
         }
         _ => dump(out, t, path, action == "json")?,
     }
     Ok(0)
+}
+/// The line above what --verify says of a disk.
+fn heading(out: &mut impl Write, path: &[u8]) -> Result<()> {
+    let [on, off] = paint::bold();
+    write!(out, "{on}")?;
+    out.write_all(path)?;
+    write!(out, ":\n{off}")
 }
 /// The free areas, as (start, sectors), from their first aligned sector. One at
 /// the end of the disk that is smaller than the alignment is left out.

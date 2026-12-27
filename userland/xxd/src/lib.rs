@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
 const HELP: &str =
-    "Usage: xxd [-abCdEeipruv] [-c COLS] [-g GROUP] [-l LENGTH] [-s OFFSET] [INPUT [OUTPUT]]
+    "Usage: xxd [-abCdEeiprtuv] [-c COLS] [-g GROUP] [-l LENGTH] [-s OFFSET] [INPUT [OUTPUT]]
 Dump bytes as grouped hex, plain hex (-p), bits (-b), or a C array (-i).
 -a shortens runs of zeros, -d counts in decimal, -E shows EBCDIC text, and
 -R WHEN colors the output (always, auto, or never).
+-t ends the array of -i with a zero, which its length does not count.
 -r reads hex and patches the output at the specified addresses.
 ";
 
@@ -21,6 +22,7 @@ const OPT: &[Spec] = &[
     Spec::new("plain", Some('p'), Arg::Flag),
     Spec::new("postscript", Some('P'), Arg::Flag),
     Spec::new("include", Some('i'), Arg::Flag),
+    Spec::new("zero", Some('t'), Arg::Flag),
     Spec::new("cols", Some('c'), Arg::Required),
     Spec::new("len", Some('l'), Arg::Required),
     Spec::new("seek", Some('s'), Arg::Required),
@@ -43,6 +45,8 @@ const OPT: &[Spec] = &[
 struct Config {
     plain: bool,
     include: bool,
+    /// Whether a zero ends the array.
+    zero: bool,
     reverse: bool,
     bits: bool,
     little: bool,
@@ -449,6 +453,8 @@ impl Config {
         if self.plain {
             return self.digits(input, out);
         }
+        let zero = u64::from(self.include && self.zero);
+        let input = input.chain(io::repeat(0).take(zero));
         let mut input = BufReader::with_capacity(bu_io::PIECE, input);
         let layout = (!self.color && !self.include).then(|| self.layout());
         let mut total = 0u64;
@@ -531,6 +537,7 @@ impl Config {
             if total != 0 {
                 writeln!(out)?
             }
+            total -= zero;
             if let Some(n) = &self.name {
                 writeln!(
                     out,
@@ -641,6 +648,7 @@ fn execute(p: bu_opt::Parsed<'_>) -> io::Result<()> {
         match o.name {
             "plain" | "postscript" => cfg.plain = true,
             "include" => cfg.include = true,
+            "zero" => cfg.zero = true,
             "revert" => cfg.reverse = true,
             "upper" => cfg.upper = true,
             "bits" => cfg.bits = true,
@@ -819,7 +827,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             *a = format!("-{s}").into()
         } else if let Some(letter) = s.strip_prefix('-').and_then(|s| s.chars().next()) {
             // A flag is its first letter, so -ps, -plain, and -p are the same.
-            if "abCdEehiPpruv".contains(letter) {
+            if "abCdEehiPprtuv".contains(letter) {
                 *a = format!("-{letter}").into()
             } else {
                 value = s.len() == 2 && "cglnosR".contains(letter);

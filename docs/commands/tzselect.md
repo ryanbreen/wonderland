@@ -4,14 +4,12 @@
 
 Choose a time zone for the TZ variable.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [7 test cases](../../userland/tzselect/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [9 test cases](../../userland/tzselect/suite).
 
 > [!NOTE]
-> **Limits:** The nearest places come in the order of their true distance. In the original the order is only roughly that.
->
-> A point or a count that makes no sense is an error, where the original takes a part of it.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Environment](#environment) · [Files](#files) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Environment](#environment) · [Files](#files) · [Exit status](#exit-status) · [Related](#related)
 
 ## Examples
 
@@ -54,13 +52,21 @@ The menus use the standard error, and the answers come from the standard input.
 ## Options
 
 - **`-c coordinates`**\
-  Rank locations by distance from the given point. Write the signed latitude and longitude together. For example, +4815+01622 means 48 degrees 15 minutes north and 16 degrees 22 minutes east. Decimal degrees and degrees with minutes and seconds are also accepted.
+  Rank locations by distance from the given point. Write the signed latitude and longitude together. For example, +4815+01622 means 48 degrees 15 minutes north and 16 degrees 22 minutes east. Decimal degrees and degrees with minutes and seconds are also accepted. Up to three digits are degrees, two more are minutes, and another two are seconds, so +48.5+2.3 and +4852+0220 are points too.
 
 - **`-n count`**\
   Offer up to this many nearby locations. The default is ten.
 
 - **`--help`**, **`--version`**\
   Print a synopsis or the program version.
+
+## Limits
+
+The nearest places come in the order of their true distance. In the original the order is only roughly that.
+
+A point or a count that makes no sense is an error, where the original takes what it can of it. A point needs both signs, 90 degrees of latitude and 180 of longitude are the most, and so are 59 minutes and 59 seconds.
+
+In a locale without UTF-8, a question mark stands for each letter of a name that is not in ASCII, as in the original. So it does here for the few other signs that the original spells out, such as an ellipsis, which the tables of the time zones do not have.
 
 ## Environment
 

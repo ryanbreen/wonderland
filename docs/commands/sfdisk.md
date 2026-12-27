@@ -4,7 +4,7 @@
 
 Change partition tables from scripts.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [109 test cases](../../userland/sfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [110 test cases](../../userland/sfdisk/suite).
 
 > [!NOTE]
 > **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
@@ -138,11 +138,11 @@ A disk may hold a file system or something else of its own beside its table, and
 - **`--discard-free DISK`**\
   Tell the disk that no one needs the areas between its partitions, as a solid-state disk likes to know. What they held is gone. The boot records of logical partitions are left out, also one that holds only a link to the next. A disk whose table may not tell all of what is there is refused, see [Limits](#limits). With `--no-act`, the areas are listed and nothing is discarded, where the reference discards them all the same
 
-- **`-F`**, **`--list-free DISK...`**\
-  Show the unpartitioned areas
+- **`-F`**, **`--list-free [DISK...]`**\
+  Show the unpartitioned areas, of every disk by default
 
-- **`-g`**, **`--show-geometry DISK...`**\
-  Show cylinders, heads, and sectors
+- **`-g`**, **`--show-geometry [DISK...]`**\
+  Show cylinders, heads, and sectors, of every disk by default
 
 - **`-J`**, **`--json DISK`**\
   Describe the table in JSON
@@ -151,13 +151,13 @@ A disk may hold a file system or something else of its own beside its table, and
   Display partitions, of every disk that has a device by default
 
 - **`-s`**, **`--show-size [DISK...]`**\
-  Show sizes in units of 1024 bytes
+  Show sizes in units of 1024 bytes, by default of every disk and of all together
 
 - **`-T`**, **`--list-types`**\
   List the partition types, of GPT with `-X` gpt
 
-- **`-V`**, **`--verify DISK...`**\
-  Check the table
+- **`-V`**, **`--verify [DISK...]`**\
+  Check the table, of every disk by default. A disk without one is no error
 
 - **`--disk-id DISK [ID]`**\
   Print or change the disk identifier
@@ -206,7 +206,7 @@ Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF-16. A size of
 
 The reference also takes a partition number after DISK, and changes the partition one above it. That is refused here: use `--partno`.
 
-These options are not supported: `-Y` or `--label-nested`, `--move-use-fsync`, and `--sector-size`. In a script, the header grain: can only be 512 or 1M; the reference takes others, such as 4096. `--list` and `--show-size` without a DISK leave out RAM disks.
+These options are not supported: `-Y` or `--label-nested`, `--move-use-fsync`, and `--sector-size`. In a script, the header grain: can only be 512 or 1M; the reference takes others, such as 4096. Without a DISK, `--list`, `--list-free`, `--verify`, `--show-geometry`, and `--show-size` leave out RAM disks. When one of several disks can't be opened, the others still follow; the reference stops there with `--verify` and `--show-geometry`. Every disk has 255 heads and 63 sectors here, where the reference shows what the kernel says of a device.
 
 ## Related
 

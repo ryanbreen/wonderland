@@ -59,7 +59,7 @@ use bu_sys::{ScratchFile, Signal, SignalSet};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::{File, Metadata};
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::num::IntErrorKind;
 use std::ops::Range;
 use std::os::fd::AsFd;
@@ -182,6 +182,57 @@ impl Records {
     fn get(&self, index: usize) -> &[u8] {
         &self.data[self.places[index].clone()]
     }
+}
+
+/// Draw from the records of a large file as if all of them were kept, but keep only those that
+/// are drawn: the file is read once to count its records, and once more for those. `None` when
+/// as many are asked for as there are, or more.
+fn sample(mut file: &File, wanted: usize, end: u8, draw: &mut Draw) -> io::Result<Option<Records>> {
+    let reading = |e| bu_diag::labeled("read error", e);
+    let start = file.stream_position().map_err(reading)?;
+    let mut input = BufReader::with_capacity(bu_io::PIECE, file);
+    let (mut size, mut last) = (0, end);
+    loop {
+        let block = input.fill_buf().map_err(reading)?;
+        let Some(&byte) = block.last() else { break };
+        (size, last) = (size + bu_bytes::count_byte(block, end), byte);
+        let length = block.len();
+        input.consume(length);
+    }
+    size += usize::from(last != end);
+    file.seek(SeekFrom::Start(start)).map_err(reading)?;
+    if wanted >= size {
+        return Ok(None);
+    }
+    // The number of each record that is drawn, and where it goes.
+    let mut drawn = Vec::with_capacity(wanted);
+    for place in 0..wanted {
+        drawn.push((draw.below(size)?, place));
+    }
+    drawn.sort_unstable();
+    let mut input = BufReader::with_capacity(bu_io::PIECE, file);
+    let mut records = Records::default();
+    records.places.resize(wanted, 0..0);
+    let (mut at, mut kept) = (0, 0..0);
+    for (number, place) in drawn {
+        while at < number {
+            input.skip_until(end).map_err(reading)?;
+            at += 1;
+        }
+        if at == number {
+            let from = records.data.len();
+            input.read_until(end, &mut records.data).map_err(reading)?;
+            if records.data.len() == from {
+                return Err(reading(io::Error::other("the file changed")));
+            }
+            if records.data.last() != Some(&end) {
+                records.data.push(end);
+            }
+            (at, kept) = (at + 1, from..records.data.len());
+        }
+        records.places[place] = kept.clone();
+    }
+    Ok(Some(records))
 }
 
 /// Whether the output is the regular file that the records come from.
@@ -405,6 +456,9 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     };
     let mut lines = Records::default();
     let mut population = 0;
+    let mut sampled = None;
+    // Whether the records are the draws themselves.
+    let mut drawn = false;
     if echo {
         for operand in &p.operands {
             lines.push(operand.as_bytes(), end);
@@ -412,6 +466,15 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     } else if range.is_none() && limit != Some(0) {
         let mut capacity = limit.unwrap_or(usize::MAX);
         let reading = |e| bu_diag::labeled("read error", e);
+        // A file that can be read twice needs no reservoir.
+        let mut twice = |file: &File, capacity: &mut usize| {
+            let large = file.metadata().is_ok_and(|m| m.is_file() && m.len() > SMALL);
+            if repeat && *capacity != usize::MAX && large {
+                sampled = sample(file, *capacity, end, &mut draw)?;
+                *capacity = usize::MAX;
+            }
+            Ok::<_, io::Error>(())
+        };
         let mut input: Box<dyn BufRead> = match p.operands.first() {
             Some(&path) if path != "-" => {
                 let file = File::open(path);
@@ -424,9 +487,15 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 {
                     capacity = usize::MAX;
                 }
+                twice(&file, &mut capacity)?;
                 Box::new(BufReader::with_capacity(bu_io::PIECE, file))
             }
-            _ => bu_io::stdin().map_err(reading)?,
+            _ => {
+                if let Ok(file) = io::stdin().as_fd().try_clone_to_owned() {
+                    twice(&File::from(file), &mut capacity)?;
+                }
+                bu_io::stdin().map_err(reading)?
+            }
         };
         if repeat && capacity != usize::MAX {
             // With all records there, the draws are those of the original.
@@ -441,7 +510,10 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 Box::new(start.chain(input))
             };
         }
-        if capacity == usize::MAX {
+        if let Some(records) = sampled.take() {
+            lines = records;
+            drawn = true;
+        } else if capacity == usize::MAX {
             let mut data = Vec::new();
             input.read_to_end(&mut data).map_err(reading)?;
             lines = Records::split(data, end);
@@ -500,7 +572,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         size,
         population,
         wanted,
-        repeat,
+        repeat: repeat && !drawn,
         end,
         draw,
     };
