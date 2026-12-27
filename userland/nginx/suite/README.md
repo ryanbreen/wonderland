@@ -33,7 +33,8 @@ same servers over TLS on one connection, on two with one session, and with a cer
 name, an unknown issuer, or an end in the past. A question to a server decides about some of its requests, others go out twice, and a cache answers
 for a server, also in place of one that is gone. What the files of the cache hold is not compared, since their format is this program's own, but their names are. The server `shown.test` shows the client that a field names,
 its network by `geo`, whether its Referer is welcome, an answer with other texts, and the counts of
-`stub_status`. Its goldens come from the reference.
+`stub_status`. The server `more.test` has links that end, an answer that is unpacked for a client without gzip,
+shares of clients, a page by chance, and a picture of one point, and a socket takes clients that a header of the PROXY protocol names. Its goldens come from the reference.
 
 ## Host tests
 
@@ -47,8 +48,8 @@ over TLS while the client still sends it, the counts of `limit_req` and `limit_c
 worker that is killed, an error page that has to wait, and answers over HTTP/2 to a client that is
 slow to read. For proxying, they cover the heads of answers, addresses in `proxy_pass`, the choice of a server in a group,
 a body that is in memory and in a file, a conversation after an upgrade, each state that it can be in, a body that stops when
-the buffer is just full, and what a server gets of a body that comes late, is refused, or went to another one before, a 101 for another protocol, an upload over HTTP/2 that
+the buffer is just full, and what a server gets of a body that comes late, is refused, or went to another one before, also from its file, a 101 for another protocol, an upload over HTTP/2 that
 just fills the memory, a start without the folder for bodies, a name server that does not answer while other clients ask, one that cannot be asked, names with the end of a line in them, a part of a page that `sub_filter` leaves alone, failures of a server at the same time,
 the counts of a group in the memory that workers share, servers by chance, networks and ranges of `geo`, texts to replace that arrive in parts, and that a connection or a session from before does not stand in
-for the check of a certificate, which the reference lets it do. For caches, they cover an answer in its file, what a cache gives up first, one request for an answer at a time, how long an answer is good, and ranges that begin far behind. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
+for the check of a certificate, which the reference lets it do. And they cover variables that need themselves, and a 304 from a cache for a client whose body was unpacked, or whose page `sub_filter` changes, and the log line of a body that is not in gzip. For caches, they cover an answer in its file, what a cache gives up first, one request for an answer at a time, how long an answer is good, and ranges that begin far behind. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
 tests of `bu-http`.

@@ -2,7 +2,7 @@
 
 The first argument is a directory of Linux builds: login, su, runuser, agetty,
 sulogin, vlock, chpasswd, deluser, addgroup, delgroup, useradd, groupadd,
-userdel, pwconv, and pwunconv. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
+userdel, pwconv, pwunconv, and sshd, with ssh and ssh-keygen of the system. The test replaces /etc/passwd, so it runs only where /.dockerenv exists. The container needs the
 SYS_TTY_CONFIG and SYS_RESOURCE capabilities (vhangup, and raising a limit).
 """
 import fcntl
@@ -14,6 +14,7 @@ import resource
 import select
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -44,6 +45,8 @@ def reset():
     put("/etc/shadow", "".join(f"{n}:!:20000:0:99999:7:::\n" for n in ("root", "ua", "ub", "old", "svc")), 0o600)
     put("/etc/group", "root:x:0:\ntty:x:5:\nwheel:x:10:ub\nua:x:2001:\nub:x:2002:\nextra:x:2100:ua\n")
     Path("/etc/gshadow").unlink(missing_ok=True)
+    shutil.rmtree("/etc/security/limits.d", ignore_errors=True)
+    Path("/etc/security/limits.conf").unlink(missing_ok=True)
     put("/etc/shells", "/bin/sh\n/bin/ash\n")
     put("/etc/login.defs", "FAIL_DELAY 1\nLOGIN_RETRIES 1\nUMASK 027\nROOT_LOGIN no\n")
     for name in ("utmp", "wtmp", "btmp", "lastlog"):
@@ -357,9 +360,9 @@ def test_su_refusals():
     t.child.wait(20)
     t.end()
     assert log().count("refused:password") == logged + 1, log()
-    # The caller's limit comes back for the program that runs.
+    # su(1) of Debian: the caller's limit for the size of a file does not stay.
     out = Terminal("/bin/su", "ua", "-c", "ulimit -f", uid=2002, limit=512 * 8).password().end(0)
-    assert out.split()[-1] in (b"8", b"4"), out
+    assert out.split()[-1] == b"unlimited", out
     put("/etc/login.defs", "FAIL_DELAY 0\n")
     shadow("ua", 7, "1")
     assert CLOSED in Terminal("/bin/su", "ua", uid=2002).password().end(1)
@@ -409,6 +412,186 @@ def test_runuser():
     os.chmod("/bin/runuser", 0o4755)
     refused = subprocess.run(["/bin/runuser", "-u", "root", "--", "id"], user=2001, capture_output=True)
     assert refused.returncode == 1 and refused.stdout == b"", refused
+
+
+def kept():
+    return [Path("/var/log", name).read_bytes() for name in ("wtmp", "lastlog")]
+
+
+def test_limits_of_sessions():
+    """limits.conf(5). Debian's programs give the same limits."""
+    shutil.copy(BINS / "runuser", "/bin/runuser")
+    show = "echo n=$(ulimit -Sn):$(ulimit -Hn) c=$(ulimit -Sc) d=$(ulimit -Sd) nice=$(nice)"
+    commands = {"su": ("/bin/su", "ua", "-c", show), "su -": ("/bin/su", "-", "ua", "-c", show),
+                "runuser": ("/bin/runuser", "ua", "-c", show), "runuser -u": ("/bin/runuser", "-u", "ua", "--", "sh", "-c", show)}
+
+    def callers():
+        resource.setrlimit(resource.RLIMIT_NOFILE, (300, 3000))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 1 << 20))
+        resource.setrlimit(resource.RLIMIT_DATA, (1 << 30, 1 << 31))
+
+    def shown():
+        answers = {name: subprocess.run(argv, preexec_fn=callers, stdin=subprocess.DEVNULL, capture_output=True, cwd="/")
+                   for name, argv in commands.items()}
+        out = {(done.returncode, done.stdout) for done in answers.values()}
+        assert len(out) == 1, answers
+        return out.pop()
+
+    # The caller's limits stay, but for those of su(1).
+    assert shown() == (0, b"n=1024:3000 c=0 d=1048576 nice=0\n")
+    # The user counts for more than a group, that for more than *, and limits.d comes later.
+    put("/etc/security/limits.conf", "ua - nofile 77\n@extra soft core 8\nua - data 7000000\n* - priority 1\n")
+    put("/etc/security/limits.d/b.conf", "@extra - nofile 88\n* - core 9\nua - data 6000000\nwrong\n* - priority 3\n")
+    assert shown() == (0, b"n=77:77 c=16 d=6000000 nice=3\n")
+    t = Terminal("/bin/login", "-f", "ua").expect(b"$ ").send(show.encode() + b"\nexit\n")
+    assert b"n=77:77 c=16 d=6000000 nice=3" in t.end(0)
+    shutil.rmtree("/etc/security/limits.d")
+    # A session that cannot have its root directory does not start, and is no login.
+    before = kept()
+    assert before[0] and any(before[1])
+    put("/etc/security/limits.conf", "ua - chroot /absent\n")
+    assert shown() == (1, b"")
+    assert b"\nPermission denied" in Terminal("/bin/login", "-f", "ua").end(1).replace(b"\r", b"")
+    assert kept() == before
+    # login looks at this one from outside, where the shell must not be left.
+    put("/etc/security/limits.conf", "ua - chroot /srv\n")
+    assert b"failed to execute /bin/sh" in Terminal("/bin/login", "-f", "ua").end(127)
+    assert len(kept()[0]) > len(before[0])
+    # Two logins on a terminal, and none for a third session of any kind.
+    put("/etc/security/limits.conf", "ua - maxlogins 2\n")
+    first = Terminal("/bin/login", "-f", "ua").expect(b"$ ")
+    assert shown()[0] == 0
+    second = Terminal("/bin/login", "-f", "ua").expect(b"$ ")
+    many = b"There were too many logins for 'ua'."
+    done = subprocess.run(commands["su"], stdin=subprocess.DEVNULL, capture_output=True)
+    assert done.returncode == 1 and done.stderr == many + b"\nsu: cannot open session: Permission denied\n", done
+    seen = Terminal("/bin/login", "-f", "ua").end(1).replace(b"\r", b"")
+    assert many + b"\n\nPermission denied\n" in seen, seen
+    assert log().count("refused:too-many-logins") == 2, log()
+    # Another user's session that logind(8) knows does not hide these, which it does not, not even on the same terminal.
+    put("/run/systemd/sessions/7", f"USER=ub\nCLASS=user\nTTY={first.slave.removeprefix('/dev/')}\nLEADER=1\n")
+    assert shown()[0] == 1
+    shutil.rmtree("/run/systemd/sessions")
+    second.send(b"exit\n").end(0)
+    assert shown()[0] == 0
+    first.send(b"exit\n").end(0)
+
+
+def test_limits_of_sshd():
+    """One count for a connection, and the limits for a command and a subsystem, as with Debian's sshd."""
+    work = Path("/srv/sshd")
+    for old in (work, "/srv/jail"):
+        shutil.rmtree(old, ignore_errors=True)
+    work.mkdir(parents=True)
+    for name in ("host", "key"):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", work / name], check=True)
+    put(work / "keys", (work / "key.pub").read_bytes())
+    put(work / "config", f"Port 2222\nListenAddress 127.0.0.1\nHostKey {work}/host\nPidFile none\n"
+        f"AuthorizedKeysFile {work}/keys\nSubsystem show ulimit -n\nSubsystem sftp internal-sftp\n"
+        "Match User ub\nChrootDirectory /users/ub\n")
+    shutil.copy(BINS / "sshd", work / "sshd")
+
+    def serve(*before):
+        with open(work / "log", "w") as text:
+            return subprocess.Popen([*before, work / "sshd", "-D", "-f", work / "config"], stdout=subprocess.DEVNULL, stderr=text)
+
+    server = serve()
+
+    options = ("StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "LogLevel=ERROR", "BatchMode=yes",
+               "ConnectionAttempts=20", "Port=2222")
+    common = ("-F", "none", "-i", work / "key", *(f"-o{o}" for o in options))
+
+    def ask(*words, program="ssh", text=b""):
+        done = subprocess.run([program, *common, *words], input=text, capture_output=True, timeout=60)
+        return done.returncode, done.stdout, done.stderr
+
+    try:
+        put("/etc/security/limits.conf", "ua - nofile 77\n")
+        assert ask("ua@127.0.0.1", "ulimit -n") == ask("-s", "ua@127.0.0.1", "show") == (0, b"77\n", b"")
+        put("/etc/security/limits.conf", "ua - maxlogins 0\n")
+        assert ask("ua@127.0.0.1", "id") == (254, b"There were too many logins for 'ua'.\n", b"")
+        put("/etc/security/limits.conf", "ua - chroot /absent\n")
+        assert ask("ua@127.0.0.1", "id") == (254, b"", b"")
+        # ChrootDirectory is a path in the other root directory, and need not be one outside of it.
+        put("/etc/security/limits.conf", "")
+        assert ask("-tt", "ua@127.0.0.1", "true")[0] == 0
+        before = kept()
+        assert before[0] and any(before[1])
+        put("/srv/jail/users/ub/inner", "")
+        put("/etc/security/limits.conf", "ua - chroot /absent\nub - chroot /srv/jail\n")
+        assert not Path("/users").exists()
+        status, out, _ = ask("-b", "-", "ub@127.0.0.1", program="sftp", text=b"ls /\n")
+        assert status == 0 and out.splitlines()[-1].split() == [b"/inner"], out
+        # A session that cannot start leaves no record of a login.
+        put("/etc/security/limits.conf", "ua - chroot /absent\nub - chroot /home\n")
+        assert [ask("-tt", f"{user}@127.0.0.1", "true")[0] for user in ("ua", "ub")] == [254, 254]
+        assert kept() == before
+        # A connection that only forwards has the same limits, and none that is barred forwards.
+        put("/etc/security/limits.conf", "ua - nofile 78\nua - priority 3\n")
+        idle = subprocess.Popen(["ssh", *common, "-N", "-oExitOnForwardFailure=yes", "-R", "2223:127.0.0.1:2222", "ua@127.0.0.1"])
+        end = time.monotonic() + 20
+        while socket.socket().connect_ex(("127.0.0.1", 2223)):
+            assert time.monotonic() < end and idle.poll() is None
+            time.sleep(0.05)
+        own = int(Path(f"/proc/{server.pid}/task/{server.pid}/children").read_text().split()[-1])
+        assert resource.prlimit(own, resource.RLIMIT_NOFILE) == (78, 78)
+        assert os.getpriority(os.PRIO_PROCESS, own) == 3
+        idle.terminate()
+        idle.wait(20)
+        to = ("-W", "127.0.0.1:2222", "ua@127.0.0.1")
+        assert ask(*to)[1].startswith(b"SSH-2.0-")
+        for bar in ("maxlogins 0", "chroot /absent"):
+            put("/etc/security/limits.conf", f"ua - {bar}\n")
+            assert ask(*to) == (255, b"", b"stdio forwarding failed\r\n"), bar
+            assert ask("-oExitOnForwardFailure=yes", "-NR", "2223:127.0.0.1:2222", "ua@127.0.0.1")[0] == 255
+        # A connection that was there first gets no session either once the logins are as many as allowed, and its own
+        # sessions are one login.
+        put("/etc/security/limits.conf", "ua - maxlogins 1\n")
+        shared = ("-S", work / "shared", "ua@127.0.0.1")
+        idle = subprocess.Popen(["ssh", *common, "-MN", *shared])
+        while not (work / "shared").exists():
+            assert idle.poll() is None
+            time.sleep(0.05)
+        other = Terminal("/usr/bin/ssh", *common, "-tt", "ua@127.0.0.1").expect(b"$ ")
+        assert ask(*shared, "id") == (254, b"There were too many logins for 'ua'.\n", b"")
+        other.send(b"exit\n").end(0)
+        own = Terminal("/usr/bin/ssh", *common, "-tt", *shared).expect(b"$ ")
+        assert ask(*shared, "echo two") == (0, b"two\n", b"")
+        assert ask("ua@127.0.0.1", "id")[0] == 254
+        own.send(b"exit\n").end(0)
+        idle.terminate()
+        idle.wait(20)
+        # The socket of the client's agent is in the session's root directory.
+        put("/etc/security/limits.conf", "ua - chroot /home/ua\nub - chroot /srv/jail\n")
+        put("/srv/jail/users/ub/tmp/file", "")
+        os.chmod("/srv/jail/users/ub/tmp", 0o1777)
+        agent = subprocess.Popen(["ssh-agent", "-D", "-a", work / "agent"], stdout=subprocess.DEVNULL)
+        try:
+            while not (work / "agent").exists():
+                time.sleep(0.05)
+            os.environ["SSH_AUTH_SOCK"] = str(work / "agent")
+            status, out, _ = ask("-A", "-b", "-", "ub@127.0.0.1", program="sftp", text=b"ls /tmp\n")
+        finally:
+            os.environ.pop("SSH_AUTH_SOCK", None)
+            agent.terminate()
+            agent.wait(20)
+        assert status == 0 and b"/tmp/ssh-" in out, out
+        # SFTP starts only in a root directory that nobody else can change, and the log says so.
+        assert ask("-b", "-", "ua@127.0.0.1", program="sftp", text=b"ls /\n")[0] != 0
+        assert "session for 'ua' refused: bad ownership or modes for /\n" in (work / "log").read_text()
+        # Without the right to enter ChrootDirectory there is no login either.
+        server.terminate()
+        server.wait(20)
+        before = kept()
+        put("/etc/security/limits.conf", "")
+        put(work / "config", (work / "config").read_text().replace("/users/ub", "/srv/jail"))
+        server = serve("setpriv", "--bounding-set=-sys_chroot", "--inh-caps=-sys_chroot")
+        assert ask("-tt", "ub@127.0.0.1", "true")[0] == 254
+        assert kept() == before
+        assert ask("-tt", "ua@127.0.0.1", "true")[0] == 0
+    finally:
+        server.terminate()
+        server.wait(20)
 
 
 def test_default_environment():

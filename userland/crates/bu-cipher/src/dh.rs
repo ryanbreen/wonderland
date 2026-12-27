@@ -42,7 +42,8 @@ macro_rules! fitted {
             257..=384 => $name::<48>($modulus $(, $arg)*),
             385..=512 => $name::<64>($modulus $(, $arg)*),
             513..=768 => $name::<96>($modulus $(, $arg)*),
-            _ => $name::<128>($modulus $(, $arg)*),
+            769..=1024 => $name::<128>($modulus $(, $arg)*),
+            _ => $name::<256>($modulus $(, $arg)*),
         }
     };
 }
@@ -60,11 +61,16 @@ pub fn power(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
     }
     fitted!(sized(modulus, base, exponent))
 }
-/// The same where all of it is public, and the exponent is small, but above zero.
-pub fn small_power(modulus: &[u8], base: &[u8], exponent: u64) -> Vec<u8> {
-    fn sized<const N: usize>(modulus: &[u8], base: &[u8], exponent: u64) -> Vec<u8> {
+/// The same where all of it is public, and the exponent is above zero and no longer than the
+/// modulus.
+pub fn public_power(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
+    fn sized<const N: usize>(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
         let f = Field::<N>::new(Num::read(modulus));
-        let x = f.small_power(f.encode(Num::read(base)), exponent);
+        let base = f.encode(Num::read(base));
+        let x = match exponent.len() {
+            0..=8 => f.small_power(base, exponent.iter().fold(0, |n, b| n << 8 | u64::from(*b))),
+            _ => f.power(base, Num::read(exponent)),
+        };
         let mut out = vec![0; 8 * N];
         f.decode(x).write(&mut out);
         out.split_off(8 * N - modulus.len())
@@ -220,15 +226,16 @@ fn primes_of_rfc_7919() {
     }
     assert!(Secret::new(&[255; 127], &[2]).unwrap().is_none());
     for (bits, e) in [
-        (2048, 65537u64),
-        (2048, 0x1_0000_0003),
-        (3072, 3),
-        (4096, 65537),
-        (6144, 17),
-        (8192, 5),
+        (2048, &[1, 0, 1][..]),
+        (2048, &[1, 0, 0, 0, 3]),
+        (2048, &[0x93; 256]),
+        (3072, &[3]),
+        (4096, &[9, 0, 0, 0, 0, 0, 0, 0, 7]),
+        (6144, &[17]),
+        (8192, &[5]),
     ] {
         let (m, x) = (prime(bits), [&[7][..], &[0xa5; 200]].concat());
-        assert!(small_power(&m, &x, e) == power(&m, &x, &e.to_be_bytes()));
+        assert!(public_power(&m, &x, e) == power(&m, &x, e));
     }
     // Fermat's theorem, for a modulus with other bits on top.
     assert_eq!(power(&[7], &[3], &[6]), [1]);

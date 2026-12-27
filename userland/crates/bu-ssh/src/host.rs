@@ -119,7 +119,6 @@ pub(crate) fn check(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u
             if e.len() > 4 {
                 return Err(Error::Wrong("an RSA key with a large exponent"));
             }
-            let e = e.iter().fold(0, |all, b| all << 8 | u64::from(*b));
             let bits = rsa_hash(algorithm);
             // Some leave the zeros in front out.
             let missing = n.len().saturating_sub(own.0.len());

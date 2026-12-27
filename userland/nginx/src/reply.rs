@@ -10,7 +10,7 @@ use crate::{
     serve::{Body, Exchange, Outcome, Pending, Piece, Reply},
     sub::Filter,
 };
-use bu_flate::GzipPacker;
+use bu_flate::{GzipPacker, GzipUnpacker};
 use std::{
     fs::File,
     io,
@@ -156,6 +156,7 @@ pub struct Output {
     pub body: Body,
     is_chunked: bool,
     pub has_trailer: bool,
+    unpacker: Option<Unpacking>,
     filter: Option<Filter>,
     packer: Option<GzipPacker>,
     block: usize,
@@ -164,6 +165,38 @@ pub struct Output {
     is_unflushed: bool,
     pub keeps: bool,
     pub uses_sendfile: bool,
+}
+/// The body of an answer that is unpacked for the client.
+struct Unpacking {
+    unpacker: GzipUnpacker,
+    /// A block of it, and how much of that the unpacker has.
+    packed: Vec<u8>,
+    at: usize,
+    /// Whether the unpacker has more of that than came out.
+    has_more: bool,
+    /// How much comes out before it is sent.
+    enough: usize,
+}
+impl Unpacking {
+    /// What stays in the processor's cache.
+    const STEP: usize = 1 << 14;
+    /// Unpack about as much as is enough. A few bytes can become very many.
+    fn go(&mut self) -> io::Result<Vec<u8>> {
+        let mut out = Vec::with_capacity(self.enough + (self.enough >> 1));
+        while !self.is_done() && out.len() < self.enough {
+            let step = if self.has_more { 0 } else { Self::STEP };
+            let end = self.packed.len().min(self.at + step);
+            self.has_more = self
+                .unpacker
+                .unpack(&self.packed[self.at..end], &mut out, self.enough)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            self.at = end;
+        }
+        Ok(out)
+    }
+    fn is_done(&self) -> bool {
+        self.at == self.packed.len() && !self.has_more
+    }
 }
 /// What to do next for an answer.
 pub enum Turn {
@@ -235,48 +268,38 @@ pub fn finish(
     if status == 200 && reply.theirs.is_none() {
         reply.kind = x.kind.take().or(reply.kind);
     }
+    let is_gzip = reply.is_packed
+        && match &reply.theirs {
+            Some(theirs) => {
+                let coding = theirs.only("content-encoding");
+                coding.is_some_and(|coding| coding.eq_ignore_ascii_case(b"gzip"))
+            }
+            None => true,
+        };
+    // A part of a packed body cannot be unpacked without the parts ahead of it. A 304 speaks of the
+    // body that the client has, and has the same fields as that.
+    let may_unpack = settings.gunzip
+        && is_gzip
+        && !x.is_inner
+        && (reply.length != Some(0) || status == 304)
+        && !matches!(reply.status, 206)
+        && !matches!(status, 101 | 204);
+    let unpacks = may_unpack
+        && !(takes_gzip(x, &settings) && suits_proxy(x, &settings, &Fields::default(), &reply));
+    // A 304 has no body, but it says the same of the page as an answer that has it.
     let filter = match (status, reply.length) {
-        (101 | 204 | 304, _) | (_, Some(0)) => None,
+        (101, _) | (_, Some(0)) => None,
         _ if x.is_inner => None,
         // The other server says which bytes of its page these are, and other bytes would be wrong.
-        (206, _) if reply.theirs.is_some() => None,
+        // That stays so where error_page gives them another code.
+        _ if reply.status == 206 && reply.theirs.is_some() => None,
         _ => Filter::new(x, &settings, reply.kind.as_deref().unwrap_or_default()),
     };
-    if filter.is_some() {
-        // It is another body, whose size nobody knows, and whose parts no client can ask for.
-        (reply.length, reply.has_ranges) = (None, false);
-        let is_known = settings.sub_filter_last_modified;
-        let etag = reply.etag.take().filter(|_| is_known);
-        reply.etag = etag.map(|etag| match etag.starts_with('"') {
-            true => format!("W/{etag}"),
-            false => etag,
-        });
-        reply.modified = reply.modified.filter(|_| is_known);
-        if let Some(theirs) = &mut reply.theirs {
-            theirs.remove("accept-ranges");
-            if !is_known {
-                theirs.remove("last-modified");
-                theirs.remove("etag");
-            } else if let Some(etag) = &reply.etag {
-                theirs.replace("etag", etag.as_bytes());
-            }
-        }
-    }
     let mut fields = Fields::default();
     let mut packs = false;
-    let mut vary = settings.gzip_vary && x.varies;
-    let is_packable = settings.gzip
-        && !x.is_inner
-        && !reply.is_packed
-        && matches!(status, 200 | 403 | 404)
-        && settings
-            .gzip_types
-            .has(reply.kind.as_deref().unwrap_or_default())
-        && reply
-            .length
-            .is_none_or(|length| length >= settings.gzip_min_length);
+    let mut vary = settings.gzip_vary && (x.varies || may_unpack);
 
-    // expires and add_header speak of the answer as it is before it is packed, and can ask
+    // expires and add_header speak of the answer as it is before its body changes, and can ask
     // for each field that is there so far, those of the lines before them among them.
     let mut more = Fields::default();
     let can_chunk = x.request.version >= 11 && settings.chunked_transfer_encoding;
@@ -339,6 +362,35 @@ pub fn finish(
             more.add(&added.name, value);
         }
     }
+    if unpacks {
+        x.become_another(&mut reply, &mut etag);
+        if let Some(theirs) = &mut reply.theirs {
+            theirs.remove("content-encoding");
+        }
+        reply.is_packed = false;
+    }
+    if filter.is_some() {
+        x.become_another(&mut reply, &mut etag);
+        if !settings.sub_filter_last_modified {
+            (etag, modified, reply.etag, reply.modified) = (None, None, None, None);
+            if let Some(theirs) = &mut reply.theirs {
+                theirs.remove("last-modified");
+                theirs.remove("etag");
+            }
+            more.list
+                .retain(|(name, _)| !name.eq_ignore_ascii_case("last-modified"));
+        }
+    }
+    let is_packable = settings.gzip
+        && !x.is_inner
+        && !reply.is_packed
+        && matches!(status, 200 | 403 | 404)
+        && settings
+            .gzip_types
+            .has(reply.kind.as_deref().unwrap_or_default())
+        && reply
+            .length
+            .is_none_or(|length| length >= settings.gzip_min_length);
     if is_packable {
         vary = settings.gzip_vary;
         packs = takes_gzip(x, &settings) && suits_proxy(x, &settings, &more, &reply);
@@ -347,18 +399,7 @@ pub fn finish(
     let size = reply.length;
     let mut content_range = None;
     if packs {
-        (reply.length, reply.has_ranges) = (None, false);
-        let weak = |etag: Vec<u8>| match etag.starts_with(b"\"") {
-            true => [b"W/", &etag[..]].concat(),
-            false => etag,
-        };
-        etag = etag.map(weak);
-        if let Some(theirs) = &mut reply.theirs {
-            theirs.remove("accept-ranges");
-            if let Some(etag) = &reply.etag {
-                theirs.replace("etag", &weak(etag.clone().into_bytes()));
-            }
-        }
+        x.become_another(&mut reply, &mut etag);
     } else if reply.has_ranges && settings.max_ranges != 0 && status == 200 {
         let field = x.request.field("range").filter(|_| suits_range(x, &reply));
         let size = size.unwrap_or(0);
@@ -524,6 +565,7 @@ pub fn finish(
     }
     reply.body.is_open &= !x.is_drained();
     let (count, buffer) = settings.gzip_buffers;
+    let (parts, part) = settings.gunzip_buffers;
     let has_filter = filter.is_some();
     let packer = (packs && !has_no_body).then(|| GzipPacker::new(settings.gzip_comp_level));
     if packs {
@@ -543,6 +585,13 @@ pub fn finish(
             Some(_) => count.saturating_mul(buffer).clamp(4096, 1 << 20),
             None => 1 << 16,
         },
+        unpacker: (unpacks && !has_no_body).then(|| Unpacking {
+            unpacker: GzipUnpacker::new(),
+            packed: Vec::new(),
+            at: 0,
+            has_more: false,
+            enough: parts.saturating_mul(part).clamp(4096, 1 << 20),
+        }),
         filter: filter.filter(|_| !has_no_body),
         packer,
         has_ended: false,
@@ -550,10 +599,47 @@ pub fn finish(
         keeps,
         uses_sendfile: settings.sendfile
             && !has_filter
+            && !unpacks
             && !is_chunked
             && !has_frames
             && !x.link.has_tls(),
     }))
+}
+
+impl Exchange {
+    /// Why a body ended before its end.
+    pub fn log_broken(&self, error: &io::Error) {
+        match error.kind() {
+            io::ErrorKind::InvalidData => {
+                let text = format!("the packed body cannot be unpacked ({error})");
+                self.log(Level::Error, &text);
+            }
+            _ => {
+                let text = format!("a file got shorter while it was read ({error})");
+                self.log(Level::Alert, &text);
+            }
+        }
+    }
+    /// The answer gets another body, whose size nobody knows, and whose parts no client can
+    /// ask for. Its tag is weak: RFC 9110 section 8.8.1.
+    fn become_another(&mut self, reply: &mut Reply, etag: &mut Option<Vec<u8>>) {
+        let weaken = |etag: &mut Vec<u8>| {
+            if etag.starts_with(b"\"") {
+                etag.splice(..0, *b"W/");
+            }
+        };
+        (reply.length, reply.has_ranges) = (None, false);
+        etag.iter_mut().for_each(weaken);
+        // X-Accel-Redirect can have brought the ranges of another body.
+        self.carried
+            .retain(|(name, _)| !name.eq_ignore_ascii_case(b"accept-ranges"));
+        if let Some(theirs) = &mut reply.theirs {
+            theirs.remove("accept-ranges");
+            let tags = theirs.fields.iter_mut();
+            tags.filter(|(name, _)| name.eq_ignore_ascii_case(b"etag"))
+                .for_each(|(_, etag)| weaken(etag));
+        }
+    }
 }
 
 /// An address whose bytes cannot end the line that it is on.
@@ -738,7 +824,7 @@ fn read(file: &File, at: u64, count: usize, out: &mut Vec<u8>) -> io::Result<()>
 impl Output {
     /// Whether the body is another one than that which is there.
     fn is_made(&self) -> bool {
-        self.packer.is_some() || self.filter.is_some()
+        self.packer.is_some() || self.filter.is_some() || self.unpacker.is_some()
     }
     /// Whether nothing follows the head.
     pub fn is_empty(&self) -> bool {
@@ -847,6 +933,7 @@ impl Output {
             let mut block = Vec::new();
             let mut is_dry = false;
             match self.body.is_open {
+                _ if self.unpacker.as_ref().is_some_and(|own| !own.is_done()) => (),
                 true => match self.draw(x, &mut block, self.block)? {
                     Pulled::Broken => return Ok(Turn::Broken),
                     Pulled::Dry => is_dry = true,
@@ -868,7 +955,18 @@ impl Output {
                 self.put(&block);
                 return Ok(Turn::Bytes);
             }
-            let is_last = self.body.pieces.is_empty() && !self.body.is_open;
+            let mut is_last = self.body.pieces.is_empty() && !self.body.is_open;
+            if let Some(unpacking) = &mut self.unpacker {
+                if !block.is_empty() {
+                    (unpacking.packed, unpacking.at) = (block, 0);
+                }
+                block = unpacking.go()?;
+                is_last &= unpacking.is_done();
+                if is_last && !unpacking.unpacker.is_whole() {
+                    let text = "it ends too early";
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, text));
+                }
+            }
             if let Some(filter) = &mut self.filter {
                 block = filter.go(x, block, is_last);
             }

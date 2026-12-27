@@ -74,7 +74,7 @@ pub fn find(x: &mut Exchange) -> Outcome {
         return Outcome::Status(404);
     }
     if is_folder {
-        if let Some(outcome) = index(x, &file) {
+        if let Some(outcome) = random(x, &file).or_else(|| index(x, &file)) {
             return outcome;
         }
         if x.settings().autoindex && reads {
@@ -142,6 +142,8 @@ pub fn weigh(x: &Exchange, settings: &Settings, mut reply: Reply) -> Outcome {
             Some(304) => {
                 if let Some(theirs) = &mut reply.theirs {
                     theirs.reason = crate::pages::reason(304).into();
+                    // A client can have the body in another coding than the cache.
+                    theirs.remove("content-encoding");
                 }
                 reply = Reply {
                     status: 304,
@@ -200,6 +202,7 @@ pub fn has_tag(list: &[u8], etag: Option<&str>, is_weak: bool) -> bool {
     let Some(etag) = etag else {
         return false;
     };
+    let etag = etag.strip_prefix("W/").filter(|_| is_weak).unwrap_or(etag);
     list.split(|byte| *byte == b',')
         .map(<[u8]>::trim_ascii)
         .any(|tag| {
@@ -221,6 +224,51 @@ fn twin(x: &mut Exchange, file: &[u8]) -> Option<Outcome> {
     x.varies = settings.gzip_static == Extent::On;
     is_taken.then(|| give(x, opened, &found, true))
 }
+
+/// Go to any file of the folder, with random_index.
+fn random(x: &mut Exchange, folder: &[u8]) -> Option<Outcome> {
+    if !x.settings().random_index {
+        return None;
+    }
+    let mut list = match entries(folder) {
+        Ok(list) => list,
+        Err(error) => {
+            let folder = folder.strip_suffix(b"/").unwrap_or(folder);
+            return Some(give_up(x, "opendir()", folder, &error));
+        }
+    };
+    list.retain(|entry| entry.is_file);
+    let mut bytes = [0; 8];
+    let _ = bu_sys::random_bytes(&mut bytes);
+    let place = u64::from_ne_bytes(bytes) % (list.len() as u64).max(1);
+    let entry = list.get(place as usize)?;
+    let path = [&x.path[..], &entry.name].concat();
+    Some(Outcome::Uri(path, x.args.clone()))
+}
+
+/// The answer of empty_gif: a picture of one point that nobody sees.
+pub fn pixel(x: &mut Exchange) -> Outcome {
+    if x.method != b"GET" && !x.is_head() {
+        return Outcome::Status(405);
+    }
+    let picture = [
+        // The size, and two colors.
+        &b"GIF89a\x01\0\x01\0\x80\x01\0\0\0\0\xff\xff\xff"[..],
+        // The first color lets everything behind it through.
+        b"!\xf9\x04\x01\0\0\x01\0",
+        // The picture at the corner, and its only point.
+        b",\0\0\0\0\x01\0\x01\0\0\x02\x02L\x01\0;",
+    ];
+    let reply = Reply {
+        // Whoever has it already has the right one.
+        modified: Some(PIXEL_TIME),
+        ..Reply::text(200, Some(b"image/gif".into()), picture.concat())
+    };
+    let settings = x.settings();
+    weigh(x, &settings, reply)
+}
+/// Mon, 28 Sep 1970 06:00:00 GMT, as the original has it.
+const PIXEL_TIME: i64 = 23_349_600;
 
 /// Go to the first index that is there.
 fn index(x: &mut Exchange, folder: &[u8]) -> Option<Outcome> {
@@ -265,6 +313,7 @@ fn index(x: &mut Exchange, folder: &[u8]) -> Option<Outcome> {
 struct Entry {
     name: Vec<u8>,
     is_folder: bool,
+    is_file: bool,
     modified: i64,
     size: u64,
 }
@@ -286,6 +335,7 @@ fn entries(folder: &[u8]) -> io::Result<Vec<Entry>> {
         list.push(Entry {
             name,
             is_folder: found.is_dir(),
+            is_file: found.is_file(),
             modified: found.mtime(),
             size: found.len(),
         });

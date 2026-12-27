@@ -4,10 +4,10 @@
 
 Transfer data to or from a URL.
 
-Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,046 test cases](../../userland/curl/suite).
+Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,067 test cases](../../userland/curl/suite).
 
 > [!NOTE]
-> **What's missing:** SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. [Limits](#limits-1) has more.
+> **What's missing:** Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). [Limits](#limits-1) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Configuration](#configuration) · [Requests](#requests) · [Authentication](#authentication) · [Kerberos](#kerberos) · [TLS](#tls) · [FTP](#ftp) · [SFTP and SCP](#sftp-and-scp) · [Mail](#mail) · [Mailboxes](#mailboxes) · [WebSocket](#websocket) · [Dictionaries, gopher, and telnet](#dictionaries-gopher-and-telnet) · [Directories](#directories) · [MQTT](#mqtt) · [RTSP](#rtsp) · [RTMP](#rtmp) · [SMB](#smb) · [Hosts](#hosts) · [Files of this computer](#files-of-this-computer) · [Output](#output) · [Connections](#connections) · [Exit status](#exit-status) · [Limits](#limits-1) · [References](#references) · [Related](#related)
 
@@ -387,9 +387,9 @@ The variable SSLKEYLOGFILE can name a file that gets the secrets of each TLS and
 - **`--ciphers LIST`**, **`--tls13-ciphers LIST`**\
   Offer only these suites for TLS 1.2, or for TLS 1.3. The names are those of OpenSSL, as in ECDHE-RSA-AES128-GCM-SHA256 and `TLS_AES_128_GCM_SHA256`, or of the RFCs. Colons, commas, semicolons, or spaces separate them. An unknown name beside a known one changes nothing, and a list that leaves no suite ends with status 59.
 
-  In the list for TLS 1.2, a word can stand for several suites: ALL, HIGH, and FIPS; the exchanges ECDHE, DHE, kRSA, and SRP; the keys ECDSA, aRSA, and aSRP, which is SRP without a certificate; the ciphers AES, AESGCM, AESCCM, AES128, AES256, and CHACHA20; the hashes SHA, SHA256, and SHA384 of the suites without an AEAD; and the versions TLSv1.2, TLSv1, and SSLv3 that first had them. A plus joins words that all have to fit. An exclamation mark in front keeps the suites out, a minus takes them out for now, and a plus moves them to the end. DEFAULT can come first, for what curl offers without the option. `@STRENGTH` puts the longest keys first, and `@SECLEVEL=1` allows RSA keys and Diffie-Hellman fields from 1024 bits on, which are weak, where 2048 is the least otherwise. `@SECLEVEL=0` does no more than that, and 3 to 5 are not there.
+  In the list for TLS 1.2, a word can stand for several suites: ALL, HIGH, and FIPS; the exchanges ECDHE, DHE, kRSA, and SRP; the keys ECDSA, aRSA, and aSRP, which is SRP without a certificate; the ciphers AES, AESGCM, AESCCM, AESCCM8, AES128, AES256, CHACHA20, CAMELLIA, CAMELLIA128, and CAMELLIA256; the hashes SHA, SHA256, and SHA384 of the suites without an AEAD; and the versions TLSv1.2, TLSv1, and SSLv3 that first had them. A plus joins words that all have to fit. An exclamation mark in front keeps the suites out, a minus takes them out for now, and a plus moves them to the end. DEFAULT can come first, for what curl offers without the option, and then no word adds more. `@STRENGTH` puts the longest keys first, and `@SECLEVEL=1` allows RSA keys and Diffie-Hellman fields from 1024 bits on, which are weak, where 2048 is the least otherwise. `@SECLEVEL=0` also allows suites with a short tag, and TLS 1.0 and 1.1 if you ask for them with `--tlsv1.0`. The levels 3 to 5 are not there.
 
-  The suites with AES-CCM, such as AES128-CCM and `TLS_AES_128_CCM_SHA256`, go out only when a list has them, as with the original. There are none with a short tag (CCM8), and none with Camellia, ARIA, or PSK.
+  The suites with AES-CCM, such as AES128-CCM and `TLS_AES_128_CCM_SHA256`, go out only when a list has them, as with the original. Two kinds are weak, or little examined, and go out only when a word names just them. Those with Camellia need CAMELLIA or their own name, so that ALL and HIGH leave them out, where the original takes them in. Those with a short tag need AESCCM8, AESCCM, or their own name, such as `TLS_AES_128_CCM_8_SHA256`, and `@SECLEVEL=0` in the list for TLS 1.2. `ALL:@SECLEVEL=0` leaves them out too, where that of the original has them. Their tag has 8 bytes, which makes a forged record likelier to pass. There are none with ARIA or PSK.
 
 - **`--curves LIST`**, **`--sigalgs LIST`**\
   Offer only these groups for the exchange of keys, or only these signature algorithms, the preferred ones first. Colons separate them, and no name depends on case. An unknown name ends with status 59, unless it follows a question mark.
@@ -413,13 +413,18 @@ The variable SSLKEYLOGFILE can name a file that gets the secrets of each TLS and
   Use HTTPS for the hosts that FILE lists, and add those whose replies ask for that (RFC 6797). The file has the format of the original curl.
 
 - **`--tlsv1.2`**, **`--tlsv1.3`**\
-  Require at least this version. The older versions are unsupported, and a server that has nothing newer ends the transfer with status 35.
+  Require at least this version. Without an option it is TLS 1.2, and a server that has nothing newer than 1.1 ends the transfer with status 35.
 
 - **`-1`**, **`--tlsv1`**, **`--tlsv1.0`**, **`--tlsv1.1`**\
-  Mean TLS 1.2 here.
+  Allow this version too, and all newer ones, if `--ciphers` has `@SECLEVEL=0`. Without that they mean TLS 1.2, as with the original.
+
+  TLS 1.0 and 1.1 are weak. Their signatures and their checks rest on MD5 and SHA-1, and RFC 8996 forbids them. Use them only for a server that no one can update, on a network that you trust.
 
 - **`--tls-max VERSION`**\
-  Allow nothing newer than 1.2 or 1.3.
+  Allow nothing newer than 1.0, 1.1, 1.2, or 1.3. The first two need `@SECLEVEL=0` as well, and end the transfer with status 35 without it.
+
+- **`--proxy-tlsv1`**\
+  The same as `--tlsv1` for an HTTPS proxy, with `@SECLEVEL=0` in `--proxy-ciphers`.
 
 - **`--no-alpn`**\
   Do not offer HTTP versions in TLS, which leaves HTTP/1.1.
@@ -511,7 +516,7 @@ The name and the password come from `-u`, the URL, or `-n`. A key comes first, t
   The public key that belongs to it. The private one tells it too, so this only makes sure that the two belong together.
 
 - **`--pass PASSWORD`**\
-  The password of a private key in PEM. There is no question for one that is missing. An encrypted key in the format of OpenSSH, which begins with "BEGIN OPENSSH PRIVATE KEY", is refused, and the message says so. The agent can hold it instead, and `"ssh-keygen -p -m PKCS8"` can turn a copy of it into PEM.
+  The password of a private key. There is no question for one that is missing. A key that begins with "BEGIN OPENSSH PRIVATE KEY", as [ssh-keygen(1)](ssh-keygen.md) writes it, needs one more program for its password: bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. The command looks for it in the folders of PATH, but not in one that is not named from / on, and it takes no program that someone other than you and root owns or can replace. When there is none, the message says so. The agent can hold such a key instead, and `"ssh-keygen -p -m PKCS8"` can turn a copy of it into PEM, which needs no other program.
 
 - **`--compressed-ssh`**\
   Compress what goes both ways, if the server agrees. This helps on a slow line only.
@@ -767,7 +772,7 @@ URLs given with `--url` and on their own share one sequence. The first `-o` or `
 - **`-w`**, **`--write-out FORMAT`**\
   Print FORMAT after each transfer, or the content of FILE for `@FILE`. Use %% for a percent sign, and \\n, \\r, and \\t for a new line, a carriage return, and a tab. `%{NAME}` stands for one of the values below. An unknown name produces a warning.
 
-  - `%{http_code}`, `%{response_code}`, `%{http_connect}`, `%{http_version}`, `%{method}`, `%{scheme}`, `%{content_type}`, `%{redirect_url}`, `%{referer}`, `%{url}`, `%{urlnum}`, `%{url_effective}`, `%{exitcode}`, and `%{errormsg}` tell about the request and how it went. Before any response the status is 000. After a redirect, the URL has no password, which the original shows in it, and in `%{redirect_url}` too.
+  - `%{http_code}`, `%{response_code}`, `%{http_connect}`, `%{http_version}`, `%{method}`, `%{scheme}`, `%{content_type}`, `%{redirect_url}`, `%{referer}`, `%{url}`, `%{urlnum}`, `%{url_effective}`, `%{exitcode}`, and `%{errormsg}` tell about the request and how it went. Before any response the status is 000. `%{http_connect}` is what a proxy answers to CONNECT, over HTTP/2 as well. After a redirect, the URL has no password, which the original shows in it, and in `%{redirect_url}` too.
   - `%{url.PART}` and `%{urle.PART}` give a part of the URL as given or as last fetched: scheme, user, password, options, host, port, path, query, fragment, or zoneid.
   - `%{size_download}`, `%{size_upload}`, `%{size_header}`, `%{size_request}`, `%{speed_download}`, and `%{speed_upload}` count bytes.
   - `%{time_namelookup}`, `%{time_connect}`, `%{time_appconnect}`, `%{time_pretransfer}`, `%{time_posttransfer}`, `%{time_starttransfer}`, `%{time_redirect}`, `%{time_queue}`, and `%{time_total}` count seconds since the start.
@@ -807,10 +812,12 @@ The final transfer sets the status. Success returns 0. Common failures include 1
 
 This is missing. After it comes where the command differs from the original.
 
-- An SSH key with a password in the format of OpenSSH cannot be read, so the agent has to hold it. "The login" under [SFTP and SCP](#sftp-and-scp) says how to turn it into PEM.
+- An SSH key with a password in the format of OpenSSH needs the program bcrypt-pbkdf. See `--pass` under [SFTP and SCP](#sftp-and-scp).
 - Kerberos tickets have to be in a file. A cache of another type, such as KCM or KEYRING, has no support.
-- Servers with TLS 1.1 or older cannot be reached, and end the transfer with status 35. The original reaches them with `--tlsv1.0 --ciphers DEFAULT:@SECLEVEL=0`.
+- A server with TLS 1.1 or older needs both `--tlsv1.0` and `--ciphers DEFAULT:@SECLEVEL=0`. The original needs only the second. Certificates with a signature that rests on SHA-1 count for nothing here, whatever the level is, so such a server can need `-k` too, or its own certificate in `--cacert`.
 - The original has more protocols: rtmpt, rtmpts, rtmpe, and rtmpte, which hide RTMP in HTTP or in a cipher that no one has published. A URL with one of them ends with status 1.
+- With an HTTPS proxy that speaks HTTP/2, `%{http_connect}` is the status that it gave, such as 200 or 403, where the original has 000.
+- For a file:// URL, `-r -N` with an N above the size of the file gives all of it, as a server does, where the original ends with status 36. A directory gives its names in order, where the original leaves them as the system has them.
 
 - **`--dns-interface`**, **`--dns-ipv4-addr`**, **`--dns-ipv6-addr`**, **`--dns-servers`**, **`--ech`**, **`--ssl-sessions`**\
   Unsupported, as in Debian's build of the original, which ends with status 2 as well. To choose a name server, use `--doh-url` or the system's configuration.
@@ -878,7 +885,7 @@ The program of `--libcurl` holds every text in whole, where the original cuts on
 
 Scripts can give the next options, and they change nothing. Either the system or this curl already behaves as they ask, or they are about a protocol, a kind of proxy, or a login that has no support.
 
-- **`--ca-native`**, **`--false-start`**, **`--ssl-allow-beast`**, **`--ssl-auto-client-cert`**, **`--ssl-no-revoke`**, **`--ssl-revoke-best-effort`**\
+- **`--ca-native`**, **`--false-start`**, **`--ssl-auto-client-cert`**, **`--ssl-no-revoke`**, **`--ssl-revoke-best-effort`**\
   Change nothing.
 
 - **`--tcp-nodelay`**, **`--no-tcp-nodelay`**\
@@ -887,8 +894,11 @@ Scripts can give the next options, and they change nothing. Either the system or
 - **`--socks5-gssapi-nec`**, **`--socks5-gssapi-service NAME`**\
   Change nothing.
 
-- **`--proxy-ca-native`**, **`--proxy-ssl-allow-beast`**, **`--proxy-ssl-auto-client-cert`**, **`--proxy-tlsv1`**\
+- **`--proxy-ca-native`**, **`--proxy-ssl-auto-client-cert`**\
   Change nothing.
+
+- **`--ssl-allow-beast`**, **`--proxy-ssl-allow-beast`**\
+  Change nothing. They ask to go without the protection from an attack on TLS 1.0, which splits each record in two. It is always there here.
 
 - **`-2`**, **`--sslv2`**, **`-3`**, **`--sslv3`**, **`--egd-file FILE`**, **`--metalink`**, **`--no-npn`**, **`--ntlm-wb`**, **`--random-file FILE`**\
   Do nothing anymore, in the original curl either.

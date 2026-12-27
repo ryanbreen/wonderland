@@ -988,6 +988,7 @@ Commands of our own, with no counterpart package.
 - [`deluser.conf`](deluser.conf.5.md): The settings of deluser and delgroup
 - [`inetd.conf`](inetd.conf.5.md): Network service definitions
 - [`interfaces`](interfaces.5.md): Network interfaces for ifup and ifdown
+- [`limits.conf`](limits.conf.5.md): The limits of sessions, for each user
 - [`magic`](magic.5.md): Pattern files for [file(1)](file.md)
 - [`manpath`](manpath.5.md): Configuration of the manual page path
 - [`nginx.conf`](nginx.conf.5.md): Settings of the web server

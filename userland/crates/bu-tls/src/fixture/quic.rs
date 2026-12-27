@@ -122,7 +122,7 @@ impl Server {
             (15, Step::Verify(chain)) => {
                 let bits = self.keys.as_ref().map_or(256, |k| k.0.suite.bits);
                 let text = signed("client", bits, &self.flight.log);
-                super::known(&chain, true, &raw[4..], &text)?;
+                super::known(&chain, Version::Tls13, &raw[4..], &text)?;
                 self.known = true;
                 self.step = Step::Finished;
             }

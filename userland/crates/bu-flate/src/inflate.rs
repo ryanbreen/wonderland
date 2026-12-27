@@ -829,6 +829,9 @@ impl Unpacker {
         }
         0
     }
+    pub(super) fn take_rest(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.rest)
+    }
     /// What the next part holds.
     pub fn unpack(&mut self, part: &[u8], work: &mut Work) -> io::Result<Vec<u8>> {
         let mut out = Vec::new();
@@ -839,8 +842,18 @@ impl Unpacker {
     pub(super) fn unpack_to(
         &mut self,
         part: &[u8],
+        out: &mut dyn Write,
+        work: &mut Work,
+    ) -> io::Result<()> {
+        self.unpack_while(part, out, work, |_| true)
+    }
+    /// The same, but it can stop between two items. `take_rest` has what was not read then.
+    pub(super) fn unpack_while(
+        &mut self,
+        part: &[u8],
         mut out: &mut dyn Write,
         work: &mut Work,
+        goes_on: impl Fn(&Work) -> bool,
     ) -> io::Result<()> {
         let window = self.window;
         let input = [&std::mem::take(&mut self.rest)[..], part].concat();
@@ -857,6 +870,9 @@ impl Unpacker {
             oldest: self.oldest,
         };
         let mut run = || loop {
+            if !goes_on(work) {
+                return Ok(());
+            }
             let trees = match self.within {
                 Within::Fixed => Some(&*FIXED_TREES),
                 Within::Dynamic => Some(&self.trees),

@@ -115,14 +115,12 @@ pub(crate) fn fitting(scheme: u16, key: &Key, modern: bool) -> Option<Algorithm>
 /// The modulus and the exponent of a server's RSA key that can encrypt. An
 /// exponent of 1 would leave the text as it is, and no key has an even one (RFC
 /// 8017 section 3.1).
-pub(crate) fn rsa_key(chain: &[Vec<u8>]) -> Option<(&[u8], u64)> {
+pub(crate) fn rsa_key(chain: &[Vec<u8>]) -> Option<(&[u8], &[u8])> {
     match leaf_key(chain.first()?)? {
         Key::Rsa(n, e) => {
             let zeros = n.iter().take_while(|b| **b == 0).count();
             let n = &n[zeros..];
-            let sound = (128..=1024).contains(&n.len()) && n[n.len() - 1] & 1 == 1;
-            let sound = sound && e >= 3 && e & 1 == 1;
-            sound.then_some((n, e))
+            bu_cipher::signature::sound(n, e).then_some((n, e))
         }
         _ => None,
     }
@@ -154,6 +152,32 @@ pub(crate) fn proven(chain: &[Vec<u8>], proof: &Proof<'_>) -> io::Result<()> {
     let algorithm =
         algorithm.ok_or_else(|| crate::invalid("unsupported signature of the server"))?;
     if !leaf.key.made(algorithm, proof.message, proof.signature) {
+        return Err(crate::invalid("the server's signature is wrong"));
+    }
+    Ok(())
+}
+/// What a key signs with before TLS 1.2, which leaves no choice: SHA-1 on a curve, and MD5 and
+/// SHA-1 together with RSA (RFC 2246 section 4.7 and RFC 8422 section 5.10).
+pub(crate) fn of_old(key: &Key) -> Option<Algorithm> {
+    match key {
+        Key::Ec(..) => Some(Algorithm::Ec(160)),
+        Key::Rsa(..) => Some(Algorithm::Pkcs1(crate::PAIR)),
+        _ => None,
+    }
+}
+/// Check such a signature of a server, whose suite asks for a key on a curve or not.
+pub(crate) fn proven_of_old(
+    chain: &[Vec<u8>],
+    curved: bool,
+    message: &[u8],
+    signature: &[u8],
+) -> io::Result<()> {
+    let leaf = leaf(chain)?;
+    crate::ensure(curved == matches!(leaf.key, Key::Ec(..)))?;
+    let algorithm = of_old(&leaf.key);
+    let algorithm =
+        algorithm.ok_or_else(|| crate::invalid("unsupported signature of the server"))?;
+    if !leaf.key.made(algorithm, message, signature) {
         return Err(crate::invalid("the server's signature is wrong"));
     }
     Ok(())
@@ -470,9 +494,9 @@ fn public_key(mut spki: Der<'_>) -> Option<Key<'_>> {
     }
 }
 /// RSAPublicKey (RFC 8017 appendix A.1.1).
-fn modulus(raw: &[u8]) -> Option<(&[u8], u64)> {
+fn modulus(raw: &[u8]) -> Option<(&[u8], &[u8])> {
     let mut rsa = Der::sequence(raw)?;
-    let own = (rsa.integer()?, rsa.long()?);
+    let own = (rsa.integer()?, rsa.integer()?);
     rsa.end()?;
     Some(own)
 }

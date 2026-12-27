@@ -338,10 +338,7 @@ impl Stream {
                 x.around += count.min(9) as u64;
             }
             Err(error) => {
-                x.log(
-                    Level::Alert,
-                    &format!("a file got shorter while it was sent ({error})"),
-                );
+                x.log_broken(&error);
                 server.reset(self.id, INTERNAL_ERROR);
                 self.work = Work::Failed;
                 return true;

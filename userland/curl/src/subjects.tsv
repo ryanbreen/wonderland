@@ -176,7 +176,7 @@ proxy-tls13-ciphers	proxy,tls	<list>	As --tls13-ciphers, for the proxy
 proxy-tlsauthtype	auth,proxy,tls	<type>	As --tlsauthtype, for the proxy
 proxy-tlspassword	auth,proxy,tls	<password>	As --tlspassword, for the proxy
 proxy-tlsuser	auth,proxy,tls	<name>	As --tlsuser, for the proxy
-proxy-tlsv1	auth,proxy,tls		Without effect here
+proxy-tlsv1	auth,proxy,tls		As --tlsv1, for the proxy
 proxy-user	auth,proxy	<user:password>	Login for the proxy
 proxy1.0	proxy	<host[:port]>	Go through a proxy that has HTTP/1.0
 proxytunnel	proxy		Tunnel through the proxy with CONNECT
@@ -242,9 +242,9 @@ tls13-ciphers	tls	<list>	Suites to offer for TLS 1.3
 tlsauthtype	auth,tls	<type>	How to log in within TLS: SRP
 tlspassword	auth,tls	<password>	Password for that
 tlsuser	auth,tls	<name>	User for that
-tlsv1	tls		The same as --tlsv1.2 here
-tlsv1.0	tls		The same as --tlsv1.2 here
-tlsv1.1	tls		The same as --tlsv1.2 here
+tlsv1	tls		The same as --tlsv1.0
+tlsv1.0	tls		Also TLS 1.0, if --ciphers has @SECLEVEL=0
+tlsv1.1	tls		Also TLS 1.1, if --ciphers has @SECLEVEL=0
 tlsv1.2	tls		Use TLS 1.2 or newer
 tlsv1.3	tls		Use TLS 1.3 or newer
 tr-encoding	http		Ask for a packed transfer, and unpack it

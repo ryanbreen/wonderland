@@ -339,7 +339,7 @@ pub(crate) fn rsa_identity() -> crate::Identity {
 #[test]
 fn rsa_signatures_rfc7520() {
     let modulus = bytes(MODULUS);
-    let key = Key::Rsa(&modulus, 65537);
+    let key = Key::Rsa(&modulus, &[1, 0, 1]);
     let v15 = bytes(concat!(
         "3118dd925cbbffea133d34b70173f8d6240818a6bcd00d19993b95e4c11a1e8c",
         "675b67b9099e4d94ab5a8a7a0598a668a5d1ccd4ed94e26c3325d431f7dea2be",
@@ -402,6 +402,8 @@ fn exponents_that_hide_nothing() {
         (&[3], true),
         (&[1, 0, 0], false),
         (&[1, 0, 0, 0, 0, 0, 1], true),
+        (&[1, 0, 0, 0, 0, 0, 0, 0, 1], true),
+        (&[127; 257], false),
     ] {
         let public = tlv(48, &[&modulus, &tlv(2, &[exponent])]);
         let chain = [certificate(&public, false, &[0])];

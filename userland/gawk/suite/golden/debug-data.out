@@ -1,0 +1,61 @@
+v = 1.5
+x = untyped variable
+no symbol `nosuch' in current context
+$0 = ""
+list = untyped variable
+Watchpoint 1: total
+Watchpoint 2: $1
+error: `list' is not an array
+
+1: x = untyped variable
+Breakpoint 3 set at file `p.awk', line 10
+Starting program:
+begin
+Stopping in Rule ...
+Watchpoint 2: $1
+  Old value: ""
+  New value: 3
+main() at `p.awk':16
+16      /skip/ { next }
+1: x = untyped variable
+no symbol `n' in current context
+error: syntax error
+Watch variables:
+
+1:	total
+	stop condition: total > 5
+2:	$1
+Breakpoint 3, fact(n, r) at `p.awk':10
+10          if (n <= 1)
+1: x = 3
+error: no watch item numbered 3
+error: no display item numbered 9
+n = 3
+$1 = 3
+$2 = "three"
+$5 = uninitialized field
+list["a"] = 1
+list["b"] = "two"
+list["b"] = "two"
+subscript "c" is not in array `list'
+fact = `function'
+n = -2.5
+$2 = "two\tnew"
+list["c"] = 31
+error: `fact' is not a scalar variable
+$0 = "3 two\tnew"
+n = -2.5
+NF = 2
+list["a"] = 1
+list["b"] = "two"
+list["c"] = 31
+two	new|-02.5|1
+2 -2.5 13
+13 26
+error: `next' not allowed in current context; statement ignored
+k["13"] = ""
+no symbol `a' in current context
+Watch variables:
+
+Auto-display variables:
+

@@ -1,0 +1,69 @@
+Current source file: outer.awk
+Number of lines: 8
+Source file (lines): inner.awk (3)
+Source file (lines): nested.awk (4)
+Source file (lines): twice.awk (7)
+Source file (lines): outer.awk (8)
+1       @include "nested.awk"
+2       @include "twice.awk"
+3       BEGIN {
+4           x = 1
+5           y = twice(x)
+6           print y, nested(y)
+7       }
+8       END { print "end" }
+Breakpoint 1 set at file `outer.awk', line 5
+No breakpoint at file `outer.awk', line #6
+1       # This file is included.
+2       function twice(n) {
+3           return 2 * n
+4       }
+5       BEGIN {
+6           seen = 1
+7       }
+Current source file: twice.awk
+Number of lines: 7
+Breakpoint 2 set at file `twice.awk', line 6
+Number  Disp  Enabled  Location
+
+1       keep  yes      file outer.awk, line #5
+2       keep  yes      file twice.awk, line #6
+Starting program:
+Stopping in BEGIN ...
+Breakpoint 2, main() at `twice.awk':6
+6           seen = 1
+1       # This file is included.
+2       function twice(n) {
+3           return 2 * n
+4       }
+5       BEGIN {
+6   :b=>    seen = 1
+7       }
+Current source file: twice.awk
+Number of lines: 7
+Breakpoint 1, main() at `outer.awk':5
+5           y = twice(x)
+Current source file: outer.awk
+Number of lines: 8
+6           print y, nested(y)
+2 21
+end
+Program exited normally with exit value: 0
+Current source file: outer.awk
+Number of lines: 8
+1       @include "nested.awk"
+2       @include "twice.awk"
+3       BEGIN {
+4           x = 1
+5   :b      y = twice(x)
+6           print y, nested(y)
+7       }
+8       END { print "end" }
+Breakpoint 3 set at file `outer.awk', line 4
+Number  Disp  Enabled  Location
+
+1       keep  yes      file outer.awk, line #5
+	number of hits = 1
+2       keep  yes      file twice.awk, line #6
+	number of hits = 1
+3       keep  yes      file outer.awk, line #4

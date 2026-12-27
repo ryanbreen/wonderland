@@ -549,7 +549,8 @@ mod tests {
         let every: Vec<u8> = (0..=255).collect();
         assert_eq!(unbase64(&base64(&every)).unwrap(), every);
         for text in [
-            "", "Zg", "====", "Z===", "Zg=a", "Zm9*", "Zg==Zg==", "Zm9v\n", "Zm 9", "Zm-_", "=", "Zm9vZg=",
+            "", "Zg", "====", "Z===", "Zg=a", "Zm9*", "Zg==Zg==", "Zm9v\n", "Zm 9", "Zm-_", "=",
+            "Zm9vZg=",
         ] {
             assert!(unbase64(text.as_bytes()).is_none(), "{text}");
         }

@@ -20,7 +20,7 @@ mod rules;
 
 pub use date::shown as date;
 pub use defaults::{
-    descriptor, escaped, listed, prompt, seconds, written, Defaults, Descriptor, Entry, Lecture,
+    descriptor, escaped, listed, prompt, seconds, written, Ceiling, Defaults, Descriptor, Entry, Lecture,
     Listing, Remember, Scope, Setting,
 };
 pub use editor::Editor;

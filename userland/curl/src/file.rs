@@ -2,11 +2,11 @@
 use super::{
     address::{self, Parts},
     body::{self, Cursor},
-    login, meter,
-    output::{How, BEYOND},
+    connect, login, meter,
+    output::{How, FULL},
     split, trace,
-    transfer::{duration, sending, Counted, Try, UNREAD},
-    Result, BAD,
+    transfer::{duration, held, sending, Counted, Try, UNREAD},
+    Result,
 };
 use bu_http::{date, Paced};
 use std::{
@@ -23,9 +23,12 @@ use std::{
 
 /// The file of an upload takes no more bytes.
 pub(crate) const UNSENT: super::Error = (55, "Failed sending data to the peer");
+const BEYOND: super::Error = (36, "failed to resume file:// transfer");
+const RANGE: super::Error = (33, "Requested range was not delivered by the server");
 
 pub(crate) fn fetch(this: &mut Try, parts: &Parts) -> Result<()> {
     let _ = duration(this.opts.get("max-time"))?;
+    connect::check(this.opts)?;
     let mut parts = parts.clone();
     let target = address::local(this.opts, &mut parts)?;
     if !this.opts.has("user") {
@@ -142,6 +145,9 @@ fn get(this: &mut Try, name: &OsStr) -> Result<()> {
     text.extend(b"\r\n");
     // There is no status line.
     this.info.header = [b"\n", &text[..]].concat();
+    if let Some(file) = &mut *held(&this.job.plan.dump) {
+        file.write_all(&text).map_err(|_| FULL)?;
+    }
     if opts.has("head") || opts.has("include") {
         this.put(&text)?;
         if opts.has("head") {
@@ -196,7 +202,8 @@ fn seconds(meta: &Metadata) -> Option<i64> {
     i64::try_from(after.ok()?.as_secs()).ok()
 }
 
-/// The first byte to read, and how many.
+/// The first byte to read, and how many. Only the first range counts, and no more of it than what
+/// is a number: "3-x" goes to the end.
 fn span(this: &Try, length: u64) -> Result<(u64, u64)> {
     if let How::Resume(offset) = this.sink.how {
         let left = length.checked_sub(offset).ok_or(BEYOND)?;
@@ -205,17 +212,26 @@ fn span(this: &Try, length: u64) -> Result<(u64, u64)> {
     let Some(range) = this.opts.get("range") else {
         return Ok((0, length));
     };
-    let number = |text: &[u8]| std::str::from_utf8(text).ok()?.parse::<u64>().ok();
-    let (first, last) = split(range, b'-');
-    if first.is_empty() {
-        let count = number(last).ok_or(BAD)?.min(length);
-        return Ok((length - count, count));
+    let number = |text: &[u8]| -> (Option<u64>, usize) {
+        let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
+        let text = std::str::from_utf8(&text[..digits]).unwrap_or_default();
+        (text.parse().ok(), digits)
+    };
+    if let Some(last) = range.strip_prefix(b"-") {
+        return match number(last).0.map(|count| count.min(length)) {
+            Some(0) if length > 0 => Err(RANGE),
+            count => Ok((length - count.unwrap_or(length), count.unwrap_or(length))),
+        };
     }
-    let first = number(first).ok_or(BAD)?;
+    let (first, digits) = number(range);
+    let first = first.ok_or(RANGE)?;
+    let last = range[digits..]
+        .strip_prefix(b"-")
+        .and_then(|rest| number(rest).0);
+    if last.is_some_and(|last| last < first) {
+        return Err(RANGE);
+    }
     let left = length.checked_sub(first).ok_or(BEYOND)?;
-    if last.is_empty() {
-        return Ok((first, left));
-    }
-    let count = number(last).ok_or(BAD)?.saturating_sub(first) + 1;
+    let count = last.map_or(left, |last| (last - first).saturating_add(1));
     Ok((first, count.min(left)))
 }

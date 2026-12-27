@@ -22,6 +22,8 @@ runuser is for scripts and services that run as root. It does not ask for a pass
 
 With `-u`, the words after the user are the command and its arguments, and no shell reads them. HOME, USER, and LOGNAME become the user's, except that USER and LOGNAME stay when the user is root. SHELL and PATH stay the caller's. Without `-u` it works as su does, except that USER and LOGNAME stay when the user is root. See [su(1)](su.md).
 
+Also with `-u`, the user has the limits of [limits.conf(5)](limits.conf.5.md), and of the caller's those that [su(1)](su.md) keeps.
+
 ## Options
 
 - **`-u`**, **`--user=USER`**\

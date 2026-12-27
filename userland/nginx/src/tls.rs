@@ -496,7 +496,7 @@ impl Fact {
         let value = match self {
             Self::Protocol => match agreed.version? {
                 Version::Tls13 => "TLSv1.3",
-                Version::Tls12 => "TLSv1.2",
+                _ => "TLSv1.2",
             }
             .into(),
             Self::Cipher => agreed.suite()?.into(),

@@ -33,7 +33,7 @@ use crate::{
     penalty::{Cause, Penalties},
     pid::PidFile,
     report,
-    session::{origin, Visit},
+    session::{self, origin, Visit},
     Exit,
 };
 use bu_ssh::{
@@ -500,6 +500,7 @@ fn serve_client(
     if limit > 0 {
         line.limit(limit);
     }
+    let (rules, barred) = session::rules(&account);
     let visit = Visit {
         config,
         to,
@@ -507,8 +508,11 @@ fn serve_client(
         account,
         grant,
         own,
+        rules,
+        barred,
     };
-    match Connection::new(line, &visit).run() {
+    let mut connection = Connection::new(line, &visit);
+    match connection.run() {
         Err(Error::Cut | Error::Left(..)) | Ok(()) => 0,
         // The client went away without a word.
         Err(Error::Io(error))

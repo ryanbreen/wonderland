@@ -1,0 +1,2 @@
+{prog}: eval.awk:7: fatal: attempt to use scalar parameter `v' as an array
+fatal error during eval, need to restart.
