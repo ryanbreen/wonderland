@@ -1,7 +1,7 @@
 //! Lines: whether one is JavaScript or a command, and what happens then.
 use crate::{
     library,
-    programs::{Broken, From, Opened, Order, Stage},
+    programs::{Broken, Ended, From, Opened, Order, Stage, To},
     session::Shell,
     text::{from_js, shown, to_js, Bytes},
     words::{self, Around, Command, How, Link, Piece, Pipeline, Stop},
@@ -11,6 +11,7 @@ use bu_glob::Text;
 use bu_jobs::{
     limits::{self, Limits, Refused},
     path::{is_executable, Found},
+    stack::Count,
     umask,
 };
 use bu_js::{ErrorKind, JsStr, Ran, Res, Value, Vm};
@@ -18,10 +19,13 @@ use bu_sys::shell as sys;
 use std::{io, os::fd::AsFd};
 
 /// The commands that the shell runs itself.
-pub const BUILTINS: [&str; 18] = [
-    "alias", "bg", "cd", "exit", "export", "fg", "history", "jobs", "kill", "logout", "pwd",
-    "source", "trap", "ulimit", "umask", "unalias", "unset", "wait",
+pub const BUILTINS: [&str; 31] = [
+    "alias", "bg", "bind", "cd", "command", "compgen", "complete", "compopt", "dirs", "disown",
+    "eval", "exit", "export", "fg", "history", "jobs", "kill", "logout", "popd", "pushd", "pwd",
+    "read", "set", "source", "trap", "type", "ulimit", "umask", "unalias", "unset", "wait",
 ];
+/// Those that do nothing to the shell that a second one could not do as well.
+const HARMLESS: [&str; 4] = ["history", "jobs", "kill", "pwd"];
 /// Words with which a line of JavaScript begins.
 pub const KEYWORDS: [&str; 34] = [
     "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "delete",
@@ -56,10 +60,27 @@ impl Around for Shell {
         }
     }
     fn home(&self, user: &[u8]) -> Option<Bytes> {
+        // The directory here, the one before, or one of `dirs`.
+        match user {
+            b"+" => return Some(self.directory.borrow().clone()),
+            b"-" => return self.before.borrow().clone(),
+            [b'0'..=b'9', ..] | [b'+' | b'-', b'0'..=b'9', ..] => {
+                let own = Count::new(&[b"+", user].concat()).or_else(|| Count::new(user))?;
+                let others = self.directories.borrow();
+                return match own.index(others.len() + 1)? {
+                    0 => Some(self.directory.borrow().clone()),
+                    at => others.get(at - 1).cloned(),
+                };
+            }
+            _ => {}
+        }
         Shell::home(self, user)
     }
     fn paths(&self, pattern: &Text) -> Vec<Bytes> {
-        Shell::paths(self, pattern)
+        match self.noglob.get() {
+            true => Vec::new(),
+            false => Shell::paths(self, pattern),
+        }
     }
 }
 
@@ -156,7 +177,10 @@ impl Shell {
         }
         let calls = matches!(next, Some(b'(' | b'`')) || rest.starts_with(b"(");
         if self.is_own(word) && !calls {
-            return true;
+            // A name that a line gave a value is JavaScript, as far as that can read the words
+            // after it.
+            let alias = self.typed.get() && self.aliases.borrow().contains_key(word);
+            return alias || !self.is_defined(vm, word) || !self.reads(vm, line);
         }
         let name = String::from_utf8_lossy(&word[..name_length(word)]).into_owned();
         let whole = name.len() == word.len();
@@ -233,6 +257,14 @@ impl Shell {
             Ok(list) => Line::Commands(list),
             Err(Stop::Unfinished) => Line::Open,
             Err(Stop::Shell(_)) => {
+                let changes = |name: &[u8]| {
+                    let own = |known: &&str| known.as_bytes() == name;
+                    BUILTINS.iter().any(|name| own(&name))
+                        && !HARMLESS.iter().any(|name| own(&name))
+                };
+                if let Some(list) = words::parse_own(own, &alias, &changes) {
+                    return Line::Commands(list);
+                }
                 let end = |b: &u8| b.is_ascii_whitespace() || b";&|<>()'\"`$\\".contains(b);
                 let len = own.iter().position(end).unwrap_or(own.len());
                 let text = match alias(&own[..len]) {
@@ -251,6 +283,17 @@ impl Shell {
     /// See what a text is that JavaScript cannot read, and that begins with no command.
     fn read_sh(&self, text: &[u8]) -> Line {
         let shape = words::shape(text);
+        let test = text.starts_with(b"[[ ");
+        if test && shape.open {
+            return Line::Open;
+        }
+        // An arrow is one of JavaScript with an error, and never two redirections.
+        let block = matches!(text.first(), Some(b'{' | b'('))
+            && self.begins_block_of_sh(text)
+            && !text.windows(2).any(|two| two == b"=>");
+        if (test || block) && !shape.open && self.sh_reads(text) {
+            return Line::Sh(text.to_vec());
+        }
         match shape.document || words::begins_sh(text) {
             // None of the lines that belong to a command of sh is one of its own.
             true if shape.open => Line::Open,
@@ -272,6 +315,24 @@ impl Shell {
         }
     }
 
+    /// The shell for a line that goes to sh. What only bash reads goes to that, if it is there.
+    fn shell_of(&self, text: &[u8]) -> Bytes {
+        if words::needs_bash(text) {
+            if let Found::Path(bash) = self.find_program(b"bash") {
+                return bash;
+            }
+        }
+        b"/bin/sh".to_vec()
+    }
+    /// Whether that shell can read a text. It runs none of it.
+    fn sh_reads(&self, text: &[u8]) -> bool {
+        let words = [&self.shell_of(text)[..], b"-n", b"-c", text].map(<[u8]>::to_vec);
+        let mut order = Order::new(vec![Stage::new(words.into())]);
+        (order.input, order.output, order.errors) = (From::Null, To::Null, To::Null);
+        let ended = self.run_to_end(order);
+        matches!(ended, Ok(Some(ended)) if ended.status == 0)
+    }
+
     /// Whether the first word in a block is a command, or begins one of sh.
     fn begins_block_of_sh(&self, text: &[u8]) -> bool {
         let skipped = |b: &u8| b"({;".contains(b) || b.is_ascii_whitespace();
@@ -284,7 +345,8 @@ impl Shell {
             || !word.is_empty()
                 && !rest.starts_with(b"(")
                 && !assigns(rest)
-                && !KEYWORDS.iter().any(|known| known.as_bytes() == word)
+                && (matches!(word, b"true" | b"false")
+                    || !KEYWORDS.iter().any(|known| known.as_bytes() == word))
                 && (self.is_own(word) || self.is_program(word))
     }
 
@@ -314,7 +376,8 @@ impl Shell {
             // To deny a function of the shell is of no use, so `!cd` is a command.
             let given = self.given.borrow();
             let ours = given.get(&*text).map(|own| vm.kept(own));
-            let ours = name.len() == own.len() && known.is_some() && known == ours;
+            let calls = known.is_some_and(|v| vm.is_callable(v));
+            let ours = name.len() == own.len() && calls && known == ours;
             drop(given);
             let known = known.is_some() || KEYWORDS.contains(&&*text);
             return ours || !known || !self.reads(vm, line);
@@ -358,7 +421,8 @@ impl Shell {
                 Ok(None)
             }
             Line::Sh(line) => {
-                let words = [&b"/bin/sh"[..], b"-c", &line].map(<[u8]>::to_vec);
+                let how: &[u8] = if self.xtrace.get() { b"-xc" } else { b"-c" };
+                let words = [&self.shell_of(&line)[..], how, &line].map(<[u8]>::to_vec);
                 let mut order = Order::new(vec![Stage::new(words.into())]);
                 order.text = trim(&line).to_vec();
                 match words::stays_behind(&line) {
@@ -428,6 +492,9 @@ impl Shell {
     // Commands.
 
     fn run_pipeline(&self, vm: &mut Vm, own: Pipeline, line: &[u8]) -> Res<()> {
+        let Some(own) = self.prepare(own)? else {
+            return Ok(());
+        };
         let background = own.background;
         let text = line.get(own.place).unwrap_or(line).to_vec();
         let failed = |message: String| {
@@ -445,12 +512,17 @@ impl Shell {
             }
             let tells = match &**name {
                 "alias" | "export" | "history" | "jobs" | "pwd" => true,
-                "trap" | "ulimit" | "umask" => first.is_some_and(|command| {
+                "bind" | "command" | "compgen" | "complete" | "compopt" | "dirs" | "set"
+                | "trap" | "type" | "ulimit" | "umask" => first.is_some_and(|command| {
                     let words = command.words.iter().flat_map(|word| word.expand(self));
                     let args: Vec<_> = words.skip(1).collect();
                     match &**name {
                         "trap" => crate::traps::only_shows(&args),
                         "ulimit" => limits::only_shows(&args),
+                        "bind" | "compgen" | "complete" | "compopt" => {
+                            crate::rules::only_shows(name, &args)
+                        }
+                        "command" | "dirs" | "set" | "type" => crate::own::only_shows(name, &args),
                         _ => {
                             let option = |word: &&Bytes| word.starts_with(b"-") && *word != b"--";
                             args.iter().skip_while(option).all(|word| word == b"--")
@@ -472,6 +544,9 @@ impl Shell {
             // Variables without a value were all of it.
             self.status.set(0);
             return Ok(());
+        }
+        for stage in &stages {
+            self.trace(&stage.words);
         }
         let mut input = From::Same;
         if here.is_some() {
@@ -535,12 +610,19 @@ impl Shell {
     }
     /// Run programs that have the terminal, and take their status.
     fn run_order(&self, order: Order) -> Res<()> {
+        if let Some(ended) = self.run_to_end(order)? {
+            self.status.set(ended.status);
+        }
+        Ok(())
+    }
+    /// The same with what they wrote for the shell. Nothing comes if they could not start.
+    pub fn run_to_end(&self, order: Order) -> Res<Option<Ended>> {
         let run = match self.start(order) {
             Ok(run) => run,
             Err(message) => {
                 self.complain(&message);
                 self.status.set(1);
-                return Ok(());
+                return Ok(None);
             }
         };
         if let Err(broken) = self.wait_for(&run) {
@@ -559,9 +641,8 @@ impl Shell {
                 self.error_text(format!("{}\n", state.text()).as_bytes());
             }
         }
-        self.status.set(ended.status);
         self.forget(&run);
-        Ok(())
+        Ok(Some(ended))
     }
     /// The name of a command that the shell runs itself, if this is one.
     fn runs_here(&self, command: &Command) -> Option<String> {
@@ -587,7 +668,9 @@ impl Shell {
         };
         // The others read what they know themselves.
         let known: Option<&[&[u8]]> = match &*name {
-            "exit" | "kill" | "logout" | "trap" | "ulimit" | "umask" => None,
+            "bind" | "command" | "compgen" | "complete" | "compopt" | "dirs" | "disown"
+            | "eval" | "exit" | "kill" | "logout" | "popd" | "pushd" | "read" | "set" | "trap"
+            | "type" | "ulimit" | "umask" => None,
             "history" => Some(&[b"-c"]),
             "jobs" => Some(&[b"-l", b"-p"]),
             "unalias" => Some(&[b"-a"]),
@@ -824,6 +907,12 @@ impl Shell {
                 if args.is_empty() {
                     status = 0;
                 }
+            }
+            "bind" | "compgen" | "complete" | "compopt" => {
+                return crate::rules::command(self, vm, &name, &args);
+            }
+            "command" | "dirs" | "disown" | "eval" | "popd" | "pushd" | "read" | "set" | "type" => {
+                return crate::own::command(self, vm, &name, &args);
             }
             "trap" => match self.trap_command(vm, &args) {
                 Ok(text) => out = text,

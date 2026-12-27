@@ -49,6 +49,19 @@ pub fn after_quoted(line: &[u8], at: usize) -> usize {
     }
 }
 
+/// The place after `${...}`, which can have others in it.
+pub fn after_braces(line: &[u8], start: usize) -> usize {
+    let mut at = start + 2;
+    while let Some(&b) = line.get(at) {
+        at = match b {
+            b'}' => return at + 1,
+            b'$' if line.get(at + 1) == Some(&b'{') => after_braces(line, at),
+            _ => after_quoted(line, at),
+        };
+    }
+    line.len()
+}
+
 /// The end of the word that starts at a place.
 fn word_end(line: &[u8], start: usize) -> usize {
     let at = |i: usize| line.get(i).copied().unwrap_or(0);

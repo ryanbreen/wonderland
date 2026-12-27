@@ -3,6 +3,7 @@ use crate::{
     complete::Words,
     library,
     lines::Line,
+    rules::Ruler,
     session::{path, Shell},
     text::{from_js, shown, to_js, Bytes},
 };
@@ -50,7 +51,6 @@ impl Output for Shell {
 
 /// The lines of the user.
 struct Typing {
-    editor: Editor,
     /// Whether the editor can have the terminal.
     edits: bool,
     /// Lines that came with the last one.
@@ -63,12 +63,11 @@ struct Typing {
 pub fn run(shell: &Shell, vm: &mut Vm) {
     shell.load_history();
     let mut typing = Typing {
-        editor: Editor::default(),
         edits: bu_sys::isatty_fd(0),
         ahead: VecDeque::new(),
         memory: Memory::default(),
     };
-    typing.prepare(shell);
+    shell.prepare_keys();
     loop {
         shell.forget_interrupt();
         shell.interrupted.set(false);
@@ -295,43 +294,58 @@ enum Waited {
     Signal,
 }
 
-impl Typing {
-    fn prepare(&mut self, shell: &Shell) {
-        self.editor.prepare();
-        self.editor.follow_locale(false);
-        self.editor.set_vi(false);
-        self.editor.target = Target {
-            mode: self.editor.mode,
-            start: b"",
-        };
-        self.read_init(shell);
+impl Shell {
+    /// Read the init file of the editor, before the first key or binding.
+    pub fn prepare_keys(&self) {
+        if self.has_keys.replace(true) {
+            return;
+        }
+        {
+            let mut editor = self.editor.borrow_mut();
+            editor.prepare();
+            editor.follow_locale(false);
+            editor.set_vi(false);
+            editor.target = Target {
+                mode: editor.mode,
+                start: b"",
+            };
+        }
+        self.read_init();
     }
-    fn read_init(&mut self, shell: &Shell) {
-        let home = shell.home(b"").unwrap_or_default();
-        let named = shell.variable(b"INPUTRC").filter(|name| !name.is_empty());
-        let own = [&home[..], b"/.inputrc"].concat();
+    fn read_init(&self) {
+        let named = self.variable(b"INPUTRC").filter(|name| !name.is_empty());
+        let own = [&self.home(b"").unwrap_or_default()[..], b"/.inputrc"].concat();
         let own = named.or_else(|| path(&own).exists().then_some(own));
-        let own = own.unwrap_or_else(|| INIT.to_vec());
+        // Without a file, the editor has its own bindings.
+        let _ = self.read_keys(&own.unwrap_or_else(|| INIT.to_vec()));
+    }
+    /// Read a file of bindings.
+    pub fn read_keys(&self, name: &[u8]) -> io::Result<()> {
+        let home = self.home(b"").unwrap_or_default();
         let read = |name: &[u8]| {
             let name = match name.strip_prefix(b"~/") {
                 Some(rest) => [&home[..], b"/", rest].concat(),
                 None => name.to_vec(),
             };
-            fs::read(path(&name)).ok()
+            fs::read(path(&name))
         };
-        // Without a file, the editor has its own bindings.
-        let Some(text) = read(&own) else { return };
-        let terminal = shell.variable(b"TERM").unwrap_or_default();
+        let text = read(name)?;
+        let terminal = self.variable(b"TERM").unwrap_or_default();
         let around = Surroundings {
             application: "bsh",
             terminal: &terminal,
-            read: &read,
+            read: &|name| read(name).ok(),
         };
-        let list = &mut *shell.history.borrow_mut();
-        let messages = init::read(&mut self.editor, list, &own, &text, &around);
-        shell.error_text(&messages);
+        let messages = {
+            let list = &mut *self.history.borrow_mut();
+            init::read(&mut self.editor.borrow_mut(), list, name, &text, &around)
+        };
+        self.error_text(&messages);
+        Ok(())
     }
+}
 
+impl Typing {
     /// Read a command, with the lines that it goes on in. Nothing comes at the end, and after
     /// Ctrl-C.
     fn command(&mut self, shell: &Shell, vm: &mut Vm) -> io::Result<Option<Bytes>> {
@@ -443,119 +457,188 @@ impl Typing {
             });
         }
         let mut list = shell.history.take();
+        let mut editor = shell.editor.take();
         list.forget();
-        let result = self.edit(shell, vm, &mut list, prompt);
-        *shell.history.borrow_mut() = list;
+        let result = edit(shell, vm, &mut editor, &mut list, prompt);
+        lend(shell, &mut editor, &mut list);
         result
     }
+}
 
-    /// Edit one line at the terminal.
-    fn edit(
-        &mut self,
-        shell: &Shell,
-        vm: &mut Vm,
-        list: &mut History,
-        prompt: Bytes,
-    ) -> io::Result<Typed> {
-        let normal = terminal_attributes(io::stdin().as_fd())?;
-        let special = |index: usize| Some(normal.c_cc[index]).filter(|&b| b != DISABLED);
-        let specials = [cc::VERASE, cc::VKILL, cc::VLNEXT, cc::VWERASE].map(special);
-        self.editor.bind_specials(specials);
-        self.editor.size = window();
-        self.editor.prompt = prompt;
-        self.editor.start(b"", list);
-        let terminal = shell.variable(b"TERM").unwrap_or_default();
-        let plain = matches!(&terminal[..], b"" | b"dumb");
-        let mut raw = Raw::new(normal, false, false)?;
-        let mut drawing = Drawing {
-            paste: !plain && self.editor.settings.is(Switch::EnableBracketedPaste),
-            editor: &mut self.editor,
-            screen: Screen::default(),
-            out: Vec::new(),
-            below: false,
-            plain,
-            hidden: normal.c_lflag & lflag::ECHO == 0,
+/// Edit one line at the terminal.
+fn edit(
+    shell: &Shell,
+    vm: &mut Vm,
+    editor: &mut Editor,
+    list: &mut History,
+    prompt: Bytes,
+) -> io::Result<Typed> {
+    let normal = terminal_attributes(io::stdin().as_fd())?;
+    let special = |index: usize| Some(normal.c_cc[index]).filter(|&b| b != DISABLED);
+    let specials = [cc::VERASE, cc::VKILL, cc::VLNEXT, cc::VWERASE].map(special);
+    editor.bind_specials(specials);
+    editor.size = window();
+    editor.prompt = prompt;
+    editor.start(b"", list);
+    let terminal = shell.variable(b"TERM").unwrap_or_default();
+    let plain = matches!(&terminal[..], b"" | b"dumb");
+    let mut raw = Raw::new(normal, false, false)?;
+    let mut drawing = Drawing {
+        paste: !plain && editor.settings.is(Switch::EnableBracketedPaste),
+        editor,
+        screen: Screen::default(),
+        out: Vec::new(),
+        below: false,
+        plain,
+        hidden: normal.c_lflag & lflag::ECHO == 0,
+    };
+    drawing.mark_pastes(true);
+    drawing.start();
+    let result = loop {
+        let point = drawing.editor.point;
+        let mut words = Words {
+            shell,
+            vm,
+            script: false,
         };
-        drawing.mark_pastes(true);
-        drawing.start();
-        let mut again = false;
-        let result = loop {
-            let point = drawing.editor.point;
-            let mut words = Words {
-                shell,
-                vm,
-                script: false,
-            };
-            match drawing.editor.step(list, &mut words) {
-                Step::More | Step::Match { .. } | Step::Run(_) | Step::Edit { .. } => {}
-                Step::Accept => {
-                    if drawing.plain {
-                        // Without control sequences the line stays as it is.
-                        drawing.editor.point = point;
-                    }
-                    let line = drawing.editor.line.clone();
-                    drawing.editor.region = Default::default();
-                    drawing.finish();
-                    break Typed::Line(line);
-                }
-                Step::End => {
-                    drawing.finish();
-                    break Typed::End;
-                }
-                Step::Show(text) => {
-                    drawing.finish();
-                    drawing.out.extend(text);
-                    drawing.start();
-                    continue;
-                }
-                Step::Print(text) => {
-                    drawing.finish();
-                    drawing.below = true;
-                    drawing.out.extend(text);
-                    continue;
-                }
-                Step::Clear(all) => {
-                    drawing.out.extend(b"\x1b[H\x1b[2J");
-                    if all {
-                        drawing.out.extend(b"\x1b[3J");
-                    }
-                    drawing.start();
-                    continue;
-                }
-                Step::Redraw => {
-                    drawing.erase();
-                    continue;
-                }
-                Step::Init => {
-                    again = true;
-                    continue;
-                }
-            }
-            // Text that arrives at once is drawn at once, and a paste shows when all of it is
-            // there.
-            if !drawing.editor.is_pasting() && !ready(Duration::ZERO)? {
+        match drawing.editor.step(list, &mut words) {
+            Step::More | Step::Edit { .. } => {}
+            Step::Match { key, how } => {
+                let line = drawing.editor.line.clone();
+                let point = drawing.editor.point;
+                // A function can write after the line.
                 drawing.draw();
                 drawing.write(shell);
-            }
-            match wait_for_key(shell, vm, list, &mut drawing, &mut raw)? {
-                Waited::Key(byte) => drawing.editor.push(byte),
-                Waited::Again => {}
-                Waited::End => break Typed::End,
-                Waited::Signal => {
-                    if shell.leaving.get().is_none() && shell.last_signal().is_none() {
-                        drawing.out.extend(b"^C\r\n");
+                shell.below.set(true);
+                lend(shell, drawing.editor, list);
+                // The terminal stays with the editor, so that keys that come in the meantime do
+                // not show.
+                let modes = Some((normal, raw.modes));
+                let edited = std::mem::replace(&mut shell.terminal.borrow_mut().edited, modes);
+                let found = Ruler::new(shell, vm).completed(&line, point, key, how);
+                shell.flush();
+                shell.terminal.borrow_mut().edited = edited;
+                lend(shell, drawing.editor, list);
+                raw.set()?;
+                if !shell.below.replace(false) {
+                    drawing.start();
+                }
+                match found {
+                    Ok(found) => drawing.editor.give(found),
+                    Err(_) => {
+                        shell.broken.take();
+                        drawing.finish();
+                        break Typed::Signal;
                     }
+                }
+                continue;
+            }
+            Step::Run(command) => {
+                drawing.erase();
+                drawing.mark_pastes(false);
+                drawing.write(shell);
+                drop(raw);
+                run_bound(shell, vm, drawing.editor, list, &command);
+                raw = Raw::new(normal, false, false)?;
+                if shell.leaving.get().is_some() {
                     break Typed::Signal;
                 }
+                drawing.mark_pastes(true);
+                drawing.start();
+                continue;
             }
-        };
-        drawing.mark_pastes(false);
-        drawing.write(shell);
-        drop(raw);
-        if again {
-            self.read_init(shell);
+            Step::Accept => {
+                if drawing.plain {
+                    // Without control sequences the line stays as it is.
+                    drawing.editor.point = point;
+                }
+                let line = drawing.editor.line.clone();
+                drawing.editor.region = Default::default();
+                drawing.finish();
+                break Typed::Line(line);
+            }
+            Step::End => {
+                drawing.finish();
+                break Typed::End;
+            }
+            Step::Show(text) => {
+                drawing.finish();
+                drawing.out.extend(text);
+                drawing.start();
+                continue;
+            }
+            Step::Print(text) => {
+                drawing.finish();
+                drawing.below = true;
+                drawing.out.extend(text);
+                continue;
+            }
+            Step::Clear(all) => {
+                drawing.out.extend(b"\x1b[H\x1b[2J");
+                if all {
+                    drawing.out.extend(b"\x1b[3J");
+                }
+                drawing.start();
+                continue;
+            }
+            Step::Redraw => {
+                drawing.erase();
+                continue;
+            }
+            Step::Init => {
+                lend(shell, drawing.editor, list);
+                shell.read_init();
+                lend(shell, drawing.editor, list);
+                continue;
+            }
         }
-        Ok(result)
+        // Text that arrives at once is drawn at once, and a paste shows when all of it is
+        // there.
+        if !drawing.editor.is_pasting() && !ready(Duration::ZERO)? {
+            drawing.draw();
+            drawing.write(shell);
+        }
+        match wait_for_key(shell, vm, list, &mut drawing, &mut raw)? {
+            Waited::Key(byte) => drawing.editor.push(byte),
+            Waited::Again => {}
+            Waited::End => break Typed::End,
+            Waited::Signal => {
+                if shell.leaving.get().is_none() && shell.last_signal().is_none() {
+                    drawing.out.extend(b"^C\r\n");
+                }
+                break Typed::Signal;
+            }
+        }
+    };
+    drawing.mark_pastes(false);
+    drawing.write(shell);
+    drop(raw);
+    Ok(result)
+}
+
+/// Give the editor and the history back to the shell, for what runs while somebody types, or take
+/// them again.
+fn lend(shell: &Shell, editor: &mut Editor, list: &mut History) {
+    std::mem::swap(editor, &mut *shell.editor.borrow_mut());
+    std::mem::swap(list, &mut *shell.history.borrow_mut());
+}
+
+/// Run the command that `bind -x` gave to some keys. It can change the line by its variables.
+fn run_bound(shell: &Shell, vm: &mut Vm, editor: &mut Editor, list: &mut History, command: &[u8]) {
+    for (name, value) in editor.variables_of_line() {
+        let mut variables = shell.variables.borrow_mut();
+        variables.set(name.as_bytes(), Some(&value));
+    }
+    let status = shell.status.get();
+    lend(shell, editor, list);
+    shell.run_typed(vm, command);
+    lend(shell, editor, list);
+    shell.status.set(status);
+    shell.interrupted.set(false);
+    editor.take_back(|name| shell.variable(name.as_bytes()));
+    for name in ["LINE", "POINT", "MARK", "ARGUMENT"] {
+        let name = format!("READLINE_{name}");
+        shell.variables.borrow_mut().set(name.as_bytes(), None);
     }
 }
 
@@ -573,10 +656,10 @@ fn interrupt(
     // shell takes for the usual modes are not those of the editor.
     let terminal = io::stdin();
     change_modes(terminal.as_fd(), &raw.normal)?;
-    std::mem::swap(list, &mut *shell.history.borrow_mut());
+    lend(shell, drawing.editor, list);
     // Errors are shown, and `exit` ends the session.
     let turned = shell.turn(vm);
-    std::mem::swap(list, &mut *shell.history.borrow_mut());
+    lend(shell, drawing.editor, list);
     if turned.is_err() && shell.broken.take().is_some() {
         // The line that the key left is over.
         shell.error_text(b"\n");

@@ -10,6 +10,7 @@ use crate::{
     settings::{Bell, Settings, Switch},
     vi::Vi,
 };
+use bu_bytes::Charset;
 use bu_locale::{units, wcwidth};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -1372,17 +1373,47 @@ impl Editor {
         [&self.prompt[..start], mode, &self.prompt[start..]].concat()
     }
 
-    /// The variables `READLINE_LINE` and `READLINE_POINT` after a command of
-    /// the shell, which can change them.
-    pub fn take_back(&mut self, line: Vec<u8>, point: usize, mark: usize) {
+    /// The variables that a command of the shell has for the line. The places count characters.
+    pub fn variables_of_line(&self) -> Vec<(&'static str, Vec<u8>)> {
+        let count = |end: usize| {
+            let text = &self.line[..end.min(self.line.len())];
+            let count = self.charset().units(text).count();
+            count.to_string().into_bytes()
+        };
+        let mut own = vec![
+            ("READLINE_LINE", self.line.clone()),
+            ("READLINE_POINT", count(self.point)),
+            ("READLINE_MARK", count(self.mark)),
+        ];
+        let argument = self.count.map(|count| count.to_string().into());
+        own.extend(argument.map(|count| ("READLINE_ARGUMENT", count)));
+        own
+    }
+
+    /// Take the line and the places after the command, which can change them.
+    pub fn take_back(&mut self, variable: impl Fn(&str) -> Option<Vec<u8>>) {
+        let line = variable("READLINE_LINE").unwrap_or_default();
+        let place = |name: &str| {
+            let text = variable(name).and_then(|text| String::from_utf8(text).ok());
+            let count: usize = text.and_then(|text| text.parse().ok()).unwrap_or(0);
+            let units = self.charset().units(&line).take(count);
+            units.map(|unit| unit.width()).sum()
+        };
+        let places = (place("READLINE_POINT"), place("READLINE_MARK"));
         if line != self.line {
             let end = self.line.len();
             self.replace(0..end, &line);
         }
-        self.point = point.min(self.line.len());
-        self.mark = mark.min(self.line.len());
+        (self.point, self.mark) = places;
         self.clear_count();
         self.last = None;
+    }
+
+    fn charset(&self) -> Charset {
+        match self.bytewise {
+            true => Charset::Bytes,
+            false => Charset::Utf8,
+        }
     }
 
     /// The keys in the form of an init file.

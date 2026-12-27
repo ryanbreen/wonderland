@@ -1,0 +1,17 @@
+true
+(cd / && pwd; echo $?)
+{ echo a; echo b; } | head -n 1
+(echo x; exit 3); echo $?
+(true) && echo and
+{ echo a
+  echo b
+} | cat
+(sleep 0.1; echo behind) &
+wait; echo waited
+cat <<< 'here now' | cat
+cat <(echo a) <(echo b); echo $?
+[[ abc == a* ]] && echo yes
+{ let own = { a: 1 }; print(own.a) }
+(x => x + 1)(2), print('read')
+(date => date + )
+print([[1, 2], [3]].length)

@@ -16,6 +16,8 @@ pub enum Part {
     /// What a template has at this place. The first goes on with the word, and each other one
     /// starts a new one.
     Values(Vec<Bytes>),
+    /// A part that sh reads, such as `$(date)`, and whether it is in quotes.
+    Output(Bytes, bool),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -39,6 +41,11 @@ impl Word {
             [Part::Text(text, false)] if !self.quoted => Some(text),
             _ => None,
         }
+    }
+    /// Whether it starts with a name and `=`, as an argument of `export` does.
+    pub fn assigns(&self) -> bool {
+        matches!(self.parts.first(), Some(Part::Text(text, false))
+            if text.get(name_length(text)) == Some(&b'=') && name_length(text) > 0)
     }
     pub fn add(&mut self, bytes: &[u8], quoted: bool) {
         match self.parts.last_mut() {
@@ -110,6 +117,8 @@ impl Word {
                         keeps = true;
                     }
                 }
+                // `Shell::prepare` has put values in its place.
+                Part::Output(source, _) => now.add(source, true),
             }
         }
         done.push(now);
@@ -195,9 +204,9 @@ const BLANKS: &[u8] = b" \t\n";
 /// What ends a word outside quotes.
 const SIGNS: &[u8] = b" \t\n;&|<>()";
 
-/// Whether a byte can be in the name of a user.
+/// Whether a byte can be in the name of a user, or in a place such as `~+` and `~-`.
 fn is_of_user(b: &u8) -> bool {
-    b.is_ascii_alphanumeric() || b"_.-".contains(b)
+    b.is_ascii_alphanumeric() || b"_.-+".contains(b)
 }
 pub fn is_name(text: &[u8]) -> bool {
     let starts = |b: &u8| b.is_ascii_alphabetic() || *b == b'_';
@@ -223,9 +232,27 @@ struct Lexer {
     quote: Option<u8>,
     /// Whether a comment has begun, which goes on to the end of its line, also over values.
     comment: bool,
+    /// Whether a word can have parts that sh reads.
+    outputs: bool,
 }
 
 impl Lexer {
+    fn new(outputs: bool) -> Self {
+        Self {
+            outputs,
+            ..Self::default()
+        }
+    }
+    /// Read a part for sh up to its end, which is the first `close` after which nothing is open.
+    fn output(&mut self, s: &[u8], i: usize, quoted: bool, close: u8) -> Result<usize, Stop> {
+        let mut ends = (i + 1..s.len()).filter(|at| s[*at] == close);
+        let Some(end) = ends.find(|at| !shape(&s[i..=*at]).open) else {
+            return Err(Stop::Unfinished);
+        };
+        let part = Part::Output(s[i..=end].to_vec(), quoted);
+        self.word(i).parts.push(part);
+        Ok(end + 1)
+    }
     fn word(&mut self, at: usize) -> &mut Word {
         if self.word.is_none() {
             self.start = at;
@@ -271,6 +298,10 @@ impl Lexer {
                         (b'\\', Some(next)) if b"\"\\$`".contains(&next) => {
                             self.word(i).add(&[next], true);
                             i += 1;
+                        }
+                        (b'`', _) if self.outputs => {
+                            i = self.output(s, i, true, b'`')?;
+                            continue;
                         }
                         (b'`', _) => return Err(shell(b"`")),
                         (b'$', _) => {
@@ -351,6 +382,7 @@ impl Lexer {
                         _ => self.redirect(fd, How::Write, i..i + 1),
                     }
                 }
+                b'`' if self.outputs => self.output(s, i, false, b'`')?,
                 b'(' | b')' | b'`' => return Err(shell(&[b])),
                 b'$' => self.dollar(s, i, false)?,
                 b'~' if self.word.is_none() => {
@@ -397,11 +429,15 @@ impl Lexer {
             Some(b'{') => {
                 let len = name_length(&rest[1..]);
                 if len == 0 || rest.get(len + 1) != Some(&b'}') {
+                    if self.outputs {
+                        return self.output(s, i, quoted, b'}');
+                    }
                     return Err(Stop::Shell("${".into()));
                 }
                 (&rest[1..=len], i + len + 3)
             }
             Some(b'?' | b'$') => (&rest[..1], i + 2),
+            Some(b'(') if self.outputs => return self.output(s, i, quoted, b')'),
             Some(b'(') => return Err(Stop::Shell("$(".into())),
             Some(b) if b"!#*@-0123456789".contains(b) || !quoted && b"'\"".contains(b) => {
                 return Err(Stop::Shell(format!("${}", char::from(*b))));
@@ -448,12 +484,39 @@ const RESERVED: [&[u8]; 17] = [
     b"function",
 ];
 
+/// Whether a word begins or joins a command of sh, such as `then`.
+pub fn is_reserved(word: &[u8]) -> bool {
+    RESERVED.contains(&word)
+}
+
 /// Read a command line. `alias` gives the text that stands for the first word of a command.
 pub fn parse(
     pieces: Vec<Piece>,
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
 ) -> Result<Vec<Pipeline>, Stop> {
-    let mut lexer = Lexer::default();
+    parse_all(pieces, alias, false)
+}
+/// The same for a line whose words can have parts that sh reads, such as `$(date)`. It is one for
+/// this shell if `changes` says so of the first word of some pipeline.
+pub fn parse_own(
+    line: &[u8],
+    alias: &dyn Fn(&[u8]) -> Option<Bytes>,
+    changes: &dyn Fn(&[u8]) -> bool,
+) -> Option<Vec<Pipeline>> {
+    let list = parse_all(vec![Piece::Text(line)], alias, true).ok()?;
+    let own = |pipeline: &Pipeline| {
+        let first = pipeline.commands.first();
+        let first = first.and_then(|command| command.words.first());
+        first.and_then(Word::plain).is_some_and(changes)
+    };
+    list.iter().any(own).then_some(list)
+}
+fn parse_all(
+    pieces: Vec<Piece>,
+    alias: &dyn Fn(&[u8]) -> Option<Bytes>,
+    outputs: bool,
+) -> Result<Vec<Pipeline>, Stop> {
+    let mut lexer = Lexer::new(outputs);
     let mut end = 0;
     for piece in pieces {
         match piece {
@@ -481,7 +544,7 @@ pub fn parse(
                     let known = plain.is_empty() || used.iter().any(|name: &Bytes| name == plain);
                     if let Some(text) = alias(plain).filter(|_| !known) {
                         let used = [&used[..], &[plain.to_vec()]].concat();
-                        let mut lexer = Lexer::default();
+                        let mut lexer = Lexer::new(outputs);
                         lexer.text(&text)?;
                         for (token, _) in lexer.finish(text.len())?.into_iter().rev() {
                             tokens.push_front((token, place.clone(), used.clone()));
@@ -574,6 +637,18 @@ pub fn stays_behind(line: &[u8]) -> Option<&[u8]> {
     let own = line.trim_ascii_end().strip_suffix(b"&")?;
     if own.ends_with(b"&") || own.ends_with(b"\\") || own.ends_with(b">") {
         return None;
+    }
+    // One block is one list, whatever is in it.
+    let block = own.trim_ascii();
+    let close = match block.first() {
+        Some(b'(') => b')',
+        Some(b'{') => b'}',
+        _ => 0,
+    };
+    let mut ends = (1..block.len()).filter(|at| block[*at] == close);
+    let end = ends.find(|at| !shape(&block[..=*at]).open);
+    if end.is_some_and(|at| at + 1 == block.len()) {
+        return Some(own);
     }
     // More lists than one, or a quote or a comment that has the sign.
     let mut rest = own.to_vec();
@@ -992,6 +1067,48 @@ pub fn begins_sh(line: &[u8]) -> bool {
         b"function" => true,
         _ => len > 0 && rest.starts_with(b"()"),
     }
+}
+
+/// Whether a text of sh has something outside quotes that only bash reads: `[[`, `<<<`, `<(...)`,
+/// `>(...)`, `&>`, or `|&`.
+pub fn needs_bash(text: &[u8]) -> bool {
+    let signs: [&[u8]; 5] = [b"<<<", b"<(", b">(", b"&>", b"|&"];
+    let before: [&[u8]; 9] = [
+        b"!", b"{", b"if", b"elif", b"else", b"then", b"while", b"until", b"do",
+    ];
+    // Whether a command can begin here.
+    let mut starts = true;
+    let mut i = 0;
+    while let Some(&b) = text.get(i) {
+        let rest = &text[i..];
+        if signs.iter().any(|sign| rest.starts_with(sign)) {
+            return true;
+        }
+        let quoted = |quote: u8| {
+            let mut at = i + 1;
+            while text.get(at).is_some_and(|b| *b != quote) {
+                at += 1 + usize::from(quote == b'"' && text[at] == b'\\');
+            }
+            at + 1
+        };
+        match b {
+            b'\\' => (starts, i) = (false, i + 2),
+            b'\'' | b'"' => (starts, i) = (false, quoted(b)),
+            b' ' | b'\t' => i += 1,
+            b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'`' => (starts, i) = (true, i + 1),
+            _ => {
+                let ends = |b: &u8| b.is_ascii_whitespace() || b";&|()<>'\"`\\".contains(b);
+                let len = rest.iter().position(ends).unwrap_or(rest.len()).max(1);
+                let word = &rest[..len];
+                if starts && word == b"[[" {
+                    return true;
+                }
+                starts = starts && before.contains(&word);
+                i += len;
+            }
+        }
+    }
+    false
 }
 
 /// Whether a bracket that JavaScript or sh opened has no end yet. This is for a text that neither

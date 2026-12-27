@@ -1,7 +1,10 @@
 //! What the shells know of the programs that they start: where one is, how it ended, the list
 //! of jobs with their IDs (POSIX.1-2024 XCU 2.11), and whose turn at the terminal it is.
+pub mod input;
 pub mod limits;
+pub mod names;
 pub mod path;
+pub mod stack;
 pub mod umask;
 
 use bu_diag::NOT_FOUND;
@@ -444,6 +447,22 @@ impl Jobs {
                     self.count_end(pid);
                 }
                 Err(_) => {}
+            }
+        }
+    }
+
+    /// Take a job out of the list, with only how its processes end left.
+    pub fn let_go(&mut self, number: usize) {
+        let Some(index) = self.index(number) else {
+            return;
+        };
+        let job = self.list.remove(index);
+        self.recent.retain(|&own| own != number);
+        for Process { pid, state } in job.processes {
+            if let State::Ended(_) = state {
+                self.keep(pid, state);
+            } else {
+                self.gone.push(pid);
             }
         }
     }

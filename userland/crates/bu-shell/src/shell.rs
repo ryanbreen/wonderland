@@ -2,7 +2,6 @@
 pub use crate::variables::{Value, Variable};
 use crate::{
     ast::{Bytes, Command},
-    compspec::Specs,
     condition::Expression,
     edit::Editing,
     history::Past,
@@ -21,11 +20,10 @@ use crate::{
     Program,
 };
 use bu_collate::Collation;
+use bu_jobs::input::read_until;
 use bu_locale::places::Places;
 use bu_nls::{Numbers, Reader, Times};
 use bu_sys::{
-    handlers::time_limit::TimeLimit,
-    screen::poll_input,
     shell::{self as sys, Limit},
     signal::SIGINT,
     NamedPipe,
@@ -36,10 +34,10 @@ use std::{
     ffi::{CString, OsStr, OsString},
     hash::{BuildHasherDefault, Hasher},
     io::{self, Write},
-    os::{fd::AsFd, unix::ffi::OsStrExt},
+    os::unix::ffi::OsStrExt,
     rc::Rc,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 /// A transfer of control out of the current command. `Shell::status` holds
@@ -381,7 +379,7 @@ pub struct Shell {
     pub past: Past,
     pub typing: Typing,
     /// What `complete` knows.
-    pub specs: Specs,
+    pub specs: bu_prompt::rules::Specs,
     pub mail: Mail,
     /// The status of the last command substitution in this command.
     pub substituted: Option<i32>,
@@ -582,7 +580,7 @@ impl Shell {
             editing: Editing::default(),
             past: Past::default(),
             typing: Typing::default(),
-            specs: Specs::default(),
+            specs: Default::default(),
             mail: Mail::default(),
             substituted: None,
             hashed: BTreeMap::new(),
@@ -1644,107 +1642,4 @@ impl Shell {
             self.stack.most.set(stack_room(given[0]));
         }
     }
-}
-
-/// Why a read ended.
-#[derive(Clone, Copy, PartialEq)]
-pub enum End {
-    Delimiter,
-    File,
-    /// There is no room for more.
-    Full,
-    Time,
-    /// A signal came, and what was read until then is kept.
-    Signal,
-}
-
-/// Read through a delimiter and report whether it was there. A command that
-/// shares the descriptor gets the bytes after it. A signal ends the read if
-/// `stops` says so.
-pub fn read_until(delimiter: u8, stops: impl Fn() -> bool) -> io::Result<(Bytes, bool)> {
-    match read_part(delimiter, usize::MAX, None, None, stops)? {
-        (_, End::Signal) => Err(io::ErrorKind::Interrupted.into()),
-        (line, end) => Ok((line, end == End::Delimiter)),
-    }
-}
-
-/// What ends a wait for standard input at the deadline. Regular files need no
-/// readiness wait. In particular, Breenix procfs omits POLLIN at EOF, and a
-/// duplicate has its own file position.
-pub fn time_limit(deadline: Option<Instant>) -> io::Result<Option<TimeLimit>> {
-    let Some(deadline) = deadline else {
-        return Ok(None);
-    };
-    let input = std::fs::File::from(sys::duplicate_owned(io::stdin().as_fd())?);
-    if input.metadata().is_ok_and(|m| m.is_file()) {
-        return Ok(None);
-    }
-    TimeLimit::new(io::stdin().as_fd(), deadline).map(Some)
-}
-
-/// `read_until` with a limit in bytes and one in time, for which `limit` is
-/// that of `time_limit`. What comes after the deadline stays for the next
-/// reader.
-pub fn read_part(
-    delimiter: u8,
-    most: usize,
-    deadline: Option<Instant>,
-    limit: Option<&TimeLimit>,
-    stops: impl Fn() -> bool,
-) -> io::Result<(Bytes, End)> {
-    let mut line = Vec::new();
-    let seekable = sys::seek_back(0, 0).is_ok();
-    let stops = || stops() || limit.is_some_and(TimeLimit::interrupted);
-    while line.len() < most {
-        let mut buffer = [0; 512];
-        let want = if seekable { buffer.len() } else { 1 };
-        let want = want.min(most - line.len());
-        let part = &mut buffer[..want];
-        let read = if let Some(limit) = limit {
-            if limit.interrupted() {
-                return Ok((line, End::Signal));
-            }
-            let Some(left) = limit.left() else {
-                return Ok((line, End::Time));
-            };
-            // A trap interrupts a wait, but must not split a ready line.
-            let pending = stops();
-            let wait = if pending { Duration::ZERO } else { left };
-            match poll_input(Some(io::stdin().as_fd()), wait) {
-                // The wait can end late, with input that came after the time.
-                Ok(true) if limit.left().is_some() => limit.read(part),
-                Ok(false) if pending => return Ok((line, End::Signal)),
-                Ok(_) => continue,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => Err(error),
-            }
-        } else if deadline.is_some_and(|end| Instant::now() >= end) {
-            return Ok((line, End::Time));
-        } else {
-            sys::read(0, part)
-        };
-        let count = match read {
-            Ok(count) => count,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                if stops() {
-                    return Ok((line, End::Signal));
-                }
-                continue;
-            }
-            Err(error) => return Err(error),
-        };
-        if count == 0 {
-            return Ok((line, End::File));
-        }
-        let end = buffer[..count].iter().position(|&b| b == delimiter);
-        if let Some(end) = end {
-            line.extend(&buffer[..=end]);
-            if end + 1 < count {
-                sys::seek_back(0, count - end - 1)?;
-            }
-            return Ok((line, End::Delimiter));
-        }
-        line.extend(&buffer[..count]);
-    }
-    Ok((line, End::Full))
 }

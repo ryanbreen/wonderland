@@ -23,6 +23,14 @@ impl Shell {
         for run in runs.iter().filter(|run| !run.is_done()) {
             self.look_at(run);
         }
+        self.jobs.borrow_mut().poll_gone();
+    }
+
+    /// Forget a job that goes on. Only how its programs end is kept, for `wait`.
+    pub fn let_go(&self, run: &Rc<Run>) {
+        self.list_job(run);
+        self.runs.borrow_mut().retain(|own| !Rc::ptr_eq(own, run));
+        self.jobs.borrow_mut().let_go(run.number.get());
     }
 
     /// Put programs that run in the background in the list, and tell the user.

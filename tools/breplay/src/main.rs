@@ -182,6 +182,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
             "chmod", "gzip", "md5sum", "mkdir", "sed", "touch", "uudecode", "wc",
         ]),
         ("bash", "complete-menu") => names.push("mkdir"),
+        ("bsh", "blocks") => names.push("bash"),
         ("bsh", "fifo-order" | "history-pipe" | "lines-jobs") => names.push("mkfifo"),
         ("bsh", "history-pipe-later") => names.extend(["mkfifo", "rm"]),
         ("bash", "directory-gone") => names.extend(["mkdir", "rmdir"]),
