@@ -1,0 +1,34 @@
+File: order.info,  Node: Top,  Next: Kettle,  Up: (dir)
+
+Order
+*****
+
+* Menu:
+
+* Pot: Kettle.
+* Date of picking::
+* Index::
+
+File: order.info,  Node: Kettle,  Next: Date of picking,  Prev: Top,  Up: Top
+
+Boils water.
+
+File: order.info,  Node: Date of picking,  Next: Dates,  Prev: Kettle,  Up: Top
+
+Spring is best.
+
+File: order.info,  Node: Index,  Prev: Shelf,  Up: Top
+
+
+* Menu:
+
+* --date:              Shelf.   (line 3)
+* best date:           Shelf.   (line 3)
+* Date:                Date of picking.   (line 3)
+* date cake:           Dates.   (line 3)
+* date:                Dates.   (line 3)
+* date <1>:            Kettle.   (line 3)
+* dates:               Dates.   (line 3)
+* pot:                 Shelf.   (line 3)
+* use by:              Shelf.   (line 3)
+

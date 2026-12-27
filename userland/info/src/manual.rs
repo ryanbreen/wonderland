@@ -28,6 +28,8 @@ pub struct Manual {
     pub nodes: Vec<Node>,
     anchors: Vec<Anchor>,
     text: Vec<u8>,
+    /// Whether its text is written in ASCII.
+    pub plain: bool,
 }
 
 /// A menu entry or a cross reference.
@@ -41,6 +43,8 @@ pub struct Reference {
     pub line: Option<usize>,
     /// Where it starts in the text.
     pub start: usize,
+    /// Where its target ends, which can be in the next line.
+    pub end: usize,
 }
 
 /// What a reader sees of a node.
@@ -54,6 +58,8 @@ pub struct Page {
     hidden: usize,
     pub references: Vec<Reference>,
     pub index: bool,
+    /// Whether the text shows in ASCII. It is the manual's own here, so that names match.
+    pub plain: bool,
 }
 
 fn string(bytes: &[u8]) -> String {
@@ -70,6 +76,58 @@ fn line_end(text: &[u8], from: usize) -> usize {
 }
 
 const QUOTE: u8 = 0x7f;
+
+/// The characters that have a form in ASCII, as the reference writes them in the C locale.
+const FORMS: [(&str, &str); 30] = [
+    ("‘’", "'"),
+    ("“”", "\""),
+    ("‐‑‒–−", "-"),
+    ("—", "--"),
+    ("…", "..."),
+    ("•", "*"),
+    ("»", ">>"),
+    ("©", "(C)"),
+    ("→", "->"),
+    ("⇒", "=>"),
+    ("↦", "==>"),
+    ("⊣", "-|"),
+    ("★", "-!-"),
+    ("ß", "ss"),
+    ("æ", "ae"),
+    ("à", "a`"),
+    ("â", "a^"),
+    ("ä", "a\""),
+    ("ç", "c,"),
+    ("è", "e`"),
+    ("é", "e'"),
+    ("ê", "e^"),
+    ("ë", "e\""),
+    ("ñ", "n~"),
+    ("ö", "o\""),
+    ("ü", "u\""),
+    ("Ä", "A\""),
+    ("Ç", "C,"),
+    ("Ö", "O\""),
+    ("Ü", "U\""),
+];
+
+/// A character in ASCII, or a question mark for each byte of one without such a form.
+pub fn in_ascii(c: char, bytes: &[u8]) -> Vec<u8> {
+    if c.is_ascii() {
+        return bytes.to_vec();
+    }
+    let form = FORMS.iter().find(|(from, _)| from.contains(c));
+    form.map_or_else(|| vec![b'?'; bytes.len()], |(_, to)| to.as_bytes().to_vec())
+}
+
+/// Whether the variables at the end of a file name UTF-8 as its coding.
+pub fn names_utf8(text: &[u8]) -> bool {
+    let end = text[text.len().saturating_sub(1000)..].to_ascii_lowercase();
+    let variables = find(&end, b"local variables:").map(|at| &end[at..]);
+    let mut lines = variables.unwrap_or_default().split(|&b| b == b'\n');
+    let coding = lines.find_map(|line| line.strip_prefix(b"coding:"));
+    coding.is_some_and(|name| matches!(name.trim_ascii(), b"utf-8" | b"utf8"))
+}
 
 /// A pointer in a header line, and where it starts.
 fn pointer(header: &[u8], key: &[u8]) -> Option<(String, usize)> {
@@ -137,6 +195,7 @@ impl Manual {
             nodes: Vec::new(),
             anchors: Vec::new(),
             text: Vec::new(),
+            plain: false,
         };
         manual.append(&text);
         manual
@@ -221,12 +280,20 @@ impl Manual {
 
     /// The node as it is in the file, without the marks for programs.
     pub fn printed(&self, node: usize) -> Vec<u8> {
-        clean(&self.text[self.nodes[node].text.clone()]).0
+        let text = clean(&self.text[self.nodes[node].text.clone()]).0;
+        if !self.plain {
+            return text;
+        }
+        let units = bu_locale::units(&text);
+        units.flat_map(|(c, bytes)| in_ascii(c, bytes)).collect()
     }
 
     pub fn page(&self, node: usize) -> Page {
         let (text, index) = clean(&self.text[self.nodes[node].text.clone()]);
-        Page::new(text, index)
+        Page {
+            plain: self.plain,
+            ..Page::new(text, index)
+        }
     }
 }
 
@@ -250,6 +317,7 @@ impl Page {
             hidden,
             references,
             index,
+            plain: false,
         }
     }
 
@@ -295,8 +363,9 @@ fn joined(bytes: &[u8]) -> String {
     string(&words.collect::<Vec<_>>().join(&b' '))
 }
 
-/// Read a label and a target after the star. In a menu, both end with the line.
-fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>)> {
+/// Read a label and a target after the star, and how far they go. In a menu, both end with
+/// the line.
+fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>, usize)> {
     let label;
     let mut rest;
     if let Some(quoted) = text.strip_prefix(&[QUOTE]) {
@@ -326,7 +395,7 @@ fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>)>
         return None;
     }
     if rest.first() == Some(&b':') {
-        return Some((label.clone(), label, None));
+        return Some((label.clone(), label, None, text.len() - rest.len() + 1));
     }
     rest = rest.trim_ascii_start();
     let mut target = String::new();
@@ -360,7 +429,7 @@ fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>)>
             let close = n.iter().position(|&b| b == b')')?;
             string(&n[..close]).trim().parse().ok()
         });
-    Some((label, target, line))
+    Some((label, target, line, text.len() - rest.len() + end))
 }
 
 fn references(text: &[u8], body: usize) -> Vec<Reference> {
@@ -371,13 +440,14 @@ fn references(text: &[u8], body: usize) -> Vec<Reference> {
         let end = line_end(text, at);
         let line = &text[at..end];
         let mut add = |start: usize, from: usize, menu: bool| {
-            if let Some((label, target, line)) = reference(&text[from..], menu) {
+            if let Some((label, target, line, length)) = reference(&text[from..], menu) {
                 found.push(Reference {
                     menu,
                     label,
                     target,
                     line,
                     start,
+                    end: from + length,
                 });
             }
         };

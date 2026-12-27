@@ -3,9 +3,9 @@
 //! suite/golden and the notes in suite/README.md.
 use crate::{
     keys::{command, unknown, Command, Prefix, Question, KEYS, VI_KEYS},
-    library::{entry, index, invocation, Library, Place, Source},
+    library::{entry, first_index, index, is_text, matching, Library, Place, Source},
     manual::{Manual, Page, Reference},
-    view::{clipped, layout, shown, Subject, View},
+    view::{clipped, columns, layout, shown, Subject, View},
 };
 use bu_regex::{Options, Regex};
 use bu_screen::{Decoder, Input, InputMode, Key, Prompt, Screen, Terminal};
@@ -193,7 +193,7 @@ impl<'a> Reader<'a> {
         let height = self.height();
         for view in self.history.iter_mut().chain([&mut self.view]) {
             let start = view.rows[view.top].bytes.start;
-            view.rows = layout(&view.page.text, size.1);
+            view.rows = layout(&view.page.text, size.1, view.page.plain);
             view.top = view.row(start);
             view.show_point(height);
         }
@@ -222,16 +222,21 @@ impl<'a> Reader<'a> {
         let mut cursor = (view.row(view.point) - view.top, view.column());
         let last = if let Some(asking) = &self.asking {
             let question = self.question(asking.question);
-            cursor = (
-                height + 1,
-                question.chars().count() + asking.prompt.column(),
-            );
-            [
-                question.as_bytes(),
-                asking.prompt.line(),
-                asking.note.as_bytes(),
-            ]
-            .concat()
+            let question = question.as_bytes();
+            let mut line = [question, asking.prompt.line(), asking.note.as_bytes()].concat();
+            // A line that is too long gives up its start, and not what is typed.
+            let mut column = columns(&[question, asking.prompt.before_cursor()].concat(), false);
+            let mut start = 0;
+            for (_, bytes) in bu_locale::units(&line) {
+                if column < width {
+                    break;
+                }
+                column = column.saturating_sub(columns(bytes, false));
+                start += bytes.len();
+            }
+            line.drain(..start);
+            cursor = (height + 1, column);
+            line
         } else {
             self.message.as_bytes().to_vec()
         };
@@ -242,8 +247,16 @@ impl<'a> Reader<'a> {
 
     fn question(&self, question: Question) -> String {
         match question {
-            Question::Menu => "Menu item: ".into(),
-            Question::Reference => "Follow xref: ".into(),
+            Question::Menu | Question::Reference => {
+                let kind = match question {
+                    Question::Menu => "Menu item",
+                    _ => "Follow xref",
+                };
+                match self.default(question) {
+                    Some(r) => format!("{kind} ({}): ", r.label),
+                    None => format!("{kind}: "),
+                }
+            }
             Question::Node => "Goto node: ".into(),
             Question::Sequence => "Follow menus: ".into(),
             Question::Program => "Program: ".into(),
@@ -478,7 +491,7 @@ impl<'a> Reader<'a> {
         let mut at = 0;
         view.point = bytes.start;
         for (c, unit) in bu_locale::units(&view.page.text[bytes]) {
-            let wide = shown(c, unit, at).1;
+            let wide = shown(c, unit, at, view.page.plain).1;
             if c == '\n' || at + wide > column {
                 break;
             }
@@ -671,6 +684,7 @@ impl<'a> Reader<'a> {
         };
         if let Some(place) = here {
             self.view.point = place;
+            self.view.center_point(self.height());
             return;
         }
         let Some((manual, mut node)) = self.view.node().map(|(m, n)| (m.clone(), n)) else {
@@ -702,8 +716,9 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Follow what is under the cursor, or else on its line.
-    fn select(&mut self) {
+    /// The entry or reference under the cursor, or else on its line. One can go on from the
+    /// line before.
+    fn under(&self, is_wanted: impl Fn(&Reference) -> bool) -> Option<&Reference> {
         let text = &self.view.page.text;
         let point = self.view.point;
         let start = text[..point]
@@ -714,18 +729,25 @@ impl<'a> Reader<'a> {
             .iter()
             .position(|&b| b == b'\n')
             .map_or(text.len(), |n| point + n);
-        let on_line = |r: &&Reference| (start..end.max(start + 1)).contains(&r.start);
-        let found: Vec<_> = self
-            .view
-            .page
-            .references
-            .iter()
-            .filter(on_line)
-            .cloned()
-            .collect();
-        let chosen = found.iter().rfind(|r| r.start <= point).or(found.first());
-        if let Some(reference) = chosen {
-            self.follow(reference);
+        let end = end.max(start + 1);
+        let on_line = |r: &&Reference| r.start < end && start < r.end && is_wanted(r);
+        let mut found = self.view.page.references.iter().filter(on_line);
+        let before = found.clone().rfind(|r| r.start <= point);
+        before.or_else(|| found.next())
+    }
+
+    fn select(&mut self) {
+        if let Some(reference) = self.under(|_| true).cloned() {
+            self.follow(&reference);
+        }
+    }
+
+    /// The entry or reference that no answer to its question means.
+    fn default(&self, question: Question) -> Option<&Reference> {
+        match question {
+            Question::Menu => self.under(|r| r.menu),
+            Question::Reference => self.under(|r| !r.menu),
+            _ => None,
         }
     }
 
@@ -848,6 +870,15 @@ impl<'a> Reader<'a> {
             return;
         }
         if line.is_empty() {
+            // Nothing to look up in the index opens the index itself.
+            if let (Question::Index, Some(manual)) = (question, self.view.manual()) {
+                if let Some(index) = first_index(manual) {
+                    self.go(index);
+                }
+            }
+            if let Some(reference) = self.default(question).cloned() {
+                self.follow(&reference);
+            }
             return;
         }
         match question {
@@ -878,12 +909,9 @@ impl<'a> Reader<'a> {
                 }
             }
             Question::Program => {
-                let manual = self.view.manual().cloned();
-                let found = manual.and_then(|m| {
-                    let node = invocation(&m, line.trim())?;
-                    Some(Place::node(&m, node))
-                });
-                match found {
+                // From any node, the way starts at the top, as in the reference.
+                let top = self.view.manual().map(|m| Place::node(m, m.top()));
+                match top.and_then(|top| self.library.usage(&top, line.trim())) {
                     Some(place) => self.go(place),
                     None => self.message = format!("No node on running '{}'", line.trim()),
                 }
@@ -963,20 +991,14 @@ impl<'a> Reader<'a> {
         self.view.manual().map(|m| index(m)).unwrap_or_default()
     }
 
-    fn matching(&self, text: &str) -> Vec<(Reference, String)> {
-        let wanted = text.to_lowercase();
-        let mut entries = self.entries();
-        entries.retain(|(r, _)| r.label.to_lowercase().contains(&wanted));
-        entries
-    }
-
     fn find_index(&mut self, text: &str) {
         let Some(manual) = self.view.manual().cloned() else {
+            self.message = "No indices found.".into();
             return;
         };
         self.index = Some(IndexSearch {
             text: text.to_string(),
-            hits: self.matching(text),
+            hits: matching(&manual, text),
             next: 0,
             manual,
         });
@@ -1010,21 +1032,23 @@ impl<'a> Reader<'a> {
     }
 
     fn index_menu(&mut self, text: &str) {
-        let hits = self.matching(text);
-        let Some(manual) = self.view.manual().cloned().filter(|_| !hits.is_empty()) else {
-            self.message = format!("No index entries containing '{text}'");
+        let Some(manual) = self.view.manual().cloned() else {
             return;
         };
+        let hits = matching(&manual, text);
+        if hits.is_empty() {
+            self.message = format!("No index entries containing '{text}'");
+            return;
+        }
         let title = format!("Index for '{text}'");
         let short = manual.short_name();
         let mut page =
             format!("File: {short},  Node: {title}\n\nIndex entries with '{text}'\n\n* Menu:\n\n");
         for (r, _) in &hits {
-            let line = r
-                .line
-                .map(|n| format!("  (line {n:4})"))
-                .unwrap_or_default();
-            page += &format!("* {:<38} {}.{line}\n", format!("{}:", r.label), r.target);
+            let line = r.line.map(|n| format!("(line {n:4})")).unwrap_or_default();
+            let (label, target) = (format!("{}:", r.label), format!("{}.", r.target));
+            page += format!("* {label:<38} {target:<20} {line}").trim_end();
+            page.push('\n');
         }
         let title = format!("({short}){title}");
         let manual = Some(manual);
@@ -1039,15 +1063,27 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// An index entry with the text that was looked up in capitals.
+/// An index entry with the text that was looked up in capitals, or in small
+/// letters when it starts with a capital there. One that is the text stays as it is.
 fn raised(label: &str, text: &str) -> String {
+    if is_text(label, text) {
+        return label.into();
+    }
     let lower = label.to_lowercase();
     match lower.find(&text.to_lowercase()) {
         // A letter whose small form has another length moves the rest.
         Some(at) if lower.len() == label.len() => {
             let end = at + text.to_lowercase().len();
             match (label.get(..at), label.get(at..end), label.get(end..)) {
-                (Some(a), Some(b), Some(c)) => format!("{a}{}{c}", b.to_uppercase()),
+                (Some(a), Some(b), Some(c)) => {
+                    let capital = b.starts_with(char::is_uppercase);
+                    let b = if capital {
+                        b.to_lowercase()
+                    } else {
+                        b.to_uppercase()
+                    };
+                    format!("{a}{b}{c}")
+                }
                 _ => label.into(),
             }
         }
@@ -1077,7 +1113,7 @@ mod tests {
     use super::*;
 
     fn rows(text: &str, width: usize) -> Vec<String> {
-        let rows = layout(text.as_bytes(), width).into_iter();
+        let rows = layout(text.as_bytes(), width, false).into_iter();
         rows.map(|row| String::from_utf8(row.cells).unwrap())
             .collect()
     }
@@ -1107,6 +1143,9 @@ mod tests {
     #[test]
     fn a_match_in_an_entry_is_in_capitals() {
         assert_eq!(raised("water, boiling", "Boil"), "water, BOILing");
+        assert_eq!(raised("Boiling water", "boil"), "boiling water");
+        assert_eq!(raised("the user ID", "user id"), "the USER ID");
+        assert_eq!(raised("boil <2>", "boil"), "boil <2>");
         assert_eq!(raised("ẞ boil", "x"), "ẞ boil");
     }
 
@@ -1229,6 +1268,77 @@ mod tests {
         for place in ["0,0 Two Top", "0,0 Two Bot", "0,0 Three All"] {
             assert_eq!(press(&mut reader, down()), place);
         }
+    }
+
+    /// What a reader shows after a question's key and a typed answer.
+    fn answered(reader: &mut Reader, key: u8, answer: &str) -> String {
+        reader.act(command(Prefix::None, &Key::Byte(key), reader.vi).unwrap());
+        for byte in answer.bytes() {
+            reader.answer(Key::Byte(byte));
+        }
+        let (lines, ..) = reader.draw();
+        reader.answer(Key::Enter);
+        String::from_utf8(lines.last().unwrap().clone()).unwrap()
+    }
+
+    #[test]
+    fn the_node_on_a_program_is_found_through_menus() {
+        // The reference went to these nodes, from the top and from Other.
+        for name in ["Invocation", "Invoking", "Options", "Invoking m"] {
+            let node = |name: &str, menu: &str| {
+                format!("\x1f\nFile: m.info,  Node: {name},  Up: Top\n\n{menu}\n")
+            };
+            let menu = format!("* Menu:\n\n* Other::\n* {name}::\n");
+            let text = node("Top", &menu) + &node("Other", "") + &node(name, "");
+            let desk = Desk::new("program", &text);
+            for from in ["Top", "Other"] {
+                let mut reader = desk.open(from, 14, false);
+                answered(&mut reader, b'O', "m");
+                assert_eq!(reader.view.title(), format!("(m){name}"));
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_shows_after_a_long_question() {
+        let label = "x".repeat(50);
+        let text = format!("\x1f\nFile: m.info,  Node: Top\n\n* Menu:\n\n* {label}: Top.\n");
+        let desk = Desk::new("long", &text);
+        let mut reader = desk.open("Top", 14, false);
+        press(&mut reader, Key::Byte(b'\t'));
+        let line = answered(&mut reader, b'm', "tea pot");
+        assert!(line.ends_with("xxx): tea pot"), "{line}");
+        assert_eq!(line.len(), 59);
+        // Letters of two columns are half as many.
+        let label = "茶".repeat(25);
+        let text = format!("\x1f\nFile: m.info,  Node: Top\n\n* Menu:\n\n* {label}: Top.\n");
+        let desk = Desk::new("wide", &text);
+        let mut reader = desk.open("Top", 14, false);
+        press(&mut reader, Key::Byte(b'\t'));
+        let line = answered(&mut reader, b'm', "tea pot");
+        assert!(line.ends_with("茶): tea pot"), "{line}");
+        assert_eq!(columns(line.as_bytes(), false), 58);
+    }
+
+    #[test]
+    fn a_page_in_ascii_keeps_its_names_and_columns() {
+        let text = "\x1f\nFile: m.info,  Node: Top\n\n* The ‘pot’:: “Café” 茶.\n";
+        let mut manual = Manual::new("m".into(), "m".into(), text.into());
+        manual.plain = true;
+        let manual = Rc::new(manual);
+        let library = Library::new(&[], Some("/nonexistent".as_ref()));
+        let place = Place::node(&manual, 0);
+        let mut view = View::new(&library, Subject::Place(place.source), 60);
+        let row = view.rows.last().unwrap();
+        assert_eq!(row.cells, b"* The 'pot':: \"Cafe'\" ???.");
+        view.point = row.bytes.end - 2;
+        assert_eq!(view.column(), 25);
+        assert_eq!(last_line(&manual), "* The 'pot':: \"Cafe'\" ???.\n");
+    }
+
+    fn last_line(manual: &Manual) -> String {
+        let text = String::from_utf8(manual.printed(0)).unwrap();
+        text.split_inclusive('\n').next_back().unwrap().into()
     }
 
     #[test]

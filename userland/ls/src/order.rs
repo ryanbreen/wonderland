@@ -9,7 +9,7 @@ use std::ffi::OsStr;
 
 /// The place of an entry, as numbers. Entries whose numbers differ are in the
 /// order of those, and others need another look.
-struct Rank {
+pub struct Rank {
     last: bool,
     main: u128,
     name: u128,
@@ -47,13 +47,15 @@ fn version(a: &OsStr, b: &OsStr) -> Ordering {
 }
 
 impl Options {
-    pub fn sort_entries<'n>(
+    /// `ranks` is for the next listing to use again.
+    pub fn sort_entries(
         &self,
         collation: &Collation,
-        entries: Vec<Entry<'n>>,
-    ) -> Vec<Entry<'n>> {
+        entries: &mut [Entry<'_>],
+        ranks: &mut Vec<Rank>,
+    ) {
         if self.sort == Order::None || entries.len() < 2 {
-            return entries;
+            return;
         }
         let mut room = Vec::with_capacity(64);
         let rank = |(entry, e): (usize, &Entry<'_>)| Rank {
@@ -86,7 +88,8 @@ impl Options {
             name: front_in(collation, e.name.as_encoded_bytes(), &mut room),
             entry,
         };
-        let mut ranks: Vec<Rank> = entries.iter().enumerate().map(rank).collect();
+        ranks.clear();
+        ranks.extend(entries.iter().enumerate().map(rank));
         ranks.sort_unstable_by(|a, b| {
             let names = || (entries[a.entry].name, entries[b.entry].name);
             let key = a.main.cmp(&b.main).then_with(|| match self.sort {
@@ -106,9 +109,19 @@ impl Options {
             let place = || a.entry.cmp(&b.entry);
             a.last.cmp(&b.last).then(key).then_with(place)
         });
-        let mut entries: Vec<_> = entries.into_iter().map(Some).collect();
-        let order = ranks.iter().filter_map(|rank| entries[rank.entry].take());
-        order.collect()
+        // Each place gets its entry, and what was there goes where that one was. A place that
+        // has its own is marked with its number.
+        for first in 0..ranks.len() {
+            let mut place = first;
+            loop {
+                let from = std::mem::replace(&mut ranks[place].entry, place);
+                if from == first || from == place {
+                    break;
+                }
+                entries.swap(place, from);
+                place = from;
+            }
+        }
     }
 }
 
@@ -157,9 +170,13 @@ fn ranks_order_as_whole_names_do() {
         if option == "-U" {
             options.sort = Order::Name;
         }
-        let entries = names.iter().map(|name| Entry::named(name)).collect();
-        let sorted = options.sort_entries(&collation, entries);
-        assert_eq!(sorted.len(), names.len());
+        let mut sorted: Vec<_> = names.iter().map(|name| Entry::named(name)).collect();
+        options.sort_entries(&collation, &mut sorted, &mut Vec::new());
+        let mut kept: Vec<_> = sorted.iter().map(|entry| entry.name).collect();
+        let mut all: Vec<_> = names.iter().map(|name| name.as_os_str()).collect();
+        kept.sort_unstable();
+        all.sort_unstable();
+        assert_eq!(kept, all);
         for pair in sorted.windows(2) {
             let (a, b) = (pair[0].name, pair[1].name);
             let order = match options.sort {

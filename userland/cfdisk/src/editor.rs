@@ -339,6 +339,10 @@ pub(super) fn run(
     let mut table = match table {
         Some(t) => t,
         None => {
+            for held in bu_probe::probe(file)?.iter().filter(|s| !s.partition) {
+                let note = format!("The disk already has a signature: {}.", held.kind);
+                ui.lines.push(note.into_bytes());
+            }
             ui.lines
                 .push(b"Choose a label for the new partition table.".to_vec());
             let Some(label) = ui.prompt("Label (gpt or dos, q quits): ")? else {
