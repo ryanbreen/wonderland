@@ -321,7 +321,7 @@ pub struct Sftp<C> {
     waiting: usize,
     /// Whether the server takes the names of a new link the other way round than the
     /// draft has them. Those of OpenSSH do: the bytes that Debian 13's sftp sent, and what
-    /// its sftp-server made of them, show it (`sshd/src/sftp.rs`).
+    /// its sftp-server made of them, show it (`sftp-server/src/serve.rs`).
     swapped: bool,
     /// The version of the protocol that it named.
     pub version: u32,
