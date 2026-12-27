@@ -396,7 +396,7 @@ These stand in events.
 ### Other texts in a page
 
 - **`sub_filter TEXT NEW`**\
-  Put NEW in place of TEXT in an answer, whatever the case of its letters. Both can have variables. There can be several, and of two that fit at the same place the first counts. An answer that is compressed already is searched as it is, so ask another server for a plain one, with `proxy_set_header` Accept-Encoding "".
+  Put NEW in place of TEXT in an answer, whatever the case of its letters. Both can have variables. There can be several, and of two that fit at the same place the first counts. An answer that is compressed already is searched as it is, so ask another server for a plain one, with `proxy_set_header` Accept-Encoding "". A part of a page that another server sends (206) stays as it is. If it has to be changed too, ask for whole pages, with `proxy_set_header` Range "".
 
 - **`sub_filter_once on|off`**\
   Replace each TEXT once (the default), or everywhere.
@@ -506,7 +506,7 @@ nginx can give the requests of a location to another server that speaks HTTP, su
   With a URI, even a single slash, that comes in place of the part of the request's URI that the location names. Without one, the server gets the URI as the client sent it, or as rewrite changed it. A location with a pattern, a location with a name, an if, and `limit_except` cannot have a URI. With variables, URL is worked out for each request, and a URI in it is the whole one. Its host is then a group, a server that stands elsewhere in the configuration, an address in numbers, or a name that resolver looks up.
 
 - **`resolver ADDRESS[:PORT] ... [valid=TIME] [ipv4=on|off] [ipv6=on|off]`**\
-  The name servers for names that only a request says, on port 53 without another. They take turns, and one that is silent for 5 seconds makes way for the next. Other clients do not wait meanwhile. Each worker keeps an answer as long as it says, or for TIME. `ipv4=off` and `ipv6=off` leave out addresses of that kind. Whoever can answer in the place of these servers decides where the requests go, so use ones on your own network.
+  The name servers for names that only a request says, on port 53 without another. They take turns. One that cannot be reached makes way for the next at once, and one that is silent does after 5 seconds. Other clients do not wait meanwhile. Each worker keeps an answer as long as it says, or for TIME. `ipv4=off` and `ipv6=off` leave out addresses of that kind. Of a name with more than 128 addresses, the first 128 count. Whoever can answer in the place of these servers decides where the requests go, so use ones on your own network.
 
 - **`resolver_timeout TIME`**\
   How long a lookup may take (default 30s). Then, and for a name that is not there, the client gets 502.
@@ -769,6 +769,8 @@ Some of what the original lets through to another server does not go there. A sp
 Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no `proxy_pass` can write there.
 
 A name server that refuses a connection makes way for the next one at once, where the original waits until its time is over. An answer that is good for no time (a TTL of 0) serves only the clients that wait for it. A resolver that has a path of a Unix socket for its server is an error, where the original starts and finds no name. Where `set_real_ip_from` stands in a location, set in front of it still sees the address of the connection, and `$remote_addr` has the client's from then on; with the original, it keeps the first of the two that anyone asked for.
+
+A name from a variable that has a space or a control character in it gets 502, and no name server is asked for it. The original sends it on in the Host field, so that a client whose text is a part of the name can add lines to the request. The original changes the texts of a part of a page (206) too, and its Content-Range is wrong then. An answer that `sub_filter` changed has no Accept-Ranges here, since the ranges of the other server are those of the page before that.
 
 Patterns are those of PCRE that grep `-P` has. One that takes too many steps for a text does not match it.
 

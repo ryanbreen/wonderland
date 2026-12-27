@@ -329,13 +329,17 @@ impl Worker {
         }
     }
 
+    /// Log what the lookups had to say.
+    fn say_lookups(&self) {
+        for text in self.shared.net.said.take() {
+            self.log(Level::Error, &text);
+        }
+    }
     fn serve(&mut self, event: &Event) {
         if event.token & LOOKUP == LOOKUP {
-            let news = self.shared.net.hear(event);
-            for text in news.texts {
-                self.log(Level::Error, &text);
-            }
-            for token in news.clients {
+            let clients = self.shared.net.hear(event);
+            self.say_lookups();
+            for token in clients {
                 self.go_on(token);
             }
             return;
@@ -570,6 +574,7 @@ impl Worker {
             self.settle(index, next);
         }
         self.shared.net.ring(now);
+        self.say_lookups();
         for group in self.groups() {
             if group.due().is_some_and(|due| due <= now) {
                 group.sweep();

@@ -8,7 +8,7 @@ use crate::{
     outward::trouble,
     proxy::{framing, next, Framing, Head, Pass, Target},
     request::Length,
-    resolver::{self, Answer, Lookup},
+    resolver::{self, Answer, Waiter},
     serve::{Exchange, Outcome},
     spool::Spool,
     units,
@@ -83,7 +83,7 @@ pub struct Relay {
     net: Option<Rc<Net>>,
     pass: Rc<Pass>,
     target: Target,
-    lookup: Option<Rc<Lookup>>,
+    lookup: Option<Waiter>,
     settings: Rc<Settings>,
     choice: Choice,
     number: Option<usize>,
@@ -479,7 +479,7 @@ impl Relay {
             return Ok(true);
         };
         let answer = match &self.lookup {
-            Some(lookup) => lookup.answer(),
+            Some(waiter) => waiter.lookup.answer(),
             None => {
                 let time = self.settings.resolver_timeout;
                 self.until = Some(time)
@@ -498,8 +498,8 @@ impl Relay {
                 (self.lookup, self.until) = (None, None);
                 return Ok(true);
             }
-            Some(Answer::Later(lookup)) => {
-                self.lookup = Some(lookup);
+            Some(Answer::Later(waiter)) => {
+                self.lookup = Some(waiter);
                 return Ok(false);
             }
             Some(Answer::Nothing(code)) => resolver::reason(code),

@@ -28,6 +28,9 @@ const TURN: Duration = Duration::from_secs(5);
 const HOPS: usize = 8;
 /// How many names stay known. Clients can ask for any number of them.
 const NAMES: usize = 4096;
+/// How many addresses of a name count. Whoever owns the name says how many it has, and a request
+/// can try them all.
+const ADDRESSES: usize = 128;
 /// The code of an answer that says that there is no such name: RFC 1035 section 4.1.1.
 const NO_NAME: u16 = 3;
 
@@ -56,7 +59,7 @@ impl Addresses {
 /// What a request gets of its question.
 pub enum Answer {
     Addresses(Vec<IpAddr>),
-    Later(Rc<Lookup>),
+    Later(Waiter),
     /// The code of the answer of a server.
     Nothing(u16),
 }
@@ -107,8 +110,7 @@ impl Resolver {
         }
         let present = self.lookups.borrow().get(&name).and_then(Weak::upgrade);
         if let Some(lookup) = present {
-            lookup.waiting.borrow_mut().push(owner);
-            return Answer::Later(lookup);
+            return Answer::Later(Waiter::new(lookup, owner));
         }
         let question = |kind: &u16| Question {
             name: name.clone(),
@@ -132,7 +134,7 @@ impl Resolver {
                 socket: None,
                 time: self.valid.unwrap_or(Duration::MAX),
             }),
-            waiting: RefCell::new(vec![owner]),
+            waiting: RefCell::default(),
             found: OnceCell::new(),
             name: name.clone(),
         });
@@ -141,7 +143,7 @@ impl Resolver {
             .insert(name, Rc::downgrade(&lookup));
         net.watch_lookup(lookup.token, &lookup, Instant::now() + TURN);
         lookup.ask(&mut lookup.work.borrow_mut());
-        Answer::Later(lookup)
+        Answer::Later(Waiter::new(lookup, owner))
     }
     fn learn(&self, name: &Name, addresses: &Rc<Addresses>, time: Duration) {
         let now = Instant::now();
@@ -165,14 +167,38 @@ pub struct Lookup {
     /// What the events of its sockets have, with the number of the socket below.
     token: u64,
     name: Name,
-    waiting: RefCell<Vec<u64>>,
+    /// The clients, and how many requests of each one wait.
+    waiting: RefCell<HashMap<u64, usize>>,
     work: RefCell<Work>,
     found: OnceCell<Result<Rc<Addresses>, u16>>,
+}
+/// A request that waits for a lookup, until it is dropped.
+pub struct Waiter {
+    pub lookup: Rc<Lookup>,
+    owner: u64,
+}
+impl Waiter {
+    fn new(lookup: Rc<Lookup>, owner: u64) -> Self {
+        *lookup.waiting.borrow_mut().entry(owner).or_default() += 1;
+        Self { lookup, owner }
+    }
+}
+impl Drop for Waiter {
+    fn drop(&mut self) {
+        let mut waiting = self.lookup.waiting.borrow_mut();
+        // Once the lookup is over, nobody is there.
+        if let Some(count) = waiting.get_mut(&self.owner) {
+            *count -= 1;
+            if *count == 0 {
+                waiting.remove(&self.owner);
+            }
+        }
+    }
 }
 #[derive(Default)]
 struct Work {
     questions: Vec<Question>,
-    /// Which server has them, and how many in a row refused them.
+    /// Which server has them, and how many failed since the last turn.
     server: usize,
     refused: usize,
     /// How many names stood for others so far.
@@ -200,14 +226,6 @@ struct Talk {
     out: Vec<u8>,
     input: Vec<u8>,
 }
-/// What came of an event.
-#[derive(Default)]
-pub struct News {
-    /// The clients that can go on.
-    pub clients: Vec<u64>,
-    /// Lines for the log.
-    pub texts: Vec<String>,
-}
 
 impl Lookup {
     /// What it found, once it is over.
@@ -220,32 +238,58 @@ impl Lookup {
     fn server(&self, work: &Work) -> SocketAddr {
         self.resolver.servers[work.server]
     }
-    /// Send the questions that have no answer. What cannot go out waits for the next server.
+    /// Send the questions that have no answer.
     fn ask(&self, work: &mut Work) {
-        for place in 0..work.questions.len() {
-            let _ = self.send(work, place);
+        let result = match &work.socket {
+            Some(_) => Ok(()),
+            None => self.open(self.server(work)).map(|socket| {
+                work.socket = Some(socket);
+            }),
+        };
+        if let Err(error) = result {
+            return self.fail(work, "connect", &error);
+        }
+        if let Err(error) = self.send(work) {
+            self.fail(work, "send", &error);
         }
     }
-    fn send(&self, work: &mut Work, place: usize) -> io::Result<()> {
-        let server = self.server(work);
-        if work.socket.is_none() {
-            let any = match server {
-                SocketAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
-                SocketAddr::V6(_) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
-            };
-            let socket = UdpSocket::bind((any, 0))?;
-            socket.set_nonblocking(true)?;
-            socket.connect(server)?;
-            let mut poller = self.net.poller.borrow_mut();
-            poller.add(socket.as_fd(), self.token, Interest::Read)?;
-            work.socket = Some(socket);
-        }
-        let question = &mut work.questions[place];
-        if let (None, Some(socket)) = (&question.found, &work.socket) {
+    fn open(&self, server: SocketAddr) -> io::Result<UdpSocket> {
+        let any = match server {
+            SocketAddr::V4(_) => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            SocketAddr::V6(_) => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+        };
+        let socket = UdpSocket::bind((any, 0))?;
+        socket.set_nonblocking(true)?;
+        socket.connect(server)?;
+        let mut poller = self.net.poller.borrow_mut();
+        poller.add(socket.as_fd(), self.token, Interest::Read)?;
+        Ok(socket)
+    }
+    fn send(&self, work: &mut Work) -> io::Result<()> {
+        let open = work.questions.iter_mut().filter(|own| own.found.is_none());
+        for question in open {
             question.end(&self.net);
-            socket.send(&question.message()?)?;
+            if let Some(socket) = &work.socket {
+                socket.send(&question.message()?)?;
+            }
         }
         Ok(())
+    }
+    /// Say what is wrong with the server, and ask the next one. Each other one gets a try at
+    /// once, and after that time has to pass.
+    fn fail(&self, work: &mut Work, call: &str, error: &io::Error) {
+        let (server, cause) = (self.server(work), cause(error));
+        let text = format!("{call}() failed ({cause}) while resolving, resolver: {server}");
+        self.net.said.borrow_mut().push(text);
+        self.pass_on(work);
+    }
+    fn pass_on(&self, work: &mut Work) {
+        work.refused += 1;
+        if work.refused < self.resolver.servers.len() {
+            work.server = (work.server + 1) % self.resolver.servers.len();
+            self.close(work);
+            self.ask(work);
+        }
     }
     /// The server did not answer in time, or not at all: the next one gets the questions.
     pub fn go_on(self: &Rc<Self>, now: Instant) {
@@ -254,6 +298,7 @@ impl Lookup {
         }
         self.net.watch_lookup(self.token, self, now + TURN);
         let work = &mut self.work.borrow_mut();
+        work.refused = 0;
         let next = (work.server + 1) % self.resolver.servers.len();
         // An answer of the same server is as good later.
         if next != work.server {
@@ -267,37 +312,40 @@ impl Lookup {
             let _ = self.net.poller.borrow_mut().remove(socket.as_fd());
         }
     }
-    /// Take what an event says.
-    pub fn hear(&self, event: &Event) -> News {
-        let mut news = News::default();
+    /// Take what an event says, and give the clients that can go on.
+    pub fn hear(&self, event: &Event) -> Vec<u64> {
         let work = &mut *self.work.borrow_mut();
         if self.found.get().is_some() {
-            return news;
+            return Vec::new();
         }
         let place = (event.token - self.token) as usize;
         let result = match place {
-            0 => self.receive(work, &mut news),
-            place => self.converse(work, place - 1, &mut news),
+            0 => self.receive(work),
+            place => self.converse(work, place - 1),
         };
         let code = result.err();
         if code.is_none() && work.questions.iter().any(|own| own.found.is_none()) {
-            return news;
+            return Vec::new();
         }
         let found = work.questions.iter().filter_map(|own| own.found.as_ref());
-        let all: Vec<IpAddr> = found.flatten().copied().collect();
+        let mut all: Vec<IpAddr> = Vec::new();
+        for address in found.flatten() {
+            if all.len() < ADDRESSES && !all.contains(address) {
+                all.push(*address);
+            }
+        }
         if code.is_none() && all.is_empty() && work.hops < HOPS {
             let mut is_open = false;
-            for place in 0..work.questions.len() {
-                let question = &mut work.questions[place];
+            for question in &mut work.questions {
                 if let Some(name) = question.alias.take() {
                     (question.name, question.id, question.found) = (name, None, None);
-                    let _ = self.send(work, place);
                     is_open = true;
                 }
             }
             if is_open {
                 work.hops += 1;
-                return news;
+                self.ask(work);
+                return Vec::new();
             }
         }
         let found = match code {
@@ -312,8 +360,7 @@ impl Lookup {
         let _ = self.found.set(found);
         self.end(work);
         self.resolver.lookups.borrow_mut().remove(&self.name);
-        news.clients = self.waiting.take();
-        news
+        self.waiting.take().into_keys().collect()
     }
     fn end(&self, work: &mut Work) {
         self.close(work);
@@ -322,7 +369,7 @@ impl Lookup {
         }
     }
     /// Read the datagrams that are there. The error is the code of a server that has no answer.
-    fn receive(&self, work: &mut Work, news: &mut News) -> Result<(), u16> {
+    fn receive(&self, work: &mut Work) -> Result<(), u16> {
         // Without EDNS none has more than 512 bytes: RFC 1035 section 4.2.1.
         let mut room = [0; 4096];
         while let Some(socket) = &work.socket {
@@ -331,33 +378,16 @@ impl Lookup {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => {
-                    let server = self.server(work);
-                    news.texts.push(format!(
-                        "recv() failed ({}) while resolving, resolver: {server}",
-                        cause(&error)
-                    ));
-                    // Each other server gets a try at once, and after that time has to pass.
-                    work.refused += 1;
-                    if work.refused < self.resolver.servers.len() {
-                        work.server = (work.server + 1) % self.resolver.servers.len();
-                        self.close(work);
-                        self.ask(work);
-                    }
+                    self.fail(work, "recv", &error);
                     return Ok(());
                 }
             };
-            self.take(work, &room[..size], false, news)?;
+            self.take(work, &room[..size], false)?;
         }
         Ok(())
     }
     /// Take a message, unless it is no answer to a question that is open.
-    fn take(
-        &self,
-        work: &mut Work,
-        bytes: &[u8],
-        is_whole: bool,
-        news: &mut News,
-    ) -> Result<(), u16> {
+    fn take(&self, work: &mut Work, bytes: &[u8], is_whole: bool) -> Result<(), u16> {
         let message = Message::read(bytes);
         let is_it = |own: &Question| {
             let is_asked = |asked: &wire::Question| {
@@ -374,7 +404,7 @@ impl Lookup {
             let name = wire::name_text(&self.name);
             let text = "a DNS message that answers no question about";
             let text = format!("{text} {}", wire::undotted(&name));
-            news.texts.push(text);
+            self.net.said.borrow_mut().push(text);
             return Ok(());
         };
         let server = self.server(work);
@@ -383,7 +413,7 @@ impl Lookup {
         if message.flags & TRUNCATED != 0 && !is_whole {
             if question.talk.is_none() {
                 if let Err(error) = self.connect(question, place, server) {
-                    news.texts.push(failed("connect", &error, server));
+                    self.fail(work, "connect", &error);
                 }
             }
             return Ok(());
@@ -394,7 +424,8 @@ impl Lookup {
         if message.broken.is_some() {
             let name = wire::name_text(&self.name);
             let text = format!("a DNS answer that is broken for {}", wire::undotted(&name));
-            news.texts.push(text);
+            self.net.said.borrow_mut().push(text);
+            self.pass_on(work);
             return Ok(());
         }
         let end = follow(&message, &question.name);
@@ -432,8 +463,7 @@ impl Lookup {
         });
         Ok(())
     }
-    fn converse(&self, work: &mut Work, place: usize, news: &mut News) -> Result<(), u16> {
-        let server = self.server(work);
+    fn converse(&self, work: &mut Work, place: usize) -> Result<(), u16> {
         let Some(question) = work.questions.get_mut(place) else {
             return Ok(());
         };
@@ -444,19 +474,15 @@ impl Lookup {
             Ok(None) => Ok(()),
             Ok(Some(message)) => {
                 question.end(&self.net);
-                self.take(work, &message, true, news)
+                self.take(work, &message, true)
             }
             Err(error) => {
-                news.texts.push(failed("recv", &error, server));
                 question.end(&self.net);
+                self.fail(work, "recv", &error);
                 Ok(())
             }
         }
     }
-}
-fn failed(call: &str, error: &io::Error, server: SocketAddr) -> String {
-    let cause = cause(error);
-    format!("{call}() failed ({cause}) while resolving, resolver: {server}")
 }
 /// The address that a record has.
 fn address(data: &[u8]) -> Option<IpAddr> {
@@ -534,4 +560,24 @@ impl Talk {
             }
         }
     }
+}
+
+/// While a name server is silent, each request that gives up makes room for others.
+#[test]
+fn requests_that_gave_up_do_not_wait() {
+    let silent = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let servers = vec![silent.local_addr().unwrap()];
+    let resolver = Rc::new(Resolver::new(servers, None, true, false));
+    let net = Rc::new(Net::new(bu_sys::events::Poller::new().unwrap()));
+    let ask = |owner| match resolver.ask(&net, b"a.test", owner) {
+        Answer::Later(waiter) => waiter,
+        _ => panic!("an answer"),
+    };
+    let first = ask(1);
+    for owner in 2..9 {
+        drop(ask(owner));
+    }
+    // One client can have many requests.
+    drop(ask(1));
+    assert_eq!(*first.lookup.waiting.borrow(), HashMap::from([(1, 1)]));
 }

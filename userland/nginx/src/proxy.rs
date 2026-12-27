@@ -450,6 +450,14 @@ impl Exchange {
                         addresses.into_iter().map(Peer::new).collect(),
                     )),
                     (None, None) if self.settings().resolver.is_some() => {
+                        // A name server can know any name, and this one goes into the head of
+                        // the request.
+                        if only_plain(url.host.clone()) != url.host {
+                            let host = crate::log::shown(&url.host);
+                            let text = format!("invalid host \"{host}\" in upstream");
+                            self.log(Level::Error, &text);
+                            return Err(502);
+                        }
                         resolver = self.settings().resolver.clone();
                         Rc::new(Group::of(&url, Vec::new()))
                     }

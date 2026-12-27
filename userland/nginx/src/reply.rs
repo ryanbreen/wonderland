@@ -230,9 +230,11 @@ pub fn finish(
     if status == 200 && reply.theirs.is_none() {
         reply.kind = x.kind.take().or(reply.kind);
     }
-    let filter = match (status, reply.length, &reply.kind) {
-        (101 | 204 | 304, ..) | (_, Some(0), _) | (.., None) => None,
-        (.., Some(kind)) => Filter::new(x, &settings, kind),
+    let filter = match (status, reply.length) {
+        (101 | 204 | 304, _) | (_, Some(0)) => None,
+        // The other server says which bytes of its page these are, and other bytes would be wrong.
+        (206, _) if reply.theirs.is_some() => None,
+        _ => Filter::new(x, &settings, reply.kind.as_deref().unwrap_or_default()),
     };
     if filter.is_some() {
         // It is another body, whose size nobody knows, and whose parts no client can ask for.
@@ -245,6 +247,7 @@ pub fn finish(
         });
         reply.modified = reply.modified.filter(|_| is_known);
         if let Some(theirs) = &mut reply.theirs {
+            theirs.remove("accept-ranges");
             if !is_known {
                 theirs.remove("last-modified");
                 theirs.remove("etag");

@@ -4,7 +4,8 @@
 //! that takes a while to read. And a worker that is killed. And two requests to another server
 //! that no shell sends: one that becomes a conversation, and one whose body stops for a moment
 //! when exactly the buffer is full. And requests that could reach such a server as two, or
-//! without their body. And a name server that does not answer.
+//! without their body. And name servers that do not answer or cannot be asked, and names that
+//! would add a line to a request.
 use bu_tls::{
     server::{self, Site, Sites},
     Client, Identity, Settings, Trust,
@@ -829,6 +830,83 @@ fn a_name_that_nobody_answers_holds_up_no_other_client() {
     let mut answer = String::new();
     first.read_to_string(&mut answer).unwrap();
     assert!(answer.contains(" 502 "), "{answer}");
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A name server that no question can go to makes way at once. A name with the end of a line in it
+/// reaches no server, though this one knows any name. And a part of a page stays as it is, since
+/// its head says which bytes it has.
+#[test]
+fn a_server_behind_a_name_gets_its_own_requests() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-any-name-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let names = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let behind = TcpListener::bind("127.0.0.1:0").unwrap();
+    let ([port], names_at) = (ports(), names.local_addr().unwrap());
+    let to = behind.local_addr().unwrap().port();
+    // Nobody may send to the first address without a word to the system.
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        resolver 255.255.255.255 {names_at} ipv6=off valid=1ms; resolver_timeout 3s;
+        client_body_temp_path bodies; proxy_temp_path answers; sub_filter one three;
+        server {{ listen 127.0.0.1:{port}; location = /page {{ return 200 page; }}
+        location ~ ^/to/([^/]+)/ {{ proxy_pass http://$1.test:{to}/; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    // Both threads end with the test.
+    std::thread::spawn(move || {
+        let mut message = [0; 512];
+        while let Ok((size, client)) = names.recv_from(&mut message) {
+            let head = [&message[..2], &[0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]].concat();
+            let record = [0xc0, 12, 0, 1, 0, 1, 0, 0, 1, 0, 0, 4, 127, 0, 0, 1];
+            let answer = [&head, &message[12..size], &record[..]].concat();
+            names.send_to(&answer, client).unwrap();
+        }
+    });
+    let heads = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let seen = std::sync::Arc::clone(&heads);
+    std::thread::spawn(move || {
+        for client in behind.incoming() {
+            let (mut client, mut head) = (client.unwrap(), Vec::new());
+            let mut byte = [0];
+            while !head.ends_with(b"\r\n\r\n") && client.read(&mut byte).unwrap() > 0 {
+                head.push(byte[0]);
+            }
+            seen.lock().unwrap().push(String::from_utf8(head).unwrap());
+            let answer = "HTTP/1.1 206 Partial Content\r\nContent-Type: text/html\r\n\
+                Content-Length: 3\r\nContent-Range: bytes 5-7/9\r\n\r\none";
+            client.write_all(answer.as_bytes()).unwrap();
+        }
+    });
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/page", "").is_some());
+    // The servers take turns, so one of the two begins with the first one.
+    for name in ["a", "b"] {
+        let answer = ask_for(port, &format!("/to/{name}/"), "").unwrap();
+        assert!(answer.contains(" 206 "), "{answer}");
+        assert!(answer.contains("\r\nContent-Length: 3\r\n"), "{answer}");
+        assert!(
+            answer.contains("\r\nContent-Range: bytes 5-7/9\r\n"),
+            "{answer}"
+        );
+        assert!(answer.ends_with("\r\n\r\none"), "{answer}");
+    }
+    for name in ["a%0d%0ab", "a%0d%0a%0d%0ab", "a%20b", "a%09b"] {
+        let answer = ask_for(port, &format!("/to/{name}/"), "").unwrap();
+        assert!(answer.contains(" 502 "), "{answer}");
+    }
+    let hosts = ["a", "b"].map(|name| format!("\r\nHost: {name}.test:{to}\r\n"));
+    let heads = heads.lock().unwrap();
+    assert_eq!(heads.len(), 2, "{heads:?}");
+    assert!(
+        heads
+            .iter()
+            .zip(&hosts)
+            .all(|(head, host)| head.contains(host)),
+        "{heads:?}"
+    );
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

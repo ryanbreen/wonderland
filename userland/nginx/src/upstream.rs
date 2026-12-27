@@ -3,7 +3,7 @@ use crate::{
     listen::{Address, Stream},
     outward::{Safe, Safety, Slot},
     proxy::Url,
-    resolver::{Lookup, News},
+    resolver::Lookup,
     value::Value,
 };
 use bu_sys::{
@@ -46,6 +46,8 @@ pub struct Net {
     turns: RefCell<VecDeque<(Instant, u64)>>,
     /// The number of lookups so far.
     count: Cell<u64>,
+    /// What they have for the log.
+    pub said: RefCell<Vec<String>>,
 }
 #[derive(Default)]
 struct Place {
@@ -75,6 +77,7 @@ impl Net {
             lookups: RefCell::default(),
             turns: RefCell::default(),
             count: Cell::new(0),
+            said: RefCell::default(),
         }
     }
     pub fn next_lookup(&self) -> u64 {
@@ -93,10 +96,10 @@ impl Net {
     fn lookup(&self, token: u64) -> Option<Rc<Lookup>> {
         self.lookups.borrow().get(&(token & !3))?.upgrade()
     }
-    /// Take note of an event of a lookup.
-    pub fn hear(&self, event: &Event) -> News {
+    /// Take note of an event of a lookup, and give the clients that can go on.
+    pub fn hear(&self, event: &Event) -> Vec<u64> {
         let lookup = self.lookup(event.token);
-        lookup.map_or_else(News::default, |lookup| lookup.hear(event))
+        lookup.map_or_else(Vec::new, |lookup| lookup.hear(event))
     }
     /// When the next lookup goes on to another server.
     pub fn due(&self) -> Option<Instant> {
@@ -400,6 +403,16 @@ impl Peer {
             is_down: false,
         }
     }
+    /// Whether these failures make it unavailable.
+    fn has_failed(&self, word: u64) -> bool {
+        self.fails != 0 && word & MOST_FAILS >= MOST_FAILS.min(self.fails.into())
+    }
+    /// Whether the last one of these failures is so long ago that it says nothing.
+    fn is_over(&self, word: u64, now: u64) -> bool {
+        let failed = word >> FAILS;
+        let since = u128::from(now.saturating_sub(failed));
+        failed == 0 || self.time.is_zero() || since > self.time.as_millis()
+    }
 }
 /// How a group chooses.
 #[derive(Clone, Default)]
@@ -458,12 +471,15 @@ enum Counts {
 struct Status<'a> {
     /// How far its turn is, below zero as well.
     current: &'a AtomicU64,
-    fails: &'a AtomicU64,
-    /// The time of the last failure, or zero.
-    failed: &'a AtomicU64,
+    /// How many failures there are, and above them the time of the last one in milliseconds.
+    /// They are in one word, since two workers can see at once that the time is over.
+    failures: &'a AtomicU64,
     active: &'a AtomicU64,
 }
-const WORDS: usize = 4;
+const WORDS: usize = 3;
+/// The bits for the number of failures, and the most that it can be.
+const FAILS: u32 = 24;
+const MOST_FAILS: u64 = (1 << FAILS) - 1;
 impl Counts {
     fn of(&self, number: usize) -> Status<'_> {
         let all: &[AtomicU64] = match self {
@@ -473,9 +489,8 @@ impl Counts {
         let own = &all[number * WORDS..][..WORDS];
         Status {
             current: &own[0],
-            fails: &own[1],
-            failed: &own[2],
-            active: &own[3],
+            failures: &own[1],
+            active: &own[2],
         }
     }
 }
@@ -484,6 +499,33 @@ impl Status<'_> {
     fn take_out(&self, count: u64) {
         let less = |active: u64| Some(active.saturating_sub(count));
         let _ = self.active.fetch_update(SeqCst, SeqCst, less);
+    }
+    /// Count a failure. True means that there are as many as make the server unavailable.
+    fn fail(&self, peer: &Peer, now: u64) -> bool {
+        let count = |word| {
+            let before = if peer.is_over(word, now) {
+                0
+            } else {
+                word & MOST_FAILS
+            };
+            now << FAILS | (before + 1).min(MOST_FAILS)
+        };
+        let update = |word| Some(count(word));
+        let (Ok(word) | Err(word)) = self.failures.fetch_update(SeqCst, SeqCst, update);
+        peer.has_failed(count(word))
+    }
+    /// Take the server for a request. One that failed gets one at a time, until it answers, and
+    /// false means that another request was faster.
+    fn claim(&self, peer: &Peer, now: u64, is_alone: bool) -> bool {
+        let update = |word| {
+            let is_next = peer.has_failed(word) && (is_alone || peer.is_over(word, now));
+            is_next.then_some(now << FAILS | word & MOST_FAILS)
+        };
+        let result = self.failures.fetch_update(SeqCst, SeqCst, update);
+        match result {
+            Ok(_) => true,
+            Err(word) => !peer.has_failed(word),
+        }
     }
 }
 struct Kept {
@@ -548,9 +590,9 @@ impl Group {
             self.counts.of(number).take_out(word.load(SeqCst));
         }
     }
-    /// The time, which is never zero.
+    /// The time in milliseconds, which is never zero.
     fn now(&self) -> u64 {
-        1 + self.start.elapsed().as_nanos() as u64
+        1 + self.start.elapsed().as_millis() as u64
     }
     /// The group that an address alone makes, with a server for each address that its name has.
     pub fn of(url: &Url, peers: Vec<Peer>) -> Self {
@@ -567,10 +609,8 @@ impl Group {
         let is_alone = self.peers.len() == 1;
         let is_left = |number: &usize| {
             let (peer, status) = (&self.peers[*number], self.counts.of(*number));
-            let is_failed = !is_alone
-                && peer.fails != 0
-                && status.fails.load(SeqCst) >= peer.fails.into()
-                && !self.is_over(&status, now, peer);
+            let failures = status.failures.load(SeqCst);
+            let is_failed = !is_alone && peer.has_failed(failures) && !peer.is_over(failures, now);
             !peer.is_down
                 && !is_failed
                 && (peer.most == 0 || status.active.load(SeqCst) < peer.most as u64)
@@ -583,32 +623,24 @@ impl Group {
             let choose = |left| self.choose(&choice.key, left);
             let number = choose(&left).or_else(|| choose(&backups))?;
             // Another worker can have been faster, and then the choice begins anew.
-            let most = match self.peers[number].most {
+            let (peer, status) = (&self.peers[number], self.counts.of(number));
+            let most = match peer.most {
                 0 => u64::MAX,
                 most => most as u64,
             };
             let more = |active: u64| (active < most).then_some(active + 1);
-            let active = self.counts.of(number).active;
             // One that dies between these two steps gives up one that was not its own.
             self.note(number, true);
-            if active.fetch_update(SeqCst, SeqCst, more).is_ok() {
+            if status.active.fetch_update(SeqCst, SeqCst, more).is_err() {
+                self.note(number, false);
+            } else if status.claim(peer, now, is_alone) {
                 break number;
+            } else {
+                self.forget(number);
             }
-            self.note(number, false);
         };
-        let status = self.counts.of(number);
-        // One that failed gets one request at a time, until it answers.
-        let fails = status.fails.load(SeqCst);
-        if fails != 0 && u64::from(self.peers[number].fails) <= fails {
-            status.failed.store(now, SeqCst);
-        }
         choice.tried.push(number);
         Some(number)
-    }
-    /// Whether the last failure of a server is so long ago that it says nothing.
-    fn is_over(&self, status: &Status<'_>, now: u64, peer: &Peer) -> bool {
-        let failed = status.failed.load(SeqCst);
-        failed == 0 || u128::from(now.saturating_sub(failed)) > peer.time.as_nanos()
     }
     /// Say that this worker has one more request at a server, or one less.
     fn note(&self, number: usize, is_more: bool) {
@@ -718,19 +750,12 @@ impl Group {
         let (peer, status) = (&self.peers[number], self.counts.of(number));
         if !has_failed {
             // Most have nothing to forget, and a write would take the memory from other workers.
-            if status.fails.load(SeqCst) != 0 {
-                status.fails.store(0, SeqCst);
-                status.failed.store(0, SeqCst);
+            if status.failures.load(SeqCst) != 0 {
+                status.failures.store(0, SeqCst);
             }
             return false;
         }
-        let now = self.now();
-        if self.is_over(&status, now, peer) {
-            status.fails.store(0, SeqCst);
-        }
-        status.failed.store(now, SeqCst);
-        let fails = status.fails.fetch_add(1, SeqCst) + 1;
-        self.peers.len() > 1 && peer.fails != 0 && fails >= peer.fails.into()
+        status.fail(peer, self.now()) && self.peers.len() > 1
     }
     /// Give up a server of which nothing is known.
     pub fn forget(&self, number: usize) {
@@ -908,6 +933,42 @@ mod tests {
         journal[1].store(1, SeqCst);
         group.take_back(&journal);
         assert_eq!((pick(), pick()), (Some(1), None));
+    }
+    /// Of two failures at once behind an old one none gets lost, and of two requests at once only
+    /// one tries a server whose time is over.
+    #[test]
+    fn failures_at_the_same_time() {
+        let peer = Peer {
+            fails: 2,
+            time: Duration::from_millis(5),
+            ..Peer::new(Address::Net(([127, 0, 0, 1], 1).into()))
+        };
+        let words = [const { AtomicU64::new(0) }; WORDS];
+        let status = Status {
+            current: &words[0],
+            failures: &words[1],
+            active: &words[2],
+        };
+        let both = |act: &(dyn Fn() -> bool + Sync)| {
+            let start = std::sync::Barrier::new(2);
+            let one = || {
+                start.wait();
+                act()
+            };
+            std::thread::scope(|scope| {
+                let other = scope.spawn(one);
+                [one(), other.join().unwrap()]
+            })
+        };
+        for _ in 0..500 {
+            status.failures.store(1 << FAILS | 1, SeqCst);
+            let mut all = both(&|| status.fail(&peer, 10));
+            all.sort();
+            assert_eq!(all, [false, true]);
+            let mut all = both(&|| status.claim(&peer, 20, false));
+            all.sort();
+            assert_eq!(all, [false, true]);
+        }
     }
     #[test]
     fn servers_by_chance() {

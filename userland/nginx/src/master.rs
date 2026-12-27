@@ -618,7 +618,10 @@ impl Master<'_> {
             };
             let child = self.children.remove(place);
             child.journal.take_back();
-            self.config.memory.tally.clear(child.line);
+            // More workers than there are lines share the last one.
+            if self.children.iter().all(|other| other.line != child.line) {
+                self.config.memory.tally.clear(child.line);
+            }
             let (level, how) = match (status.signal(), status.code()) {
                 (Some(signal), _) => (Level::Alert, format!("exited on signal {signal}")),
                 (_, code) => (
