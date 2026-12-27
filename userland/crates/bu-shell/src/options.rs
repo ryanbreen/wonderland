@@ -2,6 +2,7 @@
 use crate::{
     ast::Bytes,
     builtins::{failed, write_out},
+    history::Stage,
     shell::{Flow, Opt, Options, Shell, Strings, Variable, IGNORED_ENDS, OPTIONS},
     toggles::{self, Toggle},
 };
@@ -191,8 +192,8 @@ fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Res
     }
     if on && index == Opt::History as usize && shell.bash {
         shell.past.keeps = true;
-        // At the start there is no name for the file yet.
-        if shell.past.begun {
+        // There is no name for the file yet.
+        if shell.past.stage != Stage::Options {
             shell.load_history();
         }
     }

@@ -11,9 +11,9 @@ from the published Bash Reference Manual and from runs. Nobody read bash's sourc
 tests, or the scripts that it installs.
 
 The `manual` cases are the help and the version, which are our own text, and
-`subscript-commands`, `disown-status`, `child-in-trap`, `paste-keys`, and `keys-inside`, where
-we differ on purpose. bcapture does not record a final status over 123, so a script for such a status
-runs in another bash, whose status the case prints.
+`subscript-commands`, `disown-status`, `child-in-trap`, `history-kept`, `paste-keys`, and
+`keys-inside`, where we differ on purpose. bcapture does not record a final status over 123, so
+a script for such a status runs in another bash, whose status the case prints.
 
 psh has the same engine, and [its suite](../../psh/suite/README.md) covers what both share:
 the POSIX language and job lines at a prompt. The cases here cover what is only there when
@@ -97,9 +97,12 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - At a prompt, a backslash at the very end of input from a pipe goes on with an empty line, and
   the shell then says `exit`. The reference leaves without a word. When `HISTFILE` is set and
   the history starts later than the shell, the file is read once, and in the reference twice.
-- A startup file of a prompt that sets `HISTFILESIZE` and then `HISTFILE` leaves the default
-  history file as it is, and in the reference that file loses its old lines. With `-o history`
-  and a file that `BASH_ENV` names, both shorten it, as `history-kept` shows.
+- No history file gets shorter while the shell starts. Right before the first command, the
+  limit of that moment holds for the file that `HISTFILE` names then, and for no other. The
+  reference shortens a file as soon as a startup file sets `HISTFILESIZE` or turns the history
+  on, so that `HISTFILESIZE=0; HISTFILE=/dev/null` empties `~/.bash_history`. We differ on
+  purpose, as that loses the old commands. The case `history-kept` shows it, and
+  `history-starts` has the starts in which both do the same.
 - Ctrl-Z does not stop a command substitution, in the reference too. But there `x=$(exec sleep 9)`,
   `x=$( (sleep 9; echo a) )`, or a process substitution inside `$( )` stops, and the prompt never
   comes back. Here they go on. Ctrl-C also ends what stopped itself there, as in

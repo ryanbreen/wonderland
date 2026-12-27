@@ -943,6 +943,9 @@ impl Shell {
     /// Read what a process writes for a substitution, and wait for it.
     fn finish_capture(&mut self, reader: OwnedFd, pid: i32, whole: bool) -> Flow<Bytes> {
         let mut text = Vec::new();
+        if self.interactive && self.control {
+            self.jobs.apart.push(pid);
+        }
         // This fails if the text does not fit in memory, too.
         let result = self.read_capture(reader.into(), pid, &mut text);
         let status = self.wait_child(pid, whole)?;
@@ -966,12 +969,14 @@ impl Shell {
         pid: i32,
         text: &mut Bytes,
     ) -> std::io::Result<()> {
-        if !self.interactive {
+        if !self.interactive && !self.traps.apart {
             return reader.read_to_end(text).map(|_| ());
         }
+        // `wait_child` ends what this begins.
+        self.traps.relay(true);
         const PAUSE: Duration = Duration::from_millis(10);
         let mut part = vec![0; 1 << 16];
-        loop {
+        while !self.traps.relayed() {
             if self.bash && self.traps.interrupting() == Some(SIGINT) {
                 let ended = self.has_ended(pid);
                 match poll_input(Some(reader.as_fd()), PAUSE) {
@@ -987,6 +992,7 @@ impl Shell {
                 Err(error) => return Err(error),
             }
         }
+        Ok(())
     }
 
     /// `$?` keeps the status of the last command of this shell, except in bash.

@@ -57,9 +57,16 @@ fn every_end_in_a_pipeline_counts() {
 #[test]
 fn children_of_others_leave_no_zombie() {
     let script = "sleep 0.1 & exec \"$0\" -c 'sleep 1; ps -A -o ppid= -o stat=; echo own $$'";
-    let output = Command::new(BASH).args(["-c", script, BASH]).output().unwrap();
+    let output = Command::new(BASH)
+        .args(["-c", script, BASH])
+        .output()
+        .unwrap();
     let text = String::from_utf8(output.stdout).unwrap();
-    let own = text.lines().last().and_then(|line| line.strip_prefix("own ")).unwrap();
+    let own = text
+        .lines()
+        .last()
+        .and_then(|line| line.strip_prefix("own "))
+        .unwrap();
     let zombie = |line: &&str| {
         let mut words = line.split_whitespace();
         words.next() == Some(own) && words.next().is_some_and(|state| state.starts_with('Z'))

@@ -170,6 +170,7 @@ subscript-commands	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 paste-keys	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash --norc -i on a terminal; the reference runs the rest of a paste after Ctrl-C in it, and takes a paste in vi command mode as commands	bash 5.2.37-2+b10
 disown-status	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash < disown-status.in; the reference gives 0 for a process that ended after `disown'	bash 5.2.37-2+b10
 child-in-trap	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash < child-in-trap.in; the reference loses the child that ends in the action	bash 5.2.37-2+b10
+history-kept	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash < history-kept.in; the reference shortens a file as soon as a startup file sets HISTFILESIZE, or turns the history on, also when a later line names another file	bash 5.2.37-2+b10
 keys-inside	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: bash --norc -i on a terminal; the reference runs the rest of a paste after a key stopped or ended its first command, and puts the answer to an inner read -e in place of the line	bash 5.2.37-2+b10
 locale-dates-and-numbers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 locale-one-missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
@@ -224,7 +225,7 @@ prompt-wait	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 options-start	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 options-prompt	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 history-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
-history-kept	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
+history-starts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 more-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 options-each	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10
 restricted	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash	bash 5.2.37-2+b10

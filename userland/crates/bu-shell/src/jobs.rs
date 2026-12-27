@@ -136,6 +136,7 @@ impl Shell {
         match result {
             Ok(Fork::Child) => {
                 self.jobs.own.clear();
+                self.jobs.apart.clear();
                 self.jobs.early.clear();
                 self.traps.apart |= apart;
                 self.enter_child(muted);
@@ -200,6 +201,21 @@ impl Shell {
         changes: bool,
         wakes: fn(&Traps) -> Option<i32>,
     ) -> Option<(i32, State)> {
+        self.traps.relay(true);
+        let result = self.await_any(pids, changes, wakes);
+        if self.traps.relayed() {
+            self.die(SIGINT);
+        }
+        self.traps.relay(false);
+        result
+    }
+
+    fn await_any(
+        &mut self,
+        pids: &[i32],
+        changes: bool,
+        wakes: fn(&Traps) -> Option<i32>,
+    ) -> Option<(i32, State)> {
         if let ([pid], false) = (pids, self.traps.handles_any()) {
             let found = self.await_one(*pid, changes);
             self.jobs.count_end(*pid);
@@ -211,7 +227,7 @@ impl Shell {
         let old = handled.block().ok()?;
         let result = loop {
             // The signal comes before the child whose end it can report.
-            if wakes(&self.traps).is_some() {
+            if wakes(&self.traps).is_some() || self.traps.relayed() {
                 break None;
             }
             let jobs = &mut self.jobs;
@@ -236,11 +252,20 @@ impl Shell {
         result
     }
 
-    /// Let Ctrl-C reach what stopped by itself in the shell's own group, as after
-    /// `x=$(kill -STOP $BASHPID)`. No job has it, so nobody could resume it.
+    /// Let Ctrl-C reach what stopped by itself in a substitution, as after
+    /// `x=$(kill -STOP $BASHPID)`. No job has it, so nobody could resume it. The shell of the
+    /// substitution does the same for what it started.
     pub fn wake_apart(&self) {
-        if self.interactive && self.control && self.traps.interrupting() == Some(SIGINT) {
-            let _ = send(0, SIGCONT);
+        if self.traps.interrupting() != Some(SIGINT) {
+            return;
+        }
+        let all = match self.traps.apart {
+            true => &self.jobs.own,
+            false => &self.jobs.apart,
+        };
+        for &pid in all {
+            // This fails only if the process is gone.
+            let _ = send(pid, SIGCONT);
         }
     }
 

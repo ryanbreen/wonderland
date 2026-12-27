@@ -6,6 +6,7 @@
 use bu_diag::{file_error, Diagnostics, CANNOT_EXECUTE, NOT_FOUND, TROUBLE};
 use bu_glob as pattern;
 use bu_sys::signal::SIGINT;
+use history::Stage;
 use input::Input;
 use options::Parsed;
 use script::Script;
@@ -198,6 +199,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         options::set_posix(shell, true);
     }
     shell.guarded_start = edit::raised();
+    shell.past.stage = Stage::Options;
     let known: &[u8] = if shell.bash { b"cislO" } else { b"cisl" };
     let parsed = match options::parse(shell, &words, known) {
         Ok(parsed) => parsed,
@@ -212,8 +214,8 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         off,
         ..
     } = parsed;
-    // The variable SHELLOPTS can turn it on too, but then no file belongs to it.
-    let names_history = shell.option(Opt::History);
+    // The variable SHELLOPTS can turn it on too, which is like `set -o history` in a file.
+    let names_history = shell.bash && shell.option(Opt::History);
     let keeps = shell.option(Opt::Privileged);
     shell.guarded_start |= keeps;
     if shell.bash {
@@ -331,10 +333,12 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     if shell.bash && named {
         shell.name_history();
     }
-    if sizes_history {
-        shell.size_history(names_history);
+    shell.past.stage = Stage::Files;
+    if names_history {
+        shell.size_history(true);
+    } else if sizes_history {
+        shell.load_history();
     }
-    shell.past.begun = true;
     shell.starting = true;
     let mut ready = shell.run_startup_files(startup, login, named_sh);
     shell.starting = false;
@@ -355,13 +359,8 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
             return status;
         }
     }
-    // The commands of -c are not in the history, so a prompt alone reads the file.
-    if shell.bash && shell.interactive && !shell.from_string {
-        shell.size_history(false);
-        shell.follow_history(b"HISTSIZE");
-        if shell.option(Opt::History) {
-            shell.load_history();
-        }
+    if shell.bash && ready.is_continue() {
+        shell.begin_history();
     }
     let pretty = startup.pretty && !has(b'c');
     if pretty && shell.interactive {

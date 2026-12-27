@@ -1,0 +1,34 @@
+# Which lines a history gets, and what is left of its file.
+unset HISTFILE; in=/dev/null
+run() { echo "= $*"; printf 'old %s\n' 1 2 3 > .bash_history; "$@" 2>&1 < $in; echo "file:"; cat .bash_history; }
+show='history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"'
+run bash -c $'set -o history\n: a\n'"$show"
+run bash -c $'HISTFILE=.bash_history; set -o history\n: a\necho !!\nset -H\necho !!\n'"$show"
+run bash -o history -c $': a\n'"$show"
+run bash -o history -c $'set -o history\n: a\n'"$show"
+echo ': file' > f; printf 'set -o history\n: own\n' > g; echo ': env' > e
+cat > s <<'E'
+: a
+. ./f
+eval ': eval
+: more'
+. ./g
+eval 'set -o history
+: kept'
+trap ': action' USR1; kill -USR1 $$
+x=$(: inner
+history 1); echo "$x"
+eval 'history -s added'; history -s other
+history
+E
+run env BASH_ENV=./e bash -o history s; run env BASH_ENV=./g bash -o history s
+{ echo 'HISTFILE=.bash_history'; echo 'set -o history'; cat s; } > t; run bash t
+printf ': 1\n: 2\n: 3\n%s\n' "$show" > s
+for name in HISTSIZE HISTFILESIZE; do for size in 0 2; do run env $name=$size bash -o history s; done; done
+echo 'HISTFILESIZE=0; HISTFILE=/dev/null' > e; run env BASH_ENV=./e bash s
+echo 'HISTSIZE=0' > e; run env BASH_ENV=./e bash -o history s
+prompt() { bash --rcfile e "$@" 2> /dev/null; }
+echo ': rc' > e; in=s; for size in HISTSIZE=2 HISTFILESIZE=2 SHELLOPTS=x; do
+    for sign in - +; do echo "= $size"; (export $size; run prompt ${sign}o history -i) 2> /dev/null; done
+done
+in=/dev/null; run prompt -i -c 'history -s x; history'

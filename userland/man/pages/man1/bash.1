@@ -1047,13 +1047,10 @@ for both after
 .BR "\-o history" .
 A negative number is no limit. A new value of
 .B HISTFILESIZE
-shortens the file at once. With
-.B "\-o history"
-it does that in the file that
-.B BASH_ENV
-names too, which has to change
+shortens the file at once. One from a startup file does so right before the first command,
+and only in the file that
 .B HISTFILE
-first if the old history is to stay.
+names then.
 .TP
 .B HISTCONTROL
 Words with colons between:
@@ -1401,11 +1398,16 @@ standard error before the next command. The original does not write it.
 While a prompt waits for a key, a child of another program that came to the shell and has
 ended stays a zombie until the next command. The original collects it at once.
 .IP \(bu 2
-A startup file of a prompt that sets
+The original shortens the history file as soon as a startup file sets
 .B HISTFILESIZE
-and then
+or turns the history on, so
+.B HISTFILESIZE=0
+before
+.B HISTFILE=/dev/null
+empties the default one. This shell deliberately shortens nothing until the startup is over,
+and then only the file that
 .B HISTFILE
-leaves the default history file as it is. The original shortens it.
+names, so that no old commands are lost.
 .IP \(bu 2
 Ctrl\-Z does not stop $( ), as in the original. There, a command after
 .B exec

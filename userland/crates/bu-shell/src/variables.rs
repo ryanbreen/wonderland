@@ -897,8 +897,10 @@ impl Shell {
 
     /// Follow a variable that has a new value, or none.
     pub fn notice(&mut self, name: &[u8]) {
+        // One before the name of a program is for that program.
+        let own = self.bash && !self.for_program;
         match name {
-            b"HISTSIZE" | b"HISTFILESIZE" => self.follow_history(name),
+            b"HISTSIZE" | b"HISTFILESIZE" if own => self.follow_history(name),
             b"MAIL" | b"MAILPATH" if self.interactive => self.learn_mail(name),
             b"GLOBIGNORE" if self.bash && !self.option(Opt::Privileged) => {
                 self.ignored_names = self.value(name);
@@ -911,8 +913,7 @@ impl Shell {
                     self.toggles.set(Toggle::DotGlob, on);
                 }
             }
-            // One before the name of a program is for that program.
-            b"BASH_COMPAT" if self.bash && !self.for_program => {
+            b"BASH_COMPAT" if own => {
                 let text = self.value(name).unwrap_or_default();
                 let level = match text[..] {
                     [] => Some(LEVEL),

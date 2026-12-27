@@ -293,6 +293,8 @@ pub struct Jobs {
     pub only: Option<Vec<i32>>,
     /// The processes that this shell started and whose end nobody has collected.
     pub own: Vec<i32>,
+    /// Those of them that run a substitution, and so are in no job.
+    pub apart: Vec<i32>,
     /// News of some of those that are not in the list, until who waits for them asks.
     pub early: Vec<(i32, State)>,
     /// Whether the user turned job control off, and with it the news.
@@ -466,6 +468,7 @@ impl Jobs {
         let place = self.own.iter().rposition(|own| *own == pid);
         if let (Some(place), State::Ended(_)) = (place, state) {
             self.own.swap_remove(place);
+            self.apart.retain(|own| *own != pid);
         }
         place.is_some()
     }

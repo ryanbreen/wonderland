@@ -80,6 +80,8 @@ pub struct Traps {
     /// Whether this shell runs a substitution of one with job control. It is in no job, and
     /// neither it nor its programs stop for the keys that stop one.
     pub apart: bool,
+    /// Whether such a shell passes Ctrl-C on to its children, which can have stopped.
+    relays: bool,
     /// A script cannot trap what it started with ignored.
     pub locked: bool,
     /// Whether the end of a child interrupts a wait.
@@ -202,6 +204,7 @@ impl Default for Traps {
             states: [State::default(); 65],
             session: Session::default(),
             apart: false,
+            relays: false,
             locked: true,
             children: false,
             window: false,
@@ -310,6 +313,7 @@ impl Traps {
             _ if FATAL.contains(&number) && (self.held || self.actions.contains_key(&EXIT)) => {
                 Action::Catch
             }
+            SIGINT if self.relays => Action::Catch,
             _ => Action::Default,
         }
     }
@@ -377,6 +381,22 @@ impl Traps {
         self.apply_to(FATAL);
         let ends = |&number: &i32| self.states[number as usize].now == Some(Action::Default);
         came.into_iter().find(ends)
+    }
+
+    /// Let Ctrl-C come to a shell that is `apart` while it waits for a child, or no longer.
+    pub fn relay(&mut self, on: bool) {
+        if self.apart {
+            self.relays = on;
+            self.apply(SIGINT);
+        }
+    }
+
+    /// Whether it came and ends the shell, as it would have done without `relay`.
+    pub fn relayed(&self) -> bool {
+        let own = [SIGINT, EXIT]
+            .iter()
+            .any(|number| self.actions.contains_key(number));
+        self.relays && !own && self.interrupting() == Some(SIGINT)
     }
 
     /// Let the end of a child interrupt a wait from now on.
