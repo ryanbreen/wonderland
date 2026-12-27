@@ -224,7 +224,7 @@ impl Walk {
             );
         }
         let other = self.on(XDEV) && self.above.first().is_some_and(|first| first.0 != own.0);
-        if !other && !(top && self.on(SKIP)) {
+        if !(other || top && self.on(SKIP)) {
             self.above.push(own);
             if let Err(e) = self.each(&start, &mut items) {
                 itself.set(b"error", Value::text(reason(&e).as_bytes()));

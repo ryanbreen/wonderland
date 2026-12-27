@@ -401,6 +401,13 @@ impl Reader {
 }
 
 #[cfg(test)]
+impl Input for BufReader<&[u8]> {
+    fn handle(&self) -> Option<BorrowedFd<'_>> {
+        None
+    }
+}
+
+#[cfg(test)]
 fn records(rs: &str, size: usize, data: &'static [u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
     let mut reader = Reader::new(Box::new(BufReader::with_capacity(size, data)));
     let separator = match rs {

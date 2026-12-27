@@ -1,11 +1,12 @@
-//! GNU Awk connects to these names. Ours refuses them, and must not take one
-//! for a command.
+//! A connection that fails says why. GNU Awk names another error here, so the suite cannot hold
+//! this.
 use std::process::Command;
 
 #[test]
-fn network_files_are_refused() {
+fn a_failed_connection_says_why() {
     let name = "/inet/tcp/0/127.0.0.1/1";
-    let refused = "network files are not supported";
+    // Nothing listens at port 1.
+    let refused = "Connection refused";
     for (program, out, err) in [
         (
             r#"BEGIN { print (N |& getline x), x, ERRNO }"#,
