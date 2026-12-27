@@ -1,5 +1,6 @@
 //! The terminal of a session: a pair of which the program has one side, with the size and the
 //! modes that the client asks for (RFC 4254 sections 6.2, 6.7, and 8).
+use crate::journal::fault;
 use bu_accounts::Account;
 use bu_login::session::{grant_terminal, return_terminal, terminal_name};
 use bu_ssh::wire::Fields;
@@ -54,7 +55,7 @@ impl Drop for Terminal {
     fn drop(&mut self) {
         if self.recorded {
             if let Err(e) = Store(Path::new("/")).ended(&Origin::local(self.name.as_bytes())) {
-                bu_sys::eprintln!("sshd: logout record: {}", bu_diag::file_error(&e));
+                fault!("sshd: logout record: {}", bu_diag::file_error(&e));
             }
         }
         if bu_sys::user_ids().1 != 0 {
@@ -69,7 +70,7 @@ impl Drop for Terminal {
             .open(path);
         if let Ok(slave) = slave {
             if let Err(why) = return_terminal(slave.as_fd()) {
-                bu_sys::eprintln!("sshd: cannot take {} back: {why}", self.name);
+                fault!("sshd: cannot take {} back: {why}", self.name);
             }
         }
     }

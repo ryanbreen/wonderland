@@ -5,7 +5,10 @@ use crate::{
     file::{Config, Connection},
     log, report, Exit,
 };
-use bu_ssh::config::{port_number, seconds, shown};
+use bu_ssh::{
+    config::{port_number, seconds, shown},
+    log::{debug, Level},
+};
 use std::{
     ffi::OsString,
     fs, io,
@@ -21,12 +24,11 @@ use std::{
 pub const DEFAULT_CONFIG: &str = "/etc/ssh/sshd_config";
 
 const USAGE: &[u8] = b"\
-usage: sshd [-46DeGqTtV] [-C connection_spec] [-c host_cert_file]
+usage: sshd [-46DdeGiqTtV] [-C connection_spec] [-c host_cert_file]
             [-E log_file] [-f config_file] [-g login_grace_time]
-            [-h host_key_file] [-o option] [-p port]";
-
-/// OpenSSH's sshd(8) options that this server does not implement.
-const UNSUPPORTED: &[u8] = b"diu";
+            [-h host_key_file] [-o option] [-p port] [-u len]";
+/// The longest name that the records of logins have, as in the original.
+const WIDTH: usize = 65;
 
 /// MaxStartups: how many connections may wait without a login.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -110,9 +112,20 @@ pub struct Settings {
     pub task: Task,
     /// The -E file.
     pub log: Option<PathBuf>,
+    /// Whether the log goes to standard error, or to that file, and not to the system's.
+    pub shown: bool,
+    /// What the log has, whatever the configuration says.
+    pub level: Option<Level>,
+    /// How often there is a -d: serve one connection, and tell a lot about it.
+    pub debugs: u8,
+    /// -i: serve the connection that is standard input.
+    pub handed: bool,
+    /// -u: the longest name of a client in the records of logins, whose address is there
+    /// otherwise.
+    pub width: usize,
     /// The -f file. Without it, the default file is read when it exists.
     file: Option<PathBuf>,
-    /// -h files, which replace the HostKey lines.
+    /// -h files, which come before those of the HostKey lines.
     command_keys: Vec<PathBuf>,
     /// -p ports, which replace the Port lines.
     command_ports: Vec<u16>,
@@ -172,19 +185,16 @@ impl Settings {
         self.config.family().is_none() && self.config.addresses().is_empty()
     }
 
-    /// The host key files, of -h or else of the HostKey lines. None when
+    /// The host key files, of -h and then of the HostKey lines. None when
     /// nothing names one, for the default keys.
     pub fn key_files(&self) -> Option<Vec<PathBuf>> {
-        if !self.command_keys.is_empty() {
-            return Some(self.command_keys.clone());
-        }
         let lines = self.config.every("hostkey", None);
-        if lines.is_empty() {
+        if lines.is_empty() && self.command_keys.is_empty() {
             return None;
         }
         let named = lines.iter().map(|v| &v[0]).filter(|name| *name != b"none");
         let path = |name: &Vec<u8>| PathBuf::from(OsString::from_vec(name.clone()));
-        Some(named.map(path).collect())
+        Some(self.command_keys.iter().cloned().chain(named.map(path)).collect())
     }
 }
 
@@ -197,9 +207,13 @@ pub enum Request {
     ConfinedSftp(Vec<Vec<u8>>),
 }
 
+/// The version comes with it, and the name in it that scripts look for, such as the one in Debian
+/// that starts the server.
 fn usage(first: &[u8]) -> Exit {
     log(&[first], 1);
-    report(&[USAGE], 1)
+    let version = bu_diag::version_line("sshd", env!("CARGO_PKG_VERSION"));
+    let version = format!("{version}, compatible with OpenSSH 10.0");
+    report(&[version.as_bytes(), USAGE], 1)
 }
 
 /// The parts of a connection that one -C gives.
@@ -222,7 +236,7 @@ fn connection(to: &mut Connection, spec: &[u8]) -> Result<(), Exit> {
             b"addr" => to.address = address(),
             b"laddr" => to.local = address(),
             b"user" => to.user = Some(value),
-            b"host" => to.host = Some(value),
+            b"host" => to.name = value.into(),
             b"lport" => match port_number(&value) {
                 Some(port) => to.port = Some(port),
                 None => return bad(&format!("port '{}' in ", shown(&value))),
@@ -248,6 +262,11 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
     let mut settings = Settings {
         foreground: false,
         log: None,
+        shown: false,
+        level: None,
+        debugs: 0,
+        handed: false,
+        width: WIDTH,
         task: Task::Serve,
         file: None,
         command_keys: Vec::new(),
@@ -319,8 +338,21 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                 b'4' => family = Some("AddressFamily inet".into()),
                 b'6' => family = Some("AddressFamily inet6".into()),
                 b'D' => settings.foreground = true,
-                b'e' => {}
-                b'q' => crate::QUIET.store(true, Ordering::Relaxed),
+                b'e' => settings.shown = true,
+                b'd' => {
+                    settings.shown = true;
+                    settings.debugs = (settings.debugs + 1).min(3);
+                    settings.level = Some(match settings.debugs {
+                        1 => Level::Debug,
+                        2 => Level::Debug2,
+                        _ => Level::Debug3,
+                    });
+                }
+                b'i' => settings.handed = true,
+                b'q' => {
+                    settings.level = Some(Level::Quiet);
+                    crate::QUIET.store(true, Ordering::Relaxed);
+                }
                 b'G' => settings.task = Task::ShowAlone,
                 b'T' => {
                     shows = true;
@@ -331,7 +363,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                 b't' if settings.task == Task::Serve => settings.task = Task::Check,
                 b't' => {}
                 b'V' => return Ok(Request::Version),
-                b'C' | b'c' | b'E' | b'f' | b'g' | b'h' | b'o' | b'p' => {
+                b'C' | b'c' | b'E' | b'f' | b'g' | b'h' | b'o' | b'p' | b'u' => {
                     let value = if index < word.len() {
                         word[index..].to_vec()
                     } else if let Some(next) = words.next() {
@@ -346,13 +378,22 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                     match flag {
                         b'C' => connection(settings.connection.get_or_insert_default(), &value)?,
                         b'c' => settings.options.push(certificate(path(value))),
-                        b'E' => settings.log = Some(path(value)),
+                        b'E' => {
+                            settings.log = Some(path(value));
+                            settings.shown = true;
+                        }
                         b'f' => settings.file = Some(path(value)),
                         b'g' => match seconds(&value) {
                             Some(time) => grace = Some(format!("LoginGraceTime {time}")),
                             None => return Err(report(&[b"Invalid login grace time."], 1)),
                         },
                         b'h' => settings.command_keys.push(path(value)),
+                        // As in the original, one that is not known leaves the addresses.
+                        b'u' => {
+                            let width = std::str::from_utf8(&value).ok();
+                            let width = width.and_then(|text| text.parse().ok());
+                            settings.width = width.filter(|width| *width <= WIDTH).unwrap_or(0);
+                        }
                         b'o' => settings.options.push(value),
                         _ => match port_number(&value) {
                             Some(port) => settings.command_ports.push(port),
@@ -360,11 +401,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                         },
                     }
                 }
-                _ if UNSUPPORTED.contains(&flag) => {
-                    return Err(usage(
-                        &[b"sshd: unsupported option -- ", &[flag][..]].concat(),
-                    ));
-                }
+
                 _ => return Err(usage(&[b"unknown option -- ", &[flag][..]].concat())),
             }
         }
@@ -372,6 +409,10 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
     if settings.connection.is_some() && !shows {
         let line = b"Config test connection parameter (-C) provided without test mode (-T)";
         return Err(log(&[line], 255));
+    }
+    if settings.handed && !settings.shown {
+        bu_ssh::system::prepare(b"AUTH", "sshd".into());
+        crate::AWAY.store(true, Ordering::Relaxed);
     }
     let first = [grace, family].into_iter().flatten();
     settings.options.splice(..0, first.map(String::into_bytes));
@@ -400,6 +441,10 @@ pub fn read(settings: &mut Settings) -> Result<(), Exit> {
     result.map_err(Exit)
 }
 fn read_all(settings: &mut Settings) -> Result<(), u8> {
+    if let Some(level) = settings.level {
+        bu_ssh::log::set(level);
+    }
+    debug(&bu_diag::version_line("sshd", env!("CARGO_PKG_VERSION")));
     let config = &mut settings.config;
     for option in &settings.options {
         config.option(option)?;
@@ -578,8 +623,7 @@ pub mod tests {
             (&[], "Subsystem sftp \"/a b/sftp-server\" -x", Some(1)),
             // The quotes make this the name of a program, which a shell does not find.
             (&[], "Subsystem sftp \"internal-sftp -x\"", None),
-            (&["-oUseDNS=no"], "UseDNS yes\nAllowUsers a@h", None),
-            (&["-oUseDNS=yes"], "UseDNS no\nAllowUsers a@h", Some(2)),
+            (&["-oUseDNS=yes"], "AllowUsers a@h\nMatch Host h\nBanner x", None),
         ] {
             let mut settings = parsed(args);
             let done = settings.config.file(b"c", text.as_bytes());
@@ -621,9 +665,12 @@ pub mod tests {
             )
             .replace(
                 "authenticationmethods any",
-                "authenticationmethods publickey",
+                "authenticationmethods publickey,password publickey",
             );
         assert_eq!(shown(text), expected);
+        // The first line counts, as for the questions of keyboard-interactive.
+        let pam = shown("UsePAM yes\nUsePAM no\n");
+        assert_eq!(pam, shown("").replace("usepam no", "usepam yes"));
         let none = shown("PubkeyAcceptedAlgorithms sk-*");
         assert!(none.contains("pubkeyacceptedalgorithms none\n"));
     }
@@ -679,7 +726,8 @@ pub mod tests {
     fn host_keys_come_from_the_command_line_then_the_file() {
         let paths = |names: &[&str]| Some(names.iter().map(PathBuf::from).collect());
         let text = "HostKey \"/a b\" # c\nHostKey /c\\ d\n";
-        assert_eq!(settings(&["-h", "/k"], text).key_files(), paths(&["/k"]));
+        // Those of -T of the original.
+        assert_eq!(settings(&["-h", "/k"], text).key_files(), paths(&["/k", "/a b", "/c d"]));
         assert_eq!(settings(&[], text).key_files(), paths(&["/a b", "/c d"]));
         assert_eq!(settings(&[], "HostKey none\n").key_files(), paths(&[]));
         assert_eq!(settings(&[], "").key_files(), None);

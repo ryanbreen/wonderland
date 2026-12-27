@@ -4,10 +4,9 @@ use crate::{
     keywords::{self, row_of, value},
     log::{self, Level},
     place::{target, Forward, Place, Target, Way},
-    system,
     tokens::{at_home, Tokens},
 };
-use bu_ssh::{config::shown, own::Who};
+use bu_ssh::{config::shown, own::Who, system};
 use std::{
     ffi::OsString,
     fs::File,
@@ -323,7 +322,9 @@ impl Line<'_> {
             log::watch(settings.all("logverbose"));
         }
         if self.system {
-            system::open(settings.word("syslogfacility"));
+            let name = std::env::args_os().next().unwrap_or_default();
+            let name = name.to_string_lossy().into_owned();
+            system::open(settings.word("syslogfacility"), name);
         }
     }
     fn target(&mut self, target: Option<&Target>) {

@@ -85,13 +85,10 @@ that made them.
   process runs, and that is `bu` for all commands without a program of their own. For one of
   those, such as `/usr/bin/sleep`, **they end all of them**. Give `killall` the plain name. Our
   `start-stop-daemon` and `pidof` tell them apart.
-- Our `sshd` has no logins for root, no logins with a password, no PAM, and no X11 forwarding.
-  In this container you are root, so `ssh localhost` needs an account and a key first. It
-  warns about lines in `sshd_config` that ask for one of these, such as `PermitRootLogin yes`.
-  `debian-sshd` has them.
-- `service ssh start` ends without a word and without a server, because Debian's script looks
-  for the name OpenSSH in what `sshd -?` prints. This starts ours:
-  `ssh-keygen -A; mkdir -p /run/sshd; /usr/sbin/sshd`
+- Our `sshd` has no PAM and no X11 forwarding, and warns about the lines in `sshd_config` that
+  ask for them. `debian-sshd` has both. `ssh-keygen -A; service ssh start` starts ours. In this
+  container you are root, who has no password and needs a key to log in: `ssh localhost` works
+  once a public key of yours is in `~/.ssh/authorized_keys`.
 - Our `bash` does not collect the processes that it inherits as the first process of a
   container, and they stay as zombies. Without a command, the image starts Debian's `sh`
   first, which collects them. With one, as in `docker run wonderland-debian bash SCRIPT`,

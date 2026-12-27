@@ -41,9 +41,42 @@ pub fn put(environment: &mut Vec<Vec<u8>>, entry: Vec<u8>) {
     }
 }
 
+/// The variables of ~/.ssh/environment: NAME=VALUE in each line, and the value as it is there.
+/// Lines without `=` are not one, and their numbers are the second answer.
+pub fn variables(text: &[u8]) -> (Vec<Vec<u8>>, Vec<usize>) {
+    let (mut found, mut wrong) = (Vec::new(), Vec::new());
+    for (at, line) in text.split(|b| *b == b'\n').enumerate() {
+        let start = line.iter().position(|b| !b" \t".contains(b));
+        let line = &line[start.unwrap_or(line.len())..];
+        match line.iter().position(|b| *b == b'=') {
+            _ if line.is_empty() || line[0] == b'#' => {}
+            // It has no name.
+            Some(0) => {}
+            Some(_) => found.push(line.to_vec()),
+            None => wrong.push(at + 1),
+        }
+    }
+    (found, wrong)
+}
+
+/// A word for a shell, which leaves it as it is.
+pub fn quoted(word: &[u8]) -> Vec<u8> {
+    let parts: Vec<&[u8]> = word.split(|b| *b == b'\'').collect();
+    [b"'", &parts.join(&b"'\\''"[..])[..], b"'"].concat()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_users_variables_are_lines_with_a_name() {
+        let text = b"# A=1\nA=x y \n\n \tB=#2\nNONE\r\n=z\nC =1=2\r";
+        let (found, wrong) = variables(text);
+        assert_eq!(found, [&b"A=x y "[..], b"B=#2", b"C =1=2\r"]);
+        assert_eq!(wrong, [5]);
+        assert_eq!(quoted(b"/home/a b/it's"), b"'/home/a b/it'\\''s'");
+    }
 
     #[test]
     fn a_forced_command_takes_the_place_of_what_the_client_asked() {

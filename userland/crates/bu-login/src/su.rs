@@ -569,6 +569,10 @@ fn judge(status: Status, checked: bu_crypt::Checked) -> Result<Status, String> {
     if !checked.matches {
         return Err("password".into());
     }
+    current(status)
+}
+/// The account, if neither it nor its password has expired for good.
+pub fn current(status: Status) -> Result<Status, String> {
     if status.expired {
         return Err(EXPIRED.into());
     }

@@ -1,18 +1,24 @@
 //! The lines of sshd_config(5) files, among them Include and Match, and which
 //! of them count for a connection.
 use crate::{
+    journal::note,
     keywords::{self, Fault, Found, Keyword, Values, Verdict, Words},
-    patterns,
+    patterns, steps,
 };
-use bu_ssh::config::{keyword, port_number, shown, words};
+use bu_ssh::{
+    config::{keyword, port_number, shown, words},
+    log::{self, Level},
+};
 use bu_sys::accounts;
 use std::{
+    cell::OnceCell,
     ffi::OsStr,
     fs, io,
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, SocketAddr, ToSocketAddrs},
     os::unix::ffi::OsStrExt,
     path::Path,
     rc::Rc,
+    time::Duration,
 };
 
 /// How deep Include lines go before the files must include each other.
@@ -25,11 +31,49 @@ pub struct Connection {
     /// The user has no account.
     pub invalid: bool,
     pub groups: Vec<Vec<u8>>,
-    /// The client's name, which the server does not look up: -C can give one.
-    pub host: Option<Vec<u8>>,
+    /// The name of the client, once something asks for it, or as -C gives it.
+    pub name: OnceCell<Vec<u8>>,
+    /// Whether the name of a client that is there can come from DNS. None without a client.
+    pub asks: Option<bool>,
     pub address: Option<IpAddr>,
     pub local: Option<IpAddr>,
     pub port: Option<u16>,
+}
+
+impl Connection {
+    /// The name of the client, or its address when it has none.
+    pub fn host(&self) -> Option<&[u8]> {
+        if let (None, Some(asks), Some(ip)) = (self.name.get(), self.asks, self.address) {
+            let name = asks.then(|| name_of(ip)).flatten();
+            let _ = self.name.set(name.unwrap_or_else(|| ip.to_string().into_bytes()));
+        }
+        self.name.get().map(Vec::as_slice)
+    }
+}
+/// An address for the log and the session. A client that did not come over TCP has none.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn address(ip: IpAddr) -> String {
+    match ip.is_unspecified() {
+        true => "UNKNOWN".into(),
+        false => ip.to_string(),
+    }
+}
+/// The name that DNS or /etc/hosts has for an address, if the name leads back to it: whoever has
+/// the address also has the say about its name.
+fn name_of(ip: IpAddr) -> Option<Vec<u8>> {
+    const PATIENCE: Duration = Duration::from_secs(5);
+    let name = bu_dns::name_of(ip, PATIENCE)?;
+    let text = shown(&name);
+    if bu_inet::parse_ip(&name).is_some() {
+        note!("Nasty PTR record \"{text}\" is set up for {ip}, ignoring");
+        return None;
+    }
+    let mut back = (&*text, 0).to_socket_addrs().into_iter().flatten();
+    let found = back.any(|there| there.ip().to_canonical() == ip.to_canonical());
+    if !found {
+        note!("sshd: {ip} has the name {text}, which does not lead back to it");
+    }
+    found.then(|| name.to_ascii_lowercase())
 }
 
 /// The names of these groups. Two groups can share an ID, and then DenyGroups
@@ -74,10 +118,7 @@ impl Test {
                 user.is_some_and(|user| patterns::list(list, user))
             }
             Self::Group(list) => patterns::any(list, &to.groups),
-            Self::Host(list) => {
-                let host = to.host.as_ref();
-                host.is_some_and(|host| patterns::host(list, host))
-            }
+            Self::Host(list) => to.host().is_some_and(|host| patterns::host(list, host)),
             Self::Address(list) => address(list, to.address),
             Self::LocalAddress(list) => address(list, to.local),
             Self::LocalPort(port) => to.port == Some(*port),
@@ -133,9 +174,7 @@ impl Place<'_> {
 pub struct Config {
     lines: Vec<Line>,
     pub said: Vec<Vec<u8>>,
-    /// What to say about the lines that need a client's name, each with its
-    /// place in `lines`, or without one for a Match line.
-    names: Vec<(Option<usize>, Vec<u8>)>,
+
     /// Whether a Match line asks for the local port.
     pub port_asked: bool,
 }
@@ -259,6 +298,11 @@ impl Config {
         if comment && lists.contains(&keyword.name) {
             self.stop(place.says(&format!("no {typed} specified")))?;
         }
+        if log::shows(Level::Debug3) {
+            let name = shown(place.file);
+            let line = format!("{name}:{} setting {typed} {}", place.line, shown(rest));
+            log::at(Level::Debug3, &line);
+        }
         let values = match keyword.read(&Words {
             typed: &typed,
             all: &all,
@@ -317,12 +361,7 @@ impl Config {
             }
             Verdict::Stop(why) => (None, Some(lacking(&why))),
         };
-        if ["allowusers", "denyusers"].contains(&keyword.name) {
-            let hosts = values.iter().filter_map(|entry| patterns::split(entry).1);
-            for host in hosts {
-                self.asks_a_name(place, typed, host, Some(self.lines.len()));
-            }
-        }
+
         self.lines.push(Line {
             keyword,
             values: keyword.done(values),
@@ -333,14 +372,6 @@ impl Config {
         });
     }
 
-    fn asks_a_name(&mut self, place: &Place, typed: &str, list: &[u8], line: Option<usize>) {
-        if patterns::names_a_host(list) {
-            let text = format!(
-                "{typed} names a client's host, and this server knows clients by address only"
-            );
-            self.names.push((line, place.says(&text)));
-        }
-    }
 
     fn include(
         &mut self,
@@ -429,10 +460,7 @@ impl Config {
             tests.push(match &lower[..] {
                 b"user" => Test::User(value),
                 b"group" => Test::Group(value),
-                b"host" => {
-                    self.asks_a_name(place, "Match Host", &value, None);
-                    Test::Host(value)
-                }
+                b"host" => Test::Host(value),
                 b"address" | b"localaddress" => {
                     if !patterns::networks_hold(&value) {
                         let text = format!(
@@ -503,22 +531,18 @@ impl Config {
                 return self.stop(line.into_bytes());
             }
         }
-        let mut dns = self
-            .lines
-            .iter()
-            .filter(|line| line.keyword.name == "usedns");
-        if dns.next().is_some_and(|line| line.values == [b"yes"]) {
-            let mut names = self.names.iter();
-            let line = names.find(|(at, _)| at.is_none_or(|at| self.counts(at)));
-            if let Some((_, line)) = line {
-                return self.stop(line.clone());
-            }
-        }
+
         let (found, wrong) = self.listens();
         if let Some(host) = wrong.filter(|_| found.is_empty() || self.family().is_some()) {
             let why = "Address family for hostname not supported";
             let line = format!("bad addr or host: {} ({why})", shown(host));
             return self.stop(line.into_bytes());
+        }
+        let (said, left) = steps::check(self);
+        self.said.extend(said);
+        if !left {
+            let line = "AuthenticationMethods cannot be satisfied by enabled authentication methods";
+            return self.stop(line.into());
         }
         Ok(())
     }
@@ -590,6 +614,12 @@ impl Config {
             _ => every.first().copied(),
         }
     }
+    /// Whether UsePAM is yes. There is no PAM, and the line is one of those with a warning, which do
+    /// not count elsewhere, but keyboard-interactive is there only with it (`steps.rs`).
+    pub fn asks_for_pam(&self) -> bool {
+        let mut lines = self.lines.iter().filter(|line| line.keyword.name == "usepam");
+        lines.next().is_some_and(|line| line.values[0] == b"yes")
+    }
     /// The family of AddressFamily, as whether it is IPv6. None for both.
     pub fn family(&self) -> Option<bool> {
         let word = self.values("addressfamily", None)?;
@@ -637,7 +667,7 @@ impl Config {
 }
 
 /// What the server asks of the configuration while it runs.
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 impl Config {
     /// The value of a keyword that has one word.
     pub fn word(&self, name: &str, to: Option<&Connection>) -> &[u8] {

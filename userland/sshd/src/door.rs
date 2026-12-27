@@ -1,5 +1,5 @@
 //! The listeners, and the limit on connections that have not logged in yet.
-use crate::{config::Startups, file::Config, patterns, penalty::Penalties};
+use crate::{config::Startups, file::Config, journal::{fault, note}, patterns, penalty::Penalties};
 use bu_sys::{
     handlers::caught,
     shell::wait,
@@ -113,7 +113,7 @@ impl Door {
             match bound {
                 Ok(listener) => listeners.push(listener),
                 Err(_) if anywhere && address.is_ipv6() => {}
-                Err(e) => bu_sys::eprintln!(
+                Err(e) => fault!(
                     "sshd: Bind to port {} on {} failed: {}.",
                     address.port(),
                     address.ip(),
@@ -309,7 +309,7 @@ impl Door {
             let (mut client, peer) = match self.listeners[at].accept() {
                 Ok(ends) => ends,
                 Err(e) if e.kind() != io::ErrorKind::WouldBlock => {
-                    bu_sys::eprintln!("sshd: accept: {}", bu_diag::file_error(&e));
+                    fault!("sshd: accept: {}", bu_diag::file_error(&e));
                     // Too many open files do not go away at once.
                     sleep(Duration::from_millis(100));
                     continue;
@@ -334,7 +334,7 @@ impl Door {
                 },
             };
             let waiting = self.guests.len();
-            bu_sys::eprintln!("sshd: drop connection #{waiting} from {peer}: {why}");
+            note!("sshd: drop connection #{waiting} from {peer}: {why}");
         }
     }
 }

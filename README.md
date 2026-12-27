@@ -11,6 +11,11 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   [Every one is listed below](#every-command).
 - **931,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
+- **A JavaScript engine**, about 37,000 of those lines, written from the published
+  standard. It passes 43,718 of the 43,802 tests in its scope in test262, the test suite of
+  the standard, which is 99.8%. `bsh` runs on it, and any other Rust program can use it.
+  [Its README](userland/crates/bu-js/README.md) says what it leaves out, such as the
+  internationalization library.
 - **More than 15,500 test cases.** For more than 14,200 of them, the expected output was
   recorded by running the real tool.
 
@@ -178,7 +183,8 @@ their own right:
   for scripts of older versions, back to 3.1. At a prompt it reads `~/.bashrc` and
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
   expands `!`, and completes words by the rules of `complete`.
-- **`bsh`** is a shell whose language is JavaScript, on an engine written here. A line at its
+- **`bsh`** is a shell whose language is JavaScript, on
+  [an engine written here](userland/crates/bu-js/README.md). A line at its
   prompt is a command, such as `ls -l | wc -l`, or an expression, such as
   `exec("ls").stdout.split("\n").length`. From JavaScript, it passes a program its words as
   they are, so a file name with blanks needs no quotes, and a command takes values of
@@ -237,9 +243,10 @@ their own right:
   **`ssh-keyscan`** collects the keys of the servers. **`ssh-agent`** keeps keys in memory, on
   request with a time limit or a question before each use, and **`ssh-add`** gives them to it.
 - **`sshd`** gives OpenSSH's clients shells, commands, and file transfers over SFTP, with many
-  sessions in one connection. Users log in with public keys or certificates, which a
-  revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
-  refuses an address for a while after repeated failed logins.
+  sessions in one connection. Users log in with a password, or with public keys or
+  certificates, which a revocation list can take back, or with several of these in turn. It
+  forwards ports, Unix sockets, and the client's agent, and refuses an address for a while
+  after repeated failed logins.
 - **`teapot`** is a drop-in clean-room reimplementation, compatible with the configuration and
   commands of nginx: the Wonderland equivalent of nginx. It serves files over HTTP,
   HTTPS, and HTTP/2 by a configuration written for the original: servers by name,
@@ -378,7 +385,7 @@ either, it isn't here.
 | [`ssh`](docs/commands/ssh.md) | Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
-| [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
+| [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, X11 forwarding, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](#a-static-linux-binary) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, FastCGI, gRPC, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
@@ -660,13 +667,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,689 cases. bcapture records the 14,424 marked
-`"source":"gnu"`, and the 1,265 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,048 rows, for 592 commands: 14,906 name a pinned reference
-program (537 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 15,692 cases. bcapture records the 14,425 marked
+`"source":"gnu"`, and the 1,267 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 15,051 rows, for 592 commands: 14,909 name a pinned reference
+program (539 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 679 of 15,689
-cases have no ORACLE row (679 of the 1,265 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 679 of 15,692
+cases have no ORACLE row (679 of the 1,267 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

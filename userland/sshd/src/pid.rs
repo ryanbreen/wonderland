@@ -1,4 +1,5 @@
 //! The file with the process ID of the server.
+use crate::journal::fault;
 use bu_sys::OpenFlags;
 use std::{
     fs::{self, File, Metadata},
@@ -97,7 +98,7 @@ impl PidFile {
         match write(&path) {
             Ok(()) => Some(Self(path)),
             Err(why) => {
-                bu_sys::eprintln!("Couldn't create pid file {path:?}: {why}");
+                fault!("Couldn't create pid file {path:?}: {why}");
                 None
             }
         }

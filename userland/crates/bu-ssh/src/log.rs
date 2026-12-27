@@ -6,7 +6,7 @@ use std::{
     panic::Location,
     sync::{
         atomic::{AtomicU8, Ordering::Relaxed},
-        Mutex, OnceLock,
+        Mutex, OnceLock, RwLock,
     },
 };
 
@@ -41,7 +41,7 @@ static FILE: Mutex<Option<File>> = Mutex::new(None);
 /// What takes the messages in place of standard error.
 static SINK: OnceLock<fn(Level, &str)> = OnceLock::new();
 /// The places in the source whose messages all show, by their patterns.
-static WATCHED: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+static WATCHED: RwLock<Vec<Vec<u8>>> = RwLock::new(Vec::new());
 
 pub fn set(level: Level) {
     LEVEL.store(level as u8, Relaxed);
@@ -84,9 +84,10 @@ pub fn to_sink(sink: fn(Level, &str)) {
     let _ = SINK.set(sink);
 }
 /// Let every message show whose place fits one of these lists of patterns, whatever its level is.
+/// They take the place of those before.
 /// A place is `FILE::LINE`: a program does not know the name of the function.
 pub fn watch(places: &[Vec<u8>]) {
-    let _ = WATCHED.set(places.to_vec());
+    *WATCHED.write().unwrap_or_else(|e| e.into_inner()) = places.to_vec();
 }
 /// Whether it goes to standard error.
 pub fn is_shown() -> bool {
@@ -146,7 +147,10 @@ pub fn at(level: Level, text: &str) {
 }
 /// The place of a message, and who says it, when LogVerbose asks for that place.
 fn watched(at: &Location) -> Option<String> {
-    let all = WATCHED.get()?;
+    let all = WATCHED.read().unwrap_or_else(|e| e.into_inner());
+    if all.is_empty() {
+        return None;
+    }
     let file = at.file().rsplit(['/', '\\']).next().unwrap_or_default();
     let place = format!("{file}::{}", at.line());
     let fits = all.iter().any(|own| patterns::list(own, place.as_bytes()));
