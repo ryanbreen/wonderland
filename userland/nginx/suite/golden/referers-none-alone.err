@@ -1,0 +1,2 @@
+{prog}: [emerg] the "none" or "blocked" referers are specified in the "valid_referers" directive without any valid referer
+{prog}: configuration file ./referers-none-alone test failed

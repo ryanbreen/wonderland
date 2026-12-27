@@ -1,6 +1,6 @@
 //! The values of variables for one request.
 use crate::{
-    conf::Level,
+    conf::{Level, Lookup},
     listen::Address,
     log::{escape, since_epoch, Format},
     serve::Exchange,
@@ -86,7 +86,7 @@ impl Exchange {
         let text = |text: String| Some(text.into_bytes());
         match var {
             Var::Args => self.args.clone(),
-            Var::BinaryRemoteAddr => match self.link.peer.map(|peer| peer.ip()) {
+            Var::BinaryRemoteAddr => match self.address() {
                 Some(std::net::IpAddr::V4(address)) => Some(address.octets().into()),
                 Some(std::net::IpAddr::V6(address)) => Some(address.octets().into()),
                 None => Some(b"unix:".into()),
@@ -112,7 +112,7 @@ impl Exchange {
                 if !list.is_empty() {
                     list.extend(b", ");
                 }
-                list.extend(self.link.client().bytes());
+                list.extend(self.client().bytes());
                 Some(list)
             }
             Var::GzipRatio => {
@@ -161,8 +161,15 @@ impl Exchange {
                     path.into_os_string(),
                 ))
             }
-            Var::RemoteAddr => text(self.link.client()),
-            Var::RemotePort => port(self.link.peer),
+            Var::RemoteAddr => text(self.client()),
+            Var::RemotePort => match self.real {
+                Some((_, port)) => text(port.map_or(String::new(), |port| port.to_string())),
+                None => port(self.link.peer),
+            },
+            Var::RealipAddr => text(self.link.client()),
+            Var::RealipPort => port(self.link.peer),
+            Var::Connections(doing) => text(self.connected(*doing).to_string()),
+            Var::InvalidReferer => Some(if self.is_referred() { "" } else { "1" }.into()),
             Var::RemoteUser => {
                 crate::access::credentials(request.field("authorization")?).map(|(user, _)| user)
             }
@@ -286,7 +293,14 @@ impl Exchange {
         }
         let config = Rc::clone(&self.config);
         if let Source::Map(number_of_map) = config.names.sources[number] {
-            let map = &config.maps[number_of_map];
+            let map = match &config.maps[number_of_map] {
+                Lookup::Map(map) => map,
+                Lookup::Geo(geo) => {
+                    let value = self.place_of(geo);
+                    self.set_own(number, value.clone());
+                    return Some(value);
+                }
+            };
             let key = self.expand(&map.of);
             let found = map.names.find(&key.to_ascii_lowercase(), &key);
             let value = match found {

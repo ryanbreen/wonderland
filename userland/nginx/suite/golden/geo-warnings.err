@@ -1,0 +1,5 @@
+{prog}: [warn] low address bits of 10.1.2.3/8 are meaningless in ./geo-warnings:7
+{prog}: [warn] duplicate network "10.0.0.0/8", value: "again", old value: "ten" in ./geo-warnings:8
+{prog}: [warn] no network "192.0.2.0/24" to delete in ./geo-warnings:9
+{prog}: the configuration file ./geo-warnings syntax is ok
+{prog}: configuration file ./geo-warnings test is successful

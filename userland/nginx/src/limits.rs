@@ -1,5 +1,5 @@
 //! limit_req and limit_conn: what a client does at all workers together, and what it may do.
-use crate::{conf::*, log::shown, serve::Exchange, value::Value};
+use crate::{conf::*, log::shown, serve::Exchange, upstream::Group, value::Value};
 use bu_sys::Common;
 use std::{
     cell::OnceCell,
@@ -17,6 +17,8 @@ pub enum Use {
     Sessions,
     Requests,
     Connections,
+    /// What is known of the servers of a group, which has memory of its own for it.
+    Servers,
 }
 
 /// A zone of limit_req_zone or of limit_conn_zone.
@@ -218,29 +220,49 @@ impl Table {
     }
 }
 
-/// What one worker counts for limit_conn, in memory that the master has too. A worker that is
-/// killed takes nothing back itself, and its clients would never get in again. Each word is for
-/// four places, whose counts have 16 bits.
-pub struct Journal(Vec<(Rc<Table>, Common)>);
+/// What one worker counts for limit_conn and for groups, in memory that the master has too. A
+/// worker that is killed takes nothing back itself, and its clients would never get in again.
+/// Each word is for four places of a table, whose counts have 16 bits, or for one server.
+pub struct Journal {
+    tables: Vec<(Rc<Table>, Common)>,
+    groups: Vec<(Rc<Group>, Common)>,
+}
 impl Journal {
-    pub fn new(zones: &[Option<Zone>]) -> io::Result<Self> {
-        let zones = zones.iter().flatten();
+    pub fn new(config: &Config) -> io::Result<Self> {
+        let zones = config.memory.limits.iter().flatten();
         let zones = zones.filter(|zone| zone.kind == Use::Connections);
         let own = zones.map(|zone| {
             let own = Common::new(zone.table.words.len().div_ceil(4))?;
             Ok((Rc::clone(&zone.table), own))
         });
-        own.collect::<io::Result<_>>().map(Self)
+        let tables = own.collect::<io::Result<_>>()?;
+        let mut groups: Vec<(Rc<Group>, Common)> = Vec::new();
+        for group in &config.groups {
+            // Each proxy_pass has its own number for the same group.
+            if groups.iter().any(|(known, _)| Rc::ptr_eq(known, group)) {
+                continue;
+            }
+            if let Some(own) = group.journal()? {
+                groups.push((Rc::clone(group), own));
+            }
+        }
+        Ok(Self { tables, groups })
     }
     /// Begin to write it, in the worker.
     pub fn begin(self) {
-        for (table, own) in self.0 {
+        for (table, own) in self.tables {
             let _ = table.own.set(own);
+        }
+        for (group, own) in self.groups {
+            group.begin(own);
         }
     }
     /// Take back what the worker did not, once it is gone.
     pub fn take_back(&self) {
-        for (table, own) in &self.0 {
+        for (group, own) in &self.groups {
+            group.take_back(own);
+        }
+        for (table, own) in &self.tables {
             for (number, word) in own.iter().enumerate() {
                 let word = word.load(SeqCst);
                 for part in (0..4).filter(|_| word != 0) {

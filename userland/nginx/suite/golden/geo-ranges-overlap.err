@@ -1,0 +1,3 @@
+{prog}: [warn] duplicate range "10.0.0.0-10.0.0.9", value: "b", old value: "a" in ./geo-ranges-overlap:8
+{prog}: [emerg] range "10.0.0.5-10.0.0.20" overlaps "10.0.0.0-10.0.0.9" in ./geo-ranges-overlap:9
+{prog}: configuration file ./geo-ranges-overlap test failed

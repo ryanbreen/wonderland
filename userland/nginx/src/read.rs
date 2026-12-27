@@ -92,7 +92,7 @@ pub struct Reader<'a> {
     pub servers: Vec<Server>,
     /// The names of each server, with their patterns.
     pub server_names: Vec<Vec<ServerName>>,
-    pub maps: Vec<Map>,
+    pub maps: Vec<Lookup>,
     pub names: Names,
     pub logs: Files,
     pub formats: Vec<Rc<Format>>,
@@ -249,6 +249,7 @@ impl Reader<'_> {
         self.servers.push(Server {
             node,
             names: Vec::new(),
+            matches: ServerNames::default(),
             place: source.place(),
         });
         self.server_names.push(Vec::new());
@@ -356,6 +357,7 @@ impl Reader<'_> {
             return fail(&format!("unknown \"{name}\" variable"));
         }
         self.settle();
+        self.check_referers()?;
         let groups = self.gather_groups()?;
         for node in self.nodes.iter().filter(|node| node.is_place) {
             self.check_buffers(&node.settings, &self.http_end)?;
@@ -453,7 +455,9 @@ impl Reader<'_> {
             let node = &self.nodes[number];
             let around = node.outer.filter(|_| matches!(node.kind, Kind::Block));
             let pass = around.and_then(|outer| self.nodes[outer].pass.clone());
+            let has_tally = around.is_some_and(|outer| self.nodes[outer].has_tally);
             let node = &mut self.nodes[number];
+            node.has_tally |= has_tally && node.pass.is_none();
             node.pass = node.pass.take().or(pass);
             node.said = said;
             node.settings = Rc::new(settings.settle());
@@ -499,6 +503,12 @@ impl Reader<'_> {
                 None => name.text.strip_prefix(b".").unwrap_or(&name.text).to_vec(),
             };
             server.names = names.iter().map(plain).collect();
+            for name in names {
+                match &name.pattern {
+                    Some(pattern) => server.matches.add_pattern(pattern.clone(), ()),
+                    None => drop(server.matches.add(&name.text, ())),
+                }
+            }
         }
     }
 }

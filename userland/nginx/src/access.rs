@@ -16,6 +16,26 @@ pub fn network(address: IpAddr, bits: u8) -> IpAddr {
     }
 }
 
+/// The first address of a network, and how many bits its addresses share.
+pub type Net = (IpAddr, u8);
+/// Read an address, with or without the size of a network behind it. The answer says too whether
+/// nothing is behind the bits of the network.
+pub fn parse_network(word: &[u8]) -> Option<(Net, bool)> {
+    let word = std::str::from_utf8(word).ok()?;
+    let (address, bits) = match word.split_once('/') {
+        Some((address, bits)) => (address, Some(bits)),
+        None => (word, None),
+    };
+    let address: IpAddr = address.parse().ok()?;
+    let most = if address.is_ipv4() { 32 } else { 128 };
+    let bits = match bits {
+        Some(bits) => crate::units::number(bits.as_bytes()).filter(|bits| *bits <= most)?,
+        None => most,
+    };
+    let net = network(address, bits as u8);
+    Some(((net, bits as u8), net == address))
+}
+
 /// What the first rule for a client says. One without an address came by a local socket.
 pub fn verdict(rules: &[Rule], client: Option<IpAddr>) -> Option<bool> {
     // An IPv4 client of a socket for both kinds of addresses is one of IPv4.
