@@ -135,7 +135,7 @@ impl<'a> Ruler<'a> {
 
     /// Run a command of sh, and take what it writes.
     fn output_of(&mut self, command: Bytes, variables: &[(Bytes, Option<Bytes>)]) -> Res<Bytes> {
-        let words = self.shell.words_for_sh(&command, command.clone());
+        let words = self.shell.words_for_sh(command.clone());
         let mut order = Order::new(vec![Stage::new(words)]);
         order.text = command;
         order.output = To::Script;

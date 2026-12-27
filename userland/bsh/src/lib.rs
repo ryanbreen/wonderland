@@ -236,8 +236,9 @@ impl Shell {
             }
             Ok(words) if !words::is_of_shell(&words[0]) => Some(self.become_program(words)),
             _ => {
-                let start = [&b"/bin/sh"[..], b"-c", line].map(<[u8]>::to_vec);
-                Some(self.become_program([&start[..], rest].concat()))
+                let mut words = self.other_shell();
+                words.extend([b"-c", line].map(<[u8]>::to_vec));
+                Some(self.become_program([&words[..], rest].concat()))
             }
         }
     }

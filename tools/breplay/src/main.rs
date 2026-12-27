@@ -165,7 +165,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         names.extend(["cat", "env", "kill", "sleep"]);
     }
     if program == "bsh" {
-        names.extend(["cat", "echo", "env", "false", "head", "kill", "mkdir", "printf", "pwd", "sleep", "sort", "true", "wc"]);
+        names.extend(["bash", "cat", "echo", "env", "false", "head", "kill", "mkdir", "printf", "pwd", "sleep", "sort", "true", "wc"]);
     }
     for &name in candidates {
         if case.argv.iter().any(|arg| arg == name) {
@@ -182,7 +182,6 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
             "chmod", "gzip", "md5sum", "mkdir", "sed", "touch", "uudecode", "wc",
         ]),
         ("bash", "complete-menu") => names.push("mkdir"),
-        ("bsh", "blocks") => names.push("bash"),
         ("bsh", "fifo-order" | "history-pipe" | "lines-jobs") => names.push("mkfifo"),
         ("bsh", "history-pipe-later") => names.extend(["mkfifo", "rm"]),
         ("bash", "directory-gone") => names.extend(["mkdir", "rmdir"]),

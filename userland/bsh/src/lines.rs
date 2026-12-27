@@ -293,18 +293,19 @@ impl Shell {
     fn read_sh(&self, text: &[u8]) -> Line {
         let shape = words::shape(text);
         let test = text.starts_with(b"[[ ");
-        if test && shape.open {
+        // An arrow is one of JavaScript with an error, and never two redirections.
+        let arrow = text.windows(2).any(|two| two == b"=>");
+        let other = test || !arrow && words::is_of_sh(text);
+        if other && shape.open {
             return Line::Open;
         }
-        if test && !self.has_bash() {
+        if test && !matches!(self.find_program(b"bash"), Found::Path(_)) {
             // Any other sh could take a > in it for a redirection, and empty a file.
             return Line::Wrong("[[ is for bash, which is not in PATH".into());
         }
-        // An arrow is one of JavaScript with an error, and never two redirections.
-        let block = matches!(text.first(), Some(b'{' | b'('))
-            && self.begins_block_of_sh(text)
-            && !text.windows(2).any(|two| two == b"=>");
-        if (test || block) && !shape.open && self.sh_reads(text) {
+        let block =
+            matches!(text.first(), Some(b'{' | b'(')) && !arrow && self.begins_block_of_sh(text);
+        if (other || block) && !shape.open && self.sh_reads(text) {
             return Line::Sh(text.to_vec());
         }
         match shape.document || words::begins_sh(text) {
@@ -328,30 +329,27 @@ impl Shell {
         }
     }
 
-    fn has_bash(&self) -> bool {
-        matches!(self.find_program(b"bash"), Found::Path(_))
+    /// The first words of a command that has another shell run a line: bash, because people type
+    /// what that takes, or sh if there is no bash.
+    pub fn other_shell(&self) -> Vec<Bytes> {
+        match self.find_program(b"bash") {
+            // It reads ~/.bashrc for a line that sshd gives it, unless told not to.
+            Found::Path(bash) => vec![bash, b"--norc".to_vec()],
+            _ => vec![b"/bin/sh".to_vec()],
+        }
     }
-    /// The words that have sh run a script with the settings of `set`. If something in the text of
-    /// the user is for bash, that runs it.
-    pub fn words_for_sh(&self, text: &[u8], script: Bytes) -> Vec<Bytes> {
-        let mut words = vec![self.shell_of(text)];
+    /// The words that have that shell run a script with the settings of `set`.
+    pub fn words_for_sh(&self, script: Bytes) -> Vec<Bytes> {
+        let mut words = self.other_shell();
         words.extend(self.noglob.get().then(|| b"-f".to_vec()));
         words.extend([b"-c".to_vec(), script]);
         words
     }
-    /// The shell for a line that goes to sh. What only bash reads goes to that, if it is there.
-    fn shell_of(&self, text: &[u8]) -> Bytes {
-        if words::needs_bash(text) {
-            if let Found::Path(bash) = self.find_program(b"bash") {
-                return bash;
-            }
-        }
-        b"/bin/sh".to_vec()
-    }
     /// Whether that shell can read a text. It runs none of it.
     fn sh_reads(&self, text: &[u8]) -> bool {
-        let words = [&self.shell_of(text)[..], b"-n", b"-c", text].map(<[u8]>::to_vec);
-        let mut order = Order::new(vec![Stage::new(words.into())]);
+        let mut words = self.other_shell();
+        words.extend([b"-n", b"-c", text].map(<[u8]>::to_vec));
+        let mut order = Order::new(vec![Stage::new(words)]);
         (order.input, order.output, order.errors) = (From::Null, To::Null, To::Null);
         let ended = self.run_to_end(order);
         matches!(ended, Ok(Some(ended)) if ended.status == 0)
@@ -450,9 +448,9 @@ impl Shell {
             }
             Line::Sh(line) => {
                 let behind = words::stays_behind(&line);
-                let mut words = self.words_for_sh(&line, behind.unwrap_or(&line).to_vec());
+                let mut words = self.words_for_sh(behind.unwrap_or(&line).to_vec());
                 if self.xtrace.get() {
-                    words.insert(1, b"-x".to_vec());
+                    words.insert(words.len() - 2, b"-x".to_vec());
                 }
                 let mut order = Order::new(vec![Stage::new(words)]);
                 order.text = trim(&line).to_vec();
@@ -519,11 +517,9 @@ impl Shell {
 
     // Commands.
 
-    /// Why a pipeline cannot run, if its first command is one that the shell runs itself. It would
-    /// change this shell, and not one beside it as in sh.
-    fn refuses(&self, own: &Pipeline) -> Option<String> {
-        let first = own.commands.first()?;
-        let name = self.runs_here(first)?;
+    /// Why a pipeline cannot run, if its first command is this one of the shell. It would change this
+    /// shell, and not one beside it as in sh.
+    fn refuses(&self, name: &str, own: &Pipeline) -> Option<String> {
         if own.background {
             let why = "a command of the shell cannot run in the background";
             return Some(format!("{name}: {why}"));
@@ -531,22 +527,34 @@ impl Shell {
         if own.commands.len() < 2 {
             return None;
         }
-        let words = first.words.iter().flat_map(|word| word.expand(self));
-        let args: Vec<_> = words.skip(1).collect();
-        let tells = match &*name {
+        let words = &own.commands[0].words;
+        let args = words.iter().flat_map(|word| word.expand(self));
+        let args: Vec<_> = args.skip(1).collect();
+        let tells = match name {
             "alias" | "export" | "history" | "jobs" | "pwd" => true,
             "trap" => crate::traps::only_shows(&args),
             "ulimit" => limits::only_shows(&args),
-            "bind" | "compgen" | "complete" | "compopt" => crate::rules::only_shows(&name, &args),
-            "command" | "dirs" | "set" | "type" => crate::own::only_shows(&name, &args),
+            "bind" | "compgen" | "complete" | "compopt" => crate::rules::only_shows(name, &args),
+            "command" | "dirs" | "set" | "type" => crate::own::only_shows(name, &args),
             "umask" => {
                 let option = |word: &&Bytes| word.starts_with(b"-") && *word != b"--";
                 args.iter().skip_while(option).all(|word| word == b"--")
             }
             _ => false,
         };
-        let why = "this command of the shell cannot be in a pipeline";
-        (!tells).then(|| format!("{name}: {why}"))
+        // Here the arguments say whether it can be there, so all of them have to be known.
+        let asks = matches!(
+            name,
+            "bind" | "complete" | "dirs" | "set" | "trap" | "ulimit" | "umask"
+        );
+        let why = if asks && words.iter().any(words::Word::has_output) {
+            "in a pipeline, sh cannot give its arguments"
+        } else if tells {
+            return None;
+        } else {
+            "this command of the shell cannot be in a pipeline"
+        };
+        Some(format!("{name}: {why}"))
     }
 
     fn run_pipeline(&self, vm: &mut Vm, mut own: Pipeline, line: &[u8]) -> Res<()> {
@@ -555,21 +563,20 @@ impl Shell {
             self.status.set(1);
         };
         own.commands.iter_mut().for_each(crate::own::unwrap);
+        let first = |own: &Pipeline| own.commands.first().and_then(|own| self.runs_here(own));
         // Before sh runs a part such as `$(date)`, and before a file is opened, which can empty it.
-        if let Some(message) = self.refuses(&own) {
+        // A name that such a part gives is one of a program here, so nothing is refused later.
+        let joined = own.background || own.commands.len() > 1;
+        let known = first(&own).filter(|_| joined);
+        if let Some(message) = known.as_ref().and_then(|name| self.refuses(name, &own)) {
             return Ok(failed(message));
         }
         let Some(own) = self.prepare(own)? else {
             return Ok(());
         };
-        // What sh gave can be the name of a command, or an option.
-        if let Some(message) = self.refuses(&own) {
-            return Ok(failed(message));
-        }
+        let here = if joined { known } else { first(&own) };
         let background = own.background;
         let text = line.get(own.place).unwrap_or(line).to_vec();
-        let first = own.commands.first();
-        let here = first.and_then(|command| self.runs_here(command));
         let mut stages = match stages(self, own.commands) {
             Ok(stages) => stages,
             Err(message) => return Ok(failed(message)),

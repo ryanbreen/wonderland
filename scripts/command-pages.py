@@ -73,9 +73,9 @@ def styled(text, font="R"):
 
 
 def arguments(text):
-    """The words of a macro's line, where double quotes hold a word together."""
+    """The words of a macro's line. Double quotes hold a word together, and so does \\ before a blank."""
     return [quoted.replace('""', '"') if quoted or not bare else bare
-            for quoted, bare in re.findall(r'"((?:[^"]|"")*)"?|([^\s"]\S*)', text)]
+            for quoted, bare in re.findall(r'"((?:[^"]|"")*)"?|((?:\\.|[^\s"])(?:\\.|\S)*)', text)]
 
 
 def line_text(line):

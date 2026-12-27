@@ -6,7 +6,7 @@ popd: usage: popd [-n] [+N | -N]
 dirs: usage: dirs [-clpv] [+N] [-N]
 {prog}: cd: this command of the shell cannot be in a pipeline
 {prog}: cd: a command of the shell cannot run in the background
-{prog}: dirs: this command of the shell cannot be in a pipeline
+{prog}: dirs: in a pipeline, sh cannot give its arguments
 {prog}: [[ is for bash, which is not in PATH
 {prog}: bind: warning: line editing not enabled
 {prog}: bind: warning: line editing not enabled

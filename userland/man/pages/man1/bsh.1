@@ -92,7 +92,7 @@ One word for each part, as in
 or
 .BR "mkdir \-p src/{lib,bin}" .
 A $NAME right before a brace ends there. Braces that would make more than 1048576 words stay as
-they are, and so do those in a line that goes to sh.
+they are. Those in a line that goes to sh are for that shell.
 .TP
 .BR | ", " && ", " || ", " ; ", " &
 Pipelines, lists, and commands in the background.
@@ -104,7 +104,19 @@ A line with more of the language of sh, such as
 .B $(date)
 or a
 .B NAME=value
-before a command, goes to /bin/sh as it is, and changes nothing in bsh. A line with $(...), `...`, or
+before a command, goes to another shell as it is, and changes nothing in bsh. That shell is
+.BR bash (1)
+if it is in
+.BR PATH ,
+and /bin/sh only if not. This page calls it sh. bash can read all that it knows there, such as arrays,
+.BR $'...' ,
+.BR ${NAME:0:2} ,
+.BR [[ ,
+and
+.BR <<< .
+It reads no startup file, except the one that
+.B BASH_ENV
+names, as for a script. A line with $(...), `...`, or
 ${...} stays here if one of its commands is one of the shell that can change it, as in
 .BR "cd \(dq$(git rev\-parse \-\-show\-toplevel)\(dq" " and " "export NOW=$(date)" .
 Then sh gives only the text of these parts. Without quotes it is taken apart at blanks, except in a
@@ -124,7 +136,9 @@ that starts with // is a comment, also if it goes on with a command.
 .BR for ", " while ", " if ,
 and the like are JavaScript if that can read them, or if ( follows and the line does not end in
 .BR do " or " then .
-All others go to sh, also in one line. A line that starts with
+All others go to sh, also in one line, and so does
+.BR "for ((i = 0; i < 3; i++))" .
+A line that starts with
 .B function
 is JavaScript too. If it was meant for sh, it gives an error, and nothing of it runs, also if it has
 several lines.
@@ -136,14 +150,16 @@ or
 .BR "{ date; who; } > log" .
 The line
 .B "[[ \-f notes ]] && cat notes"
-does so too.
-.PP
-/bin/sh need not know
-.BR [[ ", " <<< ", " <(...) ", " >(...) ", " &> ", and " |& .
-A line for sh that has one of them, also inside $(...), goes to
-.BR bash (1)
-if that is in
-.BR PATH .
+does so too, and so do lines that start with $(...), with an array, or with
+.B .\&
+and a file, such as
+.BR "$(echo ls) \-d /" ,
+.BR "a=(1 2); echo ${a[1]}" ,
+and
+.BR ". ./settings" .
+What that file sets is gone after the line.
+.B "eval \(aq. ./settings\(aq"
+keeps it.
 .PP
 The commands of the shell are
 .BR alias ", " bg ", " bind ", " cd ", " command ", " compgen ", " complete ", " compopt ,
@@ -236,7 +252,8 @@ for the keys,
 to leave patterns as they are, also in a line that goes to sh, and
 .B xtrace
 .RB ( \-x )
-to show each command before it runs, with ? for each control character but a tab or a newline.
+to show each command before it runs, with ? for each control character but a tab or a newline. The
+trace of a line that sh runs is that shell's own, and can have such characters as they are.
 .TP
 .BR "type \fR[\fP\-afptP\fR]\fP \fIname\fP..."
 Say what a name is.
@@ -292,7 +309,9 @@ which is how
 and
 .BR su (1)
 run a command, bsh keeps to what callers expect of a shell. It runs a plain command itself. The
-line goes to /bin/sh, unchanged, if it has any of these outside of quotes: a semicolon, a
+line goes to sh, which is bash here too if that is in
+.BR PATH ,
+unchanged, if it has any of these outside of quotes: a semicolon, a
 newline, &, |, <, >, a parenthesis, $, a backquote, *, ?, or [. It also goes there if it starts
 with #, ~, or NAME=, has a $ or a backquote in double quotes, has braces that bsh would make words of,
 or has a command of sh itself as its first word, such as
@@ -598,6 +617,17 @@ for the first word. An alias has the rule of its command, and the one of
 .B \-D
 only if that has none.
 .PP
+.B \-F
+takes the name of a JavaScript function of the session, as in
+.BR "complete \-F words2 cmd" .
+Only Tab looks for it, so a name that does not exist gives an error there, and not before.
+.B "complete \-p"
+shows a rule with a function as
+.B \-F
+and its name, or as
+.B "\-F function"
+if it has none, which cannot be read back.
+.PP
 In JavaScript the words are an array, or a function that gives one or a promise of one:
 .EX
 complete("deploy", ["staging", "production"]);
@@ -794,7 +824,10 @@ can be the first command, and
 .BR bind ", " command ", " complete ", " compgen ", " compopt ", " dirs ", " set ", " trap ,
 .BR ulimit ", and " umask
 if they only show something. Any other gives an error, and nothing of the pipeline runs, not even its
-$(...).
+$(...). An argument of
+.BR bind ", " complete ", " dirs ", " set ", " trap ", " ulimit ", or " umask
+that has a part such as $(...) gives an error there too, because bsh cannot know before what it says. If
+$(...) gives the name of a command there, it is that of a program.
 .PP
 A redirection of a command of the shell from or to a FIFO, such as
 .BR "pwd > fifo" ,
@@ -809,7 +842,7 @@ JavaScript comes first, also where nobody means it:
 .B "(cd /tmp && ls)"
 is a division, and gives an error. Write
 .B "(cd \(dq/tmp\(dq && ls)"
-for sh.
+for sh. $(date) alone is a call of a function, and an error.
 .PP
 .B command
 has no
@@ -841,12 +874,23 @@ with a command gives an error of JavaScript.
 .PP
 If there is no bash, a line that starts with
 .B [[
-gives an error and does not run. Anything else that bash has beyond sh goes to /bin/sh then, which can
-take the > of a later
+gives an error and does not run. Anything else that bash has beyond sh goes to /bin/sh then. There
+arrays,
+.BR ${NAME/a/b} ,
+.BR ${NAME:0:2} ,
+.BR ${NAME^^} ,
+.BR <<< ,
+.BR <(...) ,
+and
+.B for (( ))
+can give an error,
+.B $'...'
+and
+.B {1..3}
+can give something else without one, and the > of a later
 .B [[
-for a redirection.
-.B \-c
-uses /bin/sh for all of it in any case.
+can be a redirection. The bash of macOS is an old one, without
+.BR ${NAME^^} .
 .PP
 There is no key that opens the line in an editor, and no rule for Tab comes with bsh. A ! brings nothing back in the later lines of a
 command, or in several lines that you paste.

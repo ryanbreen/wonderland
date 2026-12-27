@@ -264,7 +264,7 @@ impl Shell {
     /// What sh makes of a part such as `$(date)`, `` `date` ``, or `${NAME:-text}`.
     fn output_of(&self, source: &[u8]) -> Res<Option<Bytes>> {
         let script = [b"x=", source, b"\nprintf '%s\\n' \"$x\""].concat();
-        let words = self.words_for_sh(source, script);
+        let words = self.words_for_sh(script);
         let mut order = Order::new(vec![Stage::new(words)]);
         order.text = source.to_vec();
         order.output = To::Script;
@@ -300,7 +300,7 @@ impl Shell {
             ENV.as_bytes(),
             b" -0 >&9\nexit $1",
         ];
-        let mut stage = Stage::new(self.words_for_sh(&own, script.concat()));
+        let mut stage = Stage::new(self.words_for_sh(script.concat()));
         let errors = match sys::duplicate_owned(io::stderr().as_fd()) {
             Ok(errors) => errors,
             Err(error) => {

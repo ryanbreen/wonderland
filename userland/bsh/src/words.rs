@@ -47,6 +47,11 @@ impl Word {
         matches!(self.parts.first(), Some(Part::Text(text, false))
             if text.get(name_length(text)) == Some(&b'=') && name_length(text) > 0)
     }
+    /// Whether sh has to give a part of it.
+    pub fn has_output(&self) -> bool {
+        let given = |part: &Part| matches!(part, Part::Output(..));
+        self.parts.iter().any(given)
+    }
     pub fn add(&mut self, bytes: &[u8], quoted: bool) {
         match self.parts.last_mut() {
             Some(Part::Text(text, same)) if *same == quoted => text.extend(bytes),
@@ -1080,68 +1085,29 @@ pub fn begins_sh(line: &[u8]) -> bool {
             let first = line.split(|b| *b == b'\n').next().unwrap_or(line);
             let mut words = first.rsplit(|b| b.is_ascii_whitespace() || b";)".contains(b));
             let last = words.find(|word| !word.is_empty());
-            !rest.starts_with(b"(") || matches!(last, Some(b"do" | b"then"))
+            // The three parts of `for ((i = 0; i < 3; i++))`.
+            let sums = rest.strip_prefix(b"((").and_then(|own| {
+                let end = own.windows(2).position(|two| two == b"))")?;
+                own.get(..end)
+            });
+            !rest.starts_with(b"(")
+                || matches!(last, Some(b"do" | b"then"))
+                || line.starts_with(b"for") && sums.is_some_and(|own| own.contains(&b';'))
         }
         b"function" => true,
         _ => len > 0 && rest.starts_with(b"()"),
     }
 }
 
-/// Whether a text of sh has something that only bash reads: `[[`, `<<<`, `<(...)`, `>(...)`, `&>`,
-/// or `|&`. In double quotes only a part such as `$(date)` can have it.
-pub fn needs_bash(text: &[u8]) -> bool {
-    let signs: [&[u8]; 5] = [b"<<<", b"<(", b">(", b"&>", b"|&"];
-    let before: [&[u8]; 9] = [
-        b"!", b"{", b"if", b"elif", b"else", b"then", b"while", b"until", b"do",
-    ];
-    // Whether a command can begin here.
-    let mut starts = true;
-    let mut i = 0;
-    while let Some(&b) = text.get(i) {
-        let rest = &text[i..];
-        if signs.iter().any(|sign| rest.starts_with(sign)) {
-            return true;
-        }
-        match b {
-            b'\\' => (starts, i) = (false, i + 2),
-            b'\'' => {
-                let len = rest[1..].iter().position(|b| *b == b'\'');
-                (starts, i) = (false, len.map_or(text.len(), |len| i + len + 2));
-            }
-            b'"' => {
-                (starts, i) = (false, i + 1);
-                while let Some(&b) = text.get(i).filter(|b| **b != b'"') {
-                    let (len, close) = match b {
-                        b'$' if text.get(i + 1) == Some(&b'(') => (2, b')'),
-                        b'`' => (1, b'`'),
-                        _ => {
-                            i += 1 + usize::from(b == b'\\');
-                            continue;
-                        }
-                    };
-                    let end = end_of_output(text, i, close).unwrap_or(text.len());
-                    if text.get(i + len..end).is_some_and(needs_bash) {
-                        return true;
-                    }
-                    i = end + 1;
-                }
-                i += 1;
-            }
-            b' ' | b'\t' => i += 1,
-            b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'`' => (starts, i) = (true, i + 1),
-            _ => {
-                let ends = |b: &u8| b.is_ascii_whitespace() || b";&|()<>'\"`\\".contains(b);
-                let len = rest.iter().position(ends).unwrap_or(rest.len()).max(1);
-                let word = &rest[..len];
-                if starts && word == b"[[" {
-                    return true;
-                }
-                starts = starts && before.contains(&word);
-                i += len;
-            }
-        }
-    }
-    false
+/// Whether a line that JavaScript cannot read is one of sh by its first signs: `$(...)`, the command
+/// `.`, or an array.
+pub fn is_of_sh(line: &[u8]) -> bool {
+    let after = &line[name_length(line)..];
+    let after = after.strip_prefix(b"+").unwrap_or(after);
+    line.starts_with(b"$(")
+        || line.starts_with(b". ")
+        || line.starts_with(b".\t")
+        || name_length(line) > 0 && after.starts_with(b"=(")
 }
 
 /// Whether a bracket that JavaScript or sh opened has no end yet. This is for a text that neither
@@ -1478,19 +1444,12 @@ mod tests {
         assert!(matches!(parse_lines(b"a >\nb", &none), Err(Stop::Wrong(_))));
     }
     #[test]
-    fn some_texts_need_bash() {
-        for (text, needs) in [
-            ("cat <<< a", true),
-            ("echo \"$(cat <<< a)\"", true),
-            ("echo \"a `cat <(b)` c\"", true),
-            ("echo \"$(echo \"$(cat <<< a)\")\"", true),
-            ("echo \"$(case x in a) b;; esac; [[ a ]])\"", true),
-            ("echo \"$(a)\" <(b)", true),
-            ("echo \"<<< $(a '<<<' \"&>\") \\$(a |& b)\"", false),
-            ("echo '\"$(cat <<< a)\"'", false),
-            ("echo \"$(a", false),
-        ] {
-            assert_eq!(needs_bash(text.as_bytes()), needs, "{text}");
+    fn some_lines_are_of_sh() {
+        for line in ["$(echo ls) .", ". file", "a=(1 2)", "a+=(3 4)"] {
+            assert!(is_of_sh(line.as_bytes()), "{line}");
+        }
+        for line in ["$x(a)", ".5 a", "a = (1 2)", "=(a b)", "a(b c)", "+=(a b)"] {
+            assert!(!is_of_sh(line.as_bytes()), "{line}");
         }
     }
     #[test]
@@ -1628,6 +1587,8 @@ mod tests {
             ("for f in *; do", true),
             ("for (const f of a b) {", false),
             ("for ((i = 0; i < 3; i++)); do\n:", true),
+            ("for ((i = 0; i < 3; i++)) { :; }", true),
+            ("for ((a, b) of [1]) { a b }", false),
             ("if test -d x; then", true),
             ("f() {", true),
             ("f(1) {", false),
