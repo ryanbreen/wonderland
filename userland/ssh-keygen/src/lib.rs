@@ -1,4 +1,5 @@
-//! ssh-keygen(1): makes keys for SSH, shows, changes, and converts them, and signs certificates.
+//! ssh-keygen(1): makes keys for SSH, shows, changes, and converts them, and signs certificates and
+//! files.
 //! It also looks after the files of known hosts.
 #![forbid(unsafe_code)]
 
@@ -9,6 +10,7 @@ mod hosts;
 mod make;
 mod options;
 mod show;
+mod sign;
 
 use bu_ssh::{
     ask::{self, Secret, Silence},
@@ -160,6 +162,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
         Task::Hosts => make::missing(&options),
         Task::Certify => certify::sign(&options),
         Task::Show => certify::show(&options),
+        Task::Signature(what) => sign::run(&options, *what),
         Task::Find(name) => hosts::find(&options, name),
         Task::Remove(name) => hosts::remove(&options, name),
         Task::Hash => hosts::hash(&options),
