@@ -1,0 +1,175 @@
+
+{prog}: configuring interface gre0=gre0 (inet)
+{prog}: missing required variable: netmask
+{prog}: missing required configuration variables for interface gre0/inet
+{prog}: failed to bring up gre0
+
+{prog}: configuring interface gre1=gre1 (inet)
+{prog}: missing required variable: endpoint
+{prog}: missing required configuration variables for interface gre1/inet
+{prog}: failed to bring up gre1
+
+{prog}: configuring interface gre2=gre2 (inet)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip tunnel add gre2 mode gre remote 192.0.2.9         
+ip link set gre2 up mtu 1400
+ip addr add 10.0.0.1/30 dev gre2 
+ ip route add default via 10.0.0.2  dev gre2 onlink 
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface six0=six0 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip -6 tunnel add six0 mode ip6gre remote 2001:db8::9          
+ip link set six0 up 
+
+
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface six1=six1 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip -6 tunnel add six1 mode ip6ip6 remote 2001:db8::9          
+ip link set six1 up 
+
+ip -6 route add ::/0 via fd00::3  dev six1 onlink 
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface six2=six2 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip -6 tunnel add six2 mode ipip6 remote 2001:db8::9          
+ip link set six2 up 
+ip -4 addr add 10.0.0.1/30 dev six2  
+
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface six3=six3 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip -6 tunnel add six3 mode ipip6 remote 2001:db8::9          
+ip link set six3 up 
+
+ip -4 route add 0.0.0.0/0 via 10.0.0.2  dev six3 onlink 
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface four0=four0 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+ip tunnel add four0 mode sit remote 192.0.2.9         
+ip link set four0 up 
+ ip addr add fd00::1/64 dev four0  
+
+
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface four1=four1 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+ip tunnel add four1 mode sit remote any local 192.0.2.1        ttl 64
+ip link set four1 up mtu 1400
+ ip addr add fd00::1/48 dev four1 preferred_lft 0 
+ ip route add ::192.0.2.9 dev four1 
+ ip route add ::/0 via ::192.0.2.9 metric 5 dev four1 onlink 
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface four2=four2 (inet6)
+{prog}: missing required variable: endpoint
+{prog}: missing required configuration variables for interface four2/inet6
+{prog}: failed to bring up four2
+
+{prog}: configuring interface four3=four3 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+ip tunnel add four3 mode sit remote 192.0.2.9         
+ip link set four3 up 
+
+
+
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface to0=to0 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+ip tunnel add to0 mode sit remote any local 192.0.2.1        
+ip link set to0 up 
+ip addr add 2002:c000:0201::1/16 dev to0 
+ip route add 2000::/3 via ::192.88.99.1  dev to0
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface to1=to1 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+ip tunnel add to1 mode sit remote any local 192.0.2.1        ttl 64
+ip link set to1 up mtu 1400
+ip addr add 2002:c000:0201::1/16 dev to1 preferred_lft 0
+ip route add 2000::/3 via ::192.88.99.1 metric 5 dev to1
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface to2=to2 (inet6)
+{prog}: missing required variable: local
+{prog}: missing required configuration variables for interface to2/inet6
+{prog}: failed to bring up to2
+
+{prog}: configuring interface can0=can0 (can)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip link set can0 type can bitrate 500000
+ ip link set can0 type can loopback on 
+ ip link set can0 type can listen-only off 
+ ip link set can0 type can triple-sampling on 
+ ip link set can0 type can one-shot off 
+ ip link set can0 type can berr-reporting on 
+ ip link set can0 type can restart-ms 100 
+ip link set can0 up
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface can1=can1 (can)
+{prog}: missing required variable: bitrate
+{prog}: missing required configuration variables for interface can1/can
+{prog}: failed to bring up can1
+
+{prog}: configuring interface ipx0=ipx0 (ipx)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ipx_interface add ipx0 802.2 1
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface ipx1=ipx1 (ipx)
+{prog}: missing required variable: frame
+{prog}: missing required variable: netnum
+{prog}: missing required configuration variables for interface ipx1/ipx
+{prog}: failed to bring up ipx1
+
+{prog}: configuring interface ipx2=ipx2 (ipx)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ipx_interface add ipx2 802.2
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface e0:1=e0:1 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+
+
+sysctl -q -e -w net.ipv6.conf.e0:1.autoconf=0
+
+ip link set dev e0:1  up
+ip -6 addr add fd00::1/64  dev e0:1 preferred_lft 0
+
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface e0:3=e0:3 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+
+
+sysctl -q -e -w net.ipv6.conf.e0:3.autoconf=0
+
+ip link set dev e0:3  up
+ip -6 addr add fd00::1/64  dev e0:3 preferred_lft 0
+
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface e0:2=e0:2 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+ip tunnel add e0:2 mode sit remote 192.0.2.9         
+ip link set e0:2 up 
+ ip addr add fd00::1/64 dev e0:2 preferred_lft 0 
+
+
+run-parts --exit-on-error --verbose /etc/network/if-up.d

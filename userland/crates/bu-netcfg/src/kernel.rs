@@ -92,6 +92,7 @@ impl Request {
 /// Whether a request only asks: rtnetlink(7) numbers each object's NEW, DEL,
 /// GET, and SET from a multiple of four, and every request of sock_diag(7)
 /// but one asks. A generic one does when it looks up a family, or dumps.
+/// Those of NETLINK_XFRM that ask have numbers among the others.
 /// Every interface request whose name begins with SIOCG asks.
 fn question(protocol: u32, request: &[u8]) -> bool {
     match protocol {
@@ -116,6 +117,8 @@ fn question(protocol: u32, request: &[u8]) -> bool {
                 kind != SOCK_DESTROY
             } else if protocol == Netlink::Generic as u32 {
                 kind == CONTROL || u16::from_ne_bytes([request[6], request[7]]) & DUMP == DUMP
+            } else if protocol == Netlink::Xfrm as u32 {
+                matches!(kind, 0x12 | 0x15 | 0x23 | 0x25 | 0x28)
             } else {
                 kind & 3 == 2
             }

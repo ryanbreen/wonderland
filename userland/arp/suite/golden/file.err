@@ -2,7 +2,7 @@
 {prog}: SIOCSARP()
 >> 
 >> # a comment
->> six 02:00:00:00:00:06 temp
+>> 02:00:00:00:00:06 six temp
 {prog}: SIOCSARP()
 >> 127.5.0.7
 {prog}: format error on line 5 of etherfile ethers !

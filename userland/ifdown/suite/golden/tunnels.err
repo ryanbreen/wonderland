@@ -1,0 +1,119 @@
+{prog}: configuring interface gre0=gre0 (inet)
+run-parts --verbose /etc/network/if-down.d
+ip tunnel del gre0
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface gre1=gre1 (inet)
+run-parts --verbose /etc/network/if-down.d
+ip tunnel del gre1
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface gre2=gre2 (inet)
+run-parts --verbose /etc/network/if-down.d
+ip tunnel del gre2
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface six0=six0 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip -6 tunnel del six0
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface six1=six1 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip -6 tunnel del six1
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface six2=six2 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip -6 tunnel del six2
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface six3=six3 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip -6 tunnel del six3
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface four0=four0 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip tunnel del four0
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface four1=four1 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip tunnel del four1
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface four2=four2 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip tunnel del four2
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface four3=four3 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip tunnel del four3
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface to0=to0 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip -6 route flush dev to0
+ip link set dev to0 down
+ip tunnel del to0
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface to1=to1 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip -6 route flush dev to1
+ip link set dev to1 down
+ip tunnel del to1
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface to2=to2 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip -6 route flush dev to2
+ip link set dev to2 down
+ip tunnel del to2
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface can0=can0 (can)
+run-parts --verbose /etc/network/if-down.d
+ip link set can0 down
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface can1=can1 (can)
+run-parts --verbose /etc/network/if-down.d
+ip link set can1 down
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface ipx0=ipx0 (ipx)
+run-parts --verbose /etc/network/if-down.d
+ipx_interface del ipx0 802.2
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface ipx1=ipx1 (ipx)
+{prog}: missing required variable: frame
+run-parts --verbose /etc/network/if-down.d
+{prog}: missing required variable: frame
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface ipx2=ipx2 (ipx)
+run-parts --verbose /etc/network/if-down.d
+ipx_interface del ipx2 802.2
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface e0:1=e0:1 (inet6)
+run-parts --verbose /etc/network/if-down.d
+
+ip -6 addr del fd00::1/64  dev e0:1
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface e0:3=e0:3 (inet6)
+run-parts --verbose /etc/network/if-down.d
+
+ip -6 addr del fd00::1/64  dev e0:3
+run-parts --verbose /etc/network/if-post-down.d
+
+{prog}: configuring interface e0:2=e0:2 (inet6)
+run-parts --verbose /etc/network/if-down.d
+ip tunnel del e0:2
+run-parts --verbose /etc/network/if-post-down.d
+

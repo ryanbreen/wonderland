@@ -4,10 +4,12 @@
 
 Show the configuration of network interfaces.
 
-Compared with **ifupdown 0.8.44**, the version in Debian 13, in all of its [22 test cases](../../userland/ifquery/suite).
+Compared with **ifupdown 0.8.44**, the version in Debian 13, in all of its [23 test cases](../../userland/ifquery/suite).
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **Limits:** When what ifup recorded is there and cannot be read, `--state` says so and fails. The original takes it for empty without a message.
+>
+> A prefix over 32 gives other values for broadcast and netmask than the original. `-f` and `-n` of ifup are refused, as by the original.
 
 ## Usage
 
@@ -67,12 +69,6 @@ An *interface* is written as for [ifup(8)](ifup.md), and mappings run their scri
 
 - **`-V`**, **`--version`**\
   Print the version.
-
-## Limits
-
-When what ifup recorded is there and cannot be read, `--state` says so and fails. The original takes it for empty without a message.
-
-The options of the methods that [interfaces(5)](interfaces.5.md) lists as not supported are shown too. A prefix over 32, and an address given twice, give other values for broadcast and netmask than the original. `-f` and `-n` of ifup are refused, as by the original.
 
 ## Files
 

@@ -1,0 +1,11 @@
+# States of each protocol, with what each may have
+xfrm state add src 192.0.2.1 dst 192.0.2.2 proto esp spi 0x100 mode tunnel reqid 7 seq 9 replay-window 32 flag noecn icmp enc cbc(aes) 0x00112233445566778899aabbccddeeff auth hmac(sha256) 0x0102
+xfrm state add src 192.0.2.1 dst 192.0.2.2 proto esp spi 0x101 auth-trunc hmac(sha256) secret 128 enc ecb(cipher_null) ""
+xfrm state add src 192.0.2.1 dst 192.0.2.2 proto esp spi 0x102 aead rfc4106(gcm(aes)) 0x00112233445566778899aabbccddeeff01020304 128 flag esn replay-window 300 replay-seq 4 replay-oseq-hi 5 sel src 10.0.0.0/8 dst 10.1.0.0/16 proto tcp sport 5 dport 6
+xfrm state add src 192.0.2.1 dst 192.0.2.2 proto comp spi 0x103 comp deflate mode tunnel limit time-soft 5000 limit byte-hard 1000
+xfrm state add src 192.0.2.1 dst 192.0.2.2 proto esp spi 0x104 enc cbc(aes) 0x00112233445566778899aabbccddeeff encap espinudp 4500 4501 0.0.0.0 mark 5 mask 0xff output-mark 7 mask 0xf if_id 9 extra-flag dont-encap-dscp
+xfrm state add src 192.0.2.1 dst 192.0.2.2 proto esp spi 0x105 mode tunnel enc cbc(aes) 0x00112233445566778899aabbccddeeff tfcpad 16 dir out
+xfrm state add src 192.0.2.1 dst 192.0.2.2 proto esp spi 0x106 mode beet enc cbc(aes) 0x00112233445566778899aabbccddeeff flag af-unspec
+xfrm state add src 2001:db8::1 dst 2001:db8::2 proto ah spi 0x107 auth sha1 0x123456 sel dev lo proto ipv6-icmp type 128
+xfrm state add src 2001:db8::1 dst 2001:db8::2 proto route2 coa 2001:db8::9 mode ro
+xfrm state deleteall src 192.0.2.0/24 mode transport

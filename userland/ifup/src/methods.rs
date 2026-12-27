@@ -3,13 +3,12 @@
 //! requests in their place where it has them.
 use crate::config::{hook, Stanza};
 use bu_netcfg::optional;
-use std::{ffi::OsStr, net::Ipv4Addr as Ip, os::unix::ffi::OsStrExt, path::Path};
+use std::{cell::RefCell, ffi::OsStr, net::Ipv4Addr as Ip, os::unix::ffi::OsStrExt, path::Path};
 
 pub fn family(word: &[u8]) -> bool {
     matches!(word, b"inet" | b"inet6" | b"ipx" | b"can")
 }
-/// The methods of interfaces(5), also the ones that `up` refuses, so that a
-/// stanza for another interface is no error.
+/// The methods of interfaces(5).
 pub fn known(family: &[u8], word: &[u8]) -> bool {
     match family {
         b"inet" => matches!(
@@ -85,7 +84,26 @@ pub struct Job<'a> {
     pub all: bool,
     /// Its parent and number, if it is a VLAN.
     pub vlan: Option<(&'a [u8], &'a [u8])>,
+    pub repeated: Repeated,
 }
+/// The options with more than one value that the commands made so far use.
+#[derive(Default)]
+pub struct Repeated {
+    /// Those without which the interface does not work.
+    pub needed: RefCell<Vec<&'static str>>,
+    /// The rest.
+    pub other: RefCell<Vec<&'static str>>,
+}
+
+/// Options that end the last command of their methods. With two values, the
+/// original's shell runs that command with the first one, and fails at the line
+/// with the second: by then the interface works.
+const AT_THE_END: [&str; 14] = [
+    "gateway", "metric", "preferred-lifetime", "dstaddr", // addresses and routes
+    "hostname", "client", "vendor", "leasetime", // dhcp
+    "bootfile", "server", "hwaddr", // bootp
+    "provider", "unit", "options", // ppp and wvdial
+];
 
 /// A VLAN's parent and number: "eth0.5" is number 5 on eth0. A name such as
 /// "br.prod" can be that of any device, which must not be deleted on the way
@@ -124,7 +142,7 @@ fn shell(parts: &[&[u8]]) -> Action {
 /// Take the options of the command line, give the values that a stanza leaves
 /// out, and write the others as the commands take them. The environment of a
 /// stanza's commands has them too, and ifquery(8) shows them in this order.
-pub fn complete(stanza: &Stanza, given: &[(Vec<u8>, Vec<u8>)]) -> Stanza {
+pub fn complete(stanza: &Stanza, dev: &[u8], given: &[(Vec<u8>, Vec<u8>)]) -> Stanza {
     let mut s = stanza.clone();
     let method = (&stanza.family[..], &stanza.method[..]);
     let fixed: &[(&str, &str)] = match method {
@@ -156,7 +174,7 @@ pub fn complete(stanza: &Stanza, given: &[(Vec<u8>, Vec<u8>)]) -> Stanza {
             Err(_) => {}
         }
     }
-    if let Some(value) = s.option("hwaddress").map(<[u8]>::to_vec) {
+    if let Some(value) = s.whole("hwaddress").map(<[u8]>::to_vec) {
         let value = match value.strip_prefix(b"ether ") {
             Some(address) => address.trim_ascii().to_vec(),
             None if value == b"random" => random_address(),
@@ -166,9 +184,12 @@ pub fn complete(stanza: &Stanza, given: &[(Vec<u8>, Vec<u8>)]) -> Stanza {
     }
     match method {
         (b"inet", b"static") => {
-            let Some(text) = s.option("address").map(<[u8]>::to_vec) else {
+            // As in the original, the first prefix length ends the option.
+            let first = s.option("address").filter(|text| text.contains(&b'/'));
+            let Some(text) = first.or(s.whole("address")).map(<[u8]>::to_vec) else {
                 return s;
             };
+            s.hidden = s.whole("address") != Some(&text);
             let slash = text.iter().position(|b| *b == b'/');
             let (address, prefix) = text.split_at(slash.unwrap_or(text.len()));
             let (prefix, ip) = (prefix.strip_prefix(b"/").unwrap_or(b""), ipv4(address));
@@ -180,7 +201,7 @@ pub fn complete(stanza: &Stanza, given: &[(Vec<u8>, Vec<u8>)]) -> Stanza {
                 _ => 32,
             });
             let length = if prefix.is_empty() { class } else { number(prefix) };
-            let mask = match (s.option("netmask"), length) {
+            let mask = match (s.whole("netmask"), length) {
                 (Some(mask), _) => mask.to_vec(),
                 (None, Some(length @ 0..=32)) if ip.is_some() => {
                     dotted(length).to_string().into_bytes()
@@ -190,7 +211,7 @@ pub fn complete(stanza: &Stanza, given: &[(Vec<u8>, Vec<u8>)]) -> Stanza {
                 // ip(8) then says what is wrong, with the words of the file.
                 _ => text.clone(),
             };
-            let broadcast = s.option("broadcast").unwrap_or(b"+").to_vec();
+            let broadcast = s.whole("broadcast").unwrap_or(b"+").to_vec();
             let broadcast = match (&broadcast[..], ip, ipv4(&mask)) {
                 (b"+" | b"-", Some(ip), Some(mask)) => {
                     let (ip, mask) = (ip.to_bits(), mask.to_bits());
@@ -212,7 +233,7 @@ pub fn complete(stanza: &Stanza, given: &[(Vec<u8>, Vec<u8>)]) -> Stanza {
             s.set("broadcast", &broadcast);
         }
         (b"inet6", b"static") => {
-            if let Some(text) = s.option("address").map(<[u8]>::to_vec) {
+            if let Some(text) = s.whole("address").map(<[u8]>::to_vec) {
                 if let Some(slash) = text.iter().position(|b| *b == b'/') {
                     s.set("address", &text[..slash]);
                     if s.option("netmask").is_none() {
@@ -225,12 +246,22 @@ pub fn complete(stanza: &Stanza, given: &[(Vec<u8>, Vec<u8>)]) -> Stanza {
             }
         }
         (b"inet6", b"6to4") => {
-            if let Some([a, b, c, d]) = s.option("local").and_then(ipv4).map(|ip| ip.octets()) {
-                let text = format!("{a:02x}{b:02x}:{c:02x}{d:02x}");
-                s.set("hexaddress", text.as_bytes());
+            if let Some(local) = s.option("local") {
+                let text = match ipv4(local).map(|ip| ip.octets()) {
+                    Some([a, b, c, d]) => format!("{a:02x}{b:02x}:{c:02x}{d:02x}").into_bytes(),
+                    // ip(8) refuses it first.
+                    None => local.to_vec(),
+                };
+                s.set("hexaddress", &text);
             }
         }
         _ => {}
+    }
+    // The address of another name of a device is not one to start from.
+    if dev.contains(&b':') && s.option("preferred-lifetime").is_some() {
+        if let (b"inet6", b"static" | b"v4tunnel" | b"6to4") = method {
+            s.set("preferred-lifetime", b"0");
+        }
     }
     s
 }
@@ -251,11 +282,40 @@ fn random_address() -> Vec<u8> {
 }
 
 impl Job<'_> {
-    fn option(&self, name: &str) -> Option<&[u8]> {
+    fn note(&self, name: &'static str, list: &RefCell<Vec<&'static str>>) {
+        let several = self.stanza.whole(name).is_some_and(|v| v.contains(&b'\n'));
+        let mut list = list.borrow_mut();
+        if several && !list.contains(&name) {
+            list.push(name);
+        }
+    }
+    /// The first value of an option, for a command that must work.
+    fn option(&self, name: &'static str) -> Option<&[u8]> {
+        let list = match AT_THE_END.contains(&name) {
+            true => &self.repeated.other,
+            false => &self.repeated.needed,
+        };
+        self.note(name, list);
         self.stanza.option(name)
     }
+    /// The first value of an option, for a setting that may fail.
+    fn setting(&self, name: &'static str) -> Option<&[u8]> {
+        self.note(name, &self.repeated.other);
+        self.stanza.option(name)
+    }
+    /// Wait for an address of IPv6. The options for that are read during the wait.
+    fn waiting(&self, action: Action) -> Action {
+        let names = match action {
+            Settle => ["dad-attempts", "dad-interval"],
+            _ => ["ll-attempts", "ll-interval"],
+        };
+        for name in names {
+            self.setting(name);
+        }
+        action
+    }
     /// A word and an option's value, if the stanza has it.
-    fn with(&self, word: &str, name: &str) -> Vec<u8> {
+    fn with(&self, word: &str, name: &'static str) -> Vec<u8> {
         self.option(name).filter(|v| !v.is_empty()).map_or_else(Vec::new, |value| {
             [word.as_bytes(), b" ", value].concat()
         })
@@ -290,7 +350,7 @@ impl Job<'_> {
                 b"; \tfi;     fi",
             ]));
         }
-        list.push(match self.option("description") {
+        list.push(match self.stanza.whole("description") {
             None => Nothing,
             Some(text) => {
                 let mut quoted = Vec::new();
@@ -331,15 +391,57 @@ impl Job<'_> {
 
     /// The options that the method cannot do without, of those that are not
     /// there.
-    pub fn missing(&self) -> Vec<&'static str> {
-        let needed: &[&'static str] = match (&self.stanza.family[..], &self.stanza.method[..]) {
+    pub fn missing(&self, up: bool) -> Vec<&'static str> {
+        let method = (&self.stanza.family[..], &self.stanza.method[..]);
+        let needed: &[&'static str] = match method {
             (b"inet" | b"inet6", b"static") => &["address"],
+            (b"ipx", b"static") if up => &["frame", "netnum"],
+            (b"ipx", _) => &["frame"],
+            _ if !up => &[],
+            // As in the original, only the ones of its first line that fails.
+            (b"inet", b"tunnel") => {
+                let first = &["mode", "endpoint"];
+                match first.iter().all(|name| self.stanza.option(name).is_some()) {
+                    true => &["address", "netmask"],
+                    false => first,
+                }
+            }
+            (b"inet6", b"tunnel") => &["mode", "endpoint"],
+            (b"inet6", b"v4tunnel") => &["endpoint"],
+            (b"inet6", b"6to4") => &["local"],
+            (b"can", _) => &["bitrate"],
             _ => &[],
         };
-        let absent = |name: &&&'static str| self.option(name).is_none();
+        let absent = |name: &&&'static str| self.stanza.option(name).is_none();
         needed.iter().filter(absent).copied().collect()
     }
 
+    /// What the address of a tunnel cannot be. The original finds out from
+    /// ip(8), when the tunnel is there already.
+    pub fn wrong(&self) -> Option<&'static str> {
+        let method = (&self.stanza.family[..], &self.stanza.method[..]);
+        if !matches!(method, (b"inet" | b"inet6", b"tunnel") | (b"inet6", b"v4tunnel")) {
+            return None;
+        }
+        let address = self.stanza.option("address")?;
+        self.stanza.option("netmask")?;
+        if address.contains(&b'/') {
+            return Some("address and netmask both give a prefix length");
+        }
+        (method == (b"inet6", b"tunnel") && address.contains(&b':'))
+            .then_some("an address with a netmask must be one of IPv4 in this method")
+    }
+    /// The line that makes a tunnel, and the one that brings it up.
+    fn tunnel(&self, command: &str, mode: &[u8], remote: &[u8], end: &[u8]) -> [Action; 2] {
+        let dev = self.dev;
+        [
+            shell(&[
+                command.as_bytes(), b" tunnel add ", dev, b" mode ", mode, b" remote ", remote,
+                b" ", &self.with("local", "local"), b"        ", &self.with("ttl", "ttl"), end,
+            ]),
+            shell(&[b"ip link set ", dev, b" up ", &self.with("mtu", "mtu")]),
+        ]
+    }
     /// The gateway's line, with the spaces of the trace.
     fn gateway(&self, before: &str, after: &str, add: bool) -> Action {
         let Some(gateway) = self.option("gateway") else {
@@ -399,7 +501,7 @@ impl Job<'_> {
         let native = if family == "-4" { vec![Native::Flush] } else { Vec::new() };
         Shell(text, native)
     }
-    fn set(&self, option: &str, word: &str) -> Action {
+    fn set(&self, option: &'static str, word: &str) -> Action {
         let value = self.with(word, option);
         if value.is_empty() {
             return Nothing;
@@ -414,13 +516,13 @@ impl Job<'_> {
         let dev = self.dev.iter().map(|b| if *b == b'.' { b'/' } else { *b });
         b"sysctl -q -e -w net.ipv6.conf.".iter().copied().chain(dev).collect()
     }
-    fn sysctl(&self, name: &str, option: &str) -> Action {
-        self.option(option).map_or(Nothing, |value| {
+    fn sysctl(&self, name: &str, option: &'static str) -> Action {
+        self.setting(option).map_or(Nothing, |value| {
             shell(&[&self.conf(), b".", name.as_bytes(), b"=", value])
         })
     }
     fn mtu6(&self) -> Action {
-        self.option("mtu").map_or(Nothing, |mtu| {
+        self.setting("mtu").map_or(Nothing, |mtu| {
             shell(&[
                 b"if [ \"$(cat /sys/class/net/", self.dev, b"/mtu)\" -lt ", mtu,
                 b" ]; then ip link set dev ", self.dev, b" mtu ", mtu,
@@ -439,7 +541,7 @@ impl Job<'_> {
     }
     fn dhcp_options(&self) -> bool {
         let names = ["hostname", "metric", "leasetime", "vendor", "client"];
-        names.iter().any(|name| self.option(name).is_some())
+        names.iter().any(|name| self.stanza.option(name).is_some())
     }
     fn dhcp4(&self, up: bool) -> Action {
         let dev = self.dev;
@@ -506,7 +608,7 @@ impl Job<'_> {
             return shell(&[b"echo 'No DHCPv6 client software found!' >&2; false"]);
         }
         let dev = self.dev;
-        let prefix = self.option("request_prefix") == Some(b"1");
+        let prefix = self.setting("request_prefix") == Some(b"1");
         let (flags, prefix) = match (flags, prefix) {
             ("-1 -v -S", true) => ("-v -P", ""),
             ("-v", true) => ("-v", "-P -N "),
@@ -532,10 +634,10 @@ impl Job<'_> {
         let hardware = self.with("address", "hwaddress");
         // Router advertisements that no longer count leave addresses behind.
         let forget = || {
-            (self.option("accept_ra") == Some(b"0"))
+            (self.setting("accept_ra") == Some(b"0"))
                 .then(|| shell(&[b"ip addr flush dev ", dev, b" mngtmpaddr"]))
         };
-        let wants_dhcp = self.option("dhcp") == Some(b"1");
+        let wants_dhcp = || self.setting("dhcp") == Some(b"1");
         Some(match (&s.family[..], &s.method[..], up) {
             (b"inet", b"loopback", _) if s.implicit => Vec::new(),
             (b"inet", b"loopback", _) => {
@@ -639,7 +741,7 @@ impl Job<'_> {
                 ];
                 list.extend(forget());
                 list.push(link_up(&[b" ", &hardware]));
-                let detect = self.option("dad-attempts") != Some(b"0");
+                let detect = self.setting("dad-attempts") != Some(b"0");
                 list.push(match self.address6() {
                     None => Missing("address"),
                     Some(address) => shell(&[
@@ -650,7 +752,7 @@ impl Job<'_> {
                 });
                 list.push(self.gateway(" ip -6 route replace default via ", " onlink ", true));
                 if detect {
-                    list.push(Settle);
+                    list.push(self.waiting(Settle));
                 }
                 list
             }
@@ -679,14 +781,14 @@ impl Job<'_> {
                 ];
                 list.extend(forget());
                 list.push(link_up(&[]));
-                if wants_dhcp {
-                    list.extend([LinkLocal, self.dhcp6("-1 -v -S")]);
+                if wants_dhcp() {
+                    list.extend([self.waiting(LinkLocal), self.dhcp6("-1 -v -S")]);
                 }
                 list
             }
             (b"inet6", b"auto", false) => {
                 let mut list = Vec::new();
-                if wants_dhcp {
+                if wants_dhcp() {
                     list.push(self.dhcp6("-v -r"));
                 }
                 list.push(self.flush("-6", " scope global"));
@@ -702,7 +804,8 @@ impl Job<'_> {
                     self.sysctl("autoconf", "autoconf"),
                 ];
                 list.extend(forget());
-                list.extend([link_up(&[b" ", &hardware]), LinkLocal, self.dhcp6("-v")]);
+                let wait = self.waiting(LinkLocal);
+                list.extend([link_up(&[b" ", &hardware]), wait, self.dhcp6("-v")]);
                 list
             }
             (b"inet6", b"dhcp", false) => {
@@ -724,6 +827,113 @@ impl Job<'_> {
                 }
                 list
             }
+            (b"inet", b"tunnel", true) => {
+                let mode = self.option("mode").unwrap_or_default();
+                let remote = self.option("endpoint").unwrap_or_default();
+                let mut list = Vec::from(self.tunnel("ip", mode, remote, b""));
+                list.extend([
+                    shell(&[
+                        b"ip addr add ", self.option("address").unwrap_or_default(), b"/",
+                        self.option("netmask").unwrap_or_default(), b" dev ", dev, b" ",
+                        &self.with("peer", "dstaddr"),
+                    ]),
+                    self.gateway(" ip route add default via ", " onlink ", true),
+                ]);
+                list
+            }
+            (b"inet", b"tunnel", false) | (b"inet6", b"v4tunnel", false) => {
+                vec![shell(&[b"ip tunnel del ", dev])]
+            }
+            (b"inet6", b"tunnel", true) => {
+                let mode = self.option("mode").unwrap_or_default();
+                let remote = self.option("endpoint").unwrap_or_default();
+                let limit = [b" ", &self.with("encaplimit", "encaplimit")[..]].concat();
+                let mut list = Vec::from(self.tunnel("ip -6", mode, remote, &limit));
+                // A mask is there for an IPv4 address in the tunnel. Without
+                // one, the address is not used.
+                let (address, route) = match self.option("netmask") {
+                    None => (Nothing, "ip -6 route add ::/0 via "),
+                    Some(mask) => {
+                        let address = self.option("address").map_or(Nothing, |address| {
+                            shell(&[
+                                b"ip -4 addr add ", address, b"/", mask, b" dev ", dev, b" ",
+                                &self.with("peer", "dstaddr"), b" ",
+                            ])
+                        });
+                        (address, "ip -4 route add 0.0.0.0/0 via ")
+                    }
+                };
+                list.extend([address, self.gateway(route, " onlink ", true)]);
+                list
+            }
+            (b"inet6", b"tunnel", false) => vec![shell(&[b"ip -6 tunnel del ", dev])],
+            (b"inet6", b"v4tunnel", true) => {
+                let remote = self.option("endpoint").unwrap_or_default();
+                let mut list = vec![shell(&[LOAD])];
+                list.extend(self.tunnel("ip", b"sit", remote, b""));
+                list.push(self.address6().map_or(Nothing, |address| {
+                    let lifetime = self.with("preferred_lft", "preferred-lifetime");
+                    shell(&[b" ip addr add ", &address, b" dev ", dev, b" ", &lifetime, b" "])
+                }));
+                list.push(self.option("gateway").map_or(Nothing, |gateway| {
+                    shell(&[b" ip route add ", gateway, b" dev ", dev, b" "])
+                }));
+                list.push(self.gateway(" ip route add ::/0 via ", " onlink ", true));
+                list
+            }
+            (b"inet6", b"6to4", true) => {
+                let mut list = vec![shell(&[LOAD])];
+                list.extend(self.tunnel("ip", b"sit", b"any", b""));
+                list.push(shell(&[
+                    b"ip addr add 2002:", self.option("hexaddress").unwrap_or_default(),
+                    b"::1/16 dev ", dev, b" ",
+                    &self.with("preferred_lft", "preferred-lifetime"),
+                ]));
+                // The anycast address of the relays (RFC 3068).
+                list.push(shell(&[
+                    b"ip route add 2000::/3 via ::192.88.99.1 ",
+                    &self.with("metric", "metric"), b" dev ", dev,
+                ]));
+                list
+            }
+            (b"inet6", b"6to4", false) => vec![
+                shell(&[b"ip -6 route flush dev ", dev]),
+                self.down(""),
+                shell(&[b"ip tunnel del ", dev]),
+            ],
+            (b"can", _, true) => {
+                let set = [b"ip link set ", dev, b" type can "].concat();
+                let bitrate = self.option("bitrate").unwrap_or_default();
+                let mut list = vec![shell(&[&set, b"bitrate ", bitrate])];
+                for (option, word) in [
+                    ("loopback", "loopback"),
+                    ("listenonly", "listen-only"),
+                    ("triple", "triple-sampling"),
+                    ("oneshot", "one-shot"),
+                    ("berr", "berr-reporting"),
+                    ("restart-ms", "restart-ms"),
+                ] {
+                    list.push(self.option(option).map_or(Nothing, |value| {
+                        shell(&[b" ", &set, word.as_bytes(), b" ", value, b" "])
+                    }));
+                }
+                list.push(shell(&[b"ip link set ", dev, b" up"]));
+                list
+            }
+            (b"can", _, false) => vec![shell(&[b"ip link set ", dev, b" down"])],
+            (b"ipx", method, up) => {
+                let Some(frame) = self.option("frame") else {
+                    return Some(vec![Missing("frame")]);
+                };
+                let network = match (method, up) {
+                    (b"static", true) => {
+                        [b" ", self.option("netnum").unwrap_or_default()].concat()
+                    }
+                    _ => Vec::new(),
+                };
+                let verb: &[u8] = if up { b"add " } else { b"del " };
+                vec![shell(&[b"ipx_interface ", verb, dev, b" ", frame, &network])]
+            }
             _ => return None,
         })
     }
@@ -744,10 +954,11 @@ mod tests {
         }
         let job = Job {
             dev: b"e0",
-            stanza: &complete(&stanza, &[]),
+            stanza: &complete(&stanza, b"e0", &[]),
             client: Client::Dhclient,
             all: false,
             vlan: None,
+            repeated: Default::default(),
         };
         let text = |action| match action {
             Shell(text, _) => String::from_utf8(text).unwrap(),
@@ -784,14 +995,45 @@ mod tests {
     }
 
     #[test]
+    fn the_first_value_counts_at_the_end_of_the_last_command() {
+        let once = &[("address", "192.0.2.5/24"), ("gateway", "192.0.2.1"), ("metric", "5")];
+        let twice = [&once[..], &[("gateway", "192.0.2.2"), ("metric", "6")]].concat();
+        assert_eq!(trace("inet", "static", &twice, true), trace("inet", "static", once, true));
+        let once = &[("client", "no"), ("metric", "5")];
+        let twice = [&once[..], &[("client", "no"), ("metric", "6")]].concat();
+        assert_eq!(trace("inet", "dhcp", &twice, true), trace("inet", "dhcp", once, true));
+    }
+
+    #[test]
+    fn an_option_of_a_wait_that_is_given_twice_is_named() {
+        for (method, names) in [("static", ["dad-attempts", "dad-interval"]), ("dhcp", ["ll-attempts", "ll-interval"])] {
+            let mut stanza = Stanza {
+                family: b"inet6".to_vec(),
+                method: method.into(),
+                ..Stanza::default()
+            };
+            stanza.add(b"address", b"2001:db8::1/64");
+            for name in names {
+                stanza.add(name.as_bytes(), b"2");
+                stanza.add(name.as_bytes(), b"3");
+            }
+            let stanza = &complete(&stanza, b"e0", &[]);
+            let job = Job { dev: b"e0", stanza, client: Client::Dhclient, all: false, vlan: None, repeated: Default::default() };
+            job.commands(true).unwrap();
+            assert_eq!(job.repeated.other.take(), names);
+            assert!(job.repeated.needed.take().is_empty());
+        }
+    }
+
+    #[test]
     fn the_kernel_leases_ipv6_addresses_by_itself() {
         let stanza = Stanza {
             family: b"inet6".to_vec(),
             method: b"dhcp".to_vec(),
             ..Stanza::default()
         };
-        let stanza = &complete(&stanza, &[]);
-        let job = Job { dev: b"e0", stanza, client: Client::Kernel, all: false, vlan: None };
+        let stanza = &complete(&stanza, b"e0", &[]);
+        let job = Job { dev: b"e0", stanza, client: Client::Kernel, all: false, vlan: None, repeated: Default::default() };
         let starts = |action: &Action, with: &[u8]| match action {
             Shell(text, _) => text.starts_with(with),
             _ => false,
@@ -820,10 +1062,11 @@ mod tests {
             }
             let job = Job {
                 dev: b"e0",
-                stanza: &complete(&stanza, &[]),
+                stanza: &complete(&stanza, b"e0", &[]),
                 client: Client::Kernel,
                 all: false,
                 vlan: None,
+                repeated: Default::default(),
             };
             let Shell(_, found) = &job.commands(true).unwrap()[0] else {
                 panic!()
@@ -860,7 +1103,7 @@ mod tests {
     fn a_description_is_one_word_for_the_shell() {
         let mut stanza = Stanza::default();
         stanza.add(b"description", b"a\"b $(id) `x`");
-        let job = Job { dev: b"e0", stanza: &stanza, client: Client::None, all: false, vlan: None };
+        let job = Job { dev: b"e0", stanza: &stanza, client: Client::None, all: false, vlan: None, repeated: Default::default() };
         let Shell(text, _) = &job.first()[0] else { panic!() };
         assert_eq!(text, b"ip link set e0 alias \"a\\\"b \\$(id) \\`x\\`\"");
     }

@@ -21,6 +21,7 @@ fn ip(root: &Path, args: &str, input: &[u8]) -> (Vec<u8>, String, Option<i32>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ip"))
         .args(args.split(' '))
         .env("BU_NETCFG_ROOT", root)
+        .env("TZ", "UTC0")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -250,4 +251,47 @@ fo_syn_drops 1/0.216sec ago fo_cookie 9295bacddcbc22e7 source 192.0.2.3
 rttvar 39981us source 192.0.2.1
 ";
     assert_eq!(shown(&root, "tcp_metrics", b""), want);
+}
+
+/// Debian's shows the word, and a batch from a boot script writes it to a log.
+#[test]
+fn an_error_does_not_show_a_key() {
+    let root = root("keys", &[("kernel", "")]);
+    let long = format!("0x{}", "5ec2e7".repeat(12));
+    for (words, what) in [
+        (
+            "auth-trunc hmac(sha256) 96 0x5ec2e75ec2e75ec2e7",
+            "ALGO-TRUNC-LEN value",
+        ),
+        (
+            "aead rfc4106(gcm(aes)) 128 0x5ec2e75ec2e75ec2e7",
+            "ALGO-ICV-LEN value",
+        ),
+        ("enc cbc(aes) 0x5ec2e7x", "ALGO-KEYMAT value"),
+        (&format!("enc {long}"), "ALGO-NAME value"),
+        (
+            "auth hmac(sha1) 96 0x5ec2e75ec2e75ec2e7",
+            "the word after ALGORITHM",
+        ),
+    ] {
+        let line = format!("xfrm state add src 192.0.2.1 dst 192.0.2.2 proto esp spi 1 {words}\n");
+        let (_, err, status) = ip(&root, "-batch -", line.as_bytes());
+        assert_eq!(status, Some(255), "{err}");
+        assert!(err.starts_with(&format!("Error: {what} is ")), "{err}");
+        assert!(!err.contains("5ec2e7"), "{err}");
+    }
+}
+
+/// A state, an acquire, an expiry, a change of a replay window, and a report,
+/// as Debian's shows them; but nokeys hides the keys here, as in a list.
+#[test]
+fn what_ipsec_says_is_shown() {
+    let root = root(
+        "ipsec",
+        &[("kernel", ""), ("events", include_str!("xfrm.events"))],
+    );
+    let want = include_str!("xfrm.text");
+    assert_eq!(shown(&root, "-s xfrm monitor", b""), want);
+    let hidden = want.replace("0x6162 (20 bits)", "<<Keys hidden>>");
+    assert_eq!(shown(&root, "-s xfrm monitor nokeys", b""), hidden);
 }

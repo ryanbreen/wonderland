@@ -1335,6 +1335,22 @@
       }
     },
     {
+      "id": "kinds-vlan-number",
+      "argv": [
+        "-N",
+        "-d",
+        "link",
+        "show",
+        "type",
+        "vlan"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
       "id": "kinds-ipvlan",
       "argv": [
         "-d",
@@ -2526,6 +2542,23 @@
       }
     },
     {
+      "id": "stats-link-details",
+      "argv": [
+        "-d",
+        "stats",
+        "show",
+        "dev",
+        "test0",
+        "group",
+        "link"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
       "id": "stats-bridge",
       "argv": [
         "-j",
@@ -2640,6 +2673,153 @@
       ],
       "source": "gnu",
       "fixture": "short-forms",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "xfrm-state",
+      "argv": [
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "xfrm-state",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "xfrm-policy",
+      "argv": [
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "xfrm-policy",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "xfrm-deleteall",
+      "argv": [
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "xfrm-deleteall",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "xfrm-state-list",
+      "argv": [
+        "-o",
+        "x",
+        "s",
+        "list",
+        "nokeys",
+        "dst",
+        "192.0.2.0/24",
+        "mode",
+        "tunnel",
+        "flag",
+        "noecn",
+        "esn"
+      ],
+      "source": "gnu",
+      "fixture": "xfrm",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "xfrm-policy-list",
+      "argv": [
+        "xfrm",
+        "policy",
+        "list",
+        "src",
+        "10.0.0.0/9",
+        "flag",
+        "icmp",
+        "dir",
+        "fwd"
+      ],
+      "source": "gnu",
+      "fixture": "xfrm",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "xfrm-policy-count",
+      "argv": [
+        "-s",
+        "-s",
+        "xfrm",
+        "policy",
+        "count"
+      ],
+      "source": "gnu",
+      "fixture": "xfrm",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "xfrm-esn-window",
+      "argv": [
+        "xfrm",
+        "state",
+        "add",
+        "src",
+        "192.0.2.1",
+        "dst",
+        "192.0.2.2",
+        "proto",
+        "esp",
+        "spi",
+        "1",
+        "flag",
+        "esn",
+        "enc",
+        "cbc(aes)",
+        "0x00112233445566778899aabbccddeeff"
+      ],
+      "source": "gnu",
+      "fixture": "xfrm",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "xfrm-mode",
+      "argv": [
+        "xfrm",
+        "state",
+        "add",
+        "src",
+        "192.0.2.1",
+        "dst",
+        "192.0.2.2",
+        "proto",
+        "esp",
+        "spi",
+        "1",
+        "mode",
+        "ro",
+        "enc",
+        "cbc(aes)",
+        "0x00112233445566778899aabbccddeeff"
+      ],
+      "source": "gnu",
+      "fixture": "xfrm",
       "env": {
         "BU_NETCFG_ROOT": "."
       }

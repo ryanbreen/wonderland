@@ -1,0 +1,59 @@
+{prog}: parsing file ./parts/bad.cfg
+{prog}: ./parts/bad.cfg:2: option with empty value
+{prog}: parsing file ./parts/one.cfg
+{prog}: parsing file ./parts/two.cfg
+{prog}: parsing file ./parts/../named
+{prog}: parsing file ./named
+{prog}: reading directory ./more
+{prog}: parsing file ./more/five
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+{prog}: unknown interface lo
+ip link set e0 alias "uplink"
+{prog}: configuring interface e0=e0 (inet)
+echo a      b
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip addr add 192.0.2.5/255.255.255.0 broadcast 192.0.2.0 	peer 192.0.2.7 scope link dev e0 label e0
+ip link set dev e0 mtu 1400 address 02:00:00:00:00:01 up
+ ip route add default via 192.0.2.1 metric 5 dev e0 onlink 
+echo c
+echo d
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+{prog}: configuring interface e0=e0 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+sysctl -q -e -w net.ipv6.conf.e0.use_tempaddr=2
+sysctl -q -e -w net.ipv6.conf.e0.accept_ra=0
+sysctl -q -e -w net.ipv6.conf.e0.autoconf=1
+if [ "$(cat /sys/class/net/e0/mtu)" -lt 1400 ]; then ip link set dev e0 mtu 1400; else sysctl -q -e -w net.ipv6.conf.e0.mtu=1400; fi
+ip addr flush dev e0 mngtmpaddr
+ip link set dev e0 address 02:00:00:00:00:02 up
+ip -6 addr add 2001:db8::5/64 scope site dev e0 preferred_lft 0 nodad
+ ip -6 route replace default via fe80::1 metric 9 dev e0 onlink 
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface child=child (inet)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+ip addr add 198.51.100.4/255.255.255.128 broadcast 198.51.100.127 	  dev child label child
+ip link set dev child mtu 1300  up
+
+echo base
+echo child
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+
+{prog}: configuring interface e2=e2 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+modprobe -q net-pf-10 > /dev/null 2>&1 || true # ignore failure.
+sysctl -q -e -w net.ipv6.conf.e2.accept_ra=2
+
+ip link set dev e2  up
+wait-for-ll6.sh
+echo 'No DHCPv6 client software found!' >&2; false
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+{prog}: configuring interface e2=e2 (inet6)
+run-parts --exit-on-error --verbose /etc/network/if-pre-up.d
+if [ "$(cat /sys/class/net/e2/mtu)" -lt 1280 ]; then ip link set dev e2 mtu 1280; else sysctl -q -e -w net.ipv6.conf.e2.mtu=1280; fi
+
+ip link set dev e2 up 2>/dev/null || true
+run-parts --exit-on-error --verbose /etc/network/if-up.d
+{prog}: unknown interface nosuch
+run-parts --exit-on-error --verbose /etc/network/if-up.d

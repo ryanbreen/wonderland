@@ -1,0 +1,56 @@
+src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000100(256) reqid 0(0x00000000) mode transport
+	replay-window 0 seq 0x00000000 flag  (0x00000000)
+	enc cbc(aes) 0x6162 (20 bits)
+	sel src 0.0.0.0/0 dst 0.0.0.0/0 uid 0
+	lifetime config:
+	  limit: soft (INF)(bytes), hard (INF)(bytes)
+	  limit: soft (INF)(packets), hard (INF)(packets)
+	  expire add: soft 0(sec), hard 0(sec)
+	  expire use: soft 0(sec), hard 0(sec)
+	lifetime current:
+	  0(bytes), 0(packets)
+	  add 2025-12-17 19:33:20 use -
+	stats:
+	  replay-window 0 replay 0 failed 0
+acquire proto esp spi 0x00000100(256) 
+  sel src 192.0.2.1/32 dst 0.0.0.0/0 uid 0
+  policy src 0.0.0.0/0 dst 0.0.0.0/0 uid 0
+    	dir out action allow index 1 priority 0 ptype sub share any flag  (0x00000000)
+    	lifetime config:
+    	  limit: soft (INF)(bytes), hard (INF)(bytes)
+    	  limit: soft (INF)(packets), hard (INF)(packets)
+    	  expire add: soft 0(sec), hard 0(sec)
+    	  expire use: soft 0(sec), hard 0(sec)
+    	lifetime current:
+    	  0(bytes), 0(packets)
+    	  add 2025-12-17 19:33:20 use -
+	mark 0x5/0x6 
+    	tmpl src 192.0.2.1 dst 192.0.2.2
+    		proto esp spi 0x00000000(0) reqid 0(0x00000000) mode tunnel
+    		level required share any 
+    		enc-mask ffffffff auth-mask ffffffff comp-mask ffffffff
+    	if_id 0x6
+  seq 0x00000009 enc-mask 00000002 auth-mask 00000001 comp-mask 00000003
+Expired src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000100(256) reqid 0(0x00000000) mode transport
+	replay-window 0 seq 0x00000000 flag  (0x00000000)
+	mark 0x5/0x6 
+	if_id 0x6
+	sel src 0.0.0.0/0 dst 0.0.0.0/0 uid 0
+	lifetime config:
+	  limit: soft (INF)(bytes), hard (INF)(bytes)
+	  limit: soft (INF)(packets), hard (INF)(packets)
+	  expire add: soft 0(sec), hard 0(sec)
+	  expire use: soft 0(sec), hard 0(sec)
+	lifetime current:
+	  5(bytes), 6(packets)
+	  add 2025-12-17 19:33:20 use -
+	stats:
+	  replay-window 0 replay 0 failed 0
+	hard 1
+Async event  (0xff)  replay update  timer expired  policy updated 
+	src 192.0.2.1 dst 192.0.2.2  reqid 0x7 protocol esp  SPI 0x100
+report proto 135 
+  sel src 2001:db8::1/128 dst 2001:db8::2/128 proto mobility-header uid 0
+  coa 2001:db8::9

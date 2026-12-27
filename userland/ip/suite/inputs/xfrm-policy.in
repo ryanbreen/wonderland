@@ -1,0 +1,14 @@
+xfrm policy add src 10.0.0.0/8 dst 10.1.0.0/16 proto udp sport 5 dev lo dir in priority 5 tmpl src 192.0.2.1 dst 192.0.2.2 proto comp mode tunnel level use tmpl proto esp
+xfrm policy add src ::/0 dir in ptype sub action block mark 5 if_id 3 flag localok limit time-hard 5000
+xfrm policy add src 10.0.0.0/8 proto gre key 1.2.3.4 dir fwd flag icmp
+xfrm policy add src 10.0.0.0/8 proto icmp type 8 code 0 dir out tmpl src 192.0.2.1 dst 192.0.2.2 proto esp spi 0x20
+xfrm policy add src 10.0.0.0/8 proto tcp sport 0 dport 80 dir out
+xfrm policy add src 10.9.0.0/16 dir out tmpl mode tunnel src 192.0.2.1 dst 192.0.2.2 proto esp reqid 5
+xfrm policy update src 10.0.0.0/8 proto tcp dport 80 dir out action block priority 3
+xfrm policy get src 10.0.0.0/8 proto icmp type 8 code 0 dir out
+xfrm policy delete src ::/0 dir in ptype sub mark 5 if_id 3
+xfrm policy count
+xfrm policy set hthresh4 24 30 hthresh6 64 64
+xfrm policy setdefault in block fwd accept
+xfrm policy getdefault
+xfrm policy list
