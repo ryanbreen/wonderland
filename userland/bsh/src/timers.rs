@@ -138,6 +138,19 @@ impl Shell {
         Ok(news)
     }
 
+    /// Forget what the script waits for, because it is over: only its trap for the end still runs.
+    pub fn leave_behind(&self, vm: &mut Vm) {
+        for timer in self.timers.take() {
+            release(vm, timer);
+        }
+        for run in &*self.runs.borrow() {
+            if let Some(handle) = run.promise.take() {
+                vm.release(handle);
+            }
+            run.let_go();
+        }
+    }
+
     /// Let things go on until a promise settles, or until nothing is left that could happen.
     pub fn drive(&self, vm: &mut Vm, until: Option<ObjId>) -> Res<()> {
         let result = self.drive_on(vm, until);

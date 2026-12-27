@@ -359,7 +359,8 @@ and a command in front, the trap runs once the program is over. $? is the same a
 .PP
 The trap for EXIT runs once: at the end, after
 .BR exit ,
-after an error, and if HUP, TERM, or Ctrl-C ends the shell. An
+after an error, and if HUP, TERM, or Ctrl-C ends the shell. The timers and the promises of exec that
+the script left are gone then. An
 .B exit
 in it changes the status, except that a signal still ends the shell as that signal. A trap for INT in
 a script lets it go on after Ctrl-C.

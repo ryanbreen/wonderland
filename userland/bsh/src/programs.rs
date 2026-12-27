@@ -179,6 +179,11 @@ impl Run {
     pub fn is_done(&self) -> bool {
         self.ended.borrow().is_some()
     }
+    /// Neither give it input nor take its output any more.
+    pub fn let_go(&self) {
+        self.feed.take();
+        self.pipes.take();
+    }
     /// Whether some of its input has not gone to it.
     pub fn has_feed(&self) -> bool {
         self.feed.borrow().is_some()

@@ -221,6 +221,7 @@ impl Shell {
         // It runs once, and another signal ends the shell as usual.
         self.forget_interrupt();
         let _ = self.set_trap(vm, EXIT, None);
+        self.leave_behind(vm);
         self.leaving.set(None);
         self.interrupted.set(false);
         self.status.set(status);

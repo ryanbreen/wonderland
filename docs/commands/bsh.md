@@ -272,7 +272,7 @@ A function gets the name of the signal, such as "SIGINT", and one for EXIT gets 
 
 A trap runs between two lines or commands, when the script waits for a program or a timer, and while you type. JavaScript that computes for long is not interrupted. A signal that comes while `wait` waits ends the wait, with 128 and the number of the signal, and the program goes on. For `exec`, `run`, and a command in front, the trap runs once the program is over. `$?` is the same after a trap as before.
 
-The trap for EXIT runs once: at the end, after `exit`, after an error, and if HUP, TERM, or `Ctrl-C` ends the shell. An `exit` in it changes the status, except that a signal still ends the shell as that signal. A trap for INT in a script lets it go on after `Ctrl-C`.
+The trap for EXIT runs once: at the end, after `exit`, after an error, and if HUP, TERM, or `Ctrl-C` ends the shell. The timers and the promises of exec that the script left are gone then. An `exit` in it changes the status, except that a signal still ends the shell as that signal. A trap for INT in a script lets it go on after `Ctrl-C`.
 
 Nothing can catch KILL and STOP. ILL, BUS, FPE, and SEGV are refused, because they tell of an error in the shell, and at the prompt so are TSTP, TTIN, and TTOU, which it needs for jobs. A signal that a script was started to ignore, as [nohup(1)](nohup.md) does with HUP, stays ignored. There is no ERR, DEBUG, or RETURN.
 
