@@ -16,7 +16,7 @@ use std::{
     ffi::OsStr,
     fs::{self, File},
     io::{self, Read, Seek, Write},
-    net::Ipv4Addr as Ip,
+    net::{Ipv4Addr as Ip, Ipv6Addr},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -29,6 +29,10 @@ const HELD: &str = "IFUPDOWN_";
 /// LOCK_EX of flock(2), which waits for its turn, and LOCK_NB, which doesn't.
 const EXCLUSIVE: i32 = 2;
 const AT_ONCE: i32 = 4;
+
+/// IFA_F_TENTATIVE of the kernel's if_addr.h: an address that is not yet known
+/// to be the only one of its kind, and that nothing can use.
+const TENTATIVE: u32 = 0x40;
 
 /// The signals that stop this program, with their names in strsignal(3).
 const STOP: [(i32, &str); 3] = [
@@ -94,6 +98,15 @@ pub struct Runner<'a> {
     pub held: Vec<(Vec<u8>, &'static str)>,
     /// Whether the message about a signal is out.
     pub told: Cell<bool>,
+}
+
+/// An IPv6 address of an interface, with its prefix length, scope, and flags.
+type Address = (Ipv6Addr, u32, u32, u32);
+/// Whether an address like this is there and has passed duplicate address
+/// detection. Before that, no program can use it.
+fn usable(list: &[Address], like: impl Fn(Ipv6Addr) -> bool) -> bool {
+    let mut like = list.iter().filter(|a| like(a.0));
+    like.any(|a| a.3 & TENTATIVE == 0)
 }
 
 /// The old and the new names of interfaces.
@@ -183,8 +196,7 @@ impl Runner<'_> {
                 _ => None,
             });
             let name: Vec<_> = b"IF_".iter().copied().chain(letters).collect();
-            let first = value.split(|b| *b == b'\n').next().unwrap_or(value);
-            p.env(OsStr::from_bytes(&name), OsStr::from_bytes(first));
+            p.env(OsStr::from_bytes(&name), OsStr::from_bytes(value));
         }
         p
     }
@@ -310,14 +322,17 @@ impl Runner<'_> {
         }
     }
     /// Look at the IPv6 addresses of an interface until one is ready.
-    fn wait(&self, s: &Subject, names: [&str; 2], ready: impl Fn(&Net, &[u8]) -> bool) -> bool {
+    fn wait(&self, s: &Subject, names: [&str; 2], ready: impl Fn(&[Address]) -> bool) -> bool {
         let option = |name: &str| std::str::from_utf8(s.stanza.option(name)?).ok();
         let times = option(names[0]).and_then(|n| n.parse::<u32>().ok());
         let pause = option(names[1]).and_then(|n| n.parse::<f64>().ok());
         let pause = pause.and_then(|n| Duration::try_from_secs_f64(n).ok());
         let pause = pause.unwrap_or(Duration::from_millis(100));
+        // The addresses of eth0:1 are among those of eth0.
+        let dev = s.dev.split(|b| *b == b':').next().unwrap_or(s.dev);
+        let ready = || ready(&self.net.v6(dev).unwrap_or_default());
         for _ in 0..times.unwrap_or(60) {
-            if ready(self.net, s.dev) {
+            if ready() {
                 return true;
             }
             let mut left = pause;
@@ -330,7 +345,7 @@ impl Runner<'_> {
                 left -= part;
             }
         }
-        ready(self.net, s.dev)
+        ready()
     }
     fn act(&mut self, action: Action, s: &Subject, phase: &str) -> bool {
         match action {
@@ -351,13 +366,7 @@ impl Runner<'_> {
                 bu_sys::print!("Waiting for DAD... ");
                 let _ = io::stdout().flush();
                 let address = s.stanza.option("address").and_then(bu_inet::parse_ip);
-                // The kernel sets IFA_F_TENTATIVE until the address is known
-                // to be the only one of its kind.
-                let ready = |n: &Net, dev: &[u8]| {
-                    let list = n.v6(dev).unwrap_or_default();
-                    let mut same = list.iter().filter(|a| Some(a.0.into()) == address);
-                    same.all(|a| a.3 & 0x40 == 0)
-                };
+                let ready = |list: &[Address]| usable(list, |ip| Some(ip.into()) == address);
                 let done = self.wait(s, ["dad-attempts", "dad-interval"], ready);
                 let text: &[u8] = match done {
                     true => b"Done\n",
@@ -372,10 +381,10 @@ impl Runner<'_> {
                 if self.dry || self.net.fixture() {
                     return true;
                 }
-                let ready = |n: &Net, dev: &[u8]| {
-                    let list = n.v6(dev).unwrap_or_default();
-                    list.iter().any(|a| a.0.is_unicast_link_local())
-                };
+                if s.stanza.option("ll-attempts") == Some(b"0") {
+                    return true;
+                }
+                let ready = |list: &[Address]| usable(list, |ip| ip.is_unicast_link_local());
                 let done = self.wait(s, ["ll-attempts", "ll-interval"], ready);
                 if !done {
                     let _ = io::stdout().write_all(b"Could not get a link-local address\n");
@@ -436,6 +445,37 @@ impl Runner<'_> {
         Client::None
     }
 
+    /// Name the options that the commands of a stanza use and that it has more
+    /// than once. The original puts all values in the command, which then ends
+    /// in the middle: it fails, and so does the interface. Here nothing of such
+    /// a stanza is done. Where only a setting is wrong, or the interface goes
+    /// down, the first value counts.
+    fn sound(&self, job: &Job) -> bool {
+        let _ = job.commands(self.up);
+        let place = [job.dev, b"/", &job.stanza.family].concat();
+        let needed = job.repeated.needed.take();
+        let wrong = job.wrong().filter(|_| self.up);
+        let refused = self.up && !needed.is_empty() || wrong.is_some();
+        if let Some(text) = wrong {
+            self.say(&[&place, b": ", text.as_bytes()]);
+        }
+        for name in &needed {
+            let end: &[u8] = match refused && !self.ignore {
+                true => b" is given more than once",
+                false => b" is given more than once, and only the first one counts",
+            };
+            self.say(&[&place, b": ", name.as_bytes(), end]);
+        }
+        let mut other = job.repeated.other.take();
+        if job.stanza.hidden && !needed.contains(&"address") {
+            other.push("address");
+        }
+        for name in other.iter().filter(|name| !needed.contains(name)) {
+            let end = b" is given more than once, and only the first one counts";
+            self.say(&[&place, b": ", name.as_bytes(), end]);
+        }
+        !refused || self.ignore
+    }
     fn hold(&mut self, dev: &[u8], phase: &'static str) {
         self.held.retain(|h| h.0 != dev);
         self.held.push((dev.to_vec(), phase));
@@ -450,6 +490,7 @@ impl Runner<'_> {
                 client,
                 all: self.all,
                 vlan: vlan(dev, &self.net.root),
+                repeated: Default::default(),
             })
             .collect();
         for job in &jobs {
@@ -475,12 +516,16 @@ impl Runner<'_> {
             false => ("pre-down", "post-down"),
         };
         self.hold(dev, before);
+        // The device is not made for a stanza that cannot work.
+        if self.up && !self.sound(&jobs[0]) {
+            return false;
+        }
         if self.up && !self.actions(jobs[0].first(), &subject(jobs[0].stanza), before) {
             return false;
         }
         // On the way down, only a signal leaves something out.
         let mut done = true;
-        for job in &jobs {
+        for (index, job) in jobs.iter().enumerate() {
             let s = &subject(job.stanza);
             self.hold(dev, before);
             if self.verbose {
@@ -496,7 +541,11 @@ impl Runner<'_> {
                 ];
                 self.say(&text);
             }
-            let missing = job.missing();
+            // The first one's check came before all else.
+            if (index > 0 || !self.up) && !self.sound(job) {
+                return false;
+            }
+            let missing = job.missing(self.up);
             for name in &missing {
                 self.say(&[b"missing required variable: ", name.as_bytes()]);
             }
@@ -708,9 +757,9 @@ impl Runner<'_> {
     }
     /// The stanzas of an interface, with the options of the command line and
     /// the values that the file leaves out.
-    fn whole(&self, logical: &[u8]) -> Vec<Stanza> {
+    fn whole(&self, dev: &[u8], logical: &[u8]) -> Vec<Stanza> {
         let stanzas = self.config.named(logical);
-        stanzas.map(|s| complete(s, &self.options)).collect()
+        stanzas.map(|s| complete(s, dev, &self.options)).collect()
     }
     /// Write the options of an interface as the file and the defaults give them.
     pub fn show(&self, dev: &[u8], given: Option<&[u8]>, out: &mut dyn Write) -> Result<bool> {
@@ -722,7 +771,7 @@ impl Runner<'_> {
         let Some(logical) = self.logical(dev, given) else {
             return Ok(false);
         };
-        let stanzas = self.whole(&logical);
+        let stanzas = self.whole(dev, &logical);
         if self.mappings && stanzas.is_empty() {
             self.say(&[b"unknown interface ", dev]);
             return Ok(false);
@@ -849,7 +898,7 @@ impl Runner<'_> {
                 None => return false,
             }
         }
-        let stanzas = self.whole(&logical);
+        let stanzas = self.whole(dev, &logical);
         if stanzas.is_empty() {
             if !self.force {
                 self.say(&[b"ignoring unknown interface ", dev, b"=", &logical]);
@@ -1064,7 +1113,7 @@ mod tests {
                 "test \"$IFACE $LOGICAL $ADDRFAM $METHOD $MODE $PHASE $VERBOSITY $CLASS \
                  $IFUPDOWN_d0 $IF_ADDRESS $IF_NETMASK $IF_DNS_SEARCH\" = \
                  \"d0 office inet static start post-up 0 auto post-up 192.0.2.5 255.255.255.0 \
-                 one two\"",
+                 one two\nthree\"",
             ),
             ("post-up", "test -z \"$HOME\""),
         ] {
@@ -1076,11 +1125,76 @@ mod tests {
             stanza,
         };
         let runner = runner(&mut net);
-        let full = complete(&stanza, &[]);
+        let full = complete(&stanza, b"d0", &[]);
         assert!(runner.hooks(&subject(&full), false));
         stanza.add(b"up", b"false");
-        let failing = complete(&stanza, &[]);
+        let failing = complete(&stanza, b"d0", &[]);
         assert!(!runner.hooks(&subject(&failing), false));
+    }
+
+    #[test]
+    fn an_address_counts_when_it_is_no_longer_tentative() {
+        let own: Ipv6Addr = "fe80::1".parse().unwrap();
+        let other: Ipv6Addr = "fd00::1".parse().unwrap();
+        let ready = |list: &[Address]| usable(list, |ip| ip.is_unicast_link_local());
+        assert!(!ready(&[]));
+        assert!(!ready(&[(own, 64, 0x20, 0xc0), (other, 64, 0, 0x80)]));
+        assert!(ready(&[(own, 64, 0x20, 0x80)]));
+    }
+
+    #[test]
+    fn a_needed_option_has_one_value() {
+        let mut net = Net::open().unwrap();
+        let mut runner = runner(&mut net);
+        for (method, options, up, needed, works) in [
+            (
+                "static",
+                &["mtu 1300", "mtu 1200"][..],
+                true,
+                &["mtu"][..],
+                false,
+            ),
+            ("static", &["mtu 1300", "mtu 1200"], false, &[], true),
+            (
+                "static",
+                &["gateway 192.0.2.1", "gateway 192.0.2.2"],
+                false,
+                &["gateway"],
+                true,
+            ),
+            // Only a gateway needs a metric.
+            ("static", &["metric 1", "metric 2"], true, &[], true),
+            ("manual", &["mtu 1300", "mtu 1300"], true, &["mtu"], false),
+            (
+                "manual",
+                &["dns-nameservers 192.0.2.1", "dns-nameservers 192.0.2.2"],
+                true,
+                &[],
+                true,
+            ),
+        ] {
+            let mut stanza = Stanza {
+                family: b"inet".to_vec(),
+                method: method.into(),
+                ..Stanza::default()
+            };
+            stanza.add(b"address", b"192.0.2.5/24");
+            for (name, value) in options.iter().filter_map(|o| o.split_once(' ')) {
+                stanza.add(name.as_bytes(), value.as_bytes());
+            }
+            let job = Job {
+                dev: b"d0",
+                stanza: &complete(&stanza, b"d0", &[]),
+                client: Client::Dhclient,
+                all: false,
+                vlan: None,
+                repeated: Default::default(),
+            };
+            let _ = job.commands(up);
+            assert_eq!(*job.repeated.needed.borrow(), needed, "{options:?}");
+            runner.up = up;
+            assert_eq!(runner.sound(&job), works, "{options:?}");
+        }
     }
 
     #[test]

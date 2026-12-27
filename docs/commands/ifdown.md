@@ -4,7 +4,7 @@
 
 Deconfigure network interfaces.
 
-Compared with **ifupdown 0.8.44**, the version in Debian 13, in all of its [21 test cases](../../userland/ifdown/suite).
+Compared with **ifupdown 0.8.44**, the version in Debian 13, in 21 of its [22 test cases](../../userland/ifdown/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

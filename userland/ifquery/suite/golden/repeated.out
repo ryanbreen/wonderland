@@ -1,0 +1,25 @@
+dns-nameservers: 192.0.2.1
+192.0.2.2
+mtu: 1400
+1300
+up: echo up
+address: 192.0.2.5
+broadcast: -
++
+netmask: 255.255.255.0
+address: 2001:db8::5
+autoconf: 0
+preferred-lifetime: 
+dad-attempts: 60
+dad-interval: 0.1
+netmask: 64
+2001:db8::6
+address: 2001:db8::7
+preferred-lifetime: 0
+autoconf: 0
+dad-attempts: 60
+dad-interval: 0.1
+netmask: 64
+local: 192.0.2.1
+preferred-lifetime: 
+hexaddress: c000:0201

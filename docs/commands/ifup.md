@@ -4,7 +4,7 @@
 
 Configure network interfaces.
 
-Compared with **ifupdown 0.8.44**, the version in Debian 13, in all of its [33 test cases](../../userland/ifup/suite).
+Compared with **ifupdown 0.8.44**, the version in Debian 13, in 33 of its [35 test cases](../../userland/ifup/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -28,7 +28,7 @@ An interface that is already configured is left alone, with a message. A VLAN su
 
 On SIGINT, SIGTERM, or SIGHUP, ifup waits for the command that is running, starts no other one, and records an interface that is not complete as not configured. A second signal ends the wait too. When nobody reads what ifup prints, it goes on, so the record stays right.
 
-When a command fails, ifup stops with that interface, records that it is not configured, and goes on with the next one. What the commands before it did stays, as with the original. A setting for IPv6 that [sysctl(8)](sysctl.md) refuses, or an MTU for IPv6 that is too small, or too large for the device, has its message and does not stop the interface, as with the original.
+When a command fails, ifup stops with that interface, records that it is not configured, and goes on with the next one. What the commands before it did stays, as with the original. A stanza that gives an option of its method twice, or that gives a tunnel an address which cannot work, is refused before any of its commands runs. A setting for IPv6 that [sysctl(8)](sysctl.md) refuses, or an MTU for IPv6 that is too small, or too large for the device, has its message and does not stop the interface, as with the original.
 
 ## Options
 
@@ -82,7 +82,7 @@ When a command fails, ifup stops with that interface, records that it is not con
 
 ## Limits
 
-Each file is limited to 1 MiB, and all files together to 65,536 lines. Interface names consist of letters, digits, and the characters `_` . : `-` + @ , %, because they become part of commands for the shell; bytes that are not ASCII are accepted too. The methods that [interfaces(5)](interfaces.5.md) lists as not supported end with a message. The program wpa\_supplicant(8) has no counterpart here.
+Each file is limited to 1 MiB, and all files together to 65,536 lines. Interface names consist of letters, digits, and the characters `_` . : `-` + @ , %, because they become part of commands for the shell; bytes that are not ASCII are accepted too. The commands that make a tunnel are those of the original, and need an [ip(8)](ip.md) that can make its kind. The program wpa\_supplicant(8) has no counterpart here.
 
 The original takes a name such as br.prod for a VLAN too, and ifdown then deletes that device. After a signal, it can leave an interface recorded as configured when the programs of if-up.d did not run, with `--ignore-errors`, or after a second signal.
 

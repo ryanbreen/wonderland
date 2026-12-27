@@ -46,6 +46,8 @@ When nobody reads what ifup prints, it goes on, so the record stays right.
 When a command fails, ifup stops with that interface, records that it is not
 configured, and goes on with the next one.
 What the commands before it did stays, as with the original.
+A stanza that gives an option of its method twice, or that gives a tunnel an address
+which cannot work, is refused before any of its commands runs.
 A setting for IPv6 that sysctl(8) refuses, or an MTU for IPv6 that is too small,
 or too large for the device, has its message and does not stop the interface, as
 with the original.
@@ -169,7 +171,8 @@ Each file is limited to 1 MiB, and all files together to 65,536 lines.
 Interface names consist of letters, digits, and the characters
 _ . : \- + @ , %, because they become part of commands for the shell; bytes
 that are not ASCII are accepted too.
-The methods that interfaces(5) lists as not supported end with a message.
+The commands that make a tunnel are those of the original, and need an ip(8) that can make
+its kind.
 The program wpa_supplicant(8) has no counterpart here.
 .PP
 The original takes a name such as br.prod for a VLAN too, and ifdown then

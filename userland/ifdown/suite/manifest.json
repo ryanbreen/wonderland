@@ -354,6 +354,43 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "tunnels",
+      "argv": [
+        "-nv",
+        "--force",
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "gre0",
+        "gre1",
+        "gre2",
+        "six0",
+        "six1",
+        "six2",
+        "six3",
+        "four0",
+        "four1",
+        "four2",
+        "four3",
+        "to0",
+        "to1",
+        "to2",
+        "can0",
+        "can1",
+        "ipx0",
+        "ipx1",
+        "ipx2",
+        "e0:1",
+        "e0:3",
+        "e0:2"
+      ],
+      "source": "gnu",
+      "fixture": "tunnels",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }
