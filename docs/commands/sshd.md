@@ -19,8 +19,8 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 40 of its [41 tes
 ## Usage
 
 ```
-sshd [-46DeGqTtV] [-C CONNECTION] ... [-c CERTIFICATE] ... [-f CONFIG] [-g TIME]
-     [-h HOST_KEY] ... [-o LINE] ... [-p PORT] ...
+sshd [-46DeGqTtV] [-C CONNECTION] ... [-c CERTIFICATE] ... [-E LOG] [-f CONFIG]
+     [-g TIME] [-h HOST_KEY] ... [-o LINE] ... [-p PORT] ...
 ```
 
 sshd accepts SSH version 2 connections. As the account that logged in, it runs shells, commands, and the sftp subsystem, and it forwards connections. A connection can have many sessions at once, as with ControlMaster of OpenSSH's ssh. It reads its settings from `/etc/ssh/sshd_config`, or from the file named with `-f`, and then the options on its command line, which win.
@@ -33,7 +33,9 @@ A session with a terminal gets a pseudoterminal owned by the account, and it is 
 
 A connection has two minutes to log in, or the time that LoginGraceTime gives. MaxStartups limits how many connections may be waiting to. An address whose logins fail again and again is refused for a while, as PerSourcePenalties says.
 
-Without `-D`, sshd binds its listeners, prepares its host key, and then detaches into a new session, so the command returns once they are ready. An address that it cannot listen on is reported, and sshd goes on with the others, if there are any. The detached server works in / with `/dev/null` for its standard input, output, and error, so its log is discarded. A service manager that supervises the server runs it with `-D`.
+Without `-D`, sshd binds its listeners, prepares its host key, and then detaches into a new session, so the command returns once they are ready. An address that it cannot listen on is reported, and sshd goes on with the others, if there are any. The detached server works in / with `/dev/null` for its standard input, output, and error, so without `-E` its log is discarded. A service manager that supervises the server runs it with `-D`.
+
+The file of PidFile has the process ID of the server while it runs. SIGTERM and SIGQUIT end the server, and it takes the file away. Connections that are open then go on. sshd does not read its configuration again at SIGHUP, as OpenSSH's does: it ends.
 
 Serving connections needs Linux or Breenix, and root. On other systems sshd reads its options, configuration, and host keys, and only `-t`, `-T`, and `-G` are useful.
 
@@ -93,8 +95,11 @@ no-user-rc, no-X11-forwarding, user-rc, and X11-forwarding change nothing, becau
 - **`-D`**\
   Stay in the foreground instead of detaching.
 
+- **`-E LOG`**\
+  Add the log to the end of the file LOG, which only its owner can read if it is new. What is wrong with an option, and a CONFIG that cannot be opened, still go to standard error.
+
 - **`-e`**\
-  Write the log to standard error. The log always goes there, so this option has no further effect.
+  Write the log to standard error. Without `-E`, the log always goes there, so this option has no further effect.
 
 - **`-f CONFIG`**\
   Read CONFIG instead of `/etc/ssh/sshd_config`. A missing CONFIG is an error. A missing default file leaves every setting at its default.
@@ -129,7 +134,7 @@ no-user-rc, no-X11-forwarding, user-rc, and X11-forwarding change nothing, becau
 - **`--help`**\
   Display usage information.
 
-The options `-d`, `-E`, `-i`, and `-u` of OpenSSH are refused.
+The options `-d`, `-i`, and `-u` of OpenSSH are refused.
 
 ### Options for tests
 

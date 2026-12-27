@@ -232,7 +232,7 @@ A certificate is a public key that an authority has signed, which is a key itsel
   The private KEY is in your agent (see [ssh-agent(1)](ssh-agent.md)), and KEY names the file of its public one.
 
 - **`-t ALGORITHM`**\
-  How a key of RSA signs: rsa-sha2-512, which is usual, or rsa-sha2-256.
+  How a key of RSA signs: rsa-sha2-512, which is usual, rsa-sha2-256, or ssh-rsa, whose SHA-1 only old programs still take.
 
 - **`-L`**\
   Print what is in each certificate of a file, or of the standard input for `-f` `-`. A certificate whose signature is wrong is not shown.
@@ -349,7 +349,7 @@ This is missing. Each of these options ends ssh-keygen with an error that says s
 - Keys in hardware: security keys (ed25519-sk, ecdsa-sk, `-K`, and `-w`), and tokens and smart cards (`-D`).
 - `-O` without `-r`, `-s`, or `-Y`, and `-U` without `-s` or `-Y` sign.
 - Signatures of files by security keys. `-Y` does not check them either.
-- Certificates that are signed with SHA-1 (`-t` ssh-rsa). `-L` does not show them either, and nor does it show those of security keys.
+- Certificates of security keys. `-L` does not show them either.
 
 It differs from the original here:
 

@@ -4,7 +4,7 @@
 
 Log in on another computer, and run commands there.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 20 of its [21 test cases](../../userland/ssh/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [21 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
 > **What's missing:** Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
@@ -283,6 +283,9 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
 - **`-x`**\
   Forward no windows of X. They are never forwarded.
 
+- **`-y`**\
+  Send messages to the log of the system, which journalctl or `/var/log` shows, and not to the terminal. SyslogFacility in [ssh\_config(5)](ssh_config.5.md) says where in it they go. What ssh says about its options, and all questions, stay on the terminal. `-E` is an error with it.
+
 - **`--help`**\
   Show a summary of the options.
 
@@ -330,14 +333,12 @@ This is missing. Each of these options ends ssh with an error that says so.
 
 - `-O` proxy
 - `-X` and `-Y`, when DISPLAY has a value. Without a display they do nothing, as with the original.
-- Logins with Kerberos (`-K`), keys of a token or a smart card (`-I`), tunnels (`-w`), and messages for the system log (`-y`).
+- Logins with Kerberos (`-K`), keys of a token or a smart card (`-I`), and tunnels (`-w`).
 
 These are missing too:
 
 - Keys of security devices (ed25519-sk and ecdsa-sk).
 - Keys that `ssh-add -h` of OpenSSH limits to some hosts. ssh does not tell the agent which host it is connected to, so the agent refuses to sign.
-- Algorithms with SHA-1, MD5, 3DES, CBC, or UMAC, the key exchange sntrup761x25519, and the groups 16 and 18 of Diffie-Hellman. `-Q` lists those that ssh has. A list with some that it lacks counts without them, and one with no other is an error.
-- A server that asks for a new password. The login fails, and says why.
 - The keywords that [ssh\_config(5)](ssh_config.5.md) names under [Limits](#limits).
 
 It differs from the original here:
@@ -348,17 +349,17 @@ It differs from the original here:
 - A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.
 - A forwarding on a shared connection gets no more than the command that asks for it and the master both allow, by PermitRemoteOpen, GatewayPorts, StreamLocalBindMask, and StreamLocalBindUnlink. With the original, only what the master allows counts.
 - When the master cannot do all that a session wants, and ssh makes a connection of its own, the master ends the forwardings that it had begun for that session. The original leaves them there, and those with a fixed port are in the way of the same ones on the new connection.
-- `-O` forward stops at the first forwarding that fails. The original tries the rest too.
+- `-O` forward with several forwardings prints the port that the server picked for `-R` 0 even when another of them failed. The original then keeps it to itself.
 - A master that went on although the host had another key than the known one (StrictHostKeyChecking no) gives a session only to a command that says no too. Others make connections of their own, which check the host. The original gives a session to each.
 - With ControlPersist, and with `-f` and `-N`, ssh waits for the answers to `-R` before it goes to the background, so that you see which port the server picked, or that it refused. The original does that only with ExitOnForwardFailure yes.
 - `-v` shows fewer lines, and \~# fewer facts about each connection.
 - An ssh:// address can have an IPv6 address in brackets, which the original refuses.
 - When a host has several addresses, ssh tries the next one a quarter of a second after one that does not answer, and ConnectTimeout counts once for all of them. The original waits for the end of the first attempt, and its ConnectTimeout counts for each address.
-- A server that says SSH-2.1 is refused. The original goes on with it.
 - When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it has, as if that were all, and the command on the server can take a part of a file for the whole.
 - A name of a user with a \$ is an error. In a ProxyCommand, a LocalCommand, or a Match exec with %r, your shell would expand it, and someone who gives you an address could add options with it.
 - A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
-- `-G` shows a list of algorithms without those that ssh lacks.
+- `-G` shows a list of algorithms without those that ssh lacks, which are the ones for security devices.
+- When a server wants a new password, the end of the input (ctrl-D) in place of that password ends the request. The original then sends an empty one, although it says that this is how to quit.
 - A program that reads nothing for 10 minutes from a forwarded connection that the server has closed loses the rest. The original waits without an end.
 
 ### Two programs and one known\_hosts

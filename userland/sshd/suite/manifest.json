@@ -389,7 +389,7 @@
         "-h",
         "key"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "config"
     },
     {
