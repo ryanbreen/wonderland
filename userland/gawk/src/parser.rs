@@ -60,11 +60,16 @@ pub enum Expr {
     /// An assignment that is a whole condition, which lint warns about when it
     /// runs. A program to print has only the assignment.
     Tested(Box<Expr>),
+    /// An expression on another line than what it is a part of. Only the debugger, which
+    /// follows the lines, gets a program that has them.
+    At(usize, Box<Expr>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stmt {
     Located(Spot, Box<Stmt>),
+    /// A return that belongs to no function, because the debugger's user wrote it.
+    Refused,
     /// The end of a block, in a program to print.
     Close(usize),
     Expr(Expr),
@@ -369,6 +374,9 @@ struct Parser<'a> {
     action: &'static str,
     /// Each division by a constant zero, as an error to print.
     zeros: Vec<String>,
+    /// For the debugger, the line of what the next expression is a part of, or 0 if that is
+    /// not known.
+    around: Option<usize>,
 }
 
 impl<'a> Parser<'a> {
@@ -950,7 +958,38 @@ impl<'a> Parser<'a> {
     }
 
     fn expression(&mut self, min: u8, printing: bool) -> Parsed<Expr> {
+        if self.around.is_none() {
+            return self.operation(min, printing).map(|found| found.0);
+        }
+        let around = self.around;
+        let (e, line) = self.operation(min, printing)?;
+        self.around = around;
+        Ok(self.placed(e, line, around))
+    }
+    /// The line of the token, if the debugger is to know it.
+    fn here(&mut self) -> usize {
+        if self.around.is_none() {
+            return 0;
+        }
+        let line = self.spot().line;
+        self.around = Some(line);
+        line
+    }
+    /// E, which is on LINE, as a part of what is on the line AROUND.
+    fn placed(&self, e: Expr, line: usize, around: Option<usize>) -> Expr {
+        // Patterns and lists are read by what is around them.
+        let whole = matches!(e, Expr::Regex(_) | Expr::Tuple(_))
+            || matches!(&e, Expr::Unary(op, _) if op == "@");
+        if whole || around.is_none_or(|around| around == line) {
+            return e;
+        }
+        Expr::At(line, Box::new(e))
+    }
+
+    /// Read an expression. Its line is that of the operator that comes last.
+    fn operation(&mut self, min: u8, printing: bool) -> Parsed<(Expr, usize)> {
         self.enter()?;
+        let mut line = self.here();
         let mut grouped = self.tok == "(";
         let typed = std::mem::take(&mut self.typed);
         if self.tok == "@" && self.rest[1..].starts_with('/') {
@@ -958,7 +997,7 @@ impl<'a> Parser<'a> {
                 return Err("syntax error".into());
             }
             self.depth -= 1;
-            return self.atom(printing);
+            return Ok((self.atom(printing)?, line));
         }
         let mut left = self.atom(printing)?;
         // Left-associative chains create nested evaluation and drop frames
@@ -1015,6 +1054,15 @@ impl<'a> Parser<'a> {
             } else {
                 power
             };
+            // The operands were joined, or are the name of an array or a variable, on the line
+            // of the left one.
+            if !matches!(power, 1 | 9 | 14 | 16) && self.around.is_some() {
+                let operator = self.here();
+                left = self.placed(left, line, Some(operator));
+                line = operator;
+            } else if power == 1 {
+                line = self.here();
+            }
             if op == "in" {
                 left = self.member(left)?;
                 continue;
@@ -1068,7 +1116,7 @@ impl<'a> Parser<'a> {
                         },
                         printing,
                     )?;
-                    if matches!(right, Expr::Regex(_)) && !grouped {
+                    if matches!(right.bare(), Expr::Regex(_)) && !grouped {
                         let what = match power {
                             1 => "assignment",
                             7 => "comparison",
@@ -1104,7 +1152,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.depth -= 1;
-        Ok(left)
+        Ok((left, line))
     }
     /// Assign to TO, which is the right side of a comparison or a condition.
     fn assignment(&mut self, to: Expr, printing: bool) -> Parsed<Expr> {
@@ -1219,6 +1267,7 @@ impl<'a> Parser<'a> {
     fn statement(&mut self) -> Parsed<Vec<Stmt>> {
         self.enter()?;
         self.lines();
+        self.here();
         let result = match self.tok {
             "{" => self.block()?,
             ";" => {
@@ -1266,6 +1315,7 @@ impl<'a> Parser<'a> {
                 let mut arms = Vec::new();
                 let mut no = loop {
                     let spot = self.spot();
+                    self.here();
                     self.pop();
                     let test = self.test()?;
                     let mut yes = self.branch()?;
@@ -1341,9 +1391,14 @@ impl<'a> Parser<'a> {
                         None
                     } else {
                         self.note("case")?;
+                        let line = self.here();
                         self.need("case")?;
                         let label = self.label()?;
-                        if let Some(value) = self.constant(&label) {
+                        let label = match self.around {
+                            Some(_) => Expr::At(line, Box::new(label)),
+                            None => label,
+                        };
+                        if let Some(value) = self.constant(label.bare()) {
                             if !seen.insert(Some(value.clone())) {
                                 let value = value.as_slice().diagnostic();
                                 twice.get_or_insert(format!("case values in switch body: {value}"));
@@ -1379,6 +1434,8 @@ impl<'a> Parser<'a> {
                 self.pop();
                 let body = self.body()?;
                 self.lines();
+                // The body ends on another line.
+                self.around = self.around.map(|_| 0);
                 self.need("while")?;
                 // Nothing has to separate this from the next statement.
                 return Ok(Stmt::Do(body, self.test()?));
@@ -1561,6 +1618,7 @@ impl<'a> Parser<'a> {
         self.between_rules(false)?;
         while !self.tok.is_empty() {
             let start = self.at();
+            self.here();
             if self.tok == "@" && self.directive() {
                 self.namespace()?;
                 if !self.cfg.implied.contains(&start) {
@@ -1694,6 +1752,13 @@ impl<'a> Parser<'a> {
 }
 
 impl Expr {
+    /// What this is, wherever it stands.
+    pub fn bare(&self) -> &Self {
+        match self {
+            Self::At(_, e) => e,
+            e => e,
+        }
+    }
     /// The name, if this is a variable.
     pub fn variable(&self) -> Option<&str> {
         match self {
@@ -1703,7 +1768,7 @@ impl Expr {
     }
 }
 fn lvalue(e: &Expr) -> bool {
-    matches!(e, Expr::Var(_) | Expr::Field(_) | Expr::Index(_, _))
+    matches!(e.bare(), Expr::Var(_) | Expr::Field(_) | Expr::Index(_, _))
 }
 fn redirect(s: &str) -> bool {
     matches!(s, ">" | ">>" | "|" | "|&")
@@ -1843,6 +1908,7 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         action: "",
         space: false,
         zeros: Vec::new(),
+        around: (cfg.debug.is_some() && !keep).then_some(0),
     };
     p.scan(source);
     let parsed = p.program().map_err(|err| complaint(cfg, &p, &err));
@@ -1865,7 +1931,7 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
 /// Is E a constant to divide by that is refused before the program runs? With -M, that is
 /// only a whole number.
 fn zero(e: &Expr, big: bool) -> bool {
-    match e {
+    match e.bare() {
         Expr::Num(n) => n.parse() == Ok(0.) && !(big && n.contains(['.', 'e', 'E'])),
         Expr::Unary(op, e) => op == "-" && zero(e, big),
         _ => false,
@@ -1884,7 +1950,7 @@ const NAMESPACE: u64 = 1 << 56;
 
 /// Whether E is a text that is known before the program runs.
 fn constant(e: &Expr) -> bool {
-    match e {
+    match e.bare() {
         Expr::Str(_) | Expr::Num(_) => true,
         Expr::Unary(op, a) => op == "-" && matches!(**a, Expr::Num(_)),
         Expr::Binary(op, a, b) => op == " " && constant(a) && constant(b),
@@ -1896,7 +1962,7 @@ fn constant(e: &Expr) -> bool {
 /// effect in fewer expressions than there are: it takes a concatenation, a
 /// choice, and the counts of records and fields for something that acts.
 fn effectless(e: &Expr) -> bool {
-    match e {
+    match e.bare() {
         Expr::Num(_) | Expr::Str(_) | Expr::Regex(_) => true,
         Expr::Var(id) => !matches!(id.as_str(), "NF" | "NR" | "FNR"),
         Expr::Field(e) => effectless(e),
@@ -2132,7 +2198,8 @@ fn first_line(body: &[Stmt]) -> usize {
         _ => 1,
     }
 }
-fn statements<'a>(body: &'a [Stmt], mut line: usize, f: &mut dyn FnMut(&'a Expr, usize)) {
+/// Show F the expressions of these statements, and the line of each.
+pub fn statements<'a>(body: &'a [Stmt], mut line: usize, f: &mut dyn FnMut(&'a Expr, usize)) {
     for mut stmt in body {
         while let Stmt::Located(spot, inner) = stmt {
             line = spot.line;
@@ -2182,6 +2249,7 @@ fn expressions<'a>(e: &'a Expr, line: usize, f: &mut dyn FnMut(&'a Expr, usize))
         Expr::Field(a) | Expr::Unary(_, a) | Expr::Paren(a) | Expr::Tested(a) => {
             expressions(a, line, f)
         }
+        Expr::At(line, a) => expressions(a, *line, f),
         Expr::Index(a, args) => {
             expressions(a, line, f);
             args.iter().for_each(|e| expressions(e, line, f));

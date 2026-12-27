@@ -4,7 +4,7 @@
 
 Retrieve files over HTTP, HTTPS, FTP, and FTPS.
 
-Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 239 of its [248 test cases](../../userland/wget/suite).
+Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 239 of its [249 test cases](../../userland/wget/suite).
 
 > [!NOTE]
 > **What's missing:** Servers with TLS 1.1 or older, unless you ask for that version by name. [Limits](#limits) has more.
@@ -63,7 +63,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Save files below DIR, and make it if needed.
 
 - **`-nc`**, **`--no-clobber`**\
-  Skip a download whose local file exists, and send no request for it. A recursive run still follows the links of that file if its name ends in `.html`, `.htm`, or `.css` before any query. For the index.html of a directory whose URL lacks the final slash it does ask an HTTP server, for the type of the page and for the URL that the links start from. With `-O` the run ends with status 1. GNU wget forgets this option when `-k` is there too, and gets every file again.
+  Skip a download whose local file exists, and send no request for it. A recursive run still follows the links of that file if its name ends in `.html`, `.htm`, or `.css` before any query. For the index.html of a directory whose URL lacks the final slash it does ask an HTTP server, for the type of the page and for the URL that the links start from. With `-O` the run ends with status 1. This option does nothing, and a warning says so, together with `-k` or `--convert-file-only`: the run gets every file again.
 
 - **`--backups[=N]`**\
   Move a file that exists to FILE.1 before writing it again, and FILE.1 to FILE.2, up to N. A file that `-c` continues stays where it is, where GNU wget moves it and saves only the rest. A directory never moves. When one has the name of FILE, or is in the way of a file that has to move, the download fails and nothing moves. GNU wget loses the older FILE when a directory has the name of FILE.1. A file that this run writes itself, such as its log, does not move or make room either, and the download fails with status 3. GNU wget moves it.
@@ -257,7 +257,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Start no further file for `-r` or `-i` after more than SIZE bytes of file data have arrived. The current file is completed, and URLs on the command line are always retrieved. The text of an error that `--content-on-error` saves does not count, as in GNU wget. The suffixes k, m, g, and t stand for powers of 1024. Use 0 or inf for no limit.
 
 - **`-r`**, **`--recursive`**\
-  Follow same-origin links to depth five and create directories under the server name. Scan href, src, and CSS `url()` references. An escape in a reference of a style sheet, such as "a\\20 b" or "a\\(b", is the character that it stands for, where GNU wget asks for a name with the backslash. After a redirect from HTTP to HTTPS on the same host, accept links to both. What came already is not asked for again, also when a redirect led to it. A reply without a media type counts as an HTML page. For FTP, walk listings in the form of ls `-l`, of Windows, or of OpenVMS, where a file goes by its name without a version, which is the newest one. Any other form, such as that of OS/400 or EPLF, is an error with status 8, where GNU wget finds no files. An entry whose name has a slash is left out.
+  Follow same-origin links to depth five and create directories under the server name. Scan href, src, and CSS `url()` references. An escape in a reference of a style sheet, such as "a\\20 b" or "a\\(b", is the character that it stands for, where GNU wget asks for a name with the backslash. A tag in the text of a script counts too, and a base holds for the links up to the next one. In a broken page, a tag ends where the next one starts, one without its end is none, and a value in quotes that has both a line break and \< or > is taken for one that lost its closing quote, so its tag is none either. All of this is as in GNU wget, but a tag of more than 1 MiB is always one, and a comment of that length without an end hides the rest of the page. After a redirect from HTTP to HTTPS on the same host, accept links to both. What came already is not asked for again, also when a redirect led to it. A reply without a media type counts as an HTML page. For FTP, walk listings in the form of ls `-l`, of Windows, or of OpenVMS, where a file goes by its name without a version, which is the newest one. Any other form, such as that of OS/400 or EPLF, is an error with status 8, where GNU wget finds no files. An entry whose name has a slash is left out.
 
   When a page shares its name with a directory, as /docs and /docs/intro do, store the page as docs/index.html. If the download already stored another page there, add the first free number, as in docs/index.html.1. This never replaces a file, so a later run stores that page under another number. Only pages of the current download move out of the way of a directory. Any other file there stays and is an error, where GNU wget can remove it.
 
@@ -497,7 +497,7 @@ The log is that of GNU wget 1.25.0, with these differences. With `-d` it leaves 
 
 A download over FTP that goes on from a part of a file, and whose size the server does not give, shows no percentage. An address that has not answered when the next one starts gets the words "no answer yet." A Digest answer has its fields in another order. A `-k` run with `-K` does not touch a page that an earlier run converted and that is still current.
 
-The first base of a page counts, as in browsers, and not the last one, and a URL in quotes in a refresh has no quotes. A link in the text of a script does not count, and a converted link has %XX for each byte that a URL cannot have, and keeps its fragment in a style sheet. An apostrophe in it is escaped in an attribute between apostrophes, which it ends in a page that GNU wget converted. In CSS it also has %XX for quotes, parentheses, and angle brackets, and a fragment alone stays as it is, as it is one of the document that has the style.
+A URL in quotes in a refresh has no quotes, and a number such as &#233; in a link is its character. In a style attribute, &quot; is a quote. A converted link has %XX for each byte that a URL cannot have, and keeps its fragment in a style sheet. An apostrophe in it is escaped in an attribute between apostrophes, which it ends in a page that GNU wget converted. In CSS it also has %XX for quotes, parentheses, and angle brackets, and a fragment alone stays as it is, as it is one of the document that has the style.
 
 A run that finds a file current or complete still follows the links in it, and a page whose name turns out to be that of a directory keeps its place as index.html there. With `-O` a robots.txt file still counts. A page that /robots.txt leads to is saved under its own name too, where a link to it opens robots.txt after GNU wget.
 

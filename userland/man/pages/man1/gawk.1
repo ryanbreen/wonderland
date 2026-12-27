@@ -73,6 +73,10 @@ of each part that ran. After a pattern or a condition comes the number of
 times it held. With \-o as well, only the profile is written, to the file named
 last.
 .TP
+.B \-D[FILE], \-\-debug[=FILE]
+Run a program that comes from \-f under the debugger, which reads commands from the terminal, from
+standard input, or from FILE. See DEBUGGING.
+.TP
 .B \-g, \-\-gen\-pot
 Write a template with the strings marked for translation, _"text" and the
 arguments of dcgettext and dcngettext, and do not run the program.
@@ -82,7 +86,8 @@ print @f(x). @/re/ is a pattern to keep in a variable, and typeof() calls it
 regexp. SYMTAB holds the
 global variables by name, and FUNCTAB the functions. PROCINFO describes the
 process, with its groups as group1, group2, and so on. PROCINFO["prec_min"] and
-PROCINFO["prec_max"] are the bounds of PREC. @namespace "ns" puts the names that follow it in ns, and ns::name
+PROCINFO["prec_max"] are the bounds of PREC. PROCINFO["errno"] is the system's number for the reason in
+ERRNO, or 0 for one that is gawk's own. @namespace "ns" puts the names that follow it in ns, and ns::name
 reaches them from elsewhere. Parameters and names in capitals stay outside. The
 functions that gawk adds to awk, such as strftime() and gensub(), are called
 awk::strftime() there, because strftime alone is a name of the program's own. In
@@ -302,6 +307,82 @@ A file called inplace or inplace.awk in a folder of AWKPATH, which starts with
 the current folder, is read instead of this library. Use
 \-i /usr/share/awk/inplace.awk where others can create files: that always means
 this library, and the file need not exist.
+.SH DEBUGGING
+With \-D the program waits for the command run. It stops before a line with a breakpoint, or when a
+value that is watched changes, and then takes commands until one of them lets it go on. A command can
+be cut short while no other one starts so. An empty line at the terminal repeats list, step, next,
+and continue. Behind # is a comment. PLACE is a line, as in 12 or lib.awk:12, or a function. A line without
+a file is one of the file shown last, which is the program itself before run, not a file that it includes.
+\-o and \-p do nothing with \-D. ITEM is
+a variable, an element such as n["a"], or a field such as $1, as the selected function sees it. A
+CONDITION is an expression in double quotes.
+.TP
+.B break [PLACE] ["CONDITION"], tbreak [PLACE] ["CONDITION"]
+Stop at PLACE each time, or only once. Without PLACE, that is where the selected function goes on.
+.TP
+.B clear [PLACE], delete [N | N\-M]..., disable [N | N\-M]...
+Delete the breakpoints at PLACE or those with these numbers, or keep them without use. delete and
+disable alone mean all.
+.TP
+.B enable [once | del] [N | N\-M]...
+Use breakpoints again: with once for one stop, and with del until they are deleted at their next stop.
+.TP
+.B condition N ["CONDITION"], ignore N COUNT
+Stop at breakpoint or watchpoint N only if CONDITION holds, or always without one. Pass breakpoint N
+COUNT times first.
+.TP
+.B commands [N]
+Run the commands on the next lines, up to one with end, when breakpoint or watchpoint N stops the
+program, or the last one that was made. If silent is among them, the stop itself is not shown.
+.TP
+.B watch ITEM ["CONDITION"], unwatch [N]...
+Stop when the value of ITEM changes, or for an array when it has more or fewer elements. unwatch ends
+that.
+.TP
+.B run, continue [N]
+Start the program, or start it again, always in the folder where the session began. Go on to the next
+stop, and pass this breakpoint N times.
+.TP
+.B step [N], next [N], until [PLACE]
+Go on to the next line, N times. step goes into the functions that are called, and next runs them to
+their end. until goes on to a later line, or to PLACE, or until the function returns.
+.TP
+.B finish, return [VALUE]
+Go on until the selected function has returned, and show what it gives. Or leave it at once with VALUE.
+.TP
+.B backtrace [N], where [N], frame [N], up [N], down [N]
+Show the functions that are active, where a negative N means the outermost ones. Select one of them,
+where 0 is the innermost, and up goes to its caller.
+.TP
+.B print ITEM..., printf FORMAT[,ITEM]..., set ITEM = VALUE
+Show values, and with @NAME all the elements of an array. Print them with a format. Give ITEM a number,
+or a string in double quotes.
+.TP
+.B display [ITEM], undisplay [N]...
+Show ITEM at every stop, or no longer.
+.TP
+.B eval """STATEMENTS""", eval [NAME[,NAME]...]
+Run statements of the language where the program stands. Without them, they are on the next lines, up
+to one with end, and each NAME is a variable of their own.
+.TP
+.B list [\- | + | PLACE | N\-M]
+Show lines of the program, with :b at a breakpoint and => at the line that comes next.
+.TP
+.B info KIND
+Tell of args, break, display, frame, functions, locals, source, sources, variables, or watch.
+.TP
+.B option [NAME[=VALUE]]
+Show or set history_size, listsize, which is how many lines list shows, outfile, where the program
+prints, prompt, save_history, and save_options.
+.TP
+.B save FILE, source FILE, help [COMMAND], quit
+Write the commands that were typed to a file, run the commands of a file, describe a command, or leave.
+.PP
+The status is that of the program if it ran to its end, and 0 after quit if it did not. It is 2 when
+standard input ends without quit. At a terminal, lines are edited as in bash, Tab completes the names
+of commands, functions, and variables, and quit leaves the lines in .gawk_history and the options in
+\&.gawkrc of the folder where the session began, for the next session there. Only the user can read these
+files.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_TIME ", " LANG
@@ -334,13 +415,26 @@ There, a process that fork() made ends a TCP connection for the old one too when
 An empty datagram is the end of the input, but a server passes over one that comes first, where the
 original ends there too.
 .PP
-\-D
- (\-\-debug) and \-I (\-\-trace) are refused, and so are modules not listed
-here. \-r, \-O, and \-s do not change evaluation.
+\-I (\-\-trace) is refused, and so are modules not listed here. In the debugger, dump, stepi, nexti, and
+trace on stay refused for good, because the names of the inner instructions that they print are
+described nowhere. \-r, \-O, and \-s do not change evaluation.
 There are no message catalogs, so a string marked for translation stands for
 itself. A program to print keeps comments, but not a line broken inside a
 statement, and a library read with \-i appears as part of it. Inside a name space, the
 original prints awk::gensub() as gensub(), which is another function there.
+.PP
+In the debugger, a condition and the text of eval that have an error are refused with a message, and
+the session goes on. The original can end or crash there, and also at return from a function that a sort
+calls to compare, which ours refuses. In eval and in a condition, next, nextfile, and exit do nothing but
+say so, also in the functions called there, and getline without a file says so and gives 0. A return
+outside of a function is refused in the same way.
+A watch of NR, FNR, or NF stops when a record is read, which the original passes over. Of a .gawkrc, only
+the lines with option count, and not outfile, because the folder can be someone else's. For the same reason,
+\&.gawk_history and .gawkrc are not written where a symbolic link, a file with a second name, or a file of
+another user has that name, and a warning says so. The original writes through a link.
+A value from the input that looks like a number is shown as one, where the original shows its text until the
+program has used it as a number. With \-M, a whole number that a command has without a point and an exponent keeps
+all its digits, as in the program, where the original rounds it to PREC. The words of help are ours.
 .PP
 A pattern of fnmatch() cannot name an equivalence class with accented letters, so [[=e=]] matches e
 alone.
@@ -498,6 +592,13 @@ gawk -l rwarray 'BEGIN {reada("totals", n)} {n[$1]++} END {writea("totals", n)}'
 Print the square root of two with 50 digits.
 .EX
 gawk -M -v PREC=200 'BEGIN {printf "%.50f\en", sqrt(2)}'
+.EE
+.PP
+Stop at line 3 of a program for a record with a negative amount, and show the total before it. The
+commands are in find.gdb.
+.EX
+printf 'break 3 "$2 < 0"\enrun\enprint total $0\enquit\en' > find.gdb
+gawk -Dfind.gdb -f sum.awk accounts
 .EE
 .SH SEE ALSO
 awk(1), sed(1)

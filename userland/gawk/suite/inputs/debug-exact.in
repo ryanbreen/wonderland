@@ -1,0 +1,28 @@
+b 3
+r
+p u v w
+watch x
+c
+unwatch
+n
+n
+p y z
+set x = 0xffffffffffffffff
+eval "print x"
+set x = -0x20000000000001
+eval "print x"
+printf "%d %d\n", 0xffffffffffffffff, 0x20000000000001
+set x = 1e23
+set ROUNDMODE = "Z"
+set PREC = 53
+eval "y = 0.1; v = y + 1"
+p y v
+set x = 9007199254740993e0
+eval "print x"
+set ROUNDMODE = "U"
+set x = -9007199254740993e0
+eval "print x"
+set x = 9007199254740993.0
+eval "print x"
+set x = -0
+q

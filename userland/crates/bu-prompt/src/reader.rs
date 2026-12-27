@@ -61,7 +61,7 @@ pub enum Typed {
 
 pub struct Reader {
     pub editor: Editor,
-    history: History,
+    pub history: History,
     /// What came with the interrupt key, and no one has looked at yet.
     ahead: VecDeque<u8>,
     /// Whether the modes of the terminal are those of readline(3).

@@ -11,6 +11,7 @@ use super::{
     vm::Vm,
     ByteSlice, OsStr, OsStrExt, OsStringExt, Res,
 };
+use bu_num::Context;
 use std::{cell::RefCell, fs, io::Write, rc::Rc};
 use Value::*;
 
@@ -50,6 +51,36 @@ pub(super) fn quoted(s: &[u8]) -> String {
     }
     out.push('"');
     out
+}
+
+/// What a variable holds, for -d and for the debugger.
+/// EXACT is the setting of -M.
+pub(super) fn shown(v: &Value, exact: Option<Context>) -> String {
+    // The command line can give a number.
+    let read = v.is_input().then(|| v.numeric()).flatten();
+    if let (Some(context), true) = (exact, read.is_some() || matches!(v, Num(_) | Big(_))) {
+        return syntax(&v.exact(context).listed(context.round));
+    }
+    let number = read.map(Num);
+    let v = number.as_ref().unwrap_or(v);
+    match (v.array(), v.bytes(), v) {
+        (Some(a), ..) => format!("array, {} elements", a.borrow().len()),
+        (_, Some(s), Pattern(_)) => format!("@/{}/", syntax(s)),
+        (_, _, Bool(b)) => u8::from(*b).to_string(),
+        (_, Some(s), _) => quoted(s),
+        (_, _, Num(n)) => {
+            let mut text = Vec::new();
+            if n.fract() == 0. && n.abs() < 1e16 && (*n != 0. || n.is_sign_positive()) {
+                text.extend_from_slice(&v.plain());
+            } else {
+                float(&mut text, *n, b'g', 17);
+            }
+            syntax(&text)
+        }
+        (_, _, Big(n)) => syntax(&n.plain()),
+        (_, _, Blank | Absent) => "uninitialized scalar".into(),
+        _ => "untyped variable".into(),
+    }
 }
 
 fn array(table: Table) -> Value {
@@ -105,7 +136,7 @@ impl Vm {
         self.globals[NF as usize] = Num(nf as f64);
         Ok(())
     }
-    fn functions(&self) -> Vec<String> {
+    pub(super) fn functions(&self) -> Vec<String> {
         let old = |s: &&&str| !self.cfg.traditional || !parser::NEW.contains(*s);
         let builtins = modules::BUILTINS.iter().filter(old);
         let own = self.code.functions.iter().map(|f| f.name.clone());
@@ -203,28 +234,7 @@ impl Vm {
             .map(|(name, size)| (name, format!("array, {size} elements")))
             .into();
         for (name, v) in self.variables() {
-            // The command line can give a number.
-            let number = v.is_input().then(|| v.numeric()).flatten().map(Num);
-            let v = number.as_ref().unwrap_or(v);
-            let text = match (v.array(), v.bytes(), v) {
-                (Some(a), ..) => format!("array, {} elements", a.borrow().len()),
-                (_, Some(s), Pattern(_)) => format!("@/{}/", syntax(s)),
-                (_, _, Bool(b)) => u8::from(*b).to_string(),
-                (_, Some(s), _) => quoted(s),
-                (_, _, Num(n)) => {
-                    let mut text = Vec::new();
-                    if n.fract() == 0. && n.abs() < 1e16 {
-                        text.extend_from_slice(&v.plain());
-                    } else {
-                        float(&mut text, *n, b'g', 17);
-                    }
-                    syntax(&text)
-                }
-                (_, _, Big(n)) => syntax(&n.plain()),
-                (_, _, Blank | Absent) => "uninitialized scalar".into(),
-                _ => "untyped variable".into(),
-            };
-            lines.push((name, text));
+            lines.push((name, shown(v, self.exact)));
         }
         lines.sort_unstable();
         let lines = lines.iter().map(|(name, text)| format!("{name}: {text}\n"));

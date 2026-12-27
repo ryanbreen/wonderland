@@ -1,0 +1,13 @@
+eval "n = 100; print n > \"before\"; fails(n)"
+r
+eval "show(\"before\")"
+eval "print \"kept\" > \"after\"; print \"piped\" | \"read l; echo $l > pipe\""
+r
+eval "show(\"after\"); show(\"pipe\")"
+b 15
+r
+c
+eval "IGNORECASE = 1"
+c
+c
+q

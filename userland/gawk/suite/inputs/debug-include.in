@@ -1,0 +1,21 @@
+info source
+info sources
+l
+b 5
+clear 6
+l twice
+info source
+b 6
+info break
+r
+l
+info source
+c
+info source
+until 6
+c
+info source
+l
+b 4
+info break
+q
