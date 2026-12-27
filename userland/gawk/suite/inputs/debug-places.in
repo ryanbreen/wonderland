@@ -1,0 +1,42 @@
+info sources
+info functions
+l lib.awk:1
+l
+info source
+b p.awk:12
+b lib.awk:2
+b nosuch
+b 99
+tbreak p.awk:21
+b p.awk:21 "nosuch == 1"
+l fact
+disable 2-3
+ignore 1 1
+condition 2 "b == 2"
+condition 5
+enable 2-3
+info break
+r
+bt
+frame 1
+info locals
+up
+info frame
+l
+b
+clear
+down
+info frame
+enable
+delete 5
+c
+info break
+c
+clear p.awk:12
+clear p.awk:12
+clear fact
+c
+bt 1
+info args
+info display
+q

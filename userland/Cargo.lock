@@ -3914,6 +3914,7 @@ dependencies = [
  "bu-nls",
  "bu-num",
  "bu-opt",
+ "bu-prompt",
  "bu-regex",
  "bu-sys",
  "bu-time",

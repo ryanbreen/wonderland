@@ -1,0 +1,34 @@
+p v x nosuch $0 list
+watch total "total > 5"
+watch $1
+watch list["a"]
+display x
+b fact
+r
+display n
+display @list
+info watch
+c
+unwatch 3
+undisplay 9
+p n $1 $2 $5 @list list["b"] list["c"] fact
+set n = -2.5
+set $2 = "two\tnew"
+set list["c"] = 0x1F
+set fact = 1
+p $0 n NF @list
+printf "%s|%05.1f|%s\n", $2, n, list["a"]
+delete 3
+eval "x += 10; print fact(2), n, x; k[x]"
+eval a, b
+a = x
+b = a * 2
+print a, b
+if (b) next
+end
+p @k a
+unwatch
+info watch
+undisplay
+info display
+q

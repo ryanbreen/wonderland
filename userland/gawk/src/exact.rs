@@ -420,10 +420,14 @@ impl Exact {
         if !self.has_fraction() {
             return self.digits();
         }
-        let count = n.precision() * 3 / 10 + 2;
-        let mut text = Vec::new();
-        general(&mut text, n, b'g', count, Round::Nearest, false);
-        Text::Own(text)
+        Text::Own(rounded(n, n.precision() * 3 / 10 + 2))
+    }
+    /// The number as a variable list shows it: a fraction has only the digits of a double.
+    pub(super) fn listed(&self) -> Text<'static> {
+        match self {
+            Float(n) if n.is_finite() => Text::Own(rounded(n, 17)),
+            _ => self.digits(),
+        }
     }
 
     /// The order of two numbers. NaN has none.
@@ -679,6 +683,11 @@ pub(super) fn float(
     }
     out.extend_from_slice(places);
     out.extend_from_slice(end.as_bytes());
+}
+fn rounded(n: &Float, digits: usize) -> Vec<u8> {
+    let mut text = Vec::new();
+    general(&mut text, n, b'g', digits, Round::Nearest, false);
+    text
 }
 fn general(
     out: &mut Vec<u8>,

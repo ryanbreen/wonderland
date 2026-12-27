@@ -1,0 +1,35 @@
+commands
+b 12
+commands
+silent
+p n
+foo
+c
+end
+watch total
+commands 2
+info watch
+end
+tbreak 26
+r
+c
+source more.gdb
+c
+c
+c
+info break
+bt
+silent
+r
+p total
+option listsize=3
+option listsize
+option nosuch
+option nosuch=1
+l 5
+l -
+l 3-4
+save x
+help nosuch
+q now
+q

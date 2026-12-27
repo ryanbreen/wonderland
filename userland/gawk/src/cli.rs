@@ -22,7 +22,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Config {
     pub version: &'static str,
     pub source: String,
@@ -45,6 +45,8 @@ pub struct Config {
     pub pretty: Option<OsString>,
     pub profile: Option<OsString>,
     pub pot: bool,
+    /// Run the program under the debugger, with the commands of a file if it is not empty.
+    pub debug: Option<OsString>,
     pub lint: Lint,
     /// Modules loaded with -l or @load, and libraries read with -i or @include.
     pub modules: Vec<String>,
@@ -57,6 +59,8 @@ pub struct Config {
     /// Program files, and the file and line of each line of the source. The
     /// first file is the command line.
     pub files: Vec<String>,
+    /// What each of these files holds.
+    pub texts: Vec<String>,
     pub lines: Vec<(usize, usize)>,
     /// Whether the last source ended within a line.
     pub cut: bool,
@@ -184,7 +188,12 @@ const OPTIONS: &[(char, &str, Arg, &str)] = &[
     ('O', "optimize", Flag, "Allow optimization (default)"),
     ('s', "no-optimize", Flag, "Interpret without optimization"),
     ('l', "load", Required, "Load a module of functions"),
-    ('D', "debug", Optional, "Request the debugger (unavailable)"),
+    (
+        'D',
+        "debug",
+        Optional,
+        "Debug the program, with commands from a file or from standard input",
+    ),
     (
         'p',
         "profile",
@@ -284,6 +293,7 @@ struct Sources {
     /// The place behind the first @load.
     load: Option<String>,
     files: Vec<String>,
+    texts: Vec<String>,
     lines: Vec<(usize, usize)>,
     cut: bool,
 }
@@ -393,8 +403,13 @@ impl Sources {
             Box::new(fs::File::open(&path).map_err(open)?)
         };
         file.read_to_end(&mut src).map_err(unreadable)?;
+        let file = self.files.len();
         self.files.push(name.as_bytes().diagnostic().to_string());
-        self.append(&syntax(&src), self.files.len() - 1, depth)
+        let text = syntax(&src);
+        self.append(&text, file, depth)?;
+        self.texts.resize(self.files.len(), String::new());
+        self.texts[file] = text;
+        Ok(())
     }
 
     fn append(&mut self, src: &str, file: usize, depth: usize) -> Result<(), Vec<u8>> {
@@ -611,7 +626,8 @@ fn parse_options(
                     sources.load(bytes)?;
                     loads = true;
                 }
-                "debug" | "trace" => {
+                "debug" => config.debug = Some(value.to_owned()),
+                "trace" => {
                     return Err(
                         format!("fatal: --{} is not supported in this build", opt.name)
                             .into_bytes(),
@@ -771,7 +787,11 @@ fn parse_options(
     config.libraries = sources.libraries;
     config.inplace = sources.inplace;
     config.implied = sources.implied;
+    if config.debug.is_some() && sources.files.len() < 2 {
+        return Err("--debug needs a program from a file (-f)".into());
+    }
     config.files = sources.files;
+    config.texts = sources.texts;
     config.lines = sources.lines;
     config.cut = sources.cut;
     match config.lint {

@@ -1,0 +1,34 @@
+{
+  "entries": [
+    {
+      "path": "p.awk",
+      "kind": "file",
+      "text": "# A small program for the debugger.\nBEGIN {\n    total = 0\n    name = \"start\"\n    list[\"a\"] = 1; list[\"b\"] = \"two\"\n    print \"begin\"\n}\n\nfunction fact(n,    r) {\n    if (n <= 1)\n        return 1\n    r = n * fact(n - 1)\n    return r\n}\n\n/skip/ { next }\n\n{\n    x = $1 + 0\n    f = fact(x)\n    total += f\n    print x, f\n}\n\nEND {\n    print \"total\", total\n}\n"
+    },
+    {
+      "path": "lib.awk",
+      "kind": "file",
+      "text": "function add(a, b) {\n    return a + b\n}\nEND { exit add(1, 2) }\n"
+    },
+    {
+      "path": "flow.awk",
+      "kind": "file",
+      "text": "function add(a, b) {\n    return a + b\n}\nfunction deep(n, arr,   i, t) {\n    for (i = 1; i <= n; i++) {\n        t += i\n        arr[i] = t\n    }\n    while (t > 5) {\n        t--\n        if (t % 2)\n            continue\n        if (t == 6) break\n    }\n    do\n        t++\n    while (t < 8)\n    switch (t) {\n    case 8:\n        t = add(t, 1)\n        break\n    default:\n        t = 0\n    }\n    for (i in arr)\n        t = add(t, arr[i])\n    if (t > 3) {\n        t = 3\n    } else {\n        t = 4\n    }\n    delete arr[1]\n    return add(add(t, 1),\n               2)\n}\n\nBEGIN {\n    x = deep(3, z)\n    y = x ? add(1, 2) : 5; w = 3\n    printf \"%s %s\\n\", x, y\n}\n\nNR == 1, NR == 2 { print \"range\", $0 }\nNR == 2\n{ sub(/o/, \"0\"); $2 = \"new\"; n++ }\nEND { print n; exit 3 }\n"
+    },
+    {
+      "path": "in.txt",
+      "kind": "file",
+      "text": "3 three\nskip me\n4 four\n"
+    },
+    {
+      "path": "cmds.gdb",
+      "kind": "file",
+      "text": "b 21 \"x == 4\"\nsource more.gdb\nr\np total # what it has now\nnonsense\nn\nc\np total\n"
+    },
+    {
+      "path": "more.gdb",
+      "kind": "file",
+      "text": "option prompt=\"more> \"\ncommands 1\n  silent\n  printf \"at %d of %s\\n\", x, list[\"b\"]\nend\n"
+    }
+  ]
+}

@@ -575,6 +575,9 @@ pub(super) fn read_numbers_as(numbers: Numbers, exact: bool) {
     NUMBERS.store(numbers as u8, Relaxed);
     EXACT_DATA.store(exact, Relaxed);
 }
+pub(super) fn is_exact() -> bool {
+    EXACT_DATA.load(Relaxed)
+}
 pub(super) fn is_posix() -> bool {
     NUMBERS.load(Relaxed) == Numbers::Posix as u8
 }

@@ -1147,6 +1147,17 @@ impl Streams {
     pub(super) fn print(&mut self, data: &[u8], path: &[u8]) -> Result<(), Lost> {
         self.stdout.get_mut().write(path, data)
     }
+    /// Let what the program prints to standard output go to FILE, or to standard output again.
+    /// What commands print there does not follow.
+    pub(super) fn divert(&mut self, file: Option<&File>) -> io::Result<()> {
+        self.settle();
+        let new = match file {
+            Some(file) => Stream::file(file.try_clone()?),
+            None => Stream::default(),
+        };
+        self.stdout.replace(new);
+        Ok(())
+    }
     /// Send standard output to FILE. Return where it went before, and its buffer, with what was
     /// lost of it.
     pub(super) fn redirect(&mut self, file: &File) -> Res<(OwnedFd, Stream)> {

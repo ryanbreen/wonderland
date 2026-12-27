@@ -4,6 +4,7 @@
 use super::{
     cli,
     code::{self, *},
+    debugger::Debugger,
     exact::{self, Exact},
     folded,
     format::Format,
@@ -33,16 +34,16 @@ use std::{
 use Value::*;
 
 /// Where the caller resumes.
-struct Frame {
-    pc: usize,
-    base: usize,
-    function: usize,
+pub(super) struct Frame {
+    pub(super) pc: usize,
+    pub(super) base: usize,
+    pub(super) function: usize,
     iters: usize,
     // Bytes of the strings that wait below, so that a growing one counts too.
     held: usize,
 }
 /// The return address of a call made by the machine and not by the program.
-const STOP: usize = usize::MAX;
+pub(super) const STOP: usize = usize::MAX;
 
 /// Limit the memory that nested calls take.
 const BUDGET: usize = 512 << 20;
@@ -90,15 +91,15 @@ pub(super) struct Vm {
     /// Were IGNORECASE and BINMODE assigned where they mean nothing?
     refused: [bool; 2],
     pub(super) stack: Vec<Value>,
-    frames: Vec<Frame>,
-    base: usize,
+    pub(super) frames: Vec<Frame>,
+    pub(super) base: usize,
     held: usize,
     iters: Vec<Keys>,
     /// The arrays that lint watches, with their sizes and the numbers of loops around.
     watched: Vec<(Array, usize, usize)>,
     active: Vec<bool>,
     depth: usize,
-    at: usize,
+    pub(super) at: usize,
     pub(super) record: Record,
     // Settings kept in the form in which they are used.
     mode: u32,
@@ -121,7 +122,7 @@ pub(super) struct Vm {
     plain: Plain,
     /// The value that ++ or -- replaced.
     before: f64,
-    fixed: Vec<Option<Rc<pattern::Pattern>>>,
+    pub(super) fixed: Vec<Option<Rc<pattern::Pattern>>>,
     dynamic: HashMap<Vec<u8>, Rc<pattern::Pattern>>,
     last: Option<(Vec<u8>, Rc<pattern::Pattern>)>,
     pub(super) formats: HashMap<Vec<u8>, Rc<Format>>,
@@ -146,6 +147,9 @@ pub(super) struct Vm {
     pub(super) mirrors: bool,
     /// Buffers that nothing refers to.
     pool: Vec<Rc<Vec<u8>>>,
+    pub(super) debugger: Option<Box<Debugger>>,
+    /// Where the debugger writes, while it runs statements of its user.
+    pub(super) aside: Option<std::fs::File>,
 }
 
 /// The array in V. A variable without a type becomes one.
@@ -175,7 +179,7 @@ pub(super) fn subscripted(v: &mut Value) -> Option<&Array> {
 }
 
 /// Make V something that a function can turn into an array.
-fn argument(v: &mut Value) -> Value {
+pub(super) fn argument(v: &mut Value) -> Value {
     if matches!(v, Unset) {
         *v = Pending(Rc::default());
     }
@@ -311,7 +315,7 @@ impl Vm {
             Numbers::Decimal
         };
         read_numbers_as(numbers, cfg.big);
-        let mut code = code::compile(program, &cfg)?;
+        let mut code = code::compile(program, &cfg, &[])?;
         let mut vm = Self {
             globals: vec![Unset; code.names.len()],
             names: std::mem::take(&mut code.names),
@@ -370,6 +374,8 @@ impl Vm {
             wildcard: None,
             mirrors: false,
             pool: Vec::new(),
+            debugger: None,
+            aside: None,
             cfg,
         };
         for (slot, text) in [
@@ -1077,7 +1083,7 @@ impl Vm {
     }
     /// The error of an operation that wants the scalar NAME to be an array.
     #[cold]
-    fn scalar_misused(&self, kind: &str, name: &str) -> Flow {
+    pub(super) fn scalar_misused(&self, kind: &str, name: &str) -> Flow {
         match self.code.wanted.get(&self.at) {
             Some(text) => text.as_str().into(),
             None => format!("attempt to use scalar {kind}`{name}' as an array").into(),
@@ -1610,6 +1616,10 @@ impl Vm {
 
     pub(super) fn execute(&mut self) -> Res<()> {
         self.assign()?;
+        self.perform()
+    }
+    /// Run the rules, after the assignments.
+    pub(super) fn perform(&mut self) -> Res<()> {
         match self.rules() {
             Err(Flow::Exit) => {}
             r => r?,
@@ -1673,12 +1683,44 @@ impl Vm {
     pub(super) fn invoke(&mut self, f: usize, args: [Value; 4]) -> Res<Value> {
         let n = args.len();
         self.stack.extend(args);
+        let at = self.at;
         self.enter(f, n, STOP)?;
+        self.with_debugger(|debugger, _| debugger.called_from(Some(at)));
         self.run(self.code.functions[f].entry)?;
+        if self.debugger.is_some() {
+            self.at = at;
+            self.with_debugger(|debugger, _| debugger.called_from(None));
+            // It stands at the operation that called the function, so it cannot return here.
+            self.stopped(0)?;
+        }
         Ok(self.pop())
     }
+    /// Let the debugger look at this, if there is one.
     #[inline]
-    fn enter(&mut self, f: usize, n: usize, pc: usize) -> Res<()> {
+    fn with_debugger<T>(&mut self, act: impl FnOnce(&mut Debugger, &mut Self) -> T) -> Option<T> {
+        let mut debugger = self.debugger.take()?;
+        let done = act(&mut debugger, self);
+        self.debugger = Some(debugger);
+        Some(done)
+    }
+    /// The program has come to LINE, or a function has returned if that is 0. The result is a
+    /// value that the function shall return at once.
+    #[cold]
+    #[inline(never)]
+    fn stopped(&mut self, line: u32) -> Res<Option<Value>> {
+        if line >= REFUSED {
+            self.streams.settle();
+            let text = &self.code.texts[(line - REFUSED) as usize];
+            if let Some(mut out) = self.aside.as_ref() {
+                let _ = std::io::Write::write_all(&mut out, text.as_bytes());
+            }
+            return Ok(None);
+        }
+        let found = self.with_debugger(|debugger, vm| debugger.stopped(vm, line as usize));
+        found.unwrap_or(Ok(None))
+    }
+    #[inline]
+    pub(super) fn enter(&mut self, f: usize, n: usize, pc: usize) -> Res<()> {
         let params = self.code.functions[f].params.len();
         for _ in n..params {
             self.stack.push(Unset);
@@ -1711,6 +1753,20 @@ impl Vm {
             return Err("function call stack memory exhausted".into());
         }
         Ok(())
+    }
+
+    /// End the innermost function with the value V. The result is where its caller goes on.
+    #[inline(always)]
+    pub(super) fn leave(&mut self, v: Value) -> usize {
+        self.stack.truncate(self.base);
+        self.stack.push(v);
+        let Some(frame) = self.frames.pop() else {
+            return STOP;
+        };
+        self.iters.truncate(frame.iters);
+        self.base = frame.base;
+        self.held -= frame.held;
+        frame.pc
     }
 
     fn steps(&mut self, code: &Code, entry: usize) -> Res<()> {
@@ -2218,18 +2274,18 @@ impl Vm {
                 Op::Fail(i) => return Err(code.texts[i as usize].as_str().into()),
                 Op::Return => {
                     let v = self.pop();
-                    self.stack.truncate(self.base);
-                    self.stack.push(v);
-                    let Some(frame) = self.frames.pop() else {
-                        return Ok(());
-                    };
-                    self.iters.truncate(frame.iters);
-                    self.base = frame.base;
-                    self.held -= frame.held;
-                    if frame.pc == STOP {
-                        return Ok(());
+                    match self.leave(v) {
+                        STOP => return Ok(()),
+                        to => pc = to,
                     }
-                    pc = frame.pc;
+                }
+                Op::Stop(line) => {
+                    if let Some(v) = self.stopped(line)? {
+                        match self.leave(v) {
+                            STOP => return Ok(()),
+                            to => pc = to,
+                        }
+                    }
                 }
                 Op::Builtin(b, n) => {
                     let v = self.builtin(b, n as usize)?;

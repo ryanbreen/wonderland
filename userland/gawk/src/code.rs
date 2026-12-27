@@ -308,6 +308,9 @@ pub(super) enum Op {
     FinishEdit,
     /// Count for the profile.
     Count(u32),
+    /// Let the debugger look at what follows, which is on this line, or at what a function
+    /// returned to if there is none. Only a program that is debugged has these.
+    Stop(u32),
     /// Stop with one of the texts.
     Fail(u32),
     End,
@@ -343,6 +346,9 @@ pub(super) struct Code {
     pub(super) texts: Vec<String>,
     /// What the operations say that need an array for a function and find none.
     pub(super) wanted: HashMap<usize, String>,
+    /// Where the operations of each rule and function start, and the line of the source where
+    /// it starts, for the debugger.
+    pub(super) items: Vec<(usize, usize)>,
     /// What each count is of: a place in the source, and an arm there.
     pub(super) counts: Vec<(usize, usize)>,
     lines: Vec<(usize, usize)>,
@@ -405,9 +411,12 @@ pub(super) fn builtin(name: &str) -> Option<Builtin> {
     })
 }
 
+/// With this, the number of `Stop` is that of the text for a statement that the debugger refuses.
+pub(super) const REFUSED: u32 = 1 << 31;
+
 /// The pattern that E is, between slashes or as a value.
 fn fixed(e: &Expr) -> Option<&[u8]> {
-    match e {
+    match e.bare() {
         Expr::Regex(s) => Some(s),
         Expr::Unary(op, e) if op == "@" => fixed(e),
         _ => None,
@@ -485,7 +494,12 @@ fn comparison(op: &str) -> Option<Cmp> {
     })
 }
 
-pub(super) fn compile(program: &Program, cfg: &Config) -> Result<Code, (u8, String)> {
+/// Compile PROGRAM. Its variables get their places after those that have NAMES already.
+pub(super) fn compile(
+    program: &Program,
+    cfg: &Config,
+    names: &[String],
+) -> Result<Code, (u8, String)> {
     // The command line decides how constants are rounded.
     let mut context = Context::new(53, Round::Nearest);
     let settings = |(name, _): &&(String, _)| matches!(name.as_str(), "PREC" | "ROUNDMODE");
@@ -513,6 +527,9 @@ pub(super) fn compile(program: &Program, cfg: &Config) -> Result<Code, (u8, Stri
     };
     let breaks = cfg.source.bytes().enumerate().filter(|b| b.1 == b'\n');
     c.starts = std::iter::once(0).chain(breaks.map(|b| b.0 + 1)).collect();
+    for name in names {
+        c.global(name);
+    }
     for name in SPECIAL {
         c.global(name);
     }
@@ -558,11 +575,12 @@ impl<'a> Compiler<'a> {
                 }
             }
             self.code.functions[i].entry = self.here();
+            self.code.items.push((self.here(), self.line));
             self.params = Some(params);
             self.count(at, 0);
             self.block(body)?;
-            self.emit(Op::Const(0));
-            self.emit(Op::Return);
+            self.push_op(Op::Const(0));
+            self.push_op(Op::Return);
             self.params = None;
         }
         self.code.begin = self.rules(program, &[], |p| *p == Pattern::Begin)?;
@@ -596,6 +614,7 @@ impl<'a> Compiler<'a> {
                 self.edit(start, own);
             }
             self.mark(self.line_of(at));
+            self.code.items.push((self.here(), self.line));
             self.count(at, 0);
             self.hook = match pattern {
                 Pattern::BeginFile => Some("BEGINFILE"),
@@ -625,6 +644,13 @@ impl<'a> Compiler<'a> {
                 self.count(at, 1);
             }
             self.block(body)?;
+            // To print the record without an action is part of the pattern.
+            if let [Stmt::Print(..)] = body.as_slice() {
+                let before = self.here() - 2;
+                if matches!(self.code.ops[before], Op::Stop(_)) {
+                    self.code.ops.remove(before);
+                }
+            }
             self.land_all(skip);
         }
         if let Some(start) = library {
@@ -645,8 +671,63 @@ impl<'a> Compiler<'a> {
         self.code.ops.len()
     }
     fn emit(&mut self, op: Op) -> usize {
+        if self.cfg.debug.is_some() {
+            return self.watched(op);
+        }
+        self.push_op(op)
+    }
+    fn push_op(&mut self, op: Op) -> usize {
         self.code.ops.push(op);
         self.here() - 1
+    }
+    /// Emit an operation with what lets the debugger stop before it, and after a call.
+    #[cold]
+    fn watched(&mut self, op: Op) -> usize {
+        // These belong to no line of their own.
+        let hidden = matches!(
+            op,
+            Op::Pop
+                | Op::Jump(_)
+                | Op::JumpIf(..)
+                | Op::JumpActive(..)
+                | Op::SetActive(..)
+                | Op::Concat(_)
+                | Op::ConcatOf(..)
+                | Op::Join(_)
+                | Op::IterStart(_)
+                | Op::IterEnd
+                | Op::Tested
+                | Op::Truth
+                | Op::Count(_)
+                | Op::End
+        );
+        if !hidden {
+            self.stop();
+        }
+        let at = self.push_op(op);
+        if matches!(op, Op::Call(..) | Op::CallNamed(_)) {
+            self.push_op(Op::Stop(0));
+        }
+        at
+    }
+    /// Let the debugger stop at this line.
+    fn stop(&mut self) {
+        if self.cfg.debug.is_some() {
+            self.push_op(Op::Stop(self.line as u32));
+        }
+    }
+    /// Read an expression on another line, if E is one. The line goes back at `leave`.
+    fn approach(&mut self, e: &'a Expr) -> &'a Expr {
+        if let Expr::At(line, e) = e {
+            self.mark(*line);
+            return e;
+        }
+        e
+    }
+    fn leave(&mut self, line: usize) {
+        if self.line != line {
+            self.mark(line);
+        }
     }
     /// The line that has the byte AT of the source.
     fn line_of(&self, at: usize) -> usize {
@@ -760,7 +841,7 @@ impl<'a> Compiler<'a> {
     }
     /// Whether E is one of these tables, or with SYMBOLS only SYMTAB.
     fn is_table(&self, e: &Expr, symbols: bool) -> bool {
-        matches!(e, Expr::Var(name) if self.table(name) == Some(symbols))
+        matches!(e.bare(), Expr::Var(name) if self.table(name) == Some(symbols))
     }
     fn constant(&mut self, s: &[u8]) {
         let i = self
@@ -804,6 +885,7 @@ impl<'a> Compiler<'a> {
     /// Push the operands of an assignable expression.
     fn target(&mut self, e: &'a Expr) -> Done<Target> {
         Ok(match e {
+            Expr::At(_, e) => return self.target(e),
             Expr::Var(name) if self.table(name).is_some() => {
                 self.fail(format!("attempt to use array `{name}' in a scalar context"));
                 Target::Special(PROCINFO)
@@ -837,6 +919,7 @@ impl<'a> Compiler<'a> {
     }
     fn array(&mut self, e: &'a Expr) -> Done {
         match e {
+            Expr::At(_, e) => return self.array(e),
             Expr::Var(name) => {
                 if let Some(symbols) = self.table(name) {
                     self.emit(Op::Table(symbols));
@@ -866,14 +949,14 @@ impl<'a> Compiler<'a> {
     }
     /// Push an array to delete from. No element is made on the way to it.
     fn array_found(&mut self, e: &'a Expr) -> Done {
-        match e {
+        match e.bare() {
             Expr::Index(base, keys) if !self.is_table(base, true) => {
                 self.array_found(base)?;
                 self.key(keys)?;
                 self.emit(Op::SubArrayFound);
                 Ok(())
             }
-            _ => self.array(e),
+            e => self.array(e),
         }
     }
     fn key(&mut self, keys: &'a [Expr]) -> Done {
@@ -896,6 +979,8 @@ impl<'a> Compiler<'a> {
     /// Push the array that the function NAME takes as the argument WHICH.
     fn array_for(&mut self, name: &str, which: &str, e: &'a Expr) -> Done {
         let wanted = format!("{name}: {which} argument is not an array");
+        let line = self.line;
+        let e = self.approach(e);
         if matches!(e, Expr::Var(_) | Expr::Index(..)) {
             self.array(e)?;
             self.code.wanted.insert(self.here() - 1, wanted);
@@ -903,14 +988,23 @@ impl<'a> Compiler<'a> {
             self.expr(e)?;
             self.fail(wanted);
         }
+        self.leave(line);
         Ok(())
     }
 
     /// Jump when the truth of E is WHEN. The caller lands the jumps.
     fn branch(&mut self, e: &'a Expr, when: bool) -> Done<Vec<usize>> {
         match e {
+            Expr::At(line, e) => {
+                let around = self.line;
+                self.mark(*line);
+                let jumps = self.branch(e, when)?;
+                self.leave(around);
+                return Ok(jumps);
+            }
             Expr::Unary(op, a) if op == "!" => return self.branch(a, !when),
-            Expr::Binary(op, a, b) if op == "&&" || op == "||" => {
+            // The debugger stops at each of these operators.
+            Expr::Binary(op, a, b) if (op == "&&" || op == "||") && self.cfg.debug.is_none() => {
                 // The value of the left side that decides the whole.
                 let decides = op == "||";
                 let mut jumps = self.branch(a, decides)?;
@@ -1003,6 +1097,12 @@ impl<'a> Compiler<'a> {
             }
             Expr::Call(name, args) => self.call(name, args)?,
             Expr::Paren(_) => return Err(syntax("syntax error")),
+            Expr::At(line, e) => {
+                let around = self.line;
+                self.mark(*line);
+                self.expr(e)?;
+                self.leave(around);
+            }
             Expr::Tested(e) => {
                 self.expr(e)?;
                 self.emit(Op::Tested);
@@ -1082,7 +1182,7 @@ impl<'a> Compiler<'a> {
     }
     /// Let no assignment change FUNCTAB.
     fn guard(&mut self, a: &Expr) {
-        if matches!(a, Expr::Index(base, _) if self.is_table(base, false)) {
+        if matches!(a.bare(), Expr::Index(base, _) if self.is_table(base, false)) {
             self.fail("cannot assign to elements of FUNCTAB".into());
         }
     }
@@ -1098,7 +1198,11 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
     fn assign(&mut self, op: Option<Math>, a: &'a Expr, b: &'a Expr, keep: bool) -> Done {
-        self.expr(b)?;
+        match b.bare() {
+            // The debugger does not stop at a constant on a line of its own.
+            constant @ (Expr::Num(..) | Expr::Str(_)) if op.is_none() => self.expr(constant)?,
+            _ => self.expr(b)?,
+        }
         self.guard(a);
         let target = self.target(a)?;
         let op = match (op, target) {
@@ -1133,7 +1237,13 @@ impl<'a> Compiler<'a> {
             }
             "&&" | "||" => {
                 let decides = op == "||";
-                let short = self.branch(a, decides)?;
+                let short = if self.cfg.debug.is_some() {
+                    self.expr(a)?;
+                    self.stop();
+                    vec![self.push_op(Op::JumpIf(decides, 0))]
+                } else {
+                    self.branch(a, decides)?
+                };
                 self.expr(b)?;
                 self.emit(Op::Truth);
                 let done = self.emit(Op::Jump(0));
@@ -1438,19 +1548,21 @@ impl<'a> Compiler<'a> {
                 };
                 self.emit(Op::IterStart(!empties));
                 let target = self.target(key)?;
-                let start = self.emit(Op::IterNext(target, 0));
+                let start = self.here();
+                let next = self.emit(Op::IterNext(target, 0));
                 self.count(at, 1);
                 let jumps = self.body(body)?;
                 for pc in jumps.continues {
                     self.code.ops[pc] = Op::Jump(start as u32);
                 }
                 self.jump_back(start);
-                self.land(start);
+                self.land(next);
                 self.land_all(jumps.breaks);
                 self.emit(Op::IterEnd);
             }
             Stmt::Switch(e, cases) => self.switch(e, cases, at)?,
             Stmt::Break => {
+                self.stop();
                 let jump = self.emit(Op::Jump(0));
                 match self.loops.last_mut() {
                     Some(l) => l.breaks.push(jump),
@@ -1458,6 +1570,7 @@ impl<'a> Compiler<'a> {
                 }
             }
             Stmt::Continue => {
+                self.stop();
                 let jump = self.emit(Op::Jump(0));
                 match self.loops.iter_mut().rfind(|l| !l.switch) {
                     Some(l) => l.continues.push(jump),
@@ -1469,6 +1582,13 @@ impl<'a> Compiler<'a> {
             }
             Stmt::NextFile => {
                 self.emit(Op::NextFile);
+            }
+            Stmt::Refused(word) => {
+                let what = "not allowed in current context; statement ignored";
+                let text = format!("error: `{word}' {what}\n");
+                let i = self.code.texts.len() as u32;
+                self.code.texts.push(text);
+                self.push_op(Op::Stop(REFUSED | i));
             }
             Stmt::Exit(e) => {
                 if let Some(e) = e {
@@ -1485,6 +1605,7 @@ impl<'a> Compiler<'a> {
                 }
                 self.emit(Op::Return);
             }
+            Stmt::Delete(Expr::At(_, e)) => self.delete(e)?,
             Stmt::Delete(Expr::Var(name)) if self.table(name).is_some() => {
                 return Err((2, format!("fatal: `delete' is not allowed with {name}")));
             }
@@ -1497,23 +1618,27 @@ impl<'a> Compiler<'a> {
                 };
                 return Err((2, format!("fatal: `delete' is not allowed with {name}")));
             }
-            Stmt::Delete(e) => match e {
-                Expr::Index(base, keys) => {
-                    let target = match &**base {
-                        Expr::Index(..) => {
-                            self.array_found(base)?;
-                            self.key(keys)?;
-                            Target::Item
-                        }
-                        _ => self.target(e)?,
-                    };
-                    self.emit(Op::Delete(target));
-                }
-                _ => {
-                    self.array(e)?;
-                    self.emit(Op::DeleteAll);
-                }
-            },
+            Stmt::Delete(e) => self.delete(e)?,
+        }
+        Ok(())
+    }
+    fn delete(&mut self, e: &'a Expr) -> Done {
+        match e {
+            Expr::Index(base, keys) => {
+                let target = match &**base {
+                    Expr::Index(..) => {
+                        self.array_found(base)?;
+                        self.key(keys)?;
+                        Target::Item
+                    }
+                    _ => self.target(e)?,
+                };
+                self.emit(Op::Delete(target));
+            }
+            _ => {
+                self.array(e)?;
+                self.emit(Op::DeleteAll);
+            }
         }
         Ok(())
     }
@@ -1532,7 +1657,7 @@ impl<'a> Compiler<'a> {
         self.expr(e)?;
         let mut jumps = Vec::new();
         for (case, _) in cases {
-            jumps.push(match case {
+            jumps.push(match case.as_ref().map(|e| self.approach(e)) {
                 None => None,
                 Some(e) if fixed(e).is_some() => {
                     let i = self.regex(fixed(e).unwrap_or_default());
@@ -1567,7 +1692,8 @@ impl<'a> Compiler<'a> {
 
     /// Push an argument of a function that can make an array of it.
     fn argument(&mut self, arg: &'a Expr) -> Done {
-        match arg {
+        let line = self.line;
+        match self.approach(arg) {
             Expr::Var(name) if self.table(name).is_none() => {
                 let op = match self.variable(name) {
                     Target::Global(i) => Op::GlobalArg(i),
@@ -1581,8 +1707,9 @@ impl<'a> Compiler<'a> {
                 let target = self.target(arg)?;
                 self.emit(Op::ItemArg(target));
             }
-            _ => self.expr(arg)?,
+            arg => self.expr(arg)?,
         }
+        self.leave(line);
         Ok(())
     }
     /// Compile a call. The parser has counted the arguments of the functions
@@ -1658,7 +1785,9 @@ impl<'a> Compiler<'a> {
                 self.expr(text)?;
                 let edit = match rest.first() {
                     None => Edit::Record,
-                    Some(e @ (Expr::Var(_) | Expr::Field(_) | Expr::Index(..))) => {
+                    Some(e)
+                        if matches!(e.bare(), Expr::Var(_) | Expr::Field(_) | Expr::Index(..)) =>
+                    {
                         Edit::Target(self.target(e)?)
                     }
                     Some(e) => {
@@ -1700,8 +1829,10 @@ impl<'a> Compiler<'a> {
             builtin,
             Builtin::Length | Builtin::Typeof | Builtin::Isarray
         );
+        let line = self.line;
         for (i, arg) in args.iter().enumerate() {
-            match arg {
+            self.leave(line);
+            match self.approach(arg) {
                 Expr::Var(name) if any && self.table(name).is_none() => {
                     let op = match self.variable(name) {
                         target @ (Target::Global(_) | Target::Local(_))
@@ -1720,8 +1851,9 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::ItemArg(target));
                 }
                 // This function, given no arguments, takes one as a field.
-                Expr::Field(_) if builtin == Builtin::Typeof => {
+                arg @ Expr::Field(_) if builtin == Builtin::Typeof => {
                     self.expr(arg)?;
+                    self.leave(line);
                     self.emit(Op::Builtin(builtin, 0));
                     return Ok(());
                 }
@@ -1731,9 +1863,10 @@ impl<'a> Compiler<'a> {
                         "fatal: index: regexp constant as second argument is not allowed".into(),
                     ))
                 }
-                _ => self.expr(arg)?,
+                arg => self.expr(arg)?,
             }
         }
+        self.leave(line);
         let at = match builtin {
             Builtin::Length if count == 1 => self.operands(1),
             Builtin::Substr => self.operands(count),
