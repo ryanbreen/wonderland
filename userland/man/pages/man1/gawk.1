@@ -130,7 +130,8 @@ while ((web |& getline line) > 0) print line; close(web) }'
 PROCINFO[NAME, "READ_TIMEOUT"] is how many milliseconds a read from the file, command, or
 connection NAME may wait, and "\-" is standard input. After that getline returns \-1, and nothing
 more is read from NAME. If PROCINFO[NAME, "RETRY"] exists, it returns \-2, and the next getline goes
-on. A main input that gives nothing in time ends the program.
+on. A main input that gives nothing in time ends the program. The time also holds for a getline
+that waits at LPORT for the other side to begin. A print there waits as long as that takes.
 .SH MODULES
 .TP
 .B ordchr
@@ -168,13 +169,18 @@ FNM["NOESCAPE"], FNM["PATHNAME"], and FNM["PERIOD"].
 fork() gives 0 in the new process, and the number of that process in the old one. waitpid(PID) and
 wait() give the number of a process that has ended, or \-1. wait() waits, also for the commands of
 pipes. waitpid() does not wait, and gives 0 while the process runs, as in the original. Output that
-was not written before fork() is written by both, so call fflush() first.
+was not written before fork() is written by both, so call fflush() first. A TCP connection that is
+open during fork() belongs to both. It ends for the other side when the process that opened it
+calls close(), when either one calls close(NAME, "to"), or when both have ended.
 .TP
 .B rwarray
 writea(FILE, ARRAY) and reada(FILE, ARRAY) keep an array in a file, and
 writeall(FILE) and readall(FILE) all global variables. They return 1, or 0 with the reason in ERRNO.
 The original describes its files nowhere, so these have a form of our own, and neither reads the
-files of the other.
+files of the other. An older FILE keeps its contents when a write fails, as on a full disk, so there
+must be room for both. A new file takes its place, without its access control lists and extended
+attributes. If it has more than one name, or no file can be made in its folder, it is changed where
+it is.
 .TP
 .B revoutput
 When REVOUT is true as an output file is opened, each piece that is printed to it is
@@ -242,6 +248,10 @@ gone. After an error or a signal, the file that is being edited keeps its old
 contents, and the new file is removed. Files finished before that stay edited.
 Standard input, folders, and devices are read as usual, with a warning.
 .PP
+A process that fork() makes while a file is edited prints to the new file too, until the next file
+or the END rules. Only the old process puts the new file in its place, and edits the files
+behind it: the new process prints to standard output from there on, and inplace::end returns \-1 in it.
+.PP
 The original can lose a file where this gawk does not:
 .IP \(bu 2
 A file that cannot be read keeps its contents if a BEGINFILE rule skips it. The
@@ -268,6 +278,9 @@ file with that name there.
 What the program printed to other files is written before the new file takes the
 name. If that fails, as on a full disk, the file keeps its old contents. The
 original has replaced it by then.
+.IP \(bu 2
+A process that fork() makes leaves the file alone when it ends. In the original it replaces the
+file with what there is so far, and the old process cannot finish.
 .PP
 A file called inplace or inplace.awk in a folder of AWKPATH, which starts with
 the current folder, is read instead of this library. Use
@@ -299,7 +312,9 @@ it is tried once.
 .SH LIMITS
 After a connection that failed, ERRNO names the reason, such as Connection refused. The original
 often names another, such as Address family not supported by protocol, and prints a warning for
-a host or port that is not known. It heeds GAWK_READ_TIMEOUT only with \-\-posix or \-\-traditional.
+a host or port that is not known. It heeds GAWK_READ_TIMEOUT only with \-\-posix or \-\-traditional, and
+waits at LPORT without a limit.
+There, a process that fork() made ends a TCP connection for the old one too when it ends.
 .PP
 \-D
  (\-\-debug) and \-I (\-\-trace) are refused, and so are modules not listed
@@ -312,11 +327,13 @@ original prints awk::gensub() as gensub(), which is another function there.
 A pattern of fnmatch() cannot name an equivalence class with accented letters, so [[=e=]] matches e
 alone.
 .PP
-fts() returns \-1 where an element of PATHS is an array. The original ends on an empty path. A
+fts() returns \-1 where an element of PATHS is an array, and the original gives 0. The original ends on
+an empty path. A
 folder that cannot be read is told as an error under its own ".", and what follows keeps its place,
 where the original puts it inside that folder.
 .PP
-writea() keeps empty arrays, and refuses one that is more than 1000 levels deep. The original writes
+The writea() of the original empties an older file first, and loses it on a full disk. Ours
+keeps empty arrays, and refuses one that is more than 1000 levels deep. The original writes
 no empty array. A fraction written under \-M comes back with every digit it had. Without \-M, a long
 number is read as the nearest that fits, where the original ends.
 .PP

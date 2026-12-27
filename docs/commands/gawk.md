@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 344 and with **GNU Awk 5.4.2** in 1 of its [345 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 345 and with **GNU Awk 5.4.2** in 1 of its [346 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -113,7 +113,7 @@ print "GET / HTTP/1.0\r\nHost: example.org\r\n" |& web
 while ((web |& getline line) > 0) print line; close(web) }'
 ```
 
-PROCINFO\[NAME, `"READ_TIMEOUT"`] is how many milliseconds a read from the file, command, or connection NAME may wait, and "`-`" is standard input. After that getline returns `-1`, and nothing more is read from NAME. If PROCINFO\[NAME, "RETRY"] exists, it returns `-2`, and the next getline goes on. A main input that gives nothing in time ends the program.
+PROCINFO\[NAME, `"READ_TIMEOUT"`] is how many milliseconds a read from the file, command, or connection NAME may wait, and "`-`" is standard input. After that getline returns `-1`, and nothing more is read from NAME. If PROCINFO\[NAME, "RETRY"] exists, it returns `-2`, and the next getline goes on. A main input that gives nothing in time ends the program. The time also holds for a getline that waits at LPORT for the other side to begin. A print there waits as long as that takes.
 
 ## Modules
 
@@ -139,10 +139,10 @@ PROCINFO\[NAME, `"READ_TIMEOUT"`] is how many milliseconds a read from the file,
   fnmatch(PATTERN, TEXT, FLAGS) is 0 when a shell pattern matches the whole text, and `FNM_NOMATCH` when it does not. FLAGS is 0, or a sum of FNM\["CASEFOLD"], `FNM["FILE_NAME"]`, `FNM["LEADING_DIR"]`, FNM\["NOESCAPE"], FNM\["PATHNAME"], and FNM\["PERIOD"].
 
 - **`fork`**\
-  `fork()` gives 0 in the new process, and the number of that process in the old one. waitpid(PID) and `wait()` give the number of a process that has ended, or `-1`. `wait()` waits, also for the commands of pipes. `waitpid()` does not wait, and gives 0 while the process runs, as in the original. Output that was not written before `fork()` is written by both, so call `fflush()` first.
+  `fork()` gives 0 in the new process, and the number of that process in the old one. waitpid(PID) and `wait()` give the number of a process that has ended, or `-1`. `wait()` waits, also for the commands of pipes. `waitpid()` does not wait, and gives 0 while the process runs, as in the original. Output that was not written before `fork()` is written by both, so call `fflush()` first. A TCP connection that is open during `fork()` belongs to both. It ends for the other side when the process that opened it calls `close()`, when either one calls close(NAME, "to"), or when both have ended.
 
 - **`rwarray`**\
-  writea(FILE, ARRAY) and reada(FILE, ARRAY) keep an array in a file, and writeall(FILE) and readall(FILE) all global variables. They return 1, or 0 with the reason in ERRNO. The original describes its files nowhere, so these have a form of our own, and neither reads the files of the other.
+  writea(FILE, ARRAY) and reada(FILE, ARRAY) keep an array in a file, and writeall(FILE) and readall(FILE) all global variables. They return 1, or 0 with the reason in ERRNO. The original describes its files nowhere, so these have a form of our own, and neither reads the files of the other. An older FILE keeps its contents when a write fails, as on a full disk, so there must be room for both. A new file takes its place, without its access control lists and extended attributes. If it has more than one name, or no file can be made in its folder, it is changed where it is.
 
 - **`revoutput`**\
   When REVOUT is true as an output file is opened, each piece that is printed to it is reversed, byte by byte. Standard output that is not named, and pipes, are left alone.
@@ -179,6 +179,8 @@ The new file gets the permissions, the owner, and the group of the old one, as f
 
 exit in a rule ends the new contents there, and the rest of the old file is gone. After an error or a signal, the file that is being edited keeps its old contents, and the new file is removed. Files finished before that stay edited. Standard input, folders, and devices are read as usual, with a warning.
 
+A process that `fork()` makes while a file is edited prints to the new file too, until the next file or the END rules. Only the old process puts the new file in its place, and edits the files behind it: the new process prints to standard output from there on, and inplace::end returns `-1` in it.
+
 The original can lose a file where this gawk does not:
 
 - A file that cannot be read keeps its contents if a BEGINFILE rule skips it. The original leaves it empty.
@@ -188,6 +190,7 @@ The original can lose a file where this gawk does not:
 - `inplace::enable=0` also works with `-v` and in a BEGIN rule in front of the library. The original edits the files all the same.
 - The file that changes is the one that is read, even if a rule gives FILENAME another value or goes to another folder with `chdir()`. The original replaces the file with that name there.
 - What the program printed to other files is written before the new file takes the name. If that fails, as on a full disk, the file keeps its old contents. The original has replaced it by then.
+- A process that `fork()` makes leaves the file alone when it ends. In the original it replaces the file with what there is so far, and the old process cannot finish.
 
 A file called inplace or inplace.awk in a folder of AWKPATH, which starts with the current folder, is read instead of this library. Use `-i` `/usr/share/awk/inplace.awk` where others can create files: that always means this library, and the file need not exist.
 
@@ -207,15 +210,15 @@ A file called inplace or inplace.awk in a folder of AWKPATH, which starts with t
 
 ## Limits
 
-After a connection that failed, ERRNO names the reason, such as Connection refused. The original often names another, such as Address family not supported by protocol, and prints a warning for a host or port that is not known. It heeds `GAWK_READ_TIMEOUT` only with `--posix` or `--traditional`.
+After a connection that failed, ERRNO names the reason, such as Connection refused. The original often names another, such as Address family not supported by protocol, and prints a warning for a host or port that is not known. It heeds `GAWK_READ_TIMEOUT` only with `--posix` or `--traditional`, and waits at LPORT without a limit. There, a process that `fork()` made ends a TCP connection for the old one too when it ends.
 
 `-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
 
 A pattern of `fnmatch()` cannot name an equivalence class with accented letters, so \[\[=e=]] matches e alone.
 
-`fts()` returns `-1` where an element of PATHS is an array. The original ends on an empty path. A folder that cannot be read is told as an error under its own ".", and what follows keeps its place, where the original puts it inside that folder.
+`fts()` returns `-1` where an element of PATHS is an array, and the original gives 0. The original ends on an empty path. A folder that cannot be read is told as an error under its own ".", and what follows keeps its place, where the original puts it inside that folder.
 
-`writea()` keeps empty arrays, and refuses one that is more than 1000 levels deep. The original writes no empty array. A fraction written under `-M` comes back with every digit it had. Without `-M`, a long number is read as the nearest that fits, where the original ends.
+The `writea()` of the original empties an older file first, and loses it on a full disk. Ours keeps empty arrays, and refuses one that is more than 1000 levels deep. The original writes no empty array. A fraction written under `-M` comes back with every digit it had. Without `-M`, a long number is read as the nearest that fits, where the original ends.
 
 A read of "/magic/mirror" before anything was printed to it gives 0. The original crashes.
 

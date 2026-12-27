@@ -276,3 +276,34 @@ fn commands_print_to_the_new_file_too() {
         owned(&[("a", "1\n2\n"), ("b", "3\ncommand\n3\n")])
     );
 }
+
+#[test]
+fn a_process_that_fork_makes_leaves_the_edit_to_the_old_one() {
+    let edited = [("a", "child\n1x\n2x\n"), ("a.old", "1\n2\n"), ("b", "3x\n")];
+    let kept = [&edited[..], &[("b.old", "3\n")]].concat();
+    let options = ["-l", "fork", "-i", "inplace", "-v", "inplace::suffix=.old"];
+    // The new process ends in the first file, or goes on through both.
+    let dir = Folder::new("fork");
+    let program = r#"NR == 1 {if (fork() == 0) {print "child"; exit} wait()} {print $1 "x"}"#;
+    let out = dir.edit(&[&options[..], &[program, "a", "b"]].concat());
+    assert_eq!((out.as_str(), dir.files()), ("", owned(&kept)));
+    let dir = Folder::new("fork-on");
+    let program = r#"{print $1 "x"} NR == 2 {if ((pid = fork()) == 0) print "child"; else wait()}"#;
+    let out = dir.edit(&[&options[..], &[program, "a", "b"]].concat());
+    let edited = [("a", "1x\n2x\nchild\n"), kept[1], kept[2], kept[3]];
+    assert_eq!((out.as_str(), dir.files()), ("3x\n", owned(&edited)));
+    // By hand, and an error of the old process keeps the file.
+    let dir = Folder::new("fork-hand");
+    let program = r#"BEGIN {
+        inplace::begin("a", ""); print "new"
+        if (fork() == 0) {r = inplace::end("a", ""); print r; exit}
+        wait(); print inplace::end("a", ""); inplace::begin("b", ""); print "lost"
+        if (fork() == 0) exit
+        wait(); print > "none/x"
+    }"#;
+    let result = dir.run(&["-l", "fork", "-l", "inplace", program]);
+    assert_eq!(result.status.code(), Some(2));
+    assert_eq!(String::from_utf8_lossy(&result.stdout), "-1\n0\n");
+    let edited = [("a", "new\n"), ("b", "3\n")];
+    assert_eq!(dir.files(), owned(&edited));
+}

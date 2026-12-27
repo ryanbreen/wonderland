@@ -50,6 +50,8 @@ pub(super) struct Edits {
     /// The file that the library started, and its place in ARGV. Its editing
     /// need not be active, if it was no file to edit.
     started: Option<(usize, Vec<u8>)>,
+    /// This process comes from a fork() during an edit, so the library edits nothing here.
+    left: bool,
     /// The suffix before an assignment among the operands took it away.
     suffix: Vec<u8>,
     /// The files that this run wrote, and the older ones that it kept of each.
@@ -61,7 +63,8 @@ pub(super) struct Edits {
 struct Edit {
     /// Where the names start, whatever folder is the current one later.
     folder: PathBuf,
-    new: ScratchFile,
+    /// Nothing in a process that fork() made, because the old one finishes the edit.
+    new: Option<ScratchFile>,
     file: File,
     /// Where standard output went before, and its buffer.
     stdout: (OwnedFd, Stream),
@@ -84,13 +87,23 @@ impl Edits {
     pub(super) fn editing(&self) -> bool {
         self.active.is_some()
     }
+    /// Leave the edit to the process that this one is a copy of, and the files behind it too.
+    /// The name of the new file, and the old contents under the suffix, exist only once.
+    pub(super) fn leave(&mut self) {
+        let edit = self.active.as_mut();
+        if let Some(new) = edit.and_then(|edit| edit.new.take()) {
+            self.left = true;
+            // Only this process forgets it.
+            let _ = new.keep();
+        }
+    }
     /// A new name in the folder of FILE.
     fn name(&mut self, file: &Path) -> PathBuf {
         self.names += 1;
         file.with_file_name(format!(".gawk-{}-{}", std::process::id(), self.names))
     }
     /// Create an empty file in the folder of FILE.
-    fn create(&mut self, file: &Path) -> io::Result<(ScratchFile, File)> {
+    pub(super) fn create(&mut self, file: &Path) -> io::Result<(ScratchFile, File)> {
         loop {
             match ScratchFile::create(self.name(file)) {
                 // An earlier process of this number was killed.
@@ -146,7 +159,7 @@ impl Vm {
     /// Let the output replace the file that starts, unless the program has
     /// turned this off.
     pub(super) fn start_edit(&mut self) -> Res<()> {
-        if !self.get("inplace::enable").truth(self.exact) {
+        if self.edits.left || !self.get("inplace::enable").truth(self.exact) {
             return Ok(());
         }
         // A rule can change FILENAME, but not which file is read.
@@ -270,7 +283,7 @@ impl Vm {
         let stdout = self.streams.redirect(&output)?;
         self.edits.active = Some(Edit {
             folder,
-            new,
+            new: Some(new),
             file: output,
             stdout,
         });
@@ -295,6 +308,9 @@ impl Vm {
         self.streams
             .restore(edit.stdout)?
             .map_or(Ok(()), cut_short)?;
+        let Some(new) = edit.new else {
+            return Ok(Value::Num(-1.));
+        };
         for (path, lost) in self.streams.flush_files() {
             self.unwritten(lost.by("flush to", &path))?;
         }
@@ -310,9 +326,9 @@ impl Vm {
                 format!("inplace::end: link(`{shown}', `{backup}') failed ({why})")
             })?;
         }
-        fs::rename(edit.new.path(), &file)
+        fs::rename(new.path(), &file)
             .map_err(|e| format!("inplace::end: cannot replace `{shown}' ({})", reason(&e)))?;
-        edit.new.keep()?;
+        new.keep()?;
         if let Ok(data) = edit.file.metadata() {
             self.edits.kept.insert((data.dev(), data.ino()), kept);
         }

@@ -1,6 +1,11 @@
-//! A connection that fails says why. GNU Awk names another error here, so the suite cannot hold
-//! this.
-use std::process::Command;
+//! Connections where GNU Awk names another error, ends what another process uses, or waits for
+//! ever, so the suite cannot hold this.
+use std::{
+    io::{Read, Write},
+    net::{TcpListener, UdpSocket},
+    process::Command,
+    thread,
+};
 
 #[test]
 fn a_failed_connection_says_why() {
@@ -39,5 +44,67 @@ fn a_failed_connection_says_why() {
         assert_eq!(err.is_empty(), text.is_empty(), "{program}: {text}");
         let status = if err.is_empty() { 0 } else { 2 };
         assert_eq!(output.status.code(), Some(status), "{program}");
+    }
+}
+
+/// What PROGRAM prints, with the connection NAME as N.
+fn run(name: &str, program: &str) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_gawk"))
+        .args(["-l", "fork", "-v", &format!("N={name}"), program])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "", "{program}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn a_process_that_ends_leaves_the_connection_to_the_other() {
+    for program in [
+        r#"BEGIN {
+            print "one" |& N; if (fork() == 0) exit
+            wait(); print "two" |& N; close(N, "to"); N |& getline; print
+        }"#,
+        r#"BEGIN {
+            print "one" |& N; if (fork() == 0) {close(N); exit}
+            wait(); print "two" |& N; close(N, "to"); N |& getline; print
+        }"#,
+        // Here the old one ends first.
+        r#"BEGIN {
+            print "one" |& N; if (fork()) exit
+            system("sleep 0.3"); print "two" |& N; close(N, "to"); N |& getline; print
+        }"#,
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let name = format!("/inet/tcp/0/{}", address(&listener.local_addr().unwrap()));
+        let server = thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            let mut text = String::new();
+            stream.read_to_string(&mut text).unwrap();
+            writeln!(stream, "{}", text.replace('\n', " ")).unwrap();
+        });
+        assert_eq!(run(&name, program), "one two \n", "{program}");
+        server.join().unwrap();
+    }
+}
+
+fn address(at: &std::net::SocketAddr) -> String {
+    format!("{}/{}", at.ip(), at.port())
+}
+
+#[test]
+fn a_server_waits_no_longer_than_it_may() {
+    let program = r#"BEGIN {
+        PROCINFO[N, "READ_TIMEOUT"] = 50
+        print (N |& getline), ERRNO; print (N |& getline); close(N)
+        PROCINFO[N, "RETRY"]
+        print (N |& getline), ERRNO; print (N |& getline); print close(N)
+    }"#;
+    let late = "Connection timed out";
+    let udp = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr();
+    let tcp = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
+    for (kind, at) in [("udp", udp), ("tcp", tcp)] {
+        let name = format!("/inet4/{kind}/{}/0/0", at.unwrap().port());
+        let out = run(&name, program);
+        assert_eq!(out, format!("-1 {late}\n0\n-2 {late}\n-2\n0\n"), "{name}");
     }
 }

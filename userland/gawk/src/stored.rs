@@ -6,11 +6,20 @@
 //! length of a text have 8 bytes, the highest first.
 use super::{
     exact::Exact,
+    inplace::Edits,
     table::Table,
     value::{Array, Value},
 };
 use bu_num::Context;
-use std::{cell::RefCell, rc::Rc};
+use bu_sys::ScratchFile;
+use std::{
+    cell::RefCell,
+    fs::{self, File, Metadata, Permissions},
+    io::{self, Seek, Write},
+    os::unix::fs::{fchown, MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 use Value::*;
 
 const MAGIC: &[u8] = b"\x7fWonderland awk array 1\n";
@@ -22,6 +31,47 @@ pub(super) fn write(table: &Table) -> Option<Vec<u8>> {
     let mut out = MAGIC.to_vec();
     put_array(&mut out, table, 0)?;
     Some(out)
+}
+
+/// Put DATA into the file NAME. What it had stays whole if there is no room for the new.
+pub(super) fn save(name: &Path, data: &[u8], edits: &mut Edits) -> io::Result<()> {
+    let old = match fs::metadata(name) {
+        Ok(old) if old.is_file() => old,
+        // Nothing is lost in a new file, a device, or a pipe.
+        _ => return fs::write(name, data),
+    };
+    let mut file = File::options().write(true).open(name)?;
+    if let Some((new, mut output, path)) = beside(name, &old, edits) {
+        output.write_all(data)?;
+        if fs::rename(new.path(), path).is_ok() {
+            return new.keep();
+        }
+    }
+    // Only the part behind the old end needs more room, so it goes first.
+    let (front, behind) = data.split_at(data.len().min(old.len() as usize));
+    file.seek(io::SeekFrom::End(0))?;
+    if let Err(e) = file.write_all(behind) {
+        file.set_len(old.len())?;
+        return Err(e);
+    }
+    file.rewind()?;
+    file.write_all(front)?;
+    file.set_len(data.len() as u64)
+}
+
+/// A new file that can take the place of the file NAME, which OLD describes, and the path of
+/// that. None if the owner, the mode, or another name of the file would be lost.
+fn beside(name: &Path, old: &Metadata, edits: &mut Edits) -> Option<(ScratchFile, File, PathBuf)> {
+    // Names such as /dev/stdout stand for a file that is open.
+    if old.nlink() != 1 || name.starts_with("/dev") {
+        return None;
+    }
+    let path = fs::canonicalize(name).ok()?;
+    let (new, output) = edits.create(&path).ok()?;
+    fchown(&output, Some(old.uid()), Some(old.gid())).ok()?;
+    let mode = Permissions::from_mode(old.mode() & 0o7777);
+    output.set_permissions(mode).ok()?;
+    Some((new, output, path))
 }
 
 fn put_text(out: &mut Vec<u8>, text: &[u8]) {

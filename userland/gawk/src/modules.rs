@@ -251,6 +251,10 @@ impl Vm {
             "fts" => {
                 let mut paths = Vec::new();
                 for (_, v) in found[0].borrow().iter() {
+                    if v.array().is_some() {
+                        self.failed("Invalid argument");
+                        return Ok(Num(-1.));
+                    }
                     paths.push(self.text(v)?.to_vec());
                 }
                 let Some(items) = hierarchy::walk(&paths, values[1].num() as i32) else {
@@ -272,10 +276,18 @@ impl Vm {
                 Ok((!fits).into())
             }
             "fork" => {
+                if self.edits.editing() {
+                    // What both processes write would be in the file twice.
+                    self.streams.settle();
+                }
                 let forked = bu_sys::shell::fork().map(|fork| match fork {
                     Fork::Child => 0,
                     Fork::Parent(pid) => pid,
                 });
+                if let Ok(0) = forked {
+                    self.edits.leave();
+                    self.streams.share();
+                }
                 if let (Ok(0), Some(info)) = (&forked, self.settings()) {
                     let ids = [
                         ("pid", std::process::id()),
@@ -310,7 +322,9 @@ impl Vm {
                 };
                 let written = stored::write(&array.borrow())
                     .ok_or_else(|| io::ErrorKind::InvalidInput.into())
-                    .and_then(|data| fs::write(OsStr::from_bytes(&path), data));
+                    .and_then(|data| {
+                        stored::save(OsStr::from_bytes(&path).as_ref(), &data, &mut self.edits)
+                    });
                 self.answer(written.map(|()| Num(1.)), Num(0.))
             }
             "reada" | "readall" => {
@@ -470,7 +484,8 @@ impl Vm {
         if dest == Dest::Pipe {
             return Ok(false);
         }
-        self.streams.turns = self.get("REVOUT").num() != 0.;
+        let loaded = self.cfg.modules.iter().any(|m| m == "revoutput");
+        self.streams.turns = loaded && self.get("REVOUT").num() != 0.;
         Ok(self.streams.is_turned(&path))
     }
     /// Give the value, or set ERRNO and give the one for a failure.

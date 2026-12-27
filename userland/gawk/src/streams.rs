@@ -15,7 +15,7 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, IsTerminal, Read, Write},
     os::{
-        fd::{AsFd, BorrowedFd, OwnedFd},
+        fd::{AsFd, OwnedFd},
         unix::{ffi::OsStringExt, process::CommandExt},
     },
     process::{Child, ChildStdout, Command, Stdio},
@@ -102,32 +102,37 @@ impl BufRead for Shared {
 
 /// Where a reader takes its text from.
 trait Input: BufRead {
-    /// What to wait for before the next read, unless there is some text at hand.
-    fn handle(&self) -> Option<BorrowedFd<'_>>;
+    /// Wait until the next read has something to give, for LIMIT milliseconds at most.
+    fn ready(&self, limit: i32) -> io::Result<bool>;
+}
+/// Whether something comes from HANDLE within LIMIT milliseconds.
+pub(super) fn readable(handle: impl AsFd, limit: i32) -> io::Result<bool> {
+    let ready = bu_sys::terminal::poll_inputs(&[handle.as_fd()], limit)?;
+    Ok(ready.contains(&true))
 }
 impl Input for Shared {
-    fn handle(&self) -> Option<BorrowedFd<'_>> {
-        (self.at == self.end).then(|| self.file.as_fd())
+    fn ready(&self, limit: i32) -> io::Result<bool> {
+        Ok(self.at < self.end || readable(&self.file, limit)?)
     }
 }
 impl Input for BufReader<File> {
-    fn handle(&self) -> Option<BorrowedFd<'_>> {
-        self.buffer().is_empty().then(|| self.get_ref().as_fd())
+    fn ready(&self, limit: i32) -> io::Result<bool> {
+        Ok(!self.buffer().is_empty() || readable(self.get_ref(), limit)?)
     }
 }
 impl Input for BufReader<ChildStdout> {
-    fn handle(&self) -> Option<BorrowedFd<'_>> {
-        self.buffer().is_empty().then(|| self.get_ref().as_fd())
+    fn ready(&self, limit: i32) -> io::Result<bool> {
+        Ok(!self.buffer().is_empty() || readable(self.get_ref(), limit)?)
     }
 }
 impl Input for BufReader<Link> {
-    fn handle(&self) -> Option<BorrowedFd<'_>> {
-        self.buffer().is_empty().then(|| self.get_ref().handle())?
+    fn ready(&self, limit: i32) -> io::Result<bool> {
+        Ok(!self.buffer().is_empty() || self.get_ref().ready(limit)?)
     }
 }
 impl Input for io::Cursor<Vec<u8>> {
-    fn handle(&self) -> Option<BorrowedFd<'_>> {
-        None
+    fn ready(&self, _: i32) -> io::Result<bool> {
+        Ok(true)
     }
 }
 
@@ -142,16 +147,12 @@ pub(super) struct Patience {
     pub(super) usual: f64,
 }
 impl Patience {
-    /// Wait until HANDLE has something to read.
-    fn wait(&self, handle: BorrowedFd<'_>) -> Res<()> {
+    /// Wait until SOURCE has something to read.
+    fn wait(&self, source: &dyn Input) -> Res<()> {
         let info = self.info.as_ref().map(|info| info.borrow());
         let find = |key: &[u8]| info.as_ref().and_then(|info| info.get(Look::text(key)));
         let limit = find(&self.limit).map_or(self.usual, Value::num);
-        if limit < 1. {
-            return Ok(());
-        }
-        let ready = bu_sys::terminal::poll_inputs(&[handle], limit as i32)?;
-        if ready.contains(&true) {
+        if limit < 1. || source.ready(limit as i32)? {
             return Ok(());
         }
         let again = find(&self.again).is_some();
@@ -244,8 +245,8 @@ impl Reader {
         if terminal() {
             io::stdout().flush()?;
         }
-        if let (Some(patience), Some(handle)) = (&self.patience, self.source.handle()) {
-            if let Err(e) = patience.wait(handle) {
+        if let Some(patience) = &self.patience {
+            if let Err(e) = patience.wait(&*self.source) {
                 if !matches!(&e, Flow::Fail(e) if matches!(**e, Failure::Late(_, true))) {
                     // Nothing more is read, and what there was of a record is lost.
                     self.buf.truncate(self.start);
@@ -402,8 +403,8 @@ impl Reader {
 
 #[cfg(test)]
 impl Input for BufReader<&[u8]> {
-    fn handle(&self) -> Option<BorrowedFd<'_>> {
-        None
+    fn ready(&self, _: i32) -> io::Result<bool> {
+        Ok(true)
     }
 }
 
@@ -778,6 +779,8 @@ struct Channel {
     turned: bool,
     child: Option<Child>,
     link: Option<Link>,
+    /// Another process may go on with the connection, so its end is not for this one to tell.
+    lent: bool,
 }
 /// The error of a redirection with no name behind OPERATOR.
 pub(super) fn nameless(operator: &str) -> Flow {
@@ -817,6 +820,7 @@ impl Channel {
             turned: false,
             child: None,
             link: None,
+            lent: false,
         }
     }
     fn open(
@@ -885,10 +889,12 @@ impl Channel {
             .flatten()
             .and_then(|mut out| out.flushed())
             .map(|lost| lost.by("flush to", &self.path));
-        if let (Some(link), true) = (&self.link, self.output.is_none()) {
-            link.finish();
-        }
         let over = self.input.is_none() && self.output.is_none();
+        if let (Some(link), None) = (&self.link, &self.output) {
+            if !(over && self.lent) {
+                link.finish();
+            }
+        }
         let child = over.then(|| self.child.take()).flatten();
         // After a fork the command can be a child of the other process, or its end was told of
         // already.
@@ -906,6 +912,12 @@ impl Streams {
         Self {
             links,
             ..Self::default()
+        }
+    }
+    /// This process is a copy, and has the connections of the old one too.
+    pub(super) fn share(&mut self) {
+        for channel in &mut self.open {
+            channel.lent = true;
         }
     }
     /// Whether the module revtwoway is what PATH stands for.
@@ -979,6 +991,11 @@ impl Streams {
             };
             Lost::refused(path, text)
         })?;
+        if let (Some(link), Some(_)) = (&c.link, &c.output) {
+            // Also printing nothing waits for the other side.
+            link.meet()
+                .map_err(|e| Lost::refused(path, bu_diag::file_error(&e).to_string()))?;
+        }
         match &mut c.output {
             Some(out) => out.write(path, data),
             None if c.shared => self.print(data, path),
@@ -1092,6 +1109,8 @@ impl Streams {
     #[allow(clippy::type_complexity)]
     pub(super) fn close_last(&mut self) -> Option<(Kind, Vec<u8>, Res<(i32, Option<Lost>)>)> {
         let mut c = self.open.pop()?;
+        // A process that this one made can still use it.
+        c.lent = true;
         let mut closed = c.close(b"");
         if c.shared {
             closed = Ok((0, self.stdout.get_mut().closed(&c.path)));

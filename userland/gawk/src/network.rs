@@ -1,13 +1,13 @@
 //! Connections with the names /inet/tcp/LPORT/HOST/RPORT and /inet/udp/LPORT/HOST/RPORT, where
 //! /inet4 and /inet6 choose the kind of address, and the host 0 waits for one that connects.
-use super::{value::prefix, OsStr, OsStrExt};
+use super::{streams::readable, value::prefix, OsStr, OsStrExt};
 use bu_inet::Family;
 use std::{
+    cell::RefCell,
     io::{self, Read, Write},
     net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket},
-    os::fd::{AsFd, BorrowedFd},
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// The parts of the name of a connection.
@@ -52,10 +52,41 @@ pub(super) fn named(path: &[u8]) -> bool {
 
 /// An open connection. Its input and its output share it.
 #[derive(Clone)]
-pub(super) enum Link {
-    Tcp(Rc<TcpStream>),
-    /// The first datagram told whom to answer, and is still to be read.
-    Udp(Rc<UdpSocket>, Vec<u8>),
+pub(super) struct Link(Rc<RefCell<Socket>>);
+
+enum Socket {
+    /// Nobody has connected yet.
+    Door(TcpListener),
+    Tcp(TcpStream),
+    Udp {
+        socket: UdpSocket,
+        /// Whether there is another side. For one that waits, the first datagram tells who it is.
+        known: bool,
+        /// That datagram, if it is still to be read.
+        first: Option<Vec<u8>>,
+    },
+}
+
+impl Socket {
+    /// Wait for the other side to connect, or for its first datagram.
+    fn meet(&mut self) -> io::Result<()> {
+        match self {
+            Self::Door(door) => *self = Self::Tcp(door.accept()?.0),
+            Self::Udp {
+                socket,
+                known,
+                first,
+            } if !*known => {
+                let mut data = vec![0; DATAGRAM];
+                let (len, from) = socket.recv_from(&mut data)?;
+                socket.connect(from)?;
+                data.truncate(len);
+                (*known, *first) = (true, Some(data));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
 /// The longest datagram.
@@ -68,7 +99,11 @@ impl Link {
         let proto: &[u8] = if name.udp { b"udp" } else { b"tcp" };
         let local = bu_inet::service(name.local, proto)?;
         if name.host == b"0" {
-            return Self::wait(&name, local);
+            let here = any(name.family == Family::V6, local);
+            return Ok(match name.udp {
+                true => Self::datagrams(UdpSocket::bind(here)?, false),
+                false => Self::new(Socket::Door(TcpListener::bind(here)?)),
+            });
         }
         let remote = bu_inet::service(name.remote, proto)?;
         let addresses = bu_inet::endpoints_of(name.host, remote, name.family)
@@ -89,13 +124,13 @@ impl Link {
                 if name.udp {
                     let socket = UdpSocket::bind(any(address.is_ipv6(), local))?;
                     socket.connect(address)?;
-                    return Ok(Self::Udp(Rc::new(socket), Vec::new()));
+                    return Ok(Self::datagrams(socket, true));
                 }
                 let stream = match local {
                     0 => bu_inet::connect(address, None),
                     port => bu_sys::connect_bound(address, port, None),
                 };
-                Ok(Self::Tcp(Rc::new(stream?)))
+                Ok(Self::new(Socket::Tcp(stream?)))
             });
             if link.is_ok() || tried >= tries {
                 return link;
@@ -104,23 +139,43 @@ impl Link {
             tried += 1;
         }
     }
-    /// Wait for the other side to connect, or for its first datagram.
-    fn wait(name: &Name, port: u16) -> io::Result<Self> {
-        let here = any(name.family == Family::V6, port);
-        if !name.udp {
-            let stream = TcpListener::bind(here)?.accept()?.0;
-            return Ok(Self::Tcp(Rc::new(stream)));
+    fn new(socket: Socket) -> Self {
+        Self(Rc::new(RefCell::new(socket)))
+    }
+    fn datagrams(socket: UdpSocket, known: bool) -> Self {
+        let first = None;
+        Self::new(Socket::Udp {
+            socket,
+            known,
+            first,
+        })
+    }
+    /// Wait until there is another side.
+    pub(super) fn meet(&self) -> io::Result<()> {
+        self.0.borrow_mut().meet()
+    }
+    /// Wait until the next read has something to give, for LIMIT milliseconds at most.
+    pub(super) fn ready(&self, limit: i32) -> io::Result<bool> {
+        let start = Instant::now();
+        let mut socket = self.0.borrow_mut();
+        if let Socket::Door(door) = &*socket {
+            if !readable(door, limit)? {
+                return Ok(false);
+            }
+            socket.meet()?;
         }
-        let socket = UdpSocket::bind(here)?;
-        let mut first = vec![0; DATAGRAM];
-        let (len, from) = socket.recv_from(&mut first)?;
-        socket.connect(from)?;
-        first.truncate(len);
-        Ok(Self::Udp(Rc::new(socket), first))
+        let left = limit.saturating_sub(start.elapsed().as_millis() as i32);
+        match &*socket {
+            Socket::Door(door) => readable(door, left.max(0)),
+            Socket::Tcp(stream) => readable(stream, left.max(0)),
+            Socket::Udp { socket, first, .. } => {
+                Ok(first.is_some() || readable(socket, left.max(0))?)
+            }
+        }
     }
     /// Tell the other side that nothing more comes.
     pub(super) fn finish(&self) {
-        if let Self::Tcp(stream) = self {
+        if let Socket::Tcp(stream) = &*self.0.borrow() {
             // The other side may be gone.
             let _ = stream.shutdown(Shutdown::Write);
         }
@@ -138,35 +193,28 @@ fn any(six: bool, port: u16) -> SocketAddr {
 
 impl Read for Link {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Tcp(stream) => (&**stream).read(out),
-            Self::Udp(_, first) if !first.is_empty() => {
-                let len = std::mem::take(first).as_slice().read(out)?;
-                Ok(len)
-            }
-            Self::Udp(socket, _) => socket.recv(out),
+        self.meet()?;
+        match &mut *self.0.borrow_mut() {
+            Socket::Tcp(stream) => stream.read(out),
+            Socket::Udp { socket, first, .. } => match first.take() {
+                Some(first) => first.as_slice().read(out),
+                None => socket.recv(out),
+            },
+            _ => Ok(0),
         }
     }
 }
 
 impl Write for Link {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        match self {
-            Self::Tcp(stream) => (&**stream).write(data),
-            Self::Udp(socket, _) => socket.send(data),
+        self.meet()?;
+        match &mut *self.0.borrow_mut() {
+            Socket::Tcp(stream) => stream.write(data),
+            Socket::Udp { socket, .. } => socket.send(data),
+            _ => Ok(0),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
-    }
-}
-
-impl Link {
-    /// What to wait for before the next read, if that has to wait.
-    pub(super) fn handle(&self) -> Option<BorrowedFd<'_>> {
-        match self {
-            Self::Tcp(stream) => Some(stream.as_fd()),
-            Self::Udp(socket, first) => first.is_empty().then(|| socket.as_fd()),
-        }
     }
 }
