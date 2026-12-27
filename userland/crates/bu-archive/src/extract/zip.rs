@@ -44,6 +44,8 @@ pub(crate) struct Attributes {
     /// The umask limits the mode.
     pub limited: bool,
     pub owner: Option<(u32, u32)>,
+    /// The owner in the archive, for whom the set-ID bits of a file are.
+    pub recorded: Option<(u32, u32)>,
     /// When it was last read, and when it was last written.
     pub times: Option<(i64, i64)>,
 }
@@ -207,7 +209,7 @@ pub(crate) fn in_the_way(shown: &[u8], whole: &[u8]) -> Note {
 
 impl Attributes {
     /// The owner comes first, because a change of owner clears the set-ID
-    /// bits. Those stay away if the owner is another one.
+    /// bits.
     fn apply(&self, file: &File, mask: u32, name: &[u8]) -> Vec<Note> {
         let mut notes = Vec::new();
         let mut mode = self.mode & if self.limited { !mask } else { !0 };
@@ -215,6 +217,19 @@ impl Attributes {
             if let Err(err) = fchown(file, Some(uid), Some(gid)) {
                 mode &= !0o6000;
                 notes.push(not_owned(uid, gid, name, &err));
+            }
+        }
+        if let (true, Some((uid, gid))) = (mode & 0o6000 != 0, self.recorded) {
+            // Each of these bits would be for somebody else in a file of another owner or group.
+            let now = file.metadata().ok();
+            let same = |then: u32, id: fn(&std::fs::Metadata) -> u32| {
+                now.as_ref().is_some_and(|now| now.is_dir() || id(now) == then)
+            };
+            if !same(uid, std::fs::Metadata::uid) {
+                mode &= !0o4000;
+            }
+            if !same(gid, std::fs::Metadata::gid) {
+                mode &= !0o2000;
             }
         }
         let mut set = |what: &str, result: Result<()>| {
@@ -351,4 +366,22 @@ impl Drop for New<'_> {
             let _ = unlink(&self.place.parent, &self.name, false);
         }
     }
+}
+
+#[test]
+fn a_set_id_bit_is_for_the_owner_in_the_archive() {
+    let name = std::env::temp_dir().join(format!("set-id-{}", std::process::id()));
+    let file = File::create(&name).unwrap();
+    let uid = file.metadata().unwrap().uid();
+    let gid = file.metadata().unwrap().gid();
+    for (recorded, mode) in [
+        (Some((uid, gid)), 0o4755),
+        (Some((uid + 1, gid)), 0o755),
+        (None, 0o4755),
+    ] {
+        let attr = Attributes { mode: 0o4755, recorded, ..Attributes::default() };
+        assert!(attr.apply(&file, 0, b"f").is_empty());
+        assert_eq!(file.metadata().unwrap().mode() & 0o7777, mode, "{recorded:?}");
+    }
+    std::fs::remove_file(name).unwrap();
 }

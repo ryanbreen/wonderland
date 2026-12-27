@@ -19,6 +19,10 @@ pub struct Progress {
     start: Option<Instant>,
     pub(super) bytes: Cell<u64>,
     pub skipped: Cell<u64>,
+    // Where the next record starts, and the number of records read before
+    // the first one that `bytes` counts.
+    next: Cell<u64>,
+    before: Cell<Option<u64>>,
 }
 
 impl Progress {
@@ -97,6 +101,25 @@ impl Progress {
         Ok(())
     }
 
+    /// The records that an archive that grows was read for count up to here. The end marker
+    /// can go on in one more, which GNU tar does not read.
+    pub(super) fn found_end(&self, size: u64) {
+        if self.before.get().is_some() {
+            return;
+        }
+        self.before.set(Some(self.bytes.get().div_ceil(size)));
+        self.next.set(u64::MAX);
+    }
+
+    /// The totals count what is written from `end`, in whole records, from the one that holds
+    /// it. The checkpoints count on.
+    pub(super) fn append(&self, end: u64, size: u64) {
+        self.found_end(size);
+        self.bytes.set(end % size);
+        self.skipped.set(0);
+        self.next.set(0);
+    }
+
     fn print_total(&self, writing: bool) -> Result<()> {
         let verb = if writing { "written" } else { "read" };
         writeln!(io::stderr(), "Total bytes {verb}: {}", self.transfer())
@@ -149,9 +172,12 @@ impl<T> Records<'_, T> {
         let size = self.options.blocking.size;
         let pos = p.bytes.get();
         let offset = (pos % size as u64) as usize;
-        if offset == 0 {
+        // The first record of an archive that grows starts before `pos`.
+        if pos >= p.next.get() {
             p.report(writing, false)?;
             let record = pos / size as u64 + 1;
+            p.next.set(record * size as u64);
+            let record = p.before.get().unwrap_or(0) + record;
             if p.interval != 0 && record % p.interval == 0 {
                 self.options.checkpoint_actions(record, writing)?;
             }

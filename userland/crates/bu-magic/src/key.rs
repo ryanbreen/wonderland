@@ -226,9 +226,31 @@ fn value(bytes: &[u8]) -> Option<(u8, usize, &[u8])> {
     Some((tag, len, bytes.get(start..)?))
 }
 
+/// RFC 5652, sections 3 and 5.1: a sequence of the type "signed data", and the data, all of
+/// it there. A size of 0x80 is one that is not told.
+fn signature(head: &[u8]) -> Option<Match> {
+    let (start, size) = match *head.first_chunk()? {
+        [0x30, 0x80] => (2, 0),
+        [0x30, size @ ..0x80] => (2, usize::from(size)),
+        [0x30, places @ 0x81..=0x84] => {
+            let digits = head.get(2..2 + usize::from(places & 15))?;
+            let size = digits.iter().fold(0, |size, &b| size << 8 | usize::from(b));
+            (2 + digits.len(), size)
+        }
+        _ => return None,
+    };
+    let kind = b"\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x07\x02";
+    let data = head.get(start..)?;
+    (data.len() >= size && data.starts_with(kind))
+        .then(|| Match::new("DER Encoded PKCS#7 Signed Data", "").extensions("RSA/DSA/EC"))
+}
+
 /// A certificate is a sequence whose first sequence starts with the version in
 /// its own tag. A request is alike, with a bare version 1 and then a name.
 fn der(head: &[u8]) -> Option<Match> {
+    if let Some(found) = signature(head) {
+        return Some(found);
+    }
     let (0x30, outer, body) = value(head)? else {
         return None;
     };

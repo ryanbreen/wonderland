@@ -32,17 +32,19 @@ fn machine(id: u16) -> String {
 pub fn image(input: &Input) -> Option<Match> {
     const MIME: &str = "application/vnd.microsoft.portable-executable";
     let head = input.head;
-    if !head.starts_with(b"MZ") {
+    // A text can start with these letters too, but not with the numbers that follow.
+    if !head.starts_with(b"MZ") || !head.get(..64)?.contains(&0) {
         return None;
     }
     let start = u64::from(le32(head, 0x3c)?);
     let signed = input.slice(start, 4).is_some_and(|s| s == b"PE\0\0");
     let coff = start.checked_add(4).and_then(|at| input.slice(at, 20));
     let Some(coff) = coff.filter(|_| signed) else {
-        return Some(
-            Match::new("MS-DOS executable, MZ for MS-DOS", "application/x-dosexec")
-                .extensions("exe/com"),
-        );
+        let old = input.slice(start, 64).and_then(|header| segmented(input, &header));
+        return old.or_else(|| {
+            let answer = Match::new("MS-DOS executable, MZ for MS-DOS", "application/x-dosexec");
+            Some(answer.extensions("exe/com/vlm/drv"))
+        });
     };
     let (arch, sections) = (le16(&coff, 0)?, le16(&coff, 2)?);
     let (optional_len, flags) = (le16(&coff, 16)?, le16(&coff, 18)?);
@@ -56,10 +58,19 @@ pub fn image(input: &Input) -> Option<Match> {
         _ => return Some(Match::new("PE unknown optional header", MIME)),
     };
     let library = flags & 0x2000 != 0;
+    // The build tools of Wine write their mark behind the MS-DOS header.
+    let wine = match head.get(0x40..) {
+        Some(rest) if rest.starts_with(b"Wine builtin DLL") => Some("WINE"),
+        Some(rest) if rest.starts_with(b"Wine placeholder DLL") => Some("WINE stub"),
+        _ => None,
+    };
     let windows = |system: &str, use_: &str| {
         let version = |at| le16(&optional, at).unwrap_or(0);
-        let use_ = if library { "DLL" } else { use_ };
-        format!("{system} {}.{:02} ({use_})", version(48), version(50))
+        let use_ = if library && use_ != "native" { "DLL" } else { use_ };
+        match wine.filter(|_| system.starts_with("MS")) {
+            Some(wine) => format!("{wine} ({use_})"),
+            None => format!("{system} {}.{:02} ({use_})", version(48), version(50)),
+        }
     };
     let subsystem = le16(&optional, 68).unwrap_or(0);
     let (target, extensions) = match subsystem {
@@ -91,8 +102,63 @@ pub fn image(input: &Input) -> Option<Match> {
     if sections > 1 {
         text.push_str(&format!(", {sections} sections"));
     }
-    let extensions = if library { "dll" } else { extensions };
+    let extensions = match subsystem {
+        10..=13 => extensions,
+        _ if !library => extensions,
+        1 => "dll/sys",
+        2 | 3 => "dll/cpl/tlb/ocx/acm/ax/ime",
+        _ => "dll",
+    };
     Some(Match::new(text, MIME).extensions(extensions))
+}
+
+/// Microsoft, "Executable-File Header Format" (KB 65122): the versions of the linker and of
+/// Windows, the flags, the number of segments, the system, and the table of names that are
+/// not kept in memory, whose first one says what a library is.
+fn segmented(input: &Input, header: &[u8]) -> Option<Match> {
+    if !header.starts_with(b"NE") {
+        return None;
+    }
+    let mut text = format!("MS-DOS executable, NE version {}", header[2]);
+    if header[2] >= 6 {
+        text += &format!(".{:02}", header[3]);
+    }
+    text += " for ";
+    match header[0x36] {
+        1 => text += "OS/2 1.x",
+        5 | 6 => text += "MS-DOS",
+        0 | 2 => {
+            text += "MS Windows ";
+            match (header[0x3f], header[0x3e]) {
+                _ if header[2] < 5 => text += "1.x/2.x (real mode only)",
+                (0, _) => text += "1.x/2.x (real mode only)",
+                (3, 0) => text += "3.00 (real+protected mode)",
+                (major, minor) => text += &format!("{major}.{minor:02}"),
+            }
+        }
+        other => text += &format!("unknown OS {other:#x}"),
+    }
+    let flags = le16(header, 12)?;
+    let name = || input.slice(u64::from(le32(header, 0x2c)?) + 1, 7);
+    let extensions = if flags & 0x8000 != 0 {
+        let (words, extensions) = match le16(header, 0x1c)? {
+            _ if name().is_some_and(|name| name == b"FONTRES") => (" (DLL, font)", "fon/fot"),
+            0 => (" (DLL, resource-only)", "dll"),
+            _ => (" (DLL)", "dll/drv/3gr/cpl/vbx"),
+        };
+        text += words;
+        extensions
+    } else {
+        text += " (EXE)";
+        text += match flags & 0x700 {
+            0x100 => " (full screen)",
+            0x200 => " (console)",
+            0x300 => " (GUI)",
+            _ => "",
+        };
+        "exe/scr"
+    };
+    Some(Match::new(text, "application/x-ms-ne-executable").extensions(extensions))
 }
 
 /// An object starts with the COFF header and has no optional one. It lacks a

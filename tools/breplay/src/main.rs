@@ -305,6 +305,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "child-ignore"
                     | "child-reset"
                     | "action-exec"
+                    | "append-checkpoints"
                     | "check-link"
                     | "sparse"
             ),

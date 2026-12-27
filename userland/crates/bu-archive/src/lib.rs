@@ -474,6 +474,19 @@ mod tests {
     use super::*;
     use std::ffi::OsStr;
 
+    #[test]
+    fn a_time_that_cpio_cannot_hold_is_the_nearest_one() {
+        for (time, stored) in [(-86400, "00000000"), (7, "00000007"), (1 << 33, "FFFFFFFF")] {
+            let entry = Entry {
+                mtime: (time, 0),
+                ..Entry::default()
+            };
+            let mut out = Vec::new();
+            cpio::header(&mut out, Format::Newc, &entry).unwrap();
+            assert_eq!(&out[46..54], stored.as_bytes());
+        }
+    }
+
     /// The reads of the buffered input, whatever the archive's sizes claim.
     #[test]
     fn damaged_archives_end_without_reading_on() {
