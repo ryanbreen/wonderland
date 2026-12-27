@@ -186,6 +186,8 @@ names.
 On Breenix, the addresses, routes, and leases of IPv4 are set with the
 kernel's own requests, and DHCP is a service of the kernel. The addresses and
 routes of IPv6 are set with ip(8), and need a Breenix with rtnetlink(7).
+The kernel leases an address of IPv6 when a router says that a DHCPv6 server gives
+them, so the method dhcp of inet6 waits for no lease. An older Breenix has no DHCPv6.
 Other systems can only use
 .BR \-n .
 .SH SEE ALSO
