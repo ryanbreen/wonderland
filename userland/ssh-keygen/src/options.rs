@@ -1,5 +1,8 @@
 //! The command line.
-use crate::{fatal, Exit, Result, Secret};
+use crate::{
+    certify::{self, Wish},
+    fatal, Exit, Result, Secret,
+};
 use bu_ssh::{derive, key::Print, letters, log, own::Who, sealed::Lock, Kind};
 use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
 
@@ -23,6 +26,10 @@ pub enum Task {
     Public,
     Export,
     Import,
+    /// Make certificates.
+    Certify,
+    /// Print what is in certificates.
+    Show,
 }
 /// The form of a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,8 +54,9 @@ pub struct Options {
     pub cipher: Vec<u8>,
     pub rounds: u32,
     pub print: Print,
-    /// The hash of a record, when only one is wanted.
-    pub record: Vec<Vec<u8>>,
+    /// What -O says: the one hash of a record, or what a certificate allows.
+    pub extras: Vec<Vec<u8>>,
+    pub wish: Wish,
     pub generic: bool,
     pub quiet: bool,
     pub loud: bool,
@@ -73,6 +81,10 @@ usage: ssh-keygen [-q] [-a rounds] [-b bits] [-C comment] [-f output_keyfile]
        ssh-keygen -H [-f known_hosts_file]
        ssh-keygen -R hostname [-f known_hosts_file]
        ssh-keygen -r hostname [-g] [-f input_keyfile] [-O hashalg=algorithm]
+       ssh-keygen -I certificate_identity -s ca_key [-hU] [-n principals]
+                  [-O option] [-t algorithm] [-V validity_interval]
+                  [-z serial_number] file ...
+       ssh-keygen -L [-f input_keyfile]
        ssh-keygen -A [-a rounds] [-f prefix_path]
 ";
 fn usage() -> Exit {
@@ -83,12 +95,9 @@ fn usage() -> Exit {
 const VALUED: &[u8] = b"CDEFIMNOPRVYZabfmnrstwz";
 const PLAIN: &[u8] = b"ABHKLQUXceghiklopquvy";
 /// Options of the original that are missing here, and what they are for.
-const MISSING: [(&[u8], &str); 7] = [
+const MISSING: [(&[u8], &str); 4] = [
     (b"DKw", "keys in hardware"),
-    (b"U", "certificates and signatures by a key in ssh-agent"),
     (b"M", "primes for a key exchange"),
-    (b"IVhnsz", "making certificates"),
-    (b"L", "showing certificates"),
     (b"Qku", "lists of revoked keys"),
     (b"Y", "signatures of files"),
 ];
@@ -151,7 +160,8 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         // The manual of the original says 16, and the program does this.
         rounds: 24,
         print: Print::USUAL,
-        record: Vec::new(),
+        extras: Vec::new(),
+        wish: Wish::default(),
         generic: false,
         quiet: false,
         loud: false,
@@ -234,9 +244,30 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
                 };
             }
             b'N' => options.new = Some(Secret(own)),
-            b'O' => options.record.push(own),
+            b'O' => options.extras.push(own),
             b'P' => options.old = Some(Secret(own)),
             b'q' => options.quiet = true,
+            b's' => {
+                options.wish.authority = bu_sys::os_str(one.value).into();
+                tasks[usize::from(b's')] = true;
+            }
+            b'I' => options.wish.id = Some(own),
+            b'h' => options.wish.host = true,
+            b'n' => options.wish.names = Some(own),
+            b'U' => options.wish.kept = true,
+            b'V' => options.wish.times = Some(certify::times(one.value)?),
+            b'z' => {
+                let digits = one.value.strip_prefix(b"+");
+                options.wish.counts = digits.is_some();
+                let digits = digits.unwrap_or(one.value);
+                let text = std::str::from_utf8(digits).unwrap_or_default();
+                let plain = text.bytes().all(|digit| digit.is_ascii_digit());
+                let serial = text.parse().ok().filter(|_| plain);
+                options.wish.serial = serial.ok_or_else(|| {
+                    let text = bu_ssh::config::shown(digits);
+                    fatal(&format!("Invalid serial number \"{text}\""))
+                })?;
+            }
             b't' => options.kind = Some((kind(one.value)?, text())),
             b'v' => level += 1,
             b'Z' => {
@@ -260,7 +291,14 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         _ => log::Level::Debug3,
     });
     options.loud = level > 0;
-    if rest < words.len() {
+    if tasks[usize::from(b's')] {
+        let files = words[rest..].iter();
+        options.wish.files = files.map(|name| bu_sys::os_str(name).into()).collect();
+        if options.wish.files.is_empty() {
+            log::error("Too few arguments.");
+            return Err(usage());
+        }
+    } else if rest < words.len() {
         log::error("Too many arguments.");
         return Err(usage());
     }
@@ -273,6 +311,8 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
     options.hashes = has(b'H');
     let host = host.unwrap_or_default();
     options.task = match () {
+        () if has(b's') => Task::Certify,
+        () if has(b'L') => Task::Show,
         () if has(b'F') => Task::Find(host),
         () if has(b'R') => Task::Remove(host),
         () if has(b'H') => Task::Hash,
@@ -287,8 +327,12 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         () if has(b'A') => Task::Hosts,
         () => Task::Make,
     };
-    if !matches!(options.task, Task::Records(_)) && !options.record.is_empty() {
-        return Err(fatal("-O is not supported without -r"));
+    let extras = matches!(options.task, Task::Records(_) | Task::Certify);
+    if !extras && !options.extras.is_empty() {
+        return Err(fatal("-O is not supported without -r or -s"));
+    }
+    if options.wish.kept && !has(b's') {
+        return Err(fatal("-U is not supported without -s"));
     }
     Ok(options)
 }

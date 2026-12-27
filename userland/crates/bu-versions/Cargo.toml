@@ -422,6 +422,7 @@ sa2 = { path = "../../sa2" }
 sadc = { path = "../../sadc" }
 sadf = { path = "../../sadf" }
 sar = { path = "../../sar" }
+scp = { path = "../../scp" }
 script = { path = "../../script" }
 scriptlive = { path = "../../scriptlive" }
 scriptreplay = { path = "../../scriptreplay" }
@@ -441,6 +442,8 @@ setsid = { path = "../../setsid" }
 setterm = { path = "../../setterm" }
 setvtrgb = { path = "../../setvtrgb" }
 sfdisk = { path = "../../sfdisk" }
+sftp = { path = "../../sftp" }
+sftp-server = { path = "../../sftp-server" }
 sg = { path = "../../sg" }
 sha1sum = { path = "../../sha1sum" }
 sha224sum = { path = "../../sha224sum" }

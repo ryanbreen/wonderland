@@ -1,0 +1,33 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "from",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "from/deep",
+      "mode": "0755"
+    },
+    {
+      "kind": "directory",
+      "path": "to",
+      "mode": "0755"
+    },
+    {
+      "kind": "file",
+      "path": "from/deep/f",
+      "mode": "0640",
+      "mtime": 1000000000,
+      "text": "abcdefg"
+    },
+    {
+      "kind": "file",
+      "path": "-a:b",
+      "mode": "0644",
+      "mtime": 1000000000,
+      "text": "prior"
+    }
+  ]
+}

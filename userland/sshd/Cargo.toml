@@ -15,6 +15,7 @@ bu-ssh = { path = "../crates/bu-ssh" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-time = { path = "../crates/bu-time" }
 bu-utmp = { path = "../crates/bu-utmp" }
+sftp-server = { path = "../sftp-server" }
 
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true

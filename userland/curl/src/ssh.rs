@@ -52,7 +52,7 @@ const RANGELESS: Error = (
 
 /// What a session is used for.
 enum Talk {
-    Sftp(Box<Sftp<Cable>>),
+    Sftp(Box<Sftp<Session<Cable>>>),
     Scp(Box<Session<Cable>>),
 }
 /// The connection of a session, which can serve several transfers.
@@ -584,7 +584,7 @@ pub(crate) fn ssh(this: &mut Try, url: &Url, name: &str) -> Result<()> {
 /// command that it cannot get twice.
 fn files(
     this: &mut Try,
-    sftp: &mut Sftp<Cable>,
+    sftp: &mut Sftp<Session<Cable>>,
     line: &Connection,
     path: &[u8],
     heard: &mut bool,
@@ -651,7 +651,7 @@ fn word(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     }
 }
 /// Do what a command of -Q says.
-fn quote(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8], text: &[u8]) -> Result<()> {
+fn quote(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8], text: &[u8]) -> Result<()> {
     let fail = |text: String| Err(message(21, text));
     // A star lets the command fail.
     let (free, text) = match text.strip_prefix(b"*") {
@@ -848,7 +848,7 @@ fn receive(this: &mut Try, mut piece: impl FnMut() -> Result<Vec<u8>>) -> Result
     this.info.size = written.get();
     result.map(|()| written.get())
 }
-fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
+fn download(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8]) -> Result<()> {
     const WHAT: &str = "Could not open remote file for reading";
     let offset = match this.sink.how {
         How::Resume(offset) => offset,
@@ -934,7 +934,7 @@ fn download(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
     }
     this.sink.finish()
 }
-fn list(this: &mut Try, sftp: &mut Sftp<Cable>, path: &[u8]) -> Result<()> {
+fn list(this: &mut Try, sftp: &mut Sftp<Session<Cable>>, path: &[u8]) -> Result<()> {
     const WHAT: &str = "Could not open directory for reading";
     let names = this.opts.has("list-only");
     let handle = sftp.open_dir(path).map_err(|error| refused(WHAT, error))?;
@@ -1027,7 +1027,12 @@ fn mode(opts: &Options) -> u32 {
     text.and_then(|text| u32::from_str_radix(text, 8).ok())
         .unwrap_or(0o644)
 }
-fn upload(this: &mut Try, sftp: &mut Sftp<Cable>, line: &Connection, path: &[u8]) -> Result<()> {
+fn upload(
+    this: &mut Try,
+    sftp: &mut Sftp<Session<Cable>>,
+    line: &Connection,
+    path: &[u8],
+) -> Result<()> {
     let opts = this.opts;
     let body = this.body.map(|body| body.bytes.clone()).unwrap_or_default();
     let asks = opts.get("continue-at") == Some(b"-");

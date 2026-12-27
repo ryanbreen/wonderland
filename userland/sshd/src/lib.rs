@@ -48,7 +48,6 @@ mod penalty;
 mod server;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod session;
-mod sftp;
 mod show;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod terminal;
@@ -128,7 +127,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             let line = bu_diag::version_line("sshd", env!("CARGO_PKG_VERSION"));
             return print(format!("{line}\n").as_bytes());
         }
-        Ok(config::Request::Sftp) => return sftp_worker(),
+        Ok(config::Request::Sftp(args)) => {
+            return sftp_worker(sftp_server::read(&args, &own_name()))
+        }
         #[cfg(any(target_os = "linux", target_os = "breenix"))]
         Ok(config::Request::ConfinedSftp(args)) => return session::confined_sftp(&args),
         Err(Exit(status)) => return ExitCode::from(status),
@@ -196,23 +197,17 @@ fn serve(_: Settings, _: keys::Loaded) -> Result<(), Exit> {
 
 /// The SFTP worker, which the server runs as the account for each "sftp"
 /// subsystem request. It refuses to run with root's identity.
-fn sftp_worker() -> ExitCode {
+fn sftp_worker(task: Result<sftp_server::Task, (String, u8)>) -> ExitCode {
     let (real, effective) = bu_sys::user_ids();
-    if real == 0 || effective == 0 {
-        return ExitCode::FAILURE;
+    match task {
+        Ok(sftp_server::Task::Serve(terms)) if real != 0 && effective != 0 => {
+            sftp_server::work(&terms)
+        }
+        _ => ExitCode::FAILURE,
     }
-    // SFTP writes each binary frame at once. A file on a duplicate of
-    // standard output keeps a frame from being split at a newline.
-    use std::os::fd::AsFd;
-    let Ok(output) = io::stdout().as_fd().try_clone_to_owned() else {
-        return ExitCode::FAILURE;
-    };
-    let mut stream = sftp::Stdio {
-        input: io::stdin().lock(),
-        output: std::fs::File::from(output),
-    };
-    match sftp::serve(&mut stream) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(_) => ExitCode::FAILURE,
-    }
+}
+fn own_name() -> String {
+    let user = bu_sys::user_ids().0;
+    let name = bu_sys::owner_name(user).unwrap_or_else(|| user.to_string().into());
+    name.to_string_lossy().into_owned()
 }

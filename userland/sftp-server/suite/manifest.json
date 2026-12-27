@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "program": "sftp-server",
+  "binary": "sftp-server",
+  "cases": [
+    {
+      "id": "requests",
+      "argv": [
+        "-Q",
+        "requests"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-feature",
+      "argv": [
+        "-Q",
+        "extensions"
+      ],
+      "source": "gnu"
+    }
+  ]
+}

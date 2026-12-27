@@ -690,7 +690,6 @@ impl Plan {
                 "keys are shown by their fingerprints",
             ),
             ("tunnel", "Tunnel", "use -L, -R, or -D"),
-            ("addkeystoagent", "AddKeysToAgent", "use ssh-add"),
         ] {
             if !matches!(settings.word(name), b"no" | b"false") {
                 return no(shown, why);

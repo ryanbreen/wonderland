@@ -82,7 +82,7 @@ fn replies(input: Vec<u8>) -> (io::Result<()>, Vec<Vec<u8>>) {
         input: Cursor::new(input),
         ..Wire::default()
     };
-    let result = super::serve(&mut wire);
+    let result = super::serve(&mut wire, &super::Terms::default());
     let mut frames = Vec::new();
     let mut output = wire.output.as_slice();
     while !output.is_empty() {
@@ -438,12 +438,13 @@ fn long_names_keep_the_name_bytes() {
     fs::write(&file, b"four").unwrap();
     bu_sys::server::set_path_times(&file, 0, 1_000_000_000).unwrap();
     let metadata = fs::metadata(&file).unwrap();
-    let (utc, mut owners) = (bu_time::Zone::utc(), super::Owners::default());
+    let (utc, mut owners) = (bu_time::Zone::utc(), super::serve::Owners::default());
     owners.0 = [(0, b"al"), (1, b"us")].map(|(kind, name)| {
         let id = [metadata.uid(), metadata.gid()][kind];
         [(id, name.to_vec())].into()
     });
-    let mut long = |name: &[u8], now| super::long_name(name, &metadata, &mut owners, &utc, now);
+    let mut long =
+        |name: &[u8], now| super::serve::long_name(name, &metadata, &mut owners, &utc, now);
     // The original's lines have these columns.
     let line = String::from_utf8(long(b"f", 1_000_000_060)).unwrap();
     assert_eq!(

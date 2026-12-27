@@ -94,7 +94,7 @@ Those with an asterisk may be in a Match block.
   With yes, sshd forwards nothing, whatever the other lines say.
 
 - **`ForceCommand COMMAND *`**\
-  Run COMMAND in place of what the client asks for (default none). Its shell gets the client's command in `SSH_ORIGINAL_COMMAND`. internal-sftp allows SFTP and nothing else.
+  Run COMMAND in place of what the client asks for (default none). Its shell gets the client's command in `SSH_ORIGINAL_COMMAND`. internal-sftp allows SFTP and nothing else, with the options of [sftp-server(8)](sftp-server.md) that follow it.
 
 - **`GatewayPorts yes|no|clientspecified *`**\
   Where a forwarded port listens: on the loopback addresses (no, the default), on all addresses (yes), or on the address that the client names.
@@ -178,7 +178,7 @@ Those with an asterisk may be in a Match block.
   Whether a Unix socket takes the place of an old one (default no).
 
 - **`Subsystem NAME COMMAND *`**\
-  A program for a subsystem, which the account's shell runs. When COMMAND is internal-sftp or a program whose name is sftp-server, the server's own SFTP server runs in its place. Quotes keep a path with spaces together, and then the arguments stand after the quoted path. What the program writes to its standard error goes nowhere. Subsystem lines in a Match block take the place of all others. With no Subsystem line, sshd offers sftp, which OpenSSH does not.
+  A program for a subsystem, which the account's shell runs. When COMMAND is internal-sftp or a program whose name is sftp-server, the server's own SFTP server runs in its place, with the options that COMMAND has: [sftp-server(8)](sftp-server.md) explains them. For example, internal-sftp `-R` lets clients read only. Quotes keep a path with spaces together, and then the arguments stand after the quoted path. What the program writes to its standard error goes nowhere. Subsystem lines in a Match block take the place of all others. With no Subsystem line, sshd offers sftp, which OpenSSH does not.
 
 - **`TCPKeepAlive yes|no`**\
   Let the system find out that a client is gone (default yes).
@@ -232,9 +232,6 @@ HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does,
 
 - **`UseDNS yes`**
 
-- **`-e`**, **`-f`**, **`and -l after the command of Subsystem sftp or internal-sftp`**\
-  The rest of the line counts. The SFTP server keeps no log of its own.
-
 sshd also warns about the keywords that OpenSSH calls deprecated or unsupported, such as UsePrivilegeSeparation, and leaves Protocol out without a word.
 
 ## Lines that stop the start
@@ -247,7 +244,8 @@ sshd also warns about the keywords that OpenSSH calls deprecated or unsupported,
 
 - **`Match Version`**, **`Match RDomain`**
 
-- **`-R`**, **`-P`**, **`-p`**, **`-u`**, **`-d after the command of Subsystem sftp or internal-sftp`**
+- **`Subsystem sftp`**, **`ForceCommand internal-sftp`**\
+  Options that [sftp-server(8)](sftp-server.md) refuses.
 
 - **`UseDNS yes with a host name in Match Host`**, **`AllowUsers`**, **`or DenyUsers`**
 
@@ -259,6 +257,6 @@ An unknown keyword, a value that is not one, and a Match block with a keyword th
 
 ## Related
 
-[sshd(8)](sshd.md)
+[sshd(8)](sshd.md), [sftp-server(8)](sftp-server.md)
 
 [Manual page](../../userland/man/pages/man5/sshd_config.5) · [All commands](README.md)

@@ -164,7 +164,7 @@ With yes, sshd forwards nothing, whatever the other lines say.
 .B ForceCommand COMMAND *
 Run COMMAND in place of what the client asks for (default none). Its shell gets
 the client's command in SSH_ORIGINAL_COMMAND. internal\-sftp allows SFTP
-and nothing else.
+and nothing else, with the options of sftp\-server(8) that follow it.
 .TP
 .B GatewayPorts yes|no|clientspecified *
 Where a forwarded port listens: on the loopback addresses (no, the default), on
@@ -303,7 +303,8 @@ Whether a Unix socket takes the place of an old one (default no).
 .B Subsystem NAME COMMAND *
 A program for a subsystem, which the account's shell runs. When COMMAND is
 internal\-sftp or a program whose name is sftp\-server, the server's own SFTP
-server runs in its place. Quotes keep a path with spaces together, and then
+server runs in its place, with the options that COMMAND has: sftp\-server(8) explains
+them. For example, internal\-sftp \-R lets clients read only. Quotes keep a path with spaces together, and then
 the arguments stand after the quoted path. What the program writes to its standard error
 goes nowhere. Subsystem lines in a Match block take
 the place of all others. With no Subsystem line, sshd offers sftp, which OpenSSH
@@ -380,9 +381,6 @@ Host keys come from files only.
 sshd always checks the modes and owners of key files.
 .TP
 .BR UseDNS " yes"
-.TP
-.BR \-e ", " \-f ", and " \-l " after the command of Subsystem sftp or internal\-sftp"
-The rest of the line counts. The SFTP server keeps no log of its own.
 .PP
 sshd also warns about the keywords that OpenSSH calls deprecated or unsupported,
 such as UsePrivilegeSeparation, and leaves Protocol out without a word.
@@ -396,7 +394,8 @@ Lists that all ask for more than one public key.
 .TP
 .B Match Version, Match RDomain
 .TP
-.BR \-R ", " \-P ", " \-p ", " \-u ", " \-d " after the command of Subsystem sftp or internal\-sftp"
+.B Subsystem sftp, ForceCommand internal\-sftp
+Options that sftp\-server(8) refuses.
 .TP
 .BR UseDNS " yes with a host name in Match Host, AllowUsers, or DenyUsers"
 .PP
@@ -406,4 +405,4 @@ that is for the whole server stop the start too, as in OpenSSH.
 /etc/ssh/sshd_config, /etc/ssh/ssh_host_*_key, ~/.ssh/authorized_keys,
 ~/.hushlogin, /etc/motd
 .SH SEE ALSO
-sshd(8)
+sshd(8), sftp\-server(8)

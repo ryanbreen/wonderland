@@ -10,6 +10,8 @@ use crate::{
     trust::print,
 };
 use bu_ssh::{
+    agent::Limits,
+    ask::confirm,
     certificate::Certificate,
     config::shown,
     file::{self, open_to_others, File, Stuck},
@@ -379,6 +381,7 @@ impl Entrance<'_> {
                 let Some(key) = self.open(one) else {
                     return Ok(());
                 };
+                self.lend(one, &key);
                 let shown = key.public().to_vec();
                 ready = Some(key);
                 shown
@@ -419,10 +422,38 @@ impl Entrance<'_> {
         }
         if ready.is_none() && one.file.is_some() {
             ready = self.open(one);
+            if let Some(key) = &ready {
+                self.lend(one, key);
+            }
         }
         let Some(key) = ready else { return Ok(()) };
         let signature = key.sign(&simple, &told)?;
         self.login.prove(&shown, algorithm, &signature)
+    }
+    /// Give the agent the key of a file, if AddKeysToAgent wants that.
+    fn lend(&mut self, one: &Identity, key: &Key) {
+        let wish = self.plan.settings.text("addkeystoagent");
+        let Some(agent) = self.agent.as_mut().filter(|_| wish != "false") else {
+            return;
+        };
+        let comment = key.comment().unwrap_or(one.name.as_bytes());
+        if wish == "ask" {
+            let prompt = format!("Add key {} ({}) to agent?", one.name, shown(comment));
+            if !confirm(&prompt) {
+                log::debug("user denied adding this key");
+                return;
+            }
+        }
+        let mut words = wish.split(' ').peekable();
+        let limits = Limits {
+            confirm: words.next_if_eq(&"confirm").is_some(),
+            life: words.next().and_then(|life| life.parse().ok()),
+        };
+        match agent.add(key, None, comment, limits) {
+            Ok(true) => log::debug(&format!("identity added to agent: {}", one.name)),
+            Ok(false) => log::debug("could not add identity to agent: agent refused operation"),
+            Err(why) => log::debug(&format!("could not add identity to agent: {why}")),
+        }
     }
     /// The private key of a file.
     fn open(&self, one: &Identity) -> Option<Key> {

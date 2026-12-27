@@ -108,8 +108,6 @@ pub enum Verdict {
     Done,
     /// The line is left out, with a warning that gives the reason.
     Lacking(&'static str),
-    /// The line counts, but for a part of it that is a comfort.
-    Partly(&'static str),
     /// The line restricts or protects something, and the server cannot do it.
     Stop(String),
 }
@@ -883,28 +881,16 @@ fn mask(words: &Words) -> Result<Values, Fault> {
 /// The first word of a command that means the server's own SFTP server.
 pub const INTERNAL_SFTP: &[u8] = b"internal-sftp";
 
-/// The options after an SFTP server's name, of which only those for its log
-/// can be left out.
+/// The options after an SFTP server's name.
 fn sftp_options(words: &[Vec<u8>]) -> Verdict {
-    let mut words = words.iter();
-    let mut verdict = Verdict::Done;
-    while let Some(word) = words.next() {
-        match &word[..] {
-            b"-e" => {}
-            b"-l" | b"-f" => {
-                words.next();
-            }
-            [b'-', b'l' | b'f', _, ..] => {}
-            other => {
-                return Verdict::Stop(format!(
-                    "this server's SFTP server has no option \"{}\"",
-                    shown(other)
-                ))
-            }
+    match sftp_server::read(words, "root") {
+        Ok(sftp_server::Task::Serve(_)) => Verdict::Done,
+        Ok(_) => Verdict::Stop("the SFTP server would only list its requests".into()),
+        Err((why, _)) => {
+            let why = why.lines().next().unwrap_or_default();
+            Verdict::Stop(format!("the SFTP server refuses its options: {why}"))
         }
-        verdict = Verdict::Partly("the SFTP server keeps no log of its own");
     }
-    verdict
 }
 fn force(values: &[Vec<u8>]) -> Verdict {
     let Some(words) = bu_ssh::config::words(&values[0]) else {
