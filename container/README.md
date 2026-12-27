@@ -27,7 +27,7 @@ shown as they are, also where Debian's is faster.
 | Demo | What it does |
 |---|---|
 | `squeeze` | Packs and unpacks the same 10 MB with bzip2, zstd, and xz, and checks that each program reads the other's files. |
-| `fetch` | Downloads with curl and wget from a web server in the container, over HTTP/1.1, TLS, and HTTP/2, and takes up a broken download. The server is Debian's nginx, or ours with `fetch nginx`. |
+| `fetch` | Downloads with curl and wget from a web server in the container, over HTTP/1.1, TLS, and HTTP/2, and takes up a broken download. The server is Debian's nginx, or with `fetch nginx` ours, which is teapot. |
 | `steps` | Runs [a script that somebody else wrote](../userland/batteries/fresh-scripts/software-engineering-word-counter) with both sets of commands, and compares what each step reads and writes. |
 | `hosts` | Gathers the logs of four servers over ssh, and makes a report of them with tar, scp, awk, sort, and curl. Two of the servers have Debian's sshd, and two have ours. |
 
@@ -51,6 +51,9 @@ that made them.
   `/usr/lib/wonderland/bu`, the one static program that holds them all. Only `bash` and
   the servers in [`own-files`](own-files) have static programs of their own, in
   `/usr/lib/wonderland/bin`.
+- `nginx` and `certbot` run `teapot` and `waxseal`, our programs that are compatible with them.
+  Both names work, for the manual pages too, and Debian's are `debian-nginx` and
+  `debian-certbot`.
 - `/usr/lib/debian/bin` has Debian's programs under their own names. `dpkg-divert` moved
   them, so `apt` puts new versions there, and ours stay in place. To run a whole script with
   Debian's: `PATH=/usr/lib/debian/bin:$PATH debian-bash script.sh`
