@@ -1,0 +1,5 @@
+{prog}: warning: function `a' called but never defined
+{prog}: warning: function `b' called but never defined
+{prog}: warning: function `g' defined but never called directly
+{prog}: cmd. line:1: warning: function `f': parameter `SYMTAB' shadows global variable
+{prog}: cmd. line:1: warning: function `f': parameter `FUNCTAB' shadows global variable

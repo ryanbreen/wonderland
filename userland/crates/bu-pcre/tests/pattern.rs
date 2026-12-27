@@ -233,3 +233,17 @@ fn classes_hold_ascii_alone() {
         );
     }
 }
+
+/// What a match needs further on keeps a search from the places that are too far before it,
+/// also when the pattern starts with a text.
+#[test]
+fn a_text_at_the_start_does_not_hide_what_has_to_follow() {
+    let long = "ab".repeat(32_768);
+    let text = format!("{long}Z");
+    let end = text.len();
+    let find = |pattern: &str, text: &str| Regex::new(pattern).unwrap().find(text);
+    assert_eq!(find("ab.{4096}Z", &text), Ok(Some(end - 4099..end)));
+    // With no c, it does not try a single place.
+    let regex = Regex::new("ab[^c]*c").unwrap();
+    assert_eq!(regex.find_with_limit(&long, 0), Ok(None));
+}

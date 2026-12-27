@@ -1,0 +1,10 @@
+$r !echo a b | \
+while read x y; do echo "$y $x"; done
+1r s\
+rc
+f new\
+name
+w !while read line; do \
+echo "[$line]"; done
+,p
+Q

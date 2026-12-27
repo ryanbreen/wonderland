@@ -1,0 +1,2 @@
+{prog}: around.awk:2: @include "inner.awk"
+{prog}: around.awk:2:  ^ syntax error

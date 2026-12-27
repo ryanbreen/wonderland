@@ -1,7 +1,7 @@
 //! Address expressions from POSIX.1-2024 ed and ex, Extended Description.
 use super::{
     pattern::{self, Context, Pattern, Place},
-    quoted_end, Buffer, Editor, Result, ADDRESS, NO_MATCH, REFUSED, WRITE,
+    quoted_end, Buffer, Editor, Result, ADDRESS, EMPTY_CASE, NO_MATCH, NO_PATTERN, REFUSED, WRITE,
 };
 use bu_regex::{Options, Regex};
 use std::{io::Write, rc::Rc};
@@ -116,11 +116,30 @@ impl Editor {
         Ok((text, closed))
     }
 
-    pub(crate) fn matcher(&mut self, pattern: &[u8]) -> Result<Matcher> {
+    /// The I after a pattern of ed: case does not count in it.
+    pub(crate) fn any_case(
+        &self,
+        s: &mut &[u8],
+        (pattern, closed): (&[u8], bool),
+    ) -> Result<Option<bool>> {
+        if self.options.ex || !closed || s.first() != Some(&b'I') {
+            return Ok(None);
+        }
+        if pattern.is_empty() {
+            return Err(match self.last_pattern.is_empty() {
+                true => NO_PATTERN,
+                false => EMPTY_CASE,
+            });
+        }
+        *s = &s[1..];
+        Ok(Some(true))
+    }
+
+    pub(crate) fn matcher(&mut self, pattern: &[u8], icase: Option<bool>) -> Result<Matcher> {
         Ok(if self.options.ex {
-            Matcher::Vim(self.pattern(pattern, None)?)
+            Matcher::Vim(self.pattern(pattern, icase)?)
         } else {
-            Matcher::Basic(self.regex(pattern, None)?)
+            Matcher::Basic(self.regex(pattern, icase)?)
         })
     }
 
@@ -200,16 +219,18 @@ impl Editor {
         )
     }
 
-    /// ed's regular expression, or without a text the last one. It becomes the last.
+    /// ed's regular expression, or without a text the last one. It becomes the last, unless
+    /// it is wrong.
     pub(crate) fn regex(&mut self, text: &[u8], icase: Option<bool>) -> Result<Regex> {
-        if !text.is_empty() {
-            self.last_pattern = text.to_vec();
-        }
-        if self.last_pattern.is_empty() {
-            return Err("No previous pattern");
+        let (text, icase) = match text.is_empty() {
+            true => (self.last_pattern.clone(), self.last_icase),
+            false => (text.to_vec(), icase),
+        };
+        if text.is_empty() {
+            return Err(NO_PATTERN);
         }
         let made = Regex::new_bytes(
-            &self.last_pattern,
+            &text,
             Options {
                 extended: self.options.extended,
                 icase: icase.unwrap_or(false),
@@ -218,7 +239,9 @@ impl Editor {
                 ..Options::default()
             },
         );
-        made.map_err(|e| e.regcomp(&self.last_pattern))
+        let made = made.map_err(|e| e.regcomp(&text))?;
+        (self.last_pattern, self.last_icase) = (text, icase);
+        Ok(made)
     }
 
     pub(crate) fn address(&mut self, s: &mut &[u8]) -> Result<Option<usize>> {
@@ -258,8 +281,9 @@ impl Editor {
             }
             Some(b'/' | b'?') => {
                 let delim = take(s)?;
-                let (pattern, _) = self.pattern_field(s, delim)?;
-                self.search_lines(&pattern, self.buffer.dot, delim == b'/')?
+                let (pattern, closed) = self.pattern_field(s, delim)?;
+                let icase = self.any_case(s, (&pattern, closed))?;
+                self.search_lines((&pattern, icase), self.buffer.dot, delim == b'/')?
             }
             Some(b'\\') if self.options.ex && matches!(s.get(1), Some(b'/' | b'?' | b'&')) => {
                 // The last pattern, or that of the last substitution.
@@ -270,7 +294,7 @@ impl Editor {
                     Some(last) => last.pattern.clone(),
                     None => return Err("No previous substitute regular expression"),
                 };
-                self.search_lines(&pattern, self.buffer.dot, kind != b'?')?
+                self.search_lines((&pattern, None), self.buffer.dot, kind != b'?')?
             }
             Some(b'+' | b'-' | b'^') => self.buffer.dot,
             _ => return Ok(None),
@@ -283,7 +307,7 @@ impl Editor {
                     // A pattern after an address searches from there.
                     let delim = take(s)?;
                     let (pattern, _) = self.pattern_field(s, delim)?;
-                    n = self.search_lines(&pattern, n, delim == b'/')?;
+                    n = self.search_lines((&pattern, None), n, delim == b'/')?;
                     continue;
                 }
                 Some(b'0'..=b'9') => true,
@@ -374,8 +398,13 @@ impl Editor {
     }
 
     /// The next line after a line, or the one before it, that a pattern matches.
-    fn search_lines(&mut self, pattern: &[u8], from: usize, forward: bool) -> Result<usize> {
-        let re = self.matcher(pattern)?;
+    fn search_lines(
+        &mut self,
+        (pattern, icase): (&[u8], Option<bool>),
+        from: usize,
+        forward: bool,
+    ) -> Result<usize> {
+        let re = self.matcher(pattern, icase)?;
         let len = self.buffer.rows();
         let mut row = from;
         let visits = if !self.options.ex || self.flag("wrapscan") {

@@ -11,8 +11,8 @@ use super::{
     redirect::{Tee, UNKEPT},
     seen,
     settings::{ListChars, Scope},
-    substitute::replacement_field,
-    Editor, Input, Result, ADDRESS, EMPTY, MODIFIED, UNKNOWN, WRITE,
+    substitute::{repeats, replacement_field},
+    Editor, Input, Result, ADDRESS, CUT, EMPTY, MODIFIED, UNKNOWN, WRITE,
 };
 use bu_bytes::{ByteSlice, Unit};
 use std::{
@@ -801,8 +801,9 @@ impl Editor {
         let (lo, hi) = range;
         self.buffer.check(lo, hi)?;
         let delim = self.delimiter(&mut s)?;
-        let (pattern, _) = self.pattern_field(&mut s, delim)?;
-        let re = self.matcher(&pattern)?;
+        let (pattern, closed) = self.pattern_field(&mut s, delim)?;
+        let icase = self.any_case(&mut s, (&pattern, closed))?;
+        let re = self.matcher(&pattern, icase)?;
         let positive = matches!(kind, b'g' | b'G');
         let mut print = None;
         if kind.is_ascii_uppercase() {
@@ -840,6 +841,11 @@ impl Editor {
             self.buffer.end_global(self.side.take(), self.started);
         }
         result.map(|()| print)
+    }
+    /// The line where ed goes on without an address. Measured: for g it is the line that was
+    /// found.
+    fn after_dot(&self) -> usize {
+        self.buffer.dot + usize::from(!self.in_global)
     }
     /// The lines that :put takes from a register.
     fn lines_of(&self, name: u8) -> Result<Vec<Text>> {
@@ -893,6 +899,13 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        let ex = self.options.ex;
+        // Measured: a last line of a list that is empty counts in ed.
+        let whole = |list: &[u8]| match !ex && list.ends_with(b"\n") {
+            true => [list, b"\n"].concat(),
+            false => list.to_vec(),
+        };
+        let s = &whole(s)[..];
         self.in_global = true;
         self.buffer.watch(true);
         let result = (|| {
@@ -903,7 +916,9 @@ impl Editor {
             // As in d _, which leaves the registers alone.
             let bare = word.strip_suffix(b"_").filter(|_| self.options.ex);
             let (word, keeps) = (bare.unwrap_or(word).trim_ascii(), bare.is_none());
+            // An empty line of the list is a command too.
             let deletes = kind.is_ascii_lowercase()
+                && !s.contains(&b'\n')
                 && !word.is_empty()
                 && (word == b"d" || self.options.ex && b"delete".starts_with(word));
             while let Some(id) = ids.next() {
@@ -921,12 +936,15 @@ impl Editor {
                 if kind.is_ascii_uppercase() {
                     self.print(row, row, how.unwrap_or(b'p'), out)?;
                     out.flush().map_err(|_| WRITE)?;
-                    let line = command_line(input.text())?.ok_or("Unexpected end of file")?;
+                    let line = command_line(input.text())?.ok_or(match self.options.ex {
+                        true => "Unexpected end of file",
+                        false => CUT,
+                    })?;
                     if line.is_empty() {
                         continue;
                     }
                     if line != b"&" {
-                        previous = line
+                        previous = whole(&line)
                     }
                     if previous.is_empty() {
                         return Err("No previous command");
@@ -1158,7 +1176,7 @@ impl Editor {
                 }
                 return self.print(lo.max(least), hi.max(least), b'p', out);
             }
-            let n = range.map_or(dot + 1, |r| r.1);
+            let n = range.map_or(self.after_dot(), |r| r.1);
             return self.print(n, n, b'p', out);
         }
         // ed has none of these, and its own commands start with the same letters.
@@ -1576,7 +1594,16 @@ impl Editor {
                     self.toggle = true;
                 }
             }
-            b's' => print = self.substitute(lo, hi, s, input, out)?,
+            b's' => {
+                print = self.substitute(lo, hi, s, input, out)?;
+                if !ex && self.in_global && repeats(s) {
+                    // Measured: in the list of g the line is printed after it, once more if
+                    // the substitution prints it.
+                    if let Some(how) = print.replace(b'p') {
+                        self.print(self.buffer.dot, self.buffer.dot, how, out)?;
+                    }
+                }
+            }
             b'&' if ex => print = self.substitute(lo, hi, s, input, out)?,
             // The last substitution, with the last pattern of any command.
             b'~' if ex => print = self.substitute(lo, hi, &[b"r", s].concat(), input, out)?,
@@ -1745,7 +1772,7 @@ impl Editor {
                 if s.starts_with(b"0") {
                     return Err("Invalid command suffix");
                 }
-                let start = if range.is_some() { hi } else { dot + 1 };
+                let start = range.map_or(self.after_dot(), |r| r.1);
                 if let Some(n) = number(&mut s)? {
                     self.options.window = Some(n)
                 }

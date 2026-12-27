@@ -1,0 +1,3 @@
+{prog}: cmd. line:1: warning: empty program text on command line
+{prog}: cmd. line:1: warning: source file does not end in newline
+{prog}: warning: no program text at all!
