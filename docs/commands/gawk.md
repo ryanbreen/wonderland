@@ -103,7 +103,7 @@ print "started" > f; if (close(f) < 0) print "no log: " ERRNO }'
 
 A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their own, so after a getline from "`-`" the rules see what is behind the first 4 KiB. Read a heading with a plain getline instead.
 
-A program can print to more files than a process may have open, which ulimit(1) of the shell tells. The file that was not used for the longest time is closed then, and the next print to it opens it again and goes on at its end. Commands, connections, and files that are read keep their places. An example that makes one file for each name in the first column, however many there are:
+A program can print to more files than a process may have open, which ulimit(1) of the shell tells. The file that was not used for the longest time is closed then, and the next print to it opens it again and goes on at its end. A FIFO or a device is closed only for another output file, and only when no regular file is left to close. The reader of a FIFO sees an end then, and the next print to it waits until somebody reads it again. Commands, connections, and files that are read keep their places. An example that makes one file for each name in the first column, however many there are:
 
 ```sh
 gawk '{ print > ($1 ".txt") }' table
@@ -245,6 +245,8 @@ PROCINFO has no `api_major` and `api_minor`, because no library written in C can
 The flag ' groups digits in one way with and without `-M`. Under `-M`, the original puts marks between the spaces and zeros that fill a width in %d too, leaves out marks of more than one byte, and makes groups of three in %f and %g in every locale.
 
 When too many files are open, an output file gives up its place also for a command or a file to read, where the original ends or getline returns `-1`. It is found again after `chdir()` of the module filefuncs, where the original goes on in another file, and `fflush()` of it is 0 and not `-1`. After `fork()`, both processes go on at the end of a file that one of them closed in this way, where the original writes over what the other one printed. The warning of `--lint` also comes when a command or a file to read needs the place, and `--lint=fatal` ends the program before that.
+
+A FIFO stays open while there is a regular file to close. The original closes the one of them that was not used for the longest time. A program can have a few commands fewer open than in the original, because starting one needs more places. When there is no room for a command to print to, PROCINFO\["NONFATAL"] lets the program go on, where the original ends. When there is none for `system()`, that can be `-1` with the reason in ERRNO, where the original still runs the command.
 
 With PROCINFO\["NONFATAL"], `close()` of a file is `-1` when the last of what was printed could not be written. The original gives 0 there, as if the file were complete, and `fflush("/dev/stdout")` is 1. The original also ends with status 0 and no word of lost output after a warning, after `fflush()` of a name that is not open, after an edit in place, and where `/dev/fd/1` has NONFATAL and the output was printed without a name. After a write to a coprocess that has ended, ERRNO is Broken pipe, where the original leaves it empty.
 

@@ -4,7 +4,7 @@ use super::{
     cli,
     code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, RT, SUBSEP},
     modules,
-    streams::{nameless, Patience, Reader},
+    streams::{full, nameless, Patience, Reader},
     table::Look,
     value::{prefix, Value},
     vm::{Place, Vm},
@@ -147,7 +147,7 @@ impl Vm {
                     .map_err(|e| bu_diag::file_error(&e).into())
             } else {
                 let links = self.streams.links;
-                self.with_room(|vm| vm.streams.with_room(|_| Reader::open(&path, links)))?
+                self.with_room(|vm| vm.streams.with_room(false, |_| Reader::open(&path, links)))?
             };
             let why = match &reader {
                 Err(Flow::Fail(e)) => e.text().to_owned(),
@@ -254,6 +254,10 @@ impl Vm {
                 Err(e) => Err(e),
             })?;
             self.scratch = out;
+            if matches!(&next, Err(Flow::Fail(e)) if source == Source::Pipe && e.text() == full()) {
+                let name = path.diagnostic();
+                return Err(format!("cannot open pipe `{name}': {}", full()).into());
+            }
             next.map(|rt| match rt {
                 Some(rt) => {
                     self.ended_by(rt);
