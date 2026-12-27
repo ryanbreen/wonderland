@@ -1,4 +1,5 @@
 //! Each directive: where it may stand, how many words it takes, and what it does.
+mod cache;
 mod client;
 pub mod proxy;
 
@@ -451,7 +452,32 @@ table! {
     });
     "proxy_headers_hash_max_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_max_size", w));
     "proxy_headers_hash_bucket_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_bucket_size", w));
-    "proxy_cache" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("proxy_cache", w));
+    "proxy_cache_path" HTTP, 2..ANY, Simple(cache::path);
+    "proxy_cache" ALL_PLACES, 1..1, Simple(cache::cache);
+    "proxy_cache_key" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let key = Value::parse(&w[0], &mut r.names)?;
+        put(&mut r.said().proxy_cache_key, "proxy_cache_key", Some(key))
+    });
+    "proxy_cache_valid" ALL_PLACES, 1..ANY, Simple(cache::valid);
+    "proxy_cache_methods" ALL_PLACES, 1..ANY, Simple(cache::methods);
+    "proxy_cache_convert_head" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_convert_head);
+    "proxy_cache_min_uses" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let name = "proxy_cache_min_uses";
+        put(&mut r.said().proxy_cache_min_uses, name, proxy::number(name, &w[0])?)
+    });
+    "proxy_cache_use_stale" ALL_PLACES, 1..ANY, Simple(cache::use_stale);
+    "proxy_cache_background_update" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_background_update);
+    "proxy_cache_revalidate" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_revalidate);
+    "proxy_cache_lock" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_lock);
+    "proxy_cache_lock_age" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_cache_lock_age);
+    "proxy_cache_lock_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_cache_lock_timeout);
+    "proxy_cache_max_range_offset" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let name = "proxy_cache_max_range_offset";
+        let size = units::size(&w[0]).ok_or(invalid(name))?;
+        put(&mut r.said().proxy_cache_max_range_offset, name, Some(size))
+    });
+    "proxy_cache_bypass" ALL_PLACES, 1..ANY, Simple(|r, _, w| cache::values(r, w, |s| &mut s.proxy_cache_bypass));
+    "proxy_no_cache" ALL_PLACES, 1..ANY, Simple(|r, _, w| cache::values(r, w, |s| &mut s.proxy_no_cache));
     "proxy_store" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("proxy_store", w));
 
     // TLS.

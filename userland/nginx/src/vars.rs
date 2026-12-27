@@ -227,6 +227,7 @@ impl Exchange {
             Var::Uri => Some(&self.path).filter(|path| !path.is_empty()).cloned(),
             Var::Empty => Some(Vec::new()),
             Var::Absent => None,
+            Var::CacheStatus => self.kept.map(|kept| kept.name().into()),
             Var::Argument(name) => argument(self.args.as_deref()?, name).map(<[u8]>::to_vec),
             Var::Cookie(name) => {
                 let cookies = join(request.fields(), b"cookie", b"; ")?;

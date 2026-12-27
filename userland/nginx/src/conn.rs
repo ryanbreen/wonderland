@@ -412,7 +412,9 @@ impl Connection {
                 }
                 let text = match &error {
                     Some(error) => failed(error),
-                    None if x.doing().is_empty() => "client prematurely closed connection".into(),
+                    None if x.doing().is_empty() || x.is_storing() => {
+                        "client prematurely closed connection".into()
+                    }
                     None => "client prematurely closed connection, so upstream connection is \
                              closed too"
                         .into(),

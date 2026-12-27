@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 mod access;
 mod body;
+mod cache;
+mod caching;
 mod channel;
 mod client;
 mod conf;

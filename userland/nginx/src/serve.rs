@@ -1,7 +1,10 @@
 //! From a request to an answer: the steps of ngx_http_rewrite_module, the choice of a
 //! location, who may have the answer, and which file it is.
 use crate::{
-    access, client,
+    access,
+    cache::Claim,
+    caching::Kept,
+    client,
     conf::*,
     content,
     inner::Beside,
@@ -73,6 +76,8 @@ pub enum Piece {
 pub struct Body {
     pub file: Option<File>,
     pub pieces: VecDeque<Piece>,
+    /// Where the body begins in the file.
+    pub base: u64,
     /// Whether more of it comes from another server.
     pub is_open: bool,
     /// The only part of that which the client gets: how much is ahead of it, and its size.
@@ -225,6 +230,9 @@ pub struct Exchange {
     /// The present work of another server, and each one that had the request.
     pub upstream: Option<Box<Relay>>,
     pub attempts: Vec<Attempt>,
+    /// What came of the cache, and the right to get a new answer for it.
+    pub kept: Option<Kept>,
+    pub update: Option<Claim>,
     /// The fields of the last answer of one.
     pub upstream_fields: Vec<(Vec<u8>, Vec<u8>)>,
     /// The address there, for messages.
@@ -305,6 +313,8 @@ impl Exchange {
             holds: Vec::new(),
             upstream: None,
             attempts: Vec::new(),
+            kept: None,
+            update: None,
             upstream_fields: Vec::new(),
             toward: Vec::new(),
             proxy_host: None,

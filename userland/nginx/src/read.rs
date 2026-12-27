@@ -1,5 +1,6 @@
 //! Read a configuration: its blocks, its included files, and what comes of them at the end.
 use crate::{
+    cache,
     conf::*,
     directives::{
         self,
@@ -7,6 +8,7 @@ use crate::{
         Does,
     },
     lex::{End, Source},
+    limits::Use,
     listen::{self, Address, Listen, Options, Site},
     log::{self, failure, Files, Format, STDERR},
     names::ServerNames,
@@ -99,6 +101,8 @@ pub struct Reader<'a> {
     pub sites: Vec<Site>,
     /// The memory that the workers share.
     pub zones: Vec<Declared>,
+    /// The caches, each with where it is.
+    pub caches: Vec<(cache::Plan, String)>,
     pub hostname: Vec<u8>,
     /// The block that directives go to, and its place.
     pub at: usize,
@@ -312,7 +316,12 @@ impl Reader<'_> {
         let is_used = |(settings, _): &(Rc<Settings>, _)| !settings.ssl_certificate.is_empty();
         let has_keys = servers.iter().any(is_used);
         let life = has_keys.then(|| tls::longest(servers.iter().map(|(settings, _)| settings)));
-        let memory = Memory::new(&self.zones, life, before);
+        let memory = Memory::new(
+            &self.zones,
+            self.caches.iter().map(|(plan, _)| plan),
+            life,
+            before,
+        );
         let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;
         let is_outward = |node: &&mut Node| {
             let pass = node.pass.as_ref();
@@ -362,6 +371,14 @@ impl Reader<'_> {
         for node in self.nodes.iter().filter(|node| node.is_place) {
             self.check_buffers(&node.settings, &self.http_end)?;
         }
+        let is_made = |name: &Vec<u8>| self.caches.iter().any(|(plan, _)| plan.name == *name);
+        let missing = |zone: &&Declared| zone.kind == Use::Cache && !is_made(&zone.name);
+        if let Some(zone) = self.zones.iter().find(missing) {
+            let (name, place) = (crate::log::shown(&zone.name), &self.http_end);
+            return fail(&format!(
+                "\"proxy_cache\" zone \"{name}\" is unknown{place}"
+            ));
+        }
         self.name_sites();
         let furnished = self.furnish(before)?;
         (self.tell)(Level::Notice, HOLDS);
@@ -396,22 +413,27 @@ impl Reader<'_> {
                     continue;
                 }
                 done.push(Rc::clone(path));
-                let place = Path::new(OsStr::from_bytes(path));
-                let made = fs::DirBuilder::new().mode(0o700).create(place);
-                let result = made.and_then(|()| match &self.main.user {
-                    Some(user) => std::os::unix::fs::chown(place, Some(user.uid), Some(user.gid)),
-                    None => Ok(()),
-                });
-                match result {
-                    Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
-                        let text = failure("mkdir()", path, &error);
-                        return Err(Fault::Placed(Level::Emerg, text));
-                    }
-                    _ => (),
-                }
+                self.make_folder(path)?;
             }
         }
-        Ok(())
+        self.caches
+            .iter()
+            .try_for_each(|(plan, _)| self.make_folder(&plan.path))
+    }
+    fn make_folder(&self, path: &[u8]) -> Outcome {
+        let place = Path::new(OsStr::from_bytes(path));
+        let made = fs::DirBuilder::new().mode(0o700).create(place);
+        let result = made.and_then(|()| match &self.main.user {
+            Some(user) => std::os::unix::fs::chown(place, Some(user.uid), Some(user.gid)),
+            None => Ok(()),
+        });
+        match result {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                let text = failure("mkdir()", path, &error);
+                return Err(Fault::Placed(Level::Emerg, text));
+            }
+            _ => Ok(()),
+        }
     }
     /// Give each block what it takes from the one around it.
     fn settle(&mut self) {
@@ -652,6 +674,7 @@ pub fn configuration(
         formats: vec![combined],
         sites: Vec::new(),
         zones: Vec::new(),
+        caches: Vec::new(),
         hostname: hostname.to_ascii_lowercase(),
         at: 0,
         place: place::MAIN,

@@ -15,6 +15,10 @@ pub struct Spool {
     /// How much is in the file, and how much of all was read.
     filed: u64,
     at: u64,
+    /// Where that begins in the file.
+    base: u64,
+    /// Whether the file is that of a cache, which has all of the body anyway.
+    is_theirs: bool,
 }
 
 /// Gives each file a name of its own for the moment that it has one.
@@ -54,11 +58,23 @@ impl Spool {
         if let Some(file) = &self.file {
             let room = usize::try_from(most.saturating_sub(self.filed)).unwrap_or(usize::MAX);
             let count = room.min(self.memory.len());
-            file.write_all_at(&self.memory[..count], self.filed)?;
+            file.write_all_at(&self.memory[..count], self.base + self.filed)?;
             self.filed += count as u64;
             self.memory.drain(..count);
         }
         Ok(name)
+    }
+    /// Give up what is in memory, since it is the end of the first so many bytes of a file.
+    pub fn leave_to(&mut self, file: &File, end: u64) -> io::Result<()> {
+        if !self.is_theirs {
+            (self.file, self.is_theirs) = (Some(file.try_clone()?), true);
+        }
+        if self.filed == 0 {
+            self.base = end - self.memory.len() as u64;
+        }
+        self.filed += self.memory.len() as u64;
+        self.memory.clear();
+        Ok(())
     }
     /// Append at most so many bytes to `out`.
     pub fn read(&mut self, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
@@ -67,7 +83,7 @@ impl Spool {
             let count = usize::try_from(left).unwrap_or(usize::MAX).min(most);
             out.resize(start + count, 0);
             if let Some(file) = &self.file {
-                file.read_exact_at(&mut out[start..], self.at)?;
+                file.read_exact_at(&mut out[start..], self.base + self.at)?;
             }
             self.at += count as u64;
             return Ok(count);
@@ -105,6 +121,8 @@ impl Spool {
             file: self.file.as_ref().map(File::try_clone).transpose()?,
             filed: self.filed,
             at: 0,
+            base: self.base,
+            is_theirs: self.is_theirs,
         })
     }
     /// Read it from its beginning again.

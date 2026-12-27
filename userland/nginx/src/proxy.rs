@@ -1,6 +1,7 @@
 //! What proxy_pass and its directives say, the request that goes to the other server, and the
 //! head of its answer as the client gets it.
 use crate::{
+    caching::{is_ours, Caching},
     conf::*,
     listen::Address,
     outward::{self, Own, Safety},
@@ -34,14 +35,12 @@ pub mod ignored {
     pub const LIMIT_RATE: u16 = 2;
     pub const BUFFERING: u16 = 4;
     pub const CHARSET: u16 = 8;
-    /// One that only a cache looks at.
-    pub const OTHERS: [(&str, u16); 5] = [
-        ("X-Accel-Expires", 0x10),
-        ("Expires", 0x20),
-        ("Cache-Control", 0x40),
-        ("Set-Cookie", 0x80),
-        ("Vary", 0x100),
-    ];
+    // Only a cache looks at these.
+    pub const ACCEL_EXPIRES: u16 = 0x10;
+    pub const EXPIRES: u16 = 0x20;
+    pub const CACHE_CONTROL: u16 = 0x40;
+    pub const SET_COOKIE: u16 = 0x80;
+    pub const VARY: u16 = 0x100;
 }
 
 /// Where proxy_pass goes.
@@ -544,6 +543,7 @@ impl Exchange {
         method: &[u8],
         uri: &[u8],
         framing: Framing,
+        cache: Option<&Caching>,
     ) -> (Vec<u8>, bool) {
         let version = match settings.proxy_http_version {
             10 => "1.0",
@@ -583,6 +583,11 @@ impl Exchange {
             Framing::Chunked => line(b"Transfer-Encoding", b"chunked"),
             _ => (),
         }
+        for (name, value) in cache.map(|own| own.questions(settings)).unwrap_or_default() {
+            if !is_set(name) {
+                line(name, value);
+            }
+        }
         if settings.proxy_pass_request_headers {
             // HTTP/2 lets a client cut its cookies up, and before HTTP/2 there is one field of
             // them: RFC 9113 section 8.2.3.
@@ -599,7 +604,7 @@ impl Exchange {
                     b"content-length",
                     b"http2-settings",
                 ];
-                if OURS.contains(&lower) || is_set(lower) {
+                if OURS.contains(&lower) || is_set(lower) || cache.is_some() && is_ours(lower) {
                     continue;
                 }
                 match lower == b"cookie" && self.request.version == 20 {

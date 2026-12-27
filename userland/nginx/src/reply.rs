@@ -687,13 +687,14 @@ fn suits_range(x: &Exchange, reply: &Reply) -> bool {
 /// Leave only parts of the file in the body, and give the field for one part.
 fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> Option<String> {
     let range = |(start, end): (u64, u64)| format!("bytes {start}-{}/{size}", end - 1);
+    let base = reply.body.base;
     if let [(start, end)] = *parts {
         reply.length = Some(end - start);
         if reply.body.is_open {
             reply.body.window = Some((start, end - start));
             return Some(range((start, end)));
         }
-        reply.body.pieces = [Piece::File(start, end)].into();
+        reply.body.pieces = [Piece::File(base + start, base + end)].into();
         return Some(range((start, end)));
     }
     let boundary = format!("{:020}", BOUNDARY.fetch_add(1, Ordering::Relaxed) + 1);
@@ -717,7 +718,10 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> 
         text.extend(format!("Content-Range: {}\r\n\r\n", range((start, end))).as_bytes());
         length += text.len() as u64 + end - start;
         reply.body.pieces.push_back(Piece::Bytes(text));
-        reply.body.pieces.push_back(Piece::File(start, end));
+        reply
+            .body
+            .pieces
+            .push_back(Piece::File(base + start, base + end));
     }
     let end = format!("\r\n--{boundary}--\r\n").into_bytes();
     length += end.len() as u64;

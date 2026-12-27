@@ -528,7 +528,7 @@ pub fn cookie_flags(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Ou
 }
 
 /// The bits of some words, with a warning for one that comes again.
-fn bits(
+pub(super) fn bits(
     reader: &Reader<'_>,
     source: &Source,
     words: Words<'_>,
@@ -552,7 +552,8 @@ fn bits(
 }
 /// The bit of "off", which counts for more than all others.
 const OFF: u16 = 1 << 15;
-pub fn next_upstream(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+/// The words of proxy_next_upstream and of proxy_cache_use_stale, with those that only one has.
+pub(super) fn kinds(more: &[(&str, u16)]) -> Vec<(String, u16)> {
     let codes = next::CODES.iter();
     let mut known: Vec<(String, u16)> = codes
         .map(|(code, bit)| (format!("http_{code}"), *bit))
@@ -561,29 +562,39 @@ pub fn next_upstream(reader: &mut Reader<'_>, source: &Source, words: Words<'_>)
         ("error", next::ERROR),
         ("timeout", next::TIMEOUT),
         ("invalid_header", next::INVALID),
-        ("non_idempotent", next::NOT_IDEMPOTENT),
         ("off", OFF),
     ] {
         known.push((name.into(), bit));
     }
+    known.extend(more.iter().map(|(name, bit)| ((*name).into(), *bit)));
+    known
+}
+pub fn next_upstream(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+    let known = kinds(&[("non_idempotent", next::NOT_IDEMPOTENT)]);
     let set = bits(reader, source, words, &known)?;
-    // Another line adds to the first one, and "off" wins.
-    let slot = &mut reader.said().proxy_next_upstream;
+    add(&mut reader.said().proxy_next_upstream, set);
+    Ok(())
+}
+/// Another line adds to the first one, and "off" wins.
+pub(super) fn add(slot: &mut Option<u16>, set: u16) {
     *slot = Some(match *slot {
         _ if set & OFF != 0 => 0,
         Some(0) => 0,
         old => old.unwrap_or(0) | set,
     });
-    Ok(())
 }
 pub fn ignore_headers(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
-    let mut known: Vec<(String, u16)> = vec![
+    let known: Vec<(String, u16)> = vec![
         ("X-Accel-Redirect".into(), ignored::REDIRECT),
         ("X-Accel-Limit-Rate".into(), ignored::LIMIT_RATE),
         ("X-Accel-Buffering".into(), ignored::BUFFERING),
         ("X-Accel-Charset".into(), ignored::CHARSET),
+        ("X-Accel-Expires".into(), ignored::ACCEL_EXPIRES),
+        ("Expires".into(), ignored::EXPIRES),
+        ("Cache-Control".into(), ignored::CACHE_CONTROL),
+        ("Set-Cookie".into(), ignored::SET_COOKIE),
+        ("Vary".into(), ignored::VARY),
     ];
-    known.extend(ignored::OTHERS.map(|(name, bit)| (name.into(), bit)));
     let set = bits(reader, source, words, &known)?;
     *reader.said().proxy_ignore_headers.get_or_insert(0) |= set;
     Ok(())

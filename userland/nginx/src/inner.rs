@@ -1,9 +1,11 @@
 //! Requests that this server makes for itself beside the one of a client: the one of
-//! auth_request, and those of mirror.
+//! auth_request, those of mirror, and those that get answers for a cache.
 use crate::{
+    cache::Claim,
     conf::Level,
     conn::write_logs,
-    relay::Pulled,
+    proxy::Pass,
+    relay::{Pulled, Relay},
     reply,
     request::Length,
     serve::{Exchange, Outcome, Pending, Reply},
@@ -27,6 +29,8 @@ pub struct Inner {
     at: At,
     /// Whether the body of its answer has to go by.
     has_body: bool,
+    /// Whether it is the rest of a request that has its line in the log.
+    is_quiet: bool,
 }
 
 /// What a request has beside it.
@@ -45,9 +49,52 @@ enum First {
 }
 
 impl Inner {
-    /// Go on as far as it goes. True means that it is over.
+    /// The rest of a request whose answer goes to a cache, where the client needs no more of it, or
+    /// is gone.
+    pub fn rest(x: &Exchange, upstream: Box<Relay>, has_head: bool) -> Self {
+        let mut own = x.inner(&x.path);
+        (own.node, own.upstream) = (x.node, Some(upstream));
+        (own.method, own.toward) = (x.method.clone(), x.toward.clone());
+        (own.proxy_host, own.proxy_port) = (x.proxy_host.clone(), x.proxy_port.clone());
+        Self {
+            x: own,
+            at: if has_head { At::Body } else { At::Fetch },
+            has_body: true,
+            is_quiet: true,
+        }
+    }
+    /// A request that gets a new answer for a cache, while the client gets the old one.
+    pub fn update(x: &Exchange, pass: &Rc<Pass>, claim: Claim) -> Option<Self> {
+        let mut own = x.inner(&x.path);
+        (own.node, own.method, own.args) = (x.node, x.method.clone(), x.args.clone());
+        (own.own, own.groups) = (x.own.clone(), x.groups.clone());
+        (own.is_rewritten, own.update) = (x.is_rewritten, Some(claim));
+        if x.request.body != Length::Nothing && x.is_uploaded {
+            own.have_upload(x.request.body, x.upload.copy().ok()?, x.uploaded);
+        }
+        let is_on = matches!(own.proxy(pass), Outcome::Upstream);
+        is_on.then_some(Self {
+            x: own,
+            at: At::Fetch,
+            has_body: true,
+            is_quiet: false,
+        })
+    }
+    /// Have events reach it with another token.
+    pub fn give(&mut self, owner: u64) {
+        if let Some(upstream) = &mut self.x.upstream {
+            upstream.give(owner);
+        }
+    }
+    /// Go on beside the request of a client.
     fn go(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> bool {
         self.lend(x);
+        let is_over = self.step(net, owner);
+        self.lend(x);
+        is_over
+    }
+    /// Go on as far as it goes. True means that it is over.
+    pub fn step(&mut self, net: &Rc<Net>, owner: u64) -> bool {
         while !matches!(self.at, At::Over) {
             let result = match self.at {
                 At::Start => self.x.answer(),
@@ -72,7 +119,6 @@ impl Inner {
             };
             self.take(result);
         }
-        self.lend(x);
         matches!(self.at, At::Over)
     }
     /// Give it what it shares with the request of the client, or take that back: what `set` gives a
@@ -96,11 +142,11 @@ impl Inner {
         self.at = At::Over;
         self.x.is_complete = true;
         self.x.end_upstream();
-        if self.x.settings().log_subrequest {
+        if self.x.settings().log_subrequest && !self.is_quiet {
             write_logs(&mut self.x);
         }
     }
-    fn wake(&self) -> Option<Instant> {
+    pub fn wake(&self) -> Option<Instant> {
         match self.at {
             At::Held(until) => Some(until),
             _ => self.x.wake(),
@@ -161,6 +207,7 @@ impl Exchange {
             x,
             at: At::Start,
             has_body: false,
+            is_quiet: false,
         };
         self.beside().first = Some(First::Leave(inner, denied));
         Outcome::Upstream
@@ -191,6 +238,7 @@ impl Exchange {
                 x,
                 at: At::Start,
                 has_body: true,
+                is_quiet: false,
             });
         }
         true
@@ -234,7 +282,8 @@ impl Exchange {
             }
             code @ (401 | 403) => code,
             code => {
-                let text = format!("auth request unexpected status: {code} while sending to client");
+                let text =
+                    format!("auth request unexpected status: {code} while sending to client");
                 self.log(Level::Error, &text);
                 return Err(500);
             }

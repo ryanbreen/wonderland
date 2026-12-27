@@ -1,7 +1,9 @@
 //! A process that serves connections, many at once in one thread.
 use crate::{
+    cache,
     conf::*,
     conn::{Connection, Shared},
+    inner::Inner,
     listen::{Address, Listener, Stream},
     log::{cause, report, Clock},
     serve::Link,
@@ -13,7 +15,7 @@ use bu_sys::events::{Event, Interest, Poller};
 use std::{
     cell::{Cell, OnceCell},
     cmp::Reverse,
-    collections::BinaryHeap,
+    collections::{hash_map::Entry, BinaryHeap, HashMap},
     io,
     net::SocketAddr,
     rc::Rc,
@@ -57,6 +59,9 @@ pub struct Worker {
     is_accepting: bool,
     /// Whether it ends once its connections do.
     is_ending: bool,
+    /// Requests that go on without a client, by their tokens, and how many there were.
+    alone: HashMap<u64, Inner>,
+    turns: u64,
     /// When to accept again after a failure.
     resume: Option<Instant>,
     /// When the last connections are broken off.
@@ -65,6 +70,8 @@ pub struct Worker {
 
 /// The bit of a token that is for a listener.
 const LISTENER: u64 = 1 << 63;
+/// The bit of one that is for a request without a client.
+const ALONE: u64 = 1 << 61;
 /// How long nothing is accepted after a failure that only time can mend.
 const PAUSE: Duration = Duration::from_millis(500);
 
@@ -100,11 +107,14 @@ impl Worker {
             count: 0,
             is_accepting: false,
             is_ending: false,
+            alone: HashMap::new(),
+            turns: 0,
             resume: None,
             last: None,
             config,
         };
         worker.make_buffer();
+        worker.look_after_caches();
         worker.accept_again()?;
         Ok(worker)
     }
@@ -128,6 +138,32 @@ impl Worker {
             None,
             text,
         );
+    }
+
+    fn look_after_caches(&self) {
+        let caches = &self.config.memory.caches;
+        if !caches.is_empty() {
+            if let Err(error) = cache::look_after(caches) {
+                let text = format!("pthread_create() failed ({})", cause(&error));
+                self.log(Level::Alert, &text);
+            }
+        }
+    }
+    /// Go on with the requests that lost their client just now.
+    fn take_alone(&mut self) {
+        loop {
+            let new = self.shared.net.alone.take();
+            if new.is_empty() {
+                return;
+            }
+            for mut inner in new {
+                self.turns = (self.turns + 1) % ALONE;
+                let token = ALONE | self.turns;
+                inner.give(token);
+                self.alone.insert(token, inner);
+                self.go_on(token);
+            }
+        }
     }
 
     /// The present configuration, and those of before that are still in use.
@@ -161,9 +197,12 @@ impl Worker {
             for event in &events {
                 self.serve(event);
             }
+            self.take_alone();
             self.ring();
+            self.take_alone();
             if self.is_ending
-                && (self.open == 0 || self.last.is_some_and(|last| last <= Instant::now()))
+                && (self.open == 0 && self.alone.is_empty()
+                    || self.last.is_some_and(|last| last <= Instant::now()))
             {
                 self.break_off();
                 return Ok(End::Done);
@@ -176,7 +215,8 @@ impl Worker {
         let logs = self.configs().filter_map(|config| config.logs.due()).min();
         let kept = self.groups().filter_map(|group| group.due()).min();
         let lookup = self.shared.net.due();
-        let times = [alarm, self.resume, self.last, logs, kept, lookup];
+        let alone = self.alone.values().filter_map(Inner::wake).min();
+        let times = [alarm, self.resume, self.last, logs, kept, lookup, alone];
         let next = times.into_iter().flatten().min();
         let next = next.map(|next| next.saturating_duration_since(Instant::now()));
         // The keys of old tickets go in time even where no client comes.
@@ -282,6 +322,7 @@ impl Worker {
         self.before
             .push(std::mem::replace(&mut self.config, config));
         self.make_buffer();
+        self.look_after_caches();
         self.is_accepting = true;
         self.resume = None;
         Ok(())
@@ -376,6 +417,14 @@ impl Worker {
     }
     /// There is news of the server that has a request of this connection.
     fn go_on(&mut self, token: u64) {
+        if token & ALONE != 0 {
+            if let Entry::Occupied(mut own) = self.alone.entry(token) {
+                if own.get_mut().step(&self.shared.net, token) {
+                    own.remove();
+                }
+            }
+            return;
+        }
         let Some(index) = self.index(token) else {
             return;
         };
@@ -535,7 +584,7 @@ impl Worker {
             let doing = connection.link.doing.get();
             self.shared.counter.change(doing, None);
             let _ = (self.shared.net.poller.borrow_mut()).remove(connection.stream.fd());
-            slot.turn = (slot.turn + 1) & 0x3fff_ffff;
+            slot.turn = (slot.turn + 1) & 0x1fff_ffff;
             self.free.push(index as u32);
             self.open -= 1;
         }
@@ -573,6 +622,14 @@ impl Worker {
             };
             self.settle(index, next);
         }
+        let is_late = |(token, inner): (&u64, &Inner)| {
+            inner
+                .wake()
+                .is_some_and(|wake| wake <= now)
+                .then_some(*token)
+        };
+        let late: Vec<u64> = self.alone.iter().filter_map(is_late).collect();
+        late.into_iter().for_each(|token| self.go_on(token));
         self.shared.net.ring(now);
         self.say_lookups();
         for group in self.groups() {

@@ -2,14 +2,18 @@
 //! on its way back.
 use crate::{
     body::Intake,
+    cache::Entry,
+    caching::{Caching, Kept, Step},
     conf::*,
+    content::weigh,
+    inner::Inner,
     listen::Address,
     log::{cause, failure, shown},
     outward::trouble,
     proxy::{framing, next, Framing, Head, Pass, Target},
     request::Length,
     resolver::{self, Answer, Waiter},
-    serve::{Exchange, Outcome},
+    serve::{Exchange, Outcome, Piece, Reply},
     spool::Spool,
     units,
     upstream::{Choice, Group, Net, Peer, Socket, Start, Use},
@@ -41,6 +45,8 @@ pub struct Attempt {
 enum Stage {
     /// The body of the request has to be here first.
     Body,
+    /// A cache may have the answer, or get it from another request.
+    Cache,
     /// The name of the server has to have an address.
     Resolve,
     Connect,
@@ -61,7 +67,7 @@ impl Stage {
     fn has_request(self) -> bool {
         !matches!(
             self,
-            Self::Body | Self::Resolve | Self::Connect | Self::Greet
+            Self::Body | Self::Cache | Self::Resolve | Self::Connect | Self::Greet
         )
     }
 }
@@ -127,6 +133,7 @@ pub struct Relay {
     ends_with_it: bool,
     may_keep: bool,
     pub spool: Spool,
+    cache: Option<Caching>,
     is_buffered: bool,
     rate: u64,
     /// Whether the server ended a conversation.
@@ -211,6 +218,7 @@ impl Exchange {
             ends_with_it: false,
             may_keep: false,
             spool: Spool::default(),
+            cache: None,
             is_buffered,
             rate: settings.proxy_limit_rate,
             has_ended: false,
@@ -236,6 +244,7 @@ impl Exchange {
         let outcome = upstream.go(self, net, owner);
         match outcome {
             None | Some(Outcome::Reply(_)) => self.upstream = Some(upstream),
+            Some(_) if upstream.is_storing() => upstream.go_alone(self),
             Some(_) => upstream.leave(self),
         }
         outcome
@@ -366,9 +375,18 @@ impl Exchange {
     }
     /// Give up the connection to the server.
     pub fn end_upstream(&mut self) {
-        if let Some(mut upstream) = self.upstream.take() {
-            upstream.leave(self);
+        match self.upstream.take() {
+            Some(upstream) if upstream.is_storing() || upstream.may_store(self) => {
+                upstream.go_alone(self);
+            }
+            Some(mut upstream) => upstream.leave(self),
+            None => (),
         }
+    }
+    /// Whether the answer goes to a cache, with or without the client.
+    pub fn is_storing(&self) -> bool {
+        let is_storing = |own: &Relay| own.is_storing() || own.may_store(self);
+        self.upstream.as_deref().is_some_and(is_storing)
     }
 }
 
@@ -409,6 +427,32 @@ fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
 }
 
 impl Relay {
+    fn is_storing(&self) -> bool {
+        self.stage == Stage::Relay && self.cache.as_ref().is_some_and(Caching::is_storing)
+    }
+    /// Whether a server has the request, and its answer may be one for a cache.
+    fn may_store(&self, x: &Exchange) -> bool {
+        matches!(self.stage, Stage::Connect | Stage::Greet | Stage::Talk)
+            && self.cache.as_ref().is_some_and(Caching::may_store)
+            && self.is_buffered
+            && x.request.body == Length::Nothing
+    }
+    /// Go on without the client, for the cache.
+    fn go_alone(mut self: Box<Self>, x: &mut Exchange) {
+        let since = self.began.elapsed();
+        note(x, |attempt| attempt.ended = Some(since));
+        self.spool.clear();
+        if let Some(net) = self.net.clone() {
+            let has_head = self.stage == Stage::Relay;
+            net.alone.borrow_mut().push(Inner::rest(x, self, has_head));
+        }
+    }
+    /// Have events reach a request with another token.
+    pub fn give(&mut self, owner: u64) {
+        if let Some(socket) = &mut self.socket {
+            socket.give(Some(owner));
+        }
+    }
     fn leave(&mut self, x: &mut Exchange) {
         let since = self.began.elapsed();
         if self.tries > 0 {
@@ -433,7 +477,13 @@ impl Relay {
             if !x.is_uploaded && self.needs_whole(x.request.body) {
                 return None;
             }
-            self.stage = Stage::Resolve;
+            self.stage = Stage::Cache;
+        }
+        if self.stage == Stage::Cache {
+            if let Some(outcome) = self.look(x, net) {
+                return outcome;
+            }
+            (self.stage, self.until) = (Stage::Resolve, None);
         }
         if self.stage == Stage::Resolve {
             match self.resolve(x, net, owner) {
@@ -458,7 +508,10 @@ impl Relay {
                     Level::Error,
                     "no live upstreams while connecting to upstream",
                 );
-                return Some(Outcome::Status(502));
+                return Some(
+                    self.stale(x, next::ERROR, false)
+                        .unwrap_or(Outcome::Status(502)),
+                );
             }
             self.stage = Stage::Connect;
         }
@@ -482,6 +535,59 @@ impl Relay {
                 }
             }
         }
+    }
+    /// See what a cache has. Nothing means that the server gets the request.
+    fn look(&mut self, x: &mut Exchange, net: &Rc<Net>) -> Option<Option<Outcome>> {
+        let settings = Rc::clone(&self.settings);
+        if self.cache.is_none() {
+            let host = x.proxy_host.clone().unwrap_or_default();
+            let address = || [self.target.scheme(), &host, &self.target.uri].concat();
+            match x.caching(&settings, address) {
+                Ok(cache) => self.cache = cache,
+                Err(code) => return Some(Some(Outcome::Status(code))),
+            }
+        }
+        let cache = self.cache.as_mut()?;
+        Some(match cache.look(x, &settings, &mut net.room.borrow_mut()) {
+            Step::Ask => return None,
+            Step::Wait(until) => {
+                self.until = Some(until);
+                None
+            }
+            Step::Give(kept, entry) => Some(self.give_kept(x, kept, *entry)),
+            Step::Update(claim, entry) => {
+                net.alone
+                    .borrow_mut()
+                    .extend(Inner::update(x, &self.pass, claim));
+                Some(self.give_kept(x, Kept::Stale, *entry))
+            }
+        })
+    }
+    /// Answer with what a cache has.
+    fn give_kept(&mut self, x: &mut Exchange, kept: Kept, entry: Entry) -> Outcome {
+        x.kept = Some(kept);
+        (self.stage, self.cache) = (Stage::Over, None);
+        let settings = Rc::clone(&self.settings);
+        let mut reply = match self.dress(x, &entry.head) {
+            Ok(reply) => reply,
+            Err(outcome) => return outcome,
+        };
+        let is_whole = !entry.start.is_empty() && x.request.field("range").is_none();
+        let piece = match is_whole {
+            true => Piece::Bytes(entry.start),
+            false => Piece::File(entry.from, entry.to),
+        };
+        reply.body.pieces = [piece].into();
+        (reply.body.file, reply.body.base) = (Some(entry.file), entry.from);
+        weigh(x, &settings, reply)
+    }
+    /// Answer with what a cache has although its time is over, if a failure may have that.
+    fn stale(&mut self, x: &mut Exchange, kind: u16, is_code: bool) -> Option<Outcome> {
+        let cache = self.cache.as_mut()?;
+        let entry = cache.stale(&self.settings, kind, is_code)?;
+        self.settle_server();
+        self.socket = None;
+        Some(self.give_kept(x, Kept::Stale, *entry))
     }
     /// Have the addresses of the server. False means that they are not here yet.
     fn resolve(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> Result<bool, u16> {
@@ -531,6 +637,10 @@ impl Relay {
         if self.method.is_empty() {
             self.method = x.upstream_method(&settings);
         }
+        // What a cache gets serves GET as well.
+        if self.cache.is_some() && settings.proxy_cache_convert_head && self.method == b"HEAD" {
+            self.method = b"GET".to_vec();
+        }
         self.choice.key = x.choice_key(&self.target.group.way);
         self.is_idempotent = !matches!(&self.method[..], b"POST" | b"LOCK" | b"PATCH");
         self.is_head = self.method == b"HEAD";
@@ -574,7 +684,9 @@ impl Relay {
         });
         x.upstream_fields.clear();
         let uri = &self.target.uri;
-        (self.out, self.upgrades) = x.request_head(&settings, &self.method, uri, self.framing);
+        let cache = self.cache.as_ref();
+        (self.out, self.upgrades) =
+            x.request_head(&settings, &self.method, uri, self.framing, cache);
         (self.gone, self.is_cut) = (0, false);
         self.is_all = matches!(self.framing, Framing::None | Framing::Length(0));
         if let Some(own) = &self.own_body {
@@ -879,7 +991,10 @@ impl Relay {
             doing.unwrap_or_default(),
         ) {
             true => None,
-            false => Some(Outcome::Status(failure.status)),
+            false => {
+                let stale = self.stale(x, failure.kind, false);
+                Some(stale.unwrap_or(Outcome::Status(failure.status)))
+            }
         }
     }
     /// Give the request to the next server, if there is one and the configuration lets it.
@@ -942,9 +1057,70 @@ impl Relay {
             {
                 return None;
             }
+            if let Some(outcome) = self.stale(x, *kind, true) {
+                return Some(outcome);
+            }
         }
-        x.upstream_fields.clone_from(&head.fields);
         self.until = None;
+        if let Some(cache) = &mut self.cache {
+            if let Some(entry) = cache.renewed(x, &settings, &head) {
+                self.frames = Intake::new(Length::Nothing);
+                self.may_keep = !head.closes;
+                self.unframe(x);
+                return Some(self.give_kept(x, Kept::Revalidated, *entry));
+            }
+        }
+        let mut reply = match self.dress(x, &head) {
+            Ok(reply) => reply,
+            Err(outcome) => return Some(outcome),
+        };
+        if head.status == 101 {
+            let fields = head.fields.iter();
+            let chosen = protocols(fields.map(|(name, value)| (&name[..], &value[..])));
+            let is_asked = is_among(&chosen, &protocols(x.request.fields()));
+            if x.request.version != 11 || !is_asked || !self.upgrades {
+                let text = "upstream switched to a protocol that nobody asked for";
+                x.log(Level::Error, &(text.to_owned() + &doing));
+                return Some(Outcome::Status(502));
+            }
+            self.stage = Stage::Tunnel;
+            return Some(Outcome::Reply(reply));
+        }
+        self.stage = Stage::Relay;
+        reply.body.is_open = true;
+        let has_none = self.is_head || matches!(head.status, 204 | 304);
+        if self.is_head && !x.is_head() && !matches!(head.status, 204 | 304) {
+            // proxy_method leaves nothing of the body that the length is about.
+            (reply.length, reply.has_ranges) = (Some(0), false);
+        }
+        self.frames = match (head.is_chunked, head.length) {
+            _ if has_none => Intake::new(Length::Nothing),
+            (true, _) => Intake::new(Length::Chunked),
+            (false, Some(length)) => Intake::new(Length::Bytes(length)),
+            (false, None) => Intake::endless(),
+        };
+        self.ends_with_it = !has_none && !head.is_chunked && head.length.is_none();
+        self.may_keep = !head.closes && !self.ends_with_it;
+        if let Some(cache) = self.cache.as_mut().filter(|_| self.is_buffered) {
+            cache.begin(x, &settings, &head);
+        }
+        if !self.unframe(x) {
+            self.break_off(x, BAD_CHUNKS);
+        }
+        if self.stage == Stage::Relay {
+            self.until = Some(Instant::now() + settings.proxy_read_timeout);
+        }
+        Some(match self.cache {
+            // The server did not see the conditions of the client.
+            Some(_) => weigh(x, &settings, reply),
+            None => Outcome::Reply(reply),
+        })
+    }
+    /// Turn the head of an answer into what the client gets, unless the configuration has
+    /// something else for it.
+    fn dress(&mut self, x: &mut Exchange, head: &Head) -> Result<Reply, Outcome> {
+        let settings = Rc::clone(&self.settings);
+        x.upstream_fields.clone_from(&head.fields);
         let has_own_page = settings.proxy_intercept_errors
             && head.status >= 300
             && settings
@@ -958,7 +1134,7 @@ impl Relay {
                 x.carried.extend(head.fields.iter().filter(asks).cloned());
             }
             self.settle_server();
-            return Some(Outcome::Status(head.status));
+            return Err(Outcome::Status(head.status));
         }
         let accel = |name: &str, bit: u16| {
             let is_ignored = settings.proxy_ignore_headers & bit != 0;
@@ -992,48 +1168,24 @@ impl Relay {
                 }
             }
             self.settle_server();
-            return Some(x.go_encoded(to));
+            return Err(x.go_encoded(to));
         }
-        let mut reply = x.reply_of(&head, &self.pass, &settings);
+        let mut reply = x.reply_of(head, &self.pass, &settings);
         if let Some(charset) = accel("x-accel-charset", ignored::CHARSET) {
             x.charset = Some(charset.into());
         }
+        // The server did not hear of the range where a cache gets all of the answer.
+        let is_ours = (self.cache.is_some() || self.stage == Stage::Over)
+            && head
+                .field("accept-ranges")
+                .is_some_and(|unit| unit.eq_ignore_ascii_case(b"bytes"));
+        if let Some(theirs) = reply.theirs.as_mut().filter(|_| is_ours) {
+            // This server says so itself.
+            theirs.remove("accept-ranges");
+        }
         reply.has_ranges =
-            settings.proxy_force_ranges && head.status == 200 && head.length.is_some();
-        if head.status == 101 {
-            let fields = head.fields.iter();
-            let chosen = protocols(fields.map(|(name, value)| (&name[..], &value[..])));
-            let is_asked = is_among(&chosen, &protocols(x.request.fields()));
-            if x.request.version != 11 || !is_asked || !self.upgrades {
-                let text = "upstream switched to a protocol that nobody asked for";
-                x.log(Level::Error, &(text.to_owned() + &doing));
-                return Some(Outcome::Status(502));
-            }
-            self.stage = Stage::Tunnel;
-            return Some(Outcome::Reply(reply));
-        }
-        self.stage = Stage::Relay;
-        reply.body.is_open = true;
-        let has_none = self.is_head || matches!(head.status, 204 | 304);
-        if self.is_head && !x.is_head() && !matches!(head.status, 204 | 304) {
-            // proxy_method leaves nothing of the body that the length is about.
-            (reply.length, reply.has_ranges) = (Some(0), false);
-        }
-        self.frames = match (head.is_chunked, head.length) {
-            _ if has_none => Intake::new(Length::Nothing),
-            (true, _) => Intake::new(Length::Chunked),
-            (false, Some(length)) => Intake::new(Length::Bytes(length)),
-            (false, None) => Intake::endless(),
-        };
-        self.ends_with_it = !has_none && !head.is_chunked && head.length.is_none();
-        self.may_keep = !head.closes && !self.ends_with_it;
-        if !self.unframe(x) {
-            self.break_off(x, BAD_CHUNKS);
-        }
-        if self.stage == Stage::Relay {
-            self.until = Some(Instant::now() + settings.proxy_read_timeout);
-        }
-        Some(Outcome::Reply(reply))
+            (settings.proxy_force_ranges || is_ours) && head.status == 200 && head.length.is_some();
+        Ok(reply)
     }
     /// The server did its part, whatever becomes of the answer.
     fn settle_server(&mut self) {
@@ -1048,13 +1200,17 @@ impl Relay {
             .frames
             .left()
             .is_some_and(|left| self.input.len() as u64 <= left);
-        let result = if is_plain && self.spool.held() == 0 {
+        let start = self.spool.held();
+        let result = if is_plain && start == 0 {
             self.frames.skip(self.input.len() as u64);
             std::mem::swap(&mut self.input, self.spool.end());
             Ok(())
         } else {
             self.frames.pass(&mut self.input, Some(self.spool.end()))
         };
+        if let Some(cache) = &mut self.cache {
+            cache.put(x, &self.spool.end()[start..]);
+        }
         let size = self.frames.size;
         note(x, |attempt| attempt.length = size);
         if self.frames.is_done() {
@@ -1075,6 +1231,9 @@ impl Relay {
         let since = self.began.elapsed();
         note(x, |attempt| attempt.ended = Some(since));
         (self.stage, self.until, self.is_paused) = (stage, None, false);
+        if let Some(cache) = &mut self.cache {
+            cache.end(x, stage == Stage::Over);
+        }
         let socket = self.socket.take();
         let Some(number) = self.number.take() else {
             return;
@@ -1149,6 +1308,9 @@ impl Relay {
                     if let Some(left) = left {
                         let own = (count as u64).min(left);
                         room.truncate(start + own as usize);
+                        if let Some(cache) = &mut self.cache {
+                            cache.put(x, &room[start..]);
+                        }
                         self.frames.skip(own);
                         self.input.resize(count - own as usize, 0);
                     }
@@ -1206,7 +1368,12 @@ impl Relay {
         }
     }
     fn absorb(&mut self, x: &mut Exchange) {
-        let largest = self.settings.proxy_max_temp_file_size;
+        // The file of a cache has it anyway.
+        let is_kept = self.is_storing();
+        let largest = match is_kept {
+            true => u64::MAX,
+            false => self.settings.proxy_max_temp_file_size,
+        };
         let start = self.frames.size;
         loop {
             self.read_on(x, self.most());
@@ -1224,6 +1391,15 @@ impl Relay {
             }
             let folder = Rc::clone(&self.settings);
             let folder = &folder.proxy_temp_path.0;
+            if let Some(store) = self.cache.as_mut().and_then(Caching::store) {
+                let whole = store.whole();
+                if whole
+                    .and_then(|(file, size)| self.spool.leave_to(file, size))
+                    .is_ok()
+                {
+                    continue;
+                }
+            }
             match self.spool.spill(folder, largest) {
                 Ok(Some(path)) => {
                     let text = "an upstream response is buffered to a temporary file";

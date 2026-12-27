@@ -117,7 +117,7 @@ fn give(x: &mut Exchange, file: File, found: &fs::Metadata, is_packed: bool) -> 
     let settings = x.settings();
     let (size, modified) = (found.len(), found.mtime());
     let etag = settings.etag.then(|| format!("\"{modified:x}-{size:x}\""));
-    let mut reply = Reply {
+    let reply = Reply {
         status: 200,
         kind: kind(x),
         length: Some(size),
@@ -133,13 +133,21 @@ fn give(x: &mut Exchange, file: File, found: &fs::Metadata, is_packed: bool) -> 
         },
         theirs: None,
     };
-    if x.final_status(200) == 200 {
-        match condition(x, &settings, modified, reply.etag.as_deref()) {
+    weigh(x, &settings, reply)
+}
+/// The answer, or less of it, as the conditions of the client have it.
+pub fn weigh(x: &Exchange, settings: &Settings, mut reply: Reply) -> Outcome {
+    if x.final_status(200) == 200 && reply.status == 200 {
+        match condition(x, settings, reply.modified, reply.etag.as_deref()) {
             Some(304) => {
+                if let Some(theirs) = &mut reply.theirs {
+                    theirs.reason = crate::pages::reason(304).into();
+                }
                 reply = Reply {
                     status: 304,
                     modified: reply.modified,
                     etag: reply.etag,
+                    theirs: reply.theirs,
                     ..Reply::default()
                 }
             }
@@ -150,7 +158,12 @@ fn give(x: &mut Exchange, file: File, found: &fs::Metadata, is_packed: bool) -> 
     Outcome::Reply(reply)
 }
 /// 412 or 304, if the conditions of the client say so: RFC 9110 section 13.2.2.
-fn condition(x: &Exchange, settings: &Settings, modified: i64, etag: Option<&str>) -> Option<u16> {
+fn condition(
+    x: &Exchange,
+    settings: &Settings,
+    modified: Option<i64>,
+    etag: Option<&str>,
+) -> Option<u16> {
     if x.is_inner {
         return None;
     }
@@ -164,14 +177,14 @@ fn condition(x: &Exchange, settings: &Settings, modified: i64, etag: Option<&str
             return Some(412);
         }
     } else if let Some(text) = field("if-unmodified-since") {
-        if date(text).is_none_or(|date| date < modified) {
+        if modified.is_some_and(|modified| date(text).is_none_or(|date| date < modified)) {
             return Some(412);
         }
     }
     if let Some(list) = field("if-none-match") {
         return has_tag(list, etag, true).then_some(304);
     }
-    let since = date(field("if-modified-since")?)?;
+    let (since, modified) = (date(field("if-modified-since")?)?, modified?);
     let is_same = match settings.if_modified_since {
         Since::Off => false,
         Since::Exact => since == modified,
