@@ -1,0 +1,438 @@
+//! What the configuration says of TLS: certificates, keys, and who gets which.
+use crate::{
+    conf::{Level, Settings},
+    listen,
+    log::cause,
+    names::Match,
+    read::{Fault, Ways},
+    serve::as_path,
+    sessions::{Given, Kept, Memory},
+};
+use bu_tls::{
+    names,
+    server::{self, Agreed, Keys, Sessions, TicketKey},
+    Identity, IdentityError, Version,
+};
+use std::{collections::HashMap, fs, io, rc::Rc, time::Duration};
+
+/// What ssl_session_cache says.
+#[derive(Clone, PartialEq)]
+pub enum Cache {
+    /// No session has a number that the client could come back with.
+    Off,
+    /// It has one, but nothing keeps it.
+    None,
+    /// One of the server's own, with this many bytes.
+    Own(usize),
+    /// The zone with this name.
+    Zone(Vec<u8>),
+}
+
+/// What a server says of TLS.
+struct Secure {
+    /// Nothing where it has no certificate.
+    site: Option<server::Site>,
+    rejects: bool,
+    versions: Vec<Version>,
+    groups: Vec<u16>,
+}
+
+/// Who answers at an address with TLS.
+pub struct Table {
+    /// How much of a record holds data.
+    pub size: usize,
+    default: Option<Rc<server::Site>>,
+    /// Those of all servers there, by their numbers. One with nothing takes no client.
+    sites: HashMap<usize, Option<Rc<server::Site>>>,
+}
+/// The servers at an address, for a client that names one.
+pub struct Choice<'a>(pub &'a listen::Site);
+impl Choice<'_> {
+    /// The server with this name.
+    pub fn server(&self, name: Option<&[u8]>) -> usize {
+        let found = name.and_then(|name| {
+            let small = name.strip_suffix(b".").unwrap_or(name).to_ascii_lowercase();
+            self.0.names.find(&small, name)
+        });
+        match found {
+            Some(Match { value, .. }) => *value,
+            None => self.0.default_server(),
+        }
+    }
+}
+impl server::Sites for Choice<'_> {
+    fn site(&self, name: Option<&[u8]>) -> Option<Rc<server::Site>> {
+        let table = self.0.tls.as_ref()?;
+        match table.sites.get(&self.server(name)) {
+            Some(site) => site.clone(),
+            None => table.default.clone(),
+        }
+    }
+}
+
+/// Where the servers of a configuration get their parts from.
+pub struct Maker<'a> {
+    pub memory: &'a Memory,
+    pub ways: &'a Ways,
+    /// The certificates that were read, by the paths of both files.
+    pub known: HashMap<[Vec<u8>; 2], Rc<Identity>>,
+    pub tell: &'a dyn Fn(Level, &str),
+}
+fn fail<T>(text: String) -> Result<T, Fault> {
+    Err(Fault::Placed(Level::Emerg, text))
+}
+fn text(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(bytes)
+}
+fn read(what: &str, path: &[u8]) -> Result<Vec<u8>, Fault> {
+    fs::read(as_path(path)).or_else(|error| {
+        let shown = text(path);
+        fail(format!(
+            "cannot load {what} \"{shown}\": open() failed ({})",
+            cause(&error)
+        ))
+    })
+}
+
+impl Maker<'_> {
+    /// Read a certificate and its key. No message has anything of what is in the key.
+    fn identity(&mut self, paths: [&[u8]; 2], settings: &Settings) -> Result<Rc<Identity>, Fault> {
+        let paths = paths.map(|path| self.ways.whole(path, true));
+        if let Some(own) = self.known.get(&paths) {
+            return Ok(Rc::clone(own));
+        }
+        let [certificate, key] = &paths;
+        let chain = read("certificate", certificate)?;
+        let mut secret = read("certificate key", key)?;
+        let mut passwords = Vec::new();
+        if let Some(path) = &settings.ssl_password_file {
+            passwords = read("passwords", path)?;
+        }
+        // Each line has one, and the first that fits counts.
+        let mut lines = passwords
+            .split_inclusive(|byte| *byte == b'\n')
+            .map(|line| line.strip_suffix(b"\n").unwrap_or(line));
+        let (name, key) = (text(certificate), text(key));
+        let own = loop {
+            let line = lines.next();
+            let mut is_locked = false;
+            let own = Identity::open(&chain, &secret, &mut || {
+                is_locked = true;
+                line.map(<[u8]>::to_vec)
+            });
+            match own {
+                Err(IdentityError::Key) if is_locked => (),
+                own => break own,
+            }
+        };
+        bu_sys::wipe(&mut secret);
+        let own = own.or_else(|why| match why {
+            IdentityError::Certificate => fail(format!(
+                "cannot load certificate \"{name}\": it has no usable certificate"
+            )),
+            IdentityError::Key => fail(format!(
+                "cannot load certificate key \"{key}\": it has no usable private key"
+            )),
+            IdentityError::Encrypted => fail(format!(
+                "cannot load certificate key \"{key}\": it needs a password, and no line of an \
+                 \"ssl_password_file\" fits"
+            )),
+            IdentityError::Mismatch => fail(format!(
+                "cannot load certificate key \"{key}\": it does not belong to the certificate \
+                 \"{name}\""
+            )),
+        });
+        bu_sys::wipe(&mut passwords);
+        let own = own?;
+        if own.weak() {
+            return fail(format!(
+                "cannot load certificate \"{name}\": its key is too small"
+            ));
+        }
+        let own = Rc::new(own);
+        self.known.insert(paths, Rc::clone(&own));
+        Ok(own)
+    }
+    /// The answer about the first certificate that every client may have.
+    fn staple(&self, settings: &Settings, own: &Identity) -> Result<Option<Vec<u8>>, Fault> {
+        if !settings.ssl_stapling {
+            return Ok(None);
+        }
+        if let Some(path) = &settings.ssl_stapling_file {
+            let file = read("OCSP response", path)?;
+            return match bu_cipher::der::Der::sequence(&file) {
+                Some(_) => Ok(Some(file)),
+                None => fail(format!(
+                    "cannot load OCSP response \"{}\": it is none",
+                    text(path)
+                )),
+            };
+        }
+        let path = settings
+            .ssl_certificate
+            .first()
+            .map_or_else(Default::default, |path| self.ways.whole(path, true));
+        let path = text(&path);
+        if own.has_responder() {
+            return fail(
+                "\"ssl_stapling\" is not supported without \"ssl_stapling_file\" for the \
+                 certificate \""
+                    .to_owned()
+                    + &path
+                    + "\", which has an OCSP responder",
+            );
+        }
+        let why = match own.has_issuer() {
+            true => "no OCSP responder URL in the certificate",
+            false => "issuer certificate not found for certificate",
+        };
+        (self.tell)(
+            Level::Warn,
+            &format!("\"ssl_stapling\" ignored, {why} \"{path}\""),
+        );
+        Ok(None)
+    }
+    /// The parts that the settings of a server name, if they are about TLS at all.
+    fn secure(&mut self, settings: &Settings) -> Result<Secure, Fault> {
+        let curves = &settings.ssl_ecdh_curve;
+        let groups = names::groups(match &curves[..] {
+            b"auto" => b"DEFAULT",
+            list => list,
+        });
+        let Some((groups, _)) = groups else {
+            let list = text(curves);
+            return fail(format!(
+                "SSL_CTX_set1_curves_list(\"{list}\") failed (no such curve)"
+            ));
+        };
+        let mut secure = Secure {
+            site: None,
+            rejects: settings.ssl_reject_handshake,
+            versions: settings.ssl_protocols.to_vec(),
+            groups,
+        };
+        let (certificates, keys) = (&settings.ssl_certificate, &settings.ssl_certificate_key);
+        if certificates.is_empty() {
+            return Ok(secure);
+        }
+        if keys.len() < certificates.len() {
+            let last = certificates
+                .last()
+                .map_or_else(Default::default, |path| text(path));
+            return fail(format!(
+                "no \"ssl_certificate_key\" is defined for certificate \"{last}\""
+            ));
+        }
+        let mut identities = Vec::new();
+        for (certificate, key) in certificates.iter().zip(keys.iter()) {
+            let own = self.identity([certificate, key], settings)?;
+            let staple = match identities.is_empty() {
+                true => self.staple(settings, &own)?,
+                false => None,
+            };
+            identities.push((own, staple));
+        }
+        let mut site = server::Site::new(identities);
+        let list = &settings.ssl_ciphers;
+        let Some((suites, _)) = names::older_suites(list) else {
+            let list = text(list);
+            return fail(format!(
+                "SSL_CTX_set_cipher_list(\"{list}\") failed (no cipher match)"
+            ));
+        };
+        site.suites = [names::usual(Version::Tls13), suites].concat();
+        site.prefers_own = settings.ssl_prefer_server_ciphers;
+        if let Some(path) = &settings.ssl_dhparam {
+            let field = server::field(&read("DH parameters", path)?);
+            if field.is_none() {
+                return fail(format!(
+                    "cannot load DH parameters \"{}\": it has none with 2048 bits or more",
+                    text(path)
+                ));
+            }
+            site.field = field;
+        }
+        site.protocols = [&b"http/1.1"[..], b"http/1.0", b"http/0.9"]
+            .map(<[u8]>::to_vec)
+            .into();
+        site.life = settings.ssl_session_timeout;
+        site.has_numbers = settings.ssl_session_cache != Cache::Off;
+        site.sessions = self.sessions(&settings.ssl_session_cache)?;
+        site.tickets = match settings.ssl_session_tickets {
+            true => self.tickets(&settings.ssl_session_ticket_key)?,
+            false => None,
+        };
+        secure.site = Some(site);
+        Ok(secure)
+    }
+    fn sessions(&self, cache: &Cache) -> Result<Option<Rc<dyn Sessions>>, Fault> {
+        Ok(match cache {
+            Cache::Off | Cache::None => None,
+            Cache::Own(size) => match Kept::new(*size) {
+                Ok(own) => Some(Rc::new(own)),
+                Err(error) => return fail(format!("mmap() failed ({})", cause(&error))),
+            },
+            Cache::Zone(name) => {
+                let mut zones = self.memory.zones.iter();
+                let zone = zones.find(|(known, ..)| known == name);
+                let Some((.., zone)) = zone else {
+                    let name = text(name);
+                    return fail(format!("unknown shared memory zone \"{name}\""));
+                };
+                Some(Rc::clone(zone) as Rc<dyn Sessions>)
+            }
+        })
+    }
+    fn tickets(&self, paths: &[Vec<u8>]) -> Result<Option<Rc<dyn Keys>>, Fault> {
+        if paths.is_empty() {
+            let keys = self.memory.keys.as_ref();
+            return Ok(keys.map(|keys| Rc::clone(keys) as Rc<dyn Keys>));
+        }
+        let mut keys = Vec::new();
+        for path in paths {
+            let mut file = read("session ticket key", path)?;
+            let key = TicketKey::new(&file);
+            bu_sys::wipe(&mut file);
+            match key {
+                Some(key) => keys.push(key),
+                None => return fail(format!("\"{}\" must be 48 or 80 bytes", text(path))),
+            }
+        }
+        Ok(Some(Rc::new(Given(keys))))
+    }
+
+    /// Give each address with TLS its servers. SERVERS has the settings of each server, and the
+    /// place of its block.
+    pub fn furnish(
+        &mut self,
+        sites: &mut [listen::Site],
+        servers: &[(Rc<Settings>, String)],
+    ) -> Result<(), Fault> {
+        let all = servers.iter().map(|(settings, _)| self.secure(settings));
+        let all = all.collect::<Result<Vec<_>, _>>()?;
+        for site in sites.iter_mut().filter(|site| site.has_tls) {
+            let number = site.default_server();
+            let (settings, place) = &servers[number];
+            let first = &all[number];
+            if first.site.is_none() && !first.rejects {
+                return fail(format!(
+                    "no \"ssl_certificate\" is defined for the \"listen ... ssl\" directive{place}"
+                ));
+            }
+            // The versions and the groups are settled before the name of the client counts.
+            let own = |own: &Secure| {
+                let mut site = own.site.clone().filter(|_| !own.rejects)?;
+                site.versions.clone_from(&first.versions);
+                site.groups.clone_from(&first.groups);
+                Some(Rc::new(site))
+            };
+            let default = own(first);
+            let others = site.servers.iter().map(|&number| {
+                let has_none = all[number].site.is_none() && !all[number].rejects;
+                let site = match has_none {
+                    true => default.clone(),
+                    false => own(&all[number]),
+                };
+                (number, site)
+            });
+            site.tls = Some(Table {
+                size: match settings.ssl_buffer_size {
+                    0 => 16384,
+                    size => size,
+                },
+                sites: others.collect(),
+                default: default.clone(),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// How long the longest of these sessions can go on.
+pub fn longest<'a>(all: impl Iterator<Item = &'a Rc<Settings>>) -> Duration {
+    let life = all.map(|settings| settings.ssl_session_timeout).max();
+    life.unwrap_or_default()
+}
+
+/// Keep what this process has in its memory out of core files, and from other processes of its
+/// user: from now on there are private keys in it.
+pub fn guard() -> io::Result<()> {
+    bu_sys::shell::set_limit(bu_sys::shell::Limit::Core, [Some(0); 2])?;
+    match bu_sys::privilege::set_dumpable(false) {
+        // Only Linux and Breenix have such a call.
+        Err(error) if !cfg!(any(target_os = "linux", target_os = "breenix")) => {
+            let _ = error;
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+/// A variable about TLS.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fact {
+    Protocol,
+    Cipher,
+    Ciphers,
+    Curve,
+    Curves,
+    ServerName,
+    Session,
+    Reused,
+    Chosen,
+    Verified,
+}
+impl Fact {
+    pub fn of(self, agreed: &Agreed) -> Option<Vec<u8>> {
+        let list = |list: &[u16], name: fn(u16) -> String| {
+            let names: Vec<String> = list.iter().map(|id| name(*id)).collect();
+            names.join(":")
+        };
+        let value = match self {
+            Self::Protocol => match agreed.version? {
+                Version::Tls13 => "TLSv1.3",
+                Version::Tls12 => "TLSv1.2",
+            }
+            .into(),
+            Self::Cipher => agreed.suite()?.into(),
+            Self::Ciphers => list(&agreed.suites, suite),
+            Self::Curve if agreed.group() == 0 => return None,
+            Self::Curve => curve(agreed.group()),
+            Self::Curves => list(&agreed.groups, curve),
+            Self::ServerName => return agreed.name.clone(),
+            Self::Session => agreed
+                .session
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+            Self::Reused => match agreed.is_resumed {
+                true => "r",
+                false => ".",
+            }
+            .into(),
+            Self::Chosen => return agreed.protocol.clone(),
+            Self::Verified => "NONE".into(),
+        };
+        Some(value.into_bytes()).filter(|value| !value.is_empty())
+    }
+}
+fn suite(id: u16) -> String {
+    names::suite(id).map_or_else(|| format!("0x{id:04x}"), str::to_owned)
+}
+/// The name of a group as openssl(1) has it. Those of later years have none there.
+fn curve(id: u16) -> String {
+    let known = [
+        (29, "X25519"),
+        (30, "X448"),
+        (23, "prime256v1"),
+        (24, "secp384r1"),
+        (25, "secp521r1"),
+        (0x100, "ffdhe2048"),
+        (0x101, "ffdhe3072"),
+        (0x102, "ffdhe4096"),
+        (0x103, "ffdhe6144"),
+        (0x104, "ffdhe8192"),
+    ];
+    let found = known.iter().find(|(known, _)| *known == id);
+    found.map_or_else(|| format!("0x{id:04x}"), |(_, name)| (*name).into())
+}

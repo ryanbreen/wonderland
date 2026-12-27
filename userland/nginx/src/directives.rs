@@ -6,10 +6,12 @@ use crate::{
     log::{Escape, Format, STDERR},
     names::{self, ServerNames},
     read::{duplicate, invalid, Outcome, Reader, ServerName},
+    tls::Cache,
     units,
     value::{self, target, variable_name, Pattern, Value},
 };
 use bu_sys::accounts;
+use bu_tls::Version;
 use std::{net::IpAddr, rc::Rc, time::Duration};
 
 type Words<'a> = &'a [Vec<u8>];
@@ -220,6 +222,37 @@ table! {
     "gzip_disable" ALL_PLACES, 1..ANY, Simple(gzip_disable);
     "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, "gzip_types", w, "text/html", |s| &mut s.gzip_types));
 
+    // TLS.
+    "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
+    "ssl_certificate_key" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate_key", w, |s| &mut s.ssl_certificate_key));
+    "ssl_password_file" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_password_file", w, |s| &mut s.ssl_password_file));
+    "ssl_protocols" TOP, 1..ANY, Simple(ssl_protocols);
+    "ssl_ciphers" TOP, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().ssl_ciphers, "ssl_ciphers", Rc::new(w[0].clone()))
+    });
+    "ssl_prefer_server_ciphers" TOP, 1..1, Flag(|s| &mut s.ssl_prefer_server_ciphers);
+    "ssl_ecdh_curve" TOP, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().ssl_ecdh_curve, "ssl_ecdh_curve", Rc::new(w[0].clone()))
+    });
+    "ssl_dhparam" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_dhparam", w, |s| &mut s.ssl_dhparam));
+    "ssl_buffer_size" TOP, 1..1, Bytes(|s| &mut s.ssl_buffer_size);
+    "ssl_reject_handshake" TOP, 1..1, Flag(|s| &mut s.ssl_reject_handshake);
+    "ssl_session_cache" TOP, 1..2, Simple(ssl_session_cache);
+    "ssl_session_tickets" TOP, 1..1, Flag(|s| &mut s.ssl_session_tickets);
+    "ssl_session_ticket_key" TOP, 1..1, Simple(|r, _, w| {
+        let path = r.path(&w[0], true);
+        more(&mut r.said().ssl_session_ticket_key, path)
+    });
+    "ssl_session_timeout" TOP, 1..1, Time(|s| &mut s.ssl_session_timeout);
+    "ssl_stapling" TOP, 1..1, Flag(|s| &mut s.ssl_stapling);
+    "ssl_stapling_file" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_stapling_file", w, |s| &mut s.ssl_stapling_file));
+    // Nobody asks a responder here, and the original does not look at an answer from a file.
+    "ssl_stapling_verify" TOP, 1..1, Simple(|_, _, w| {
+        flag("ssl_stapling_verify", &w[0]).map(drop).map_err(Into::into)
+    });
+    "ssl_early_data" TOP, 1..1, Simple(|_, _, w| only_off("ssl_early_data", w));
+    "ssl_verify_client" TOP, 1..1, Simple(|_, _, w| only_off("ssl_verify_client", w));
+
     // The access log.
     "log_format" HTTP, 2..ANY, Simple(log_format);
     "access_log" WITH_IF | LIMIT, 1..ANY, Simple(access_log);
@@ -320,6 +353,110 @@ fn body_timeout(_: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     match units::time(&words[0]) {
         Some(_) => Ok(()),
         None => Err(invalid("client_body_timeout").into()),
+    }
+}
+/// One more of a list.
+fn more(slot: &mut Option<Paths>, path: Vec<u8>) -> Outcome {
+    Rc::make_mut(slot.get_or_insert_default()).push(path);
+    Ok(())
+}
+/// The file of a directive that comes once.
+fn file(
+    reader: &mut Reader<'_>,
+    name: &str,
+    words: Words<'_>,
+    slot: Slot<Option<Vec<u8>>>,
+) -> Outcome {
+    let path = reader.path(&words[0], true);
+    put(slot(reader.said()), name, Some(path))
+}
+/// A file with a certificate or a key, of which a server can have several.
+fn secret(reader: &mut Reader<'_>, name: &str, words: Words<'_>, slot: Slot<Paths>) -> Outcome {
+    let word = &words[0];
+    if word.contains(&b'$') {
+        return Err(format!("variables in \"{name}\" are not supported").into());
+    }
+    for kind in ["data:", "engine:", "store:"] {
+        if word.starts_with(kind.as_bytes()) {
+            return Err(format!("\"{kind}\" in \"{name}\" is not supported").into());
+        }
+    }
+    // Messages have it as it is written.
+    more(slot(reader.said()), word.to_vec())
+}
+/// The versions to take. Those before TLS 1.2 have a name, but no client gets one.
+fn ssl_protocols(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let kinds = [
+        ("SSLv2", None),
+        ("SSLv3", None),
+        ("TLSv1", None),
+        ("TLSv1.1", None),
+        ("TLSv1.2", Some(Version::Tls12)),
+        ("TLSv1.3", Some(Version::Tls13)),
+    ];
+    let mut versions = Vec::new();
+    for word in words {
+        versions.extend(choice(word, &kinds)?);
+    }
+    if versions.is_empty() {
+        return Err("\"ssl_protocols\" needs \"TLSv1.2\" or \"TLSv1.3\"".into());
+    }
+    put(
+        &mut reader.said().ssl_protocols,
+        "ssl_protocols",
+        Rc::new(versions),
+    )
+}
+fn ssl_session_cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let mut cache = Cache::Off;
+    for word in words {
+        let wrong = || format!("invalid session cache \"{}\"", text(word));
+        let parts: Vec<&[u8]> = word.split(|byte| *byte == b':').collect();
+        match &parts[..] {
+            [b"off"] => cache = Cache::Off,
+            [b"none"] => cache = Cache::None,
+            [b"builtin", rest @ ..] => {
+                let count = match rest {
+                    [] => Some(20480),
+                    [count] => units::number(count).filter(|count| *count > 0),
+                    _ => None,
+                };
+                let count = count.ok_or_else(wrong)?.min(1 << 24) as usize;
+                if !matches!(cache, Cache::Zone(_)) {
+                    cache = Cache::Own(count * 160);
+                }
+            }
+            [b"shared", name, size] if !name.is_empty() => {
+                let size = units::size(size).ok_or_else(wrong)?;
+                if size < 8 * 4096 {
+                    return Err(format!("session cache \"{}\" is too small", text(word)).into());
+                }
+                zone(reader, name, size as usize)?;
+                cache = Cache::Zone(name.to_vec());
+            }
+            _ => return Err(wrong().into()),
+        }
+    }
+    put(
+        &mut reader.said().ssl_session_cache,
+        "ssl_session_cache",
+        cache,
+    )
+}
+/// Memory that the workers share, which more than one directive can name.
+fn zone(reader: &mut Reader<'_>, name: &[u8], size: usize) -> Outcome {
+    match reader.zones.iter().find(|(known, _)| known == name) {
+        Some((_, known)) if *known != size => Err(format!(
+            "the size {size} of shared memory zone \"{}\" conflicts with already declared size \
+             {known}",
+            text(name)
+        )
+        .into()),
+        Some(_) => Ok(()),
+        None => {
+            reader.zones.push((name.to_vec(), size));
+            Ok(())
+        }
     }
 }
 fn table_size(name: &str, words: Words<'_>) -> Outcome {

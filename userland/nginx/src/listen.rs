@@ -1,5 +1,5 @@
 //! The addresses of listen, and the sockets that wait there.
-use crate::{log::cause, names::ServerNames, owned::Owned, units};
+use crate::{log::cause, names::ServerNames, owned::Owned, tls, units};
 use bu_sys::socket::{self, Kind, Setting};
 use std::{
     cell::{Cell, RefCell},
@@ -52,6 +52,7 @@ pub struct Listen {
     pub addresses: Vec<Address>,
     pub options: Options,
     pub is_default: bool,
+    pub has_tls: bool,
 }
 
 /// The servers at one address, the first of which is the one for names that nobody has.
@@ -61,6 +62,9 @@ pub struct Site {
     pub servers: Vec<usize>,
     pub default: Option<usize>,
     pub names: ServerNames<usize>,
+    /// Whether its clients begin with TLS, and what they get then.
+    pub has_tls: bool,
+    pub tls: Option<tls::Table>,
 }
 impl Site {
     pub fn default_server(&self) -> usize {
@@ -302,6 +306,7 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
         addresses: addresses(&words[0])?,
         options: Options::default(),
         is_default: false,
+        has_tls: false,
     };
     let options = &mut listen.options;
     for word in &words[1..] {
@@ -317,6 +322,10 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
         match (name, value) {
             ("default_server" | "default", None) => {
                 listen.is_default = true;
+                continue;
+            }
+            ("ssl", None) => {
+                listen.has_tls = true;
                 continue;
             }
             ("bind", None) => (),
@@ -360,11 +369,7 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
                     ),
                 });
             }
-            (
-                "ssl" | "http2" | "quic" | "proxy_protocol" | "setfib" | "accept_filter"
-                | "multipath",
-                _,
-            ) => {
+            ("http2" | "quic" | "proxy_protocol" | "setfib" | "accept_filter" | "multipath", _) => {
                 return Err(format!(
                     "the \"{name}\" parameter of the \"listen\" directive is not supported"
                 ));

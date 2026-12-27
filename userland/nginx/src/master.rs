@@ -7,6 +7,7 @@ use crate::{
     read::{self, Fault, Ways},
     serve::as_path,
     signals::{self, Signals},
+    tls,
     worker::{End, Worker},
 };
 use bu_sys::{
@@ -95,6 +96,18 @@ fn tell(config: &Config, clock: &Clock, level: Level, text: &str) {
         None,
         text,
     );
+}
+/// Find the place of this process's name, which Linux shows only to those who may see the whole
+/// memory. With private keys in it that is nobody, so this is over before anything else begins.
+fn title(config: &Config) -> bu_sys::Title {
+    if config.has_keys {
+        let _ = bu_sys::privilege::set_dumpable(true);
+    }
+    let title = bu_sys::Title::new();
+    if config.has_keys {
+        let _ = tls::guard();
+    }
+    title
 }
 fn take_errors(config: &Config) {
     if let Some((file, _)) = config.main.error_log.as_ref().and_then(|logs| logs.first()) {
@@ -230,7 +243,7 @@ impl Master<'_> {
     fn manage(&mut self, signals: &mut Signals) -> io::Result<()> {
         let line = std::env::args_os().map(|word| word.to_string_lossy().into_owned());
         let line: Vec<_> = line.collect();
-        bu_sys::Title::new().set(&format!("nginx: master process {}", line.join(" ")));
+        title(&self.config).set(&format!("nginx: master process {}", line.join(" ")));
         // It waits for signals, the reports of workers, and the end of a time. Nothing else may
         // hold it up.
         bu_sys::nonblocking(self.reports.0.as_fd())?;
@@ -243,9 +256,10 @@ impl Master<'_> {
         loop {
             let times = self.children.iter().filter_map(|child| child.until);
             let next = times.chain(self.reload.as_ref().map(|reload| reload.until));
-            let limit = next
-                .min()
-                .map(|next| next.saturating_duration_since(Instant::now()));
+            let next = next.map(|next| next.saturating_duration_since(Instant::now()));
+            // This process forgets the keys of old tickets too.
+            let keys = self.config.memory.keys.as_ref();
+            let limit = next.chain(keys.map(|keys| keys.go_on())).min();
             poller.wait(&mut events, limit, signals.welcome)?;
             self.hear();
             self.look_at_reload(signals);
@@ -473,7 +487,7 @@ impl Master<'_> {
     /// The whole life of a worker, and the code that it ends with.
     fn work(&mut self, number: usize, signals: &mut Signals) -> i32 {
         owned::disown();
-        let title = bu_sys::Title::new();
+        let title = title(&self.config);
         title.set("nginx: worker process");
         // A socket stays open for clients as long as any process has it, so this one keeps only
         // those that it looks after. Nothing that can wait comes before that.
@@ -548,6 +562,10 @@ impl Master<'_> {
                 .map_err(|error| failed(&format!("setgid({})", user.gid), &error))?;
             process::setresuid(user.uid, user.uid, user.uid)
                 .map_err(|error| failed(&format!("setuid({})", user.uid), &error))?;
+            if self.config.has_keys {
+                // Another user can mean another setting (proc(5), suid_dumpable).
+                tls::guard().map_err(|error| failed("prctl(PR_SET_DUMPABLE)", &error))?;
+            }
         }
         if let Some(masks) = &main.processors {
             // The last mask is for all the workers that have none of their own.
@@ -616,7 +634,8 @@ impl Master<'_> {
             text => self.say(level, text),
         };
         let zone = crate::zone();
-        let mut config = match read::configuration(self.ways, zone, &say) {
+        let memory = Some(&self.config.memory);
+        let mut config = match read::configuration(self.ways, zone, memory, &say) {
             Ok((config, _)) => config,
             Err(Fault::Here(text)) => {
                 say(Level::Emerg, &text);

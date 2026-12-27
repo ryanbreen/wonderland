@@ -9,7 +9,7 @@ use crate::{
 };
 use bu_sys::events::{Event, Interest, Poller};
 use std::{
-    cell::Cell,
+    cell::{Cell, OnceCell},
     cmp::Reverse,
     collections::BinaryHeap,
     io,
@@ -375,6 +375,7 @@ impl Worker {
             started: Instant::now(),
             requests: Cell::new(0),
             pipelined: Cell::new(false),
+            agreed: OnceCell::new(),
         };
         let connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));
         let index = self

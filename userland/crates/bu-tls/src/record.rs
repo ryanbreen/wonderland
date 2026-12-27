@@ -373,18 +373,28 @@ impl Traffic {
         12 - self.iv.len()
     }
     pub(super) fn send(&mut self, w: &mut impl Write, kind: u8, plain: &[u8]) -> io::Result<()> {
+        let mut out = std::mem::take(&mut self.spare);
+        out.clear();
+        self.put(&mut out, kind, plain)?;
+        // One write for each record, so none waits for an acknowledgment.
+        let written = w.write_all(&out);
+        self.spare = out;
+        written?;
+        w.flush()
+    }
+    /// Put a record behind what is there already.
+    pub(super) fn put(&mut self, out: &mut Vec<u8>, kind: u8, plain: &[u8]) -> io::Result<()> {
         // The last record under worn keys asks for new ones, which TLS 1.2
         // cannot do.
         ensure(plain.len() <= 16384 && self.seq <= WORN)?;
         let (nonce, count) = self.nonce()?;
-        let mut out = std::mem::take(&mut self.spare);
-        out.clear();
+        let start = out.len();
         if self.secret.is_some() {
             out.extend([23, 3, 3]);
             out.extend(((plain.len() + 17) as u16).to_be_bytes());
             out.extend(plain);
             out.push(kind);
-            let (head, data) = out.split_at_mut(5);
+            let (head, data) = out[start..].split_at_mut(5);
             let tag = self.cipher.seal(&nonce, head, data);
             out.extend(tag);
         } else if let Cipher::Cbc(cbc) = &self.cipher {
@@ -398,22 +408,18 @@ impl Traffic {
             out.extend(front);
             out.extend(plain);
             let aad = associated(count, kind, plain.len());
-            let data = &mut out[5 + front.len()..];
+            let data = &mut out[start + 5 + front.len()..];
             let tag = self.cipher.seal(&nonce, &aad, data);
             out.extend(tag);
         }
-        self.tell(true, Piece::Header, &out[..5]);
+        self.tell(true, Piece::Header, &out[start..start + 5]);
         if self.secret.is_some() {
             self.tell(true, Piece::Kind, &[kind]);
         }
         if kind == 21 {
             self.tell(true, Piece::Alert, plain);
         }
-        // One write for each record, so none waits for an acknowledgment.
-        let written = w.write_all(&out);
-        self.spare = out;
-        written?;
-        w.flush()
+        Ok(())
     }
     pub(super) fn recv(&mut self, r: &mut impl Read, handshake: bool) -> io::Result<(u8, Vec<u8>)> {
         let (kind, data) = self.receive(r, handshake)?;

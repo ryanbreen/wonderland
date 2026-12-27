@@ -1,4 +1,5 @@
 //! Text with variables in it, and patterns that set variables.
+use crate::tls::Fact;
 use bu_pcre::{Captures, Options, Regex};
 use std::{collections::HashMap, rc::Rc};
 
@@ -46,10 +47,14 @@ pub enum Var {
     TimeIso,
     TimeLocal,
     Uri,
-    /// One that has a value only with TLS, with HTTP/2 or HTTP/3, with a proxy, or with a body
-    /// that somebody reads, and no request here has any of them.
+    /// "on" with TLS.
+    Https,
+    /// One that has a value only with TLS.
+    Tls(Fact),
+    /// One that has a value only with a certificate of the client, with HTTP/2 or HTTP/3, with a
+    /// proxy, or with a body that somebody reads, and no request here has any of them.
     Absent,
-    /// One that is empty without TLS, HTTP/2, and HTTP/3.
+    /// One that is empty without HTTP/2 and HTTP/3.
     Empty,
     /// The first argument of this name.
     Argument(Vec<u8>),
@@ -79,7 +84,7 @@ const FIXED: &[(&str, Var)] = &[
     ("hostname", Var::Hostname),
     ("http2", Var::Empty),
     ("http3", Var::Empty),
-    ("https", Var::Empty),
+    ("https", Var::Https),
     ("is_args", Var::IsArgs),
     ("limit_rate", Var::LimitRate),
     ("msec", Var::Msec),
@@ -115,9 +120,9 @@ const FIXED: &[(&str, Var)] = &[
     ("time_iso8601", Var::TimeIso),
     ("time_local", Var::TimeLocal),
     ("uri", Var::Uri),
-    ("ssl_alpn_protocol", Var::Absent),
-    ("ssl_cipher", Var::Absent),
-    ("ssl_ciphers", Var::Absent),
+    ("ssl_alpn_protocol", Var::Tls(Fact::Chosen)),
+    ("ssl_cipher", Var::Tls(Fact::Cipher)),
+    ("ssl_ciphers", Var::Tls(Fact::Ciphers)),
     ("ssl_client_cert", Var::Absent),
     ("ssl_client_escaped_cert", Var::Absent),
     ("ssl_client_fingerprint", Var::Absent),
@@ -130,14 +135,14 @@ const FIXED: &[(&str, Var)] = &[
     ("ssl_client_v_end", Var::Absent),
     ("ssl_client_v_remain", Var::Absent),
     ("ssl_client_v_start", Var::Absent),
-    ("ssl_client_verify", Var::Absent),
-    ("ssl_curve", Var::Absent),
-    ("ssl_curves", Var::Absent),
+    ("ssl_client_verify", Var::Tls(Fact::Verified)),
+    ("ssl_curve", Var::Tls(Fact::Curve)),
+    ("ssl_curves", Var::Tls(Fact::Curves)),
     ("ssl_early_data", Var::Absent),
-    ("ssl_protocol", Var::Absent),
-    ("ssl_server_name", Var::Absent),
-    ("ssl_session_id", Var::Absent),
-    ("ssl_session_reused", Var::Absent),
+    ("ssl_protocol", Var::Tls(Fact::Protocol)),
+    ("ssl_server_name", Var::Tls(Fact::ServerName)),
+    ("ssl_session_id", Var::Tls(Fact::Session)),
+    ("ssl_session_reused", Var::Tls(Fact::Reused)),
     ("upstream_addr", Var::Absent),
     ("upstream_bytes_received", Var::Absent),
     ("upstream_bytes_sent", Var::Absent),

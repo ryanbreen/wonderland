@@ -18,6 +18,7 @@ use std::{
 
 const PR_SET_PDEATHSIG: usize = 1;
 const PR_GET_PDEATHSIG: usize = 2;
+const PR_SET_DUMPABLE: usize = 4;
 const PR_SET_KEEPCAPS: usize = 8;
 const PR_GET_SECCOMP: usize = 21;
 const PR_SET_SECCOMP: usize = 22;
@@ -49,6 +50,11 @@ pub fn no_new_privs() -> io::Result<bool> {
 /// Give up gaining privileges through exec, for this process and its children.
 pub fn set_no_new_privs() -> io::Result<()> {
     attribute(PR_SET_NO_NEW_PRIVS, 1, 0).map(drop)
+}
+/// Say whether the memory of this process may go to a core file, and whether others of its user
+/// may look at it (proc(5) and ptrace(2)). A new user turns it off, and exec turns it on.
+pub fn set_dumpable(is_on: bool) -> io::Result<()> {
+    attribute(PR_SET_DUMPABLE, is_on.into(), 0).map(drop)
 }
 /// The seccomp mode of this process: 0 when it has no filter.
 pub fn seccomp_mode() -> io::Result<i32> {

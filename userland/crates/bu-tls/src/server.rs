@@ -52,6 +52,10 @@ impl Drop for TicketKey {
     }
 }
 impl TicketKey {
+    /// What a ticket of this key begins with.
+    pub fn name(&self) -> [u8; 16] {
+        self.name
+    }
     /// One that a file has, with 48 or 80 bytes, or one of 48 random bytes.
     pub fn new(bytes: &[u8]) -> Option<Self> {
         let (name, rest) = bytes.split_first_chunk::<16>()?;
@@ -80,7 +84,21 @@ impl TicketKey {
     }
 }
 
+/// The modulus and the base of a PEM file with Diffie-Hellman parameters (RFC 2631 and PKCS #3).
+/// Those with less than 2048 bits do not count, since nobody should take them.
+pub fn field(file: &[u8]) -> Option<[Vec<u8>; 2]> {
+    let blocks = bu_cipher::pem::blocks(file);
+    let mut blocks = blocks.into_iter();
+    let found = blocks.find(|(label, _)| label.ends_with(b"DH PARAMETERS"));
+    let raw = found?.1?;
+    let mut parts = bu_cipher::der::Der::sequence(&raw)?;
+    let own = dh::Secret::new(parts.integer()?, parts.integer()?).ok()??;
+    let field = own.field().map(<[u8]>::to_vec);
+    (field[0].len() >= 256).then_some(field)
+}
+
 /// How a server answers those who ask for it.
+#[derive(Clone)]
 pub struct Site {
     /// Its certificates and keys, of different kinds if there are several, and what an
     /// authority says about each: an OCSPResponse in DER (RFC 6066 section 8).
@@ -99,13 +117,15 @@ pub struct Site {
     pub life: Duration,
     pub tickets: Option<Rc<dyn Keys>>,
     pub sessions: Option<Rc<dyn Sessions>>,
+    /// Whether a session of TLS 1.2 has a number even if nothing keeps it.
+    pub has_numbers: bool,
     /// What its sessions belong to, so that another site does not take one up.
     id: Vec<u8>,
 }
 /// Who knows the sites.
 pub trait Sites {
-    /// The one with a name, in small letters, or the one for clients that name none. None means
-    /// that there is no such site.
+    /// The one with a name, as the client wrote it, or the one for clients that name none. None
+    /// means that there is no such site.
     fn site(&self, name: Option<&[u8]>) -> Option<Rc<Site>>;
 }
 impl Site {
@@ -125,6 +145,7 @@ impl Site {
             life: Duration::from_secs(300),
             tickets: None,
             sessions: None,
+            has_numbers: true,
             id,
         }
     }
@@ -189,6 +210,8 @@ fn now() -> u64 {
 struct Past {
     version: Version,
     suite: Suite,
+    /// The group of its key exchange, or 0.
+    group: u16,
     /// Whether its secret has the transcript in it (RFC 7627).
     extended: bool,
     since: u64,
@@ -207,13 +230,14 @@ impl Past {
             u8::from(self.extended),
         ];
         out.extend(self.suite.id.to_be_bytes());
+        out.extend(self.group.to_be_bytes());
         out.extend(self.since.to_be_bytes());
         out.extend(&self.site);
         out.extend(&self.secret);
         out
     }
     fn read(state: &[u8]) -> Option<Self> {
-        let (head, rest) = state.split_first_chunk::<4>()?;
+        let (head, rest) = state.split_first_chunk::<6>()?;
         let (since, rest) = rest.split_first_chunk()?;
         let (site, secret) = rest.split_at_checked(32)?;
         let id = u16::from_be_bytes([head[2], head[3]]);
@@ -224,6 +248,7 @@ impl Past {
                 _ => Version::Tls12,
             },
             suite: *suite,
+            group: u16::from_be_bytes([head[4], head[5]]),
             extended: head[1] == 1,
             since: u64::from_be_bytes(*since),
             site: site.to_vec(),
@@ -233,7 +258,7 @@ impl Past {
 }
 
 /// What the two sides agreed on, and what the client asked for.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Agreed {
     pub version: Option<Version>,
     suite: u16,
@@ -245,7 +270,8 @@ pub struct Agreed {
     /// Its suites and groups, by their numbers.
     pub suites: Vec<u16>,
     pub groups: Vec<u16>,
-    /// The number of the session (RFC 5246 section 7.4.1.2).
+    /// The number of the session (RFC 5246 section 7.4.1.2). With TLS 1.3 it is one that only
+    /// the server knows.
     pub session: Vec<u8>,
 }
 impl Agreed {
@@ -399,14 +425,17 @@ impl Server {
     /// Give data to the client, in records of this size at most.
     pub fn send(&mut self, data: &[u8], size: usize) -> io::Result<()> {
         ensure(self.is_open())?;
-        for part in data.chunks(size.clamp(1, 16384)) {
+        let size = size.clamp(1, 16384);
+        self.out
+            .reserve(data.len() + data.len().div_ceil(size) * 64);
+        for part in data.chunks(size) {
             let modern = self.agreed.version == Some(Version::Tls13);
             let tx = self.tx.as_mut().ok_or_else(|| invalid("no keys"))?;
             if modern && tx.worn() {
-                tx.send(&mut self.out, 22, &message(24, &[0]))?;
+                tx.put(&mut self.out, 22, &message(24, &[0]))?;
                 tx.update();
             }
-            tx.send(&mut self.out, 23, part)?;
+            tx.put(&mut self.out, 23, part)?;
         }
         Ok(())
     }
@@ -424,7 +453,7 @@ impl Server {
     }
     fn alert(&mut self, level: u8, code: u8) -> io::Result<()> {
         match &mut self.tx {
-            Some(tx) => tx.send(&mut self.out, 21, &[level, code]),
+            Some(tx) => tx.put(&mut self.out, 21, &[level, code]),
             None => {
                 self.out.extend([21, 3, 3, 0, 2, level, code]);
                 Ok(())
@@ -589,7 +618,7 @@ impl Server {
             [1] if self.out.len() > WAITING => Err(Failure(10, "too many key updates")),
             [1] => {
                 if let Some(tx) = &mut self.tx {
-                    tx.send(&mut self.out, 22, &message(24, &[0]))?;
+                    tx.put(&mut self.out, 22, &message(24, &[0]))?;
                     tx.update();
                 }
                 Ok(())
@@ -705,6 +734,7 @@ impl Server {
             _ => None,
         };
         self.agreed.is_resumed = past.is_some();
+        self.agreed.session = random::<32>()?.to_vec();
         let signer = match past {
             Some(_) => None,
             None => {
@@ -756,7 +786,7 @@ impl Server {
         let end = schedule.server.finished(&self.log);
         self.log.extend(message(20, &end));
         for part in self.log[start..].chunks(16384) {
-            schedule.server.send(&mut self.out, 22, part)?;
+            schedule.server.put(&mut self.out, 22, part)?;
         }
         let (rx, tx) = schedule.application(&self.log);
         self.tx = Some(Box::new(tx));
@@ -861,6 +891,7 @@ impl Server {
             let past = Past {
                 version: Version::Tls13,
                 suite,
+                group: self.agreed.group,
                 extended: true,
                 since: now(),
                 site: site.id.clone(),
@@ -883,7 +914,7 @@ impl Server {
             tickets.extend(message(4, &ticket));
         }
         if let Some(tx) = self.tx.as_mut().filter(|_| !tickets.is_empty()) {
-            tx.send(&mut self.out, 22, &tickets)?;
+            tx.put(&mut self.out, 22, &tickets)?;
         }
         Ok(())
     }
@@ -993,6 +1024,7 @@ impl Server {
         let start = self.log.len();
         if let Some(past) = past {
             self.agreed.is_resumed = true;
+            self.agreed.group = past.group;
             self.agreed.session = asked.session.to_vec();
             self.log.extend(reply(&own, asked.session, suite, &ext));
             let (rx, tx) = keys(&past, &randoms, outside);
@@ -1013,9 +1045,9 @@ impl Server {
         if staple.is_some() {
             ext.extend(extension(5, &[]));
         }
-        // The number of a session that this server keeps itself.
+        // The number of the session, for a client that does not get all of it.
         let mut session = Vec::new();
-        if site.sessions.is_some() && !has_ticket && !site.life.is_zero() {
+        if (site.has_numbers || site.sessions.is_some()) && !has_ticket {
             session = random::<32>()?.to_vec();
         }
         self.agreed.session.clone_from(&session);
@@ -1097,6 +1129,7 @@ impl Server {
         let past = Past {
             version: Version::Tls12,
             suite: own.suite,
+            group: self.agreed.group,
             extended: own.extended,
             since: now(),
             site: own.site.id.clone(),
@@ -1136,7 +1169,7 @@ impl Server {
         self.out.extend(CHANGE);
         let end = finished(tx.suite.bits, &own.past.secret, "server", &self.log);
         let end = message(20, &end);
-        tx.send(&mut self.out, 22, &end)?;
+        tx.put(&mut self.out, 22, &end)?;
         self.log.extend(end);
         self.tx = Some(Box::new(tx));
         Ok(())

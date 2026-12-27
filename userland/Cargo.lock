@@ -5364,6 +5364,7 @@ name = "nginx"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+ "bu-cipher",
  "bu-crypt",
  "bu-diag",
  "bu-flate",
@@ -5372,6 +5373,7 @@ dependencies = [
  "bu-pcre",
  "bu-sys",
  "bu-time",
+ "bu-tls",
  "libbreenix",
 ]
 

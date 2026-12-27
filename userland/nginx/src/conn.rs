@@ -1,6 +1,7 @@
 //! One connection: its requests, one after the other, and their answers.
 use crate::{
     body::Intake,
+    channel::{Channel, Greeting},
     conf::*,
     listen::Stream,
     log::{cause, report, shown, Clock},
@@ -8,6 +9,7 @@ use crate::{
     reply::{self, Output, Turn},
     request::{Next, Parser},
     serve::{Exchange, Link},
+    tls::Choice,
     units,
     vars::is_wanted,
 };
@@ -31,6 +33,8 @@ pub struct Shared {
 }
 
 enum State {
+    /// In the handshake of TLS.
+    Greeting,
     /// Between two requests, or ahead of the first one.
     Idle,
     Head,
@@ -42,13 +46,16 @@ enum State {
 }
 
 pub struct Connection {
-    pub stream: Stream,
+    pub stream: Channel,
     pub link: Rc<Link>,
     config: Rc<Config>,
     /// The listener and its site.
     place: (usize, usize),
-    /// The settings of the server that answers where no host is known yet.
+    /// The server that answers where no host is known yet, and its settings.
+    server: usize,
     settings: Rc<Settings>,
+    /// Whether the client does not know that this address has TLS.
+    is_astray: bool,
     parser: Parser,
     input: Vec<u8>,
     /// Whether there is input that the parser has not seen.
@@ -87,11 +94,24 @@ enum Sent {
 
 impl Connection {
     pub fn new(stream: Stream, link: Link, config: Rc<Config>, place: (usize, usize)) -> Self {
-        let server = config.listeners[place.0].sites[place.1].default_server();
-        let settings = Rc::clone(&config.nodes[config.servers[server].node].settings);
+        let site = &config.listeners[place.0].sites[place.1];
+        let server = site.default_server();
+        let stream = Channel::new(stream, site.tls.as_ref().map(|tls| tls.size));
+        let settings = config.settings(server);
         let began = link.started;
+        // The parts of a handshake are small, and none may wait for the next.
+        let has_no_delay = stream.has_tls() && stream.is_net() && settings.tcp_nodelay;
+        if has_no_delay {
+            let _ = socket::set(stream.fd(), Setting::NoDelay, 1);
+        }
+        let state = match stream.has_tls() {
+            true => State::Greeting,
+            false => State::Idle,
+        };
         Self {
             stream,
+            server,
+            is_astray: false,
             link: Rc::new(link),
             config,
             place,
@@ -101,11 +121,11 @@ impl Connection {
             input: Vec::new(),
             is_fresh: false,
             intake: Intake::default(),
-            state: State::Idle,
+            state,
             began,
             rate: None,
             is_paused: false,
-            has_no_delay: false,
+            has_no_delay,
             is_corked: false,
             until: began,
             interest: Interest::Read,
@@ -126,6 +146,13 @@ impl Connection {
     pub fn go(&mut self, mut is_readable: bool, shared: &mut Shared) -> Option<Interest> {
         loop {
             match &mut self.state {
+                State::Greeting => {
+                    if let Some(interest) = self.greet(std::mem::take(&mut is_readable), shared)? {
+                        return Some(interest);
+                    }
+                    // What came along with the end of the handshake is no news to the system.
+                    is_readable = !self.is_fresh;
+                }
                 State::Idle | State::Head => {
                     if self.is_fresh {
                         self.is_fresh = false;
@@ -168,6 +195,43 @@ impl Connection {
         }
     }
 
+    /// Go on with the handshake. The answer is what to wait for, or nothing once it is over.
+    fn greet(&mut self, is_readable: bool, shared: &mut Shared) -> Option<Option<Interest>> {
+        let config = Rc::clone(&self.config);
+        let choice = Choice(&config.listeners[self.place.0].sites[self.place.1]);
+        let text = match self.stream.greet(is_readable, &mut shared.room, &choice) {
+            Greeting::Wait(interest) => return Some(Some(interest)),
+            Greeting::Over => {
+                if let Some(agreed) = self.stream.agreed() {
+                    self.server = choice.server(agreed.name.as_deref());
+                    self.settings = config.settings(self.server);
+                    let _ = self.link.agreed.set(agreed.clone());
+                }
+                self.begin_requests();
+                return Some(None);
+            }
+            Greeting::Plain(count) => {
+                self.is_astray = true;
+                self.input.extend(&shared.room[..count]);
+                self.is_fresh = true;
+                self.begin_requests();
+                return Some(None);
+            }
+            Greeting::Gone => "peer closed connection in SSL handshake".into(),
+            Greeting::Broken(error) => format!("SSL_do_handshake() failed ({})", cause(&error)),
+            Greeting::Failed(why) => format!("SSL_do_handshake() failed (SSL: {why})"),
+        };
+        self.tell(
+            shared,
+            &format!("{text} while SSL handshaking{}", self.whom()),
+        );
+        None
+    }
+    fn begin_requests(&mut self) {
+        self.state = State::Idle;
+        self.deadline = Instant::now() + self.settings.client_header_timeout;
+    }
+
     /// Take input. False means that there is none yet.
     fn receive(&mut self, shared: &mut Shared) -> Option<bool> {
         match self.stream.read(&mut shared.room) {
@@ -193,7 +257,10 @@ impl Connection {
             true => "headers",
             false => "line",
         };
-        let failed = |error: &io::Error| format!("recv() failed ({})", cause(error));
+        let failed = |error: &io::Error| match error.raw_os_error() {
+            Some(_) => format!("recv() failed ({})", cause(error)),
+            None => format!("SSL_read() failed (SSL: {error})"),
+        };
         match &self.state {
             State::Idle => {
                 let (client, is_first) = (self.link.client(), self.link.requests.get() == 0);
@@ -261,6 +328,10 @@ impl Connection {
             _ => Rc::clone(&self.settings),
         };
         match &self.state {
+            State::Greeting => {
+                let text = format!("{timed} while SSL handshaking{}", self.whom());
+                self.tell(shared, &text);
+            }
             State::Idle if self.link.requests.get() == 0 => {
                 self.tell(
                     shared,
@@ -291,6 +362,7 @@ impl Connection {
         }
         let is_waited_for = matches!(self.state, State::Head | State::Answer(..));
         if settings.reset_timedout_connection && is_waited_for {
+            self.stream.break_off();
             let _ = socket::reset_on_close(self.stream.fd());
         }
         None
@@ -311,6 +383,8 @@ impl Connection {
                 *value,
                 by.map(|(pattern, groups)| (Rc::clone(pattern), groups)),
             ),
+            // A head that does not hold is for the server that the handshake named.
+            None if host.is_none() => (self.server, None),
             None => (site.default_server(), None),
         };
         let host = request.host.clone().unwrap_or_default();
@@ -363,6 +437,10 @@ impl Connection {
             self.intake = Intake::endless();
             x.log(Level::Error, "client sent invalid chunked body");
             x.refuse(400)
+        } else if self.is_astray {
+            self.intake = Intake::endless();
+            x.log(Level::Info, "client sent plain HTTP request to HTTPS port");
+            x.refuse(497)
         } else {
             x.answer()
         };
@@ -393,7 +471,7 @@ impl Connection {
     /// Set up the connection for an answer.
     fn prepare(&mut self, x: &mut Exchange, output: &Output) {
         let settings = x.settings();
-        let is_net = matches!(self.stream, Stream::Net(_));
+        let is_net = self.stream.is_net();
         if settings.tcp_nodelay && is_net && !std::mem::replace(&mut self.has_no_delay, true) {
             let _ = socket::set(self.stream.fd(), Setting::NoDelay, 1);
         }
@@ -452,7 +530,14 @@ impl Connection {
                 result
             } else {
                 match output.advance(x) {
-                    Ok(Turn::End) => return Sent::All,
+                    Ok(Turn::End) => match self.stream.flush() {
+                        Ok(true) => return Sent::All,
+                        Ok(false) => return wait(&mut self.deadline, Interest::Write),
+                        Err(error) => {
+                            asked = 0;
+                            Err(error)
+                        }
+                    },
                     Ok(Turn::Bytes) => continue,
                     Ok(Turn::File(from, to)) => {
                         let Some(file) = &output.body.file else {
@@ -568,12 +653,16 @@ impl Connection {
         self.link.pipelined.set(self.is_fresh);
         if !self.is_fresh {
             self.input = Vec::new();
+            self.stream.rest();
         }
         (self.is_fresh || !self.is_last).then_some(())
     }
     /// Log a request whose connection breaks, or is broken off.
     pub fn close_exchange(&mut self) {
         let state = std::mem::replace(&mut self.state, State::Linger);
+        if matches!(state, State::Answer(..)) {
+            self.stream.break_off();
+        }
         if let State::Answer(mut x, _) | State::Rest(mut x) = state {
             x.length = x.request.size + self.intake.size;
             write_logs(&mut x);
@@ -581,7 +670,7 @@ impl Connection {
     }
 }
 
-fn is_early(error: &io::Error) -> bool {
+pub fn is_early(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted

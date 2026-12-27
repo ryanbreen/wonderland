@@ -1,0 +1,2 @@
+{prog}: [emerg] no "ssl_certificate_key" is defined for certificate "one.pem"
+{prog}: configuration file ./no-certificate-key test failed

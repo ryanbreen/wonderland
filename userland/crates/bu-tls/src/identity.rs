@@ -93,6 +93,16 @@ impl Identity {
         Ok(Self { chain, key })
     }
 
+    /// Whether the certificate of its issuer comes with it.
+    pub fn has_issuer(&self) -> bool {
+        self.chain.len() > 1
+    }
+    /// Whether its certificate names a server that knows its status, by OCSP.
+    pub fn has_responder(&self) -> bool {
+        self.chain
+            .first()
+            .is_some_and(|raw| cert::has_responder(raw))
+    }
     /// Whether its key is shorter than what most servers count.
     pub fn weak(&self) -> bool {
         let own = self.chain.first().and_then(|raw| leaf_key(raw));

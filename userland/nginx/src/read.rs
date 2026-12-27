@@ -7,6 +7,8 @@ use crate::{
     log::{self, failure, Files, Format, STDERR},
     names::ServerNames,
     refused,
+    sessions::Memory,
+    tls,
     value::{Names, Pattern, Value},
 };
 use bu_time::Zone;
@@ -51,6 +53,22 @@ pub struct Ways {
     /// The file of the messages that have no error_log.
     pub error_log: Option<Vec<u8>>,
 }
+impl Ways {
+    /// A path of the configuration, which can be relative to its folder, or to the prefix.
+    pub fn whole(&self, word: &[u8], is_configuration: bool) -> Vec<u8> {
+        if word.starts_with(b"/") {
+            return word.into();
+        }
+        let base = match is_configuration {
+            true => match self.path.iter().rposition(|byte| *byte == b'/') {
+                Some(end) => &self.path[..=end],
+                None => b"",
+            },
+            false => &self.prefix[..],
+        };
+        [base, word].concat()
+    }
+}
 
 pub struct ServerName {
     pub text: Vec<u8>,
@@ -68,6 +86,8 @@ pub struct Reader<'a> {
     pub logs: Files,
     pub formats: Vec<Rc<Format>>,
     pub sites: Vec<Site>,
+    /// The memory that the workers share, by name, with the sizes.
+    pub zones: Vec<(Vec<u8>, usize)>,
     pub hostname: Vec<u8>,
     /// The block that directives go to, and its place.
     pub at: usize,
@@ -92,19 +112,8 @@ impl Reader<'_> {
     pub fn said(&mut self) -> &mut Said {
         &mut self.nodes[self.at].said
     }
-    /// A path of the configuration, which can be relative to its folder, or to the prefix.
     pub fn path(&self, word: &[u8], is_configuration: bool) -> Vec<u8> {
-        if word.starts_with(b"/") {
-            return word.into();
-        }
-        let base = match is_configuration {
-            true => match self.ways.path.iter().rposition(|byte| *byte == b'/') {
-                Some(end) => &self.ways.path[..=end],
-                None => b"",
-            },
-            false => &self.ways.prefix[..],
-        };
-        [base, word].concat()
+        self.ways.whole(word, is_configuration)
     }
     /// The same for one with variables. One that begins with a variable stays as it is.
     pub fn path_value(&mut self, word: &[u8], is_configuration: bool) -> Result<Value, String> {
@@ -221,6 +230,7 @@ impl Reader<'_> {
         self.servers.push(Server {
             node,
             names: Vec::new(),
+            place: source.place(),
         });
         self.server_names.push(Vec::new());
         self.enter(source, node, place::SERVER)?;
@@ -230,6 +240,7 @@ impl Reader<'_> {
                 addresses: vec![Address::Net((Ipv4Addr::UNSPECIFIED, port).into())],
                 options: Options::default(),
                 is_default: false,
+                has_tls: false,
             })?;
         }
         Ok(())
@@ -245,6 +256,8 @@ impl Reader<'_> {
                     servers: vec![server],
                     default: listen.is_default.then_some(server),
                     names: ServerNames::default(),
+                    has_tls: listen.has_tls,
+                    tls: None,
                 });
                 continue;
             };
@@ -261,28 +274,68 @@ impl Reader<'_> {
                 return Err(format!("a duplicate default server for {address}").into());
             }
             site.servers.push(server);
+            site.has_tls |= listen.has_tls;
         }
         Ok(())
     }
 
-    fn finish(&mut self) -> Outcome {
-        let fail = |text: String| Err(Fault::Placed(Level::Emerg, text));
+    /// Read what TLS needs. The answer has what the servers share, and whether there are keys.
+    fn furnish(&mut self, before: Option<&Memory>) -> Result<(Memory, bool), Fault> {
+        let place = |server: &Server| {
+            let settings = Rc::clone(&self.nodes[server.node].settings);
+            (settings, server.place.clone())
+        };
+        let servers: Vec<_> = self.servers.iter().map(place).collect();
+        let is_used = |(settings, _): &(Rc<Settings>, _)| !settings.ssl_certificate.is_empty();
+        let has_keys = servers.iter().any(is_used);
+        let memory = match has_keys {
+            true => {
+                let life = tls::longest(servers.iter().map(|(settings, _)| settings));
+                let failed = |error| format!("mmap() failed ({})", log::cause(&error));
+                Memory::new(&self.zones, life, before).map_err(failed)
+            }
+            false => Ok(Memory::default()),
+        };
+        let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;
+        if has_keys {
+            if let Err(error) = tls::guard() {
+                let text = format!("prctl(PR_SET_DUMPABLE) failed ({})", log::cause(&error));
+                (self.tell)(Level::Warn, &text);
+            }
+            if self.main.core.take().is_some() {
+                let text = "\"worker_rlimit_core\" ignored, the memory has private keys";
+                (self.tell)(Level::Warn, text);
+            }
+        }
+        let mut maker = tls::Maker {
+            memory: &memory,
+            ways: self.ways,
+            known: Default::default(),
+            tell: self.tell,
+        };
+        maker.furnish(&mut self.sites, &servers)?;
+        Ok((memory, has_keys))
+    }
+
+    fn finish(&mut self, before: Option<&Memory>) -> Result<(Memory, bool), Fault> {
+        let fail = |text: &str| Err(Fault::Placed(Level::Emerg, text.into()));
         if let Some(name) = self.names.unknown() {
-            return fail(format!("unknown \"{name}\" variable"));
+            return fail(&format!("unknown \"{name}\" variable"));
         }
         self.settle();
         self.name_sites();
+        let furnished = self.furnish(before)?;
         (self.tell)(Level::Notice, HOLDS);
         if !self.has_events {
-            return fail("no \"events\" section in configuration".into());
+            return fail("no \"events\" section in configuration");
         }
         if self.main.user.is_none() && bu_sys::user_ids().1 == 0 {
             self.main.user =
                 Some(directives::nobody().map_err(|text| Fault::Placed(Level::Emerg, text))?);
         }
-        self.logs
-            .open(None)
-            .map_err(|text| Fault::Placed(Level::Emerg, text))
+        let opened = self.logs.open(None);
+        opened.map_err(|text| Fault::Placed(Level::Emerg, text))?;
+        Ok(furnished)
     }
     /// Give each block what it takes from the one around it.
     fn settle(&mut self) {
@@ -480,10 +533,12 @@ fn fits(pattern: &[u8], name: &[u8]) -> bool {
 }
 
 /// Read a configuration. What it says goes to TELL, where HOLDS stands for the first of the two
-/// lines of -t. The files that were read come back too, for -T.
+/// lines of -t. The files that were read come back too, for -T. BEFORE is what the servers
+/// shared until now.
 pub fn configuration(
     ways: &Ways,
     zone: Zone,
+    before: Option<&Memory>,
     tell: &dyn Fn(Level, &str),
 ) -> Result<(Config, Vec<(String, Vec<u8>)>), Fault> {
     let mut names = Names::default();
@@ -501,6 +556,7 @@ pub fn configuration(
         logs: Files::default(),
         formats: vec![combined],
         sites: Vec::new(),
+        zones: Vec::new(),
         hostname: hostname.to_ascii_lowercase(),
         at: 0,
         place: place::MAIN,
@@ -518,7 +574,7 @@ pub fn configuration(
         Fault::Here(text) => Fault::Placed(Level::Emerg, text),
         placed => placed,
     })?;
-    reader.finish()?;
+    let (memory, has_keys) = reader.finish(before)?;
     let config = Config {
         main: reader.main,
         nodes: reader.nodes,
@@ -527,6 +583,8 @@ pub fn configuration(
         stands: reader.names.stands(),
         names: reader.names,
         listeners: listen::gather(reader.sites),
+        memory,
+        has_keys,
         pid: RefCell::default(),
         logs: reader.logs,
         prefix: ways.prefix.clone(),

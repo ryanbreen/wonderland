@@ -68,8 +68,7 @@ fn host(mut value: &[u8]) -> io::Result<Option<Vec<u8>>> {
         }
         let fits = (1..=255).contains(&name.len()) && !name.contains(&0);
         ensure(fits && found.is_none())?;
-        let name = name.strip_suffix(b".").unwrap_or(name);
-        found = Some(name.to_ascii_lowercase());
+        found = Some(name.to_vec());
     }
     Ok(found)
 }
