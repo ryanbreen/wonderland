@@ -115,7 +115,7 @@ Show cylinders, heads, and sectors
 Describe the table in JSON
 .TP
 .B \-l, \-\-list [DISK...]
-Display partitions, of every disk by default
+Display partitions, of every disk that has a device by default
 .TP
 .B \-s, \-\-show\-size [DISK...]
 Show sizes in units of 1024 bytes
@@ -232,7 +232,8 @@ Omit progress messages, and with \-\-list and \-\-list\-free the lines on the di
 Erase the signatures of file systems, RAID members, and swap areas that the disk
 itself holds. auto, the default, does so for a user at a terminal. What lies in one of the disk's partitions is not the disk's own and stays,
 such as the superblock of a RAID member in the last partition, which the reference takes for
-one of the disk and erases. A
+one of the disk and erases. A signature in the first 440 bytes, as of a FAT volume, goes only with a
+new table that clears the boot code. A
 script for a new table gives up the old partitions, and so removes that as well. Except with never,
 a new DOS table also removes the headers of an old GPT. With always, a new table
 clears the boot code in the first sector, which is kept otherwise

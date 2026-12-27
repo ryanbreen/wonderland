@@ -4,7 +4,7 @@
 
 Change partition tables from scripts.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [107 test cases](../../userland/sfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 107 of its [109 test cases](../../userland/sfdisk/suite).
 
 > [!NOTE]
 > **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
@@ -104,7 +104,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Omit progress messages, and with `--list` and `--list-free` the lines on the disk
 
 - **`-w`**, **`--wipe always|never|auto`**\
-  Erase the signatures of file systems, RAID members, and swap areas that the disk itself holds. auto, the default, does so for a user at a terminal. What lies in one of the disk's partitions is not the disk's own and stays, such as the superblock of a RAID member in the last partition, which the reference takes for one of the disk and erases. A script for a new table gives up the old partitions, and so removes that as well. Except with never, a new DOS table also removes the headers of an old GPT. With always, a new table clears the boot code in the first sector, which is kept otherwise
+  Erase the signatures of file systems, RAID members, and swap areas that the disk itself holds. auto, the default, does so for a user at a terminal. What lies in one of the disk's partitions is not the disk's own and stays, such as the superblock of a RAID member in the last partition, which the reference takes for one of the disk and erases. A signature in the first 440 bytes, as of a FAT volume, goes only with a new table that clears the boot code. A script for a new table gives up the old partitions, and so removes that as well. Except with never, a new DOS table also removes the headers of an old GPT. With always, a new table clears the boot code in the first sector, which is kept otherwise
 
 - **`-W`**, **`--wipe-partitions always|never|auto`**\
   Erase the signatures in a partition that the script makes. auto, the default, asks a user at a terminal, and otherwise leaves them. A partition that `--partno` changes keeps what it holds, and an old partition table inside a new partition is not named and stays, as in the reference
@@ -148,7 +148,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Describe the table in JSON
 
 - **`-l`**, **`--list [DISK...]`**\
-  Display partitions, of every disk by default
+  Display partitions, of every disk that has a device by default
 
 - **`-s`**, **`--show-size [DISK...]`**\
   Show sizes in units of 1024 bytes

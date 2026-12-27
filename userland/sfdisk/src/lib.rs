@@ -1300,8 +1300,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     }
     Ok(status)
 }
-/// The whole disks that the kernel lists, without RAM disks. The reference
-/// leaves out nothing but devices of its own choosing, and shows RAM disks.
+/// The whole disks that the kernel lists and that have a device, which most have not in a
+/// container. RAM disks are left out. The reference leaves out nothing but devices of its own
+/// choosing, and shows RAM disks.
 pub fn disks() -> Result<Vec<(std::path::PathBuf, u64)>> {
     let root = Path::new("/");
     let mut found = Vec::new();
@@ -1310,7 +1311,10 @@ pub fn disks() -> Result<Vec<(std::path::PathBuf, u64)>> {
         if d.major == 1 || dir.join("partition").exists() {
             continue;
         }
-        found.push((d.path(root), d.bytes))
+        let path = d.path(root);
+        if !matches!(path.metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+            found.push((path, d.bytes))
+        }
     }
     Ok(found)
 }

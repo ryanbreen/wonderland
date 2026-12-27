@@ -266,8 +266,13 @@ impl Table {
             .filter(|_| on.is_some() || self.own)
             .map(|row| &row.kind);
         let hint = hint.filter(|kind| *kind != "auto").or(types.only());
+        // Of a full path that tells no type, the checker of ext2 says what is wrong, as with
+        // the original, which takes no other name for a volume.
+        let full = name.as_bytes().starts_with(b"/");
         let kind = match (probe(&path), hint) {
             (Ok(Some(kind)), _) => kind,
+            (_, Some(kind)) if !full || has_checker(kind) => kind.clone(),
+            _ if full => "ext2".into(),
             (_, Some(kind)) => kind.clone(),
             (Err(e), None) => {
                 let text = bu_diag::file_error(&e);
