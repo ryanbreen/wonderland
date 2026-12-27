@@ -413,7 +413,7 @@ def test_runuser():
     assert refused.returncode == 1 and refused.stdout == b"", refused
 
 
-def records():
+def kept():
     return [Path("/var/log", name).read_bytes() for name in ("wtmp", "lastlog")]
 
 
@@ -446,16 +446,16 @@ def test_limits_of_sessions():
     assert b"n=77:77 c=16 d=6000000 nice=3" in t.end(0)
     shutil.rmtree("/etc/security/limits.d")
     # A session that cannot have its root directory does not start, and is no login.
-    before = records()
+    before = kept()
     assert before[0] and any(before[1])
     put("/etc/security/limits.conf", "ua - chroot /absent\n")
     assert shown() == (1, b"")
     assert b"\nPermission denied" in Terminal("/bin/login", "-f", "ua").end(1).replace(b"\r", b"")
-    assert records() == before
+    assert kept() == before
     # login looks at this one from outside, where the shell must not be left.
     put("/etc/security/limits.conf", "ua - chroot /srv\n")
     assert b"failed to execute /bin/sh" in Terminal("/bin/login", "-f", "ua").end(127)
-    assert len(records()[0]) > len(before[0])
+    assert len(kept()[0]) > len(before[0])
     # Two logins on a terminal, and none for a third session of any kind.
     put("/etc/security/limits.conf", "ua - maxlogins 2\n")
     first = Terminal("/bin/login", "-f", "ua").expect(b"$ ")
@@ -503,7 +503,7 @@ def test_limits_of_sshd():
         # ChrootDirectory is a path in the other root directory, and need not be one outside of it.
         put("/etc/security/limits.conf", "")
         assert ask("-tt", "ua@127.0.0.1", "true")[0] == 0
-        before = records()
+        before = kept()
         assert before[0] and any(before[1])
         put("/srv/jail/users/ub/inner", "")
         put("/etc/security/limits.conf", "ua - chroot /absent\nub - chroot /srv/jail\n")
@@ -513,7 +513,7 @@ def test_limits_of_sshd():
         # A session that cannot start leaves no record of a login.
         put("/etc/security/limits.conf", "ua - chroot /absent\nub - chroot /home\n")
         assert [ask("-tt", f"{user}@127.0.0.1", "true")[0] for user in ("ua", "ub")] == [254, 254]
-        assert records() == before
+        assert kept() == before
     finally:
         server.terminate()
         server.wait(20)
