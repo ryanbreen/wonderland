@@ -1,9 +1,10 @@
 //! Fonts.
-use crate::{be16, be32, le32, say, string, Match};
+use crate::{be16, be32, le16, le32, say, string, Match};
 
 pub fn identify(head: &[u8]) -> Option<Match> {
     open(head)
         .or_else(|| web(head))
+        .or_else(|| embedded(head))
         .or_else(|| postscript(head))
         .or_else(|| console(head))
 }
@@ -18,11 +19,23 @@ fn open(head: &[u8]) -> Option<Match> {
             return Some(kind);
         }
         b"ttcf" => {
-            say!(out, "TrueType font collection data");
+            // The first font, whose tables do not start where it does.
+            let font = head.get(be32(head, 12)? as usize..).unwrap_or_default();
+            let (kind, mime, extensions, apple) = match font.starts_with(b"OTTO") {
+                true => ("OpenType", "font/otf", "ttc/otc", "????OTTO"),
+                false => ("TrueType", "font/ttf", "ttc", "????tfil"),
+            };
+            say!(out, "{kind} font collection data");
             say!(out, ", {}.{}", be16(head, 4)?, be16(head, 6)?);
             say!(out, ", {} fonts", be32(head, 8)?);
             say!(out, ", at 0x{:x}", be32(head, 12)?);
-            return Some(Match::new(out, "font/ttf").extensions("ttc"));
+            let known = font.starts_with(b"OTTO") || font.starts_with(b"\0\x01\0\0");
+            if let Some(first) = font.get(12..16).filter(|_| known) {
+                say!(out, " {kind} Font data, {} tables, 1st \"", be16(font, 4)?);
+                out.extend([first, b"\""].concat());
+            }
+            let answer = Match::new(out, mime).extensions(extensions);
+            return Some(answer.apple(apple));
         }
         b"\0\x01\0\0" | b"true" | b"typ1" => {}
         _ => return None,
@@ -34,7 +47,11 @@ fn open(head: &[u8]) -> Option<Match> {
     if count == 0 || count > 256 || !first.iter().all(|b| matches!(b, 0x20..=0x7e)) {
         return None;
     }
-    say!(out, "TrueType Font data, {count} tables, 1st \"");
+    let signed = match first {
+        b"DSIG" => ", digitally signed",
+        _ => "",
+    };
+    say!(out, "TrueType Font data{signed}, {count} tables, 1st \"");
     out.extend(first.trim_ascii_end());
     out.push(b'"');
     let name = (0..count).find(|&i| tag(i) == Some(b"name"));
@@ -57,12 +74,11 @@ fn naming(out: &mut Vec<u8>, table: &[u8]) -> Option<()> {
         return None;
     }
     say!(out, ", {count} names");
-    let platform = be16(table, 6)?;
-    match platform {
+    match be16(table, 6)? {
         0 => out.extend(b", Unicode"),
         1 => out.extend(b", Macintosh"),
         3 => out.extend(b", Microsoft"),
-        _ => return None,
+        _ => {}
     }
     let (language, id) = (be16(table, 10)?, be16(table, 12)?);
     if language != 0 {
@@ -71,10 +87,20 @@ fn naming(out: &mut Vec<u8>, table: &[u8]) -> Option<()> {
     if id != 0 {
         say!(out, ", type {id} string");
     }
-    let start = usize::from(be16(table, 4)?) + usize::from(be16(table, 16)?);
-    let text = table.get(start..)?;
-    let text = if platform == 1 {
-        text[..text.len().min(96)].to_vec()
+    // The reference shows the string only if it is the first one in the table.
+    if be16(table, 16)? != 0 {
+        return None;
+    }
+    let text = table.get(usize::from(be16(table, 4)?)..)?;
+    // The column has 11 to 96 places, and a byte that is not ASCII takes four.
+    let places = |b: &u8| if b.is_ascii() { 1 } else { 4 };
+    let text = if text.first() != Some(&0) {
+        let mut left = 96;
+        let fits = |b: &&u8| {
+            left -= places(b);
+            left >= 0
+        };
+        text.iter().take_while(fits).copied().collect()
     } else {
         let units = text
             .chunks_exact(2)
@@ -86,6 +112,8 @@ fn naming(out: &mut Vec<u8>, table: &[u8]) -> Option<()> {
     if !text.is_empty() {
         out.extend(b", ");
         out.extend(text);
+        let used: i32 = text.iter().map(places).sum();
+        out.extend((used..11).map(|_| b' '));
     }
     Some(())
 }
@@ -109,6 +137,23 @@ fn web(head: &[u8]) -> Option<Match> {
     Some(Match::new(out, mime).extensions(extensions))
 }
 
+/// W3C, "Embedded OpenType (EOT) File Format", section 4: the versions, the mark, and the
+/// name of the family, which has its length before it.
+fn embedded(head: &[u8]) -> Option<Match> {
+    let version = le32(head, 8)?;
+    if !matches!(version, 0x0001_0000 | 0x0002_0001 | 0x0002_0002) || le16(head, 34)? != 0x504c {
+        return None;
+    }
+    let mut out = b"Embedded OpenType (EOT)".to_vec();
+    let size = usize::from(le16(head, 82)?).min(256);
+    let units = head.get(84..84 + size)?.chunks_exact(2);
+    let units: Vec<_> = units.map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+    if !units.is_empty() {
+        say!(out, ", {} family", String::from_utf16_lossy(&units));
+    }
+    Some(Match::new(out, "application/vnd.ms-fontobject"))
+}
+
 /// Adobe Type 1 Font Format 1.1, section 2.2, and Adobe Technical Note 5040,
 /// "Supporting Downloadable PostScript Language Fonts", section 3.3.
 fn postscript(head: &[u8]) -> Option<Match> {
@@ -124,7 +169,8 @@ fn postscript(head: &[u8]) -> Option<Match> {
     };
     let name = name.get(3..)?;
     let mut out = format!("PostScript Type 1 font {words} (").into_bytes();
-    out.extend(string(name, 128).trim_ascii_end());
+    let line = string(name, 128).split(|&b| b == b'\r').next()?;
+    out.extend(line.trim_ascii_end());
     out.push(b')');
     Some(match words {
         "text" => Match::new(out, ""),

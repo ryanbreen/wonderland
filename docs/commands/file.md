@@ -4,7 +4,7 @@
 
 Say what a file holds.
 
-Compared with **file 5.46**, the version in Debian 13, in 164 of its [192 test cases](../../userland/file/suite).
+Compared with **file 5.46**, the version in Debian 13, in 164 of its [199 test cases](../../userland/file/suite).
 
 > [!NOTE]
 > **What's missing:** Some formats, such as Zoo archives, which are only `data`.
@@ -77,7 +77,7 @@ Text is described by its character set. Notes follow for line terminators other 
   Print the usual file name extensions, with a slash between them. Print ??? for a format that has none here.
 
 - **`--apple`**\
-  Print the creator and type codes of classic Mac OS. Only GIF and JPEG have them here. Print UNKNUNKN for the rest.
+  Print the creator and type codes of classic Mac OS, for the pictures, fonts, documents, and archives that have them here. Print UNKNUNKN for the rest.
 
 - **`-k`**, **`--keep-going`**\
   Print every answer that holds, not only the first.
@@ -169,8 +169,8 @@ Each format is recognized from its published specification:
 - **`ELF`**\
   System V Application Binary Interface, with the processor supplements for Arm, Power, and RISC-V
 
-- **`PE and COFF`**\
-  Microsoft, PE Format
+- **`PE`**, **`COFF`**, **`and NE`**\
+  Microsoft, PE Format, and Executable-File Header Format, with the marks of Wine
 
 - **`Mach-O`**\
   Apple, OS X ABI Mach-O File Format Reference
@@ -215,7 +215,7 @@ Each format is recognized from its published specification:
   JAR, APK, IPA, XPI, wheel, NuGet, and others that name themselves
 
 - **`Pictures`**\
-  TIFF and camera raw, BMP, icons, WebP, JPEG 2000, JPEG XL, HEIF, AVIF, Photoshop, GIMP, DjVu, OpenEXR, Radiance, DDS, KTX, QOI, FITS, DICOM, DPX, Netpbm, PCX, TGA, SGI, Sun raster, XWD, XBM, XPM, SVG, metafiles, and others
+  TIFF and camera raw, BMP, icons, WebP, JPEG 2000, JPEG XL, HEIF, AVIF, Photoshop, GIMP, DjVu, OpenEXR, Radiance, DDS, KTX, QOI, FITS, DICOM, DPX, Netpbm, PCX, TGA, SGI, Sun raster, XWD, XBM, XPM, SVG, metafiles, ICC color profiles, and others
 
 - **`Video`**\
   MP4 and QuickTime, Matroska and WebM, AVI, MPEG, Ogg, Flash, ASF, IVF, NUT, MXF, DV, and others
@@ -224,28 +224,31 @@ Each format is recognized from its published specification:
   WAVE, AIFF, AU, MP3, AAC, AC-3, DTS, FLAC, Vorbis, Opus, Speex, WavPack, TTA, AMR, CAF, MIDI, trackers, and others
 
 - **`Archives and packages`**\
-  7z, RAR, ar, deb, RPM, CAB, WIM, xar, ARJ, LHA, ARC, ACE, CRX, git packs, indexes, and bundles, StuffIt, lz4, lzip, LZMA, lzop, compress, zlib, Snappy, and others
+  7z, RAR, ar, deb, RPM, CAB, WIM, xar, ARJ, LHA, ARC, ACE, CRX, git packs, indexes, and bundles, StuffIt, lz4, lzip, LZMA, LZFSE, lzop, compress, zlib, Snappy, WARC, phar, and others
 
 - **`Databases and tables`**\
   SQLite, MySQL, Berkeley DB, GDBM, HDF, NetCDF, Matlab, NumPy, Avro, Parquet, ORC, property lists, pcap and pcapng, gettext catalogs, files of a locale, terminfo entries, time zones, and encrypted and swap files of Vim
 
 - **`Compiled programs`**\
-  Java classes, Python byte code, Lua, WebAssembly, LLVM bitcode, Android DEX, Erlang, and others
+  Java classes, Python byte code, Lua, WebAssembly, LLVM bitcode, Android DEX, Erlang, debugging symbols of Microsoft's compilers, type libraries, AppleScript, and others
 
 - **`Fonts`**\
-  OpenType, TrueType, WOFF, Type 1, PCF, and PSF
+  OpenType, TrueType, collections of them, WOFF, EOT, Type 1, PCF, and PSF
 
 - **`Disk images and file systems`**\
   ISO 9660, UDF, FAT, NTFS, partition tables of a master boot record, ext2 to ext4, XFS, Btrfs, F2FS, EROFS, SquashFS, cramfs, romfs, Minix, JFFS2, UBI, JFS, ReiserFS, UFS, HFS, HFS+, APFS, swap, LUKS, LVM, RAID, QCOW, VMDK, VDI, VHD, and VHDX
 
+- **`Files of systems and libraries`**\
+  Bills of materials, keychains, and typed streams of macOS, translations of Qt, type libraries of GObject introspection, OpenFst data, and scenes of USD
+
 - **`Keys`**\
-  OpenPGP keys, signatures, and messages, X.509 certificates and requests, PEM, OpenSSH, and GnuPG key boxes
+  OpenPGP keys, signatures, and messages, X.509 certificates and requests, PKCS #7 signed data, PEM, OpenSSH, and GnuPG key boxes
 
 - **`#! scripts`**\
   execve(2), with names for common shells, awk, Lua, Node.js, Perl, PHP, Python, Ruby, and Tcl/Tk
 
 - **`Languages`**\
-  JSON, CSV, XML, HTML, SGML, SVG, PHP, mail, news, diffs, commits and trees of git, shell archives, C, C++, Objective-C, Java, JavaScript, Python, Perl, Ruby, Pascal, Fortran, Lisp, Tcl, shell, awk, M4, Makefiles, assembler, TeX, LaTeX, Texinfo, BibTeX, troff, PostScript, DOS batch files, INF files, gettext sources, calendars, contacts, subtitles, uuencoded files, and others. A language is told by lines that its grammar has and prose does not, so a short piece can stay plain text.
+  JSON, CSV, XML, HTML, SGML, SVG, PHP, mail, news, diffs, commits and trees of git, shell archives, C, C++, Objective-C, Java, JavaScript, Python, Perl, Ruby, Pascal, Fortran, Lisp, Tcl, shell, awk, M4, Makefiles, assembler, TeX, LaTeX, Texinfo, BibTeX, troff, PostScript, DOS batch files, INF files, gettext sources, calendars, contacts, subtitles, uuencoded files, printer descriptions, affix files of Hunspell, manifests of JAR files, tests of PHP, and others. A language is told by lines that its grammar has and prose does not, so a short piece can stay plain text.
 
 - **`Text`**\
   ASCII (ECMA-6), UTF-8 (RFC 3629), UTF-16 (RFC 2781) and UTF-32 with a byte order mark, ISO 8859, and other 8-bit sets. EBCDIC text is known by its new line or tab.
@@ -262,7 +265,7 @@ Exit 0 on success. A file that is missing or has no read permission is an answer
 
 ## Notes
 
-Every format that is not known is called data, or text if it is made of characters. Among them are SIMH tapes, fax pages, Lotus Word Pro and WinHelp files, ZFS, Zoo archives, and gcov and perf data.
+Every format that is not known is called data, or text if it is made of characters. Among them are SIMH tapes, fax pages, Lotus Word Pro and WinHelp files, ZFS, Zoo archives, gcov and perf data, resource forks and DiskCopy images of old Macs, programs of OS/2 2.0, precompiled headers of GCC, the cache files of locales and gconv, and compiled databases of patterns.
 
 Text that starts with commit, tree, or blob is an object of git only if a name of at least four hexadecimal digits comes next, so that a note such as "commit all changes" stays plain text.
 

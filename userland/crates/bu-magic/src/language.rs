@@ -87,7 +87,10 @@ pub fn objects(head: &[u8], text: &Text) -> Option<Match> {
 pub fn fields(head: &[u8], text: &Text) -> Option<Match> {
     let start = text.decode(&head[..head.len().min(4 * REACH)]);
     let mut found = commas(&start)?;
-    say!(found.text, " {}", text.describe(false));
+    // The way the lines end is not said here.
+    let words = text.describe(false);
+    let words = words.split(", with").next().unwrap_or_default();
+    say!(found.text, " {words}");
     Some(found.answer())
 }
 
@@ -231,9 +234,12 @@ fn data(text: &[u8]) -> Option<Kind> {
     let crlf = text.get(first.len()) == Some(&b'\r');
     if first == b"BEGIN:VCARD" {
         let mut out = b"vCard visiting card".to_vec();
-        if let Some(version) = second.strip_prefix(b"VERSION:") {
+        if let Some(version) = lines(text).find_map(|line| line.strip_prefix(b"VERSION:")) {
             out.extend(b", version ");
             out.extend(version);
+        }
+        if !second.starts_with(b"VERSION:") {
+            out.extend(b", 2nd line does not start with VERSION:");
         }
         if !crlf {
             out.extend(b", lines not separated by CRLF");
@@ -275,6 +281,25 @@ fn data(text: &[u8]) -> Option<Kind> {
     if first.starts_with(b"WEBVTT") && lines(text).any(|line| timing(line)) {
         return Some(kind("WebVTT subtitles", "text/vtt").extensions("vtt"));
     }
+    // The JAR File Specification, "JAR Manifest" and "Signature File".
+    if first == b"Manifest-Version: 1.0" {
+        return Some(kind("JAR Manifest", PLAIN).extensions("MF"));
+    }
+    if first == b"Signature-Version: 1.0" {
+        return Some(kind("JAR Signature File", PLAIN).extensions("SF"));
+    }
+    // Adobe Technical Note 5003, "PostScript Printer Description File Format
+    // Specification" 4.3, section 5.2.
+    if let Some(version) = first.strip_prefix(b"*PPD-Adobe: ") {
+        let words = [b"PPD file, version ", version].concat();
+        let answer = kind(words, "application/vnd.cups-ppd").extensions("ppd");
+        return Some(answer.end(Bare));
+    }
+    // Pixar, "USD File Formats".
+    if let Some(version) = first.strip_prefix(b"#usda ") {
+        let words = [b"USD ASCII, version ", version].concat();
+        return Some(kind(words, PLAIN).extensions("usd").end(Bare));
+    }
     // RFC 8216 section 4.3.1.1.
     if first == b"#EXTM3U" {
         return Some(kind("M3U playlist", "audio/x-mpegurl"));
@@ -282,7 +307,43 @@ fn data(text: &[u8]) -> Option<Kind> {
     if first == b"[playlist]" {
         return Some(kind("PLS playlist", PLAIN));
     }
-    settings(text, first).or_else(|| hexadecimal(first))
+    // The PHP project, "Writing Tests": what a test starts with, and what it runs.
+    if text.trim_ascii_start().starts_with(b"--TEST--") && has(text, "\n--FILE--") {
+        return Some(kind("PHP core test", PLAIN).extensions("phpt"));
+    }
+    settings(text, first)
+        .or_else(|| hexadecimal(first))
+        .or_else(|| affixes(text))
+}
+
+/// hunspell(5): the names of the character set or of the kind of flags come first, after
+/// comments.
+fn affixes(text: &[u8]) -> Option<Kind> {
+    let mut known = lines(text).filter(|line| !line.is_empty() && !line.starts_with(b"#"));
+    let first = known.next().filter(|_| !text.starts_with(b"\n"))?;
+    let set = after(first, "SET").filter(|set| {
+        let start: [&[u8]; 6] = [b"UTF-8", b"ISO", b"KOI8", b"microsoft-", b"cp", b"TIS620"];
+        start.iter().any(|name| set.starts_with(name))
+    });
+    let flag = after(first, "FLAG").is_some_and(|kind| {
+        let kinds: [&[u8]; 3] = [b"long", b"num", b"UTF-8"];
+        kinds.contains(&kind)
+    });
+    if set.is_none() && !flag {
+        return None;
+    }
+    let mut out = b"affix definition for MySpell/Hunspell".to_vec();
+    if let Some(set) = set {
+        out.extend([b", \"", set, b"\" encoded"].concat());
+    }
+    let mut start = ["1st", "2nd", "3rd"].iter().zip(lines(text));
+    let shown = start.by_ref().filter(|(_, line)| !line.is_empty()).take(2);
+    for (place, line) in shown {
+        say!(out, ", {place} line \"");
+        out.extend(line);
+        out.push(b'"');
+    }
+    Some(kind(out, "text/x-affix").extensions("aff").end(Bare))
 }
 
 /// Whether a line holds the two times of a WebVTT cue, as in 00:01.000 --> 00:02.000.
@@ -312,14 +373,21 @@ fn settings(text: &[u8], first: &[u8]) -> Option<Kind> {
         let mut rest = lines(text).filter(|line| starts(line, name));
         rest.next().map(|line| &line[name.len()..])
     };
+    // Comments and empty lines can come before the first section of these files.
+    let notes = |line: &&[u8]| line.is_empty() || line.starts_with(b";");
+    let section = lines(text).find(|line| !notes(line)).unwrap_or_default();
+    let near = &text[..text.len().min(REACH)];
+    let setup = |line: &[u8]| starts(line, "[version]");
     let (words, mime, extensions) = match first {
         b"REGEDIT4" => ("Windows Registry text (Win95 or above)", REGISTRY, "reg"),
         b"REGEDIT" => ("Windows Registry text", REGISTRY, "reg"),
         _ if first == b"Windows Registry Editor Version 5.00" => {
             ("Windows Registry text (Win2K or above)", REGISTRY, "reg")
         }
-        _ if starts(first, "[autorun]") => ("Microsoft Windows Autorun file", SETUP, "inf"),
-        _ if starts(first, "[version]") && value("signature").is_some() => {
+        _ if starts(section, "[autorun]") => ("Microsoft Windows Autorun file", SETUP, "inf"),
+        _ if starts(section, "[strings]")
+            || section.starts_with(b"[") && lines(near).any(setup) =>
+        {
             ("Windows setup INFormation", SETUP, "inf")
         }
         _ if starts(first, "[InternetShortcut]") => {
@@ -332,9 +400,8 @@ fn settings(text: &[u8], first: &[u8]) -> Option<Kind> {
             return Some(kind(out, "application/x-mswinurl").extensions("url"));
         }
         // "Command shell overview": commands that an at sign keeps quiet.
-        _ if ["@echo off", "@rem ", "@set "]
-            .iter()
-            .any(|word| starts(first, word)) =>
+        _ if starts(first, "@rem")
+            || ["@echo off", "@set "].iter().any(|word| starts(first, word)) =>
         {
             return Some(kind("DOS batch file", "text/x-msdos-batch").extensions("bat"));
         }
@@ -760,7 +827,7 @@ fn image(text: &[u8]) -> Option<Kind> {
 }
 
 /// The languages, the clearest first: what one line can say of several.
-const LANGUAGES: [(&str, &str, &str); 34] = [
+const LANGUAGES: [(&str, &str, &str); 35] = [
     ("Perl script", "text/x-perl", ""),
     ("Autoconf macros", "text/x-m4", ""),
     ("GNU gettext message catalogue", "text/x-po", ""),
@@ -775,6 +842,7 @@ const LANGUAGES: [(&str, &str, &str); 34] = [
     ("LaTeX document", "text/x-tex", ""),
     ("C++ source", "text/x-c++", ""),
     ("makefile script", "text/x-makefile", ""),
+    ("BSD makefile script", "text/x-makefile", "/mk"),
     ("LaTeX auxiliary file", "text/x-tex", ""),
     ("TeX document", "text/x-tex", ""),
     ("troff or preprocessor input", "text/troff", ""),
@@ -806,11 +874,11 @@ const PERL: usize = 3;
 const RUBY: usize = 4;
 const HTML: usize = 6;
 const PYTHON: usize = 8;
-const C: usize = 22;
-const M4: usize = 23;
-const UUENCODED: usize = 25;
-const DECLARATIONS: usize = 27;
-const BIBTEX: usize = 33;
+const C: usize = 23;
+const M4: usize = 24;
+const UUENCODED: usize = 26;
+const DECLARATIONS: usize = 28;
+const BIBTEX: usize = 34;
 
 fn program(text: &[u8]) -> Vec<Kind> {
     let first = lines(text).next().unwrap_or_default();
@@ -882,10 +950,10 @@ fn program(text: &[u8]) -> Vec<Kind> {
         }
         // A catalog of messages has pairs of them.
         entry &= line.starts_with(b"msgstr ") || line.starts_with(b"\"");
-        if entry && line.starts_with(b"msgstr ") && at > 0 && !first.starts_with(b"msgid") {
+        if entry && line.starts_with(b"msgstr ") {
             known[GETTEXT] = true;
         }
-        entry |= line.starts_with(b"msgid ");
+        entry |= at > 0 && line.starts_with(b"msgid ");
         // The body of main can start on the next line.
         block &= bare.is_empty() || bare.starts_with(b"{");
         if block && bare.starts_with(b"{") {
@@ -1179,19 +1247,15 @@ fn language(line: &[u8], at: usize, number: usize, known: &mut [bool]) {
     }
 
     // The GNU make and Automake manuals.
-    let set = |word: &str| {
-        let rest = line.strip_prefix(word.as_bytes())?.trim_ascii_start();
-        rest.strip_prefix(b"=")
-    };
     if number < 100 {
-        if ["CFLAGS", "LDFLAGS", "VPATH"]
-            .iter()
-            .any(|v| set(v).is_some())
-            || begins(&["all:"])
-        {
+        if begins(&["CFLAGS", "LDFLAGS", "VPATH", "all:", ".PRECIOUS"]) {
             say("makefile script");
         }
-        if begins(&["SUBDIRS ="]) {
+        // make(1) of BSD.
+        if begins(&[".BEGIN", ".include"]) {
+            say("BSD makefile script");
+        }
+        if after(line, "SUBDIRS").is_some_and(|rest| rest.starts_with(b"=")) {
             say("automake makefile script");
         }
     }

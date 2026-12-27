@@ -1,5 +1,5 @@
 //! Pictures other than PNG, JPEG, and GIF.
-use crate::{be16, be32, image, le16, le32, say, string, Match};
+use crate::{be16, be32, hex, image, le16, le32, say, string, Match};
 
 /// Runs the tests that need a signature.
 pub fn identify(head: &[u8]) -> Option<Match> {
@@ -22,6 +22,7 @@ pub fn identify(head: &[u8]) -> Option<Match> {
         .or_else(|| fits(head))
         .or_else(|| dicom(head))
         .or_else(|| dpx(head))
+        .or_else(|| metafile(head))
         .or_else(|| small(head))
         .or_else(|| portable(head))
         .or_else(|| xwd(head))
@@ -493,36 +494,102 @@ fn dds(head: &[u8]) -> Option<Match> {
     let (flags, code) = (le32(header, 76)?, header.get(80..84)?);
     if code == b"DX10" {
         text.extend(b", DXGI format:");
+        if let Some(name) = dxgi(le32(header, 124)?) {
+            say!(text, " {name}");
+        }
     } else if flags & 4 != 0 {
         text.extend(b", compressed using ");
         text.extend(string(code, 4));
     } else if let Some(depth) = le32(header, 84).filter(|&n| n != 0) {
         say!(text, ", {depth}-bit color");
-        if (flags & 0x41, depth) == (0x41, 32) {
-            text.extend(b", xRGB8888");
-        }
+        let masks = [88, 92, 96, 100].map(|at| le32(header, at).unwrap_or(0));
+        let named = COLORS.iter().find(|color| (color.0, color.1) == (depth, masks));
+        let words = match flags {
+            _ if flags & 0x40 != 0 => named.map_or("", |color| color.2),
+            _ if flags & 0x20000 != 0 => ", luminance",
+            _ if flags & 2 != 0 => ", alpha only",
+            _ if flags & 0x200 != 0 => ", YUV",
+            _ => "",
+        };
+        text.extend(words.bytes());
     }
     Some(Match::new(text, "application/octet-stream"))
+}
+
+/// The bits of a pixel, the masks of red, green, blue, and alpha, and what the format is
+/// called: the table of common formats in the same guide.
+const COLORS: [(u32, [u32; 4], &str); 13] = [
+    (32, [0xff_0000, 0xff00, 0xff, 0xff00_0000], ", ARGB8888"),
+    (32, [0xff_0000, 0xff00, 0xff, 0], ", xRGB8888"),
+    (32, [0xff, 0xff00, 0xff_0000, 0xff00_0000], ", ABGR8888"),
+    (32, [0xff, 0xff00, 0xff_0000, 0], ", xBGR8888"),
+    (32, [0x3ff, 0xf_fc00, 0x3ff0_0000, 0xc000_0000], ", A2B10G10R10"),
+    (32, [0x3ff0_0000, 0xf_fc00, 0x3ff, 0xc000_0000], ", A2R10G10B10"),
+    (32, [0xffff, 0xffff_0000, 0, 0], ", G16R16"),
+    (24, [0xff_0000, 0xff00, 0xff, 0], ", RGB888"),
+    (24, [0xff, 0xff00, 0xff_0000, 0], ", BGR888"),
+    (16, [0xf800, 0x7e0, 0x1f, 0], ", RGB565"),
+    (16, [0x7c00, 0x3e0, 0x1f, 0x8000], ", ARGB1555"),
+    (16, [0x7c00, 0x3e0, 0x1f, 0], ", RGB555"),
+    (16, [0xf00, 0xf0, 0xf, 0xf000], ", ARGB4444"),
+];
+
+/// Microsoft, "DXGI_FORMAT enumeration": the formats that textures are kept in.
+fn dxgi(format: u32) -> Option<&'static str> {
+    Some(match format {
+        1 => "R32G32B32A32_TYPELESS",
+        2 => "R32G32B32A32_FLOAT",
+        10 => "R16G16B16A16_FLOAT",
+        24 => "R10G10B10A2_UNORM",
+        28 => "R8G8B8A8_UNORM",
+        29 => "R8G8B8A8_UNORM_SRGB",
+        34 => "R16G16_FLOAT",
+        56 => "R16_UNORM",
+        61 => "R8_UNORM",
+        70 => "BC1_TYPELESS",
+        71 => "BC1_UNORM",
+        72 => "BC1_UNORM_SRGB",
+        73 => "BC2_TYPELESS",
+        74 => "BC2_UNORM",
+        75 => "BC2_UNORM_SRGB",
+        77 => "BC3_UNORM",
+        78 => "BC3_UNORM_SRGB",
+        80 => "BC4_UNORM",
+        81 => "BC4_SNORM",
+        83 => "BC5_UNORM",
+        84 => "BC5_SNORM",
+        87 => "B8G8R8A8_UNORM",
+        88 => "B8G8R8X8_UNORM",
+        91 => "B8G8R8A8_UNORM_SRGB",
+        95 => "BC6H_UF16",
+        96 => "BC6H_SF16",
+        98 => "BC7_UNORM",
+        99 => "BC7_UNORM_SRGB",
+        _ => return None,
+    })
 }
 
 /// Khronos, "KTX File Format Specification", version 2, section 3.
 fn ktx(head: &[u8]) -> Option<Match> {
     // Version 1, section 2: the word 04030201 tells the byte order.
     if let Some(header) = head.strip_prefix(b"\xabKTX 11\xbb\r\n\x1a\n") {
-        let (order, format) = match le32(header, 0)? {
-            0x0403_0201 => ("little", le32(header, 16)?),
-            _ => ("big", be32(header, 16)?),
+        let little = le32(header, 0)? == 0x0403_0201;
+        let word = |i: usize| match little {
+            true => le32(header, 4 * i),
+            false => be32(header, 4 * i),
         };
-        let mut text = format!("Khronos KTX texture ({order}-endian)");
-        // glTexImage2D(3G) and the extensions for compressed textures.
-        text += match format {
-            0x1907 => ", RGB",
-            0x1908 => ", RGBA",
-            0x8d64 => ", ETC1_RGB8",
-            0x83f1 => ", RGBA_S3TC_DXT1",
-            0x83f3 => ", RGBA_S3TC_DXT5",
-            _ => "",
-        };
+        let order = if little { "little" } else { "big" };
+        let mut text = format!("Khronos KTX texture ({order}-endian), {}", word(6)?);
+        for side in [word(7)?, word(8)?] {
+            if side != 0 {
+                text += &format!(" x {side}");
+            }
+        }
+        // Compressed pictures have no format of their own, but one for the inside.
+        let format = Some(word(3)?).filter(|&format| format != 0);
+        if let Some(name) = texture(format.or(word(4))?) {
+            text += &format!(", {name}");
+        }
         return Some(Match::new(text, "image/ktx").extensions("ktx"));
     }
     let header = head.strip_prefix(b"\xabKTX 20\xbb\r\n\x1a\n")?;
@@ -542,6 +609,44 @@ fn ktx(head: &[u8]) -> Option<Match> {
         text += &format!(", {name}");
     }
     Some(Match::new(text, "image/ktx2").extensions("ktx2"))
+}
+
+/// glTexImage2D(3G), and the names that OpenGL ES 3.2 and the extensions for textures of
+/// S3TC and ASTC give to the numbers.
+fn texture(format: u32) -> Option<String> {
+    const BLOCKS: [&str; 14] = [
+        "4x4", "5x4", "5x5", "6x5", "6x6", "8x5", "8x6", "8x8", "10x5", "10x6", "10x8", "10x10",
+        "12x10", "12x12",
+    ];
+    let blocks = |first: u32| BLOCKS[(format - first) as usize];
+    let name = match format {
+        0x1907 => "RGB",
+        0x1908 => "RGBA",
+        0x80e1 => "BGRA",
+        0x1909 => "LUMINANCE",
+        0x190a => "LUMINANCE_ALPHA",
+        0x83f0 => "COMPRESSED_RGB_S3TC_DXT1_EXT",
+        0x83f1 => "COMPRESSED_RGBA_S3TC_DXT1_EXT",
+        0x83f2 => "COMPRESSED_RGBA_S3TC_DXT3_EXT",
+        0x83f3 => "COMPRESSED_RGBA_S3TC_DXT5_EXT",
+        0x8d64 => "ETC1_RGB8_OES",
+        0x9270 => "COMPRESSED_R11_EAC",
+        0x9271 => "COMPRESSED_SIGNED_R11_EAC",
+        0x9272 => "COMPRESSED_RG11_EAC",
+        0x9273 => "COMPRESSED_SIGNED_RG11_EAC",
+        0x9274 => "COMPRESSED_RGB8_ETC2",
+        0x9275 => "COMPRESSED_SRGB8_ETC2",
+        0x9276 => "COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2",
+        0x9277 => "COMPRESSED_SRGB8_PUNCHTHROUGH_ALPHA1_ETC2",
+        0x9278 => "COMPRESSED_RGBA2_ETC2_EAC",
+        0x9279 => "COMPRESSED_SRGB8_ALPHA8_ETC2_EAC",
+        0x93b0..=0x93bd => return Some(format!("COMPRESSED_RGBA_ASTC_{}_KHR", blocks(0x93b0))),
+        0x93d0..=0x93dd => {
+            return Some(format!("COMPRESSED_SRGB8_ALPHA8_ASTC_{}_KHR", blocks(0x93d0)))
+        }
+        _ => return None,
+    };
+    Some(name.into())
 }
 
 /// "The Quite OK Image Format", version 1.0.
@@ -568,6 +673,41 @@ fn farbfeld(head: &[u8]) -> Option<Match> {
     let (width, height) = (be32(header, 0)?, be32(header, 4)?);
     let text = format!("farbfeld image data, {width}x{height}");
     Some(Match::new(text, "application/octet-stream"))
+}
+
+/// [MS-WMF], sections 2.3.2.2 and 2.3.2.3: the header, and the one before it that places
+/// the picture on a page.
+fn metafile(head: &[u8]) -> Option<Match> {
+    let mut out = b"Windows metafile".to_vec();
+    let mut header = head;
+    if let Some(place) = head.strip_prefix(b"\xd7\xcd\xc6\x9a") {
+        let side = |i: usize| le16(place, 2 + 2 * i).map(u16::cast_signed);
+        let (left, top, right, bottom) = (side(0)?, side(1)?, side(2)?, side(3)?);
+        say!(out, ", bounding box ({left},{top} / {right},{bottom})");
+        let (inch, sum) = (le16(place, 10)?, le16(place, 16)?);
+        say!(out, ", dpi {inch}, checksum {sum:#x}");
+        header = place.get(18..)?;
+    } else if le32(head, 18)? == 0 {
+        // The size of the first record, which the records after a mark need no proof by.
+        return None;
+    }
+    let word = |at| le16(header, at);
+    let (kind, version) = (word(0)?, word(4)?);
+    if !matches!(kind, 1 | 2) || word(2)? != 9 || word(16)? != 0 {
+        return None;
+    }
+    if kind != 1 {
+        say!(out, ", type {kind:#x}");
+    }
+    match version {
+        0x300 => {}
+        0x100 => out.extend(b", DIBs not supported "),
+        _ => say!(out, ", version {version:#x}"),
+    }
+    let (size, objects, largest) = (le32(header, 6)?, word(10)?, le32(header, 12)?);
+    say!(out, ", size {size} words, {objects} objects");
+    say!(out, ", largest record size {}", hex(largest));
+    Some(Match::new(out, "image/wmf").extensions("wmf"))
 }
 
 /// rasterfile(5) of SunOS.
@@ -827,7 +967,7 @@ fn sgi(head: &[u8]) -> Option<Match> {
     if least != 0 {
         say!(text, ", {least} PINMIN");
     }
-    if most != 0 {
+    if most != 255 {
         say!(text, ", {most} PINMAX");
     }
     let extensions = match channels {
