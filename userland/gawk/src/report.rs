@@ -7,10 +7,11 @@ use super::{
     parser::{self, Expr, Program},
     syntax,
     table::Table,
-    value::{float, is_exact, Value},
+    value::{float, Value},
     vm::Vm,
     ByteSlice, OsStr, OsStrExt, OsStringExt, Res,
 };
+use bu_num::Context;
 use std::{cell::RefCell, fs, io::Write, rc::Rc};
 use Value::*;
 
@@ -53,20 +54,14 @@ pub(super) fn quoted(s: &[u8]) -> String {
 }
 
 /// What a variable holds, for -d and for the debugger.
-pub(super) fn shown(v: &Value) -> String {
+/// EXACT is the setting of -M.
+pub(super) fn shown(v: &Value, exact: Option<Context>) -> String {
     // The command line can give a number.
-    let number = v.is_input().then(|| v.numeric()).flatten().map(|n| {
-        let whole = |s: &[u8]| {
-            let digits = s.strip_prefix(b"-").unwrap_or(s);
-            is_exact() && digits.iter().all(u8::is_ascii_digit)
-        };
-        match v.bytes().map(<[u8]>::trim_ascii) {
-            Some(s) if whole(s) => {
-                exact::read(s, bu_num::Context::new(53, bu_num::Round::Nearest)).into()
-            }
-            _ => Num(n),
-        }
-    });
+    let read = v.is_input().then(|| v.numeric()).flatten();
+    if let (Some(context), true) = (exact, read.is_some() || matches!(v, Num(_) | Big(_))) {
+        return syntax(&v.exact(context).listed(context.round));
+    }
+    let number = read.map(Num);
     let v = number.as_ref().unwrap_or(v);
     match (v.array(), v.bytes(), v) {
         (Some(a), ..) => format!("array, {} elements", a.borrow().len()),
@@ -82,7 +77,7 @@ pub(super) fn shown(v: &Value) -> String {
             }
             syntax(&text)
         }
-        (_, _, Big(n)) => syntax(&n.listed()),
+        (_, _, Big(n)) => syntax(&n.plain()),
         (_, _, Blank | Absent) => "uninitialized scalar".into(),
         _ => "untyped variable".into(),
     }
@@ -239,7 +234,7 @@ impl Vm {
             .map(|(name, size)| (name, format!("array, {size} elements")))
             .into();
         for (name, v) in self.variables() {
-            lines.push((name, shown(v)));
+            lines.push((name, shown(v, self.exact)));
         }
         lines.sort_unstable();
         let lines = lines.iter().map(|(name, text)| format!("{name}: {text}\n"));

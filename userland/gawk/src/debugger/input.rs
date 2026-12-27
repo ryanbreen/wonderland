@@ -12,13 +12,19 @@ use bu_prompt::{
 use bu_sys::{
     handlers::caught,
     signal::{kill, sigaction, Sigaction, SIGINT},
+    OpenFlags,
 };
 use std::{
     cell::Cell,
     collections::VecDeque,
-    fs::File,
-    io::{self, Write},
-    os::fd::AsFd,
+    fs::{File, Permissions},
+    io::{self, Read, Write},
+    os::{
+        fd::AsFd,
+        unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    },
+    path::{Path, PathBuf},
+    rc::Rc,
 };
 
 const HISTORY: &str = ".gawk_history";
@@ -119,7 +125,9 @@ pub(super) struct Input {
     scripts: Vec<Script>,
     /// The commands that were typed, for `save`.
     typed: Vec<String>,
-    out: File,
+    out: Rc<File>,
+    /// The folder where the session started. The program can go to another one.
+    folder: io::Result<PathBuf>,
     /// Whether the output is lost.
     deaf: bool,
 }
@@ -186,6 +194,43 @@ fn lines(text: &[u8]) -> VecDeque<String> {
         .collect()
 }
 
+/// What the file NAME of a session before this one has. Another user can have made it, so nothing
+/// waits for a FIFO.
+fn saved(name: &str) -> VecDeque<String> {
+    let read = || -> io::Result<Vec<u8>> {
+        let mut how = File::options();
+        let mut file = how
+            .read(true)
+            .custom_flags(OpenFlags::NONBLOCK as i32)
+            .open(name)?;
+        let mut text = Vec::new();
+        if file.metadata()?.is_file() {
+            file.read_to_end(&mut text)?;
+        }
+        Ok(text)
+    };
+    lines(&read().unwrap_or_default())
+}
+/// Open the file NAME to write it again, for this user alone. The folder can be anyone's, so what
+/// leads to a file of another name or of another user stays as it is.
+fn private(name: &Path) -> io::Result<File> {
+    let mut how = File::options();
+    how.write(true)
+        .mode(0o600)
+        .custom_flags((OpenFlags::NOFOLLOW | OpenFlags::NONBLOCK) as i32);
+    let file = match how.clone().create_new(true).open(name) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => how.open(name)?,
+        new => return new,
+    };
+    let data = file.metadata()?;
+    if !data.is_file() || data.nlink() > 1 || data.uid() != bu_sys::user_ids().1 {
+        return Err(io::Error::other("it is not a file of this user alone"));
+    }
+    file.set_permissions(Permissions::from_mode(0o600))?;
+    file.set_len(0)?;
+    Ok(file)
+}
+
 impl Input {
     /// The commands come from standard input, or from SCRIPT if that has a name.
     pub(super) fn new(script: &std::ffi::OsStr) -> Result<Self, String> {
@@ -206,7 +251,8 @@ impl Input {
             reader: None,
             scripts: Vec::new(),
             typed: Vec::new(),
-            out: out.into(),
+            out: Rc::new(out.into()),
+            folder: std::env::current_dir(),
             deaf: false,
         };
         if !script.is_empty() {
@@ -222,7 +268,7 @@ impl Input {
                 .editor
                 .settings
                 .turn(Switch::ShowAllIfAmbiguous, true);
-            for line in lines(&std::fs::read(HISTORY).unwrap_or_default()) {
+            for line in saved(HISTORY) {
                 reader.history.push(Entry::new(&raw(&line), None));
             }
             input.reader = Some(reader);
@@ -232,13 +278,15 @@ impl Input {
     /// Take the options that a session before this one saved. The file is in the current folder,
     /// which can be anyone's, so nothing else in it counts, and it opens no file.
     fn remember(&mut self) {
-        for line in lines(&std::fs::read(SETTINGS).unwrap_or_default()) {
+        for line in saved(SETTINGS) {
             let known = super::command::Known {
                 functions: &[],
                 files: &[],
             };
             let read = super::command::parse(&line, &known);
-            if let Ok(super::command::Command::Option(Some((name, Some(value))))) = read {
+            if let Ok(super::command::Command::Option(Some((name, Some(mut value))))) = read {
+                // A prompt gives the terminal no commands.
+                value.retain(|c| !c.is_ascii_control());
                 if name != "outfile" {
                     let _ = self.options.set(&name, value);
                 }
@@ -250,11 +298,14 @@ impl Input {
         let Some(reader) = &self.reader else { return };
         let mut failed = Vec::new();
         let mut write = |name: &str, text: Vec<u8>| {
-            if let Err(e) = std::fs::write(name, text) {
-                failed.push(format!(
-                    "gawk: warning: cannot write `{name}': {}",
-                    bu_diag::file_error(&e)
-                ));
+            let folder = self.folder.as_ref().map_err(bu_diag::file_error);
+            let written = folder.map(|folder| private(&folder.join(name)));
+            let written = written.and_then(|file| {
+                let written = file.and_then(|mut file| file.write_all(&text));
+                written.map_err(|e| bu_diag::file_error(&e))
+            });
+            if let Err(e) = written {
+                failed.push(format!("gawk: warning: cannot write `{name}': {e}"));
             }
         };
         if self.options.save_history {
@@ -328,8 +379,14 @@ impl Input {
         self.scripts.len()
     }
     /// Another way to write where the debugger does.
-    pub(super) fn aside(&self) -> Option<File> {
-        self.out.try_clone().ok()
+    pub(super) fn aside(&self) -> Rc<File> {
+        self.out.clone()
+    }
+    /// Go to the folder where the session started.
+    pub(super) fn go_back(&self) -> Result<(), String> {
+        let gone = |e: &io::Error| bu_diag::file_error(e).to_string();
+        let folder = self.folder.as_ref().map_err(gone)?;
+        std::env::set_current_dir(folder).map_err(|e| gone(&e))
     }
     /// Take no more commands from it.
     pub(super) fn give_up(&mut self) {
@@ -340,8 +397,8 @@ impl Input {
     pub(super) fn asks(&self) -> bool {
         self.terminal && self.scripts.is_empty()
     }
-    /// The next line. With `new`, it starts a command.
-    pub(super) fn line(&mut self, prompt: &str, names: &mut Names, new: bool) -> Got {
+    /// The next line. With `new`, it starts a command. The rest is as for `ask`.
+    pub(super) fn line(&mut self, prompt: &str, names: &mut Names, new: bool, edited: bool) -> Got {
         while let Some(script) = self.scripts.last_mut() {
             if let Some(line) = script.lines.pop_front() {
                 return Got::Line(line);
@@ -359,7 +416,7 @@ impl Input {
             return Got::End;
         }
         let line = if self.terminal {
-            self.ask(prompt, names, true)
+            self.ask(prompt, names, true, edited)
         } else {
             unbuffered()
         };
@@ -386,8 +443,25 @@ impl Input {
             self.typed.push(word);
         }
     }
-    /// Read a line at the terminal. Only one to KEEP goes into the history.
-    pub(super) fn ask(&mut self, prompt: &str, names: &mut Names, keep: bool) -> Option<String> {
+    /// Read a line at the terminal. Only one to KEEP goes into the history. If standard output is
+    /// a file that is EDITED in place, it is the terminal until the line is there.
+    pub(super) fn ask(
+        &mut self,
+        prompt: &str,
+        names: &mut Names,
+        keep: bool,
+        edited: bool,
+    ) -> Option<String> {
+        if edited {
+            self.swap_output();
+        }
+        let line = self.read(prompt, names, keep);
+        if edited {
+            self.swap_output();
+        }
+        line
+    }
+    fn read(&mut self, prompt: &str, names: &mut Names, keep: bool) -> Option<String> {
         let reader = self.reader.as_mut()?;
         let signals = Interrupts(Cell::new(caught(SIGINT)));
         let mut before = Sigaction::default_action();
@@ -416,14 +490,14 @@ impl Input {
     }
     pub(super) fn write_bytes(&mut self, text: &[u8]) {
         if !self.deaf {
-            self.deaf = self.out.write_all(text).is_err();
+            self.deaf = (&*self.out).write_all(text).is_err();
         }
     }
     /// Let the terminal be standard output, or what was there before, which this gives back.
-    pub(super) fn swap_output(&mut self) {
+    fn swap_output(&mut self) {
         let now = io::stdout().as_fd().try_clone_to_owned();
-        if let (Ok(now), Ok(())) = (now, bu_sys::launch::redirect(&self.out, 1)) {
-            self.out = now.into();
+        if let (Ok(now), Ok(())) = (now, bu_sys::launch::redirect(&*self.out, 1)) {
+            self.out = Rc::new(now.into());
         }
     }
     /// How many lines are shown before the user is asked to go on.

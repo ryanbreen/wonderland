@@ -1,0 +1,10 @@
+b 14
+r
+eval "n = reads()"
+p n $0
+eval "n = skips() + leaves(); nextfile; print \"stays\", n"
+watch x
+c
+c 1
+c
+q

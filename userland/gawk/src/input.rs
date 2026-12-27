@@ -221,6 +221,9 @@ impl Vm {
             self.look_at(item)?;
         }
         let found = if source == Source::Main {
+            if self.refuses("getline") {
+                return Ok(0.);
+            }
             self.next_record()
         } else {
             let path = self.pop();

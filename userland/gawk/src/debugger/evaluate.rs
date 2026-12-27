@@ -6,9 +6,8 @@ use crate::{
     parser::{Expr, Stmt},
     value::Value,
     vm::{argument, Vm, STOP},
-    Flow,
 };
-use std::rc::Rc;
+use std::{fs::File, rc::Rc};
 
 /// The name that the text gets as a function. It is after all others, so that they keep their
 /// numbers, and no program can have it.
@@ -34,12 +33,6 @@ pub(super) enum Refused {
     /// What the parser says.
     Syntax(String),
 }
-pub(super) enum Failed {
-    /// The message for the end of the program.
-    Fatal(Vec<u8>),
-    /// A function used this statement, which leaves more than the function.
-    Jump(&'static str),
-}
 
 fn reads(stmt: &Stmt) -> bool {
     let mut reads = false;
@@ -48,7 +41,8 @@ fn reads(stmt: &Stmt) -> bool {
     });
     reads
 }
-/// Refuse the statements that would leave the program where it stands.
+/// Refuse each return, which only a function can have. The machine refuses what else would move
+/// the program from where it stands, because a function can have that too.
 fn permitted(body: Vec<Stmt>) -> Vec<Stmt> {
     let mut kept = Vec::new();
     for stmt in body {
@@ -56,20 +50,10 @@ fn permitted(body: Vec<Stmt>) -> Vec<Stmt> {
         while let Stmt::Located(_, s) = inner {
             inner = s;
         }
-        let word = match inner {
-            Stmt::Return(_) => Some("return"),
-            Stmt::Next => Some("next"),
-            Stmt::NextFile => Some("nextfile"),
-            Stmt::Exit(_) => Some("exit"),
-            Stmt::If(..)
-            | Stmt::While(..)
-            | Stmt::Do(..)
-            | Stmt::For(..)
-            | Stmt::ForIn(..)
-            | Stmt::Switch(..) => None,
-            _ => reads(inner).then_some("getline"),
-        };
-        kept.push(word.map_or_else(|| within(stmt), Stmt::Refused));
+        kept.push(match inner {
+            Stmt::Return(_) => Stmt::Refused,
+            _ => within(stmt),
+        });
     }
     kept
 }
@@ -174,8 +158,8 @@ impl Snippet {
         if let Some(at) = program.function_at.remove(&name) {
             program.function_at.insert(NAME.into(), at);
         }
-        let mut code =
-            code::compile(&program, &cfg, &vm.names).map_err(|(_, e)| Refused::Syntax(e))?;
+        let mut code = code::compile(&program, &cfg, &vm.names, vm.exact)
+            .map_err(|(_, e)| Refused::Syntax(e))?;
         if !condition {
             // The end of the function keeps its variables, to be copied back.
             let last = code.begin - 2;
@@ -193,8 +177,11 @@ impl Snippet {
         Ok(snippet)
     }
 
-    /// Run the text in the innermost function. A condition gives its value.
-    pub(super) fn run(&mut self, vm: &mut Vm) -> Result<Value, Failed> {
+    /// Run the text in the innermost function. A condition gives its value. What is refused
+    /// there is told to OUT. The error is the message for the end of the program.
+    pub(super) fn run(&mut self, vm: &mut Vm, out: Rc<File>) -> Result<Value, Vec<u8>> {
+        vm.aside = Some(out);
+        let icase = vm.icase;
         let code = std::mem::replace(&mut vm.code, self.code.clone());
         let fixed = std::mem::replace(&mut vm.fixed, vec![None; self.code.regexes.len()]);
         std::mem::swap(&mut vm.cfg.lines, &mut self.lines);
@@ -219,16 +206,18 @@ impl Snippet {
         let value = vm.pop();
         let result = match result {
             Ok(()) => Ok(value),
-            Err(Flow::Next) => Err(Failed::Jump("next")),
-            Err(Flow::NextFile) => Err(Failed::Jump("nextfile")),
-            Err(Flow::Exit) => Err(Failed::Jump("exit")),
             Err(flow) => {
                 vm.streams.settle();
-                Err(Failed::Fatal(complaint(vm, false, flow)))
+                Err(complaint(vm, false, flow))
             }
         };
+        vm.aside = None;
         std::mem::swap(&mut vm.cfg.lines, &mut self.lines);
         (vm.at, vm.code, vm.fixed) = (at, code, fixed);
+        if vm.icase != icase {
+            // The patterns of the program were made for the other setting.
+            vm.fixed.fill(None);
+        }
         result
     }
 }

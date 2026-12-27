@@ -68,8 +68,8 @@ pub enum Expr {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stmt {
     Located(Spot, Box<Stmt>),
-    /// What the debugger does not let its user do, with the name of the statement.
-    Refused(&'static str),
+    /// A return that belongs to no function, because the debugger's user wrote it.
+    Refused,
     /// The end of a block, in a program to print.
     Close(usize),
     Expr(Expr),

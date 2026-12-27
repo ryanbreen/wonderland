@@ -13,6 +13,7 @@ use crate::{
     vm::{subscripted, Place, Vm},
     Flow,
 };
+use bu_num::Context;
 
 /// Where a name leads to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,9 +38,9 @@ pub(super) enum Found {
     Function,
 }
 impl Found {
-    pub(super) fn text(&self) -> String {
+    pub(super) fn text(&self, exact: Option<Context>) -> String {
         match self {
-            Self::Value(v) => shown(v),
+            Self::Value(v) => shown(v, exact),
             Self::Missing => "element not in array".into(),
             Self::NoField => "uninitialized field".into(),
             Self::Function => "`function'".into(),
@@ -66,25 +67,29 @@ impl Seen {
             None => Self::Other(found),
         }
     }
-    pub(super) fn text(&self) -> String {
+    pub(super) fn text(&self, exact: Option<Context>) -> String {
         match self {
             Self::Array(size) => format!("array, {size} elements"),
             Self::Other(Found::NoField) => "\"\"".into(),
-            Self::Other(found) => found.text(),
+            Self::Other(found) => found.text(exact),
         }
     }
-    pub(super) fn is(&self, other: &Self) -> bool {
+    pub(super) fn is(&self, other: &Self, exact: Option<Context>) -> bool {
         use Found::{Missing, NoField, Value as Held};
         match (self, other) {
             (Self::Array(a), Self::Array(b)) => a == b,
-            (Self::Other(Held(a)), Self::Other(Held(b))) => match (a, b) {
-                (Value::Num(a), Value::Num(b)) => a == b || a.is_nan() && b.is_nan(),
+            (Self::Other(Held(a)), Self::Other(Held(b))) => match (a, b, exact) {
+                (Value::Num(a), Value::Num(b), _) => a == b || a.is_nan() && b.is_nan(),
+                // What is shown is only the first digits.
+                (Value::Num(_) | Value::Big(_), Value::Num(_) | Value::Big(_), Some(context)) => {
+                    a.exact(context).order(&b.exact(context)).is_eq()
+                }
                 // That it was read is no change.
                 _ if a.is_unset() || b.is_unset() => a.is_unset() && b.is_unset(),
                 _ => {
                     a.bytes() == b.bytes()
                         && a.is_input() == b.is_input()
-                        && (a.bytes().is_some() || shown(a) == shown(b))
+                        && (a.bytes().is_some() || shown(a, exact) == shown(b, exact))
                 }
             },
             (Self::Other(Missing), Self::Other(Missing))
@@ -139,9 +144,7 @@ impl Item {
 pub(super) fn constant(vm: &Vm, constant: &Constant) -> Value {
     match (constant, vm.exact) {
         (Constant::Text(text), _) => Value::text(&raw(text)),
-        (Constant::Number(text, _), Some(context)) if !text.contains(['x', 'X']) => {
-            exact::read(text.as_bytes(), context).into()
-        }
+        (Constant::Number(text, _), Some(context)) => exact::typed(text, context).into(),
         (Constant::Number(_, n), _) => Value::Num(*n),
     }
 }
@@ -214,34 +217,37 @@ impl Part {
         }
     }
     /// The name and what is there, or why there is nothing.
-    pub(super) fn line(&self, label: &str) -> String {
+    pub(super) fn line(&self, label: &str, exact: Option<Context>) -> String {
         match (&self.found, &self.key) {
             (Found::Missing, Some(key)) => {
                 format!("subscript \"{key}\" is not in array `{}'", self.name)
             }
-            (found, _) => format!("{label} = {}", found.text()),
+            (found, _) => format!("{label} = {}", found.text(exact)),
         }
     }
     /// A line for each element of the array that this is.
-    pub(super) fn elements(&self) -> Option<Vec<String>> {
+    pub(super) fn elements(&self, exact: Option<Context>) -> Option<Vec<String>> {
         let name = match &self.key {
             Some(key) => key,
             None => &self.name,
         };
         let mut lines = Vec::new();
-        list(name, &self.found.array()?, &mut lines);
+        list(name, &self.found.array()?, exact, &mut lines);
         Some(lines)
     }
 }
-fn list(name: &str, array: &Array, lines: &mut Vec<String>) {
+fn list(name: &str, array: &Array, exact: Option<Context>, lines: &mut Vec<String>) {
     let table = array.borrow();
     let mut all: Vec<_> = table.iter().map(|(k, v)| (k.text().to_vec(), v)).collect();
     all.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     for (key, v) in all {
         let key = syntax(&key);
         match v.array() {
-            Some(inner) => list(&key, &inner, lines),
-            None => lines.push(format!("{name}[\"{key}\"] = {}", shown(&own(v.clone())))),
+            Some(inner) => list(&key, &inner, exact, lines),
+            None => {
+                let value = shown(&own(v.clone()), exact);
+                lines.push(format!("{name}[\"{key}\"] = {value}"));
+            }
         }
     }
 }
@@ -284,7 +290,7 @@ pub(super) fn find(vm: &mut Vm, item: &Item, slot: Slot) -> Result<Part, String>
 
 /// Assign VALUE to ITEM, whose name leads to SLOT. The result is the line that says so.
 pub(super) fn assign(vm: &mut Vm, item: &Item, slot: Slot, value: Value) -> Result<String, String> {
-    let text = shown(&value);
+    let text = shown(&value, vm.exact);
     let misused = |name: &str| format!("error: `{name}' is not a scalar variable");
     let (place, label) = match item.keys.split_last() {
         None => {

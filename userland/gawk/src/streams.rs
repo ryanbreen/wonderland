@@ -1155,7 +1155,9 @@ impl Streams {
             Some(file) => Stream::file(file.try_clone()?),
             None => Stream::default(),
         };
-        self.stdout.replace(new);
+        let lost = self.stdout.replace(new).lost;
+        // The program was not told of that yet.
+        self.stdout.get_mut().lost = lost;
         Ok(())
     }
     /// Send standard output to FILE. Return where it went before, and its buffer, with what was
@@ -1290,5 +1292,20 @@ impl Streams {
             Some(lost) => Err(Flow::Fail(Box::new(crate::Failure::Stdout(lost.why)))),
             None => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_that_was_lost_is_told_of_after_a_change_of_the_file() {
+        let mut streams = Streams::default();
+        streams.stdout.replace(Stream::new(Box::new(Away), 8));
+        assert!(streams.print(b"text", b"").is_ok());
+        streams.divert(None).unwrap();
+        assert!(streams.flush_standard().is_some());
+        assert!(streams.flush_standard().is_none());
     }
 }

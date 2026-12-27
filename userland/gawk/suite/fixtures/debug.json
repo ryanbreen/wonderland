@@ -29,6 +29,16 @@
       "path": "more.gdb",
       "kind": "file",
       "text": "option prompt=\"more> \"\ncommands 1\n  silent\n  printf \"at %d of %s\\n\", x, list[\"b\"]\nend\n"
+    },
+    {
+      "path": "eval.awk",
+      "kind": "file",
+      "text": "function reads(  t) {\n    getline t\n    return 1\n}\nfunction skips() { next; return 1 }\nfunction leaves() { exit 3; return 1 }\nfunction fails(v) { v[1] = 2 }\nfunction show(name,  l) {\n    while ((getline l < name) > 0)\n        print name, l\n    close(name)\n}\n{\n    x = $2\n    y = \"ME\" ~ /me/\n    print $0, y\n}\nEND { print \"sum\", n + 0 }\n"
+    },
+    {
+      "path": "exact.awk",
+      "kind": "file",
+      "text": "BEGIN {\n    x = 1\n    x = x + 1e-30\n    y = 0.1\n    z = 2 ^ 70\n    print x, y, z\n}\n"
     }
   ]
 }

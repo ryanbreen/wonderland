@@ -148,8 +148,8 @@ pub(super) struct Vm {
     /// Buffers that nothing refers to.
     pool: Vec<Rc<Vec<u8>>>,
     pub(super) debugger: Option<Box<Debugger>>,
-    /// Where the debugger writes, while it runs statements of its user.
-    pub(super) aside: Option<std::fs::File>,
+    /// Where the debugger writes, while it runs statements or a condition of its user.
+    pub(super) aside: Option<Rc<std::fs::File>>,
 }
 
 /// The array in V. A variable without a type becomes one.
@@ -315,7 +315,7 @@ impl Vm {
             Numbers::Decimal
         };
         read_numbers_as(numbers, cfg.big);
-        let mut code = code::compile(program, &cfg, &[])?;
+        let mut code = code::compile(program, &cfg, &[], None)?;
         let mut vm = Self {
             globals: vec![Unset; code.names.len()],
             names: std::mem::take(&mut code.names),
@@ -1708,16 +1708,21 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn stopped(&mut self, line: u32) -> Res<Option<Value>> {
-        if line >= REFUSED {
-            self.streams.settle();
-            let text = &self.code.texts[(line - REFUSED) as usize];
-            if let Some(mut out) = self.aside.as_ref() {
-                let _ = std::io::Write::write_all(&mut out, text.as_bytes());
-            }
-            return Ok(None);
-        }
         let found = self.with_debugger(|debugger, vm| debugger.stopped(vm, line as usize));
         found.unwrap_or(Ok(None))
+    }
+    /// Whether the debugger runs this for its user. The program has to stay where it stands then,
+    /// so the statement WORD does nothing, also in a function, and this says so.
+    #[inline(never)]
+    pub(super) fn refuses(&self, word: &str) -> bool {
+        let Some(mut out) = self.aside.as_deref() else {
+            return false;
+        };
+        self.streams.settle();
+        let what = "not allowed in current context; statement ignored";
+        let text = format!("error: `{word}' {what}\n");
+        let _ = std::io::Write::write_all(&mut out, text.as_bytes());
+        true
     }
     #[inline]
     pub(super) fn enter(&mut self, f: usize, n: usize, pc: usize) -> Res<()> {
@@ -2333,13 +2338,25 @@ impl Vm {
                 Op::DeleteAll => self.pop_array().borrow_mut().clear(),
                 Op::StartEdit => self.start_edit()?,
                 Op::FinishEdit => self.finish_edit()?,
-                Op::Next => return Err(Flow::Next),
-                Op::NextFile => return Err(Flow::NextFile),
-                Op::Exit(given) => {
-                    if given {
-                        self.status = self.pop().num() as i64 as u8;
+                Op::Next => {
+                    if !self.refuses("next") {
+                        return Err(Flow::Next);
                     }
-                    return Err(Flow::Exit);
+                }
+                Op::NextFile => {
+                    if !self.refuses("nextfile") {
+                        return Err(Flow::NextFile);
+                    }
+                }
+                Op::Exit(given) => {
+                    let status = given.then(|| self.pop().num() as i64 as u8);
+                    if !self.refuses("exit") {
+                        self.status = status.unwrap_or(self.status);
+                        return Err(Flow::Exit);
+                    }
+                }
+                Op::Refused => {
+                    self.refuses("return");
                 }
                 Op::End => return Ok(()),
             }

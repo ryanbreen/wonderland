@@ -1,4 +1,5 @@
 //! The commands of the debugger, as they are written. Their text has a character for each byte.
+use crate::value::is_exact;
 use std::collections::VecDeque;
 
 /// The name of each command, its short form, and what it does.
@@ -353,7 +354,7 @@ impl Tokens {
         let minus = self.sign('-');
         let signed = minus || self.sign('+');
         match self.0.pop_front() {
-            Some(Token::Number(_, value)) if value.is_infinite() => {
+            Some(Token::Number(_, value)) if value.is_infinite() && !is_exact() => {
                 Err("error: Numerical result out of range".into())
             }
             Some(Token::Number(text, value)) if minus => {

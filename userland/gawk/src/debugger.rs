@@ -22,7 +22,7 @@ use command::{
     Argument, Command, Described, Disposition, Item, Known, List, Place, Ranges, Root, Spot,
 };
 use data::{Found, Seen, Slot};
-use evaluate::{Failed, Refused, Snippet};
+use evaluate::{Refused, Snippet};
 use input::{Got, Input, Names};
 use std::{fs::File, process::ExitCode};
 
@@ -162,19 +162,18 @@ pub(super) fn session(cfg: Config, program: &Program) -> ExitCode {
         ExitCode::from(status)
     };
     // A failed assignment ends the program before the user can.
-    let start = || -> Result<Vm, (u8, String)> {
-        let mut vm = Vm::new(cfg.clone(), program)?;
+    let start = || -> Result<Vm, ExitCode> {
+        let mut vm = Vm::new(cfg.clone(), program).map_err(failed)?;
         let assigned = vm.assign();
         if assigned.is_err() {
             finish(&mut vm, assigned);
-            return Err((vm.status, String::new()));
+            return Err(vm.status.into());
         }
         Ok(vm)
     };
     let mut vm = match start() {
         Ok(vm) => vm,
-        Err((status, e)) if e.is_empty() => return status.into(),
-        Err(e) => return failed(e),
+        Err(status) => return status,
     };
     let mut debugger = Box::new(Debugger::new(input, &cfg, program));
     let mut used = false;
@@ -187,11 +186,18 @@ pub(super) fn session(cfg: Config, program: &Program) -> ExitCode {
             }
             return status.into();
         }
-        if used {
+        // A failed eval leaves a state that no run can start from.
+        if used || after == After::Reset {
+            // The user can have printed to files since the program ended.
+            finish(&mut vm, Err(Flow::Abandon));
             debugger.say(&vm, "Restarting ...");
+            // The program can have left the folder that its files are in.
+            if let Err(e) = debugger.input.go_back() {
+                return failed((2, format!("fatal: cannot go back to the first folder: {e}")));
+            }
             vm = match start() {
                 Ok(vm) => vm,
-                Err(e) => return failed(e),
+                Err(status) => return status,
             };
             debugger.begin(&mut vm);
         }
@@ -209,9 +215,6 @@ pub(super) fn session(cfg: Config, program: &Program) -> ExitCode {
             debugger.running = false;
             if matches!(result, Err(Flow::Abandon)) {
                 after = debugger.after;
-                if !matches!(after, After::Quit(_)) {
-                    finish(&mut vm, result);
-                }
                 continue;
             }
             let how = if finish(&mut vm, result) {
@@ -336,21 +339,18 @@ impl Debugger {
         if self.outfile.is_some() {
             let _ = vm.streams.divert(self.outfile.as_ref());
         }
-        for name in self
-            .watches
-            .iter()
-            .map(|w| (&w.item, w.slot))
-            .chain(self.displays.iter().map(|d| (&d.item, d.slot)))
-            .filter_map(|(item, slot)| match (&item.root, slot) {
-                (Root::Named(name), Slot::Global(_)) => Some(name),
-                _ => None,
-            })
-        {
-            // Only statements of the user had it.
-            if !vm.names.contains(name) {
+        let watches = self.watches.iter_mut().map(|w| (&w.item, &mut w.slot));
+        let displays = self.displays.iter_mut().map(|d| (&d.item, &mut d.slot));
+        for (item, slot) in watches.chain(displays) {
+            let (Root::Named(name), Slot::Global(slot)) = (&item.root, slot) else {
+                continue;
+            };
+            // Only statements of the user had a name that is not there, and it gets a new place.
+            *slot = vm.names.iter().position(|n| n == name).unwrap_or_else(|| {
                 vm.names.push(name.clone());
                 vm.globals.push(Value::Unset);
-            }
+                vm.names.len() - 1
+            });
         }
         for i in 0..self.watches.len() {
             let watch = &self.watches[i];
@@ -413,14 +413,7 @@ impl Debugger {
         let mut names = Self::names(&[], &[], vm);
         names.variables.clear();
         let edited = vm.edits.editing();
-        if edited {
-            self.input.swap_output();
-        }
-        let answer = self.input.ask(question, &mut names, false);
-        if edited {
-            self.input.swap_output();
-        }
-        answer
+        self.input.ask(question, &mut names, false, edited)
     }
     fn agrees(&mut self, vm: &Vm, question: &str) -> Result<bool, After> {
         if !self.input.asks() {
@@ -432,16 +425,9 @@ impl Debugger {
     /// The next line of the user. The error is how the session ends without one.
     fn line(&mut self, vm: &Vm, prompt: &str, new: bool) -> Result<String, After> {
         vm.streams.settle();
-        let edited = vm.edits.editing() && self.input.asks();
-        if edited {
-            self.input.swap_output();
-        }
         let mut names = Self::names(&self.functions, &self.files, vm);
-        let got = self.input.line(prompt, &mut names, new);
-        if edited {
-            self.input.swap_output();
-        }
-        match got {
+        let edited = vm.edits.editing();
+        match self.input.line(prompt, &mut names, new, edited) {
             Got::Line(line) => Ok(line),
             Got::End => Err(After::Quit(2)),
             Got::Done => Err(After::Quit(vm.status)),
@@ -628,6 +614,7 @@ impl Debugger {
                 };
                 let commands = self.watches.iter().find(|w| w.number == number);
                 let commands = commands.map_or_else(Vec::new, |w| w.commands.clone());
+                self.stopped_by = None;
                 let given = self.stop(vm, line, Some(&header), &commands)?;
                 if given.is_some() {
                     return Ok(given);
@@ -672,7 +659,10 @@ impl Debugger {
                 return Ok(None);
             }
             if matches!(self.mode, Mode::Returned(_)) {
-                let value = vm.stack.last().map_or_else(String::new, shown);
+                let value = vm
+                    .stack
+                    .last()
+                    .map_or_else(String::new, |v| shown(v, vm.exact));
                 self.say(vm, &format!("Returned value = {value}"));
             }
             self.stopped_by = None;
@@ -703,7 +693,7 @@ impl Debugger {
             Ok(part) => Seen::of(part.found),
             Err(_) => Seen::Other(Found::Missing),
         };
-        if now.is(&watch.seen) {
+        if now.is(&watch.seen, vm.exact) {
             return Ok(None);
         }
         if let Some(test) = watch.test.take() {
@@ -718,8 +708,8 @@ impl Debugger {
         Ok(Some(format!(
             "Watchpoint {number}: {}\n  Old value: {}\n  New value: {}\n",
             watch.item.label(vm),
-            old.text(),
-            watch.seen.text()
+            old.text(vm.exact),
+            watch.seen.text(vm.exact)
         )))
     }
     /// The program has come to the breakpoint NUMBER. If it stops there, the result is the
@@ -766,31 +756,22 @@ impl Debugger {
         let Some(snippet) = &mut test.ready else {
             return Ok((test, false));
         };
-        match snippet.run(vm) {
+        match snippet.run(vm, self.input.aside()) {
             Ok(value) => {
                 let holds = value.truth(vm.exact);
                 Ok((test, holds))
             }
             Err(e) => {
-                self.failed(vm, e);
+                Self::failed(e);
                 self.after = After::Reset;
                 Err(Flow::Abandon)
             }
         }
     }
     /// Tell why statements of the user failed.
-    fn failed(&mut self, vm: &Vm, e: Failed) {
-        match e {
-            Failed::Fatal(message) => {
-                use std::io::Write;
-                let _ = std::io::stderr().write_all(&message);
-            }
-            Failed::Jump(word) => self.say(
-                vm,
-                &format!("error: `{word}' of a function not allowed in current context"),
-            ),
-        }
-        self.say(vm, "fatal error during eval, need to restart.");
+    fn failed(mut message: Vec<u8>) {
+        message.extend_from_slice(b"fatal error during eval, need to restart.\n");
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), &message);
     }
 
     /// Stop at LINE, and do what the user wants until the program goes on.
@@ -1385,13 +1366,13 @@ impl Debugger {
         let slot = self.slot(vm, item)?;
         let part = data::find(vm, item, slot)?;
         if !item.whole {
-            let line = part.line(&part.label());
+            let line = part.line(&part.label(), vm.exact);
             self.say(vm, &line);
             return Ok(());
         }
-        let Some(lines) = part.elements() else {
+        let Some(lines) = part.elements(vm.exact) else {
             if let Found::Missing = part.found {
-                return Err(part.line(""));
+                return Err(part.line("", vm.exact));
             }
             return Err(format!("`{}' is not an array", part.label()));
         };
@@ -1457,7 +1438,7 @@ impl Debugger {
                     }
                     _ => display.item.name(),
                 };
-                part.line(&label)
+                part.line(&label, vm.exact)
             }
             Err(e) => e,
         };
@@ -1511,14 +1492,12 @@ impl Debugger {
             // Only a condition has these.
             Err(Refused::Symbol(_) | Refused::Reads) => return Ok(Go::Stay),
         };
-        vm.aside = self.input.aside();
-        let result = snippet.run(vm);
-        vm.aside = None;
+        let result = snippet.run(vm, self.input.aside());
         vm.streams.settle();
         match result {
             Ok(_) => Ok(Go::Stay),
             Err(e) => {
-                self.failed(vm, e);
+                Self::failed(e);
                 Ok(Go::Leave(After::Reset))
             }
         }

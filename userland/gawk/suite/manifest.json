@@ -782,6 +782,9 @@
     {"id": "debug-data", "argv": ["-D", "-v", "v=1.50", "-f", "p.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
     {"id": "debug-commands", "argv": ["-D", "-f", "p.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
     {"id": "debug-file", "argv": ["-Dcmds.gdb", "-f", "p.awk", "-f", "lib.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
-    {"id": "debug-file-missing", "argv": ["--debug=none.gdb", "-f", "p.awk"], "source": "gnu", "fixture": "debug"}
+    {"id": "debug-file-missing", "argv": ["--debug=none.gdb", "-f", "p.awk"], "source": "gnu", "fixture": "debug"},
+    {"id": "debug-eval", "argv": ["-D", "-f", "eval.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
+    {"id": "debug-restart", "argv": ["-D", "-f", "eval.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
+    {"id": "debug-exact", "argv": ["-M", "-v", "PREC=200", "-v", "u=1e400", "-v", "v=0.1", "-v", "w=0x11", "-D", "-f", "exact.awk"], "source": "gnu", "fixture": "debug"}
   ]
 }

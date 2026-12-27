@@ -311,6 +311,8 @@ pub(super) enum Op {
     /// Let the debugger look at what follows, which is on this line, or at what a function
     /// returned to if there is none. Only a program that is debugged has these.
     Stop(u32),
+    /// A return that the debugger's user wrote outside of a function.
+    Refused,
     /// Stop with one of the texts.
     Fail(u32),
     End,
@@ -411,9 +413,6 @@ pub(super) fn builtin(name: &str) -> Option<Builtin> {
     })
 }
 
-/// With this, the number of `Stop` is that of the text for a statement that the debugger refuses.
-pub(super) const REFUSED: u32 = 1 << 31;
-
 /// The pattern that E is, between slashes or as a value.
 fn fixed(e: &Expr) -> Option<&[u8]> {
     match e.bare() {
@@ -494,11 +493,13 @@ fn comparison(op: &str) -> Option<Cmp> {
     })
 }
 
-/// Compile PROGRAM. Its variables get their places after those that have NAMES already.
+/// Compile PROGRAM. Its variables get their places after those that have NAMES already. The
+/// constants of its last function are rounded as LAST says, if that is there.
 pub(super) fn compile(
     program: &Program,
     cfg: &Config,
     names: &[String],
+    last: Option<Context>,
 ) -> Result<Code, (u8, String)> {
     // The command line decides how constants are rounded.
     let mut context = Context::new(53, Round::Nearest);
@@ -550,7 +551,7 @@ pub(super) fn compile(
             entry: 0,
         });
     }
-    c.program(program, &names)
+    c.program(program, &names, last)
         .map_err(|(status, text)| (status, format!("{}: {text}", cfg.place(c.line))))?;
     Ok(c.code)
 }
@@ -560,8 +561,12 @@ impl<'a> Compiler<'a> {
         &mut self,
         program: &'a Program,
         functions: &[(&'a String, &'a Definition)],
+        last: Option<Context>,
     ) -> Done {
         for (i, (name, (params, body))) in functions.iter().enumerate() {
+            if i + 1 == functions.len() {
+                self.context = last.unwrap_or(self.context);
+            }
             let at = program.function_at.get(*name).copied();
             let at = at.unwrap_or(usize::MAX);
             self.line = self.line_of(at);
@@ -1583,12 +1588,8 @@ impl<'a> Compiler<'a> {
             Stmt::NextFile => {
                 self.emit(Op::NextFile);
             }
-            Stmt::Refused(word) => {
-                let what = "not allowed in current context; statement ignored";
-                let text = format!("error: `{word}' {what}\n");
-                let i = self.code.texts.len() as u32;
-                self.code.texts.push(text);
-                self.push_op(Op::Stop(REFUSED | i));
+            Stmt::Refused => {
+                self.emit(Op::Refused);
             }
             Stmt::Exit(e) => {
                 if let Some(e) = e {

@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 351 and with **GNU Awk 5.4.2** in 1 of its [352 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 351 and with **GNU Awk 5.4.2** in 1 of its [355 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -233,7 +233,7 @@ With `-D` the program waits for the command run. It stops before a line with a b
   Stop when the value of ITEM changes, or for an array when it has more or fewer elements. unwatch ends that.
 
 - **`run`**, **`continue [N]`**\
-  Start the program, or start it again. Go on to the next stop, and pass this breakpoint N times.
+  Start the program, or start it again, always in the folder where the session began. Go on to the next stop, and pass this breakpoint N times.
 
 - **`step [N]`**, **`next [N]`**, **`until [PLACE]`**\
   Go on to the next line, N times. step goes into the functions that are called, and next runs them to their end. until goes on to a later line, or to PLACE, or until the function returns.
@@ -265,7 +265,7 @@ With `-D` the program waits for the command run. It stops before a line with a b
 - **`save FILE`**, **`source FILE`**, **`help [COMMAND]`**, **`quit`**\
   Write the commands that were typed to a file, run the commands of a file, describe a command, or leave.
 
-The status is that of the program if it ran to its end, and 0 after quit if it did not. It is 2 when standard input ends without quit. At a terminal, lines are edited as in bash, Tab completes the names of commands, functions, and variables, and quit leaves the lines in `.gawk_history` and the options in `.gawkrc` of the current folder, for the next session there.
+The status is that of the program if it ran to its end, and 0 after quit if it did not. It is 2 when standard input ends without quit. At a terminal, lines are edited as in bash, Tab completes the names of commands, functions, and variables, and quit leaves the lines in `.gawk_history` and the options in `.gawkrc` of the folder where the session began, for the next session there. Only the user can read these files.
 
 ## Environment
 
@@ -287,7 +287,7 @@ After a connection that failed, ERRNO names the reason, such as Connection refus
 
 `-I` (`--trace`) is refused, and so are modules not listed here. In the debugger, so are dump, stepi, nexti, and trace on. All of these show or count the inner instructions of the original, which its manual does not describe. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
 
-In the debugger, a condition and the text of eval that have an error are refused with a message, and the session goes on. The original can end or crash there, and also at return from a function that a sort calls to compare, which ours refuses. getline without a file, next, nextfile, exit, and return do nothing in eval but say so. A watch of NR, FNR, or NF stops when a record is read, which the original passes over. Of a `.gawkrc`, only the lines with option count, and not outfile, because the folder can be someone else's. The words of help are ours.
+In the debugger, a condition and the text of eval that have an error are refused with a message, and the session goes on. The original can end or crash there, and also at return from a function that a sort calls to compare, which ours refuses. In eval and in a condition, next, nextfile, and exit do nothing but say so, also in the functions called there, and getline without a file says so and gives 0. A return outside of a function is refused in the same way. A watch of NR, FNR, or NF stops when a record is read, which the original passes over. Of a `.gawkrc`, only the lines with option count, and not outfile, because the folder can be someone else's. For the same reason, `.gawk_history` and `.gawkrc` are not written where a symbolic link, a file with a second name, or a file of another user has that name, and a warning says so. The original writes through a link. A value from the input that looks like a number is shown as one, where the original shows its text until the program has used it as a number. With `-M`, a whole number in a command keeps all its digits, where the original rounds it to PREC. The words of help are ours.
 
 A pattern of `fnmatch()` cannot name an equivalence class with accented letters, so \[\[=e=]] matches e alone.
 

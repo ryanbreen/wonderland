@@ -322,7 +322,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "environment-blank" | "environment-default-path" | "environment-copied-path"
                     | "reader-gone" | "signal-status" | "status-traditional" | "status-posix"
                     | "lint-files" | "left-open-at-end" | "module-revoutput"
-                    | "module-revtwoway"
+                    | "module-revtwoway" | "debug-restart"
             ),
             "top" => case.id == "inspect-shell",
             "run-parts" => matches!(

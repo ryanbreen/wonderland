@@ -1,0 +1,32 @@
+Restarting ...
+Starting program:
+3 three 0
+skip me 0
+4 four 0
+sum 0
+Program exited normally with exit value: 0
+before 100
+Restarting ...
+Starting program:
+3 three 0
+skip me 0
+4 four 0
+sum 0
+Program exited normally with exit value: 0
+after kept
+pipe piped
+Breakpoint 1 set at file `eval.awk', line 15
+Restarting ...
+Starting program:
+Stopping in Rule ...
+Breakpoint 1, main() at `eval.awk':15
+15          y = "ME" ~ /me/
+3 three 0
+Breakpoint 1, main() at `eval.awk':15
+15          y = "ME" ~ /me/
+skip me 1
+Breakpoint 1, main() at `eval.awk':15
+15          y = "ME" ~ /me/
+4 four 1
+sum 0
+Program exited normally with exit value: 0

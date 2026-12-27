@@ -94,6 +94,23 @@ pub(super) fn read(s: &[u8], context: Context) -> Exact {
 pub(super) fn constant(s: &str, context: Context) -> Exact {
     decimal(s.as_bytes(), b'.', context)
 }
+/// The number that a command of the debugger has as S, which can be hexadecimal. One without a
+/// fraction is a whole number however it is written, and has all its digits.
+pub(super) fn typed(s: &str, context: Context) -> Exact {
+    let n = if s.contains(['x', 'X']) {
+        from_any_base(s.as_bytes(), context)
+    } else {
+        constant(s, context)
+    };
+    if n.is_zero() && s.starts_with('-') {
+        return Exact::from(0).minus();
+    }
+    if n.has_fraction() {
+        n
+    } else {
+        n.int()
+    }
+}
 fn decimal(s: &[u8], point: u8, context: Context) -> Exact {
     let negative = s.first() == Some(&b'-');
     let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
@@ -420,13 +437,18 @@ impl Exact {
         if !self.has_fraction() {
             return self.digits();
         }
-        Text::Own(rounded(n, n.precision() * 3 / 10 + 2))
+        Text::Own(rounded(n, n.precision() * 3 / 10 + 2, Round::Nearest))
     }
     /// The number as a variable list shows it: a fraction has only the digits of a double.
-    pub(super) fn listed(&self) -> Text<'static> {
+    pub(super) fn listed(&self, round: Round) -> Text<'static> {
         match self {
-            Float(n) if n.is_finite() => Text::Own(rounded(n, 17)),
-            _ => self.digits(),
+            Whole { .. } => self.digits(),
+            Float(n) if n.is_finite() => Text::Own(rounded(n, 17, round)),
+            Float(n) => {
+                let sign = if n.is_negative() { "-" } else { "" };
+                let name = if n.is_nan() { "nan" } else { "inf" };
+                Text::Own([sign, name].concat().into_bytes())
+            }
         }
     }
 
@@ -684,9 +706,9 @@ pub(super) fn float(
     out.extend_from_slice(places);
     out.extend_from_slice(end.as_bytes());
 }
-fn rounded(n: &Float, digits: usize) -> Vec<u8> {
+fn rounded(n: &Float, digits: usize, round: Round) -> Vec<u8> {
     let mut text = Vec::new();
-    general(&mut text, n, b'g', digits, Round::Nearest, false);
+    general(&mut text, n, b'g', digits, round, false);
     text
 }
 fn general(

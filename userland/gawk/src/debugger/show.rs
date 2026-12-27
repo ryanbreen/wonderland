@@ -274,7 +274,10 @@ impl Debugger {
                 let params = &vm.code.functions[f].params;
                 let at = data::base(vm, level.depth);
                 let line = |i: usize| {
-                    let value = vm.stack.get(at + i).map_or_else(String::new, shown);
+                    let value = vm
+                        .stack
+                        .get(at + i)
+                        .map_or_else(String::new, |v| shown(v, vm.exact));
                     format!("{} = {value}", params[i])
                 };
                 match topic {

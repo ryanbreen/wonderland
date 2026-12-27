@@ -337,7 +337,8 @@ Stop when the value of ITEM changes, or for an array when it has more or fewer e
 that.
 .TP
 .B run, continue [N]
-Start the program, or start it again. Go on to the next stop, and pass this breakpoint N times.
+Start the program, or start it again, always in the folder where the session began. Go on to the next
+stop, and pass this breakpoint N times.
 .TP
 .B step [N], next [N], until [PLACE]
 Go on to the next line, N times. step goes into the functions that are called, and next runs them to
@@ -377,7 +378,8 @@ Write the commands that were typed to a file, run the commands of a file, descri
 The status is that of the program if it ran to its end, and 0 after quit if it did not. It is 2 when
 standard input ends without quit. At a terminal, lines are edited as in bash, Tab completes the names
 of commands, functions, and variables, and quit leaves the lines in .gawk_history and the options in
-\&.gawkrc of the current folder, for the next session there.
+\&.gawkrc of the folder where the session began, for the next session there. Only the user can read these
+files.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_TIME ", " LANG
@@ -420,10 +422,16 @@ original prints awk::gensub() as gensub(), which is another function there.
 .PP
 In the debugger, a condition and the text of eval that have an error are refused with a message, and
 the session goes on. The original can end or crash there, and also at return from a function that a sort
-calls to compare, which ours refuses. getline without a file, next, nextfile, exit, and return do nothing in eval but say so.
+calls to compare, which ours refuses. In eval and in a condition, next, nextfile, and exit do nothing but
+say so, also in the functions called there, and getline without a file says so and gives 0. A return
+outside of a function is refused in the same way.
 A watch of NR, FNR, or NF stops when a record is read, which the original passes over. Of a .gawkrc, only
-the lines with option count, and not outfile, because the folder can be someone else's. The words of help
-are ours.
+the lines with option count, and not outfile, because the folder can be someone else's. For the same reason,
+\&.gawk_history and .gawkrc are not written where a symbolic link, a file with a second name, or a file of
+another user has that name, and a warning says so. The original writes through a link.
+A value from the input that looks like a number is shown as one, where the original shows its text until the
+program has used it as a number. With \-M, a whole number in a command keeps all its digits, where the original
+rounds it to PREC. The words of help are ours.
 .PP
 A pattern of fnmatch() cannot name an equivalence class with accented letters, so [[=e=]] matches e
 alone.
