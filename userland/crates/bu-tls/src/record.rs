@@ -469,13 +469,14 @@ impl Traffic {
     }
     /// Put a record behind what is there already.
     pub(super) fn put(&mut self, out: &mut Vec<u8>, kind: u8, plain: &[u8]) -> io::Result<()> {
-        // The last record under worn keys asks for new ones, which TLS 1.2
-        // cannot do.
-        ensure(plain.len() <= 16384 && self.seq <= WORN)?;
         // Whoever sees the end of the last record knows the first vector of the next one in TLS
         // 1.0, and could test a guess with text that goes out right behind it. A record with one
         // byte before the others makes that vector one that nobody can know.
-        if kind == 23 && plain.len() > 1 && self.suite.version == Version::Tls10 {
+        let two = kind == 23 && plain.len() > 1 && self.suite.version == Version::Tls10;
+        // The last record under worn keys asks for new ones, which TLS 1.2
+        // cannot do.
+        ensure(plain.len() <= 16384 && self.seq + u64::from(two) <= WORN)?;
+        if two {
             let (first, rest) = plain.split_at(1);
             self.one(out, kind, first)?;
             return self.one(out, kind, rest);
@@ -611,5 +612,8 @@ fn a_full_record_becomes_two() {
         }
         assert_eq!((tx.seq, rx.seq), (count, count), "{version:?}");
         assert!(got == plain);
+        // Where the keys can seal one more record, there is no room for two.
+        tx.seq = WORN;
+        assert_eq!(tx.put(&mut out, 23, &plain).is_ok(), count == 1);
     }
 }

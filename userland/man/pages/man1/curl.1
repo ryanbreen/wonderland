@@ -856,6 +856,7 @@ The suites with AES-CCM, such as AES128-CCM and TLS_AES_128_CCM_SHA256, go out o
 has them, as with the original. Two kinds are weak, or little examined, and go out only when a word names just them.
 Those with Camellia need CAMELLIA or their own name, so that ALL and HIGH leave them out, where the original takes them in.
 Those with a short tag need AESCCM8, AESCCM, or their own name, such as TLS_AES_128_CCM_8_SHA256, and @SECLEVEL=0 in the list for TLS 1.2.
+ALL:@SECLEVEL=0 leaves them out too, where that of the original has them.
 Their tag has 8 bytes, which makes a forged record likelier to pass. There are none with ARIA or PSK.
 .TP
 .B \-\-curves LIST, \-\-sigalgs LIST
@@ -1739,7 +1740,7 @@ percent sign, and \en, \er, and \et for a new line, a carriage return, and a tab
 %{http_code}, %{response_code}, %{http_connect}, %{http_version}, %{method},
 %{scheme}, %{content_type}, %{redirect_url}, %{referer}, %{url}, %{urlnum},
 %{url_effective}, %{exitcode}, and %{errormsg} tell about the request and how it
-went. Before any response the status is 000. After a redirect, the URL has no password, which the original
+went. Before any response the status is 000. %{http_connect} is what a proxy answers to CONNECT, over HTTP/2 as well. After a redirect, the URL has no password, which the original
 shows in it, and in %{redirect_url} too.
 .IP \(bu 2
 %{url.PART} and %{urle.PART} give a part of the URL as given or as last fetched:
@@ -1842,6 +1843,8 @@ too, or its own certificate in
 .IP \(bu 2
 The original has more protocols: rtmpt, rtmpts, rtmpe, and rtmpte, which hide RTMP in HTTP or in a cipher that no one has published. A URL
 with one of them ends with status 1.
+.IP \(bu 2
+With an HTTPS proxy that speaks HTTP/2, %{http_connect} is the status that it gave, such as 200 or 403, where the original has 000.
 .IP \(bu 2
 For a file:// URL,
 .B \-r \-N
