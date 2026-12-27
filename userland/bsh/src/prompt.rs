@@ -23,7 +23,7 @@ use bu_sys::{
     terminal::{cc, lflag},
     terminal_attributes,
 };
-use std::{collections::VecDeque, fs, io, os::fd::AsFd, time::Duration};
+use std::{collections::VecDeque, fs, io, os::fd::AsFd, path::Path, time::Duration};
 
 /// The most commands that the history keeps.
 const MOST: usize = 1000;
@@ -164,8 +164,7 @@ impl Shell {
             return;
         };
         let name = path(&home).join(".bsh_history");
-        // A pipe or a device keeps no history, and to open a pipe can wait forever.
-        if fs::metadata(&name).is_ok_and(|about| !about.is_file()) {
+        if !keeps_history(&name) {
             return;
         }
         let text = fs::read(&name).unwrap_or_default();
@@ -177,7 +176,8 @@ impl Shell {
     }
     /// Add a line to the file before it runs, so that no end of the session loses it.
     fn record(&self, line: &[u8]) {
-        let Some(name) = self.history_file.borrow().clone() else {
+        let name = self.history_file.borrow().clone();
+        let Some(name) = name.filter(|name| keeps_history(name)) else {
             return;
         };
         let written = file::append(&name, &for_file(line)).and_then(|()| {
@@ -202,7 +202,7 @@ impl Shell {
         self.history.borrow_mut().clear();
         self.cleared.set(true);
         let name = self.history_file.borrow().clone();
-        let Some(name) = name.filter(|name| name.exists()) else {
+        let Some(name) = name.filter(|name| name.is_file()) else {
             return Ok(());
         };
         file::replace(&name, b"", None)
@@ -236,6 +236,12 @@ impl Shell {
             .filter(|name| !name.is_empty());
         format!("bsh {}> ", shown(name.unwrap_or(b"/"))).into()
     }
+}
+
+/// Whether the history can be under that name: in a regular file, or in one that is not there yet.
+/// A pipe or a device keeps none, and to open a pipe can wait forever.
+fn keeps_history(name: &Path) -> bool {
+    fs::metadata(name).map_or(true, |about| about.is_file())
 }
 
 /// A command as one line of the history file: a line break in it is `\n`, a carriage return
