@@ -2,7 +2,7 @@
 //! of them count for a connection.
 use crate::{
     keywords::{self, Fault, Found, Keyword, Values, Verdict, Words},
-    patterns,
+    patterns, steps,
 };
 use bu_ssh::config::{keyword, port_number, shown, words};
 use bu_sys::accounts;
@@ -520,6 +520,12 @@ impl Config {
             let line = format!("bad addr or host: {} ({why})", shown(host));
             return self.stop(line.into_bytes());
         }
+        let (said, left) = steps::check(self);
+        self.said.extend(said);
+        if !left {
+            let line = "AuthenticationMethods cannot be satisfied by enabled authentication methods";
+            return self.stop(line.into());
+        }
         Ok(())
     }
 
@@ -637,7 +643,7 @@ impl Config {
 }
 
 /// What the server asks of the configuration while it runs.
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 impl Config {
     /// The value of a keyword that has one word.
     pub fn word(&self, name: &str, to: Option<&Connection>) -> &[u8] {

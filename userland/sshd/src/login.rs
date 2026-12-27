@@ -1,15 +1,21 @@
-//! Logins with public keys (RFC 4252): each key that a client offers is held against the files
-//! of the account, and the one that is good signs the session.
+//! Logins (RFC 4252): what a client shows is held against the account, one step after the other,
+//! until a list of AuthenticationMethods is done. Keys are held against the files of the account
+//! here, and passwords against its entry in shadow(5) in `password.rs`.
 use crate::{
     access::{self, Judge, Offered, Owner},
     command,
     file::{group_names, Config, Connection},
     grant::Grant,
+    journal::{self, fault, note},
     keys::{fingerprint, kind},
-    note, server,
+    server,
+    steps::{Method, Steps},
 };
-use bu_accounts::{Account, Database};
-use bu_login::session;
+use bu_accounts::{parse::PasswordAge, Account, Database};
+use bu_login::{
+    session::{self, LoginDefs, Status},
+    su,
+};
 use bu_ssh::{
     certificate::{plain, Certificate},
     config::shown,
@@ -18,17 +24,24 @@ use bu_ssh::{
     wire::{Fields, Put},
     Error, Line,
 };
-use std::{fs, net::SocketAddr, path::Path, time::Instant};
+use std::{
+    fs,
+    net::SocketAddr,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const REQUEST: u8 = 50;
 const FAILURE: u8 = 51;
 const SUCCESS: u8 = 52;
 const BANNER: u8 = 53;
 const KEY_FITS: u8 = 60;
-/// The only method that can succeed here.
-const METHOD: &[u8] = b"publickey";
 /// The requests that one connection can make, whatever they ask.
 const REQUESTS: usize = 100;
+/// The shortest wait after a wrong password, also with FAIL_DELAY 0 in login.defs(5).
+const LEAST: Duration = Duration::from_millis(500);
+/// nologin(5).
+const NOLOGIN: &str = "/etc/nologin";
 
 /// The two ends of a connection.
 #[derive(Clone, Copy)]
@@ -58,13 +71,15 @@ pub struct Login {
     pub account: Account,
     pub to: Connection,
     pub grant: Grant,
+    /// The password is too old, and a session is there to change it and for nothing else.
+    pub stale: bool,
 }
 /// Why no one has.
 pub enum Failed {
     Line(Error),
     /// RefuseConnection keeps the user out.
     Refused,
-    /// Nobody may log in now.
+    /// The account is closed, or nobody may log in now.
     Closed,
     /// The client had its tries.
     Many,
@@ -75,18 +90,56 @@ impl From<Error> for Failed {
     }
 }
 
-/// What decides about the keys, and how the client has done until now.
+/// What decides about a login, and how the client has done until now.
 pub struct Gate<'a> {
     pub config: &'a Config,
     pub ends: Ends,
     /// When the time for the login is over.
     end: Option<Instant>,
-    /// The last user who was refused.
+    /// The last user who was refused, for btmp(5), if that does not have it yet.
     pub user: Option<String>,
     failures: u32,
+    /// When the check of the last password began.
+    pub(crate) began: Option<Instant>,
+    /// The keys that were a step of this login. One cannot be another step.
+    used: Vec<Vec<u8>>,
 }
 
-fn message(number: u8, parts: &[&[u8]]) -> Vec<u8> {
+/// Who asks to log in, and what the configuration says about that.
+pub(crate) struct Asker {
+    pub user: String,
+    pub to: Connection,
+    /// Why the user cannot log in, whatever comes, as the log says it once.
+    known: Option<String>,
+}
+impl Asker {
+    /// The name for a line of the log. One that cannot log in is marked, as in the original.
+    fn shown(&self) -> String {
+        let mark = if self.known.is_some() {
+            "invalid user "
+        } else {
+            ""
+        };
+        format!("{mark}{}", shown(self.user.as_bytes()))
+    }
+}
+/// What became of a request to log in.
+pub(crate) enum Answer {
+    /// The key would do, and this says so.
+    Fits(Vec<u8>),
+    /// A step is done, with this for the log.
+    Good {
+        status: Status,
+        grant: Option<Grant>,
+        how: String,
+    },
+    /// It is not, for this reason.
+    Bad(String),
+    /// Another request came in the place of an answer.
+    Left(Vec<u8>),
+}
+
+pub(crate) fn message(number: u8, parts: &[&[u8]]) -> Vec<u8> {
     let mut out = vec![number];
     parts.iter().for_each(|part| out.string(part));
     out
@@ -108,6 +161,8 @@ impl<'a> Gate<'a> {
             end,
             user: None,
             failures: 0,
+            began: None,
+            used: Vec::new(),
         }
     }
 
@@ -116,24 +171,67 @@ impl<'a> Gate<'a> {
         self.failures > 0
     }
 
+    /// Where the client is, as the lines of the original have it, which other programs read.
+    fn from(&self) -> String {
+        format!("{} port {} ssh2", self.ends.peer.ip(), self.ends.peer.port())
+    }
+
+    /// The account, if it and the configuration let this user log in at all.
+    pub(crate) fn candidate(&self, asker: &Asker) -> Result<Status, String> {
+        let status = session::inspect(Path::new("/"), &asker.user)?;
+        let own = bu_sys::user_ids().1;
+        if own != 0 && own != status.entry.account.uid {
+            let why = "this server is not root's, and lets in only the account that runs it";
+            return Err(why.into());
+        }
+        if !status.shell_listed {
+            let user = &asker.user;
+            return Err(format!(
+                "User {user} not allowed because the login shell is not listed in /etc/shells"
+            ));
+        }
+        match access::refusal(self.config, &asker.to) {
+            Some(why) => Err(why),
+            None => Ok(status),
+        }
+    }
+    /// Whether PermitRootLogin lets the account in by this method, with a key that has a command
+    /// of its own or without one. It is about root alone.
+    pub(crate) fn root(
+        &self,
+        asker: &Asker,
+        account: &Account,
+        method: Method,
+        forced: bool,
+    ) -> Result<(), String> {
+        let may = account.uid != 0
+            || match self.config.word("permitrootlogin", Some(&asker.to)) {
+                b"yes" => true,
+                b"without-password" => method == Method::Key,
+                b"forced-commands-only" => method == Method::Key && forced,
+                _ => false,
+            };
+        may.then_some(())
+            .ok_or_else(|| "PermitRootLogin keeps root out".into())
+    }
+
     /// Whether the user may log in with the key, and what the key is good for.
     fn decide(
         &self,
-        to: &Connection,
-        user: &str,
+        asker: &Asker,
         algorithm: &[u8],
         key: &[u8],
-    ) -> Result<(Account, Grant), String> {
-        let account = session::validate(Path::new("/"), user)?.account;
-        may_log_in(&account)?;
-        if let Some(why) = access::refusal(self.config, to) {
-            return Err(why);
-        }
+    ) -> Result<(Status, Grant), String> {
+        let status = self.candidate(asker)?;
+        let account = &status.entry.account;
         if !serve::known(algorithm) {
             return Err(format!("no signatures of the kind {}", shown(algorithm)));
         }
         let offered = Offered::read(algorithm, key)?;
-        if let Some(why) = access::unwanted(self.config, to, &offered) {
+        if self.used.contains(&offered.key) {
+            return Err("the key was a step of this login already".into());
+        }
+        if let Some(why) = access::unwanted(self.config, &asker.to, &offered) {
             return Err(why);
         }
         let owner = Owner {
@@ -143,7 +241,7 @@ impl<'a> Gate<'a> {
         };
         let judge = Judge {
             config: self.config,
-            to,
+            to: &asker.to,
             owner,
             offered,
             ends: [self.ends.local, self.ends.peer],
@@ -152,13 +250,14 @@ impl<'a> Gate<'a> {
         };
         let mut faults = Vec::new();
         if let Some(grant) = judge.grant(&mut faults) {
-            return Ok((account, grant));
+            self.root(asker, account, Method::Key, grant.command.is_some())?;
+            return Ok((status, grant));
         }
         faults.push("no such authorized key".into());
         Err(faults.join("; "))
     }
 
-    /// Take requests until one of them logs the user in.
+    /// Take requests until the steps of one of them log the user in.
     pub fn run(&mut self, line: &mut Server<Line>) -> Result<Login, Failed> {
         let wrong = |what| Failed::Line(Error::Wrong(what));
         let first = line.recv()?;
@@ -167,89 +266,214 @@ impl<'a> Gate<'a> {
             return Err(wrong("a request for another service than the login"));
         }
         line.say(&message(SERVICE_ACCEPT, &[b"ssh-userauth"]))?;
-        let mut name: Option<Vec<u8>> = None;
-        for nth in 0..REQUESTS {
-            let request = line.recv()?;
+        let mut begun: Option<(Vec<u8>, Asker, Steps)> = None;
+        let mut granted: Option<Grant> = None;
+        let mut next = None;
+        for _ in 0..REQUESTS {
+            let mut request = match next.take() {
+                Some(request) => request,
+                None => line.recv()?,
+            };
             if request[0] != REQUEST {
                 return Err(wrong("something else than a request to log in"));
             }
             let mut fields = Fields(&request[1..]);
-            let (user, service, method) = (fields.string()?, fields.string()?, fields.string()?);
-            if service != b"ssh-connection" || name.as_ref().is_some_and(|name| name != user) {
+            let (user, service, name) = (fields.string()?, fields.string()?, fields.string()?);
+            let same = begun.as_ref().is_none_or(|(old, ..)| old == user);
+            if service != b"ssh-connection" || !same {
                 leave(line, 2, "Change of username or service not allowed");
                 return Err(wrong("another user than before"));
             }
-            name.get_or_insert_with(|| user.to_vec());
-            let user = String::from_utf8_lossy(user).into_owned();
-            let to = self.ends.of(&user);
-            let peer = self.ends.peer;
-            if nth == 0 {
-                if self.config.says_yes("refuseconnection", Some(&to)) {
-                    bu_sys::eprintln!(
-                        "sshd: administratively prohibited connection for {user:?} from {peer}"
-                    );
-                    self.user = Some(user);
-                    return Err(Failed::Refused);
-                }
-                let kinds = self.config.word("pubkeyacceptedalgorithms", Some(&to));
-                line.takes(server::signatures(kinds).as_bytes())?;
-                self.greet(line, &to)?;
+            if begun.is_none() {
+                let asker = self.begin(line, user)?;
+                let steps = Steps::new(self.config, &asker.to);
+                begun = Some((user.to_vec(), asker, steps));
             }
-            // The client asks with this what there is.
-            if method == b"none" {
-                line.say(&failure())?;
-                continue;
-            }
-            let answer = if method == METHOD {
-                self.key(line.session(), &user, &to, &request, fields)?
-            } else {
-                let method = String::from_utf8_lossy(method);
-                note!(
-                    "sshd: refused method '{}' for '{}'",
-                    method.escape_debug(),
-                    user.escape_debug()
-                );
-                None
+            let Some((_, asker, steps)) = &mut begun else {
+                return Err(wrong("nothing"));
             };
-            match answer {
-                Some(Answer::Fits(reply)) => {
+            let method = Method::named(name);
+            let answer = match method.filter(|method| steps.takes(*method)) {
+                Some(method) if !steps.has(method) => {
+                    Answer::Bad("the server does not have what AuthenticationMethods names".into())
+                }
+                Some(Method::Nothing) => self.nothing(asker),
+                Some(Method::Key) => self.key(line.session(), asker, &request, fields)?,
+                Some(Method::Password) => self.password(asker, fields)?,
+                Some(Method::Interactive) => self.interactive(line, asker)?,
+                None => Answer::Bad(format!("refused method '{}'", shown(name))),
+            };
+            let asked = steps.takes(method.unwrap_or(Method::Nothing));
+            let secret = matches!(method, Some(Method::Password | Method::Interactive));
+            if secret {
+                bu_sys::wipe(&mut request);
+            }
+            let answer = match answer {
+                Answer::Fits(reply) => {
                     line.say(&reply)?;
                     continue;
                 }
-                Some(Answer::In(account, grant)) => {
-                    // The file says why nobody may log in now, such as before the system goes
-                    // down. One that the server cannot read keeps them out all the same.
-                    let closed = Path::new("/etc/nologin");
-                    if account.uid != 0 && closed.exists() {
-                        bu_sys::eprintln!("sshd: login of {user:?} refused: /etc/nologin exists");
-                        let text = fs::read(closed).unwrap_or_default();
-                        line.say(&message(BANNER, &[&text, b""]))?;
-                        leave(line, 14, "Logins are not allowed now");
-                        self.user = Some(user);
-                        return Err(Failed::Closed);
-                    }
-                    line.say(&[SUCCESS])?;
-                    line.enter();
-                    self.user = None;
-                    return Ok(Login { account, to, grant });
+                Answer::Left(request) => {
+                    next = Some(request);
+                    continue;
                 }
-                None => {}
+                Answer::Good { status, grant, how } => {
+                    let both = match (granted.take(), grant) {
+                        (Some(old), Some(new)) => old.along(new).map(Some),
+                        (old, new) => Ok(old.or(new)),
+                    };
+                    let status = su::current(status);
+                    both.and_then(|both| {
+                        granted = both;
+                        Ok((status?, how))
+                    })
+                }
+                Answer::Bad(why) => Err(why),
+            };
+            // A client asks with this what there is.
+            if method == Some(Method::Nothing) && answer.is_err() {
+                line.say(&failure(steps, false))?;
+                continue;
             }
+            let shut = match &answer {
+                Err(why) if [su::EXPIRED, su::LAPSED].contains(&&**why) => {
+                    Some((format!("{}\n", su::CLOSED).into_bytes(), why.as_str()))
+                }
+                // The file says why nobody may log in now, such as before the system goes down.
+                // One that the server cannot read keeps them out all the same.
+                Ok((status, _)) if status.entry.account.uid != 0 && Path::new(NOLOGIN).exists() => {
+                    let text = fs::read(NOLOGIN).unwrap_or_default();
+                    Some((text, "/etc/nologin exists"))
+                }
+                _ => None,
+            };
+            if let Some((text, why)) = shut {
+                note!("sshd: login of {:?} refused: {why}", asker.user);
+                line.say(&message(BANNER, &[&text, b""]))?;
+                leave(line, 14, "No login to this account now");
+                self.user = Some(asker.user.clone());
+                return Err(Failed::Closed);
+            }
+            let why = match (answer, method) {
+                (Ok((status, how)), Some(method)) => {
+                    let what = match method {
+                        Method::Interactive => "keyboard-interactive/pam",
+                        _ => method.name(),
+                    };
+                    let what = format!("{what} for {} from {}{how}", asker.shown(), self.from());
+                    if steps.done(method) {
+                        note!("Accepted {what}");
+                        let (_, asker, _) = begun.take().ok_or(wrong("nothing"))?;
+                        return self.enter(line, asker, status, granted.unwrap_or_default());
+                    }
+                    note!("Partial {what}");
+                    line.say(&failure(steps, true))?;
+                    continue;
+                }
+                (Ok(_), None) => String::new(),
+                (Err(why), _) => why,
+            };
             self.failures += 1;
-            let many = self.failures >= self.config.number("maxauthtries", Some(&to));
-            if many {
-                bu_sys::eprintln!(
-                    "sshd: too many authentication failures for {user:?} from {peer}"
+            self.refuse(asker, &why, secret && asked, method);
+            if self.failures >= self.config.number("maxauthtries", Some(&asker.to)) {
+                let user = &asker.user;
+                note!(
+                    "sshd: too many authentication failures for {user:?} from {}",
+                    self.ends.peer
                 );
                 leave(line, 2, "Too many authentication failures");
-            }
-            self.user = Some(user);
-            if many {
                 return Err(Failed::Many);
             }
-            line.say(&failure())?;
+            line.say(&failure(steps, false))?;
         }
         Err(wrong("too many requests to log in"))
+    }
+
+    /// The first request, which says who the user is.
+    fn begin(&mut self, line: &mut Server<Line>, user: &[u8]) -> Result<Asker, Failed> {
+        let user = String::from_utf8_lossy(user).into_owned();
+        let to = self.ends.of(&user);
+        journal::level(self.config, Some(&to));
+        let mut asker = Asker {
+            user,
+            to,
+            known: None,
+        };
+        let peer = self.ends.peer;
+        if self.config.says_yes("refuseconnection", Some(&asker.to)) {
+            note!(
+                "sshd: administratively prohibited connection for {:?} from {peer}",
+                asker.user
+            );
+            self.user = Some(asker.user);
+            return Err(Failed::Refused);
+        }
+        let from = format!("{} port {}", peer.ip(), peer.port());
+        if asker.to.invalid {
+            note!("Invalid user {} from {from}", shown(asker.user.as_bytes()));
+        }
+        asker.known = self.candidate(&asker).err();
+        if let Some(why) = asker.known.as_ref().filter(|_| !asker.to.invalid) {
+            note!("{why}");
+        }
+        let kinds = self.config.word("pubkeyacceptedalgorithms", Some(&asker.to));
+        line.takes(server::signatures(kinds).as_bytes())?;
+        self.greet(line, &asker.to)?;
+        Ok(asker)
+    }
+
+    /// The last step is done.
+    fn enter(
+        &mut self,
+        line: &mut Server<Line>,
+        asker: Asker,
+        status: Status,
+        mut grant: Grant,
+    ) -> Result<Login, Failed> {
+        let stale = status.age == PasswordAge::ChangeRequired;
+        let account = status.entry.account;
+        if let Some(notice) = &status.notice {
+            let text = format!("{notice}\n");
+            line.say(&message(BANNER, &[text.as_bytes(), b""]))?;
+        }
+        if stale {
+            grant.close();
+        }
+        line.say(&[SUCCESS])?;
+        line.enter();
+        self.user = None;
+        Ok(Login {
+            account,
+            to: asker.to,
+            grant,
+            stale,
+        })
+    }
+
+    /// Record a try that failed. After a wrong password the client waits, and as long for a name
+    /// that is no account's.
+    fn refuse(&mut self, asker: &Asker, why: &str, secret: bool, method: Option<Method>) {
+        let (user, peer) = (&asker.user, self.ends.peer);
+        if asker.known.as_deref() != Some(why) && why != "password" {
+            note!("sshd: login of {user:?} from {peer} refused: {why}");
+        }
+        self.user = Some(user.clone());
+        if !secret {
+            return;
+        }
+        let what = match method {
+            Some(Method::Interactive) => "keyboard-interactive/pam",
+            _ => "password",
+        };
+        note!("Failed {what} for {} from {}", asker.shown(), self.from());
+        server::record_refusal(peer, user, Some(why));
+        // It has its record.
+        self.user = None;
+        // The check is a part of the wait, so that how long it took does not show whether there
+        // is such an account, and how its password is kept.
+        let wait = Duration::from_secs(LoginDefs::read(Path::new("/")).fail_delay.into());
+        let since = self.began.map_or(wait, |began| began.elapsed());
+        std::thread::sleep(wait.max(LEAST).saturating_sub(since));
     }
 
     /// The text of Banner, before anything else about the login.
@@ -257,13 +481,10 @@ impl<'a> Gate<'a> {
         let Some(file) = self.config.given("banner", Some(to)) else {
             return Ok(());
         };
-        if file == b"none" {
-            return Ok(());
-        }
         match fs::read(bu_sys::os_str(file)) {
             Ok(text) => line.say(&message(BANNER, &[&text, b""])),
             Err(e) => {
-                bu_sys::eprintln!("sshd: {}: {}", shown(file), bu_diag::file_error(&e));
+                fault!("sshd: {}: {}", shown(file), bu_diag::file_error(&e));
                 Ok(())
             }
         }
@@ -271,26 +492,20 @@ impl<'a> Gate<'a> {
 
     /// A key (section 7), which comes with a signature or to find out whether one would help.
     fn key(
-        &self,
+        &mut self,
         session: &[u8],
-        user: &str,
-        to: &Connection,
+        asker: &Asker,
         request: &[u8],
         mut fields: Fields,
-    ) -> Result<Option<Answer>, Error> {
+    ) -> Result<Answer, Error> {
         let signed = fields.flag()?;
         let (algorithm, key) = (fields.string()?, fields.string()?);
-        let peer = self.ends.peer;
-        let (account, grant) = match self.decide(to, user, algorithm, key) {
+        let (status, grant) = match self.decide(asker, algorithm, key) {
             Ok(found) => found,
-            Err(why) => {
-                note!("sshd: login of {user:?} from {peer} refused: {why}");
-                return Ok(None);
-            }
+            Err(why) => return Ok(Answer::Bad(why)),
         };
         if !signed {
-            let reply = message(KEY_FITS, &[algorithm, key]);
-            return Ok(Some(Answer::Fits(reply)));
+            return Ok(Answer::Fits(message(KEY_FITS, &[algorithm, key])));
         }
         // The signature covers the session, and the request up to itself.
         let covered = &request[..request.len() - fields.0.len()];
@@ -302,43 +517,32 @@ impl<'a> Gate<'a> {
         let certificate = Certificate::read(key).ok();
         let own = certificate.as_ref().map_or(key, |c| &c.key);
         if !serve::signed(own, plain(algorithm), &told, signature) {
-            note!("sshd: login of {user:?} from {peer} refused: a wrong signature");
-            return Ok(None);
+            return Ok(Answer::Bad("a wrong signature".into()));
         }
-        let mut how = format!("{} {}", kind(own), fingerprint(own));
-        if let Some(own) = &certificate {
-            how += &format!(
-                ", certificate \"{}\" (serial {}) of the authority {}",
-                shown(own.id),
-                own.serial,
-                fingerprint(own.authority)
-            );
-        }
-        note!("sshd: accepted publickey for {user} from {peer}: {how}");
-        Ok(Some(Answer::In(account, grant)))
+        self.used.push(own.to_vec());
+        let how = match &certificate {
+            Some(all) => format!(
+                ": {}-CERT {} ID {} (serial {}) CA {} {}",
+                kind(own),
+                fingerprint(own),
+                shown(all.id),
+                all.serial,
+                kind(all.authority),
+                fingerprint(all.authority)
+            ),
+            None => format!(": {} {}", kind(own), fingerprint(own)),
+        };
+        Ok(Answer::Good {
+            status,
+            grant: Some(grant),
+            how,
+        })
     }
-}
-enum Answer {
-    Fits(Vec<u8>),
-    In(Account, Grant),
-}
-fn failure() -> Vec<u8> {
-    let mut reply = message(FAILURE, &[METHOD]);
-    reply.push(0);
-    reply
 }
 
-/// Root never logs in, and a server that is not root's has only its own account.
-fn may_log_in(account: &Account) -> Result<(), String> {
-    let own = bu_sys::user_ids().1;
-    if account.uid == 0 {
-        return Err(format!(
-            "{:?} has uid 0, and root does not log in over SSH",
-            account.name
-        ));
-    }
-    if own != 0 && own != account.uid {
-        return Err("this server is not root's, and lets in only the account that runs it".into());
-    }
-    Ok(())
+/// What is left to do, and whether the last request was a step on the way.
+fn failure(steps: &Steps, partial: bool) -> Vec<u8> {
+    let mut reply = message(FAILURE, &[steps.offers().as_bytes()]);
+    reply.push(partial.into());
+    reply
 }

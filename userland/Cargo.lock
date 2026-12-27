@@ -1807,6 +1807,7 @@ dependencies = [
  "bu-inet",
  "bu-netcfg",
  "bu-sys",
+ "bu-syslog",
 ]
 
 [[package]]
@@ -6764,7 +6765,6 @@ dependencies = [
  "bu-inet",
  "bu-ssh",
  "bu-sys",
- "bu-syslog",
 ]
 
 [[package]]
@@ -6830,6 +6830,7 @@ dependencies = [
  "bu-diag",
  "bu-inet",
  "bu-login",
+ "bu-shadow",
  "bu-ssh",
  "bu-sys",
  "bu-time",

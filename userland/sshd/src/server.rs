@@ -9,10 +9,12 @@
 //!   Ed25519 key from the kernel's random pool on the first start that finds none. On a persistent
 //!   install a new key is also kept in the machine state store, from which init restores it into
 //!   each later generation's `/etc/ssh` (`libbreenix::ssh::machine_state`).
-//! - Logins are publickey only, against the files of AuthorizedKeysFile (`access.rs`). There is no
-//!   password login, unknown users are refused, and root does not log in.
-//! - A PTY session is in utmp, wtmp, and lastlog while it runs, and a connection that ends without
-//!   a key the account authorizes is in btmp.
+//! - Logins are held against the files of AuthorizedKeysFile (`access.rs`) and against the
+//!   passwords of the accounts (`password.rs`), in the steps of AuthenticationMethods.
+//! - A PTY session is in utmp, wtmp, and lastlog while it runs. Each wrong password is in btmp, and
+//!   so is a connection that ends without a key the account authorizes.
+//! - The log goes to syslog(3), or to standard error with -e, -E, or no log of the system
+//!   (`journal.rs`).
 //! - A connection has LoginGraceTime to log in, and MaxStartups limits how many can be waiting to
 //!   (`door.rs`), and PerSourcePenalties how soon one can come again after a bad one
 //!   (`penalty.rs`).
@@ -26,10 +28,10 @@ use crate::{
     connection::Connection,
     door::{Door, Event, Limits, ENDS},
     file::Config,
+    journal::{self, fault, note},
     keys::{self, Loaded},
     log,
     login::{Ends, Failed, Gate, Login},
-    note,
     penalty::{Cause, Penalties},
     pid::PidFile,
     report,
@@ -64,8 +66,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Record a refused connection, which has no terminal.
-fn record_refusal(peer: SocketAddr, user: &str) {
+/// Record a refused connection, which has no terminal. With a reason it is in the log of the
+/// logins too.
+pub fn record_refusal(peer: SocketAddr, user: &str, why: Option<&str>) {
     if bu_sys::user_ids().1 != 0 {
         return;
     }
@@ -73,7 +76,24 @@ fn record_refusal(peer: SocketAddr, user: &str) {
     let origin = origin("ssh:notty", peer.ip(), &host);
     let records = Store(Path::new("/"));
     if let Err(error) = records.refused(&origin, std::process::id(), user.as_bytes()) {
-        bu_sys::eprintln!("sshd: btmp: {}", bu_diag::file_error(&error));
+        fault!("sshd: btmp: {}", bu_diag::file_error(&error));
+    }
+    if let Some(why) = why {
+        record_login(user, Some(&why.replace(' ', "-")));
+    }
+}
+/// Leave a line in the log of the logins, as su(1) and login(1) do.
+fn record_login(user: &str, refused: Option<&str>) {
+    let record = bu_accounts::session::Record {
+        program: "sshd",
+        user,
+        target: user,
+        tty: "-",
+        refused,
+        cmd: "",
+    };
+    if let Err(why) = bu_accounts::log(Path::new("/"), &record) {
+        fault!("sshd: auth log: {why}");
     }
 }
 
@@ -255,10 +275,7 @@ impl Origin {
 
 pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     let logged = settings.log.is_some();
-    if logged {
-        // The notes are a part of the log.
-        let _ = bu_sys::launch::redirect(&std::io::stderr(), 1);
-    }
+    journal::open(&settings);
     let addresses = settings.listen();
     let anywhere = settings.listens_anywhere();
     #[cfg(target_os = "breenix")]
@@ -336,20 +353,20 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
             Ok(Event::Stop(signal::SIGHUP)) => {
-                bu_sys::eprintln!("Received SIGHUP; restarting.");
+                fault!("Received SIGHUP; restarting.");
                 let hangups = caught(signal::SIGHUP);
                 // The new configuration can have another one.
                 drop(pid_file.take());
                 let why = origin.start(&door.hand_over());
                 door.stay(hangups);
-                bu_sys::eprintln!(
+                fault!(
                     "sshd: cannot start again, and goes on with the old settings: {why}"
                 );
                 pid_file = write_pid();
                 continue;
             }
             Ok(Event::Stop(signal)) => {
-                bu_sys::eprintln!("Received signal {signal}; terminating.");
+                fault!("Received signal {signal}; terminating.");
                 return match signal {
                     signal::SIGTERM => Ok(()),
                     _ => Err(Exit(255)),
@@ -363,7 +380,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
                 let cause = end.status.and_then(cause);
                 if let (Some(cause), Some(all)) = (cause, &mut door.penalties) {
                     if let Some(time) = all.add(from.ip(), cause, Instant::now()) {
-                        bu_sys::eprintln!(
+                        fault!(
                             "sshd: connections from {} are refused for {} seconds: {}",
                             from.ip(),
                             time.as_secs(),
@@ -374,7 +391,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
                 continue;
             }
             Err(error) => {
-                bu_sys::eprintln!("sshd: accept: {}", bu_diag::file_error(&error));
+                fault!("sshd: accept: {}", bu_diag::file_error(&error));
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -392,7 +409,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         let (waiting, login) = match std::io::pipe() {
             Ok(ends) => ends,
             Err(error) => {
-                bu_sys::eprintln!("sshd: pipe: {}", bu_diag::file_error(&error));
+                fault!("sshd: pipe: {}", bu_diag::file_error(&error));
                 continue;
             }
         };
@@ -408,7 +425,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
                 drop((client, login));
                 door.count(waiting, from, pid);
             }
-            Err(error) => bu_sys::eprintln!("sshd: fork: {}", bu_diag::file_error(&error)),
+            Err(error) => fault!("sshd: fork: {}", bu_diag::file_error(&error)),
         }
     }
 }
@@ -444,14 +461,14 @@ fn serve_client(
         Ok(ready) => ready,
         Err(error) => {
             let why = bu_diag::file_error(&error);
-            bu_sys::eprintln!("sshd: connection setup failed: {why}");
+            fault!("sshd: connection setup failed: {why}");
             return 255;
         }
     };
     let mut line = match Server::open(line, terms(config, keys)) {
         Ok(line) => line,
         Err(error) => {
-            bu_sys::eprintln!("sshd: no session with {peer}: {}", reason(&error));
+            fault!("sshd: no session with {peer}: {}", reason(&error));
             return if late(&error) {
                 Cause::Late
             } else {
@@ -461,14 +478,19 @@ fn serve_client(
         }
     };
     let mut gate = Gate::new(config, ends, end);
-    let Login { account, to, grant } = match gate.run(&mut line) {
+    let Login {
+        account,
+        to,
+        grant,
+        stale,
+    } = match gate.run(&mut line) {
         Ok(login) => login,
         Err(failed) => {
             if let Failed::Line(error) = &failed {
-                bu_sys::eprintln!("sshd: no login from {peer}: {}", reason(error));
+                fault!("sshd: no login from {peer}: {}", reason(error));
             }
             if let Some(user) = &gate.user {
-                record_refusal(peer, user);
+                record_refusal(peer, user, None);
             }
             let cause = match failed {
                 Failed::Closed => return 255,
@@ -484,17 +506,7 @@ fn serve_client(
     note!("sshd: authenticated user '{}'", account.name);
     let _ = login.write_all(&[1]);
     if bu_sys::user_ids().1 == 0 {
-        let record = bu_accounts::session::Record {
-            program: "sshd",
-            user: &account.name,
-            target: &account.name,
-            tty: "-",
-            refused: None,
-            cmd: "",
-        };
-        if let Err(why) = bu_accounts::log(Path::new("/"), &record) {
-            bu_sys::eprintln!("sshd: auth log: {why}");
-        }
+        record_login(&account.name, None);
     }
     let limit = config.renewal(Some(&to)).0;
     if limit > 0 {
@@ -510,6 +522,7 @@ fn serve_client(
         own,
         rules,
         barred,
+        stale,
     };
     let mut connection = Connection::new(line, &visit);
     match connection.run() {
@@ -525,7 +538,7 @@ fn serve_client(
         }
         Err(error) => {
             let user = &visit.account.name;
-            bu_sys::eprintln!(
+            fault!(
                 "sshd: connection of '{user}' from {peer}: {}",
                 reason(&error)
             );
@@ -565,7 +578,11 @@ fn reason(error: &Error) -> String {
 mod breenix {
     use super::{log, report, tell, Arc, Door, Duration, Exit, Instant, Key, Path};
     use super::{PathBuf, SocketAddr, TcpStream};
-    use crate::{config, note, peer};
+    use crate::{
+        config,
+        journal::{fault, note},
+        peer,
+    };
     use bu_sys::signal::{self, SIGTERM};
     use libbreenix::ssh::{host_keys, machine_state};
 
@@ -651,7 +668,7 @@ mod breenix {
             Ok(true) => note!("sshd: host key kept in the machine state store"),
             Ok(false) => {}
             Err(why) => {
-                bu_sys::eprintln!("sshd: host key not kept in the machine state store: {why}");
+                fault!("sshd: host key not kept in the machine state store: {why}");
             }
         }
         Ok(key)

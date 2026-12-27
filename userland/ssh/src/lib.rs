@@ -17,7 +17,6 @@ mod place;
 mod reach;
 mod share;
 mod show;
-mod system;
 mod terminal;
 #[cfg(test)]
 mod tests;

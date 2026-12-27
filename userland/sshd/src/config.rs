@@ -5,7 +5,10 @@ use crate::{
     file::{Config, Connection},
     log, report, Exit,
 };
-use bu_ssh::config::{port_number, seconds, shown};
+use bu_ssh::{
+    config::{port_number, seconds, shown},
+    log::Level,
+};
 use std::{
     ffi::OsString,
     fs, io,
@@ -110,6 +113,10 @@ pub struct Settings {
     pub task: Task,
     /// The -E file.
     pub log: Option<PathBuf>,
+    /// Whether the log goes to standard error, or to that file, and not to the system's.
+    pub shown: bool,
+    /// What the log has, whatever the configuration says.
+    pub level: Option<Level>,
     /// The -f file. Without it, the default file is read when it exists.
     file: Option<PathBuf>,
     /// -h files, which replace the HostKey lines.
@@ -197,9 +204,13 @@ pub enum Request {
     ConfinedSftp(Vec<Vec<u8>>),
 }
 
+/// The version comes with it, and the name in it that scripts look for, such as the one in Debian
+/// that starts the server.
 fn usage(first: &[u8]) -> Exit {
     log(&[first], 1);
-    report(&[USAGE], 1)
+    let version = bu_diag::version_line("sshd", env!("CARGO_PKG_VERSION"));
+    let version = format!("{version}, compatible with OpenSSH 10.0");
+    report(&[version.as_bytes(), USAGE], 1)
 }
 
 /// The parts of a connection that one -C gives.
@@ -248,6 +259,8 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
     let mut settings = Settings {
         foreground: false,
         log: None,
+        shown: false,
+        level: None,
         task: Task::Serve,
         file: None,
         command_keys: Vec::new(),
@@ -319,8 +332,11 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                 b'4' => family = Some("AddressFamily inet".into()),
                 b'6' => family = Some("AddressFamily inet6".into()),
                 b'D' => settings.foreground = true,
-                b'e' => {}
-                b'q' => crate::QUIET.store(true, Ordering::Relaxed),
+                b'e' => settings.shown = true,
+                b'q' => {
+                    settings.level = Some(Level::Quiet);
+                    crate::QUIET.store(true, Ordering::Relaxed);
+                }
                 b'G' => settings.task = Task::ShowAlone,
                 b'T' => {
                     shows = true;
@@ -346,7 +362,10 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                     match flag {
                         b'C' => connection(settings.connection.get_or_insert_default(), &value)?,
                         b'c' => settings.options.push(certificate(path(value))),
-                        b'E' => settings.log = Some(path(value)),
+                        b'E' => {
+                            settings.log = Some(path(value));
+                            settings.shown = true;
+                        }
                         b'f' => settings.file = Some(path(value)),
                         b'g' => match seconds(&value) {
                             Some(time) => grace = Some(format!("LoginGraceTime {time}")),
@@ -621,7 +640,7 @@ pub mod tests {
             )
             .replace(
                 "authenticationmethods any",
-                "authenticationmethods publickey",
+                "authenticationmethods publickey,password publickey",
             );
         assert_eq!(shown(text), expected);
         let none = shown("PubkeyAcceptedAlgorithms sk-*");

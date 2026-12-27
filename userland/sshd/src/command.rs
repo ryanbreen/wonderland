@@ -2,6 +2,7 @@
 //! a login on their standard output.
 use crate::{
     access::{check_path, Call},
+    journal::fault,
     session::fresh_signals,
 };
 use bu_accounts::{Account, Database};
@@ -49,7 +50,7 @@ pub fn run(call: &Call, each: &mut dyn FnMut(&[u8])) -> Result<(), String> {
         Fork::Child => {
             drop(out);
             let why = become_it(call, &path, &account, end);
-            bu_sys::eprintln!("sshd: {name}: {why}");
+            fault!("sshd: {name}: {why}");
             exit(255)
         }
         Fork::Parent(pid) => pid,

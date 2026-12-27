@@ -4,6 +4,7 @@
 use crate::{
     door::listen,
     grant,
+    journal::fault,
     session::{self, Visit},
 };
 use bu_accounts::Account;
@@ -69,7 +70,7 @@ struct Reach<'a> {
 impl<'a> Reach<'a> {
     fn new(visit: &'a Visit<'a>) -> io::Result<Self> {
         let root = visit.confinement().map_err(|why| {
-            bu_sys::eprintln!(
+            fault!(
                 "sshd: forwarding for '{}' refused: {why}",
                 visit.account.name
             );
@@ -92,7 +93,7 @@ impl<'a> Reach<'a> {
                     Err(error) => error.raw_os_error().unwrap_or(FAULT),
                 },
                 Err(why) => {
-                    bu_sys::eprintln!("sshd: {why}");
+                    fault!("sshd: {why}");
                     FAULT
                 }
             }),
@@ -259,7 +260,7 @@ fn refused(visit: &Visit, what: &str, place: &[u8], port: Option<u16>) {
     let place = bu_ssh::config::shown(place);
     let port = port.map(|port| format!(" port {port}")).unwrap_or_default();
     let user = &visit.account.name;
-    bu_sys::eprintln!("sshd: refused to {what} for '{user}': {place}{port}");
+    fault!("sshd: refused to {what} for '{user}': {place}{port}");
 }
 
 /// A socket that listens for the client.
@@ -354,7 +355,7 @@ pub fn from_tcp(
         Ok(heard) => heard,
         Err(error) => {
             let host = bu_ssh::config::shown(host);
-            bu_sys::eprintln!("sshd: listen on {host} port {port}: {}", error_text(&error));
+            fault!("sshd: listen on {host} port {port}: {}", error_text(&error));
             return Ok(None);
         }
     };
@@ -455,7 +456,7 @@ pub fn from_unix(
         }
         Err(error) => {
             let place = bu_ssh::config::shown(place);
-            bu_sys::eprintln!("sshd: listen on {place}: {}", error_text(&error));
+            fault!("sshd: listen on {place}: {}", error_text(&error));
             Ok(None)
         }
     }

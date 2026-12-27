@@ -142,11 +142,10 @@ const KEY_SPEC: Shown = ("key types", "Missing argument.");
 const FLAG: Form = Form::Choice(YES_NO, OPTION);
 
 const TUNNELS: &str = "this server makes no tunnels";
-const PASSWORDS: &str = "logins use public keys only";
 const KERBEROS: &str = "this server has no Kerberos";
 const HOSTBASED: &str = "this server has no host-based logins";
 const X11: &str = "this server has no X11 forwarding";
-const LOG: &str = "the log goes to standard error, with one level of detail";
+
 
 /// The algorithms of the server that it offers without a line, in the original's order.
 const CIPHERS: &str = "chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,\
@@ -234,8 +233,8 @@ pub const TABLE: &[Keyword] = &[
             ],
             OPTION,
         ),
-        "no",
-        Only(&["no"], "root never logs in"),
+        "without-password",
+        Every,
     ),
     matched(
         "ignorerhosts",
@@ -279,18 +278,8 @@ pub const TABLE: &[Keyword] = &[
         Only(&[], KERBEROS),
     ),
     global("gssapikexalgorithms", Unread, "", Only(&[], KERBEROS)),
-    matched(
-        "passwordauthentication",
-        FLAG,
-        "no",
-        Only(&["no"], PASSWORDS),
-    ),
-    matched(
-        "kbdinteractiveauthentication",
-        FLAG,
-        "no",
-        Only(&["no"], PASSWORDS),
-    ),
+    matched("passwordauthentication", FLAG, "yes", Every),
+    matched("kbdinteractiveauthentication", FLAG, "yes", Every),
     global("printmotd", FLAG, "yes", Every),
     global("printlastlog", FLAG, "yes", Every),
     matched("x11forwarding", FLAG, "no", Only(&["no"], X11)),
@@ -312,7 +301,7 @@ pub const TABLE: &[Keyword] = &[
         ),
     ),
     global("tcpkeepalive", FLAG, "yes", Every),
-    matched("permitemptypasswords", FLAG, "no", Only(&["no"], PASSWORDS)),
+    matched("permitemptypasswords", FLAG, "no", Every),
     global(
         "compression",
         Choice(&[("yes", "yes"), ("delayed", "yes"), ("no", "no")], OPTION),
@@ -476,8 +465,8 @@ pub const TABLE: &[Keyword] = &[
         Only(&[], "this server is one program"),
     ),
     global("persourcepenaltyexemptlist", Own(exempt), "none", Every),
-    matched("loglevel", Own(log_level), "INFO", Only(&["INFO"], LOG)),
-    global("syslogfacility", Own(log_facility), "", Only(&[], LOG)),
+    matched("loglevel", Own(log_level), "INFO", Every),
+    global("syslogfacility", Own(log_facility), "AUTH", Every),
     matched(
         "authorizedkeysfile",
         Own(any_words),
@@ -492,13 +481,8 @@ pub const TABLE: &[Keyword] = &[
     matched("denygroups", Own(groups), "", Every),
     matched("acceptenv", Own(accept_env), "", Every),
     matched("setenv", Own(set_env), "", Every),
-    matched(
-        "authenticationmethods",
-        Own(methods),
-        "any",
-        Judge(can_authenticate),
-    ),
-    matched("logverbose", Own(any_words), "", Only(&[], LOG)),
+    matched("authenticationmethods", Own(methods), "any", Every),
+    matched("logverbose", Own(any_words), "", Every),
     matched("channeltimeout", Own(channel_timeout), "none", Every),
     matched(
         "subsystem",
@@ -604,7 +588,6 @@ pub fn find(typed: &[u8]) -> Found {
     }
 }
 /// A keyword of the table, by its name there.
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
 pub fn named(name: &str) -> &'static Keyword {
     match find(name.as_bytes()) {
         Found::Keyword(keyword) => keyword,
@@ -703,8 +686,6 @@ impl Keyword {
     pub fn done(&self, mut values: Values) -> Values {
         if let Algorithms(Family { ours: [_, ..], .. }, _) = self.form {
             values[0] = self.ours(&values[0]);
-        } else if self.name == "authenticationmethods" && values.iter().any(one_key) {
-            values.retain(one_key);
         }
         values
     }
@@ -1063,16 +1044,6 @@ fn methods(words: &Words) -> Result<Values, Fault> {
         }
     }
     Ok(words.all.to_vec())
-}
-fn one_key(list: &Vec<u8>) -> bool {
-    list == b"any" || list == b"publickey"
-}
-fn can_authenticate(values: &[Vec<u8>]) -> Verdict {
-    if values.iter().any(one_key) {
-        Verdict::Done
-    } else {
-        Verdict::Stop("this server can ask for one public key, and for nothing else".into())
-    }
 }
 
 fn channel_timeout(words: &Words) -> Result<Values, Fault> {

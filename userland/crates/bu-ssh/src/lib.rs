@@ -42,6 +42,7 @@ pub mod sealed;
 pub mod serve;
 pub mod sftp;
 pub mod sshfp;
+pub mod system;
 #[cfg(test)]
 mod tests;
 mod transport;

@@ -5,13 +5,14 @@ use crate::{
     file::{Config, Connection},
     forward::as_user,
     grant::Grant,
+    journal::{self, fault, note},
     login::Ends,
-    note,
     terminal::Terminal,
     visit::{self, Program},
 };
 use bu_accounts::Account;
 use bu_login::{
+    input::{self, Held, Input, Stop},
     limits::Rules,
     session::{self, LoginDefs},
 };
@@ -49,6 +50,8 @@ pub struct Visit<'a> {
     /// The line for a client who gets neither a session nor forwarding because of that. It is
     /// empty when only the log has the reason.
     pub barred: Option<String>,
+    /// The password has to be changed, and a session does that and nothing else.
+    pub stale: bool,
 }
 /// Read limits.conf(5) for a connection, and give this process the limits. So they hold for what
 /// it forwards too, and all that it starts gets them from here. Nobody but root can.
@@ -64,7 +67,7 @@ pub fn rules(account: &Account) -> (Option<Rules>, Option<String>) {
     };
     let begun = rules.admit().map_err(|line| (line.clone(), line)).and_then(|()| begin());
     let barred = begun.err().map(|(why, line)| {
-        bu_sys::eprintln!("sshd: no session and no forwarding for '{}': {why}", account.name);
+        fault!("sshd: no session and no forwarding for '{}': {why}", account.name);
         line
     });
     (Some(rules), barred)
@@ -93,7 +96,7 @@ impl Visit<'_> {
             return None;
         }
         let line = rules.admit().err()?;
-        bu_sys::eprintln!("sshd: session for '{}' refused: {line}", self.account.name);
+        fault!("sshd: session for '{}' refused: {line}", self.account.name);
         Some(line)
     }
     /// The directory of ChrootDirectory, where only root can change what the
@@ -168,7 +171,7 @@ impl Visit<'_> {
             .started(&origin, pid, self.account.name.as_bytes())
             .and_then(|()| records.last_login(&origin, self.account.uid));
         done.unwrap_or_else(|error| {
-            bu_sys::eprintln!("sshd: login records: {}", bu_diag::file_error(&error));
+            fault!("sshd: login records: {}", bu_diag::file_error(&error));
             bu_utmp::LastLogin::default()
         })
     }
@@ -288,7 +291,10 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     match shell::fork().map_err(said("fork"))? {
         Fork::Child => {
             let why = plan.run(theirs, setting.terminal, &setting.others, &environment);
-            bu_sys::eprintln!("sshd: session for '{}' refused: {why}", visit.account.name);
+            // Standard error is the client's by now.
+            let line = format!("sshd: session for '{}' refused: {why}", visit.account.name);
+            journal::also(&line);
+            bu_sys::eprintln!("{line}");
             exit(1)
         }
         Fork::Parent(pid) => {
@@ -465,7 +471,7 @@ impl<'a> Plan<'a> {
             // A session that cannot start is no login, so this comes before the records.
             let further = self.confinement.as_deref().map(|dir| move || confine(dir));
             if let Err(why) = rules.rehearse(further.as_ref().map(|enter| enter as _)) {
-                bu_sys::eprintln!("sshd: session for '{}' refused: {why}", account.name);
+                fault!("sshd: session for '{}' refused: {why}", account.name);
                 exit(REFUSED);
             }
         }
@@ -499,6 +505,9 @@ impl<'a> Plan<'a> {
                 let _ = io::stdout().lock().write_all(format!("{line}\n").as_bytes());
             }
             exit(REFUSED);
+        }
+        if self.visit.stale {
+            exit(change_password(&account.name));
         }
         if !self.later {
             let home = enter(account, self.confinement.as_deref(), self.visit.rules.as_ref())?;
@@ -542,6 +551,46 @@ impl<'a> Plan<'a> {
         let _ = out.write_all(&text).and_then(|()| out.flush());
     }
 }
+
+/// What a session is for when the password has to be changed. The answer is its status, as in the
+/// original, whose client has to log in again.
+fn change_password(name: &str) -> i32 {
+    let (stdin, stdout) = (io::stdin(), io::stdout());
+    if bu_sys::terminal_attributes(stdin.as_fd()).is_err() {
+        bu_sys::eprintln!(
+            "WARNING: Your password has expired.\nPassword change required but no TTY available."
+        );
+        return 1;
+    }
+    let input = Input::with_output(stdin.as_fd(), stdout.as_fd(), None, &ENDING);
+    input.print(
+        b"WARNING: Your password has expired.\n\
+          You must change your password now and log in again!\n",
+    );
+    let failed = |error: io::Error| Stop::Failed(bu_diag::file_error(&error).to_string());
+    let renew = || {
+        let _stop = Held::set(&[signal::SIGTSTP], Sigaction::ignore()).map_err(failed)?;
+        let _ending = input.catch().map_err(failed)?;
+        bu_login::renew(name, |prompt| input.secret(prompt))
+    };
+    match renew() {
+        Ok(()) => {
+            input.print(b"passwd: password updated successfully\n");
+            0
+        }
+        Err(Stop::Signal(signal)) => input::die(signal),
+        Err(why) => {
+            if let Stop::Failed(why) = why {
+                input.print(format!("passwd: {why}\n").as_bytes());
+            }
+            input.print(b"passwd: password unchanged\n");
+            // The status of passwd(1) there.
+            10
+        }
+    }
+}
+/// What may end a session that waits for a password.
+const ENDING: [i32; 4] = [signal::SIGHUP, signal::SIGINT, signal::SIGQUIT, signal::SIGTERM];
 
 /// Take back what this server, and whoever started it, ignores or holds back. A program keeps
 /// both across execve(2), and would then miss that a pipe has no reader.
@@ -654,6 +703,7 @@ mod tests {
             own: server,
             rules: None,
             barred: None,
+            stale: false,
         };
         let setting = Setting {
             others: Vec::new(),

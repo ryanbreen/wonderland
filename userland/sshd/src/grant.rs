@@ -74,6 +74,8 @@ pub struct Grant {
     pub agent: bool,
     opens: Vec<Place>,
     listens: Vec<Place>,
+    /// Another key of the same login, whose limits hold too.
+    also: Option<Box<Grant>>,
     /// The key is not one to log in with, but one that signs certificates, and those with one of
     /// these names are good.
     pub authority: bool,
@@ -90,6 +92,7 @@ impl Default for Grant {
             agent: true,
             opens: Vec::new(),
             listens: Vec::new(),
+            also: None,
             authority: false,
             principals: None,
         }
@@ -100,12 +103,32 @@ impl Grant {
     pub fn permits(&self, listens: bool, host: &[u8], port: u16) -> bool {
         let places = if listens { &self.listens } else { &self.opens };
         let fits = |place: &Place| place.fits(listens, host, port);
-        self.forwards && (places.is_empty() || places.iter().any(fits))
+        let also = self.also.as_ref();
+        self.forwards
+            && (places.is_empty() || places.iter().any(fits))
+            && also.is_none_or(|also| also.permits(listens, host, port))
     }
     /// Whether nothing limits the places that a forwarding may go to, or listen on.
     pub fn anywhere(&self, listens: bool) -> bool {
         let places = if listens { &self.listens } else { &self.opens };
-        self.forwards && places.is_empty()
+        let also = self.also.as_ref();
+        self.forwards && places.is_empty() && also.is_none_or(|also| also.anywhere(listens))
+    }
+    /// What a login may do that took this key and then another one: what both let it. Two commands
+    /// that differ let it nothing.
+    pub fn along(mut self, other: Self) -> Result<Self, String> {
+        self.command = match (self.command.take(), &other.command) {
+            (Some(own), Some(other)) if own != *other => return Err("two forced commands".into()),
+            (own, other) => own.or_else(|| other.clone()),
+        };
+        self.terminal &= other.terminal;
+        self.agent &= other.agent;
+        self.also = Some(Box::new(other));
+        Ok(self)
+    }
+    /// Leave nothing but the session and its terminal.
+    pub fn close(&mut self) {
+        (self.forwards, self.agent) = (false, false);
     }
     /// Why the key is not good for a client at this address now. `now` tells the time as 14
     /// digits, in UTC or in the zone of the system.
