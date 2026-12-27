@@ -4,7 +4,7 @@
 
 Read manuals in the Info format.
 
-Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in 57 of its [65 test cases](../../userland/info/suite).
+Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in 57 of its [66 test cases](../../userland/info/suite).
 
 > [!NOTE]
 > **What's missing:** More than one window, searching as you type, repeat counts, and settings files.
@@ -125,7 +125,7 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
   Go to the next menu entry or cross reference, and follow it.
 
 - **`m`**, **`f`**, **`g`**\
-  Follow a menu entry or a cross reference, or go to a node, by name. TAB completes the name.
+  Follow a menu entry or a cross reference, or go to a node, by name. TAB completes the name. No name takes the entry or reference on the line of the cursor, which the question shows in parentheses.
 
 - **`1 to 9`**, **`0`**\
   Follow that entry in the menu, or the last one.

@@ -41,6 +41,8 @@ pub struct Reference {
     pub line: Option<usize>,
     /// Where it starts in the text.
     pub start: usize,
+    /// Where its target ends, which can be in the next line.
+    pub end: usize,
 }
 
 /// What a reader sees of a node.
@@ -295,8 +297,9 @@ fn joined(bytes: &[u8]) -> String {
     string(&words.collect::<Vec<_>>().join(&b' '))
 }
 
-/// Read a label and a target after the star. In a menu, both end with the line.
-fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>)> {
+/// Read a label and a target after the star, and how far they go. In a menu, both end with
+/// the line.
+fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>, usize)> {
     let label;
     let mut rest;
     if let Some(quoted) = text.strip_prefix(&[QUOTE]) {
@@ -326,7 +329,7 @@ fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>)>
         return None;
     }
     if rest.first() == Some(&b':') {
-        return Some((label.clone(), label, None));
+        return Some((label.clone(), label, None, text.len() - rest.len() + 1));
     }
     rest = rest.trim_ascii_start();
     let mut target = String::new();
@@ -360,7 +363,7 @@ fn reference(text: &[u8], menu: bool) -> Option<(String, String, Option<usize>)>
             let close = n.iter().position(|&b| b == b')')?;
             string(&n[..close]).trim().parse().ok()
         });
-    Some((label, target, line))
+    Some((label, target, line, text.len() - rest.len() + end))
 }
 
 fn references(text: &[u8], body: usize) -> Vec<Reference> {
@@ -371,13 +374,14 @@ fn references(text: &[u8], body: usize) -> Vec<Reference> {
         let end = line_end(text, at);
         let line = &text[at..end];
         let mut add = |start: usize, from: usize, menu: bool| {
-            if let Some((label, target, line)) = reference(&text[from..], menu) {
+            if let Some((label, target, line, length)) = reference(&text[from..], menu) {
                 found.push(Reference {
                     menu,
                     label,
                     target,
                     line,
                     start,
+                    end: from + length,
                 });
             }
         };

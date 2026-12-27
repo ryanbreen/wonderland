@@ -184,7 +184,15 @@ impl View {
             self.top = row;
         } else if row == self.top + height {
             self.top += 1;
-        } else if row < self.top || row > self.top + height {
+        } else {
+            self.center_point(height);
+        }
+    }
+
+    /// Put the cursor's row in the middle, unless the window has it.
+    pub fn center_point(&mut self, height: usize) {
+        let row = self.row(self.point);
+        if !(self.top..self.top + height).contains(&row) {
             self.top = row.saturating_sub((height - 1) / 2);
         }
     }

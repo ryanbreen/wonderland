@@ -1,5 +1,7 @@
 around	stdout	freebsd
 around	stdout	macos
+defaults	stdout	freebsd
+defaults	stdout	macos
 index	stdout	freebsd
 index	stdout	macos
 index-order	stdout	freebsd

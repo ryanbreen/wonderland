@@ -242,8 +242,16 @@ impl<'a> Reader<'a> {
 
     fn question(&self, question: Question) -> String {
         match question {
-            Question::Menu => "Menu item: ".into(),
-            Question::Reference => "Follow xref: ".into(),
+            Question::Menu | Question::Reference => {
+                let kind = match question {
+                    Question::Menu => "Menu item",
+                    _ => "Follow xref",
+                };
+                match self.default(question) {
+                    Some(r) => format!("{kind} ({}): ", r.label),
+                    None => format!("{kind}: "),
+                }
+            }
             Question::Node => "Goto node: ".into(),
             Question::Sequence => "Follow menus: ".into(),
             Question::Program => "Program: ".into(),
@@ -671,6 +679,7 @@ impl<'a> Reader<'a> {
         };
         if let Some(place) = here {
             self.view.point = place;
+            self.view.center_point(self.height());
             return;
         }
         let Some((manual, mut node)) = self.view.node().map(|(m, n)| (m.clone(), n)) else {
@@ -702,8 +711,9 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Follow what is under the cursor, or else on its line.
-    fn select(&mut self) {
+    /// The entry or reference under the cursor, or else on its line. One can go on from the
+    /// line before.
+    fn under(&self, is_wanted: impl Fn(&Reference) -> bool) -> Option<&Reference> {
         let text = &self.view.page.text;
         let point = self.view.point;
         let start = text[..point]
@@ -714,18 +724,25 @@ impl<'a> Reader<'a> {
             .iter()
             .position(|&b| b == b'\n')
             .map_or(text.len(), |n| point + n);
-        let on_line = |r: &&Reference| (start..end.max(start + 1)).contains(&r.start);
-        let found: Vec<_> = self
-            .view
-            .page
-            .references
-            .iter()
-            .filter(on_line)
-            .cloned()
-            .collect();
-        let chosen = found.iter().rfind(|r| r.start <= point).or(found.first());
-        if let Some(reference) = chosen {
-            self.follow(reference);
+        let end = end.max(start + 1);
+        let on_line = |r: &&Reference| r.start < end && start < r.end && is_wanted(r);
+        let mut found = self.view.page.references.iter().filter(on_line);
+        let before = found.clone().rfind(|r| r.start <= point);
+        before.or_else(|| found.next())
+    }
+
+    fn select(&mut self) {
+        if let Some(reference) = self.under(|_| true).cloned() {
+            self.follow(&reference);
+        }
+    }
+
+    /// The entry or reference that no answer to its question means.
+    fn default(&self, question: Question) -> Option<&Reference> {
+        match question {
+            Question::Menu => self.under(|r| r.menu),
+            Question::Reference => self.under(|r| !r.menu),
+            _ => None,
         }
     }
 
@@ -853,6 +870,9 @@ impl<'a> Reader<'a> {
                 if let Some(index) = first_index(manual) {
                     self.go(index);
                 }
+            }
+            if let Some(reference) = self.default(question).cloned() {
+                self.follow(&reference);
             }
             return;
         }
