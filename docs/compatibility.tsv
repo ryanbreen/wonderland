@@ -31,6 +31,7 @@ blkdiscard	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	10	https://www.kernel.o
 blkid	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	40	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 blockdev	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	11	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 bracket	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+bsh	none	none	none	0	none	own	0	none	none	none	own
 bunzip2	bzip2	1.0.8	bzip2 1.0.8-6	10	https://sourceware.org/bzip2/	1.0.8	0	none	1.0.8	bzip2 1.0.8-6	same
 bzcat	bzip2	1.0.8	bzip2 1.0.8-6	8	https://sourceware.org/bzip2/	1.0.8	0	none	1.0.8	bzip2 1.0.8-6	same
 bzcmp	bzip2	1.0.8	bzip2 1.0.8-6	13	https://sourceware.org/bzip2/	1.0.8	0	none	1.0.8	bzip2 1.0.8-6	same

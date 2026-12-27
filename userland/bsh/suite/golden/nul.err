@@ -1,0 +1,1 @@
+{prog}: -e:1:1: TypeError: argument contains NUL

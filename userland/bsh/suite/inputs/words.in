@@ -1,0 +1,6 @@
+const name = "a b; echo no $HOME *", list = ["x y", "", "z"];
+print(exec`printf '<%s>' ${name} ${list} --file=${name} "in ${name}"`.stdout);
+print(exec("printf", "<%s>", name, "$HOME", "*").stdout);
+print(pipe`printf '%s\n' ${["b", "a"]} | sort`.stdout);
+env("V", "a  b");
+print(pipe("printf '<%s>' $V '$V' \"$V\" \\$V ~").stdout.replace(env("HOME"), "HOME"));

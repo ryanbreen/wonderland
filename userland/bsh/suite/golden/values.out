@@ -1,0 +1,41 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 14 8 visible true
+1|bsh /> await exec("echo", "x").stdout
+2|'x\n'
+3|bsh /> Promise.resolve(1)
+4|1
+5|bsh /> new Map([[1, 2]]).keys()
+6|Map Iterator { 1 }
+7|bsh /> (x) => x
+8|[Function]
+9|bsh /> class A { v = 1 }
+10|bsh /> new A
+11|A { v: 1 }
+12|bsh /> throw new Error('own')
+13|bsh: prompt:1:7: Error: own
+14|bsh />
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 15 1 visible true
+1|bsh /> await exec("echo", "x").stdout
+2|'x\n'
+3|bsh /> Promise.resolve(1)
+4|1
+5|bsh /> new Map([[1, 2]]).keys()
+6|Map Iterator { 1 }
+7|bsh /> (x) => x
+8|[Function]
+9|bsh /> class A { v = 1 }
+10|bsh /> new A
+11|A { v: 1 }
+12|bsh /> throw new Error('own')
+13|bsh: prompt:1:7: Error: own
+14|bsh /> exit

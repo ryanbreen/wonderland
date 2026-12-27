@@ -436,7 +436,7 @@ impl Shell {
                 None => start.to_vec(),
             };
         }
-        let names = self.file_names(&directory, &typed, &settings).into_iter();
+        let names = bu_prompt::words::file_names(&directory, &typed, &settings).into_iter();
         let names = names.filter(|name| wants(&[&directory[..], name].concat()));
         names.map(|name| [&shown[..], &name].concat()).collect()
     }

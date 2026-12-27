@@ -1,0 +1,13 @@
+print(exec("cat", { input: "from the script" }).stdout);
+print(exec("cat", { input: new Uint8Array([104, 105]) }).stdout);
+print(exec("cat", { input: "\u00e9", encoding: "bytes" }).stdout);
+exec("echo", "one", { stdout: "f" });
+exec("echo", "two", { stdout: { file: "f", append: true } });
+print(exec("cat", { stdin: "f" }).stdout);
+exec("sh", "-c", "echo x; echo y >&2", { stdout: "inherit", stderr: "stdout" });
+print(exec("sh", "-c", "echo $NAME", { env: { NAME: "value" } }).stdout);
+print(exec("pwd", { cwd: "/" }).stdout);
+exec("echo", "nowhere", { stdout: "ignore" });
+for (const options of [{ nope: 1 }, { stdin: "missing" }, { cwd: "missing" }, { encoding: "odd" }]) {
+  try { print(exec("cat", options)); } catch (error) { print(`${error}`); }
+}

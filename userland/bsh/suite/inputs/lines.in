@@ -1,0 +1,19 @@
+echo a command
+print("a script")
+cd /
+pwd
+let list = [1,
+  2]
+list.length
+print(list.length)
+echo $LIST > /dev/null
+cat < /dev/null
+for (const n of list) {
+  print(n)
+}
+no-such-program
+echo $?
+[1].map(x =>
+  missing)
+exit 9
+echo never

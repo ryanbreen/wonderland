@@ -1,0 +1,6 @@
+<a b; echo no $HOME *><x y><><z><--file=a b; echo no $HOME *><in a b; echo no $HOME *>
+<a b; echo no $HOME *><$HOME><*>
+a
+b
+
+<a  b><$V><a  b><$V><HOME>

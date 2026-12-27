@@ -1,0 +1,9 @@
+1
+2
+ [0, 255]
+['one.txt', 'two.txt'] ['two.txt'] []
+true true
+['../one.txt', '../two.txt']
+Error: none: No such file or directory
+Error: sub: Is a directory
+Error: cd: none: No such file or directory

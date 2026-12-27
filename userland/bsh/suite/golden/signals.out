@@ -1,0 +1,6 @@
+true
+143 SIGTERM
+number undefined 130
+true
+Error: kill PID: No such process
+TypeError: there is no signal ODD

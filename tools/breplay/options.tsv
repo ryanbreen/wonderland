@@ -127,6 +127,7 @@ basenc	--base64 --base64url --base16 --z85 -d -w	-d,--decode -i,--ignore-garbage
 bc	-l -q	-l,--mathlib -q,--quiet -i,--interactive -s,--standard -w,--warn
 blkid	-s -o @export -p	-s:,--match-tag: -o:,--output: @export -p,--probe -t:,--match-token: -n:,--match-types: -l,--list-one -d,--no-encoding -c:,--cache-file: -g,--garbage-collect -L:,--label: -U:,--uuid: -O:,--offset: -S:,--size: -u:,--usages: -i,--info -k,--list-filesystems -D,--no-part-details
 bracket,test	-f -d -e -z -n -eq -nt -ot -ef	-f -d -e -z -n -eq -nt -ot -ef -L,-h -ne -lt -le -gt -ge ! -a -o =,== != < > -b -c -g -G -k -O -p -r -s -S -t -u -w -x
+bsh	-c -e	-c: -e: -i -l,--login --help --version
 bunzip2,bzcat,bzip2	-d -k -c -1 -t -9	-d,--decompress -z,--compress -k,--keep -f,--force -c,--stdout -t,--test -v,--verbose -q,--quiet -s,--small -L,--license -1,--fast -2 -3 -4 -5 -6 -7 -8 -9,--best --repetitive-fast --repetitive-best
 cal	-3 -y -m -j	-1,--one -3,--three -y,--year -m: -A: -B: -d: -j,--julian -C -n:,--months: -Y,--twelve -S,--span -s,--sunday -M,--monday -t,--saturday -w,--week -c:,--columns: --color? --reform: --iso -h,--help -V,--version
 cat	-n -A -s -b -E -T -v	-A,--show-all -b,--number-nonblank -e -E,--show-ends -n,--number -s,--squeeze-blank -T,--show-tabs -v,--show-nonprinting -t -u

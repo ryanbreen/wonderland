@@ -1,0 +1,3 @@
+echo old > conf
+cat > conf <<EOF
+touch ran

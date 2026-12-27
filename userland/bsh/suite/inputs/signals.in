@@ -1,0 +1,9 @@
+const sleeper = exec("sleep", "20");
+setTimeout(() => print(sleeper.kill("TERM")), 20);
+const { exitCode, signal } = await sleeper;
+print(exitCode, signal);
+const pid = spawn("sleep", "20");
+print(typeof pid, kill(pid, "INT"), wait(pid));
+print(exec("sleep", "0").kill());
+try { kill(pid); } catch (error) { print(`${error}`.replace(pid, "PID")); }
+try { kill(pid, "ODD"); } catch (error) { print(`${error}`); }

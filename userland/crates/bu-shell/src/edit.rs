@@ -2,12 +2,12 @@
 use crate::{
     ast::Bytes,
     input::Input,
-    jobs::change_modes,
     pattern::{Charset, Pattern},
     quote,
     shell::{write_all, Flow, Opt, Shell},
 };
 use bu_diag::{file_error, FAILURE};
+use bu_jobs::change_modes;
 use bu_lines::{
     command_line::{CommandLine, Host, Specials, Step},
     display::{sequence_len, Display},

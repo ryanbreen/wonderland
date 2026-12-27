@@ -33,6 +33,7 @@ const COMMANDS: &[Row] = &[
     ("blkdiscard", "blkdiscard", portable!(::blkdiscard::main)),
     ("blkid", "blkid", portable!(::blkid::main)),
     ("blockdev", "blockdev", portable!(::blockdev::main)),
+    ("bsh", "bsh", portable!(::bsh::main)),
     ("bunzip2", "bunzip2", portable!(::bunzip2::main)),
     ("bzcat", "bzcat", portable!(::bzcat::main)),
     ("bzcmp", "bzcmp", portable!(::bzcmp::main)),
