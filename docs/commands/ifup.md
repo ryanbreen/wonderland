@@ -110,7 +110,7 @@ The original takes a name such as br.prod for a VLAN too, and ifdown then delete
 
 ## Where it works
 
-On Linux, the commands of the methods run in `/bin/sh`, and need [ip(8)](ip.md), [sysctl(8)](sysctl.md), and, for some methods, others that [interfaces(5)](interfaces.5.md) names. On Breenix, the addresses, routes, and leases of IPv4 are set with the kernel's own requests, and DHCP is a service of the kernel. Other systems can only use `-n`.
+On Linux, the commands of the methods run in `/bin/sh`, and need [ip(8)](ip.md), [sysctl(8)](sysctl.md), and, for some methods, others that [interfaces(5)](interfaces.5.md) names. On Breenix, the addresses, routes, and leases of IPv4 are set with the kernel's own requests, and DHCP is a service of the kernel. The addresses and routes of IPv6 are set with [ip(8)](ip.md), and need a Breenix with rtnetlink(7). Other systems can only use `-n`.
 
 ## Related
 

@@ -348,9 +348,9 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
             except: *mut [u32; 32],
             time: *mut [i64; 2],
         ) -> i32;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "breenix"))]
         fn ioctl(fd: i32, request: usize, ...) -> i32;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
         fn ioctl(fd: i32, request: u64, ...) -> i32;
     }
     // poll(2) of macOS says nothing about urgent data. An fd_set has 1024 bits, and on a

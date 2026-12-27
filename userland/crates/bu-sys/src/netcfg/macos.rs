@@ -6,6 +6,10 @@ pub fn ioctl(_: super::Family, _: u32, _: &mut [u8]) -> Result<()> {
     Err(ErrorKind::Unsupported.into())
 }
 
+pub fn answers() -> bool {
+    false
+}
+
 pub fn rtnetlink(_: &[u8]) -> Result<Vec<u8>> {
     Err(ErrorKind::Unsupported.into())
 }

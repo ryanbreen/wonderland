@@ -5,16 +5,12 @@
 //! or writes past the fixed record it is given. Linux and Breenix take the
 //! Linux numbers. Other hosts refuse every request as unsupported.
 
-#[cfg(target_os = "breenix")]
-mod breenix;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod linux;
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 mod macos;
 
-#[cfg(target_os = "breenix")]
-use breenix as backend;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 use linux as backend;
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 use macos as backend;
@@ -173,6 +169,19 @@ pub enum Netlink {
     SockDiag = 4,
     /// NETLINK_GENERIC: the families that the kernel numbers as it loads them.
     Generic = 16,
+}
+
+/// Whether this kernel has a protocol of netlink(7). Breenix has the first alone, and older ones
+/// have none.
+pub fn answers(protocol: Netlink) -> bool {
+    match protocol {
+        _ if cfg!(target_os = "linux") => true,
+        Netlink::Route => {
+            static ANSWERS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            *ANSWERS.get_or_init(backend::answers)
+        }
+        _ => false,
+    }
 }
 
 /// The most a kernel may answer one request with.

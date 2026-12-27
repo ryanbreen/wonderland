@@ -401,7 +401,7 @@ impl Ip<'_> {
             ));
         };
         if !self.net.netlink() {
-            // Breenix deletes one through arp(7)'s ioctl, and adds none.
+            // An older Breenix deletes one through arp(7)'s ioctl, and adds none.
             let four: std::result::Result<[u8; 4], _> = to.bytes[..].try_into();
             return match four {
                 Ok(a) if kind == DELETE && bits == 0 => {

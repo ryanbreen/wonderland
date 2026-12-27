@@ -3,7 +3,7 @@
 The commands use proc_pid_net(5), netdevice(7), arp(7), ioctl_list(2),
 netlink(7), and rtnetlink(7). Linux route changes use a new route socket
 for each request. ip and ss ask through the kernel module, which builds
-netlink requests and reads their answers. Breenix changes routes with an ioctl.
+netlink requests and reads their answers. route(8) changes those of Breenix with an ioctl.
 The private DHCP operations are Breenix's own. All programs run with caller
 credentials.
 
@@ -28,7 +28,7 @@ even on missing files and malformed replies. Paths below are relative to the roo
   interface request with its number and its bytes, and `< HEX` what the kernel
   wrote over them, or the four bytes of its errno.
   A question may repeat, and a change must come in its recorded turn. Without
-  this file, ip and ss read the tables and ioctl replies, as they do on Breenix.
+  this file, ip and ss read the tables and ioctl replies, as they do on an older Breenix.
 - events holds what a command hears while it waits, as `ss -E` and `ip monitor` do: each line
   is a datagram in hexadecimal, and the end of the file ends the command.
 

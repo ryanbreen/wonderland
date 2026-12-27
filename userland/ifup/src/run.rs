@@ -394,7 +394,7 @@ impl Runner<'_> {
                 // original.
                 let sysctl = text.windows(7).any(|w| w == b"sysctl ");
                 let quiet = sysctl || end.ends_with(b"|| true") || end.ends_with(b"2>/dev/null");
-                if !self.net.fixture() && (self.net.netlink() || native.is_empty()) {
+                if !self.net.fixture() && (cfg!(target_os = "linux") || native.is_empty()) {
                     return self.shell(&text, s, phase) || quiet;
                 }
                 for request in native {
@@ -421,7 +421,7 @@ impl Runner<'_> {
     }
 
     fn client(&self) -> Client {
-        if !self.net.netlink() && cfg!(target_os = "breenix") {
+        if cfg!(target_os = "breenix") && (!self.net.fixture() || !self.net.netlink()) {
             return Client::Kernel;
         }
         for (path, client) in [
