@@ -122,8 +122,14 @@ impl Shell {
                 handed = Some(group);
             }
         }
-        if let Ok(Fork::Child) = result {
-            self.enter_child(muted);
+        match result {
+            Ok(Fork::Child) => {
+                self.jobs.own.clear();
+                self.jobs.early.clear();
+                self.enter_child(muted);
+            }
+            Ok(Fork::Parent(pid)) => self.jobs.started(pid),
+            Err(_) => {}
         }
         if let Some(old) = old {
             let _ = old.restore();
@@ -182,18 +188,10 @@ impl Shell {
         changes: bool,
         wakes: fn(&Traps) -> Option<i32>,
     ) -> Option<(i32, State)> {
-        let look = |pid: i32, hang: bool| match sys::wait(pid, hang, changes) {
-            Ok(status) => status.map(|(_, status)| (pid, State::new(status))),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => None,
-            Err(_) => Some((pid, State::Ended(None))),
-        };
         if let ([pid], false) = (pids, self.traps.handles_any()) {
-            loop {
-                if let Some(found) = look(*pid, true) {
-                    self.jobs.count_end(*pid);
-                    return Some(found);
-                }
-            }
+            let found = self.await_one(*pid, changes);
+            self.jobs.count_end(*pid);
+            return Some((*pid, found));
         }
         // A blocked signal cannot arrive between the look and the wait.
         self.traps.watch_children();
@@ -204,12 +202,14 @@ impl Shell {
             if wakes(&self.traps).is_some() {
                 break None;
             }
-            let found = pids.iter().find_map(|&pid| look(pid, false));
+            let jobs = &mut self.jobs;
+            let mut news = pids.iter();
+            let found = news.find_map(|&pid| Some((pid, jobs.look(pid, false, changes)?)));
+            let found = found.or_else(|| self.poll_until(pids));
             if found.is_some() {
                 break found;
             }
             if self.notifies() {
-                self.poll_other_jobs(pids);
                 let text = self.changes();
                 self.error_text(&text);
             }
@@ -221,6 +221,34 @@ impl Shell {
             self.jobs.count_end(pid);
         }
         result
+    }
+
+    /// Wait until something is new about this process, and note what is new about others.
+    fn await_one(&mut self, pid: i32, changes: bool) -> State {
+        if !self.jobs.early.is_empty() {
+            if let Some(state) = self.jobs.look(pid, false, changes) {
+                return state;
+            }
+        }
+        loop {
+            match sys::wait(-1, true, changes) {
+                Ok(Some((own, status))) if own == pid => {
+                    let state = State::new(status);
+                    self.jobs.collected(pid, state);
+                    return state;
+                }
+                Ok(Some((other, status))) => self.note(other, State::new(status)),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                // Another one took it away.
+                Ok(None) | Err(_) => return State::Ended(None),
+            }
+        }
+    }
+
+    fn note(&mut self, pid: i32, state: State) {
+        if self.jobs.note(pid, state) {
+            self.jobs.release();
+        }
     }
 
     /// What finds the signal that interrupts `wait`. In bash the end of a child
@@ -532,41 +560,44 @@ impl Shell {
 
     /// See which jobs have changed, without waiting.
     pub fn poll_jobs(&mut self) {
-        self.poll_other_jobs(&[]);
+        self.poll_until(&[]);
     }
 
-    /// The same, without the job that has one of these processes.
-    fn poll_other_jobs(&mut self, pids: &[i32]) {
-        if self.jobs.inherited {
-            return;
-        }
-        self.jobs.poll_gone();
-        let other = |job: &&mut Job| !job.processes.iter().any(|p| pids.contains(&p.pid));
-        let (mut ended, mut any_changed) = (Vec::new(), false);
-        for job in self.jobs.list.iter_mut().filter(other) {
-            let before = job.state();
-            let control = job.group.is_some();
-            for process in &mut job.processes {
-                let running = !matches!(process.state, State::Ended(_));
-                while !matches!(process.state, State::Ended(_)) {
-                    process.state = match sys::wait(process.pid, false, control) {
-                        Ok(Some((_, status))) => State::new(status),
-                        Ok(None) => break,
-                        Err(_) => State::Ended(None),
-                    };
+    /// The same, up to the first news of one of these processes, which is the result.
+    fn poll_until(&mut self, pids: &[i32]) -> Option<(i32, State)> {
+        let changes = self.control || self.jobs.list.iter().any(|job| job.group.is_some());
+        loop {
+            match sys::wait(-1, false, changes) {
+                Ok(Some((pid, status))) => {
+                    let state = State::new(status);
+                    if pids.contains(&pid) {
+                        self.jobs.collected(pid, state);
+                        return Some((pid, state));
+                    }
+                    self.note(pid, state);
                 }
-                if running && matches!(process.state, State::Ended(Some(_))) {
-                    ended.push(process.pid);
+                Ok(None) => return None,
+                Err(_) => break,
+            }
+        }
+        if self.jobs.inherited {
+            return None;
+        }
+        // There are no children, so nobody will hear of these.
+        self.jobs.gone.clear();
+        let mut lost = false;
+        for job in &mut self.jobs.list {
+            for process in &mut job.processes {
+                if !matches!(process.state, State::Ended(_)) {
+                    process.state = State::Ended(None);
+                    (job.changed, lost) = (true, true);
                 }
             }
-            let changed = job.state() != before;
-            job.changed |= changed;
-            any_changed |= changed;
         }
-        if any_changed {
+        if lost {
             self.jobs.release();
         }
-        ended.into_iter().for_each(|pid| self.jobs.count_end(pid));
+        None
     }
 
     /// Whether the user hears of a job at once, for `set -b`.

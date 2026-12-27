@@ -2559,7 +2559,9 @@ impl Shell {
             self.environment()
         };
         self.poll_before_start();
-        sys::start(&own_path, &arguments, &environment, defaults)
+        let pid = sys::start(&own_path, &arguments, &environment, defaults)?;
+        self.jobs.started(pid);
+        Ok(pid)
     }
 
     /// Find a command and, with `set -h`, remember where it was.

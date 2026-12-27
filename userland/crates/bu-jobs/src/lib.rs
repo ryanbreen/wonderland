@@ -288,6 +288,10 @@ pub struct Jobs {
     /// While that action runs, the processes that ran before it. Its own do
     /// not count.
     pub only: Option<Vec<i32>>,
+    /// The processes that this shell started and whose end nobody has collected.
+    pub own: Vec<i32>,
+    /// News of some of those that are not in the list, until who waits for them asks.
+    pub early: Vec<(i32, State)>,
     /// Whether the user turned job control off, and with it the news.
     pub quiet: bool,
     /// Above 0 if `exit` warned about jobs in this command or the one before
@@ -340,6 +344,11 @@ impl Jobs {
 
     pub fn add(&mut self, mut job: Job) -> usize {
         self.disown();
+        for process in &mut job.processes {
+            while let Some(state) = self.take_early(process.pid) {
+                process.state = state;
+            }
+        }
         if self.list.len() >= MOST_JOBS {
             if let Some(index) = self.list.iter().position(Job::ended) {
                 self.remove(index);
@@ -435,6 +444,80 @@ impl Jobs {
         let running = all.filter(|process| !matches!(process.state, State::Ended(_)));
         let running = running.map(|process| process.pid);
         self.only = Some(running.chain(self.gone.iter().copied()).collect());
+    }
+
+    /// Remember a process that the shell started.
+    pub fn started(&mut self, pid: i32) {
+        self.own.push(pid);
+    }
+
+    /// Whether the shell started a process and has not heard of its end. It has now, if
+    /// `state` says so.
+    pub fn collected(&mut self, pid: i32, state: State) -> bool {
+        // It is often the last one.
+        let place = self.own.iter().rposition(|own| *own == pid);
+        if let (Some(place), State::Ended(_)) = (place, state) {
+            self.own.swap_remove(place);
+        }
+        place.is_some()
+    }
+
+    fn take_early(&mut self, pid: i32) -> Option<State> {
+        let place = self.early.iter().position(|(own, _)| *own == pid)?;
+        Some(self.early.remove(place).1)
+    }
+
+    /// What is new about one process, or nothing if a signal came first, or if it runs on
+    /// and `hang` is false.
+    pub fn look(&mut self, pid: i32, hang: bool, changes: bool) -> Option<State> {
+        if let Some(state) = self.take_early(pid) {
+            return Some(state);
+        }
+        let state = match sys::wait(pid, hang, changes) {
+            Ok(status) => State::new(status?.1),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => return None,
+            Err(_) => State::Ended(None),
+        };
+        self.collected(pid, state);
+        Some(state)
+    }
+
+    /// Note what is new about any process that nobody waits for now. The result says whether
+    /// a job in the list changed.
+    ///
+    /// The shell also has children that it did not start: those of the program whose place it
+    /// took, and as the first process of a system or a container each one whose parent has
+    /// ended. They would stay as zombies if nobody collected them.
+    pub fn note(&mut self, pid: i32, state: State) -> bool {
+        let ended = matches!(state, State::Ended(_));
+        if !self.collected(pid, state) {
+            return false;
+        }
+        if let Some(place) = self.gone.iter().position(|own| *own == pid) {
+            if ended {
+                self.gone.remove(place);
+                self.keep(pid, state);
+                self.count_end(pid);
+            }
+            return false;
+        }
+        let all = self.list.iter_mut();
+        let mut all = all.flat_map(|job| job.processes.iter().position(|p| p.pid == pid).map(|at| (job, at)));
+        let Some((job, at)) = all.next() else {
+            self.early.push((pid, state));
+            return false;
+        };
+        if !ended && job.group.is_none() {
+            return false;
+        }
+        let before = job.state();
+        job.processes[at].state = state;
+        let changed = job.state() != before;
+        job.changed |= changed;
+        if ended {
+            self.count_end(pid);
+        }
+        changed
     }
 
     /// See which of the processes that `disown` took away have ended.
