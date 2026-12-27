@@ -3,7 +3,6 @@
 use crate::{
     ask::ask,
     config::tokens,
-    derive::Maker,
     log::{self, Level},
     options::{Exit, Plan},
     reach::Peer,
@@ -13,13 +12,14 @@ use crate::{
 use bu_ssh::{
     certificate::Certificate,
     config::shown,
+    file::{open_to_others, File, Stuck},
     key::{self, title},
-    kind, rsa_bits, sealed, Agent, Asked, Error, Key, Line, Login, Method, Sealed, Shut,
+    rsa_bits, sealed, Agent, Asked, Error, Key, Line, Login, Method,
 };
 use std::{
     fs,
     io::ErrorKind,
-    os::unix::{fs::MetadataExt, net::UnixStream},
+    os::unix::net::UnixStream,
     path::{Path, PathBuf},
 };
 
@@ -437,88 +437,53 @@ impl Entrance<'_> {
         let path = one.file.as_ref()?;
         let failed = |why: &str| log::error(&format!("Load key \"{}\": {why}", one.name));
         let found = fs::metadata(path).and_then(|status| Ok((status, fs::read(path)?)));
-        let (status, mut text) = match found {
+        let (status, text) = match found {
             Ok(found) => found,
             Err(error) => {
                 failed(&bu_diag::file_error(&error).to_string());
                 return None;
             }
         };
-        if status.uid() == bu_sys::user_ids().0 && status.mode() & 0o77 != 0 {
-            for line in [
-                BAR,
-                "@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @",
-                BAR,
-                &format!(
-                    "Permissions {:04o} for '{}' are too open.",
-                    status.mode() & 0o777,
-                    one.name
-                ),
-                "It is required that your private key files are NOT accessible by others.",
-                "This private key will be ignored.",
-            ] {
-                log::error(line);
-            }
+        let mut file = File::new(text);
+        if let Some(lines) = open_to_others(&status, &one.name) {
+            lines.iter().for_each(|line| log::error(line));
             failed("bad permissions");
-            bu_sys::wipe(&mut text);
             return None;
         }
-        let mut read = Key::read(&text, None);
-        let sealed = Sealed::read(&text);
-        let asks = !self.plan.settings.yes("batchmode");
-        let mut maker = None;
-        if let (Err(Shut::Sealed), Some(sealed), true) = (&read, &sealed, asks) {
-            if kind(sealed.public()).is_none() {
-                read = Err(Shut::Kind);
-            } else {
-                match Maker::new(sealed) {
-                    Ok(made) => maker = Some(made),
-                    Err(why) => {
-                        failed(&why);
-                        return None;
-                    }
-                }
-            }
-        }
-        if (matches!(read, Err(Shut::Locked)) || maker.is_some()) && asks {
-            let prompt = format!("Enter passphrase for key '{}': ", one.name);
-            for _ in 0..self.plan.settings.number("numberofpasswordprompts") {
-                let mut password = ask(&prompt, false).unwrap_or_default();
-                if password.is_empty() {
-                    log::debug("no passphrase given, try next key");
-                    break;
-                }
-                let made = maker.as_ref().map(|maker| maker.make(&password));
-                read = match (made, &sealed) {
-                    (Some(Ok(mut made)), Some(sealed)) => {
-                        let key = sealed.open(&made);
-                        bu_sys::wipe(&mut made);
-                        key
-                    }
-                    (Some(Err(why)), _) => {
-                        bu_sys::wipe(&mut password);
-                        failed(&why);
-                        break;
-                    }
-                    _ => Key::read(&text, Some(&password)),
-                };
-                bu_sys::wipe(&mut password);
-                if read.is_ok() {
-                    break;
-                }
-                log::debug("bad passphrase given, try again...");
-            }
-        }
-        bu_sys::wipe(&mut text);
-        match read {
+        match file.key() {
             Ok(key) => return Some(key),
-            Err(Shut::Sealed) if sealed.is_none() => {
-                failed("it is encrypted in a way that is not supported");
-            }
-            Err(Shut::Kind) => failed("the key is of a kind that is not supported"),
+            Err(Stuck::Passphrase) => {}
             // A file with the public key alone is one for the agent, and that has it not.
-            Err(Shut::Form) if one.shown.is_none() => failed("invalid format"),
-            Err(_) => {}
+            Err(Stuck::Form) if one.shown.is_some() => return None,
+            Err(why) => {
+                failed(&why.to_string());
+                return None;
+            }
+        }
+        if self.plan.settings.yes("batchmode") {
+            return None;
+        }
+        if let Err(why) = file.ready() {
+            failed(&why.to_string());
+            return None;
+        }
+        let prompt = format!("Enter passphrase for key '{}': ", one.name);
+        for _ in 0..self.plan.settings.number("numberofpasswordprompts") {
+            let mut password = ask(&prompt, false).unwrap_or_default();
+            if password.is_empty() {
+                log::debug("no passphrase given, try next key");
+                break;
+            }
+            let read = file.open(&password);
+            bu_sys::wipe(&mut password);
+            match read {
+                Ok(key) => return Some(key),
+                Err(Stuck::Never(why)) => {
+                    failed(&why);
+                    break;
+                }
+                Err(_) => log::debug("bad passphrase given, try again..."),
+            }
         }
         None
     }
@@ -567,8 +532,6 @@ impl Entrance<'_> {
         Ok(())
     }
 }
-const BAR: &str = "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@";
-
 fn first_line(text: &[u8]) -> &[u8] {
     key::lines(text).next().unwrap_or_default()
 }

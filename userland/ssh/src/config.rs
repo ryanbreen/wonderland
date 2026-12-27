@@ -7,6 +7,7 @@ use crate::{
 };
 use bu_ssh::{
     config::{keyword, shown, words},
+    own::tight,
     patterns,
 };
 use std::{
@@ -14,10 +15,7 @@ use std::{
     collections::BTreeMap,
     env, fs,
     io::{self, Read},
-    os::unix::{
-        ffi::{OsStrExt, OsStringExt},
-        fs::MetadataExt,
-    },
+    os::unix::{ffi::OsStringExt, fs::MetadataExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -798,43 +796,6 @@ pub fn absent(error: &io::Error) -> bool {
         error.kind(),
         NotFound | PermissionDenied | NotADirectory | IsADirectory
     )
-}
-/// Whether the owner is the one account in a group, by the files of groups and of accounts. An
-/// account whose own group it is counts too, though no list names it. Without one of the files,
-/// nobody knows who else is in it.
-pub fn lonely([groups, accounts]: [&Path; 2], group: u32, owner: &[u8]) -> bool {
-    let (Ok(groups), Ok(accounts)) = (fs::read(groups), fs::read(accounts)) else {
-        return false;
-    };
-    // The names in one field of the lines that have the group in another.
-    let names = |text: &[u8], at: usize, names: usize| -> Vec<Vec<u8>> {
-        let lines = text.split(|b| *b == b'\n').filter_map(|line| {
-            let fields: Vec<_> = line.split(|b| *b == b':').collect();
-            let number: u32 = std::str::from_utf8(fields.get(at)?).ok()?.parse().ok()?;
-            let names = fields.get(names).filter(|_| number == group)?;
-            Some(names.split(|b| *b == b',').map(<[u8]>::to_vec))
-        });
-        lines.flatten().filter(|name| !name.is_empty()).collect()
-    };
-    let all = [names(&groups, 2, 3), names(&accounts, 3, 0)].concat();
-    !all.is_empty() && all.iter().all(|name| name == owner)
-}
-/// Whether nobody but the owner can change a file, or a group that is the owner's alone.
-pub fn tight(status: &fs::Metadata) -> bool {
-    match status.mode() & 0o22 {
-        0 => true,
-        0o20 => {
-            let files = ["/etc/group", "/etc/passwd"].map(Path::new);
-            let alone = |name: &[u8]| {
-                bu_sys::shell::home_directory(name).is_some()
-                    && status.gid() == status.uid()
-                    && lonely(files, status.gid(), name)
-            };
-            let owner = bu_sys::listed_owner(status.uid());
-            owner.is_some_and(|owner| alone(owner.as_bytes()))
-        }
-        _ => false,
-    }
 }
 fn log(line: &str) {
     crate::log::say(line);

@@ -1,7 +1,6 @@
 //! Which hosts are trusted, and what happens to the files of known hosts. The keys and the
 //! certificates in test-keys.txt were made for this by ssh-keygen of Debian 13.
 use crate::{
-    config::lonely,
     options::{self, Plan, Request},
     reach::{hosts_before, Peer},
     trust::{check, Book, Trusted},
@@ -281,35 +280,6 @@ fn a_program_without_the_lock_loses_no_host_to_one_that_is_added() {
         .collect();
     all.sort_unstable();
     assert!(lines == all, "{} lines of {}", lines.len(), all.len());
-}
-#[test]
-fn a_group_is_the_owners_alone_only_without_any_other_account() {
-    let home = Home::new("group");
-    let files = [home.0.join("group"), home.0.join("passwd")];
-    let account = |name: &str, group: u32| format!("{name}:x:{group}:{group}::/:/bin/sh\n");
-    let una = account("una", 1000);
-    for (groups, accounts, want) in [
-        ("una:x:1000:\n", una.clone(), true),
-        ("una:x:1000:una\nall:x:100:ben,una\n", una.clone(), true),
-        ("una:x:1000:una,ben\n", una.clone(), false),
-        // Another name of the same group.
-        ("una:x:1000:\nmore:x:1000:ben\n", una.clone(), false),
-        // No list names an account whose own group it is.
-        ("una:x:1000:\n", una.clone() + &account("ben", 1000), false),
-        ("una:x:1000:\n", una.clone() + &account("ben", 1001), true),
-        ("una:x:1000:\n", account("ben", 1000), false),
-        ("una:x:1000:\n", String::new(), false),
-    ] {
-        fs::write(&files[0], groups).unwrap();
-        fs::write(&files[1], &accounts).unwrap();
-        let [group, passwd] = &files;
-        let lone = lonely([group, passwd], 1000, b"una");
-        assert_eq!(lone, want, "{groups} {accounts}");
-        // Without one of the two files nobody knows.
-        let none = home.0.join("none");
-        assert!(!lonely([&none, passwd], 1000, b"una"));
-        assert!(!lonely([group, &none], 1000, b"una"));
-    }
 }
 #[test]
 fn a_user_has_the_name_of_this_computer_and_a_login_is_not_bound() {

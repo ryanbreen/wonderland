@@ -18,7 +18,7 @@ use crate::{
     options::{Exit, Plan},
     place::{Forward, Place, Way},
     reach::Peer,
-    share::{allocated, Door, Pipe, Road},
+    share::{self, allocated, Pipe, Road},
     terminal::Terminal,
     trust::{print, Book, News, Trusted},
     veil::Veil,
@@ -26,6 +26,7 @@ use crate::{
 use bu_ssh::{
     certificate::Certificate,
     config::shown,
+    door::Door,
     key::title,
     number::{
         ASK, CLOSE, DATA, DISCONNECT, EOF, GLOBAL, GLOBAL_NO, GLOBAL_YES, MORE_DATA, NO, OPEN,
@@ -388,7 +389,7 @@ impl<'a> Client<'a> {
             }
         }
         self.forwards()?;
-        self.door = Door::open(self.plan).map_err(|Exit(status)| {
+        self.door = share::open(self.plan).map_err(|Exit(status)| {
             self.typed = false;
             Stop::Exit(status)
         })?;

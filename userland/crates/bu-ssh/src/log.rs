@@ -1,4 +1,4 @@
-//! What goes to standard error, or to the file of -E.
+//! What the programs of SSH say on standard error, or in the file of -E.
 use std::{
     fs::File,
     io::{self, Write},

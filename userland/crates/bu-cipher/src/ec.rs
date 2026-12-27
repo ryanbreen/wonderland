@@ -298,6 +298,8 @@ impl Name {
 pub trait Scalar: Send + Sync {
     /// The uncompressed public point.
     fn public(&self) -> Vec<u8>;
+    /// The number itself, in as many bytes as a coordinate has. Whoever takes it wipes it.
+    fn secret(&self) -> Vec<u8>;
     /// The first coordinate of the shared point. None when the bytes are no
     /// point of the curve.
     fn shared(&self, peer: &[u8]) -> Option<Vec<u8>>;
@@ -379,6 +381,9 @@ impl<const N: usize> Scalar for Secret<N> {
     fn public(&self) -> Vec<u8> {
         let Affine(x, y) = self.multiply(self.1.generator());
         [vec![4], self.bytes(x), self.bytes(y)].concat()
+    }
+    fn secret(&self) -> Vec<u8> {
+        self.bytes(self.0)
     }
     fn shared(&self, peer: &[u8]) -> Option<Vec<u8>> {
         let peer = self.1.point(peer)?;

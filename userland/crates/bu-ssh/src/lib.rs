@@ -11,12 +11,16 @@
 
 mod agent;
 pub mod algorithms;
+pub mod ask;
 pub mod certificate;
 mod channel;
 mod cipher;
 pub mod config;
 #[cfg(test)]
 mod damaged;
+pub mod derive;
+pub mod door;
+pub mod file;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 mod host;
@@ -25,7 +29,9 @@ pub mod key;
 pub mod known;
 mod line;
 mod link;
+pub mod log;
 mod login;
+pub mod own;
 pub mod patterns;
 mod pulse;
 pub mod revoked;

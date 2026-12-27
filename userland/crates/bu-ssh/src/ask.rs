@@ -23,6 +23,13 @@ const MOST: usize = 4096;
 /// Ask, and give the line that comes back. `shown` lets the user see what the keys do. None means
 /// that nobody can be asked.
 pub fn ask(prompt: &str, shown: bool) -> Option<Vec<u8>> {
+    asked(prompt, shown, false)
+}
+/// Ask for a passphrase. Without a terminal and without a program that asks, standard input has it.
+pub fn ask_or_read(prompt: &str) -> Option<Vec<u8>> {
+    asked(prompt, false, true)
+}
+fn asked(prompt: &str, shown: bool, reads: bool) -> Option<Vec<u8>> {
     let set = |name: &str| env::var_os(name).filter(|value| !value.is_empty());
     let wish = set("SSH_ASKPASS_REQUIRE").unwrap_or_default();
     let forced = wish == "force";
@@ -33,8 +40,38 @@ pub fn ask(prompt: &str, shown: bool) -> Option<Vec<u8>> {
     }
     match File::options().read(true).write(true).open("/dev/tty") {
         Ok(terminal) => typed(&terminal, prompt, shown).ok().flatten(),
-        Err(_) => program.and_then(|program| other(&program, prompt, None)),
+        Err(_) => match program {
+            Some(program) => other(&program, prompt, None),
+            None if reads => {
+                let _ = io::stderr().write_all(prompt.as_bytes());
+                read_line()
+            }
+            None => None,
+        },
     }
+}
+/// The next line of standard input, without its end, and none of what is behind it: the next one
+/// who reads can want that. None at the end of the input.
+pub fn read_line() -> Option<Vec<u8>> {
+    let input = io::stdin().as_fd().try_clone_to_owned().ok()?;
+    let mut input = File::from(input);
+    let mut answer = Vec::with_capacity(MOST);
+    let mut key = [0];
+    loop {
+        match input.read(&mut key) {
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Ok(0) | Err(_) if answer.is_empty() => return None,
+            Ok(0) | Err(_) => break,
+            Ok(_) if key[0] == b'\n' => break,
+            Ok(_) if answer.len() < MOST => answer.push(key[0]),
+            Ok(_) => {}
+        }
+    }
+    bu_sys::wipe(&mut key);
+    if answer.last() == Some(&b'\r') {
+        answer.pop();
+    }
+    Some(answer)
 }
 /// Whether the user lets something happen, by the program of SSH_ASKPASS alone: whoever asks may
 /// have no terminal, or one that a session has. Without the program, that is a no.
