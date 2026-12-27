@@ -1,5 +1,5 @@
 //! Text with variables in it, and patterns that set variables.
-use crate::{tally::Doing, tls::Fact};
+use crate::{proxied, tally::Doing, tls::Fact};
 use bu_pcre::{Captures, Options, Regex};
 use std::{collections::HashMap, rc::Rc};
 
@@ -51,6 +51,8 @@ pub enum Var {
     RequestTime,
     RequestUri,
     Scheme,
+    SecureLink,
+    SecureLinkExpires,
     ServerAddr,
     ServerName,
     ServerPort,
@@ -63,8 +65,13 @@ pub enum Var {
     Https,
     /// One that has a value only with TLS.
     Tls(Fact),
-    /// One that has a value only with a certificate of the client, with the PROXY protocol, or with
-    /// a file that keeps its name, and no request here has any of them.
+    /// An address or a port of the PROXY protocol: that of the server, or of the client.
+    OriginAddr(bool),
+    OriginPort(bool),
+    /// What else that says, by its name.
+    OriginFact(Result<proxied::Fact, (&'static str, String)>),
+    /// One that has a value only with a certificate of the client, or with a file that keeps its
+    /// name, and no request here has either.
     Absent,
     /// The body of the request, where another server gets it and it is in memory.
     Body,
@@ -134,10 +141,10 @@ const FIXED: &[(&str, Var)] = &[
     ("proxy_add_x_forwarded_for", Var::ForwardedFor),
     ("proxy_host", Var::ProxyHost),
     ("proxy_port", Var::ProxyPort),
-    ("proxy_protocol_addr", Var::Absent),
-    ("proxy_protocol_port", Var::Absent),
-    ("proxy_protocol_server_addr", Var::Absent),
-    ("proxy_protocol_server_port", Var::Absent),
+    ("proxy_protocol_addr", Var::OriginAddr(false)),
+    ("proxy_protocol_port", Var::OriginPort(false)),
+    ("proxy_protocol_server_addr", Var::OriginAddr(true)),
+    ("proxy_protocol_server_port", Var::OriginPort(true)),
     ("query_string", Var::Args),
     ("realip_remote_addr", Var::RealipAddr),
     ("realip_remote_port", Var::RealipPort),
@@ -156,6 +163,8 @@ const FIXED: &[(&str, Var)] = &[
     ("request_time", Var::RequestTime),
     ("request_uri", Var::RequestUri),
     ("scheme", Var::Scheme),
+    ("secure_link", Var::SecureLink),
+    ("secure_link_expires", Var::SecureLinkExpires),
     ("server_addr", Var::ServerAddr),
     ("server_name", Var::ServerName),
     ("server_port", Var::ServerPort),
@@ -200,11 +209,16 @@ const FIXED: &[(&str, Var)] = &[
     ("upstream_status", Var::Upstream(Tell::Status)),
 ];
 
+fn origin_fact(name: Vec<u8>) -> Var {
+    let name = String::from_utf8_lossy(&name).into_owned();
+    Var::OriginFact(proxied::Fact::named(&name).map_err(|what| (what, name)))
+}
 fn by_prefix(name: &str) -> Option<Var> {
-    let kinds: [(&str, fn(Vec<u8>) -> Var); 8] = [
+    let kinds: [(&str, fn(Vec<u8>) -> Var); 9] = [
         ("arg_", Var::Argument),
         ("cookie_", Var::Cookie),
         ("http_", Var::Field),
+        ("proxy_protocol_tlv_", origin_fact),
         ("sent_http_", Var::SentField),
         ("sent_trailer_", Var::SentTrailer),
         ("upstream_http_", Var::UpstreamField),

@@ -1,4 +1,5 @@
 //! Each directive: where it may stand, how many words it takes, and what it does.
+mod answers;
 mod cache;
 mod client;
 pub mod proxy;
@@ -118,12 +119,15 @@ table! {
         proxy::number("referer_hash_bucket_size", &w[0]).map(drop).map_err(Into::into)
     });
     "geo" HTTP, 1..2, Block(client::geo);
-    "stub_status" SERVER | LOCATION, 0..1, Simple(|r, _, _| {
-        // The last one of all that make an answer counts.
-        let node = &mut r.nodes[r.at];
-        (node.has_tally, node.pass) = (true, None);
-        Ok(())
+    "stub_status" SERVER | LOCATION, 0..1, Simple(|r, _, _| answers::makes(r, Maker::Tally));
+    "secure_link" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        answers::link(r, "secure_link", w, |s| &mut s.secure_link)
     });
+    "secure_link_md5" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        answers::link(r, "secure_link_md5", w, |s| &mut s.secure_link_md5)
+    });
+    "secure_link_secret" ALL_PLACES, 1..1, Simple(answers::link_word);
+    "split_clients" HTTP, 2..2, Block(answers::split_clients);
     "auth_basic" ALL_PLACES | LIMIT, 1..1, Simple(auth_basic);
     "auth_basic_user_file" ALL_PLACES | LIMIT, 1..1, Simple(|r, _, w| {
         let path = r.path_value(&w[0], true)?;
@@ -252,7 +256,6 @@ table! {
     "lingering_time" ALL_PLACES, 1..1, Time(|s| &mut s.lingering_time);
     "lingering_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.lingering_timeout);
     "log_not_found" ALL_PLACES, 1..1, Flag(|s| &mut s.log_not_found);
-    // Nothing here makes a subrequest.
     "log_subrequest" ALL_PLACES, 1..1, Flag(|s| &mut s.log_subrequest);
     "max_ranges" ALL_PLACES, 1..1, Number(|s| &mut s.max_ranges);
     "msie_padding" ALL_PLACES, 1..1, Flag(|s| &mut s.msie_padding);
@@ -282,6 +285,8 @@ table! {
     "map_hash_bucket_size" HTTP, 1..1, Simple(|_, _, w| table_size("map_hash_bucket_size", w));
 
     // Answers.
+    "empty_gif" LOCATION, 0..0, Simple(|r, _, _| answers::makes(r, Maker::Pixel));
+    "random_index" LOCATION, 1..1, Flag(|s| &mut s.random_index);
     "autoindex" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex);
     "autoindex_exact_size" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex_exact_size);
     "autoindex_localtime" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex_localtime);
@@ -301,6 +306,11 @@ table! {
     "gzip_buffers" ALL_PLACES, 2..2, Simple(|r, _, w| {
         let buffers = buffers("gzip_buffers", w)?;
         put(&mut r.said().gzip_buffers, "gzip_buffers", buffers)
+    });
+    "gunzip" ALL_PLACES, 1..1, Flag(|s| &mut s.gunzip);
+    "gunzip_buffers" ALL_PLACES, 2..2, Simple(|r, _, w| {
+        let buffers = buffers("gunzip_buffers", w)?;
+        put(&mut r.said().gunzip_buffers, "gunzip_buffers", buffers)
     });
     "gzip_comp_level" ALL_PLACES, 1..1, Simple(|r, _, w| {
         let level = units::number(&w[0]).ok_or("invalid number")?;
@@ -1269,6 +1279,16 @@ fn root(reader: &mut Reader<'_>, words: Words<'_>, is_alias: bool) -> Outcome {
         }
         _ => Strip::Whole,
     };
+    // Both are made of the root itself.
+    for part in value.0.iter() {
+        let own = match part {
+            value::Part::Var(value::Var::DocumentRoot) => "document_root",
+            value::Part::Var(value::Var::RealpathRoot) => "realpath_root",
+            _ => continue,
+        };
+        let text = format!("the ${own} variable cannot be used in the \"{name}\" directive");
+        return Err(text.into());
+    }
     reader.said().root = Some(Root { value, strip });
     Ok(())
 }

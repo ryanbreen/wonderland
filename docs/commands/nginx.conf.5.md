@@ -140,6 +140,43 @@ server {
 }
 ```
 
+The same for a load balancer that passes connections on as they are, also those with TLS, and speaks the PROXY protocol:
+
+```
+server {
+    listen 443 ssl proxy_protocol;
+    server_name example.org;
+    set_real_ip_from 10.0.0.2;
+    real_ip_header proxy_protocol;
+    root /srv/site;
+}
+```
+
+Downloads whose links end. The page that gives out a link makes its sum with echo `-n` '1798761600/files/a.zip WORD' | openssl md5 `-binary` | openssl base64 | tr +/ -\_ | tr `-d` = and the link is then `/files/a.zip?sum=SUM&until=1798761600`:
+
+```
+location /files/ {
+    secure_link $arg_sum,$arg_until;
+    secure_link_md5 "$secure_link_expires$uri WORD";
+    if ($secure_link = "") { return 403; }
+    if ($secure_link = "0") { return 410; }
+}
+```
+
+One in ten clients gets the new page, and always the same ones:
+
+```
+split_clients "$remote_addr$http_user_agent" $page {
+    10% /new.html;
+    * /index.html;
+}
+server {
+    listen 80;
+    root /srv/site;
+    location = / { rewrite ^ $page last; }
+}
+```
+
 A server whose address changes from time to time, which is looked up again when the answer of the name server has run out:
 
 ```
@@ -245,6 +282,9 @@ A directive that is not on this page stops the start, with an error that names t
 - **`geo [$SOURCE] $VARIABLE { NETWORK RESULT; ... }`**\
   In http: gives `$VARIABLE` the RESULT of the smallest NETWORK that the address of the client is in, or that in `$SOURCE`. default has the result for all others, and delete takes a NETWORK out that stands above it. With proxy NETWORK, a client from there is one that X-Forwarded-For names, and `proxy_recursive` goes on to the last address there that is from no such network. With ranges as the first line, each NETWORK is a range of IPv4 addresses, as in 10.0.0.1-10.0.0.9.
 
+- **`split_clients TEXT $VARIABLE { SHARE% RESULT; ... * RESULT; }`**\
+  In http: gives `$VARIABLE` one of several RESULTs, always the same for the same TEXT, and each for its SHARE of all texts, such as 0.5%. A star has what is left. Without it, the value is empty for those.
+
 ### Which server answers
 
 Of the servers with the address and the port of the connection, the one whose name the request asks for in its Host field: first by the whole name, then by the longest name that begins with a star, then by the longest that ends with one, and then by the first pattern. If none has it, the server with `default_server` answers, or else the first one.
@@ -306,7 +346,7 @@ These stand in events.
 ## Sites and files
 
 - **`listen ADDRESS[:PORT]|PORT|unix:PATH [WORD ...]`**\
-  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and stand at one of its listen lines only: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out. With ssl, clients have to use [Https](#https) there, for all servers with that address (see [Https](#https) below). http2 is an old form of the directive http2, for all servers with that address, and brings a warning.
+  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and have to say the same where several of its listen lines have them: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out. With ssl, clients have to use [Https](#https) there, for all servers with that address (see [Https](#https) below). http2 is an old form of the directive http2, for all servers with that address, and brings a warning. With `proxy_protocol`, each connection to that address has to begin with a header of the PROXY protocol, version 1 or 2, as load balancers send it (see `real_ip_header` below).
 
 - **`server_name NAME ...`**\
   In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and \*.NAME, and \~ begins a pattern, whose groups are variables afterwards. A server without a name, or with "" as one, gets the requests that name none.
@@ -338,6 +378,9 @@ These stand in events.
 - **`default_type TYPE`**\
   The type of a file whose ending types does not have (default text/plain).
 
+- **`random_index on|off`**\
+  In a location: answer for a URI with a slash at its end with any file of the directory (default off). Those that begin with a dot do not count.
+
 - **`etag on|off`**\
   Send the ETag of a file, which is made of its time and its size (default on).
 
@@ -354,7 +397,7 @@ These stand in events.
   Let the kernel send files (default off).
 
 - **`sendfile_max_chunk SIZE`**\
-  How much of a file goes out before other connections have their turn (default 2m).
+  How much of a file, or of a body on its way to another server, goes out before other connections have their turn (default 2m).
 
 - **`tcp_nopush on|off`**, **`tcp_nodelay on|off`**\
   Fill packets while sendfile sends a file (default off), and send what is left at once (default on).
@@ -381,6 +424,9 @@ These stand in events.
 
 - **`return STATUS [TEXT]`**, **`return STATUS URL`**, **`return URL`**\
   End with this status, and a text as the body, or a redirect for 301, 302, 303, 307, and 308. 444 closes the connection without an answer.
+
+- **`empty_gif`**\
+  In a location: answer with a picture of one point that nobody sees.
 
 - **`rewrite PATTERN URI [last|break|redirect|permanent]`**\
   Put URI in place of the URI that PATTERN matches. `$1` to `$9` are its groups. last looks for a location again, break goes on in this one, and the other two answer with 302 and 301. So does a URI that begins with http://, https://, or `$scheme`. A ? at its end leaves out the arguments of the request.
@@ -429,10 +475,13 @@ These stand in events.
 - **`gzip_static on|off|always`**\
   Send FILE.gz in place of FILE where it exists: to clients that take gzip, or to all (default off).
 
+- **`gunzip on|off`**, **`gunzip_buffers NUMBER SIZE`**\
+  Unpack an answer in gzip, of another server or of `gzip_static` always, for a client that does not take gzip (default off), and about how much of it at a time (default 32 4k). `gzip_http_version`, `gzip_proxied`, `gzip_disable`, and `gzip_vary` count here too.
+
 ### Other texts in a page
 
 - **`sub_filter TEXT NEW`**\
-  Put NEW in place of TEXT in an answer, whatever the case of its letters. Both can have variables. There can be several, and of two that fit at the same place the first counts. An answer that is compressed already is searched as it is, so ask another server for a plain one, with `proxy_set_header` Accept-Encoding "". A part of a page that another server sends (206) stays as it is. If it has to be changed too, ask for whole pages, with `proxy_set_header` Range "".
+  Put NEW in place of TEXT in an answer, whatever the case of its letters. Both can have variables. There can be several, and of two that fit at the same place the first counts. An answer that goes to the client compressed, as it came, is searched as it is, so ask another server for a plain one, with `proxy_set_header` Accept-Encoding "". One that gunzip unpacks for its client is searched after that. A part of a page that another server sends (206) stays as it is. If it has to be changed too, ask for whole pages, with `proxy_set_header` Range "".
 
 - **`sub_filter_once on|off`**\
   Replace each TEXT once (the default), or everywhere.
@@ -441,7 +490,7 @@ These stand in events.
   The types of answers to look into, besides text/html, or \* for all.
 
 - **`sub_filter_last_modified on|off`**\
-  Keep Last-Modified, and an ETag as a weak one (default off).
+  Keep Last-Modified, and an ETag as a weak one (default off, which takes both out). A 304 says the same as the page where it names a type, or where `sub_filter_types` is \*. The 304 for a file or from a cache names no type, so with other `sub_filter_types` it has both as they were.
 
 ## Requests and connections
 
@@ -520,6 +569,12 @@ These limits count by a KEY, a text with variables in it, such as `$binary_remot
 - **`valid_referers none|blocked|server_names|HOST[URI]|~PATTERN ...`**\
   In server and location: the pages whose links are welcome. `$invalid_referer` is empty when the Referer of a request is one of these, and 1 if not. HOST can have a star at one end, and URI is the beginning of the page's. none is a request without the field, blocked one whose field has no http:// or https://, and `server_names` stands for the names of the server. A client can send any Referer it likes, so this keeps out no one who means it.
 
+- **`secure_link TEXT`**, **`secure_link_md5 TEXT`**\
+  Links that nobody else can make up. The first says what a request brings: the MD5 sum of the second in base64 for URLs, and with a comma behind it, if the link is to end, the time in seconds since 1970. `$secure_link` is empty where the sum is wrong, 0 where that time is over, and 1 for a link that is right. `$secure_link_expires` is the time. Put a word that nobody knows into the second, and the URI and `$secure_link_expires`, so that both count.
+
+- **`secure_link_secret WORD`**\
+  The older form, for links such as /PREFIX/SUM/LINK, where SUM is the MD5 sum of LINK and WORD in hexadecimal. `$secure_link` is then LINK, or empty where SUM is wrong. Such links do not end, and it cannot stand beside the other two.
+
 ### A client behind another server
 
 Behind a load balancer, every request comes from that one's address. It can say who the client is.
@@ -528,7 +583,7 @@ Behind a load balancer, every request comes from that one's address. It can say 
   Believe what a server there says of its client. There can be several. Name only servers of your own: anyone else could take the address of someone who may come in.
 
 - **`real_ip_header NAME`**\
-  The field with the address of the client (default X-Real-IP), of which the last address counts, for example X-Forwarded-For. It then is `$remote_addr`, and what allow, `limit_conn`, `limit_req`, geo, and the logs go by. With a port in the field, `$remote_port` has that.
+  The field with the address of the client (default X-Real-IP), of which the last address counts, for example X-Forwarded-For. It then is `$remote_addr`, and what allow, `limit_conn`, `limit_req`, geo, and the logs go by. With a port in the field, `$remote_port` has that. For `proxy_protocol`, address and port come from the header of the PROXY protocol, which listen has to ask for with that word.
 
 - **`real_ip_recursive on|off`**\
   With several servers in a row, take the last address that `set_real_ip_from` does not name (default off).
@@ -825,6 +880,8 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 
 `$remote_addr`, `$binary_remote_addr`, `$remote_port`, `$proxy_add_x_forwarded_for`, `$server_addr`, `$server_port`, `$server_name`, `$connection`, `$connection_requests`, `$connection_time`, and `$pipe` are about the connection. `$realip_remote_addr` and `$realip_remote_port` are those of the connection where `real_ip_header` names another client. `$connections_active`, `$connections_reading`, `$connections_writing`, and `$connections_waiting` are the counts of `stub_status`. `$invalid_referer` is that of `valid_referers`.
 
+`$proxy_protocol_addr`, `$proxy_protocol_port`, `$proxy_protocol_server_addr`, and `$proxy_protocol_server_port` are the addresses and the ports of the client and of the server in the header of the PROXY protocol. In its version 2, `$proxy_protocol_tlv_NAME` is one of the other values there, where NAME is alpn, authority, `unique_id`, netns, ssl, `ssl_verify`, `ssl_version`, `ssl_cn`, `ssl_cipher`, `ssl_sig_alg`, `ssl_key_alg`, or a number such as 0xea or `ssl_0x22`.
+
 `$hostname`, `$msec`, `$nginx_version`, `$pid`, `$time_iso8601`, and `$time_local` are about the server. `$nginx_version` is the version of this program, as in 0.1.0.
 
 `$https` is on for [Https](#https) and empty without it. `$ssl_protocol`, `$ssl_cipher`, `$ssl_ciphers`, `$ssl_curve`, `$ssl_curves`, `$ssl_server_name`, `$ssl_alpn_protocol`, `$ssl_session_id`, and `$ssl_session_reused` (r for a session that was taken up, or else a dot) are about its handshake. `$ssl_ciphers` and `$ssl_curves` have the first 512 that the client offers. `$ssl_client_verify` is NONE.
@@ -833,20 +890,19 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 
 `$proxy_host` is the name in `proxy_pass`, with the port if it has one there, and `$proxy_port` is the port alone. `$upstream_addr`, `$upstream_status`, `$upstream_connect_time`, `$upstream_header_time`, `$upstream_response_time`, `$upstream_response_length`, `$upstream_bytes_received`, and `$upstream_bytes_sent` are about the other server, and have a value for each one that was asked, with a comma between them, and a colon where the request went on to another URI, such as that of `error_page`. `$upstream_http_NAME` and `$upstream_cookie_NAME` are a field and a cookie of the last answer. `$request_body` is a body that is in memory. `$upstream_cache_status` says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one. `$upstream_cache_last_modified` and `$upstream_cache_etag` are the time and the ETag of the kept answer, and have a value only with `proxy_cache_revalidate`, and where `$upstream_cache_status` is EXPIRED.
 
-The variables of certificates of clients, of the PROXY protocol, and of files and trailers (`$ssl_client_*`, `$ssl_early_data`, `$proxy_protocol_*`, `$upstream_trailer_NAME`, and `$request_body_file`) are known and have no value, so that a `log_format` can have them.
+The variables of certificates of clients, and of files and trailers (`$ssl_client_*`, `$ssl_early_data`, `$upstream_trailer_NAME`, and `$request_body_file`) are known and have no value, so that a `log_format` can have them.
 
 ## Limits
 
 These are missing, and stop the start:
 
-- HTTP/3, and some of [Http/2](#http2): http3, `http3_*`, `quic_*`, `http2_pool_size`, `http2_streams_index_size`, and the words quic and `proxy_protocol` of listen
+- HTTP/3, and some of [Http/2](#http2): http3, `http3_*`, `quic_*`, `http2_pool_size`, `http2_streams_index_size`, and the word quic of listen
 - certificates of clients, and more of TLS: `ssl_verify_client` except as off, `ssl_verify_depth`, `ssl_client_certificate`, `ssl_trusted_certificate`, `ssl_crl`, `ssl_ocsp`, `ssl_ocsp_cache`, `ssl_ocsp_responder`, `ssl_stapling_responder`, `ssl_early_data` except as off, `ssl_conf_command`, and variables, data:, engine:, and store: in `ssl_certificate` and `ssl_certificate_key`
 - of proxying: `proxy_ssl_certificate_cache`, `proxy_ssl_conf_command`, `proxy_ssl_key_log`, data:, engine:, and store: in `proxy_ssl_certificate` and `proxy_ssl_certificate_key`, `proxy_store` except as off, `proxy_store_access`, `proxy_cache_purge`, with purger= in `proxy_cache_path`, `proxy_pass_trailers`, `proxy_allow_upstream`, `proxy_bind_dynamic`, `proxy_request_dynamic`, `proxy_socket_rcvbuf`, `proxy_socket_sndbuf`, and transparent in `proxy_bind`
 - of upstream: sticky, state, queue, ntlm, `least_time`, and the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
-- the word `proxy_protocol` of `real_ip_header`
 - other kinds of servers: `fastcgi_*`, `uwsgi_*`, `scgi_*`, `grpc_*`, and `memcached_*`
-- ssi, addition, dav, flv, mp4, slice, `secure_link`, `split_clients`, userid, `random_index`, `image_filter`, xslt, and perl
-- gunzip and `gunzip_buffers`, `empty_gif`, and `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
+- ssi, addition, dav, flv, mp4, slice, userid, `image_filter`, xslt, and perl
+- `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
 - the blocks mail and stream, and `load_module`
 - aio, directio, `disable_symlinks`, `open_file_cache`, `open_log_file_cache`, and `pcre_jit`, except as off, and `accept_mutex`, except as off
 - env, `timer_resolution`, `thread_pool`, `worker_aio_requests`, `accept_mutex_delay`, `debug_connection`, `debug_points`, and `ssl_engine`
@@ -870,9 +926,13 @@ Where an answer goes to a cache, the request to the server goes on when its clie
 
 Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no `proxy_pass` can write there.
 
+Two listen lines of one address can both have a word such as `backlog=NUMBER` or `rcvbuf=SIZE`, if they say the same. The original takes such words at one of them only.
+
 A name server that refuses a connection makes way for the next one at once, where the original waits until its time is over. An answer that is good for no time (a TTL of 0) serves only the clients that wait for it. A resolver that has a path of a Unix socket for its server is an error, where the original starts and finds no name. Where `set_real_ip_from` stands in a location, set in front of it still sees the address of the connection, and `$remote_addr` has the client's from then on; with the original, it keeps the first of the two that anyone asked for.
 
-A name from a variable that has a space or a control character in it gets 502, and no name server is asked for it. The original sends it on in the Host field, so that a client whose text is a part of the name can add lines to the request. The original changes the texts of a part of a page (206) too, and its Content-Range is wrong then. An answer that `sub_filter` changed has no Accept-Ranges here, since the ranges of the other server are those of the page before that.
+The shares of `split_clients` come from a hash of this program's own, so that a client can be in another share than with the original. A line there that does not have two words is an error. A variable whose value needs the variable itself is empty in there, and `error_log` says so. The original goes around about 100 times first, so that the value can be another one. A header of the PROXY protocol may come in several parts and be as long as its version 2 allows, where the original gives up. One of version 1 with something in place of an address, or with a line that is longer than 107 bytes, is refused. A part of an answer in gzip that another server sends (206) goes to every client as it is, since nobody can unpack it without the parts ahead of it. With gunzip, a 304 of another server that names gzip loses that name for a client without gzip, where the original closes the connection without an answer. Where data in gzip are damaged or cut, the connection ends early in both, but one of the two can have sent the head, with the status 200, and a part of the body before that, where the other sends nothing. An empty file for `gzip_static` always, or an empty answer that names gzip, goes out as an empty answer that still names gzip, where the original closes the connection.
+
+A name from a variable that has a space or a control character in it gets 502, and no name server is asked for it. The original sends it on in the Host field, so that a client whose text is a part of the name can add lines to the request. The original changes the texts of a part of a page (206) too, and its Content-Range is wrong then. An answer that `sub_filter` changed, and a 304 for it, has no Accept-Ranges here, since the ranges of the other server are those of the page before that.
 
 Patterns are those of PCRE that grep `-P` has. One that takes too many steps for a text does not match it.
 

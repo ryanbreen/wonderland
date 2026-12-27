@@ -245,8 +245,8 @@ their own right:
   connections of each client, and logs in formats of your own. It stands in front of other
   servers, plain or with TLS, with groups that share the load, buffers, WebSocket, and a cache,
   looks their names up while it runs, can ask one of them whether a request may in, and knows the
-  client behind a load balancer. No connection is refused while a new configuration or
-  certificate takes over, and a wrong one changes nothing.
+  client behind a load balancer, by a field or by the PROXY protocol. No connection is refused
+  while a new configuration or certificate takes over, and a wrong one changes nothing.
 - **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from
   another authority that speaks ACME, and renews them before they end. It answers through a
   running web server or with a small one of its own. It and the original can each renew what the
@@ -639,12 +639,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,606 cases. bcapture records the 14,368 marked
+The suites' manifests hold 15,608 cases. bcapture records the 14,370 marked
 `"source":"gnu"`, and the 1,238 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,963 rows, for 592 commands: 14,821 name a pinned reference
+ORACLE files hold 14,965 rows, for 592 commands: 14,823 name a pinned reference
 program (508 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,606
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,608
 cases have no ORACLE row (681 of the 1,238 marked `manual`).
 <!-- goldens: end -->
 

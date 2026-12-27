@@ -266,6 +266,7 @@ impl Reader<'_> {
                 is_default: false,
                 has_tls: false,
                 has_h2: false,
+                is_proxied: false,
             })?;
         }
         Ok(())
@@ -284,6 +285,7 @@ impl Reader<'_> {
                     has_tls: listen.has_tls,
                     tls: None,
                     has_h2: listen.has_h2,
+                    is_proxied: listen.is_proxied,
                 });
                 continue;
             };
@@ -302,6 +304,7 @@ impl Reader<'_> {
             site.servers.push(server);
             site.has_tls |= listen.has_tls;
             site.has_h2 |= listen.has_h2;
+            site.is_proxied |= listen.is_proxied;
         }
         Ok(())
     }
@@ -477,9 +480,9 @@ impl Reader<'_> {
             let node = &self.nodes[number];
             let around = node.outer.filter(|_| matches!(node.kind, Kind::Block));
             let pass = around.and_then(|outer| self.nodes[outer].pass.clone());
-            let has_tally = around.is_some_and(|outer| self.nodes[outer].has_tally);
+            let maker = around.and_then(|outer| self.nodes[outer].maker);
             let node = &mut self.nodes[number];
-            node.has_tally |= has_tally && node.pass.is_none();
+            node.maker = node.maker.or(maker.filter(|_| node.pass.is_none()));
             node.pass = node.pass.take().or(pass);
             node.said = said;
             node.settings = Rc::new(settings.settle());

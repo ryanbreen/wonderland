@@ -516,6 +516,7 @@ impl Worker {
             pipelined: Cell::new(false),
             doing: Cell::new(Doing::Waits),
             left: Cell::new(0),
+            origin: OnceCell::new(),
             agreed: OnceCell::new(),
         };
         let mut connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));

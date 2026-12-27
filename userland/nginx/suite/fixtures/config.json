@@ -460,6 +460,18 @@
       "kind": "file",
       "mode": "0644",
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    upstream a { zone a 64k; server 127.0.0.1:1 resolve; }\n    server {\n        listen 127.0.0.1:18099;\n        location / { proxy_pass http://a; }\n    }\n}\n"
+    },
+    {
+      "path": "split-more-than-all",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    split_clients $remote_addr $kind {\n        99.5% a;\n        0.51% b;\n        * c;\n    }\n    server { listen 127.0.0.1:18099; }\n}\n"
+    },
+    {
+      "path": "root-of-itself",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { root /srv$document_root; }\n    }\n}\n"
     }
   ]
 }
