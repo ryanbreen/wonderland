@@ -614,8 +614,8 @@ impl Config {
             _ => every.first().copied(),
         }
     }
-    /// Whether UsePAM is yes. There is no PAM, so that this line does not count for what the server
-    /// does, but keyboard-interactive is there only with it (`steps.rs`).
+    /// Whether UsePAM is yes. There is no PAM, and the line is one of those with a warning, which do
+    /// not count elsewhere, but keyboard-interactive is there only with it (`steps.rs`).
     pub fn asks_for_pam(&self) -> bool {
         let mut lines = self.lines.iter().filter(|line| line.keyword.name == "usepam");
         lines.next().is_some_and(|line| line.values[0] == b"yes")

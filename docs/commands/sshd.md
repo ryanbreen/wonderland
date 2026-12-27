@@ -9,7 +9,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 43 of its [44 tes
 **Where it works:** Linux: yes · macOS: only checks its settings · FreeBSD: only checks its settings · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Logins with security keys or through PAM, X11 forwarding, and tunnels. It warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
+> **What's missing:** Logins with security keys or through PAM, X11 forwarding, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](../../README.md#a-static-linux-binary) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
@@ -57,9 +57,9 @@ The shell of the account must be a program, or nobody logs in to it. `/etc/shell
 
 A command request runs as the account's shell with `-c` and the client's command string, byte for byte; a command containing a NUL byte is refused with status 1. A program begins with the usual action for every signal, and with none held back.
 
-A session with a terminal gets a pseudoterminal owned by the account, and it is recorded in utmp, wtmp, and lastlog while it runs. Each wrong password is recorded in btmp, and so is a connection that ends without a key the account authorizes. Each session start is logged in `/var/log/auth.log`.
+A session with a terminal gets a pseudoterminal owned by the account, and it is recorded in utmp, wtmp, and lastlog while it runs. Each wrong password is recorded in btmp, and so is a connection that ends without a key the account authorizes. Each login has a line in `/var/log/auth.log`, and so has each wrong password, with the user and the reason, such as a hash that sshd cannot check.
 
-The log goes to [syslogd(8)](syslogd.md), with the facility of SyslogFacility. On Breenix, a server that runs with `-D` writes it to standard error, which the system keeps. It names each login, and each one that failed with its user, address, and reason, in the lines that OpenSSH has for it and other programs look for: Accepted, Failed, and Invalid user. It never has a password. Without a syslogd, a server with `-D` writes to standard error, and one that detaches only says there what keeps it from starting.
+The log goes to [syslogd(8)](syslogd.md), with the facility of SyslogFacility. On Breenix, a server that runs with `-D` writes it to standard error, which the system keeps. It has each login, and for each one that fails the user, the address, and the reason. A client that leaves before it is logged in is there too, with the user if it named one. The lines that other programs look for are those of OpenSSH: Accepted, Failed, and Invalid user. The log never has a password. As in OpenSSH, its errors are what goes wrong in the server, and a client that reaches MaxAuthTries. What else a client does, and the start and the end of the server, have the level INFO. Without a syslogd, a server with `-D` writes to standard error, and one that detaches only says there what keeps it from starting.
 
 A connection has two minutes to log in, or the time that LoginGraceTime gives. MaxStartups limits how many connections may be waiting to. An address whose logins fail again and again is refused for a while, as PerSourcePenalties says.
 
@@ -212,6 +212,8 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 sshd has no PAM, and so no other way to check a password than shadow(5). It checks hashes of SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, and NT in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes. With any other hash, the login is refused and the log says why. [passwd(5)](passwd.5.md) says more.
 
 The answer to a wrong password waits for `FAIL_DELAY`, or for the check of the password if that takes longer. Then, as on a slow machine with a short `FAIL_DELAY` and a very long password, the time can tell that there is an account with an old and fast kind of hash.
+
+The checks of an account are the same with and without UsePAM. OpenSSH's sshd without it lets a key in to an account whose password is too old. This one refuses the login when the password has been too old for longer than shadow(5) allows, and otherwise has the session change the password first. When an account has expired, or `/etc/nologin` keeps it out, the connection ends at once. OpenSSH's with PAM does that too after a key or the method password, but keyboard-interactive asks again there.
 
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks for it, and neither this server nor OpenSSH's does.
 

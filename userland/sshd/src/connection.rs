@@ -765,7 +765,7 @@ impl<'a> Connection<'a> {
         for (own, channel) in &mut self.channels {
             if channel.runs() && (all || past(channel.at, channel.limit)) {
                 let user = &self.visit.account.name;
-                fault!("sshd: closed channel {own} of '{user}': nothing came or went");
+                note!("sshd: closed channel {own} of '{user}': nothing came or went");
                 self.line.say(&channel.message(CLOSE))?;
                 channel.closed = true;
                 channel.drop_all();
@@ -774,7 +774,8 @@ impl<'a> Connection<'a> {
         Ok(())
     }
     fn leave(&mut self, why: &str) -> Result<()> {
-        fault!("sshd: {why}");
+        let (user, peer) = (&self.visit.account.name, self.visit.ends.peer);
+        note!("sshd: connection of '{user}' from {peer}: {why}");
         Err(Error::Cut)
     }
     /// When something last came or went in any channel.

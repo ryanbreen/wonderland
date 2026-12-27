@@ -4,7 +4,7 @@
 use crate::{
     door::listen,
     grant,
-    journal::fault,
+    journal::{fault, note},
     session::{self, Visit},
 };
 use bu_accounts::Account;
@@ -260,7 +260,7 @@ fn refused(visit: &Visit, what: &str, place: &[u8], port: Option<u16>) {
     let place = bu_ssh::config::shown(place);
     let port = port.map(|port| format!(" port {port}")).unwrap_or_default();
     let user = &visit.account.name;
-    fault!("sshd: refused to {what} for '{user}': {place}{port}");
+    note!("sshd: refused to {what} for '{user}': {place}{port}");
 }
 
 /// A socket that listens for the client.

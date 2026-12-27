@@ -469,7 +469,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
             Ok(Event::Stop(signal::SIGHUP)) => {
-                fault!("Received SIGHUP; restarting.");
+                note!("Received SIGHUP; restarting.");
                 let hangups = caught(signal::SIGHUP);
                 // The new configuration can have another one.
                 drop(pid_file.take());
@@ -482,7 +482,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
                 continue;
             }
             Ok(Event::Stop(signal)) => {
-                fault!("Received signal {signal}; terminating.");
+                note!("Received signal {signal}; terminating.");
                 return match signal {
                     signal::SIGTERM => Ok(()),
                     _ => Err(Exit(255)),
@@ -496,7 +496,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
                 let cause = end.status.and_then(cause);
                 if let (Some(cause), Some(all)) = (cause, &mut door.penalties) {
                     if let Some(time) = all.add(from.ip(), cause, Instant::now()) {
-                        fault!(
+                        note!(
                             "sshd: connections from {} are refused for {} seconds: {}",
                             from.ip(),
                             time.as_secs(),
@@ -593,7 +593,7 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
     let mut line = match Server::open(line, terms(config, house.keys)) {
         Ok(line) => line,
         Err(error) => {
-            fault!("sshd: no session with {peer}: {}", reason(&error));
+            over(&error, &format!("sshd: no session with {peer}"));
             return if late(&error) {
                 Cause::Late
             } else {
@@ -612,7 +612,8 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         Ok(login) => login,
         Err(failed) => {
             if let Failed::Line(error) = &failed {
-                fault!("sshd: no login from {peer}: {}", reason(error));
+                let who = gate.name.as_ref().map(|name| format!(" of {name:?}"));
+                over(error, &format!("sshd: no login{} from {peer}", who.unwrap_or_default()));
             }
             if let Some(user) = &gate.user {
                 record_refusal(peer, user, None);
@@ -668,15 +669,23 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         }
         Err(error) => {
             let user = &visit.account.name;
-            fault!(
-                "sshd: connection of '{user}' from {peer}: {}",
-                reason(&error)
-            );
+            over(&error, &format!("sshd: connection of '{user}' from {peer}"));
             255
         }
     }
 }
 
+/// Say how a connection ended. As in the original, what a client does is no error of the server,
+/// but an agent that does not sign is one.
+fn over(error: &Error, what: &str) {
+    use ErrorKind::{BrokenPipe, ConnectionReset, HostUnreachable, TimedOut, UnexpectedEof};
+    let why = reason(error);
+    let away = [BrokenPipe, ConnectionReset, HostUnreachable, TimedOut, UnexpectedEof];
+    match error {
+        Error::Io(error) if !away.contains(&error.kind()) => fault!("{what}: {why}"),
+        _ => note!("{what}: {why}"),
+    }
+}
 /// Whether the time was over.
 pub fn late(error: &Error) -> bool {
     matches!(error, Error::Io(error) if error.kind() == ErrorKind::TimedOut)

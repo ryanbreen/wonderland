@@ -643,6 +643,10 @@ Match User ub\nAuthenticationMethods publickey,password\nMatch User svc\nPermitE
         shadow("ua", 1, "!")
         assert ask("ua", "password", GOOD, GOOD)[0] == 255 and ask("ua", "publickey", key=key)[:2] == (0, "2001\n")
         put("/etc/shadow", locked, 0o600)
+        # Who is kept out is in the log with the address.
+        put("/etc/nologin", "Closed.\n")
+        assert ask("ua", "publickey", key=key)[0] == 255 and said('sshd: login of "ua" from 127.0.0.1:')
+        Path("/etc/nologin").unlink()
         # Both steps, in their order.
         assert ask("ub", "publickey,password", GOOD, key=key) == (0, "2002\n", [])
         assert ask("ub", "password", GOOD)[2] == ["ub@127.0.0.1: Permission denied (publickey)."]
@@ -663,6 +667,7 @@ Match User ub\nAuthenticationMethods publickey,password\nMatch User svc\nPermitE
         assert not any(word in text for word in ("wr0ng", *(word.decode() for word in (GOOD, NEW, ROOT_PW)))), text
     finally:
         Path("/etc/ssh/sshrc").unlink(missing_ok=True)
+        Path("/etc/nologin").unlink(missing_ok=True)
         server.terminate()
         server.wait(20)
 

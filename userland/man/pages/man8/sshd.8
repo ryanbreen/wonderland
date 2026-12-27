@@ -55,12 +55,16 @@ none held back.
 A session with a terminal gets a pseudoterminal owned by the account,
 and it is recorded in utmp, wtmp, and lastlog while it runs.
 Each wrong password is recorded in btmp, and so is a connection that ends without a key the
-account authorizes. Each session start is logged in /var/log/auth.log.
+account authorizes. Each login has a line in /var/log/auth.log, and so has each wrong password,
+with the user and the reason, such as a hash that sshd cannot check.
 .PP
 The log goes to syslogd(8), with the facility of SyslogFacility. On Breenix, a server that runs with
-\-D writes it to standard error, which the system keeps. It names each login, and each one that
-failed with its user, address, and reason, in the lines that OpenSSH has for it and other
-programs look for: Accepted, Failed, and Invalid user. It never has a password. Without a
+\-D writes it to standard error, which the system keeps. It has each login, and for each one that
+fails the user, the address, and the reason. A client that leaves before it is logged in is there too, with
+the user if it named one. The lines that other programs look for are those of
+OpenSSH: Accepted, Failed, and Invalid user. The log never has a password. As in OpenSSH, its errors
+are what goes wrong in the server, and a client that reaches MaxAuthTries. What else a client does, and
+the start and the end of the server, have the level INFO. Without a
 syslogd, a server with \-D writes to standard error, and one that detaches only says there what
 keeps it from starting.
 .PP
@@ -323,6 +327,12 @@ login is refused and the log says why. passwd(5) says more.
 The answer to a wrong password waits for FAIL_DELAY, or for the check of the password if that takes
 longer. Then, as on a slow machine with a short FAIL_DELAY and a very long password, the time can tell that
 there is an account with an old and fast kind of hash.
+.PP
+The checks of an account are the same with and without UsePAM. OpenSSH's sshd without it lets a key in to an
+account whose password is too old. This one refuses the login when the password has been too old for longer than
+shadow(5) allows, and otherwise has the session change the password first. When an account has expired, or
+/etc/nologin keeps it out, the connection ends at once. OpenSSH's with PAM does that too after a key or the method
+password, but keyboard\-interactive asks again there.
 .PP
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks
 for it, and neither this server nor OpenSSH's does.

@@ -114,6 +114,8 @@ pub struct Gate<'a> {
     pub ends: Ends,
     /// When the time for the login is over.
     end: Option<Instant>,
+    /// Who asks to log in, once that is known.
+    pub name: Option<String>,
     /// The last user who was refused, for btmp(5), if that does not have it yet.
     pub user: Option<String>,
     failures: u32,
@@ -177,6 +179,7 @@ impl<'a> Gate<'a> {
             config,
             ends,
             end,
+            name: None,
             user: None,
             failures: 0,
             began: None,
@@ -386,7 +389,7 @@ impl<'a> Gate<'a> {
                 _ => None,
             };
             if let Some((text, why)) = shut {
-                note!("sshd: login of {:?} refused: {why}", asker.user);
+                note!("sshd: login of {:?} from {} refused: {why}", asker.user, self.ends.peer);
                 line.say(&message(BANNER, &[&text, b""]))?;
                 leave(line, 14, "No login to this account now");
                 self.user = Some(asker.user.clone());
@@ -415,7 +418,7 @@ impl<'a> Gate<'a> {
             self.refuse(asker, &why, secret && asked, method);
             if self.failures >= self.config.number("maxauthtries", Some(&asker.to)) {
                 let user = &asker.user;
-                note!(
+                fault!(
                     "sshd: too many authentication failures for {user:?} from {}",
                     self.ends.peer
                 );
@@ -430,6 +433,7 @@ impl<'a> Gate<'a> {
     /// The first request, which says who the user is.
     fn begin(&mut self, line: &mut Server<Line>, user: &[u8]) -> Result<Asker, Failed> {
         let user = String::from_utf8_lossy(user).into_owned();
+        self.name = Some(user.clone());
         let to = self.ends.of(&user, self.config.says_yes("usedns", None));
         journal::level(self.config, Some(&to));
         let mut asker = Asker {

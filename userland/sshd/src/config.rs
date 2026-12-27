@@ -668,6 +668,9 @@ pub mod tests {
                 "authenticationmethods publickey,password publickey",
             );
         assert_eq!(shown(text), expected);
+        // The first line counts, as for the questions of keyboard-interactive.
+        let pam = shown("UsePAM yes\nUsePAM no\n");
+        assert_eq!(pam, shown("").replace("usepam no", "usepam yes"));
         let none = shown("PubkeyAcceptedAlgorithms sk-*");
         assert!(none.contains("pubkeyacceptedalgorithms none\n"));
     }

@@ -123,7 +123,7 @@ Those with an asterisk may be in a Match block.
   A certificate of a host key, for clients that know its authority (default none). There can be one for each key. A file that is missing, is not a certificate, or belongs to none of the host keys is named in the log and left out. sshd shows a certificate whatever its names, times, and type are, and leaves the judgment to the client.
 
 - **`HostKeyAgent PATH|SSH_AUTH_SOCK`**\
-  The socket of an [ssh-agent(1)](ssh-agent.md) that holds the private host keys (default none). `SSH_AUTH_SOCK` takes the path from this variable of the server. A path that is not absolute begins in the folder where sshd starts. OpenSSH's looks for it below / once it has left the foreground. A HostKey file can then be a public key, or a private one with a passphrase, or be missing: sshd reads the public key from it or from FILE.pub. A private key that sshd can read needs no agent. When the agent does not sign, the connection ends and the log says so.
+  The socket of an [ssh-agent(1)](ssh-agent.md) that holds the private host keys (default none). `SSH_AUTH_SOCK` takes the path from this variable of the server. A path that is not absolute begins in the folder where sshd starts. OpenSSH's looks for it below / once it has left the foreground. The absolute path must fit the address of a socket, about 100 bytes. When it does not, or no agent answers there, sshd says so at the start, and has only the keys that it can read itself. A HostKey file can be a public key, which others may read, or a private one with a passphrase, or be missing: sshd reads the public key from it or from FILE.pub. A private key that sshd can read needs no agent. When the agent does not sign, the connection ends and the log says so.
 
 - **`HostKey FILE`**\
   A host key file, as for `-h` of sshd. With no HostKey line and no `-h`, sshd uses `ssh_host_rsa_key`, `ssh_host_ecdsa_key`, and `ssh_host_ed25519_key` in `/etc/ssh`, those that are there. On Breenix it generates the Ed25519 key from the kernel's random pool on the first start that finds none.
@@ -258,7 +258,7 @@ HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does,
 ## Lines that get a warning
 
 - **`UsePAM yes`**, **`PAMServiceName`**\
-  There is no PAM. sshd makes its own checks of an account and its password, as [login(1)](login.md) does, and so has what `pam_unix`, `pam_limits`, `pam_env`, and `pam_nologin` do. All that UsePAM yes changes is that keyboard-interactive asks for the password.
+  There is no PAM. sshd makes its own checks of an account and its password, as [login(1)](login.md) does, and so has what `pam_unix`, `pam_limits`, `pam_env`, and `pam_nologin` do. All that UsePAM yes changes is that keyboard-interactive asks for the password, and `-T` prints usepam yes then.
 
 - **`X11Forwarding yes`**, **`X11DisplayOffset`**, **`X11UseLocalhost`**, **`XAuthLocation`**
 

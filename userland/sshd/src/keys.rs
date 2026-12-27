@@ -229,33 +229,54 @@ fn load(path: &Path, serving: bool, least: usize) -> Result<Key, Miss> {
 }
 
 /// The socket of HostKeyAgent, if an agent answers there. The log has why none does. The path is
-/// an absolute one, because each connection goes there again after the server left its folder.
+/// an absolute one, because each connection goes there again after the server left its folder. So
+/// it is that one which has to be short enough for a socket.
 fn agent(config: &Config) -> Option<Arc<PathBuf>> {
-    let socket = match config.given("hostkeyagent", None)? {
+    let named = config.given("hostkeyagent", None)?;
+    let socket = match named {
         b"SSH_AUTH_SOCK" => std::env::var_os("SSH_AUTH_SOCK").unwrap_or_default(),
         socket => bu_sys::os_str(socket).to_owned(),
     };
+    let away = |name: &[u8], why: &str| {
+        log(&[format!("Could not connect to agent \"{}\": {why}", shown(name)).as_bytes()], 0);
+        None
+    };
+    if socket.is_empty() {
+        return away(named, "agent not present");
+    }
+    let socket = absolute(Path::new(&socket));
+    let name = socket.as_os_str().as_bytes();
     match UnixStream::connect(&socket) {
-        Ok(_) => Some(Arc::new(absolute(Path::new(&socket)))),
-        Err(error) => {
-            let (name, why) = (shown(socket.as_bytes()), bu_diag::file_error(&error));
-            let line = format!("Could not connect to agent \"{name}\": {why}");
-            log(&[line.as_bytes()], 0);
-            None
+        // The system was not asked.
+        Err(error) if error.raw_os_error().is_none() => {
+            away(name, "the absolute path is too long for a socket")
         }
+        Err(error) => away(name, &bu_diag::file_error(&error)),
+        Ok(_) => Some(Arc::new(socket)),
     }
 }
 /// The public half of a key whose private half an agent has: in the file, which can be a public key
 /// or a private one with a passphrase, or in the file with `.pub` after its name.
 fn public(path: &Path) -> Option<Vec<u8>> {
-    let read = |path: &Path| {
-        let mut text = fs::read(path).ok()?;
-        let line = lines(&text).next().and_then(bu_ssh::key::line);
-        let found = line.or_else(|| sealed::public(&text));
-        bu_sys::wipe(&mut text);
-        found
-    };
+    let read = |path: &Path| half(path, |text| line(text).or_else(|| sealed::public(text)));
     read(path).or_else(|| read(&beside(path)))
+}
+/// Whether the file has a public key, which everyone may read.
+fn is_public(path: &Path) -> bool {
+    half(path, line).is_some()
+}
+fn line(text: &[u8]) -> Option<Vec<u8>> {
+    lines(text).next().and_then(bu_ssh::key::line)
+}
+/// What `find` finds in a plain file, whose text does not stay in memory.
+fn half(path: &Path, find: impl Fn(&[u8]) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+    if !fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut text = fs::read(path).ok()?;
+    let found = find(&text);
+    bu_sys::wipe(&mut text);
+    found
 }
 fn beside(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
@@ -281,7 +302,12 @@ pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
     };
     // As in the original, a private key that the server can read needs no agent.
     let load = |path: &Path| {
-        let own = load(path, serving, least);
+        let own = match is_public(path) {
+            // The original says of one that others can read that this private key is unprotected.
+            true if agent.is_some() => Err(Miss::Unread),
+            true => Err(unable(&absolute(path), b"a public key needs a HostKeyAgent that answers")),
+            false => load(path, serving, least),
+        };
         let found = match own {
             Err(Miss::Unread) => held(path).unwrap_or(own),
             own => own,
@@ -396,8 +422,36 @@ pub(crate) mod tests {
             assert_eq!(public(&file).is_some(), there.is_none());
             there.map(|line| fs::write(beside(&file), line).unwrap());
             assert_eq!(public(&file).as_ref(), Some(&own));
+            assert!(is_public(&beside(&file)) || there.is_none());
         }
+        // The key that the server reads itself is none.
+        fs::write(&file, key(true)).unwrap();
+        assert!(!is_public(&file));
+        fs::remove_file(&file).unwrap();
         fs::remove_file(beside(&file)).unwrap();
+    }
+
+    /// Each connection goes to the agent by the absolute path, whatever is short enough here.
+    #[test]
+    fn an_agent_is_good_only_where_connections_find_it() {
+        use std::os::unix::net::UnixListener;
+        let folder = std::env::temp_dir().join(format!("sshd-agent-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let socket = folder.join("s");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        let at = |path: &Path| {
+            let line = format!("HostKeyAgent {}\n", path.display());
+            agent(&crate::config::tests::settings(&[], &line).config)
+        };
+        assert_eq!(at(&socket).as_deref(), Some(&socket));
+        assert_eq!(at(&folder.join("none")), None);
+        // The way up from the folder of the test and down again is a relative one.
+        let depth = std::env::current_dir().unwrap().components().count();
+        let relative = PathBuf::from("../".repeat(depth - 1)).join(socket.strip_prefix("/").unwrap());
+        let whole = absolute(&relative);
+        let fits = std::os::unix::net::SocketAddr::from_pathname(&whole).is_ok();
+        assert_eq!(at(&relative), fits.then(|| whole.into()));
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
