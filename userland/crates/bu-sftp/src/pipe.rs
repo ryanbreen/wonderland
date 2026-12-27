@@ -64,6 +64,7 @@ impl Pipe {
         };
         Server::over(pipe, true).map_err(|error| {
             match error {
+                _ if stop::ends() => {}
                 sftp::Error::Ssh(error) => ended(&error),
                 sftp::Error::Status(_) => say("the server does not begin as SFTP has it"),
             }
@@ -94,7 +95,9 @@ impl Pipe {
     }
     /// Whether the user has no more patience at the end. The program is told to end then.
     fn is_over(&mut self) -> bool {
-        self.heed();
+        if self.heed().is_err() {
+            std::process::exit(1);
+        }
         let over = stop::interrupted();
         if over {
             self.kill();
@@ -104,12 +107,15 @@ impl Pipe {
     fn kill(&self) {
         let _ = signal::kill(self.child.id() as i32, signal::SIGTERM);
     }
-    fn heed(&mut self) {
+    /// An error says that the program has to end, once a file that is not whole is cut.
+    fn heed(&mut self) -> Result<()> {
         if stop::ends() {
             self.kill();
             let _ = self.child.wait();
-            std::process::exit(1);
+            self.input = None;
+            return Err(Error::Cut);
         }
+        Ok(())
     }
 }
 /// Say why the session is over.
@@ -127,7 +133,7 @@ impl Carrier for Pipe {
                 self.flush()?;
                 continue;
             }
-            self.heed();
+            self.heed()?;
             if self.read(least)? == Some(0) {
                 break;
             }
@@ -177,7 +183,7 @@ impl Pipe {
                 Ok(Some(size))
             }
             Err(error) if error.kind() == ErrorKind::Interrupted => {
-                self.heed();
+                self.heed()?;
                 Ok(None)
             }
             Err(error) => Err(error.into()),
@@ -224,11 +230,10 @@ impl Pipe {
                     _ => return Err(error.into()),
                 },
             }
-            self.heed();
+            self.heed()?;
         }
         self.leaves = leaves;
         self.leaves.clear();
-        self.heed();
-        Ok(())
+        self.heed()
     }
 }

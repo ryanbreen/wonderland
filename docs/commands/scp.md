@@ -10,7 +10,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 tes
 > **What's missing:** The older protocol (`-O`), and copies that one server sends straight to another (`-R`). [Limits](#limits) has more.
 
 > [!WARNING]
-> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has the first part of the new one, and behind it the rest of the old one. If the server took none of the new one, the old one stays whole.
+> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. If the connection to the server breaks, or a signal ends scp, a file there can keep the rest of the old one behind that part. An error says so.
 
 ## Examples
 
@@ -145,6 +145,7 @@ A folder with more than about two million files is an error, so that a server wi
 It differs from the original here:
 
 - A file that is copied onto itself, as in scp h:a h:a, stays as it is. The original leaves an empty file.
+- A copy to a file of a server whose length cannot be set, such as the device `/dev/null`, is an error, unless the server tells the size of the copy for it. The original does not look.
 - `-r` h:x/.. copies what is in that folder into TARGET. The original writes into the folder above TARGET.
 - A server that names a file ../x, or with a slash in it, gets an error, and nothing is written.
 - Several files of another computer go to a new folder there, as those of this computer do. The original does not make the folder then.

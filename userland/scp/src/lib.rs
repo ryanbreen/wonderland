@@ -181,11 +181,12 @@ impl Work<'_> {
         let Some((home, rest)) = resolve(server, from)? else {
             return Ok(false);
         };
+        let text = pattern(&rest);
         // What the server says ~USER is has no patterns, and gives no copy its name.
-        let (mut found, mut fine) = paths::find(server, &home, &pattern(&rest))?;
+        let (mut found, mut fine) = paths::find(server, &home, &text)?;
         if found.is_empty() && fine {
             // A pattern that nothing fits can be a name itself.
-            let path = paths::join(&home, &rest);
+            let path = paths::join(&home, text.bytes());
             match paths::known(server, &path, false)? {
                 Some(_) => found.push(path),
                 None => say(&format!("{}: No such file or directory", shown(&path))),

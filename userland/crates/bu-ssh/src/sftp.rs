@@ -475,6 +475,14 @@ impl<C: Carrier> Sftp<C> {
         let handle = answer.of(HANDLE)?.string()?.to_vec();
         Ok(Handle(handle))
     }
+    /// Open a file to write to it, and say whether it is a new one. The question for that takes no
+    /// time of its own. A server that does not answer it leaves the file one that was there.
+    pub fn create(&mut self, path: &[u8], mode: Option<u32>) -> Result<(Handle, bool)> {
+        let id = self.send(STAT, |message| message.string(path))?;
+        let opened = self.open(path, WRITES | CREATES, mode);
+        let there = self.answer(id)?.of(ATTRS).map(drop);
+        Ok((opened?, matches!(there, Err(Error::Status(MISSING)))))
+    }
     /// What the server tells about an open file, which can be nothing. The path of it
     /// can lead to another file by now, and counts only for what the server does not
     /// tell about an open one, if that is the size. The second value says whether it did.
@@ -712,7 +720,10 @@ impl<C: Carrier> Sftp<C> {
             handle,
             next: from,
             sent: VecDeque::new(),
-            trims: None,
+            arrived: from,
+            gap: false,
+            trimmed: false,
+            size: None,
         }
     }
 }
@@ -867,9 +878,20 @@ pub struct Upload<'a, C> {
     sftp: &'a mut Sftp<C>,
     handle: Handle,
     next: u64,
-    /// The numbers of the requests on their way, and that of the one which sets the size.
-    sent: VecDeque<u32>,
-    trims: Option<u32>,
+    /// The numbers of the requests on their way, and what each is for.
+    sent: VecDeque<(u32, Job)>,
+    /// The end of what the server has without a gap, and whether it refused what comes there.
+    arrived: u64,
+    gap: bool,
+    trimmed: bool,
+    size: Option<u64>,
+}
+enum Job {
+    /// Write what ends here.
+    Write(u64),
+    Trim,
+    Size,
+    Other,
 }
 impl<C: Carrier> Upload<'_, C> {
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
@@ -886,8 +908,8 @@ impl<C: Carrier> Upload<'_, C> {
                 message.number(piece.len() as u32);
             };
             let id = self.sftp.send_with(WRITE, start, piece)?;
-            self.sent.push_back(id);
             self.next += piece.len() as u64;
+            self.sent.push_back((id, Job::Write(self.next)));
         }
         Ok(())
     }
@@ -898,11 +920,34 @@ impl<C: Carrier> Upload<'_, C> {
     /// Wait until no more than `most` requests are on their way.
     fn settle(&mut self, most: usize) -> Result<()> {
         while self.sent.len() > most {
-            if let Some(id) = self.sent.pop_front() {
-                self.sftp.answer(id)?.fine()?;
-            }
+            self.take()?;
         }
         Ok(())
+    }
+    /// Take the answer to the first request on its way.
+    fn take(&mut self) -> Result<()> {
+        let Some((id, job)) = self.sent.pop_front() else {
+            return Ok(());
+        };
+        let answer = self.sftp.answer(id)?;
+        if let Job::Size = job {
+            self.size = match answer.of(ATTRS) {
+                Ok(mut fields) => Attributes::read(&mut fields)?.size,
+                Err(Error::Status(_)) => None,
+                Err(error) => return Err(error),
+            };
+            return Ok(());
+        }
+        let done = answer.fine();
+        match (job, &done) {
+            (Job::Write(end), Ok(())) if !self.gap => self.arrived = end,
+            (Job::Write(_), Err(_)) => self.gap = true,
+            (Job::Trim, Ok(())) => self.trimmed = true,
+            // The caller asks for this.
+            (Job::Trim, Err(Error::Status(_))) => return Ok(()),
+            _ => {}
+        }
+        done
     }
     /// Set attributes of the file.
     pub fn set(&mut self, attributes: &Attributes) -> Result<()> {
@@ -911,19 +956,61 @@ impl<C: Carrier> Upload<'_, C> {
             message.string(handle);
             attributes.write(message);
         })?;
-        self.sent.push_back(id);
+        self.sent.push_back((id, Job::Other));
         Ok(())
     }
     /// Have the file end here, when there was one that can have been longer. That waits until the
-    /// server has all that was written, and fails if it does not: the earlier file is whole then.
+    /// server has all that was written, and fails if it does not.
     pub fn trim(&mut self) -> Result<()> {
         self.settle(0)?;
         self.set(&Attributes {
             size: Some(self.next),
             ..Attributes::default()
         })?;
-        self.trims = self.sent.back().copied();
+        if let Some((_, job)) = self.sent.back_mut() {
+            *job = Job::Trim;
+        }
+        // Only a server that refuses this has a use for the answer, but it costs no wait.
+        let handle = &self.handle.0;
+        let id = self.sftp.send(FSTAT, |message| message.string(handle))?;
+        self.sent.push_back((id, Job::Size));
         Ok(())
+    }
+    /// Have the file end where the first gap is, or where the copy broke off, once all that is on
+    /// its way has an answer.
+    pub fn cut(&mut self) -> Result<()> {
+        while !self.sent.is_empty() {
+            if let Err(error @ Error::Ssh(_)) = self.take() {
+                return Err(error);
+            }
+        }
+        let end = Attributes {
+            size: Some(self.arrived),
+            ..Attributes::default()
+        };
+        match self.sftp.set_open(&self.handle, &end) {
+            Err(error @ Error::Ssh(_)) => Err(error),
+            done => {
+                self.trimmed = done.is_ok();
+                Ok(())
+            }
+        }
+    }
+    /// The end of what the server has without a gap.
+    pub fn arrived(&self) -> u64 {
+        self.arrived
+    }
+    /// Whether the server has something behind a gap.
+    pub fn has_gap(&self) -> bool {
+        self.arrived < self.next
+    }
+    /// Whether the file was made to end where the copy does.
+    pub fn trimmed(&self) -> bool {
+        self.trimmed
+    }
+    /// The size that the server told after `trim`.
+    pub fn size(&self) -> Option<u64> {
+        self.size
     }
     /// Have the server put it on its disk.
     pub fn sync(&mut self) -> Result<()> {
@@ -932,24 +1019,26 @@ impl<C: Carrier> Upload<'_, C> {
             message.string(Extra::Sync.name().0.as_bytes());
             message.string(handle);
         })?;
-        self.sent.push_back(id);
+        self.sent.push_back((id, Job::Other));
         Ok(())
     }
-    /// Close the file, and wait until the server has all of it. False says that `trim` failed,
-    /// as it does for what is not a regular file.
-    pub fn close(mut self) -> Result<bool> {
+    /// Close the file, and wait until the server has all of it.
+    pub fn close(mut self) -> Result<()> {
+        self.end()
+    }
+    /// The same for a caller who asks what became of the file. Nothing can be written after it.
+    pub fn end(&mut self) -> Result<()> {
         let handle = &self.handle.0;
         let id = self.sftp.send(CLOSE, |message| message.string(handle))?;
-        self.sent.push_back(id);
-        let (mut result, mut trimmed) = (Ok(()), true);
-        while let Some(id) = self.sent.pop_front() {
-            let one = self.sftp.answer(id)?.fine();
-            match self.trims == Some(id) {
-                true => trimmed = one.is_ok(),
-                false => result = result.and(one),
+        self.sent.push_back((id, Job::Other));
+        let mut result = Ok(());
+        while !self.sent.is_empty() {
+            match self.take() {
+                Err(error @ Error::Ssh(_)) => return Err(error),
+                one => result = result.and(one),
             }
         }
-        result.map(|()| trimmed)
+        result
     }
 }
 

@@ -66,6 +66,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sftp::tell(true);
     match talk(&plan, server, &mut *input) {
         Ok(status) => ExitCode::from(status),
+        Err(_) if stop::ends() => ExitCode::from(1),
         Err(lost) => {
             pipe::ended(&lost.0);
             ExitCode::from(255)

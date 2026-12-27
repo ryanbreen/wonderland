@@ -98,6 +98,48 @@ class Bad:
                 self.say(101, number, status(0))
 
 
+class Between:
+    """sftp-server, but for the requests that it refuses or answers in its own way, as `kind` says."""
+
+    def __init__(self, kind):
+        self.kind = kind
+        self.seen = 0
+
+    def message(self, stream):
+        head = stream.read(4)
+        return stream.read(struct.unpack(">I", head)[0]) if len(head) == 4 else sys.exit()
+
+    def answer(self, body, pass_on):
+        kind, number = struct.unpack(">BI", body[:5])
+        refused = struct.pack(">BIIII", 101, number, 4, 0, 0)
+        what, _, how = self.kind.partition("-")
+        if kind == {"read": 5, "write": 6}.get(what):
+            self.seen += 1
+            if self.seen >= 3 and how == "gone":
+                sys.exit()
+            if self.seen == 3:
+                return refused
+        if what == "device" and kind in (8, 10):
+            return refused
+        answer = pass_on(body)
+        if what == "device" and kind in (7, 17) and answer[0] == 105:
+            size = answer[9:17] if how == "size" else b""
+            return struct.pack(">BII", 105, number, 5 if size else 4) + size + struct.pack(">I", 0o20666)
+        return answer
+
+    def serve(self):
+        with subprocess.Popen([SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+            def pass_on(body):
+                child.stdin.write(struct.pack(">I", len(body)) + body)
+                child.stdin.flush()
+                return self.message(child.stdout)
+
+            while True:
+                answer = self.answer(self.message(sys.stdin.buffer), pass_on)
+                sys.stdout.buffer.write(struct.pack(">I", len(answer)) + answer)
+                sys.stdout.buffer.flush()
+
+
 class Copies(unittest.TestCase):
     def setUp(self):
         self.place = tempfile.TemporaryDirectory()
@@ -183,9 +225,66 @@ class Copies(unittest.TestCase):
         done = self.sftp("put d/a there/d/a", server="-P fsetstat")
         self.assertEqual(done.returncode, 1)
         self.assertIn("cannot set the size", done.stderr)
-        # A copy that fails does not cut its target.
-        self.assertEqual(self.sftp("get there/e/a e", server="-P read").returncode, 1)
-        self.assertEqual(Path("e").read_text(), "something longer\n")
+
+    def test_a_copy_that_breaks_off_leaves_nothing_of_an_older_file(self):
+        new, old = os.urandom(3_000_000), b"o" * 4_000_000
+        Path("new").write_bytes(new)
+        Path("there/new").write_bytes(new)
+
+        def begun(path, why):
+            there = Path(path).read_bytes()
+            self.assertTrue(0 < len(there) < len(new) and new.startswith(there), (len(there), why))
+
+        def broken(program, kind, *words, text=""):
+            Path("old").write_bytes(old)
+            Path("there/old").write_bytes(old)
+            words = [binary / program, *(["-b", "-"] if program == "sftp" else []), "-D", self.bad(kind), *words]
+            done = subprocess.run(words, input=text, capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(done.returncode, 0, words)
+            return done.stderr
+
+        for program, kind, words, text, path in (
+            ("sftp", "write", (), "put new there/old\n", "there/old"),
+            ("sftp", "read", (), "get there/new old\n", "old"),
+            ("sftp", "read-gone", (), "get there/new old\n", "old"),
+            ("scp", "write", ("new", self.there("old")), "", "there/old"),
+            ("scp", "read", (self.there("new"), "old"), "", "old"),
+            ("scp", "write", (self.there("new"), self.there("old")), "", "there/old"),
+            ("scp", "read", (self.there("new"), self.there("old")), "", "there/old"),
+        ):
+            told = broken(program, kind, *words, text=text)
+            self.assertNotIn("mix", told, (program, kind, words))
+            begun(path, (program, kind, words, text))
+            again = "reget there/new old" if path == "old" else "reput new there/old"
+            self.assertEqual(self.sftp(again).returncode, 0)
+            self.assertEqual(Path(path).read_bytes(), new)
+        self.assertIn("can be a mix", broken("sftp", "write-gone", text="put new there/old\n"))
+        # A new file has no gap either.
+        Path("there/old").unlink()
+        words = [binary / "scp", "-D", self.bad("write"), "new", self.there("old")]
+        self.assertEqual(subprocess.run(words, capture_output=True, timeout=60).returncode, 1)
+        begun("there/old", "new")
+
+    def test_a_signal_that_ends_scp_leaves_nothing_of_an_older_file(self):
+        Path("there/new").write_bytes(bytes(1 << 20))
+        Path("old").write_bytes(b"o" * (2 << 20))
+        with subprocess.Popen([binary / "scp", "-l", "8", "-D", str(SERVER), self.there("new"), "old"]) as child:
+            started = time.monotonic()
+            while Path("old").read_bytes()[:1] == b"o" and time.monotonic() - started < 10:
+                time.sleep(0.05)
+            child.send_signal(signal.SIGTERM)
+            self.assertEqual(child.wait(10), 1)
+        self.assertLess(Path("old").stat().st_size, 1 << 20)
+        self.assertNotIn(b"o", Path("old").read_bytes())
+
+    def test_only_the_size_tells_that_a_copy_is_whole(self):
+        for old, kind, status in (("something longer\n", "device", 1), ("something longer\n", "device-size", 1),
+                                  ("old\n", "device-size", 0), ("old\n", "device", 1)):
+            Path("new").write_text("short\n")
+            Path("there/old").write_text(old)
+            words = [binary / "scp", "-D", self.bad(kind), "new", self.there("old")]
+            done = subprocess.run(words, capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, "cannot set the size" in done.stderr), (status, status == 1), (old, kind))
 
     def test_a_new_folder_loses_its_lent_rights_though_stat_is_refused(self):
         Path("d").mkdir()
@@ -198,14 +297,15 @@ class Copies(unittest.TestCase):
         self.assertIn("does not tell the rights", done.stderr)
         Path("d").chmod(0o755)
 
-    def test_an_earlier_file_stays_whole_when_no_write_worked(self):
+    def test_an_earlier_file_is_empty_when_no_write_worked(self):
         Path("new").write_text("short\n")
         Path("there/old").write_text("something longer\n")
         for words in (["new", self.there("old")], ["-p", "new", self.there("old")]):
             done = self.scp(*words, server="-P write")
             self.assertEqual(done.returncode, 1)
             self.assertIn("Permission denied", done.stderr)
-            self.assertEqual(Path("there/old").read_text(), "something longer\n")
+            self.assertEqual(Path("there/old").read_text(), "")
+            Path("there/old").write_text("something longer\n")
         self.assertEqual(self.scp("new", self.there("old")).returncode, 0)
         self.assertEqual(Path("there/old").read_text(), "short\n")
 
@@ -296,6 +396,7 @@ class Copies(unittest.TestCase):
 
     def test_the_interrupt_key_ends_a_slow_copy(self):
         Path("large").write_bytes(bytes(1 << 20))
+        Path("there/large").write_bytes(b"o" * (2 << 20))
         words = [binary / "sftp", "-l", "8", "-D", str(SERVER)]
         with subprocess.Popen(words, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
             child.stdin.write("put large there\n")
@@ -310,6 +411,7 @@ class Copies(unittest.TestCase):
             self.assertLess(time.monotonic() - started, 10)
             self.assertIn("\nafter\n", out)
             self.assertEqual(child.returncode, 0)
+        self.assertNotIn(b"o", Path("there/large").read_bytes())
 
     def test_the_interrupt_key_ends_a_folder_without_an_end(self):
         words = [binary / "sftp", "-D", self.bad("names")]
@@ -349,6 +451,10 @@ class Copies(unittest.TestCase):
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertEqual(Path("x[1]").read_text(), "data\n")
         self.assertEqual(self.scp(self.there("y[1]"), ".").returncode, 1)
+        Path("there/Quarter 1[1].csv").write_text("data\n")
+        done = self.scp(self.there("Quarter\\ 1[1].csv"), ".")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(Path("Quarter 1[1].csv").read_text(), "data\n")
 
     def test_the_words_and_options_of_the_original(self):
         Path("a").write_text("data\n")
@@ -401,5 +507,7 @@ class Copies(unittest.TestCase):
 if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] in ("acks", "names", "home", "empty"):
         Bad(sys.argv[1]).serve()
+    elif len(sys.argv) == 2 and sys.argv[1].partition("-")[0] in ("read", "write", "device"):
+        Between(sys.argv[1]).serve()
     else:
         unittest.main()

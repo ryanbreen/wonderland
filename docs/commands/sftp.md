@@ -10,7 +10,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 tes
 > **What's missing:** A history, and names completed with the Tab key. [Limits](#limits) has more.
 
 > [!WARNING]
-> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has the first part of the new one, and behind it the rest of the old one. If the server took none of the new one, the old one stays whole.
+> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. If the connection to the server breaks, or a signal ends sftp, a file there can keep the rest of the old one behind that part. An error says so. Remove such a file before you go on with `-a`.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
@@ -73,7 +73,7 @@ DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IP
   Keep times and rights. Without it, a file that is there keeps its own. A new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
 
 - **`-a`**\
-  Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. It is not when the copy went over an older file, whose rest can still be there. Remove that file first.
+  Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. A copy that broke off leaves nothing of an older file behind it, unless an error said that the file at the server can be a mix. Remove such a file first.
 
 - **`-f`**\
   Have each copy on the disk before the next one begins. A server has to support that for copies that go there.
@@ -85,7 +85,7 @@ DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IP
   Show no progress, and no messages of ssh.
 
 - **`-N`**\
-  Show progress and messages with `-b` and `-q` too, whichever comes first.
+  Show progress and the messages of sftp with `-b` and `-q` too, whichever comes first. With `-q`, ssh stays silent all the same.
 
 - **`-2`**\
   This changes nothing: SSH has only its second version now, and `-1` is an error.
@@ -219,6 +219,7 @@ It differs from the original here:
 - put refuses a pipe with a name at once. The original waits until someone writes to it.
 - ls `-n` shows the numbers of owners. The original shows names when the server sends them.
 - A put or a get of a file onto itself, as with a server on this computer, leaves it as it is. The original leaves an empty file.
+- A copy to a file of a server whose length cannot be set, such as the device `/dev/null`, is an error, unless the server tells the size of the copy for it. The original does not look.
 - Without `-p`, a folder that is there already keeps its rights, and a new one gets those of the source less umask, there as here. The original gives it the rights of the source in some cases, past umask, so that others could then get into a folder that was private.
 - `-p` gives folders the exact rights too. The original leaves out those that umask takes, and changes no folder here that it can write to.
 - A folder that a pattern has to go through and that cannot be read is an error, and what other folders have is copied all the same. The original shows it, and goes on as if nothing was missing.

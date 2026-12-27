@@ -45,7 +45,7 @@ Copy folders with all that is in them. Symbolic links in them are left out.
 Keep times and rights. Without it, a file that is there keeps its own. A new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
 .TP
 .B \-a
-Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. It is not when the copy went over an older file, whose rest can still be there. Remove that file first.
+Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. A copy that broke off leaves nothing of an older file behind it, unless an error said that the file at the server can be a mix. Remove such a file first.
 .TP
 .B \-f
 Have each copy on the disk before the next one begins. A server has to support that for copies that go there.
@@ -57,7 +57,7 @@ Copy no faster than LIMIT kilobits a second.
 Show no progress, and no messages of ssh.
 .TP
 .B \-N
-Show progress and messages with \-b and \-q too, whichever comes first.
+Show progress and the messages of sftp with \-b and \-q too, whichever comes first. With \-q, ssh stays silent all the same.
 .TP
 .B \-2
 This changes nothing: SSH has only its second version now, and \-1 is an error.
@@ -218,6 +218,8 @@ ls \-n shows the numbers of owners. The original shows names when the server sen
 .IP \(bu 2
 A put or a get of a file onto itself, as with a server on this computer, leaves it as it is. The original leaves an empty file.
 .IP \(bu 2
+A copy to a file of a server whose length cannot be set, such as the device /dev/null, is an error, unless the server tells the size of the copy for it. The original does not look.
+.IP \(bu 2
 Without \-p, a folder that is there already keeps its rights, and a new one gets those of the source less umask, there as here. The original gives it the rights of the source in some cases, past umask, so that others could then get into a folder that was private.
 .IP \(bu 2
 \-p gives folders the exact rights too. The original leaves out those that umask takes, and changes no folder here that it can write to.
@@ -238,7 +240,7 @@ Some errors have other words.
 .PP
 What ssh(1) lacks is missing here too.
 .SH SECURITY
-This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has the first part of the new one, and behind it the rest of the old one. If the server took none of the new one, the old one stays whole.
+This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. If the connection to the server breaks, or a signal ends sftp, a file there can keep the rest of the old one behind that part. An error says so. Remove such a file before you go on with \-a.
 .SH SEE ALSO
 scp(1), ssh(1), ssh_config(5), sftp\-server(8), sshd(8)
 .PP
