@@ -1,5 +1,6 @@
 //! What a configuration says, as the server uses it.
 use crate::{
+    geo::Geo,
     limits::Requests,
     listen::Listener,
     log::{Format, LogFile},
@@ -7,6 +8,7 @@ use crate::{
     outward::{Named, Outward},
     owned::Owned,
     proxy::{next, Flags, Pass, Swap},
+    referer::Referers,
     resolver::Resolver,
     sessions::Memory,
     tls::Cache,
@@ -97,6 +99,13 @@ pub enum Whom {
 pub struct Rule {
     pub allows: bool,
     pub whom: Whom,
+}
+
+/// The field that says who the client is, in small letters.
+pub enum RealHeader {
+    /// X-Forwarded-For, all of whose lines count.
+    Forwarded,
+    Named(Vec<u8>),
 }
 
 pub struct Added {
@@ -289,6 +298,10 @@ settings! {
     chunked_transfer_encoding: bool = true;
     satisfy_any: bool = false;
     access: Rc<Vec<Rule>> = Rc::default();
+    set_real_ip_from: Rc<Vec<Rule>> = Rc::default();
+    real_ip_header: Rc<RealHeader> = Rc::new(RealHeader::Named(b"x-real-ip".to_vec()));
+    real_ip_recursive: bool = false;
+    valid_referers: Option<Rc<Referers>> = None;
     auth_basic: Option<Value> = None;
     auth_basic_user_file: Option<Value> = None;
     add_header: Rc<Vec<Added>> = Rc::default();
@@ -307,6 +320,10 @@ settings! {
     gzip_vary: bool = false;
     gzip_disable: Rc<Vec<Browsers>> = Rc::default();
     gzip_types: Rc<Kinds> = kinds(&["text/html"]);
+    sub_filter: Rc<Vec<(Value, Value)>> = Rc::default();
+    sub_filter_once: bool = true;
+    sub_filter_last_modified: bool = false;
+    sub_filter_types: Rc<Kinds> = kinds(&["text/html"]);
     ssl_certificate: Paths = Rc::default();
     ssl_certificate_key: Paths = Rc::default();
     ssl_password_file: Option<Vec<u8>> = None;
@@ -482,6 +499,8 @@ pub struct Node {
     pub tries: Option<Tries>,
     pub internal: bool,
     pub pass: Option<Rc<Pass>>,
+    /// Whether it has the page of stub_status.
+    pub has_tally: bool,
     /// Whether it is a whole server or location, whose sizes have to fit together.
     pub is_place: bool,
     /// The methods of limit_except, and the block for all others.
@@ -504,6 +523,7 @@ impl Node {
             tries: None,
             internal: false,
             pass: None,
+            has_tally: false,
             is_place: false,
             limit: None,
             exact: HashMap::new(),
@@ -518,6 +538,8 @@ impl Node {
 pub struct Server {
     pub node: usize,
     pub names: Vec<Vec<u8>>,
+    /// The same, for a look at a host.
+    pub matches: ServerNames<()>,
     /// Where its block begins, for messages.
     pub place: String,
 }
@@ -528,6 +550,11 @@ impl Server {
     }
 }
 
+/// What gives a variable its value.
+pub enum Lookup {
+    Map(Map),
+    Geo(Geo),
+}
 pub struct Map {
     pub of: Value,
     pub names: ServerNames<Value>,
@@ -576,7 +603,7 @@ pub struct Config {
     pub main: Main,
     pub nodes: Vec<Node>,
     pub servers: Vec<Server>,
-    pub maps: Vec<Map>,
+    pub maps: Vec<Lookup>,
     pub names: Names,
     /// What the variables with a prefix stand for, by their numbers.
     pub stands: Vec<Option<Var>>,

@@ -6,6 +6,7 @@ use crate::{
     log::{cause, report, Clock},
     serve::Link,
     signals::{self, Signals},
+    tally::{Counter, Doing},
     upstream::{Group, Net, Whose, LOOKUP, UPSTREAM},
 };
 use bu_sys::events::{Event, Interest, Poller};
@@ -71,6 +72,7 @@ impl Worker {
     pub fn new(
         config: Rc<Config>,
         number: usize,
+        line: usize,
         title: Option<bu_sys::Title>,
     ) -> io::Result<Self> {
         let poller = match config.main.uses_poll {
@@ -85,6 +87,10 @@ impl Worker {
                 room: vec![0; 1 << 16],
                 spare: Vec::new(),
                 net: Rc::new(Net::new(poller)),
+                counter: Counter {
+                    tally: Rc::clone(&config.memory.tally),
+                    line,
+                },
             },
             before: Vec::new(),
             slots: Vec::new(),
@@ -442,6 +448,7 @@ impl Worker {
             started: Instant::now(),
             requests: Cell::new(0),
             pipelined: Cell::new(false),
+            doing: Cell::new(Doing::Waits),
             agreed: OnceCell::new(),
         };
         let mut connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));
@@ -466,6 +473,7 @@ impl Worker {
             return;
         }
         self.open += 1;
+        self.shared.counter.accept();
         self.slots[index].connection = Some(Box::new(connection));
         self.settle(index, Some(Interest::Read));
     }
@@ -488,6 +496,9 @@ impl Worker {
         let Some(interest) = next else {
             return self.close(index);
         };
+        let doing = connection.doing();
+        let before = connection.link.doing.replace(doing);
+        self.shared.counter.change(before, Some(doing));
         // The end of a client that is gone would be news without an end.
         let is_watched = !connection.is_gone || interest != Interest::Nothing;
         if interest != connection.interest || is_watched != connection.is_watched {
@@ -517,6 +528,8 @@ impl Worker {
     fn close(&mut self, index: usize) {
         let slot = &mut self.slots[index];
         if let Some(connection) = slot.connection.take() {
+            let doing = connection.link.doing.get();
+            self.shared.counter.change(doing, None);
             let _ = (self.shared.net.poller.borrow_mut()).remove(connection.stream.fd());
             slot.turn = (slot.turn + 1) & 0x3fff_ffff;
             self.free.push(index as u32);

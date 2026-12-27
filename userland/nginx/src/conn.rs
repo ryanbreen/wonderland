@@ -12,6 +12,7 @@ use crate::{
     reply::{self, Output, Turn},
     request::{Next, Parser},
     serve::{Exchange, Link, Outcome, Pending, Reply},
+    tally::{Counter, Doing},
     tls::Choice,
     units,
     upstream::Net,
@@ -36,6 +37,7 @@ pub struct Shared {
     /// A buffer that no answer uses at present.
     pub spare: Vec<u8>,
     pub net: Rc<Net>,
+    pub counter: Counter,
 }
 
 enum State {
@@ -157,6 +159,14 @@ impl Connection {
             is_watched: true,
             alarm: None,
             is_last: false,
+        }
+    }
+    pub fn doing(&self) -> Doing {
+        match &self.state {
+            State::Greeting | State::Idle => Doing::Waits,
+            State::Head => Doing::Reads,
+            State::Streams(session) if session.is_idle() => Doing::Waits,
+            _ => Doing::Writes,
         }
     }
     /// Whether it had requests, and waits for another.
@@ -540,6 +550,11 @@ impl Connection {
         }
         Box::new(x)
     }
+    /// Count one more request.
+    fn count(&self, shared: &Shared) {
+        self.link.requests.set(self.link.requests.get() + 1);
+        shared.counter.request();
+    }
     /// End a request that did not come whole, without an answer.
     fn give_up(&mut self, status: u16, text: &str, shared: &Shared) {
         let mut x = self.exchange(shared);
@@ -554,7 +569,7 @@ impl Connection {
             self.state = State::Head;
             self.began = Instant::now();
             self.deadline = self.began + self.settings.client_header_timeout;
-            self.link.requests.set(self.link.requests.get() + 1);
+            self.count(shared);
             self.parser.start(&self.settings);
         }
         let bad = match self.parser.read(&self.input, &self.settings) {

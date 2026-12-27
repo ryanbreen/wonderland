@@ -68,6 +68,7 @@ pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
         return Err("invalid URL prefix".into());
     };
     let location = location.unwrap_or_default();
+    reader.nodes[reader.at].has_tally = false;
     reader.nodes[reader.at].pass = Some(Rc::new(Pass {
         to,
         is_safe,
@@ -383,7 +384,7 @@ pub fn number(name: &str, word: &[u8]) -> Result<usize, String> {
 }
 
 /// One more of a list that a block has.
-fn push<T>(slot: &mut Option<Rc<Vec<T>>>, item: T) -> Outcome {
+pub fn push<T>(slot: &mut Option<Rc<Vec<T>>>, item: T) -> Outcome {
     let list = slot.get_or_insert_default();
     match Rc::get_mut(list) {
         Some(list) => list.push(item),

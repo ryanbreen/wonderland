@@ -479,7 +479,7 @@ impl Exchange {
     /// What the server of a request is chosen by.
     pub fn choice_key(&mut self, way: &Way) -> Vec<u8> {
         match way {
-            Way::Address => crate::upstream::neighborhood(self.link.peer.map(|peer| peer.ip())),
+            Way::Address => crate::upstream::neighborhood(self.address()),
             Way::Key(value, _) => self.expand(value),
             _ => Vec::new(),
         }

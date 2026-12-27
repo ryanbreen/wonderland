@@ -7,6 +7,7 @@ use crate::{
     pages,
     relay::Pulled,
     serve::{Body, Exchange, Outcome, Pending, Piece, Reply},
+    sub::Filter,
 };
 use bu_flate::GzipPacker;
 use std::{
@@ -154,6 +155,7 @@ pub struct Output {
     pub body: Body,
     is_chunked: bool,
     pub has_trailer: bool,
+    filter: Option<Filter>,
     packer: Option<GzipPacker>,
     block: usize,
     has_ended: bool,
@@ -227,6 +229,29 @@ pub fn finish(
     x.status = status;
     if status == 200 && reply.theirs.is_none() {
         reply.kind = x.kind.take().or(reply.kind);
+    }
+    let filter = match (status, reply.length, &reply.kind) {
+        (101 | 204 | 304, ..) | (_, Some(0), _) | (.., None) => None,
+        (.., Some(kind)) => Filter::new(x, &settings, kind),
+    };
+    if filter.is_some() {
+        // It is another body, whose size nobody knows, and whose parts no client can ask for.
+        (reply.length, reply.has_ranges) = (None, false);
+        let is_known = settings.sub_filter_last_modified;
+        let etag = reply.etag.take().filter(|_| is_known);
+        reply.etag = etag.map(|etag| match etag.starts_with('"') {
+            true => format!("W/{etag}"),
+            false => etag,
+        });
+        reply.modified = reply.modified.filter(|_| is_known);
+        if let Some(theirs) = &mut reply.theirs {
+            if !is_known {
+                theirs.remove("last-modified");
+                theirs.remove("etag");
+            } else if let Some(etag) = &reply.etag {
+                theirs.replace("etag", etag.as_bytes());
+            }
+        }
     }
     let mut fields = Fields::default();
     let mut packs = false;
@@ -493,6 +518,7 @@ pub fn finish(
     }
     reply.body.is_open &= !x.is_drained();
     let (count, buffer) = settings.gzip_buffers;
+    let has_filter = filter.is_some();
     let packer = (packs && !has_no_body).then(|| GzipPacker::new(settings.gzip_comp_level));
     if packs {
         x.packed = Some((0, 0));
@@ -511,11 +537,16 @@ pub fn finish(
             Some(_) => count.saturating_mul(buffer).clamp(4096, 1 << 20),
             None => 1 << 16,
         },
+        filter: filter.filter(|_| !has_no_body),
         packer,
         has_ended: false,
         is_unflushed: false,
         keeps,
-        uses_sendfile: settings.sendfile && !is_chunked && !has_frames && !x.link.has_tls(),
+        uses_sendfile: settings.sendfile
+            && !has_filter
+            && !is_chunked
+            && !has_frames
+            && !x.link.has_tls(),
     }))
 }
 
@@ -695,20 +726,24 @@ fn read(file: &File, at: u64, count: usize, out: &mut Vec<u8>) -> io::Result<()>
 }
 
 impl Output {
+    /// Whether the body is another one than that which is there.
+    fn is_made(&self) -> bool {
+        self.packer.is_some() || self.filter.is_some()
+    }
     /// Whether nothing follows the head.
     pub fn is_empty(&self) -> bool {
         let is_empty = |piece: &Piece| match piece {
             Piece::Bytes(bytes) => bytes.is_empty(),
             Piece::File(start, end) => start == end,
         };
-        self.packer.is_none() && !self.body.is_open && self.body.pieces.iter().all(is_empty)
+        !self.is_made() && !self.body.is_open && self.body.pieces.iter().all(is_empty)
     }
     /// Look whether there is something for `fill`, where another server has it.
     pub fn look(&mut self, x: &mut Exchange) -> io::Result<Turn> {
         if self.at < self.ready.len() || !self.body.is_open {
             return Ok(Turn::Bytes);
         }
-        if self.packer.is_some() {
+        if self.is_made() {
             return self.advance(x);
         }
         Ok(match x.pull() {
@@ -719,7 +754,7 @@ impl Output {
     }
     /// Whether only the end of it did not go out.
     pub fn is_drained(&self, x: &Exchange) -> bool {
-        self.packer.is_none() && self.body.is_open && x.is_drained()
+        !self.is_made() && self.body.is_open && x.is_drained()
     }
     /// Append what is here of the answer of another server.
     fn draw(&mut self, x: &mut Exchange, out: &mut Vec<u8>, most: usize) -> io::Result<Pulled> {
@@ -767,7 +802,7 @@ impl Output {
         if self.is_empty() {
             return Ok(true);
         }
-        if self.packer.is_none() {
+        if !self.is_made() {
             if self.body.is_open {
                 self.draw(x, out, most)?;
                 return Ok(!self.body.is_open);
@@ -795,7 +830,7 @@ impl Output {
     }
     /// Put the next part of the answer behind what is ready.
     fn more(&mut self, x: &mut Exchange) -> io::Result<Turn> {
-        if self.packer.is_none() && !self.is_chunked {
+        if !self.is_made() && !self.is_chunked {
             return self.plain(x);
         }
         loop {
@@ -824,6 +859,9 @@ impl Output {
                 return Ok(Turn::Bytes);
             }
             let is_last = self.body.pieces.is_empty() && !self.body.is_open;
+            if let Some(filter) = &mut self.filter {
+                block = filter.go(x, block, is_last);
+            }
             if let Some(packer) = &mut self.packer {
                 let size = block.len() as u64;
                 self.is_unflushed = true;
@@ -879,7 +917,7 @@ impl Output {
             self.block = block;
             return result.map(drop);
         }
-        if self.packer.is_some() || self.is_chunked || self.has_ended {
+        if self.is_made() || self.is_chunked || self.has_ended {
             return Ok(());
         }
         let size = |piece: &Piece| match piece {

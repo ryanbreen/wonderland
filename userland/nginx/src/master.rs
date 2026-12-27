@@ -8,7 +8,7 @@ use crate::{
     read::{self, Fault, Ways},
     serve::as_path,
     signals::{self, Signals},
-    tls,
+    tally, tls,
     worker::{End, Worker},
 };
 use bu_sys::{
@@ -49,6 +49,8 @@ struct Child {
     /// When it is killed.
     until: Option<Instant>,
     journal: Journal,
+    /// Where it counts for stub_status.
+    line: usize,
 }
 impl Child {
     /// Tell it to end. One that does not serve yet may be stuck, and has no clients to lose.
@@ -217,7 +219,7 @@ impl Master<'_> {
     }
     /// Without a master this process does all of it.
     fn serve_alone(&mut self, signals: &mut Signals) -> io::Result<()> {
-        let mut worker = Worker::new(Rc::clone(&self.config), 0, None)?;
+        let mut worker = Worker::new(Rc::clone(&self.config), 0, 0, None)?;
         loop {
             match worker.run(signals)? {
                 End::Reload => {
@@ -472,6 +474,7 @@ impl Master<'_> {
                 return false;
             }
         };
+        let line = tally::free_line(self.children.iter().map(|child| child.line));
         match shell::fork() {
             Ok(Fork::Parent(pid)) => {
                 self.say(Level::Notice, &format!("start worker process {pid}"));
@@ -484,6 +487,7 @@ impl Master<'_> {
                     is_stopped: false,
                     until: None,
                     journal,
+                    line,
                 });
                 true
             }
@@ -491,7 +495,7 @@ impl Master<'_> {
                 // Those of the other workers are the master's.
                 self.children.clear();
                 journal.begin();
-                std::process::exit(self.work(number, signals))
+                std::process::exit(self.work(number, line, signals))
             }
             Err(error) => {
                 let text = format!(
@@ -504,7 +508,7 @@ impl Master<'_> {
         }
     }
     /// The whole life of a worker, and the code that it ends with.
-    fn work(&mut self, number: usize, signals: &mut Signals) -> i32 {
+    fn work(&mut self, number: usize, line: usize, signals: &mut Signals) -> i32 {
         owned::disown();
         let title = title(&self.config);
         title.set("nginx: worker process");
@@ -525,7 +529,7 @@ impl Master<'_> {
             .listeners
             .iter()
             .try_for_each(Listener::begin)
-            .and_then(|()| Worker::new(Rc::clone(&self.config), number, Some(title)))
+            .and_then(|()| Worker::new(Rc::clone(&self.config), number, line, Some(title)))
             .and_then(|mut worker| {
                 // A master that is gone has no use for it.
                 let _ = self.reports.1.write_all(&std::process::id().to_ne_bytes());
@@ -614,6 +618,7 @@ impl Master<'_> {
             };
             let child = self.children.remove(place);
             child.journal.take_back();
+            self.config.memory.tally.clear(child.line);
             let (level, how) = match (status.signal(), status.code()) {
                 (Some(signal), _) => (Level::Alert, format!("exited on signal {signal}")),
                 (_, code) => (

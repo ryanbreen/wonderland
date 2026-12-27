@@ -464,13 +464,8 @@ impl Parser {
             | b"if-unmodified-since"
             | b"if-match"
             | b"if-none-match"
-            | b"user-agent"
-            | b"referer"
-            | b"content-type"
-            | b"range"
             | b"if-range"
             | b"expect"
-            | b"upgrade"
             | b"authorization" => {
                 if let Some(before) = known() {
                     return again(before);
