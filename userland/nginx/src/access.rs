@@ -51,6 +51,11 @@ pub fn verdict(rules: &[Rule], client: Option<IpAddr>) -> Option<bool> {
     rules.iter().find(is_for).map(|rule| rule.allows)
 }
 
+/// The field that asks for a password.
+pub fn challenge(realm: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let value = [b"Basic realm=\"", realm, b"\""].concat();
+    (b"WWW-Authenticate".into(), value)
+}
 /// The user and the password of an Authorization field.
 pub fn credentials(field: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     let (scheme, rest) = field.split_at_checked(6)?;

@@ -17,6 +17,8 @@ pub enum Use {
     Sessions,
     Requests,
     Connections,
+    /// The keys of a cache.
+    Cache,
     /// What is known of the servers of a group, which has memory of its own for it.
     Servers,
 }
@@ -392,7 +394,7 @@ impl Exchange {
                 Ok(place) => {
                     self.connection_limit = Some((Verdict::Passed, false));
                     let table = Rc::clone(&zone.table);
-                    self.holds.push(Hold { table, place });
+                    self.holds.push(Rc::new(Hold { table, place }));
                     continue;
                 }
                 Err(refusal) => refusal,

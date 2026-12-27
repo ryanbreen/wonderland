@@ -1,5 +1,6 @@
 //! The servers behind this one: their groups, whose turn it is, and the connections to them.
 use crate::{
+    inner::Inner,
     listen::{Address, Stream},
     outward::{Safe, Safety, Slot},
     proxy::Url,
@@ -46,6 +47,10 @@ pub struct Net {
     turns: RefCell<VecDeque<(Instant, u64)>>,
     /// The number of lookups so far.
     count: Cell<u64>,
+    /// Where a file is read first.
+    pub room: RefCell<Vec<u8>>,
+    /// The requests that go on without a client from now on.
+    pub alone: RefCell<Vec<Inner>>,
     /// What they have for the log.
     pub said: RefCell<Vec<String>>,
 }
@@ -77,6 +82,8 @@ impl Net {
             lookups: RefCell::default(),
             turns: RefCell::default(),
             count: Cell::new(0),
+            room: RefCell::default(),
+            alone: RefCell::default(),
             said: RefCell::default(),
         }
     }
@@ -359,7 +366,7 @@ impl Socket {
         self.safe.as_mut().is_some_and(|safe| safe.is_quiet())
     }
     /// Give it to a client, or keep it for none.
-    fn give(&mut self, owner: Option<u64>) {
+    pub fn give(&mut self, owner: Option<u64>) {
         self.raw
             .place(|place| (place.owner, place.has_room) = (owner, true));
     }
