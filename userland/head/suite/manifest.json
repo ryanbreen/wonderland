@@ -59,6 +59,7 @@
     {"id": "zero-ended", "argv": ["-z", "-n", "2"], "source": "gnu"},
     {"id": "blank-count", "argv": ["-n", " +2"], "source": "gnu"},
     {"id": "blank-count-from-end", "argv": ["-n", "- 1"], "source": "gnu"},
-    {"id": "count-wrong-from-end", "argv": ["-c", "-3x"], "source": "gnu"}
+    {"id": "count-wrong-from-end", "argv": ["-c", "-3x"], "source": "gnu"},
+    {"id": "count-two-signs", "argv": ["-n", "-++2"], "source": "gnu"}
   ]
 }

@@ -3,7 +3,7 @@
 //! suite/golden and the notes in suite/README.md.
 use crate::{
     keys::{command, unknown, Command, Prefix, Question, KEYS, VI_KEYS},
-    library::{entry, first_index, index, invocation, is_text, matching, Library, Place, Source},
+    library::{entry, first_index, index, is_text, matching, Library, Place, Source},
     manual::{Manual, Page, Reference},
     view::{clipped, layout, shown, Subject, View},
 };
@@ -222,16 +222,25 @@ impl<'a> Reader<'a> {
         let mut cursor = (view.row(view.point) - view.top, view.column());
         let last = if let Some(asking) = &self.asking {
             let question = self.question(asking.question);
-            cursor = (
-                height + 1,
-                question.chars().count() + asking.prompt.column(),
-            );
-            [
+            let mut line = [
                 question.as_bytes(),
                 asking.prompt.line(),
                 asking.note.as_bytes(),
             ]
-            .concat()
+            .concat();
+            // A line that is too long gives up its start, and not what is typed.
+            let mut column = question.chars().count() + asking.prompt.column();
+            let mut start = 0;
+            for (_, bytes) in bu_locale::units(&line) {
+                if column < width {
+                    break;
+                }
+                column = column.saturating_sub(bu_screen::columns(bytes));
+                start += bytes.len();
+            }
+            line.drain(..start);
+            cursor = (height + 1, column);
+            line
         } else {
             self.message.as_bytes().to_vec()
         };
@@ -904,12 +913,9 @@ impl<'a> Reader<'a> {
                 }
             }
             Question::Program => {
-                let manual = self.view.manual().cloned();
-                let found = manual.and_then(|m| {
-                    let node = invocation(&m, line.trim())?;
-                    Some(Place::node(&m, node))
-                });
-                match found {
+                // From any node, the way starts at the top, as in the reference.
+                let top = self.view.manual().map(|m| Place::node(m, m.top()));
+                match top.and_then(|top| self.library.usage(&top, line.trim())) {
                     Some(place) => self.go(place),
                     None => self.message = format!("No node on running '{}'", line.trim()),
                 }
@@ -1265,6 +1271,47 @@ mod tests {
         for place in ["0,0 Two Top", "0,0 Two Bot", "0,0 Three All"] {
             assert_eq!(press(&mut reader, down()), place);
         }
+    }
+
+    /// What a reader shows after a question's key and a typed answer.
+    fn answered(reader: &mut Reader, key: u8, answer: &str) -> String {
+        reader.act(command(Prefix::None, &Key::Byte(key), reader.vi).unwrap());
+        for byte in answer.bytes() {
+            reader.answer(Key::Byte(byte));
+        }
+        let (lines, ..) = reader.draw();
+        reader.answer(Key::Enter);
+        String::from_utf8(lines.last().unwrap().clone()).unwrap()
+    }
+
+    #[test]
+    fn the_node_on_a_program_is_found_through_menus() {
+        // The reference went to these nodes, from the top and from Other.
+        for name in ["Invocation", "Invoking", "Options", "Invoking m"] {
+            let node = |name: &str, menu: &str| {
+                format!("\x1f\nFile: m.info,  Node: {name},  Up: Top\n\n{menu}\n")
+            };
+            let menu = format!("* Menu:\n\n* Other::\n* {name}::\n");
+            let text = node("Top", &menu) + &node("Other", "") + &node(name, "");
+            let desk = Desk::new("program", &text);
+            for from in ["Top", "Other"] {
+                let mut reader = desk.open(from, 14, false);
+                answered(&mut reader, b'O', "m");
+                assert_eq!(reader.view.title(), format!("(m){name}"));
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_shows_after_a_long_question() {
+        let label = "x".repeat(50);
+        let text = format!("\x1f\nFile: m.info,  Node: Top\n\n* Menu:\n\n* {label}: Top.\n");
+        let desk = Desk::new("long", &text);
+        let mut reader = desk.open("Top", 14, false);
+        press(&mut reader, Key::Byte(b'\t'));
+        let line = answered(&mut reader, b'm', "tea pot");
+        assert!(line.ends_with("xxx): tea pot"), "{line}");
+        assert_eq!(line.len(), 59);
     }
 
     #[test]

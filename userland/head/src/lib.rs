@@ -113,7 +113,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 // As strtoumax(3) reads a number, blanks and a plus can come first.
                 let amount = s.strip_prefix('-').unwrap_or(s);
                 let digits = amount.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
-                let digits = digits.strip_prefix('+').unwrap_or(digits);
+                // A second plus is left, so that it is wrong.
+                let plain = digits.strip_prefix('+').filter(|d| !d.starts_with('+'));
+                let digits = plain.unwrap_or(digits);
                 count = match digits.parse::<usize>().ok().or_else(|| {
                     match bu_fmt::BlockSize::parse(digits) {
                         Some(bu_fmt::BlockSize::Fixed(n, _)) => {

@@ -345,6 +345,33 @@ impl Library {
         Ok(place)
     }
 
+    /// The place of the first index entry for a text.
+    pub fn look_up(&self, manual: &Rc<Manual>, text: &str) -> Option<Place> {
+        let entries = matching(manual, text);
+        let mut places = entries.iter().map(|(r, _)| self.follow(r, Some(manual)));
+        places.next()?
+    }
+
+    /// The node on the options of a program. From the top of its manual, or from another
+    /// node, it is as far as entries of menus that speak of them lead.
+    pub fn usage(&self, first: &Place, program: &str) -> Option<Place> {
+        let manual = first.manual()?;
+        let at = |node| Place::node(manual, node);
+        let is_top = first.same_node(&at(manual.top()));
+        let named = is_top.then(|| invocation(manual, program)).flatten();
+        let mut places = vec![named.map_or_else(|| first.clone(), at)];
+        while let Some(place) = places.last() {
+            let page = place.page(self);
+            let next = on_options(&page.menu().collect::<Vec<_>>(), program);
+            let next = next.and_then(|r| self.follow(r, place.manual()));
+            match next.filter(|next| !places.iter().any(|p| p.same_node(next))) {
+                Some(next) => places.push(next),
+                None => break,
+            }
+        }
+        places.pop().filter(|place| !place.same_node(first))
+    }
+
     /// The manuals that the menus name.
     pub fn manuals(&self) -> Vec<Rc<Manual>> {
         let mut found: Vec<Rc<Manual>> = Vec::new();
@@ -413,7 +440,7 @@ pub fn matching(manual: &Manual, text: &str) -> Vec<(Reference, String)> {
 }
 
 /// The node that has the name of one on how to run a program.
-pub fn invocation(manual: &Manual, program: &str) -> Option<usize> {
+fn invocation(manual: &Manual, program: &str) -> Option<usize> {
     let program = program.to_lowercase();
     let names = [
         format!("invoking {program}"),
@@ -424,7 +451,7 @@ pub fn invocation(manual: &Manual, program: &str) -> Option<usize> {
 }
 
 /// The entry of a menu that speaks most of a program's options.
-pub fn on_options<'a>(menu: &[&'a Reference], program: &str) -> Option<&'a Reference> {
+fn on_options<'a>(menu: &[&'a Reference], program: &str) -> Option<&'a Reference> {
     let menu = menu.iter().copied();
     let starts = [
         &format!("{program} invocation"),

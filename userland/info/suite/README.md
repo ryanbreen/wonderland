@@ -31,10 +31,11 @@ Observed, and followed:
 - A word after the manual's name is a menu entry, else an index entry in the same
   letters, else the start of a menu entry, else the start of an index entry. Of
   several words, each is only a menu entry.
-- `-O` takes the last word for the program. From the top of the manual it goes to the
+- `-O` takes the last word for the program, and the key `O` asks for it. From the top of the manual it goes to the
   first node named `NAME invocation` or `Invoking NAME`, and then on through menus, each
   time by the first of these that starts an entry: those two, `Invocation`, `NAME
-  options`, `Options`, `Option Summary`, and `Invoking`, or by the entry `NAME`.
+  options`, `Options`, `Option Summary`, and `Invoking`, or by the entry `NAME`. `O` starts
+  at the top from any node. A node named `Running NAME` is not looked for.
 - `--index-search` counts only for the reader. When the output is not a terminal,
   the whole manual is printed, whatever the text.
 - Moving the cursor past either end of a node, by line or by character, goes on
@@ -53,11 +54,12 @@ place is named:
   says that there is none, with status 1.
 - `-a` prints every manual with the name, and follows the words, `-n`, and `-O` in
   each of them. When several manuals match, the reference prints
-  the first one from its top, whatever the words.
+  the first one from its top, whatever the words. On a terminal, `--index-search` offers
+  the first entry's place in each of them, and the reference the entries of the first one.
 - `-a -w` prints each file once. The reference prints a file twice when its
   directory is relative.
 - `--index-search` with a text that no entry has opens the manual and says so. The
-  reference ends at once.
+  reference ends at once. `O` says when nothing is found, and the reference shows the top.
 - `-O` with `-f` and no word names the program by the manual. The reference asks for a
   name. Menus that lead back to a node end the search, which the reference goes on with
   for ever.

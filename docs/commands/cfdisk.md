@@ -17,7 +17,7 @@ cfdisk [-rz] [-L[WHEN]] [--lock[=MODE]] [-b 512] [IMAGE]
 
 Open the selected disk or image and list its partitions and free space in sector order. The default path is `/dev/sda`. Changes can be saved to an image file, and to a block device that is not in use: one that is opens for reading alone.
 
-Choose dos or gpt for a new table. The signature of a file system, swap area, or RAID member that is already on the disk is named there. It is not removed: use [wipefs(8)](wipefs.md) for that. Changes stay in memory until you request a write with uppercase W and confirm by typing yes and Enter. Quitting discards outstanding edits. Saving can destroy data. Changing a partition boundary does not resize its file system.
+Choose dos or gpt for a new table. The signature of a file system, swap area, or RAID member that is already on the disk is named there. Saving can destroy it, with other data that the file system or RAID member needs: a GPT is written over the first 34 sectors of the disk and the last 33, and a DOS table over the end of the first one. A signature elsewhere stays. Use [wipefs(8)](wipefs.md) to remove one. Changes stay in memory until you request a write with uppercase W and confirm by typing yes and Enter. Quitting discards outstanding edits. Saving can destroy data. Changing a partition boundary does not resize its file system.
 
 ## Options
 

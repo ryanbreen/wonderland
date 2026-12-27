@@ -9,7 +9,7 @@ mod reader;
 mod view;
 
 use bu_opt::{Arg, Spec};
-use library::{index, invocation, matching, on_options, split, Library, Place, Source};
+use library::{index, matching, split, Library, Place, Source};
 use manual::Manual;
 use std::{
     collections::HashSet,
@@ -87,6 +87,8 @@ struct Start {
     places: Vec<Place>,
     error: Option<String>,
     status: u8,
+    /// What the reader has yet to look up in the index of the one place.
+    index: Option<String>,
 }
 
 fn word(value: &OsStr) -> String {
@@ -161,9 +163,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             say(start.error.as_deref().unwrap_or_default());
             return ExitCode::from(start.status);
         }
-        // Several places have a menu, and not the search, to choose from.
-        let index = settings.index.as_deref();
-        let index = index.filter(|_| start.places.len() == 1);
+        let index = start.index.as_deref();
         return reader::run(&library, start.places, start.error, settings.vi, index);
     }
     print(&library, &settings, start)
@@ -186,6 +186,7 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
         places: Vec::new(),
         error: Some(error),
         status,
+        index: None,
     };
     let directory = Place {
         source: Source::Directory,
@@ -247,6 +248,18 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
         return starts.swap_remove(0);
     }
     starts.retain(|start| start.error.is_none());
+    let mut index = None;
+    if starts.len() == 1 {
+        index = starts[0].index.take();
+    }
+    for start in &mut starts {
+        // Of several manuals, the menu has the place that each one's index names.
+        if let (Some(text), [place]) = (&start.index, &mut start.places[..]) {
+            if let Some(found) = place.manual().and_then(|m| library.look_up(m, text)) {
+                *place = found;
+            }
+        }
+    }
     let mut places: Vec<Place> = Vec::new();
     for place in starts.into_iter().flat_map(|start| start.places) {
         // Two manuals can lead to one place in a third.
@@ -256,6 +269,7 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
     }
     Start {
         places,
+        index,
         ..Start::default()
     }
 }
@@ -277,6 +291,7 @@ fn proceed(
             error: none.then(|| format!("No index entries containing '{text}'")),
             status: u8::from(none),
             places: vec![first],
+            index: Some(text.clone()),
         };
     }
     let mut firsts = vec![first.clone()];
@@ -290,6 +305,7 @@ fn proceed(
                         places: vec![first],
                         error: Some(no_node(name)),
                         status: 1,
+                        index: None,
                     }
                 }
             }
@@ -312,6 +328,7 @@ fn proceed(
                 error: Some(no_item(&word, &place.name())),
                 places: vec![place],
                 status: 1,
+                index: None,
             },
         };
     }
@@ -321,8 +338,7 @@ fn proceed(
     }
 }
 
-/// The node on the options of a program, which the last word names. From the top of its
-/// manual, or from another node, it is as far as entries of menus that speak of them lead.
+/// The node on the options of the program that the last word names.
 fn usage(library: &Library, first: &Place, words: &[String]) -> Option<Place> {
     let manual = first.manual()?;
     let program = match split(words.last().map_or("", String::as_str)) {
@@ -330,20 +346,7 @@ fn usage(library: &Library, first: &Place, words: &[String]) -> Option<Place> {
         (None, "") => manual.short_name(),
         (None, name) => name,
     };
-    let at = |node| Place::node(manual, node);
-    let is_top = first.same_node(&at(manual.top()));
-    let named = is_top.then(|| invocation(manual, program)).flatten();
-    let mut places = vec![named.map_or_else(|| first.clone(), at)];
-    while let Some(place) = places.last() {
-        let page = place.page(library);
-        let next = on_options(&page.menu().collect::<Vec<_>>(), program);
-        let next = next.and_then(|r| library.follow(r, place.manual()));
-        match next.filter(|next| !places.iter().any(|p| p.same_node(next))) {
-            Some(next) => places.push(next),
-            None => break,
-        }
-    }
-    places.pop().filter(|place| !place.same_node(first))
+    library.usage(first, program)
 }
 
 /// A manual by the name of its file, as --file and a path name it.
@@ -472,5 +475,40 @@ fn collect(
             below.reverse();
             waiting.extend(below);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_in_several_manuals_has_the_place_in_each() {
+        let folder = std::env::temp_dir().join(format!("info-several-{}", std::process::id()));
+        for (name, entry) in [("a", "kettle"), ("b", "big kettle"), ("c", "pan")] {
+            std::fs::create_dir_all(folder.join(name)).unwrap();
+            let text = format!(
+                "\x1f\nNode: Top\n\nTea\n\x1f\nNode: {name}\n\nBoil it.\n\
+                 \x1f\nNode: Index\n\n\0\x08[index\0\x08]\n* Menu:\n\n* {entry}: {name}.\n"
+            );
+            std::fs::write(folder.join(name).join("tea.info"), text).unwrap();
+        }
+        let found = |text: &str| {
+            let [a, b, c] = ["a", "b", "c"].map(|name| folder.join(name));
+            let library = Library::new(&[a.as_ref(), b.as_ref(), c.as_ref()], Some("/-".as_ref()));
+            let settings = Settings {
+                all: true,
+                index: Some(text.into()),
+                ..Settings::default()
+            };
+            let start = begin(&library, &settings, &["tea".into()]);
+            let names = start.places.iter().map(Place::name).collect::<Vec<_>>();
+            (names.join(" "), start.index)
+        };
+        let several = "(tea.info)a (tea.info)b".to_string();
+        assert_eq!(found("kettle"), (several, None));
+        // In one manual the reader looks it up.
+        assert_eq!(found("pan"), ("(tea.info)Top".into(), Some("pan".into())));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }
