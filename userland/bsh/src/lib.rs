@@ -12,6 +12,7 @@ mod programs;
 mod prompt;
 mod rules;
 mod session;
+mod sh;
 mod startup;
 mod text;
 mod timers;

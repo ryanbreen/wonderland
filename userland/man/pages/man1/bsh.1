@@ -374,23 +374,44 @@ is then the name of a program or of a command of the shell. An array there has t
 .PP
 A line for sh gets its values in the same way, also in a here-document whose mark has no quotes.
 They are in variables of that sh, whose names start with _bsh, and the programs that the line starts do not get
-them. Only a program that gets one as an argument knows it, as in
+them. That sh reads them from a pipe, with /bin/cat, so
+.BR ps (1)
+does not show them. Only a program that gets one as an argument knows it, and shows it there, as in
 .BR "sh \-c 'echo $1' sh $n" .
 To give a variable to programs, use
 .B env
 or
 .BR export .
-Where sh would compute a value, as in $((...)), in an index, and next to
+Where sh would compute a value, as in $((...)), in ${name:$n}, in an index, for
+.BR let ,
+in a line with
+.BR "declare \-i" ,
+and next to
 .B \-eq
-and the like in [[, it has to be a whole number, because sh would run a command that it finds there.
+and the like in [[, it has to be a whole number, because sh would run a command that it finds there. This is
+so for the variable itself too if an operator follows, as in [[ ${size%K} \-gt 9 ]]. Where sh takes a
+value for the name of a variable, as in ${!name},
+.BR "unset $name" ,
+and
+.BR "[[ \-v $name ]]" ,
+it cannot have a [, (, $, or `.
+.PP
+All values of a line for sh are taken before it starts. So an expression that calls a function, waits, or changes a
+variable can be only in the first command of the line, and not in the body of a loop or after &&, where it is an
+error. If a line has no more of sh than parts such as $(date), the shell runs its commands itself, one after
+the other, and each expression has its turn, as in
+.BR "test \-f f && echo $(date) ${readFile(\(dqf\(dq)}" .
 .PP
 A name that the line for sh gives a value itself, as
 .BR "for f in *; do echo $f; done" ,
 .BR f=1 ,
+.BR "read f" ,
 and
-.B "read f"
-do, is a variable of sh in all of that line. It starts with the text or the number that JavaScript has, and
-JavaScript does not see it change.
+.B ${f:=a}
+do, is a variable of sh in all of that line, which sh takes apart at blanks without quotes. It starts with
+the text or the number that JavaScript has, and JavaScript does not see it change. An argument such as f=1 in
+.B "echo f=1"
+gives nothing a value, and neither does f=1 before a command.
 If the environment has a variable of a name that an operator of sh or such a line uses, the programs of
 that line get the value of JavaScript.
 .PP
@@ -918,6 +939,13 @@ have JavaScript only, and no command lines. Write exec, run, or pipe there.
 .PP
 .B \-c
 gives a line with a $ to another shell, which knows no variable of JavaScript.
+.PP
+In a line for sh, what
+.BR eval ", " . ", and " source
+do there is not seen before it runs. A variable that they set is still the one of JavaScript for $name, if there
+is one, and a value in the text for
+.BR eval " or " trap
+is read by sh again.
 .PP
 The commands of the shell cannot run in the background. In a pipeline, only
 .BR alias ", " export ", " history ", " jobs ", " pwd ", and " type

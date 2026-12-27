@@ -7,6 +7,7 @@ use crate::{
     rules::Ruler,
     session::Shell,
     text::{shown, Bytes},
+    values::Filled,
     words::{self, Command, Part, Pipeline},
 };
 use bu_bytes::Charset;
@@ -263,9 +264,9 @@ impl Shell {
 
     /// What sh makes of a part such as `$(date)`, `` `date` ``, or `${NAME:-text}`.
     fn output_of(&self, vm: &mut Vm, source: &[u8]) -> Res<Option<Bytes>> {
-        let own = self.fill_sh(vm, source)?;
+        let mut own = self.fill_sh(vm, source)?;
         let script = [
-            &own.before[..],
+            &own.start()[..],
             b"x=",
             &own.text,
             b"\nprintf '%s\\n' \"$x\"",
@@ -273,6 +274,7 @@ impl Shell {
         .concat();
         let words = self.words_for_sh(script);
         let mut order = Order::new(vec![Stage::new(words)]);
+        own.send(&mut order);
         order.text = source.to_vec();
         order.output = To::Script;
         let Some(ended) = self.run_to_end(order)? else {
@@ -301,9 +303,9 @@ impl Shell {
         // `set -a` has sh give each of its variables to `env`, but not those that only carry a value of
         // JavaScript. The text itself does not get the descriptor, which a program in the background
         // would keep open.
-        let filled = self.fill_sh(vm, &own)?;
+        let mut filled = self.fill_sh(vm, &own)?;
         let script = [
-            &filled.before[..],
+            &filled.start()[..],
             b"set -a\n{ ",
             &filled.text,
             b"\n} 9>&-\nset -- $?\n",
@@ -321,19 +323,20 @@ impl Shell {
         };
         stage.files = vec![(9, Opened::Same(2)), (2, Opened::File(errors))];
         let mut order = Order::new(vec![stage]);
+        filled.send(&mut order);
         order.text = [b"eval ", &own[..]].concat();
         order.errors = To::Script;
         let Some(ended) = self.run_to_end(order)? else {
             return Ok(());
         };
-        self.take_variables(&ended.texts[1], &filled.given);
+        self.take_variables(&ended.texts[1], &filled);
         self.status.set(ended.status);
         Ok(())
     }
 
     /// Take over the variables that `env -0` wrote, and the directory in them. A text that ended
-    /// sh wrote none. Those that sh got from JavaScript stay there, unless it changed them.
-    fn take_variables(&self, text: &[u8], given: &[(Bytes, Bytes)]) {
+    /// sh wrote none. Those that sh got from JavaScript stay there, unless the text gave them a value.
+    fn take_variables(&self, text: &[u8], filled: &Filled) {
         let Some(text) = text.strip_suffix(b"\0") else {
             return;
         };
@@ -351,12 +354,12 @@ impl Shell {
                 }
             }
             found.push(name);
-            let same = |(own, of): &(Bytes, Bytes)| own == name && *of == in_quotes(value);
+            let old = self.variable(name);
             // bash gives its functions other names.
             if words::is_name(name)
                 && !own(name)
-                && !given.iter().any(same)
-                && self.variable(name).as_deref() != Some(value)
+                && !filled.is_only_lent(name, value, old.is_some())
+                && old.as_deref() != Some(value)
             {
                 self.variables.borrow_mut().set(name, Some(value));
             }

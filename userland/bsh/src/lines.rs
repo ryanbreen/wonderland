@@ -332,7 +332,7 @@ impl Shell {
             own.filter(|_| self.typed.get())
         };
         let engine = RefCell::new(vm);
-        let script = |text: &[u8]| self.expression_in(&mut engine.borrow_mut(), own, text);
+        let script = |text: &[u8]| self.expression(&mut engine.borrow_mut(), text);
         match words::parse_lines(own, &alias, &script) {
             Ok(list) if list.is_empty() => Line::Nothing,
             Ok(list) => Line::Commands(list),
@@ -343,7 +343,10 @@ impl Shell {
                     BUILTINS.iter().any(|name| own(&name))
                         && !HARMLESS.iter().any(|name| own(&name))
                 };
-                if let Some(list) = words::parse_own(own, &alias, &changes, &script) {
+                let runs = |name: &[u8]| {
+                    self.is_own(name) || !words::is_of_shell(name) && self.is_program(name)
+                };
+                if let Some(list) = words::parse_own(own, &alias, &changes, &runs, &script) {
                     return Line::Commands(list);
                 }
                 let end = |b: &u8| b.is_ascii_whitespace() || b";&|<>()'\"`$\\".contains(b);
@@ -363,8 +366,7 @@ impl Shell {
 
     /// What a text of sh looks like that can have values of JavaScript.
     fn shape(&self, vm: &mut Vm, text: &[u8]) -> words::Shape {
-        let mut script = |own: &[u8]| self.expression_in(vm, text, own);
-        words::look(text, &mut script, &mut Vec::new())
+        words::look(text, &mut |own| self.expression(vm, own))
     }
 
     /// See what a text is that JavaScript cannot read, and that begins with no command.
@@ -527,11 +529,10 @@ impl Shell {
             Line::Sh(line) => {
                 let behind = words::stays_behind(&line);
                 let mut own = self.fill_sh(vm, behind.unwrap_or(&line))?;
-                if self.xtrace.get() {
-                    own.before.extend(b"set -x; ");
-                }
-                let words = self.words_for_sh(own.script());
-                let mut order = Order::new(vec![Stage::new(words)]);
+                let trace: &[u8] = if self.xtrace.get() { b"set -x; " } else { b"" };
+                let script = [&own.start()[..], trace, &own.text].concat();
+                let mut order = Order::new(vec![Stage::new(self.words_for_sh(script))]);
+                own.send(&mut order);
                 order.text = trim(&line).to_vec();
                 match behind {
                     Some(_) => self.run_behind(order),

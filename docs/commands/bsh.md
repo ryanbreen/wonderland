@@ -4,7 +4,7 @@
 
 A shell whose language is JavaScript.
 
-A command of our own, with no original. It has [90 test cases](../../userland/bsh/suite).
+A command of our own, with no original. It has [91 test cases](../../userland/bsh/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -212,9 +212,11 @@ A variable of JavaScript is one that a line, a script, or a startup file made, o
 
 A value is data. No blank, quote, sign, or `$(...)` in it means anything, and no \* or \~ is a pattern or a directory. Single quotes and a backslash keep the \$ as it is. A value can be the first word, and is then the name of a program or of a command of the shell. An array there has the arguments too.
 
-A line for sh gets its values in the same way, also in a here-document whose mark has no quotes. They are in variables of that sh, whose names start with `_bsh`, and the programs that the line starts do not get them. Only a program that gets one as an argument knows it, as in `sh -c 'echo $1' sh $n`. To give a variable to programs, use `env` or `export`. Where sh would compute a value, as in `$((...))`, in an index, and next to `-eq` and the like in \[\[, it has to be a whole number, because sh would run a command that it finds there.
+A line for sh gets its values in the same way, also in a here-document whose mark has no quotes. They are in variables of that sh, whose names start with `_bsh`, and the programs that the line starts do not get them. That sh reads them from a pipe, with `/bin/cat`, so [ps(1)](ps.md) does not show them. Only a program that gets one as an argument knows it, and shows it there, as in `sh -c 'echo $1' sh $n`. To give a variable to programs, use `env` or `export`. Where sh would compute a value, as in `$((...))`, in `${name:$n}`, in an index, for `let`, in a line with `declare -i`, and next to `-eq` and the like in \[\[, it has to be a whole number, because sh would run a command that it finds there. This is so for the variable itself too if an operator follows, as in \[\[ `${size%K}` `-gt` 9 ]]. Where sh takes a value for the name of a variable, as in `${!name}`, `unset $name`, and `[[ -v $name ]]`, it cannot have a \[, (, \$, or \`.
 
-A name that the line for sh gives a value itself, as `for f in *; do echo $f; done`, `f=1`, and `read f` do, is a variable of sh in all of that line. It starts with the text or the number that JavaScript has, and JavaScript does not see it change. If the environment has a variable of a name that an operator of sh or such a line uses, the programs of that line get the value of JavaScript.
+All values of a line for sh are taken before it starts. So an expression that calls a function, waits, or changes a variable can be only in the first command of the line, and not in the body of a loop or after &&, where it is an error. If a line has no more of sh than parts such as `$(date)`, the shell runs its commands itself, one after the other, and each expression has its turn, as in `test -f f && echo $(date) ${readFile("f")}`.
+
+A name that the line for sh gives a value itself, as `for f in *; do echo $f; done`, `f=1`, `read f`, and `${f:=a}` do, is a variable of sh in all of that line, which sh takes apart at blanks without quotes. It starts with the text or the number that JavaScript has, and JavaScript does not see it change. An argument such as `f=1` in `echo f=1` gives nothing a value, and neither does `f=1` before a command. If the environment has a variable of a name that an operator of sh or such a line uses, the programs of that line get the value of JavaScript.
 
 In exec\`...\`, run\`...\`, and `pipe`, `$name` is only the environment, because `${name}` has its meaning in JavaScript there.
 
@@ -462,6 +464,8 @@ With `-c` and for lines of standard input it is the status of the last command.
 A file and `-e` have JavaScript only, and no command lines. Write exec, run, or pipe there.
 
 `-c` gives a line with a \$ to another shell, which knows no variable of JavaScript.
+
+In a line for sh, what `eval`, `.`, and `source` do there is not seen before it runs. A variable that they set is still the one of JavaScript for `$name`, if there is one, and a value in the text for `eval` or `trap` is read by sh again.
 
 The commands of the shell cannot run in the background. In a pipeline, only `alias`, `export`, `history`, `jobs`, `pwd`, and `type` can be the first command, and `bind`, `command`, `complete`, `compgen`, `compopt`, `dirs`, `set`, `trap`, `ulimit`, and `umask` if they only show something. Any other gives an error, and nothing of the pipeline runs, not even its `$(...)`. An argument of `bind`, `complete`, `dirs`, `set`, `trap`, `ulimit`, or `umask` that has a part such as `$(...)` gives an error there too, because bsh cannot know before what it says. If `$(...)` gives the name of a command there, it is that of a program.
 

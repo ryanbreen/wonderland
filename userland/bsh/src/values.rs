@@ -3,13 +3,16 @@
 //!
 //! A value is data. For a line that this shell runs it becomes words that nothing reads again. A
 //! line for another shell gets it in a variable of its own, which that line names in quotes, so
-//! that shell neither splits it nor takes it for a pattern or a command.
+//! that shell neither splits it nor takes it for a pattern or a command. The values come to that
+//! shell through a pipe, because the arguments of a program are there for all users to see.
 use crate::{
     library::elements,
     lines::{in_quotes, name_length},
+    programs::Order,
     session::Shell,
+    sh::{self, Reading, Seen, Use},
     text::{from_js, shown, to_js, Bytes},
-    words::{self, Part, Pipeline, Place, Seen, Word},
+    words::{self, Part, Pipeline, Word},
 };
 use bu_js::{Res, Value, Vm};
 
@@ -29,19 +32,44 @@ impl Words {
     }
 }
 
+/// The descriptor from which another shell reads the values, before it runs anything else.
+const VALUES: i32 = 8;
+
 /// A text for another shell, with the values that it names.
 #[derive(Default)]
 pub struct Filled {
-    /// Commands that give the variables their values, to go before the text on its first line.
-    pub before: Bytes,
     pub text: Bytes,
+    /// Commands that give the variables their values.
+    before: Bytes,
     /// The variables that have their names from JavaScript, and not from here.
-    pub given: Vec<(Bytes, Bytes)>,
+    given: Vec<(Bytes, Bytes)>,
+    /// Those that the text itself gives a value.
+    sets: Vec<Bytes>,
     count: usize,
 }
 impl Filled {
-    pub fn script(&self) -> Bytes {
-        [&self.before[..], &self.text].concat()
+    /// What has to be on the first line of the script, before the text.
+    pub fn start(&self) -> Bytes {
+        if self.before.is_empty() {
+            return Bytes::new();
+        }
+        // The last of the values says that all of them came.
+        let fd = VALUES;
+        format!("eval \"$(/bin/cat <&{fd})\"; : \"${{_bsh?has no values}}\"; exec {fd}<&-; ").into()
+    }
+    /// Let the shell that runs the script read the values.
+    pub fn send(&mut self, order: &mut Order) {
+        if !self.before.is_empty() {
+            let text = [&std::mem::take(&mut self.before)[..], b"_bsh="].concat();
+            order.values = Some((VALUES, text));
+        }
+    }
+    /// Whether a variable has only the value that it had from JavaScript, which the text did not
+    /// give it. `known` says whether the environment has the variable: without that, sh does not
+    /// show one that it got here.
+    pub fn is_only_lent(&self, name: &[u8], value: &[u8], known: bool) -> bool {
+        let same = |(own, of): &(Bytes, Bytes)| own == name && *of == in_quotes(value);
+        known && self.given.iter().any(same) && !self.sets.iter().any(|own| own == name)
     }
     /// Keep a value, and give the text that stands for it.
     fn refer(&mut self, value: &[u8], quoted: bool) -> Bytes {
@@ -54,7 +82,7 @@ impl Filled {
         }
     }
     fn set(&mut self, name: &[u8], value: &[u8]) {
-        self.before.extend([name, b"=", value, b"; "].concat());
+        self.before.extend([name, b"=", value, b"\n"].concat());
     }
 }
 
@@ -99,14 +127,35 @@ fn is_number(text: &[u8]) -> bool {
     let digits = text.strip_prefix(b"-").unwrap_or(text);
     !digits.is_empty() && digits.iter().all(u8::is_ascii_digit)
 }
-/// Whether `[[` compares what is at this place as numbers, which it computes as `$((` does.
-fn is_compared(text: &[u8], place: &Place) -> bool {
-    let signs = [&b"-eq"[..], b"-ne", b"-lt", b"-le", b"-gt", b"-ge"];
-    let known = |word: Option<&[u8]>| word.is_some_and(|word| signs.contains(&word));
-    let blank = |b: &u8| b.is_ascii_whitespace();
-    text.windows(2).any(|two| two == b"[[")
-        && (known(text[..place.at].split(blank).rev().nth(1))
-            || known(text[place.end..].split(blank).nth(1)))
+/// Say why sh cannot have a value where it would do more with it than read it.
+fn check(vm: &mut Vm, text: &[u8], used: Use, what: &str) -> Res<()> {
+    let why = match used {
+        Use::Number if !is_number(text) => "is no whole number, and sh would compute it",
+        Use::Name if text.iter().any(|b| b"[($`".contains(b)) => {
+            "is no name, and sh could run a command in it"
+        }
+        _ => return Ok(()),
+    };
+    vm.type_error(format!("{what} {why}"))
+}
+/// Whether an expression can do more than give a value: it calls something, waits, or changes a
+/// variable.
+fn acts(source: &[u8]) -> bool {
+    let calls = source.iter().enumerate().any(|(at, b)| {
+        let before = source[..at].trim_ascii_end().last();
+        let value = |b: &u8| b.is_ascii_alphanumeric() || b"_$)].\"'`".contains(b) || *b >= 0x80;
+        matches!(b, b'(' | b'`') && before.is_some_and(value)
+    });
+    let changes = (0..source.len()).any(|at| {
+        let (before, rest) = (&source[..at], &source[at..]);
+        let compares = before.last().is_some_and(|b| b"=!<>".contains(b));
+        let shifts = [b"<<", b">>"].iter().any(|own| before.ends_with(*own));
+        rest.starts_with(b"++")
+            || rest.starts_with(b"--")
+            || rest[0] == b'=' && (!compares || shifts) && !matches!(rest.get(1), Some(b'=' | b'>'))
+    });
+    let mut words = source.split(|b| !b.is_ascii_alphanumeric() && !b"_$".contains(b));
+    calls || changes || words.any(|own| matches!(own, b"await" | b"new" | b"delete" | b"yield"))
 }
 
 impl Shell {
@@ -138,12 +187,31 @@ impl Shell {
         let mut ends = (len..text.len()).filter(|at| text[*at] == b'}').take(100);
         ends.find(|at| vm.check_line(expression(&text[..*at])).is_ok())
     }
-    /// The same in a line for another shell, where a name that the line itself sets is of that
-    /// shell, as in `a=(1 2); echo ${a[1]}`.
-    pub fn expression_in(&self, vm: &mut Vm, line: &[u8], text: &[u8]) -> Option<usize> {
-        let name = &text[..name_length(text)];
-        self.expression(vm, text)
-            .filter(|_| !words::sets(line, name))
+    /// Read a text of another shell. A name that the text itself sets is of that shell, so it begins
+    /// no expression of JavaScript, as in `a=(1 2); echo ${a[1]}`.
+    fn read_text(&self, vm: &mut Vm, text: &[u8]) -> Reading {
+        let mut own: Vec<Bytes> = Vec::new();
+        loop {
+            let mut script = |rest: &[u8]| {
+                let name = &rest[..name_length(rest)];
+                let known = own.iter().any(|own| own == name);
+                (!known).then(|| self.expression(vm, rest)).flatten()
+            };
+            let found = sh::read(text, &mut script);
+            // Without an expression, there can be more that the text sets.
+            let taken = found.places.iter().filter_map(|place| match &place.seen {
+                Seen::Script(source) => Some(&source[..name_length(source)]),
+                _ => None,
+            });
+            let taken: Vec<_> = taken
+                .filter(|name| found.sets.iter().any(|own| own == name))
+                .map(<[u8]>::to_vec)
+                .collect();
+            if taken.is_empty() {
+                return found;
+            }
+            own.extend(taken);
+        }
     }
     fn compute(&self, vm: &mut Vm, source: &[u8]) -> Res<Words> {
         let v = self.evaluate(vm, "${}", expression(source), true)?;
@@ -181,17 +249,12 @@ impl Shell {
 
     /// Put the values into a text that another shell runs.
     pub fn fill_sh(&self, vm: &mut Vm, text: &[u8]) -> Res<Filled> {
-        let mut places = Vec::new();
-        words::look(
-            text,
-            &mut |own| self.expression_in(vm, text, own),
-            &mut places,
-        );
+        let Reading { places, sets } = self.read_text(vm, text);
         let mut filled = Filled::default();
         let mut done = 0;
         for place in &places {
             let (value, what) = match &place.seen {
-                Seen::Name(name) if !words::sets(text, name) => {
+                Seen::Name(name) if !sets.contains(name) => {
                     let Some(v) = self.own_variable(vm, name) else {
                         continue;
                     };
@@ -199,36 +262,44 @@ impl Shell {
                     (words_of(vm, v, &what)?, what)
                 }
                 Seen::Script(source) => {
-                    (self.compute(vm, source)?, format!("${{{}}}", shown(source)))
+                    let what = format!("${{{}}}", shown(source));
+                    // The rest of the line may decide that it is not to run, or change what it sees.
+                    if !place.first && acts(source) {
+                        return vm.type_error(format!(
+                            "{what} would run once, before the commands of this line: \
+                             give its value to a variable first"
+                        ));
+                    }
+                    (self.compute(vm, source)?, what)
                 }
                 Seen::Name(name) | Seen::Operand(name) => {
-                    self.lend(vm, text, name, place.computes, &mut filled)?;
+                    let same = |own: &&sh::Place| match &own.seen {
+                        Seen::Name(own) | Seen::Operand(own) => own == name,
+                        Seen::Script(_) => false,
+                    };
+                    let used = places.iter().filter(same).map(|own| own.used).max();
+                    let used = used.unwrap_or(place.used);
+                    self.lend(vm, name, used, sets.contains(name), &mut filled)?;
                     continue;
                 }
             };
-            let before = &text[..place.at];
-            let ends = |b: Option<&u8>, signs: &[u8]| b.is_none_or(|b| signs.contains(b));
-            let alone = !place.quoted
-                && ends(before.last(), b" \t\n;&|(<>")
-                && ends(text.get(place.end), b" \t\n;&|)<>");
-            let file = before.trim_ascii_end();
-            let file = file.ends_with(b">") || file.ends_with(b"<");
-            let file = file && !before.trim_ascii_end().ends_with(b"<<<");
             let own = match value {
-                Words::List(list) if alone && file && list.len() != 1 => {
-                    return vm.type_error(format!("a redirection names one file, and {what} more"));
+                Words::List(list) if place.file && list.len() != 1 => {
+                    return vm.type_error(format!(
+                        "a redirection names one file, and {what} has {}",
+                        list.len()
+                    ));
                 }
-                Words::List(list) if alone => {
+                Words::List(list) if place.alone => {
+                    for own in &list {
+                        check(vm, own, place.used, &what)?;
+                    }
                     let all = list.iter().map(|own| filled.refer(own, false));
                     all.collect::<Vec<_>>().join(&b' ')
                 }
                 value => {
                     let value = value.joined();
-                    if (place.computes || is_compared(text, place)) && !is_number(&value) {
-                        return vm.type_error(format!(
-                            "{what} is no whole number, and sh would compute it"
-                        ));
-                    }
+                    check(vm, &value, place.used, &what)?;
                     filled.refer(&value, place.quoted)
                 }
             };
@@ -237,38 +308,41 @@ impl Shell {
             done = place.end;
         }
         filled.text.extend(&text[done..]);
+        filled.sets = sets;
         Ok(filled)
     }
-    /// Give another shell a variable by its name in JavaScript, for its own operators.
+    /// Give another shell a variable by its name in JavaScript, for its own operators. `sets` says
+    /// whether the text gives it a value too.
     fn lend(
         &self,
         vm: &mut Vm,
-        text: &[u8],
         name: &[u8],
-        computes: bool,
+        used: Use,
+        sets: bool,
         filled: &mut Filled,
     ) -> Res<()> {
-        let Some(v) = self.own_variable(vm, name) else {
-            return Ok(());
-        };
         if filled.given.iter().any(|(own, _)| own == name) {
             return Ok(());
         }
+        let Some(v) = self.own_variable(vm, name) else {
+            return Ok(());
+        };
         // The line gives it another value, so one that is no text does not matter.
-        let sets = words::sets(text, name);
         if sets && (v.is_object() || v.is_nullish()) {
             return Ok(());
         }
         let what = format!("${}", shown(name));
-        let value = match words_of(vm, v, &what)? {
-            Words::One(text) if computes && !is_number(&text) => {
-                if sets {
-                    return Ok(());
-                }
-                return vm.type_error(format!(
-                    "{what} is no whole number, and sh would compute it"
-                ));
+        let value = words_of(vm, v, &what)?;
+        let texts = match &value {
+            Words::One(text) => std::slice::from_ref(text),
+            Words::List(list) => list,
+        };
+        for text in texts {
+            if let Err(error) = check(vm, text, used, &what) {
+                return if sets { Ok(()) } else { Err(error) };
             }
+        }
+        let value = match value {
             Words::One(text) => in_quotes(&text),
             Words::List(list) => {
                 let all: Vec<_> = list.iter().map(|own| in_quotes(own)).collect();
@@ -284,7 +358,9 @@ impl Shell {
     pub fn assign(&self, vm: &mut Vm, name: &[u8], value: &[u8]) -> Res<()> {
         let value = vm.text(to_js(value));
         let handle = vm.keep(value);
-        let text = [b"(own => { ", name, b" = own })"].concat();
+        // The function must not have a variable of its own with that name.
+        let own: &[u8] = if name == b"own" { b"text" } else { b"own" };
+        let text = [b"(", own, b" => { ", name, b" = ", own, b" })"].concat();
         let result = self
             .evaluate(vm, "read", to_js(&text), true)
             .and_then(|f| vm.call(f, Value::Undefined, &[value]));
@@ -296,4 +372,28 @@ impl Shell {
 /// An expression as a text of its own, which cannot be a statement.
 fn expression(source: &[u8]) -> bu_js::JsStr {
     to_js(&[b"(", source, b"\n)"].concat())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::acts;
+
+    #[test]
+    fn some_expressions_do_more_than_give_a_value() {
+        for source in [
+            "f()", "a.b (1)", "n++", "n = 1", "n >>= 1", "await a", "f`a`", "a[0](1)",
+        ] {
+            assert!(acts(source.as_bytes()), "{source}");
+        }
+        for source in [
+            "a.b",
+            "a[0]",
+            "n + (1)",
+            "n == 1",
+            "n >= 1 && n !== 2",
+            "typeof n",
+        ] {
+            assert!(!acts(source.as_bytes()), "{source}");
+        }
+    }
 }

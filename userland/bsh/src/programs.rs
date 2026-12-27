@@ -134,6 +134,8 @@ pub struct Order {
     pub front: bool,
     /// Whether the script lets them run and goes on.
     pub background: bool,
+    /// What the last program can read from a descriptor above the standard ones.
+    pub values: Option<(i32, Bytes)>,
 }
 impl Order {
     pub fn new(stages: Vec<Stage>) -> Self {
@@ -153,6 +155,7 @@ impl Order {
             text,
             front: true,
             background: false,
+            values: None,
         }
     }
 }
@@ -186,7 +189,7 @@ pub struct Run {
     pub number: Cell<usize>,
     pipes: RefCell<[Option<OwnedFd>; 2]>,
     texts: RefCell<[Bytes; 2]>,
-    feed: RefCell<Option<Feed>>,
+    feeds: RefCell<Vec<Feed>>,
 }
 
 impl Run {
@@ -195,12 +198,12 @@ impl Run {
     }
     /// Neither give it input nor take its output any more.
     pub fn let_go(&self) {
-        self.feed.take();
+        self.feeds.take();
         self.pipes.take();
     }
     /// Whether some of its input has not gone to it.
     pub fn has_feed(&self) -> bool {
-        self.feed.borrow().is_some()
+        !self.feeds.borrow().is_empty()
     }
     fn has_pipes(&self) -> bool {
         self.pipes.borrow().iter().any(Option::is_some)
@@ -247,12 +250,24 @@ impl Shell {
     }
 
     /// Start programs. An error is one of the files, or of the system.
-    pub fn start(&self, order: Order) -> Result<Rc<Run>, String> {
+    pub fn start(&self, mut order: Order) -> Result<Rc<Run>, String> {
         let told =
             |name: &[u8], error: io::Error| format!("{}: {}", shown(name), file_error(&error));
         let failed = |error: io::Error| format!("cannot start a program: {}", file_error(&error));
         self.flush();
-        let mut feed = None;
+        let mut feeds = Vec::new();
+        let mut feed = |text| {
+            let (read, write) = io::pipe().map_err(failed)?;
+            let pipe = OwnedFd::from(write);
+            bu_sys::nonblocking(pipe.as_fd()).map_err(failed)?;
+            feeds.push(Feed { pipe, text, at: 0 });
+            Ok::<_, String>(OwnedFd::from(read))
+        };
+        if let (Some((fd, text)), Some(last)) = (order.values.take(), order.stages.last_mut()) {
+            // The number that it has here must not be one that the program gets.
+            let read = sys::duplicate_owned(feed(text)?.as_fd()).map_err(failed)?;
+            last.files.push((fd, Opened::File(read)));
+        }
         // What one program opens stays in order. Several do not wait for each other, and share the
         // file for their errors, so the shell opens that.
         let single = order.stages.len() == 1;
@@ -261,17 +276,7 @@ impl Shell {
             From::Same => None,
             From::Null => Some(Opened::File(open_input(b"/dev/null").map_err(failed)?)),
             From::File(name) => Some(Opened::input(&name, later).map_err(|e| told(&name, e))?),
-            From::Text(text) => {
-                let (read, write) = io::pipe().map_err(failed)?;
-                let write = OwnedFd::from(write);
-                bu_sys::nonblocking(write.as_fd()).map_err(failed)?;
-                feed = Some(Feed {
-                    pipe: write,
-                    text,
-                    at: 0,
-                });
-                Some(Opened::File(read.into()))
-            }
+            From::Text(text) => Some(Opened::File(feed(text)?)),
         };
         let mut later = order.stages.last().is_some_and(Stage::opens_later)
             || single && input.as_ref().is_some_and(Opened::is_later);
@@ -366,11 +371,11 @@ impl Shell {
             number: Cell::new(0),
             pipes: RefCell::new(pipes),
             texts: RefCell::default(),
-            feed: RefCell::new(feed),
+            feeds: RefCell::new(feeds),
         });
         self.runs.borrow_mut().push(run.clone());
         // Most input fits into the pipe at once.
-        self.move_feed(&run);
+        self.move_feeds(&run);
         Ok(run)
     }
 
@@ -693,7 +698,7 @@ impl Shell {
             return;
         };
         // Nobody reads the rest of its input.
-        run.feed.take();
+        run.feeds.take();
         let status = status.unwrap_or(status_of(NOT_FOUND));
         *run.ended.borrow_mut() = Some(Ended {
             status: exit_status(status),
@@ -724,27 +729,24 @@ impl Shell {
                 moved = true;
             }
         }
-        moved | self.move_feed(run)
+        moved | self.move_feeds(run)
     }
-    fn move_feed(&self, run: &Run) -> bool {
+    fn move_feeds(&self, run: &Run) -> bool {
         let mut moved = false;
-        let mut feed = run.feed.borrow_mut();
-        while let Some(own) = feed.as_mut() {
-            if own.at == own.text.len() {
-                *feed = None;
-                break;
-            }
-            match sys::write(own.pipe.as_raw_fd(), &own.text[own.at..]) {
-                Ok(count) => {
-                    own.at += count;
-                    moved = true;
+        run.feeds.borrow_mut().retain_mut(|own| {
+            while own.at < own.text.len() {
+                match sys::write(own.pipe.as_raw_fd(), &own.text[own.at..]) {
+                    Ok(count) => {
+                        own.at += count;
+                        moved = true;
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    // What does not wait here is over: the program wants no more.
+                    Err(error) => return error.kind() == io::ErrorKind::WouldBlock,
                 }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                // The program wants no more.
-                Err(_) => *feed = None,
             }
-        }
+            false
+        });
         moved
     }
 
@@ -770,7 +772,7 @@ impl Shell {
         let mut live = runs.iter().filter(|run| !run.is_done());
         if let (false, None, None, Some(run), None) = (news, limit, keys, live.next(), live.next())
         {
-            if !quick && !run.has_pipes() && run.feed.borrow().is_none() {
+            if !quick && !run.has_pipes() && !run.has_feed() {
                 self.wait_once(run);
                 return Ok(false);
             }
@@ -783,7 +785,7 @@ impl Shell {
             limit
         };
         let pipes: Vec<_> = runs.iter().map(|run| run.pipes.borrow()).collect();
-        let feeds: Vec<_> = runs.iter().map(|run| run.feed.borrow()).collect();
+        let feeds: Vec<_> = runs.iter().map(|run| run.feeds.borrow()).collect();
         let mut readers: Vec<BorrowedFd> = keys.into_iter().collect();
         readers.extend(
             pipes
@@ -793,7 +795,8 @@ impl Shell {
         );
         let writers = feeds
             .iter()
-            .filter_map(|feed| Some(feed.as_ref()?.pipe.as_fd()));
+            .flat_map(|feeds| feeds.iter())
+            .map(|feed| feed.pipe.as_fd());
         let writers: Vec<_> = writers.collect();
         // A little more than asked, because a timer that is not due yet would only wait again.
         let time = limit.map_or(-1, |time| {
@@ -935,7 +938,7 @@ impl Shell {
                 }
                 return Ok(());
             }
-            let feeds = run.feed.borrow().is_some();
+            let feeds = run.has_feed();
             let others = self.runs.borrow().iter().any(|other| other.has_pipes());
             if !others && !feeds {
                 self.wait_once(run);

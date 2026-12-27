@@ -1,0 +1,9 @@
+{prog}: TypeError: a redirection names one file, and $none has 0
+{prog}: TypeError: ${readFile("gone")} would run once, before the commands of this line: give its value to a variable first
+{prog}: TypeError: $sum is no whole number, and sh would compute it
+{prog}: TypeError: $sum is no whole number, and sh would compute it
+{prog}: TypeError: $size is no whole number, and sh would compute it
+{prog}: TypeError: $bad is no whole number, and sh would compute it
+{prog}: TypeError: $all is no whole number, and sh would compute it
+{prog}: TypeError: $bad is no whole number, and sh would compute it
+{prog}: TypeError: $bad is no name, and sh could run a command in it
