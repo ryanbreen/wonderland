@@ -1,0 +1,250 @@
+//! What all workers know of TLS sessions, so that a client can go on with one at any of them.
+use crate::log::since_epoch;
+use bu_cipher::{hash, hmac, random};
+use bu_sys::Common;
+use bu_tls::server::{Keys, Sessions, TicketKey};
+use std::{
+    cell::RefCell,
+    io,
+    rc::Rc,
+    sync::atomic::{AtomicU64, Ordering::SeqCst},
+    time::Duration,
+};
+
+/// The sessions that the workers keep for clients that have no tickets. Each has a few places
+/// where it can be, and the oldest one there makes room for a new one. Nobody waits for anybody:
+/// a place that two workers write at the same time does not fit its checksum, and is empty.
+pub struct Kept {
+    words: Common,
+}
+/// The words of a place: the checksum, the name, the time, and the state behind its length.
+const PLACE: usize = 1 + 4 + 1 + STATE;
+const STATE: usize = 14;
+/// The places that a name can have.
+const WAYS: usize = 8;
+impl Kept {
+    /// One for as many sessions as fit into SIZE bytes.
+    pub fn new(size: usize) -> io::Result<Self> {
+        let count = (size / (8 * PLACE * WAYS)).max(1);
+        Ok(Self {
+            words: Common::new(count * PLACE * WAYS)?,
+        })
+    }
+    fn places(&self, name: &[u8; 32]) -> impl Iterator<Item = &[AtomicU64]> {
+        let count = (self.words.len() / (PLACE * WAYS)) as u64;
+        let number = word(name) % count;
+        let first = number as usize * PLACE * WAYS;
+        self.words[first..first + PLACE * WAYS].chunks_exact(PLACE)
+    }
+}
+fn word(bytes: &[u8]) -> u64 {
+    bytes[..8].try_into().map_or(0, u64::from_ne_bytes)
+}
+fn checksum(words: &[u64]) -> u64 {
+    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_ne_bytes()).collect();
+    word(&hash(256, &bytes))
+}
+impl Sessions for Kept {
+    fn put(&self, name: &[u8; 32], state: &[u8]) {
+        if state.len() > 8 * (STATE - 1) {
+            return;
+        }
+        let mut words: Vec<u64> = name.chunks_exact(8).map(word).collect();
+        words.push(since_epoch().as_secs());
+        words.push(state.len() as u64);
+        let mut state = state.to_vec();
+        state.resize(8 * (STATE - 1), 0);
+        words.extend(state.chunks_exact(8).map(word));
+        let oldest = self.places(name).min_by_key(|place| place[5].load(SeqCst));
+        if let Some(place) = oldest {
+            place[0].store(0, SeqCst);
+            for (own, word) in place[1..].iter().zip(&words) {
+                own.store(*word, SeqCst);
+            }
+            place[0].store(checksum(&words), SeqCst);
+        }
+    }
+    fn get(&self, name: &[u8]) -> Option<Vec<u8>> {
+        let name: &[u8; 32] = name.try_into().ok()?;
+        self.places(name).find_map(|place| {
+            let sum = place[0].load(SeqCst);
+            let words: Vec<u64> = place[1..].iter().map(|word| word.load(SeqCst)).collect();
+            let is_it = name
+                .chunks_exact(8)
+                .map(word)
+                .eq(words[..4].iter().copied());
+            if !is_it || checksum(&words) != sum {
+                return None;
+            }
+            let state: Vec<u8> = words[6..]
+                .iter()
+                .flat_map(|own| own.to_ne_bytes())
+                .collect();
+            Some(state.get(..words[5] as usize)?.to_vec())
+        })
+    }
+}
+
+/// The keys of the tickets where no file has them. Each worker makes the next one out of the
+/// present one at the same time, so that they agree without a word, and the last one stays for
+/// the tickets that are out. Nobody can go back to those before that.
+pub struct Changing(RefCell<Chain>);
+#[derive(Clone)]
+struct Chain {
+    seed: [u8; 32],
+    keys: Vec<TicketKey>,
+    /// When the next one comes, and how long each stays, in seconds.
+    next: u64,
+    life: u64,
+}
+impl Drop for Chain {
+    fn drop(&mut self) {
+        bu_sys::wipe(&mut self.seed);
+    }
+}
+impl Chain {
+    fn key(&self) -> Option<TicketKey> {
+        let part = |what: &[u8]| hmac(256, &self.seed, what);
+        TicketKey::new(&[&part(b"name")[..16], &part(b"key")].concat())
+    }
+    /// Go on to the key of the present time.
+    fn go_on(&mut self) {
+        let now = since_epoch().as_secs();
+        while self.next <= now {
+            let next = hash(256, &[&b"next"[..], &self.seed].concat());
+            self.seed.copy_from_slice(&next);
+            let key = self.key();
+            self.keys.splice(..0, key);
+            self.keys.truncate(2);
+            self.next += self.life;
+        }
+    }
+}
+impl Changing {
+    fn new(life: Duration) -> io::Result<Self> {
+        let life = life.as_secs().max(1);
+        let mut chain = Chain {
+            seed: random()?,
+            keys: Vec::new(),
+            next: since_epoch().as_secs() + life,
+            life,
+        };
+        chain.keys.extend(chain.key());
+        Ok(Self(RefCell::new(chain)))
+    }
+    /// The same ones for a configuration whose sessions last for another time. Those that come
+    /// later are others, so that nobody who saw the memory of this one can tell them.
+    fn with_life(&self, life: Duration) -> io::Result<Self> {
+        let mut chain = self.0.borrow().clone();
+        let seed = hmac(256, &chain.seed, &random::<32>()?);
+        chain.seed.copy_from_slice(&seed);
+        chain.life = life.as_secs().max(1);
+        chain.next = chain.next.min(since_epoch().as_secs() + chain.life);
+        Ok(Self(RefCell::new(chain)))
+    }
+    /// Forget the keys whose time is over. The answer is how long the present one lasts.
+    pub fn go_on(&self) -> Duration {
+        let mut chain = self.0.borrow_mut();
+        chain.go_on();
+        Duration::from_secs(chain.next.saturating_sub(since_epoch().as_secs()))
+    }
+}
+impl Keys for Changing {
+    fn keys(&self) -> Vec<TicketKey> {
+        self.go_on();
+        self.0.borrow().keys.clone()
+    }
+}
+/// Those of ssl_session_ticket_key.
+pub struct Given(pub Vec<TicketKey>);
+impl Keys for Given {
+    fn keys(&self) -> Vec<TicketKey> {
+        self.0.clone()
+    }
+}
+
+/// The sessions and keys of a configuration. A reload takes them from the one before, so that
+/// what its clients have stays good.
+#[derive(Default)]
+pub struct Memory {
+    /// The zones by name, with the sizes that the configuration gives them.
+    pub zones: Vec<(Vec<u8>, usize, Rc<Kept>)>,
+    pub keys: Option<Rc<Changing>>,
+}
+impl Memory {
+    /// Get zones of these names and sizes, and keys that each last for LIFE.
+    pub fn new(
+        zones: &[(Vec<u8>, usize)],
+        life: Duration,
+        before: Option<&Self>,
+    ) -> io::Result<Self> {
+        let zone = |(name, size): &(Vec<u8>, usize)| {
+            let zones = before.iter().flat_map(|before| &before.zones);
+            let mut same = zones.filter(|known| known.0 == *name && known.1 == *size);
+            let kept = match same.next() {
+                Some((.., kept)) => Rc::clone(kept),
+                None => Rc::new(Kept::new(*size)?),
+            };
+            Ok((name.clone(), *size, kept))
+        };
+        let keys = match before.and_then(|before| before.keys.as_ref()) {
+            Some(keys) => keys.with_life(life)?,
+            None => Changing::new(life)?,
+        };
+        Ok(Self {
+            zones: zones.iter().map(zone).collect::<io::Result<_>>()?,
+            keys: Some(Rc::new(keys)),
+        })
+    }
+}
+
+#[test]
+fn sessions_in_their_places() {
+    let kept = Kept::new(1).unwrap();
+    // As many as fit, and one more, which takes the place of one of them.
+    let names = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(|number| [number; 32]);
+    let count = || {
+        names
+            .iter()
+            .filter(|name| kept.get(&name[..]).is_some())
+            .count()
+    };
+    for (number, name) in names.iter().enumerate() {
+        kept.put(name, &[number as u8; 94]);
+        assert_eq!(kept.get(name), Some(vec![number as u8; 94]));
+        assert_eq!(count(), (number + 1).min(WAYS));
+    }
+    assert_eq!(kept.get(b"short"), None);
+    // One that was only written in part.
+    kept.words[PLACE - 1].fetch_xor(1, SeqCst);
+    assert_eq!(count(), WAYS - 1);
+}
+#[test]
+fn keys_that_change() {
+    let first = Changing::new(Duration::from_secs(100)).unwrap();
+    let ticket = |own: &Changing| own.keys().len();
+    assert_eq!(ticket(&first), 1);
+    // Two workers come to the same key, and the one before the last is gone.
+    let second = Changing(first.0.clone());
+    let names = |own: &Changing| -> Vec<[u8; 16]> {
+        let keys = own.keys();
+        keys.iter().map(TicketKey::name).collect()
+    };
+    let start = names(&first)[0];
+    for own in [&first, &second] {
+        own.0.borrow_mut().next -= 100;
+    }
+    let next = names(&first);
+    assert_eq!(next, names(&second));
+    assert!(next.len() == 2 && next[1] == start);
+    // After a reload the present keys stay, and later ones are new.
+    let third = first.with_life(Duration::from_secs(100)).unwrap();
+    assert_eq!(names(&third), next);
+    for own in [&second, &third] {
+        own.0.borrow_mut().next -= 100;
+    }
+    assert_ne!(names(&second)[0], names(&third)[0]);
+    assert_eq!(names(&second)[1], names(&third)[1]);
+    first.0.borrow_mut().next -= 200;
+    assert!(!names(&first).contains(&start));
+}

@@ -2,14 +2,14 @@
 use crate::{
     conf::*,
     conn::{Connection, Shared},
-    listen::{self, Address, Listener, Stream},
+    listen::{Address, Listener, Stream},
     log::{cause, report, Clock},
     serve::Link,
     signals::{self, Signals},
 };
 use bu_sys::events::{Event, Interest, Poller};
 use std::{
-    cell::Cell,
+    cell::{Cell, OnceCell},
     cmp::Reverse,
     collections::BinaryHeap,
     io,
@@ -130,6 +130,9 @@ impl Worker {
             self.poller
                 .wait(&mut events, self.limit(), signals.welcome)?;
             if let Some(end) = self.obey(signals) {
+                if matches!(end, End::Stopped) {
+                    self.drop_all();
+                }
                 self.flush();
                 return Ok(end);
             }
@@ -150,8 +153,20 @@ impl Worker {
         let alarm = self.alarms.peek().map(|Reverse((when, _))| *when);
         let logs = self.configs().filter_map(|config| config.logs.due()).min();
         let times = [alarm, self.resume, self.last, logs];
-        let next = times.into_iter().flatten().min()?;
-        Some(next.saturating_duration_since(Instant::now()))
+        let next = times.into_iter().flatten().min();
+        let next = next.map(|next| next.saturating_duration_since(Instant::now()));
+        // The keys of old tickets go in time even where no client comes.
+        let keys = self.configs().filter_map(|own| own.memory.keys.as_ref());
+        next.into_iter().chain(keys.map(|keys| keys.go_on())).min()
+    }
+    /// Leave the connections as they are, at once. No client may take its part of an answer for
+    /// all of it.
+    fn drop_all(&mut self) {
+        for slot in &mut self.slots {
+            if let Some(connection) = &mut slot.connection {
+                connection.stream.break_off();
+            }
+        }
     }
     /// Do what the signals say.
     fn obey(&mut self, signals: &mut Signals) -> Option<End> {
@@ -209,11 +224,7 @@ impl Worker {
             title.set("nginx: worker process is shutting down");
         }
         self.stop_accepting();
-        match self.title {
-            // The names of the sockets are the master's.
-            Some(_) => self.config.listeners.iter().for_each(Listener::close),
-            None => listen::close(&self.config.listeners),
-        }
+        self.config.listeners.iter().for_each(Listener::close);
         self.last = self.config.main.shutdown.map(|time| Instant::now() + time);
         self.let_go();
     }
@@ -240,38 +251,54 @@ impl Worker {
         self.flush();
     }
     /// Serve new connections by another configuration. A request that is here keeps the one of
-    /// before, and its connection ends with it.
+    /// before, and its connection ends with it. If this fails, nothing changes.
     pub fn change(&mut self, config: Rc<Config>) -> io::Result<()> {
+        self.watch(&config)?;
         self.stop_accepting();
         self.let_go();
-        let old = std::mem::replace(&mut self.config, config);
-        old.listeners.iter().for_each(Listener::close);
-        self.before.push(old);
-        self.accept_again()
+        self.before
+            .push(std::mem::replace(&mut self.config, config));
+        self.is_accepting = true;
+        self.resume = None;
+        Ok(())
     }
 
     fn accept_again(&mut self) -> io::Result<()> {
         self.resume = None;
-        if std::mem::replace(&mut self.is_accepting, true) {
-            return Ok(());
-        }
-        for (index, listener) in self.config.listeners.iter().enumerate() {
-            let interest = match listener.is_shared() {
-                true => Interest::Accept,
-                false => Interest::Read,
-            };
-            listener.with(self.number, |socket| {
-                self.poller
-                    .add(socket.fd(), LISTENER | index as u64, interest)
-            })?;
+        if !self.is_accepting {
+            let config = Rc::clone(&self.config);
+            self.watch(&config)?;
+            self.is_accepting = true;
         }
         Ok(())
     }
     fn stop_accepting(&mut self) {
         if std::mem::replace(&mut self.is_accepting, false) {
-            for listener in &self.config.listeners {
-                let _ = listener.with(self.number, |socket| self.poller.remove(socket.fd()));
+            let config = Rc::clone(&self.config);
+            self.leave(&config.listeners);
+        }
+    }
+    /// Wait for clients at all sockets of a configuration, or at none.
+    fn watch(&mut self, config: &Config) -> io::Result<()> {
+        for (index, listener) in config.listeners.iter().enumerate() {
+            let interest = match listener.is_shared() {
+                true => Interest::Accept,
+                false => Interest::Read,
+            };
+            let added = listener.with(self.number, |socket| {
+                let token = LISTENER | index as u64;
+                self.poller.add(socket.fd(), token, interest)
+            });
+            if let Err(error) = added {
+                self.leave(&config.listeners[..index]);
+                return Err(error);
             }
+        }
+        Ok(())
+    }
+    fn leave(&mut self, listeners: &[Listener]) {
+        for listener in listeners {
+            let _ = listener.with(self.number, |socket| self.poller.remove(socket.fd()));
         }
     }
 
@@ -363,6 +390,7 @@ impl Worker {
             started: Instant::now(),
             requests: Cell::new(0),
             pipelined: Cell::new(false),
+            agreed: OnceCell::new(),
         };
         let connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));
         let index = self

@@ -718,6 +718,104 @@
       "fixture": "config"
     },
     {
+      "id": "secure",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "secure"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "no-certificate",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "no-certificate"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "no-certificate-to-share",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "no-certificate-to-share"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "no-certificate-key",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "no-certificate-key"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "unknown-protocol",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "unknown-protocol"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "small-cache",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "small-cache"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "sizes-of-one-cache",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "sizes-of-one-cache"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "unsupported-directive",
       "argv": [
         "-t",

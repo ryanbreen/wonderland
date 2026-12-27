@@ -1,0 +1,3 @@
+{prog}: [warn] "ssl_stapling" ignored, issuer certificate not found for certificate "./one.pem"
+{prog}: the configuration file ./secure syntax is ok
+{prog}: configuration file ./secure test is successful

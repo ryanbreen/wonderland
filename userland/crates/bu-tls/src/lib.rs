@@ -1,5 +1,5 @@
-//! TLS client for versions 1.3 (RFC 8446) and 1.2 (RFC 5246). Nothing older is
-//! offered, and no session is renegotiated.
+//! TLS for versions 1.3 (RFC 8446) and 1.2 (RFC 5246), a client's side and a
+//! server's. Nothing older is offered, and no session is renegotiated.
 #![forbid(unsafe_code)]
 #[cfg(test)]
 mod damaged;
@@ -29,6 +29,7 @@ mod pkcs12;
 mod premaster;
 pub mod quic;
 mod record;
+pub mod server;
 mod session;
 mod srp;
 pub use bu_cipher::locked::Shut;

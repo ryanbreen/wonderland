@@ -1,0 +1,2 @@
+{prog}: [emerg] the size 2097152 of shared memory zone "one" conflicts with already declared size 1048576 in ./sizes-of-one-cache:10
+{prog}: configuration file ./sizes-of-one-cache test failed
