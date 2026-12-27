@@ -13,7 +13,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Where the authority asks.
 const PATH: &str = ".well-known/acme-challenge";
@@ -212,7 +212,7 @@ fn follows(place: &File, name: &str) -> io::Result<bool> {
     )))
 }
 
-/// How long a client can take for a request.
+/// How long a client can take for a whole request.
 const SLOW: Duration = Duration::from_secs(10);
 /// Clients at a time. An authority asks from a few places.
 const MOST: usize = 64;
@@ -334,11 +334,23 @@ fn accept(
         }
     }
 }
+/// What a client sends until its time is over.
+struct Prompt<'a>(&'a TcpStream, Instant);
+impl Read for Prompt<'_> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let left = self.1.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.0.set_read_timeout(Some(left))?;
+        self.0.read(bytes)
+    }
+}
 fn serve(stream: TcpStream, texts: &BTreeMap<String, String>) -> io::Result<()> {
     stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(SLOW))?;
     stream.set_write_timeout(Some(SLOW))?;
-    let mut input = BufReader::new(stream.try_clone()?.take(1 << 16));
+    let prompt = Prompt(&stream, Instant::now() + SLOW);
+    let mut input = BufReader::new(prompt.take(1 << 16));
     let mut line = Vec::new();
     input.read_until(b'\n', &mut line)?;
     // The fields say nothing that matters here.

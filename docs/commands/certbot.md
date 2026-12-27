@@ -4,7 +4,7 @@
 
 Get, renew, and revoke certificates for web sites.
 
-Compared with **Certbot 4.0.0**, the version in Debian 13, in all of its [81 test cases](../../userland/certbot/suite).
+Compared with **Certbot 4.0.0**, the version in Debian 13, in all of its [87 test cases](../../userland/certbot/suite).
 
 > [!NOTE]
 > **What's missing:** Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). [Limits](#limits) and [Differences](#differences) have more.
@@ -98,13 +98,13 @@ certbot remembers how it got each certificate, so that "certbot renew" can do it
   secp256r1, which is the default, secp384r1, or secp521r1.
 
 - **`--rsa-key-size BITS`**\
-  The size of an RSA key (default 2048), from 2048 to 8192 in steps of 8.
+  The size of an RSA key (default 2048), from 2048 to 8192 in steps of 8. The original also makes larger ones.
 
 - **`--reuse-key`**, **`--no-reuse-key`**, **`--new-key`**\
   Keep the private key at each renewal, make a new one each time, which is the default, or make a new one this time.
 
 - **`--csr FILE`**\
-  Ask for a certificate with this request, in PEM or DER, and put it where `--cert-path`, `--chain-path`, and `--fullchain-path` say. It gets no place in `/etc/letsencrypt`, and renew does not renew it.
+  Ask for a certificate with this request, in PEM or DER, and put it where `--cert-path`, `--chain-path`, and `--fullchain-path` say. A file that is there already stays, and the new one gets a name with a number beside it, such as `0000_cert.pem`. So to replace a certificate, move the old files away first. The new one gets no place in `/etc/letsencrypt`, and renew does not renew it.
 
 - **`--must-staple`**\
   Ask for the extension that makes a stapled OCSP answer necessary (RFC 7633).
@@ -116,10 +116,10 @@ certbot remembers how it got each certificate, so that "certbot renew" can do it
   Ask for a kind of certificate that the authority offers. If it does not list that kind, the first goes on without, and the second fails before anything is ordered.
 
 - **`--duplicate`**\
-  Make another certificate for the same names.
+  Make another certificate for the same names, with a number at the end of its name, or with the name of `--cert-name`. If there is a certificate with that name already, the option does nothing.
 
 - **`--allow-subset-of-names`**\
-  Go on without the names that fail their challenge.
+  Go on without the names that fail their challenge. It is refused with a name that has \*.
 
 ### When to renew
 
@@ -150,7 +150,7 @@ certbot remembers how it got each certificate, so that "certbot renew" can do it
   Put the answers in FOLDER, from which a running web server serves the names of the `-d` options that follow. Another `-w` begins a new folder. The files and their folders go away afterwards. Until then they belong to the user who runs certbot, and all can read them. If `.well-known` or acme-challenge is a link, certbot follows it only if it and the folder that it is in belong to root or to that user, and nobody else can write to that folder.
 
 - **`--webroot-map JSON`**\
-  Names with their folders, as in {"a.example,b.example": "/srv/www"}.
+  Names with their folders, as in {"a.example,b.example": "/srv/www"}. They count as names of `-d`, so reconfigure refuses the option, as the original does. Give it `-w`, which is then the folder for all names, or use renew with the map.
 
 - **`--standalone`**\
   Answer with a web server of its own, on port 80, which must be free and which only root can open on most systems.
@@ -180,6 +180,9 @@ certbot remembers how it got each certificate, so that "certbot renew" can do it
 
 - **`--deploy-hook COMMAND`**\
   Run COMMAND for each new certificate. `RENEWED_LINEAGE` has its folder, such as `/etc/letsencrypt/live/example.com`, and `RENEWED_DOMAINS` its names, with spaces between them. A web server needs this to take on the new certificate.
+
+- **`--renew-hook COMMAND`**\
+  The same, but a certificate that is new here does not run COMMAND. Only its renewals do. Both options set the same hook, so they cannot name two commands.
 
 - **`--run-deploy-hooks`**\
   Run the deploy hooks also with `--dry-run` and reconfigure, for a certificate that is there already.
@@ -221,7 +224,7 @@ The hooks go into the settings of the certificate. A hook that fails is reported
   Use the test server of Let's Encrypt. Browsers do not trust its certificates.
 
 - **`--dry-run`**\
-  Go through certonly or renew with the test server, and save nothing. Try this first, because the real server limits failures.
+  Go through certonly or renew with the test server of Let's Encrypt, and save nothing. Try this first, because the real server limits failures. A certificate of another authority is tested there too unless `--server` names its own, so give that option if Let's Encrypt is not to see the names.
 
 - **`--break-my-certs`**\
   Let a test server replace a real certificate.
@@ -230,7 +233,7 @@ The hooks go into the settings of the certificate. A hook that fails is reported
   Do not check the certificate of the server, or that of a proxy.
 
 - **`--issuance-timeout SECONDS`**\
-  How long to wait for the certificate (default 90).
+  How long to wait for the certificate once all challenges are done (default 90). For the challenges, certbot waits up to 90 seconds more.
 
 - **`--user-agent TEXT`**, **`--user-agent-comment TEXT`**\
   What to call this program in its requests, or what to add to the usual name.
@@ -255,7 +258,7 @@ The hooks go into the settings of the certificate. A hook that fails is reported
   With `--csr`, where the other files go.
 
 - **`--strict-permissions`**\
-  Stop if somebody else owns one of the folders.
+  Stop if one of the three folders belongs to somebody else, or if others can write to it.
 
 ## Subcommands
 
@@ -275,7 +278,7 @@ The hooks go into the settings of the certificate. A hook that fails is reported
   Tell the authority that the certificate of `--cert-name` or `--cert-path` is not to be trusted any more, and offer to delete it.
 
 - **`reconfigure`**\
-  Change how the certificate of `--cert-name` is renewed: its plug-in, its folders, its hooks, and the kind of its key. A renewal with the test server of the authority shows first whether the new settings work.
+  Change how the certificate of `--cert-name` is renewed: its plug-in, its folders, its hooks, and the kind of its key. A renewal that saves nothing shows first whether the new settings work. It goes to the authority that the certificate is from, and for one of Let's Encrypt to that authority's test server.
 
 - **`register`**, **`update_account`**, **`show_account`**, **`unregister`**\
   Make an account with the authority, change its address for mail, show it, or end it. certonly makes an account by itself if there is none.
@@ -334,7 +337,7 @@ With no plug-in for a web server, run, install, enhance, and rollback only say s
 
 certificates shows when a certificate ends. It does not check that the authority's certificate signed it or that the key fits, as the original does. It does not ask the authority whether it was revoked.
 
-renew does not write the text %(NAME)s in a setting as the value of another one, as the original does in a settings file.
+In a file in renewal/, %(NAME)s in a value stands for the value of the setting NAME in the original. Here it is only text. So a certificate whose paths are written that way counts as broken: certificates reports its file, renew leaves it out and fails, and the original lists and renews it.
 
 ## Differences
 
@@ -343,6 +346,8 @@ certbot calls itself Wonderland-certbot in its requests. It asks whether to rene
 The links of a certificate change at once, by an exchange of folders. Then the old folder gets the new links too and comes back, so that a container that has live/NAME mounted finds them there. Where the system has no such exchange, or where the folder has other files, they change one after another, and the next renewal mends what a run that was cut off left. In the original, they always change one after another.
 
 delete takes away only what certbot made. The original deletes the whole folder that `archive_dir` names in the settings, with whatever else is in it. Here, settings whose `archive_dir` is not the folder of the files in use are reported as broken.
+
+`--csr` leaves a file that is there and puts the new one beside it, under a name with a number. The original stops with an error.
 
 revoke `--cert-path` takes any certificate, and offers to delete only one that is in use here. The original refuses a file that is not part of a certificate that it has.
 

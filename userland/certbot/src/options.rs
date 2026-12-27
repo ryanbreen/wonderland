@@ -185,8 +185,10 @@ pub const SPECS: &[Spec] = &[
     spec("install", &["--https-port"], "https_port", Refused(NO_WEB_SERVER), "", ""),
     spec("install", &["--checkpoints"], "checkpoints", Refused(NO_WEB_SERVER), "", ""),
 ];
-/// Another name of --deploy-hook, which the help of the original leaves out.
+/// The --deploy-hook of renewals, which the help of the original leaves out.
 const RENEW_HOOK: Spec = spec("hooks", &["--renew-hook"], "renew_hook", Text, "", "");
+/// Whether the hook came by that name only, so that a first certificate does not run it.
+pub const RENEWALS_ONLY: &str = "renewals_only";
 
 pub const VERBS: &[&str] = &[
     "certonly",
@@ -581,6 +583,7 @@ fn gather(all: Vec<Found>, options: &mut Options) -> Result<(), Wrong> {
     // Names before the first folder wait for it.
     let mut waiting = Vec::new();
     let mut hook = "";
+    let mut deploys = false;
     for Found { spec, name, value } in all {
         let text = value.unwrap_or_default();
         let value = match spec.take {
@@ -658,6 +661,7 @@ fn gather(all: Vec<Found>, options: &mut Options) -> Result<(), Wrong> {
                     hook = if name.starts_with("--r") {
                         "--renew-hook"
                     } else {
+                        deploys = true;
                         "--deploy-hook"
                     };
                 }
@@ -665,6 +669,10 @@ fn gather(all: Vec<Found>, options: &mut Options) -> Result<(), Wrong> {
             }
         };
         options.set(spec.key, value);
+    }
+    // --renew-hook alone says nothing about a first certificate.
+    if options.given("renew_hook") && !deploys {
+        options.set(RENEWALS_ONLY, Value::On(true));
     }
     for (spec, text) in maps {
         for (domain, folder) in map(&text).ok_or_else(|| {
@@ -781,12 +789,11 @@ fn check(options: &Options) -> Result<(), Wrong> {
             return plain("--allow-subset-of-names cannot be used with --csr".into());
         }
     }
-    if options.on("duplicate") && options.given("certname") {
-        // Two instructions, of which only one can be followed.
+    if options.on("allow_subset_of_names")
+        && options.domains.iter().any(|name| name.starts_with("*."))
+    {
         return plain(
-            "--duplicate makes another certificate, and --cert-name names one that \
-                      may be there: give one of them"
-                .into(),
+            "Using --allow-subset-of-names with a wildcard domain is not supported.".into(),
         );
     }
     if let Some(name) = options.text("certname") {
@@ -821,16 +828,26 @@ fn check(options: &Options) -> Result<(), Wrong> {
         return plain("--http-01-port takes a number from 1 to 65535".into());
     }
     if options
+        .number("issuance_timeout")
+        .is_some_and(|time| time < 0)
+    {
+        return usage("argument --issuance-timeout: value must be non-negative".into());
+    }
+    if options
         .number("max_log_backups")
         .is_some_and(|count| count < 0)
     {
         return usage("argument --max-log-backups: must be 0 or more".into());
     }
     if let Some(kinds) = options.text("pref_challs") {
-        for kind in kinds.split(',').map(str::trim) {
-            if !matches!(kind, "http" | "http-01" | "dns" | "dns-01" | "tls-alpn-01") {
-                return plain(format!("Unrecognized challenges: {kind}"));
-            }
+        let known = ["", "http", "http-01", "dns", "dns-01", "tls-alpn-01"];
+        let kinds = kinds.split(',').map(str::trim);
+        let wrong: Vec<_> = kinds.filter(|kind| !known.contains(kind)).collect();
+        if !wrong.is_empty() {
+            return usage(format!(
+                "argument --preferred-challenges: Unrecognized challenges: {}",
+                wrong.join(", ")
+            ));
         }
     }
     Ok(())

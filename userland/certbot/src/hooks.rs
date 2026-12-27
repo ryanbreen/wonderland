@@ -1,5 +1,6 @@
 //! The commands that run before and after a renewal, and for each new certificate.
-use crate::{options::Options, stop, talk::shown, talk::Talk, Failure};
+use crate::options::{Options, RENEWALS_ONLY};
+use crate::{stop, talk::shown, talk::Talk, Failure};
 use std::cell::RefCell;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -35,6 +36,10 @@ pub fn validate(options: &Options) -> Result<Hooks, Failure> {
     for (key, name, _) in [PRE, POST, DEPLOY] {
         let Some(hook) = options.text(key) else {
             continue;
+        };
+        let name = match key {
+            "renew_hook" if options.on(RENEWALS_ONLY) => "renew-hook",
+            _ => name,
         };
         if !crate::conf::writable(hook) {
             return Err(Failure::Plain(format!(
@@ -202,7 +207,7 @@ impl Hooks {
         }
     }
     /// Run what is there for a new certificate. A new lineage has only the command of its
-    /// own option, as nothing was renewed.
+    /// own --deploy-hook, as nothing was renewed.
     pub fn deploy(
         &self,
         talk: &Talk,
@@ -218,6 +223,7 @@ impl Hooks {
         if let Some(hook) = options
             .text(DEPLOY.0)
             .filter(|hook| !all.iter().any(|own| own == hook))
+            .filter(|_| !new || !options.on(RENEWALS_ONLY))
         {
             all.push(hook.into());
         }

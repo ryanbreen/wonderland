@@ -200,6 +200,53 @@
       "fixture": "empty"
     },
     {
+      "id": "bad-challenge",
+      "argv": [
+        "certonly",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "a.test",
+        "--preferred-challenges",
+        "http,words,more",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "subset-with-star",
+      "argv": [
+        "certonly",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "a.test,*.a.test",
+        "--allow-subset-of-names",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
       "id": "address-as-name",
       "argv": [
         "certonly",
@@ -431,6 +478,27 @@
         "--webroot",
         "-w",
         "www",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store"
+    },
+    {
+      "id": "reconfigure-with-map",
+      "argv": [
+        "reconfigure",
+        "-n",
+        "--cert-name",
+        "one.test",
+        "--webroot-map",
+        "{\"one.test\": \"www\"}",
         "--config-dir",
         "etc",
         "--work-dir",
@@ -1348,6 +1416,83 @@
       ]
     },
     {
+      "id": "acme-second-name",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "--duplicate",
+        "--cert-name",
+        "second",
+        "-d",
+        "sure.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/second/cert.pem",
+        "etc/live/second/chain.pem",
+        "etc/live/second/fullchain.pem",
+        "etc/live/second/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-renew-hook-first",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "--disable-hook-validation",
+        "--renew-hook",
+        ": > www/ran",
+        "-d",
+        "sure.first.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "www"
+      ]
+    },
+    {
       "id": "acme-expand-unasked",
       "argv": [
         "certonly",
@@ -1950,6 +2095,30 @@
         "--force-renewal",
         "--server",
         "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-reconfigure-own-server",
+      "argv": [
+        "reconfigure",
+        "-n",
+        "--cert-name",
+        "one.test",
+        "--reuse-key",
         "--config-dir",
         "etc",
         "--work-dir",

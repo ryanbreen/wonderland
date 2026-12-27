@@ -4,13 +4,17 @@ use bu_http::url::{Scheme, Url};
 use bu_http::{Request, Response};
 use bu_inet::Family;
 use bu_tls::{Authorities, Client, Settings, Trust};
+use std::cell::Cell;
 use std::io::{self, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// How long a server can say nothing.
 const PATIENCE: Duration = Duration::from_secs(45);
+/// A whole answer can take this many times as long.
+const WHOLE: u32 = 4;
 /// No answer of an ACME server comes near this size.
 const MOST: usize = 1 << 22;
 
@@ -18,10 +22,16 @@ const MOST: usize = 1 << 22;
 struct Wire {
     stream: TcpStream,
     patience: Duration,
+    /// When the whole answer has to be there.
+    end: Rc<Cell<Instant>>,
 }
 impl Wire {
     fn wait<T>(&mut self, mut act: impl FnMut(&mut TcpStream) -> io::Result<T>) -> io::Result<T> {
-        let end = Instant::now() + self.patience;
+        let end = self.end.get().min(Instant::now() + self.patience);
+        // A server that sends a little now and then never comes to the end below.
+        if Instant::now() >= end {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         loop {
             match act(&mut self.stream) {
                 Err(error)
@@ -133,6 +143,7 @@ pub struct Web<'a> {
     /// Whether the last answer was the last one of its connection.
     closes: bool,
     pub patience: Duration,
+    end: Rc<Cell<Instant>>,
 }
 impl<'a> Web<'a> {
     pub fn new(talk: &'a Talk, agent: String, check: bool) -> Result<Self, Failure> {
@@ -163,6 +174,7 @@ impl<'a> Web<'a> {
             kept: None,
             closes: false,
             patience: PATIENCE,
+            end: Rc::new(Cell::new(Instant::now())),
         })
     }
 
@@ -217,6 +229,7 @@ impl<'a> Web<'a> {
         Ok(Wire {
             stream,
             patience: self.patience,
+            end: self.end.clone(),
         })
     }
     /// Speak TLS on a line, and check who is at its other end.
@@ -360,6 +373,7 @@ impl<'a> Web<'a> {
             }
             Failure::Unexpected(format!("Requesting {host}{path}: {}", reason(&error)))
         };
+        self.end.set(Instant::now() + self.patience * WHOLE);
         let kept = self.kept.take().filter(|(own, _)| *own == place);
         if let Some((_, mut input)) = kept {
             match self.once(method, url, body, &mut input) {

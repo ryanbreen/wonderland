@@ -535,7 +535,8 @@ impl Pace {
     pub fn new() -> Self {
         Self(Duration::from_millis(250))
     }
-    /// `asked` is what the server wants.
+    /// `asked` is what the server wants. If that is more than what is left, there is one more
+    /// look at the end.
     pub fn wait(
         &mut self,
         asked: Option<Duration>,
@@ -544,7 +545,7 @@ impl Pace {
     ) -> Result<(), Failure> {
         let left = end.saturating_duration_since(Instant::now());
         let time = asked.unwrap_or(self.0).max(Duration::from_millis(250));
-        if left.is_zero() || asked.is_some_and(|asked| asked > left) {
+        if left.is_zero() {
             return Err(Failure::Unexpected(late.into()));
         }
         self.0 = (self.0 * 2).min(Duration::from_secs(5));

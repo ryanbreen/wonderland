@@ -64,11 +64,7 @@ struct Turn<'a> {
     run: Run<'a>,
     lineage: Lineage,
 }
-fn turn<'a>(run: &Run<'a>, options: &'a mut Options, lineage: Lineage) -> Turn<'a>
-where
-    'a: 'a,
-{
-    let server = Run::server(options, run.typed);
+fn turn<'a>(run: &Run<'a>, options: &'a mut Options, lineage: Lineage, server: String) -> Turn<'a> {
     if !run.typed.given("account") && lineage.option("server") != Some(&server) {
         // The account is one with another server.
         options.unset("account");
@@ -223,7 +219,8 @@ pub fn renew(run: &Run) -> Result<(), Failure> {
                 continue;
             }
         };
-        let mut turn = turn(run, options, lineage);
+        let server = Run::server(options, run.typed);
+        let mut turn = turn(run, options, lineage, server);
         match one(&mut turn, &certificate, &mut servers, &mut waits) {
             Ok(renewed) => {
                 let whole = shown(&turn.lineage.link("fullchain"));
@@ -354,6 +351,7 @@ fn tell(run: &Run, tally: &Tally) -> Result<(), Failure> {
 
 /// certbot reconfigure
 pub fn reconfigure(run: &Run) -> Result<(), Failure> {
+    // The names of --webroot-map count too, as they do in the original.
     if !run.typed.domains.is_empty() {
         return Err(Failure::Plain(
             "You have specified domains, but this function cannot be used to modify the domains in a \
@@ -389,7 +387,9 @@ pub fn reconfigure(run: &Run) -> Result<(), Failure> {
     let typed = run.typed;
     let other =
         |key, saved: &Option<String>| typed.given(key) && typed.text(key) != saved.as_deref();
-    if other("server", &saved) || other("account", &account) || typed.on("staging") {
+    // Settings that name no server are not for a guess at who may know the names.
+    let unknown = saved.is_none();
+    if unknown || other("server", &saved) || other("account", &account) || typed.on("staging") {
         return Err(Failure::Plain(
             "Using reconfigure to change the ACME account or server is not supported. If you would \
              like to do so, use renew with the --force-renewal flag instead of reconfigure. Note \
@@ -400,13 +400,18 @@ pub fn reconfigure(run: &Run) -> Result<(), Failure> {
     }
     let mut options = merge(run.typed, &lineage);
     options.set("dry_run", Value::On(true));
-    let mut turn = turn(run, &mut options, lineage);
+    // The authority of the certificate makes the test, as no other may know its names. Only
+    // Let's Encrypt has a server for tests.
+    let saved = saved.unwrap_or_default();
+    let own = Some(saved.clone()).filter(|own| own != crate::SERVER);
+    let server = own.unwrap_or_else(|| crate::TEST_SERVER.into());
+    let mut turn = turn(run, &mut options, lineage, server);
     let plugin = obtain::plugin(&turn.run)?;
     let mut acme = turn.run.connect("reconfigure")?;
     obtain::again(&turn.run, &mut acme, &mut turn.lineage, None)?;
     turn.run.hooks.after(run.talk);
-    // The test went to its own server, and the settings keep theirs.
-    turn.run.server = saved.unwrap_or_else(|| crate::SERVER.into());
+    // The test can have gone to another server, and the settings keep theirs.
+    turn.run.server = saved;
     let account = account.unwrap_or_default();
     let names = turn.lineage.certificate().map_err(Failure::Plain)?.names;
     let before = turn.lineage.conf.text();

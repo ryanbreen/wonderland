@@ -77,6 +77,8 @@ fn several(names: &[String]) -> String {
     }
 }
 
+/// How long an authority can take to look at the answers.
+const CHALLENGES: Duration = Duration::from_secs(90);
 /// The answers that a server did not find, for the names that have them.
 struct Refused(Vec<String>);
 
@@ -87,7 +89,6 @@ fn authorize(
     acme: &mut Acme,
     plugin: &str,
     order: &Order,
-    end: Instant,
 ) -> Result<Result<(), Refused>, Failure> {
     let mut open = Vec::new();
     for url in &order.authorizations {
@@ -117,13 +118,15 @@ fn authorize(
             .split(',')
             .any(|kind| matches!(kind.trim(), "http" | "http-01"))
     });
+    if !http {
+        return Err(Failure::Plain(
+            "None of the preferred challenges are supported by the selected plugin".into(),
+        ));
+    }
     let mut wanted = Vec::new();
     let mut challenges = Vec::new();
     for own in &open {
-        let found = own
-            .challenges
-            .iter()
-            .find(|one| one.kind == "http-01" && http);
+        let found = own.challenges.iter().find(|one| one.kind == "http-01");
         let Some(found) = found else {
             return Err(Failure::Plain(
                 "Client with the currently selected authenticator does not support any combination \
@@ -164,6 +167,7 @@ fn authorize(
         acme.ready(challenge)?;
     }
     run.talk.info("Waiting for verification...");
+    let end = Instant::now() + CHALLENGES;
     let mut refused = Vec::new();
     for own in &open {
         let mut pace = Pace::new();
@@ -285,9 +289,8 @@ fn issue(
     let mut names = names.to_vec();
     let certificate = loop {
         stop::check()?;
-        let end = Instant::now() + Duration::from_secs(patience.max(1) as u64);
         let refused = match acme.order(&names, profile, replaces) {
-            Ok(order) => match authorize(run, acme, plugin, &order, end)? {
+            Ok(order) => match authorize(run, acme, plugin, &order)? {
                 Ok(()) => {
                     let made = match (&own, csr) {
                         (_, Some(csr)) => csr.clone(),
@@ -296,6 +299,8 @@ fn issue(
                         _ => return Err(Failure::Told),
                     };
                     let tests = options.on("dry_run").then(|| order.authorizations.clone());
+                    // The time for the challenges does not count.
+                    let end = Instant::now() + Duration::from_secs(patience.max(1) as u64);
                     let place = acme.finish(order, &made, end)?;
                     // So that the next test has something to do.
                     for url in tests.into_iter().flatten() {
@@ -756,7 +761,8 @@ fn plan(run: &Run, names: &[String]) -> Result<Plan, Failure> {
         let first = names[0].strip_prefix("*.").unwrap_or(&names[0]);
         options.text("certname").unwrap_or(first).to_string()
     };
-    if options.on("duplicate") {
+    // A name says which certificate is meant, and then the other option adds nothing.
+    if options.on("duplicate") && !options.given("certname") {
         return Ok(Plan::New(new()));
     }
     let wish: BTreeSet<&String> = names.iter().collect();
