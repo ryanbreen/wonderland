@@ -3,13 +3,13 @@ use super::{
     der::{integer, sequence, value},
     ec,
     private::{EC, RSA},
-    random,
+    random, rsa,
 };
 use bu_num::Natural;
 use std::io;
 
 /// PrivateKeyInfo (RFC 5208 section 5).
-fn info(algorithm: &[&[u8]], key: &[u8]) -> Vec<u8> {
+pub(crate) fn info(algorithm: &[&[u8]], key: &[u8]) -> Vec<u8> {
     sequence(&[&integer(&[0]), &sequence(algorithm), &value(4, key)])
 }
 
@@ -19,17 +19,34 @@ pub fn curve(name: ec::Name) -> io::Result<Vec<u8>> {
     // P-521 is the one curve whose order has fewer bits than its bytes.
     let top = if size == 66 { 1 } else { 255 };
     // The candidates of FIPS 186-5 appendix A.2.2: nearly each one is below the order.
-    let (scalar, key) = loop {
+    let (mut scalar, key) = loop {
         let mut scalar = random::<66>()?[..size].to_vec();
         scalar[0] &= top;
         if let Some(key) = name.key(&scalar) {
             break (scalar, key);
         }
     };
-    // RFC 5915 section 3, with the public key that other programs look for.
+    let raw = curve_info(name, &*key);
+    bu_sys::wipe(&mut scalar);
+    Ok(raw)
+}
+/// ECPrivateKey (RFC 5915 section 3), with the public key that other programs look for, and the
+/// name of the curve unless it stands around it.
+pub(crate) fn sec1(name: ec::Name, key: &dyn ec::Scalar, named: bool) -> Vec<u8> {
+    let own = match named {
+        true => value(0xa0, &value(6, name.oid())),
+        false => Vec::new(),
+    };
     let point = value(0xa1, &value(3, &[&[0], &key.public()[..]].concat()));
-    let own = sequence(&[&integer(&[1]), &value(4, &scalar), &point]);
-    Ok(info(&[&value(6, EC), &value(6, name.oid())], &own))
+    let mut scalar = key.secret();
+    let raw = sequence(&[&integer(&[1]), &value(4, &scalar), &own, &point]);
+    bu_sys::wipe(&mut scalar);
+    raw
+}
+/// The same key as a PrivateKeyInfo.
+pub(crate) fn curve_info(name: ec::Name, key: &dyn ec::Scalar) -> Vec<u8> {
+    let own = sec1(name, key, false);
+    info(&[&value(6, EC), &value(6, name.oid())], &own)
 }
 
 /// The numbers of an RSA key (RFC 8017 section 3.2), as big-endian bytes.
@@ -57,6 +74,16 @@ fn bytes(n: &Natural) -> Vec<u8> {
     let all: Vec<u8> = limbs.flat_map(|limb| limb.to_be_bytes()).collect();
     let zeros = all.iter().take_while(|b| **b == 0).count();
     all[zeros..].to_vec()
+}
+impl Drop for Rsa {
+    fn drop(&mut self) {
+        let parts = [&mut self.d, &mut self.p, &mut self.q];
+        let more = [&mut self.dp, &mut self.dq, &mut self.qi];
+        parts
+            .into_iter()
+            .chain(more)
+            .for_each(|part| bu_sys::wipe(part));
+    }
 }
 /// The inverse of `a` modulo `n`, which have no common factor (Knuth, TAOCP volume 2,
 /// section 4.5.2, Algorithm X, without negative numbers).
@@ -90,21 +117,17 @@ fn prime(bits: usize) -> io::Result<Natural> {
 }
 
 impl Rsa {
-    /// A new key of 1024 to 8192 bits, an even number of them. Its primes are random, and
-    /// making them takes a time that depends on them.
+    /// A new key of 1024 to 8192 bits. Its primes are random, and making them takes a time that
+    /// depends on them.
     pub fn new(bits: usize) -> io::Result<Self> {
-        if !(1024..=8192).contains(&bits) || bits % 2 != 0 {
+        if !(1024..=8192).contains(&bits) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let one = Natural::from(1u64);
         let (p, q) = loop {
-            let (p, q) = (prime(bits / 2)?, prime(bits / 2)?);
+            let (p, q) = (prime(bits.div_ceil(2))?, prime(bits / 2)?);
             // Two primes near each other give the key away (FIPS 186-5 appendix A.1.3).
-            let (high, low) = if p.limbs().iter().rev().gt(q.limbs().iter().rev()) {
-                (p, q)
-            } else {
-                (q, p)
-            };
+            let (high, low) = if p > q { (p, q) } else { (q, p) };
             if high.sub(&low).bits() > bits / 2 - 100 {
                 break (high, low);
             }
@@ -126,6 +149,26 @@ impl Rsa {
             d: bytes(&d),
             p: bytes(&p),
             q: bytes(&q),
+        })
+    }
+    /// The numbers of a key that is there, if it has its primes.
+    pub(crate) fn of(key: &rsa::Private) -> Option<Self> {
+        let one = Natural::from(1u64);
+        let parts = key.parts()?;
+        let d = number(parts.d);
+        let less = |prime: &[u8]| {
+            let prime = number(prime);
+            (prime > one).then(|| bytes(&d.div_rem(&prime.sub(&one)).1))
+        };
+        Some(Self {
+            n: parts.n.to_vec(),
+            e: parts.e.to_be_bytes().to_vec(),
+            d: parts.d.to_vec(),
+            dp: less(parts.p)?,
+            dq: less(parts.q)?,
+            p: parts.p.to_vec(),
+            q: parts.q.to_vec(),
+            qi: parts.inverse.to_vec(),
         })
     }
     /// RSAPrivateKey (RFC 8017 appendix A.1.2).
@@ -193,7 +236,7 @@ mod tests {
 
     #[test]
     fn rsa_keys() {
-        for bits in [1024, 2048] {
+        for bits in [1024, 1025, 2048] {
             let made = Rsa::new(bits).unwrap();
             assert_eq!(number(&made.n).bits(), bits);
             // RFC 8017 section 3.2 tells what each number is to the others.

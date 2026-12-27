@@ -1,26 +1,75 @@
 //! The agent that keeps the keys of a user (RFC 9987).
 use super::{
     wire::{Fields, Put},
-    Error, Result,
+    Error, Key, Result,
 };
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 
-const REQUEST_IDENTITIES: u8 = 11;
-const IDENTITIES_ANSWER: u8 = 12;
-const SIGN_REQUEST: u8 = 13;
-const SIGN_RESPONSE: u8 = 14;
+/// The numbers of the messages (section 6.1).
+pub mod message {
+    pub const FAILURE: u8 = 5;
+    pub const SUCCESS: u8 = 6;
+    pub const REQUEST_IDENTITIES: u8 = 11;
+    pub const IDENTITIES_ANSWER: u8 = 12;
+    pub const SIGN_REQUEST: u8 = 13;
+    pub const SIGN_RESPONSE: u8 = 14;
+    pub const ADD_IDENTITY: u8 = 17;
+    pub const REMOVE_IDENTITY: u8 = 18;
+    pub const REMOVE_ALL_IDENTITIES: u8 = 19;
+    pub const LOCK: u8 = 22;
+    pub const UNLOCK: u8 = 23;
+    pub const ADD_ID_CONSTRAINED: u8 = 25;
+}
+use message::*;
 /// The flags that choose the hash of RSA (section 3.6.1).
-const SHA_256: u32 = 2;
-const SHA_512: u32 = 4;
+pub const SHA_256: u32 = 2;
+pub const SHA_512: u32 = 4;
 const WRONG: Error = Error::Wrong("something that no agent sends");
+
+/// What limits the use of a key in an agent (section 3.2.7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Limits {
+    /// The seconds until the agent forgets it.
+    pub life: Option<u32>,
+    /// The user has to allow each signature.
+    pub confirm: bool,
+}
+impl Limits {
+    const LIFETIME: u8 = 1;
+    const CONFIRM: u8 = 2;
+
+    /// The limits at the end of a request. One that is unknown here is an error, because the key
+    /// would be of more use than its owner wants.
+    pub fn read(fields: &mut Fields) -> Result<Self> {
+        let mut limits = Self::default();
+        while !fields.0.is_empty() {
+            match fields.byte()? {
+                Self::LIFETIME => limits.life = Some(fields.number()?),
+                Self::CONFIRM => limits.confirm = true,
+                _ => return Err(Error::Wrong("a limit that is not known here")),
+            }
+        }
+        Ok(limits)
+    }
+    fn put(self, out: &mut Vec<u8>) {
+        if let Some(life) = self.life {
+            out.push(Self::LIFETIME);
+            out.number(life);
+        }
+        out.extend(self.confirm.then_some(Self::CONFIRM));
+    }
+}
 
 /// A connection to an agent.
 pub struct Agent<S>(pub S);
 impl<S: Read + Write> Agent<S> {
     fn ask(&mut self, message: &[u8]) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(message.len() + 4);
         out.string(message);
-        self.0.write_all(&out)?;
+        let sent = self.0.write_all(&out);
+        // It can have a key in it.
+        bu_sys::wipe(&mut out);
+        sent?;
         self.0.flush()?;
         let mut size = [0; 4];
         self.0.read_exact(&mut size)?;
@@ -60,5 +109,50 @@ impl<S: Read + Write> Agent<S> {
             SIGN_RESPONSE => Some(Fields(&answer[1..]).string()?.to_vec()),
             _ => None,
         })
+    }
+    /// Whether the agent did what a message says, which is wiped then.
+    fn tell(&mut self, mut message: Vec<u8>) -> Result<bool> {
+        let answer = self.ask(&message);
+        bu_sys::wipe(&mut message);
+        Ok(answer?[0] == SUCCESS)
+    }
+    /// Give the agent a key, for its certificate if there is one. This and what follows say
+    /// whether the agent did it.
+    pub fn add(
+        &mut self,
+        key: &Key,
+        certificate: Option<&[u8]>,
+        comment: &[u8],
+        limits: Limits,
+    ) -> Result<bool> {
+        let none = || io::Error::other("the key has no primes");
+        let mut fields = key.fields(certificate).ok_or_else(none)?;
+        let mut message = Vec::with_capacity(fields.len() + comment.len() + 16);
+        message.push(match limits == Limits::default() {
+            true => ADD_IDENTITY,
+            false => ADD_ID_CONSTRAINED,
+        });
+        message.extend(&fields);
+        bu_sys::wipe(&mut fields);
+        message.string(comment);
+        limits.put(&mut message);
+        self.tell(message)
+    }
+    /// Let the agent forget a key.
+    pub fn remove(&mut self, key: &[u8]) -> Result<bool> {
+        let mut message = vec![REMOVE_IDENTITY];
+        message.string(key);
+        self.tell(message)
+    }
+    /// Let the agent forget all keys.
+    pub fn clear(&mut self) -> Result<bool> {
+        self.tell(vec![REMOVE_ALL_IDENTITIES])
+    }
+    /// Lock the agent with a password, or unlock it.
+    pub fn lock(&mut self, on: bool, password: &[u8]) -> Result<bool> {
+        let mut message = Vec::with_capacity(password.len() + 5);
+        message.push(if on { LOCK } else { UNLOCK });
+        message.string(password);
+        self.tell(message)
     }
 }

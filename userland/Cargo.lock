@@ -769,6 +769,9 @@ dependencies = [
  "split",
  "ss",
  "ssh",
+ "ssh-add",
+ "ssh-agent",
+ "ssh-keygen",
  "sshd",
  "start-stop-daemon",
  "stat",
@@ -1773,6 +1776,7 @@ version = "0.1.0"
 dependencies = [
  "bu-cipher",
  "bu-damage",
+ "bu-diag",
  "bu-flate",
  "bu-hash",
  "bu-inet",
@@ -2353,6 +2357,9 @@ dependencies = [
  "split",
  "ss",
  "ssh",
+ "ssh-add",
+ "ssh-agent",
+ "ssh-keygen",
  "sshd",
  "start-stop-daemon",
  "stat",
@@ -6682,6 +6689,36 @@ dependencies = [
  "bu-cipher",
  "bu-diag",
  "bu-inet",
+ "bu-ssh",
+ "bu-sys",
+]
+
+[[package]]
+name = "ssh-add"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
+ "bu-ssh",
+ "bu-sys",
+]
+
+[[package]]
+name = "ssh-agent"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
+ "bu-ssh",
+ "bu-sys",
+]
+
+[[package]]
+name = "ssh-keygen"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
  "bu-ssh",
  "bu-sys",
 ]

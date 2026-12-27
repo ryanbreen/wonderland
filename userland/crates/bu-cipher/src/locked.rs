@@ -2,7 +2,7 @@
 //! (RFC 8018), scrypt (RFC 7914), PKCS #12 (RFC 7292 appendix B), and the older
 //! PEM format, with the ciphers that go with them. A file says how much work a
 //! password takes, which is limited here.
-use super::der::Der;
+use super::der::{integer, sequence, value, Der};
 use super::{aes::Aes, ct_eq, des::Triple};
 
 /// The most rounds of hashing. Common programs use up to 600,000.
@@ -198,6 +198,89 @@ impl Cipher {
         text.truncate(end);
         Ok(text)
     }
+}
+
+/// The initial vector and the salt that a new file has.
+type Fresh = std::io::Result<[u8; 16]>;
+impl Cipher {
+    /// The other way: the text with its padding, encrypted. The vector is as long as a block.
+    fn seal(self, key: &[u8], iv: &[u8], text: &[u8]) -> Vec<u8> {
+        let size = self.block();
+        let last = size - text.len() % size;
+        let mut data = Vec::with_capacity(text.len() + last);
+        data.extend(text);
+        data.resize(text.len() + last, last as u8);
+        self.chain(key, iv, &mut data);
+        data
+    }
+    /// CBC over whole blocks.
+    fn chain(self, key: &[u8], iv: &[u8], data: &mut [u8]) {
+        let mut before = iv.to_vec();
+        let mut run = |encrypt: &dyn Fn(&mut [u8])| {
+            for block in data.chunks_exact_mut(self.block()) {
+                block.iter_mut().zip(&before).for_each(|(a, b)| *a ^= b);
+                encrypt(block);
+                before.copy_from_slice(block);
+            }
+        };
+        match self {
+            Self::Aes(_) => {
+                let aes = Aes::new(key);
+                run(&|block| {
+                    let block = block.as_chunks_mut::<16>().0;
+                    block.iter_mut().for_each(|one| aes.encrypt_block(one));
+                });
+            }
+            Self::Des3 => {
+                let des = Triple::new(key);
+                run(&|block| des.encrypt(block));
+            }
+        }
+    }
+}
+/// Encrypt whole blocks with AES or Triple DES in CBC mode, as the size of the key tells: 24 bytes
+/// are for `des` or else for AES.
+pub fn chain(key: &[u8], des: bool, iv: &[u8], data: &mut [u8]) {
+    let cipher = if des {
+        Cipher::Des3
+    } else {
+        Cipher::Aes(key.len())
+    };
+    cipher.chain(key, iv, data);
+}
+
+/// The key of a file (PrivateKeyInfo) as an EncryptedPrivateKeyInfo (RFC 5958 section 3), with
+/// PBES2 (RFC 8018 section 6.2): PBKDF2 of so many rounds of HMAC with SHA-256, and AES of 256
+/// bits.
+pub fn seal(info: &[u8], password: &[u8], rounds: u32) -> std::io::Result<Vec<u8>> {
+    let (salt, iv): (Fresh, Fresh) = (super::random(), super::random());
+    let (salt, iv) = (salt?, iv?);
+    let mut key = Hash::Sha2(256).stretch(password, &salt, rounds, 32);
+    let data = Cipher::Aes(32).seal(&key, &iv, info);
+    bu_sys::wipe(&mut key);
+    let oid = |oid: &[u8]| value(6, oid);
+    let hash = sequence(&[&oid(b"\x2a\x86\x48\x86\xf7\x0d\x02\x09"), &value(5, &[])]);
+    let costs = [value(4, &salt), integer(&rounds.to_be_bytes()), hash];
+    let costs = sequence(&costs.each_ref().map(|part| &part[..]));
+    let kdf = sequence(&[&oid(b"\x2a\x86\x48\x86\xf7\x0d\x01\x05\x0c"), &costs]);
+    let scheme = oid(b"\x60\x86\x48\x01\x65\x03\x04\x01\x2a");
+    let scheme = sequence(&[&scheme, &value(4, &iv)]);
+    let how = oid(b"\x2a\x86\x48\x86\xf7\x0d\x01\x05\x0d");
+    let how = sequence(&[&how, &sequence(&[&kdf, &scheme])]);
+    Ok(sequence(&[&how, &value(4, &data)]))
+}
+/// A file in the older PEM format, which `older` opens, with AES of 128 bits.
+pub fn seal_older(label: &str, raw: &[u8], password: &[u8]) -> std::io::Result<String> {
+    let iv: [u8; 16] = super::random()?;
+    let mut key = Hash::Md5.of(&[password, &iv[..8]]);
+    let data = Cipher::Aes(16).seal(&key, &iv, raw);
+    bu_sys::wipe(&mut key);
+    let iv: String = iv.iter().map(|byte| format!("{byte:02X}")).collect();
+    let text = super::pem::encode(label, &data);
+    let (first, rest) = text.split_once('\n').unwrap_or_default();
+    Ok(format!(
+        "{first}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,{iv}\n\n{rest}"
+    ))
 }
 
 /// The rounds that a file asks for.
@@ -447,6 +530,17 @@ mod tests {
         let digits: Vec<u8> = text.bytes().filter(u8::is_ascii_hexdigit).collect();
         let byte = |pair: &[u8]| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16);
         digits.chunks(2).map(|pair| byte(pair).unwrap()).collect()
+    }
+    #[test]
+    fn what_is_sealed_opens() {
+        let key = crate::fresh::curve(crate::ec::Name::P256).unwrap();
+        let own = seal(&key, b"sesame", 100).unwrap();
+        assert_eq!(super::key(&own, b"sesame", &[]), Ok(key.clone()));
+        assert_ne!(super::key(&own, b"Sesame", &[]), Ok(key.clone()));
+        let text = seal_older("EC PRIVATE KEY", &key, b"sesame").unwrap();
+        let body = crate::pem::texts(text.as_bytes())[0].1;
+        assert_eq!(older(body, b"sesame"), Ok(key.clone()));
+        assert_ne!(older(body, b"Sesame"), Ok(key));
     }
     /// RFC 6070 for SHA-1, and RFC 7914 section 11 for SHA-256.
     #[test]

@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "program": "ssh-add",
+  "binary": "ssh-add",
+  "cases": [
+    {
+      "id": "no-agent",
+      "argv": [
+        "-l"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "absent-agent",
+      "argv": [
+        "-l"
+      ],
+      "source": "gnu",
+      "env": {
+        "SSH_AUTH_SOCK": "/nowhere/agent"
+      }
+    }
+  ]
+}

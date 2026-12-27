@@ -67,13 +67,13 @@ There may be cases that we have not found.
 The function that turns the passphrase of an OpenSSH key into its secret, bcrypt_pbkdf, has
 no published specification that is free of source code. It is a port of the original, so it is
 not in this repository: [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) is a
-program of its own, and `ssh` starts it when a key needs it. The agents that work here read its
+program of its own, and `ssh`, `ssh-keygen`, and `ssh-add` start it when a key needs it. The agents that work here read its
 manual and never its source.
 
 What OpenSSH's own documents say about its key files, its agent, and its additions to the
 protocol (PROTOCOL.key, PROTOCOL.agent, and PROTOCOL) was read by one agent, which answered
-written questions about them. The agents that write `ssh` and `sshd` had those answers and
-not the documents.
+written questions about them. The agents that write `ssh`, `sshd`, `ssh-keygen`,
+`ssh-agent`, and `ssh-add` had those answers and not the documents.
 
 ## Black-box references
 
@@ -105,25 +105,25 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,392 cases. bcapture records the 14,190 marked
-`"source":"gnu"`, and the 1,202 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 15,428 cases. bcapture records the 14,219 marked
+`"source":"gnu"`, and the 1,209 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 14,778 rows, for 584 commands.
+The ORACLE files hold 14,814 rows, for 587 commands.
 
-- 14,636 rows name a pinned reference program:
-  - 14,635 by a container image's SHA-256 ID (`sha256:...`);
+- 14,672 rows name a pinned reference program:
+  - 14,671 by a container image's SHA-256 ID (`sha256:...`);
   - 1 by a Homebrew package.
 
-  499 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 14,137 name the reference without a note.
+  506 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 14,166 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 26 of 14,778 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
+- 26 of 14,814 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
   `ed`, `funzip`, `unzip`, `vi`, and `zip`), name the reference `none`. They are
   Breenix-only cases with no reference golden, so their goldens are not a reference's
   output. 26 of 26 say why after `manual:`.
 
-652 of 15,392 cases have no ORACLE row (652 of the 1,202 marked `manual`).
+652 of 15,428 cases have no ORACLE row (652 of the 1,209 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

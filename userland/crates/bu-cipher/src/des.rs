@@ -160,6 +160,12 @@ impl Triple {
         let text = a.run(b.run(c.run(text, true), false), true);
         block.copy_from_slice(&text.to_be_bytes());
     }
+    pub fn encrypt(&self, block: &mut [u8]) {
+        let [a, b, c] = &self.0;
+        let text = block.iter().fold(0, |all, &b| (all << 8) | u64::from(b));
+        let text = c.run(b.run(a.run(text, false), true), false);
+        block.copy_from_slice(&text.to_be_bytes());
+    }
 }
 
 /// A worked example that much of the literature uses, and the one of NIST SP
@@ -185,4 +191,7 @@ fn published_vectors() {
     text.chunks_exact_mut(8)
         .for_each(|block| triple.decrypt(block));
     assert_eq!(text, b"The qufck brown fox jump");
+    text.chunks_exact_mut(8)
+        .for_each(|block| triple.encrypt(block));
+    assert_eq!(text, secret.map(u64::to_be_bytes).concat());
 }

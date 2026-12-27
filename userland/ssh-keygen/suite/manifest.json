@@ -1,0 +1,376 @@
+{
+  "format": 1,
+  "program": "ssh-keygen",
+  "binary": "ssh-keygen",
+  "cases": [
+    {
+      "id": "print",
+      "argv": [
+        "-l",
+        "-f",
+        "authorized"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "print-md5",
+      "argv": [
+        "-lv",
+        "-E",
+        "md5",
+        "-f",
+        "ed.pub"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "print-certificate",
+      "argv": [
+        "-lv",
+        "-f",
+        "ed-cert.pub"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "print-babble",
+      "argv": [
+        "-B",
+        "-f",
+        "rsa.pub"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "public",
+      "argv": [
+        "-y",
+        "-f",
+        "ed"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "public-locked",
+      "argv": [
+        "-y",
+        "-P",
+        "open sesame",
+        "-f",
+        "pem"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "export-pem",
+      "argv": [
+        "-e",
+        "-m",
+        "PEM",
+        "-f",
+        "rsa.pub"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "export-pkcs8",
+      "argv": [
+        "-e",
+        "-m",
+        "PKCS8",
+        "-f",
+        "ec.pub"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "import",
+      "argv": [
+        "-i",
+        "-f",
+        "sent"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "import-pem",
+      "argv": [
+        "-i",
+        "-m",
+        "PEM",
+        "-f",
+        "rsa.pem"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "import-pkcs8",
+      "argv": [
+        "-i",
+        "-m",
+        "PKCS8",
+        "-f",
+        "ec.pkcs8"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "find",
+      "argv": [
+        "-F",
+        "web",
+        "-f",
+        "known"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "find-print",
+      "argv": [
+        "-lF",
+        "mail.example.com",
+        "-f",
+        "known"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "find-pattern",
+      "argv": [
+        "-F",
+        "a.example.com",
+        "-f",
+        "known"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "find-port",
+      "argv": [
+        "-F",
+        "[web]:2222",
+        "-f",
+        "known"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "find-none",
+      "argv": [
+        "-F",
+        "nowhere",
+        "-f",
+        "known"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "remove",
+      "argv": [
+        "-R",
+        "web",
+        "-f",
+        "known"
+      ],
+      "source": "gnu",
+      "fixture": "keys",
+      "tree": [
+        "known",
+        "known.old"
+      ]
+    },
+    {
+      "id": "remove-broken",
+      "argv": [
+        "-R",
+        "web",
+        "-f",
+        "broken"
+      ],
+      "source": "gnu",
+      "fixture": "keys",
+      "tree": [
+        "broken"
+      ]
+    },
+    {
+      "id": "records",
+      "argv": [
+        "-r",
+        "web",
+        "-f",
+        "ed.pub"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "records-generic",
+      "argv": [
+        "-g",
+        "-r",
+        "web",
+        "-O",
+        "hashalg=sha256",
+        "-f",
+        "rsa.pub"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "kept",
+      "argv": [
+        "-q",
+        "-t",
+        "ed25519",
+        "-N",
+        "",
+        "-f",
+        "ed"
+      ],
+      "source": "gnu",
+      "fixture": "keys",
+      "tree": [
+        "ed",
+        "ed.pub"
+      ]
+    },
+    {
+      "id": "comment",
+      "argv": [
+        "-c",
+        "-P",
+        "",
+        "-C",
+        "new words",
+        "-f",
+        "ed"
+      ],
+      "source": "gnu",
+      "fixture": "keys",
+      "tree": [
+        "ed.pub"
+      ]
+    },
+    {
+      "id": "password",
+      "argv": [
+        "-p",
+        "-m",
+        "PEM",
+        "-P",
+        "open sesame",
+        "-N",
+        "",
+        "-f",
+        "pem"
+      ],
+      "source": "gnu",
+      "fixture": "keys",
+      "tree": [
+        "pem"
+      ]
+    },
+    {
+      "id": "wrong-password",
+      "argv": [
+        "-y",
+        "-P",
+        "guess",
+        "-f",
+        "pem"
+      ],
+      "source": "manual",
+      "fixture": "keys"
+    },
+    {
+      "id": "open-to-others",
+      "argv": [
+        "-y",
+        "-f",
+        "open"
+      ],
+      "source": "manual",
+      "fixture": "keys"
+    },
+    {
+      "id": "no-key",
+      "argv": [
+        "-l",
+        "-f",
+        "known.old"
+      ],
+      "source": "manual",
+      "fixture": "keys"
+    },
+    {
+      "id": "bad-type",
+      "argv": [
+        "-t",
+        "dsa",
+        "-f",
+        "new"
+      ],
+      "source": "manual",
+      "fixture": "keys"
+    },
+    {
+      "id": "short",
+      "argv": [
+        "-t",
+        "rsa",
+        "-b",
+        "1023",
+        "-f",
+        "new"
+      ],
+      "source": "manual",
+      "fixture": "keys"
+    },
+    {
+      "id": "no-answer",
+      "argv": [
+        "-p",
+        "-f",
+        "ed"
+      ],
+      "source": "manual",
+      "fixture": "keys",
+      "env": {
+        "SSH_ASKPASS": "/nowhere/ask",
+        "SSH_ASKPASS_REQUIRE": "force"
+      },
+      "tree": [
+        "ed",
+        "ed.pub"
+      ]
+    },
+    {
+      "id": "comment-lines",
+      "argv": [
+        "-y",
+        "-f",
+        "lines"
+      ],
+      "source": "manual",
+      "fixture": "keys"
+    }
+  ]
+}

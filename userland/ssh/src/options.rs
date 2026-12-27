@@ -6,7 +6,7 @@ use crate::{
     place::{target, Forward, Place, Target, Way},
     tokens::{at_home, Tokens},
 };
-use bu_ssh::config::shown;
+use bu_ssh::{config::shown, own::Who};
 use std::{
     ffi::OsString,
     fs::File,
@@ -102,7 +102,11 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         Some(b"--version") => return Ok(Request::Version { usual: true }),
         _ => {}
     }
-    let mut facts = facts();
+    let mut facts = Facts {
+        host: Vec::new(),
+        who: Who::new(),
+        command: Vec::new(),
+    };
     let split = split(&words)?;
     let Some(split) = split else {
         return Ok(Request::Version { usual: false });
@@ -226,22 +230,6 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         return Ok(Request::Show(plan));
     }
     Ok(Request::Run(plan))
-}
-
-fn facts() -> Facts {
-    let own = bu_sys::user_ids().0;
-    let user = bu_sys::listed_owner(own).map(OsStringExt::into_vec);
-    let user = user.unwrap_or_else(|| own.to_string().into_bytes());
-    let home = bu_sys::shell::home_directory(&user);
-    let [_, machine, ..] = bu_sys::system_fields().unwrap_or_default();
-    let home = home.or_else(|| std::env::var_os("HOME").map(OsStringExt::into_vec));
-    Facts {
-        host: Vec::new(),
-        home: home.unwrap_or_else(|| b"/".to_vec()),
-        user,
-        machine: machine.into_vec(),
-        command: Vec::new(),
-    }
 }
 
 /// The words of the command line. A letter of 0 stands for the host, among the options.
@@ -415,7 +403,7 @@ impl Line<'_> {
                 settings.set("pkcs11provider", text);
             }
             b'i' => {
-                let home = self.reader.facts.home.clone();
+                let home = self.reader.facts.who.home.clone();
                 let path = at_home(text, &home).unwrap_or_else(|_| text.to_vec());
                 if let Err(error) = Path::new(bu_sys::os_str(&path)).metadata() {
                     let why = bu_diag::file_error(&error);
@@ -607,7 +595,7 @@ impl Plan {
                 }
                 let whole = match name {
                     "versionaddendum" => Ok(text.clone()),
-                    _ => at_home(text, &facts.home),
+                    _ => at_home(text, &facts.who.home),
                 };
                 let text = whole
                     .and_then(|text| all.expand(&text, true))
@@ -627,7 +615,7 @@ impl Plan {
                 .filter(|name| !name.starts_with(b"{"))
             {
                 Some(_) => path.to_vec(),
-                None => at_home(path, &facts.home)
+                None => at_home(path, &facts.who.home)
                     .and_then(|path| all.expand(&path, true))
                     .map_err(|why| fail(&format!("ForwardAgent: {why}")))?,
             };

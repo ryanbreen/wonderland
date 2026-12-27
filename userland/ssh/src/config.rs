@@ -7,6 +7,7 @@ use crate::{
 };
 use bu_ssh::{
     config::{keyword, shown, words},
+    own::{tight, Who},
     patterns,
 };
 use std::{
@@ -14,10 +15,7 @@ use std::{
     collections::BTreeMap,
     env, fs,
     io::{self, Read},
-    os::unix::{
-        ffi::{OsStrExt, OsStringExt},
-        fs::MetadataExt,
-    },
+    os::unix::{ffi::OsStringExt, fs::MetadataExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -26,11 +24,7 @@ use std::{
 pub struct Facts {
     /// The host as the command line has it.
     pub host: Vec<u8>,
-    /// The name of whoever runs this, and the home of the account.
-    pub user: Vec<u8>,
-    pub home: Vec<u8>,
-    /// The name of this machine.
-    pub machine: Vec<u8>,
+    pub who: Who,
     /// The command for the other side, from the command line.
     pub command: Vec<u8>,
 }
@@ -118,7 +112,7 @@ impl Settings {
     }
     pub fn user(&self, facts: &Facts) -> Vec<u8> {
         let own = self.found.get("user").and_then(|all| all.first());
-        own.unwrap_or(&facts.user).clone()
+        own.unwrap_or(&facts.who.user).clone()
     }
 }
 
@@ -189,7 +183,7 @@ impl<'a> Reader<'a> {
                 done => done.map_err(|_| String::new()),
             },
             None => {
-                let user = Path::new(bu_sys::os_str(&self.facts.home)).join(".ssh/config");
+                let user = Path::new(bu_sys::os_str(&self.facts.who.home)).join(".ssh/config");
                 for (path, whose, checked) in
                     [(&*user, Whose::User, true), (system, Whose::System, false)]
                 {
@@ -396,7 +390,7 @@ impl<'a> Reader<'a> {
             Whose::System => (word, PathBuf::from("/etc/ssh")),
             Whose::User => {
                 let home = env::var_os("HOME").map(OsStringExt::into_vec);
-                let home = home.unwrap_or_else(|| self.facts.home.clone());
+                let home = home.unwrap_or_else(|| self.facts.who.home.clone());
                 let word = at_home(&word, &home)?;
                 (word, PathBuf::from(bu_sys::os_string(home)).join(".ssh"))
             }
@@ -493,7 +487,7 @@ impl<'a> Reader<'a> {
             "host" => patterns::host(value, &settings.host(facts)),
             "originalhost" => patterns::host(value, &facts.host),
             "user" => patterns::list(value, &settings.user(facts)),
-            "localuser" => patterns::list(value, &facts.user),
+            "localuser" => patterns::list(value, &facts.who.user),
             "localnetwork" if !patterns::are_networks(value) => return None,
             "localnetwork" => {
                 let all = bu_sys::network_interfaces().unwrap_or_default();
@@ -759,9 +753,9 @@ pub fn tokens(settings: &Settings, facts: &Facts) -> Tokens {
     let last = jumps.rsplit(|b| *b == b',').next();
     let last = last.and_then(|last| Target::read(last, true));
     let jump = last.map_or(Vec::new(), |last| last.host);
-    let short = facts.machine.split(|b| *b == b'.').next();
+    let short = facts.who.machine.split(|b| *b == b'.').next();
     let mut tokens = Tokens::default();
-    let sum = [&facts.machine[..], &host, &port, &user, &jump].concat();
+    let sum = [&facts.who.machine[..], &host, &port, &user, &jump].concat();
     let sum = bu_cipher::hash(160, &sum);
     let sum: String = sum.iter().map(|byte| format!("{byte:02x}")).collect();
     let alias = settings
@@ -770,16 +764,16 @@ pub fn tokens(settings: &Settings, facts: &Facts) -> Tokens {
         .to_vec();
     tokens.set(b'C', sum);
     tokens.set(b'L', short.unwrap_or_default());
-    tokens.set(b'd', &facts.home[..]);
+    tokens.set(b'd', &facts.who.home[..]);
     tokens.set(b'h', host);
     tokens.set(b'i', bu_sys::user_ids().0.to_string());
     tokens.set(b'j', jump);
     tokens.set(b'k', alias);
-    tokens.set(b'l', &facts.machine[..]);
+    tokens.set(b'l', &facts.who.machine[..]);
     tokens.set(b'n', &facts.host[..]);
     tokens.set(b'p', port);
     tokens.set(b'r', user);
-    tokens.set(b'u', &facts.user[..]);
+    tokens.set(b'u', &facts.who.user[..]);
     tokens
 }
 /// The user's shell with a command for it.
@@ -798,43 +792,6 @@ pub fn absent(error: &io::Error) -> bool {
         error.kind(),
         NotFound | PermissionDenied | NotADirectory | IsADirectory
     )
-}
-/// Whether the owner is the one account in a group, by the files of groups and of accounts. An
-/// account whose own group it is counts too, though no list names it. Without one of the files,
-/// nobody knows who else is in it.
-pub fn lonely([groups, accounts]: [&Path; 2], group: u32, owner: &[u8]) -> bool {
-    let (Ok(groups), Ok(accounts)) = (fs::read(groups), fs::read(accounts)) else {
-        return false;
-    };
-    // The names in one field of the lines that have the group in another.
-    let names = |text: &[u8], at: usize, names: usize| -> Vec<Vec<u8>> {
-        let lines = text.split(|b| *b == b'\n').filter_map(|line| {
-            let fields: Vec<_> = line.split(|b| *b == b':').collect();
-            let number: u32 = std::str::from_utf8(fields.get(at)?).ok()?.parse().ok()?;
-            let names = fields.get(names).filter(|_| number == group)?;
-            Some(names.split(|b| *b == b',').map(<[u8]>::to_vec))
-        });
-        lines.flatten().filter(|name| !name.is_empty()).collect()
-    };
-    let all = [names(&groups, 2, 3), names(&accounts, 3, 0)].concat();
-    !all.is_empty() && all.iter().all(|name| name == owner)
-}
-/// Whether nobody but the owner can change a file, or a group that is the owner's alone.
-pub fn tight(status: &fs::Metadata) -> bool {
-    match status.mode() & 0o22 {
-        0 => true,
-        0o20 => {
-            let files = ["/etc/group", "/etc/passwd"].map(Path::new);
-            let alone = |name: &[u8]| {
-                bu_sys::shell::home_directory(name).is_some()
-                    && status.gid() == status.uid()
-                    && lonely(files, status.gid(), name)
-            };
-            let owner = bu_sys::listed_owner(status.uid());
-            owner.is_some_and(|owner| alone(owner.as_bytes()))
-        }
-        _ => false,
-    }
 }
 fn log(line: &str) {
     crate::log::say(line);

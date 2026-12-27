@@ -2,8 +2,7 @@
 //! it is bcrypt_pbkdf, which no specification describes. It is in a program of its own, a port of
 //! the original, that this one knows only by its manual page. The passphrase, the salt, and the key
 //! go through pipes, and nowhere else.
-use crate::config::tight;
-use bu_ssh::{wire::Put, Sealed};
+use super::{own::tight, wire::Put};
 use std::{
     env, fs,
     io::{self, Read, Write},
@@ -14,8 +13,12 @@ use std::{
 
 const NAME: &str = "bcrypt-pbkdf";
 const HOME: &str = "https://github.com/ryanbreen/bcrypt-pbkdf";
-/// The most rounds that a file can ask for. ssh-keygen asks for 24, and these take a minute or so.
-const MOST: u32 = 10_000;
+/// The most rounds that a file can ask for. ssh-keygen asks for 16, and these take a minute or so.
+pub const MOST: u32 = 10_000;
+
+/// What the function gets beside the passphrase: the salt, the number of rounds, and how many
+/// bytes to make.
+pub type Wants<'a> = (&'a [u8], u32, usize);
 
 /// Whether nobody but root and the user can put something else in the place of a file.
 fn safe(path: &Path) -> bool {
@@ -60,26 +63,23 @@ fn program(path: &[PathBuf]) -> Result<PathBuf, String> {
 }
 
 /// What makes the key of a file from its passphrase.
-pub struct Maker<'a> {
+pub struct Maker {
     program: PathBuf,
-    sealed: &'a Sealed,
 }
-impl<'a> Maker<'a> {
+impl Maker {
     /// Find the program before anyone types a passphrase for it. The error says what is missing.
-    pub fn new(sealed: &'a Sealed) -> Result<Self, String> {
-        let (_, rounds, _) = sealed.wants();
+    pub fn new((_, rounds, _): Wants) -> Result<Self, String> {
         if rounds > MOST {
             return Err(format!(
-                "its passphrase needs {rounds} rounds, and ssh does no more than {MOST}"
+                "its passphrase needs {rounds} rounds, and no more than {MOST} are supported"
             ));
         }
         let path = env::var_os("PATH").unwrap_or_default();
         let path: Vec<_> = env::split_paths(&path).collect();
         let program = program(&path)?;
-        Ok(Self { program, sealed })
+        Ok(Self { program })
     }
-    pub fn make(&self, password: &[u8]) -> Result<Vec<u8>, String> {
-        let (salt, rounds, size) = self.sealed.wants();
+    pub fn make(&self, (salt, rounds, size): Wants, password: &[u8]) -> Result<Vec<u8>, String> {
         // Without room, the passphrase would stay where the request was before.
         let mut request = Vec::with_capacity(16 + password.len() + salt.len());
         for number in [
@@ -143,7 +143,7 @@ fn run(program: &Path, request: &[u8], made: &mut [u8]) -> io::Result<Result<usi
     if status.success() {
         return Ok(Ok(got));
     }
-    let said = bu_ssh::config::shown(said.trim_ascii());
+    let said = super::config::shown(said.trim_ascii());
     Ok(Err(match said.is_empty() {
         true => status.to_string(),
         false => said,
