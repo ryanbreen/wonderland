@@ -3,7 +3,7 @@
 # files, passwords, and things that are wrong, while its settings change.
 # Run by userland/battery (see userland/batteries/README.md), one line a step.
 # locale: C.UTF-8
-# mask: encoded .pid,.log a process number, and the times of messages
+# mask: encoded .pid,.log,kept/ a process number, the times of messages, and a cache in a format of its own
 # commands:
 #   cat
 #   cp
@@ -109,6 +109,21 @@ curl -sS -H 'Host: shown.test' -H 'X-Forwarded-For: 192.0.2.9' -e http://www.goo
 curl -sS -H 'Host: shown.test' -e http://bad.test/ http://127.0.0.1:18099/who
 curl -sS -H 'Host: shown.test' -i http://127.0.0.1:18099/a=Get | grep -v '^Date'
 curl -sS -H 'Host: shown.test' http://127.0.0.1:18099/status | grep -o 'Reading: 0 Writing: 1'
+# A location that another server decides about, a copy of a request, and answers from a cache,
+# also in place of a server that is gone.
+curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/doors/x
+curl -sS -H 'Host: front.test' -H 'X-Key: old' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/doors/x
+curl -sS -H 'Host: front.test' -H 'X-Key: anna' -d abc -i http://127.0.0.1:18099/doors/x | grep -v '^Date'
+curl -sS -H 'Host: front.test' -d abc http://127.0.0.1:18099/twice/x
+curl -sS -H 'Host: front.test' -H 'X-Key: 1' -i http://127.0.0.1:18099/cached/x | grep -v '^Date'
+curl -sS -H 'Host: front.test' -H 'X-Key: 2' -r 4-8 -i http://127.0.0.1:18099/cached/x | grep -v '^Date'
+curl -sS -H 'Host: front.test' -H 'X-Key: 3' -i 'http://127.0.0.1:18099/cached/x?new=1' | grep -v '^Date'
+curl -sS -H 'Host: front.test' -H 'X-Key: 4' -d abc -i http://127.0.0.1:18099/cached/x | grep -v '^Date'
+curl -sS -H 'Host: front.test' -H 'X-Key: 5' http://127.0.0.1:18099/cached/x
+curl -sS -H 'Host: front.test' -o none.txt http://127.0.0.1:18099/soon | sleep 2
+curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/late | grep -v '^Date'
+cat copies.log
+nginx -t -p . -e error.log -c caches.conf
 # The same over TLS: on one connection, on two with one session, and with a certificate that is
 # not right, which counts only where the server is checked.
 curl -sS -H 'Host: front.test' http://127.0.0.1:18099/open/x

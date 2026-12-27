@@ -10,6 +10,9 @@ pub enum Var {
     BinaryRemoteAddr,
     BodyBytesSent,
     BytesSent,
+    CacheEtag,
+    CacheModified,
+    CacheStatus,
     Connection,
     ConnectionRequests,
     ConnectionTime,
@@ -60,8 +63,8 @@ pub enum Var {
     Https,
     /// One that has a value only with TLS.
     Tls(Fact),
-    /// One that has a value only with a certificate of the client, with the PROXY protocol, with a
-    /// cache, or with a file that keeps its name, and no request here has any of them.
+    /// One that has a value only with a certificate of the client, with the PROXY protocol, or with
+    /// a file that keeps its name, and no request here has any of them.
     Absent,
     /// The body of the request, where another server gets it and it is in memory.
     Body,
@@ -187,7 +190,9 @@ const FIXED: &[(&str, Var)] = &[
     ("upstream_addr", Var::Upstream(Tell::Address)),
     ("upstream_bytes_received", Var::Upstream(Tell::Received)),
     ("upstream_bytes_sent", Var::Upstream(Tell::Sent)),
-    ("upstream_cache_status", Var::Absent),
+    ("upstream_cache_etag", Var::CacheEtag),
+    ("upstream_cache_last_modified", Var::CacheModified),
+    ("upstream_cache_status", Var::CacheStatus),
     ("upstream_connect_time", Var::Upstream(Tell::Connected)),
     ("upstream_header_time", Var::Upstream(Tell::Answered)),
     ("upstream_response_length", Var::Upstream(Tell::Length)),
