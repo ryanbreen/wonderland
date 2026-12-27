@@ -11,7 +11,11 @@ leads to no device, nothing is checked.
 .PP
 fsck reads the volume to find its type. When it tells none, the table says it, and else
 .B \-t
-with one type. A table that FSTAB_FILE names does not choose the checker of a device that
+with one type. When nothing tells the type of a full path, and nothing at all is recognized
+there, the checker of ext2 looks at it. A partition table, a boot sector, or the signature of
+another type is enough to keep that checker away, also when a checksum is wrong or the rest
+is damaged: fsck then says what it found, changes nothing, and ends with status 8. A
+table that FSTAB_FILE names does not choose the checker of a device that
 is named here.
 .PP
 Volumes on different disks are checked at the same time. Those on the same disk,
@@ -137,6 +141,11 @@ Check all that /etc/fstab lists, with safe repairs only.
 fsck \-A \-T \-p
 .EE
 .PP
+Show what would run for the volume at a mount point.
+.EX
+fsck \-N /home
+.EE
+.PP
 Check one by its mount point, and show the progress.
 .EX
 fsck \-C /home
@@ -150,12 +159,18 @@ fsck \-t ext4 backup.img \-\- \-n
 MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed. Structural damage can require manual recovery.
 A mount table of more than 256 MiB is refused.
 .PP
-The original runs the checker of ext2 on a volume of no known type. Here that is an error,
-and
+A name that does not begin with a slash is a volume here, and a word for the checker in the original. When
+nothing tells the type of such a file, that is an error, and
 .B \-t
 names the type. A type without a checker is an error with status 8, where the original
-passes over the volume with status 0. The original also checks two volumes on one disk at
-the same time when both are named on the command line. The disks are known where there is
+passes over the volume with status 0. For a disk with partitions, for a file system that it
+does not know, and for one whose header is damaged, the original starts the checker of ext2,
+which with \-y can put an older ext4 back over it. This one does so too when no signature is
+left at all, when it does not know the type, and when \-t or the table names one of ext2, ext3,
+and ext4 for a volume that does not tell its own. The original also checks two volumes on one disk at
+the same time when both are named on the command line, and counts them in what
+.B \-N
+shows, where each has the number 1 here. The disks are known where there is
 a /sys, and elsewhere volumes wait for each other.
 .SH SEE ALSO
 e2fsck(1), fsck.minix(1), fsck.fat(8), mkfs(1)

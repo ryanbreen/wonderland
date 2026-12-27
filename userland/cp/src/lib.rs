@@ -198,7 +198,10 @@ impl Install {
                 false => Ok(()),
             };
         }
-        let old = path.is_dir();
+        // With a slash at its end, the name of a link means where the link leads.
+        let bare = |path: &'p Path| path.components().as_path();
+        let before = path.is_dir();
+        let mut old = before;
         let mut missing = Vec::new();
         for p in path.ancestors() {
             if p.as_os_str().is_empty() || p.is_dir() {
@@ -218,7 +221,17 @@ impl Install {
                 false => chown::Fresh::make(p, mode).map(|made| fresh = Some(made)),
             };
             bu_sys::replace_umask(umask);
-            made.map_err(|e| chown::unmade(p, p == path && self.directory, e))?;
+            match made {
+                // Another program was faster.
+                Err(e)
+                    if e.kind() == io::ErrorKind::AlreadyExists
+                        && bare(p).symlink_metadata().is_ok_and(|found| found.is_dir()) =>
+                {
+                    old |= p == path;
+                    continue;
+                }
+                made => made.map_err(|e| chown::unmade(p, p == path && self.directory, e))?,
+            }
             if verbose {
                 REPORTS.with_borrow_mut(|reports| {
                     reports.line(format_args!("install: creating directory {}", quote(p)))
@@ -227,10 +240,10 @@ impl Install {
         }
         if self.directory {
             // A link to a directory that was there is followed, and none that has come since.
-            let (parent, name) = (None, path);
+            let (parent, name) = (None, if before { path } else { bare(path) });
             let at = fresh.as_ref().map(chown::Fresh::entry);
             let at = at.unwrap_or(bu_sys::Entry { parent, name });
-            let found = bu_sys::Found::open(at, fresh.is_none()).map_err(here)?;
+            let found = bu_sys::Found::open(at, before).map_err(here)?;
             if !found.look().map_err(here)?.is_dir() {
                 return Err(here(io::ErrorKind::NotADirectory.into()));
             }
@@ -656,7 +669,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     "create directory"
                 };
                 let reason = file_error(refused.unwrap_or(&e));
-                status = d.error(format!("cannot {what} {}: {reason}", quote(f)), 1)
+                status = d.error(
+                    format!("cannot {what} {}: {reason}", bu_quote::locale(f)),
+                    1,
+                )
             }
         }
         return status;
@@ -681,12 +697,17 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         );
     }
     if target.is_some() && install.leading {
-        if let Err((at, e)) = install.mkdir(dest, verbose) {
-            let reason = file_error(&e);
-            return d.error(
-                format!("cannot create directory {}: {reason}", quote(at)),
-                1,
-            );
+        match install.mkdir(dest, verbose) {
+            // What is in the way is reported below, as it is without -D.
+            Err((_, e)) if e.kind() == io::ErrorKind::NotADirectory => {}
+            Err((at, e)) => {
+                let reason = file_error(&e);
+                return d.error(
+                    format!("cannot create directory {}: {reason}", quote(at)),
+                    1,
+                );
+            }
+            Ok(()) => {}
         }
     }
     let directory = !literal && dest.is_dir();

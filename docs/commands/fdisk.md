@@ -4,7 +4,7 @@
 
 Show or edit the partition table of a disk.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [29 test cases](../../userland/fdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [31 test cases](../../userland/fdisk/suite).
 
 > [!NOTE]
 > **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
@@ -39,7 +39,7 @@ A disk may hold a file system or something else of its own beside its table, and
   The size of a sector; no other is supported
 
 - **`-B`**, **`--protect-boot`**\
-  Keep the boot code in the first sector, as is always done
+  Keep the boot code in the first sector when a new table is written. Without this it is cleared, as in the original
 
 - **`--bytes`**\
   Show sizes in bytes
@@ -51,7 +51,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Show headings in bold and warnings in red: always, never, or with auto, the default, when standard output is a terminal, `NO_COLOR` is not set, and TERM is not dumb
 
 - **`-l`**, **`--list`**\
-  Show the partitions of each DISK, or of every disk
+  Show the partitions of each DISK, or of every disk that has a device
 
 - **`--lock[=yes|no|nonblock]`**\
   Take an exclusive flock(2) on DISK while it is edited, so that udev and others that take it wait. yes, the default, also written as 1, waits for whoever has it; nonblock ends then with status 1; and no is also written as 0. Without `--lock`, the variable `LOCK_BLOCK_DEVICE` can hold the mode. `--list` and `--getsz` take no lock
@@ -69,7 +69,7 @@ A disk may hold a file system or something else of its own beside its table, and
   List positions in sectors, the default, or in cylinders of 255 heads and 63 sectors
 
 - **`-w`**, **`--wipe always|never|auto`**\
-  Erase the signatures of file systems, RAID members, and swap areas that the disk itself holds, when the table is written. auto, the default, does so for a user at a terminal. What lies in one of the disk's partitions is not the disk's own and stays, such as the superblock of a RAID member in the last partition, which the reference takes for one of the disk and erases. Except with never, a new table also removes an old one of another kind
+  Erase the signatures of file systems, RAID members, and swap areas that the disk itself holds, when the table is written. auto, the default, does so for a user at a terminal. What lies in one of the disk's partitions is not the disk's own and stays, such as the superblock of a RAID member in the last partition, which the reference takes for one of the disk and erases. A signature in the first 440 bytes, as of a FAT volume, goes only with a new table that clears the boot code. Except with never, a new table also removes an old one of another kind
 
 - **`-W`**, **`--wipe-partitions always|never|auto`**\
   Erase the signatures in a new partition, when the table is written. auto, the default, asks a user at a terminal, and otherwise leaves them. An extended partition and the last logical one in it can end with the same signature. The last answer about it counts, where the reference erases it after one yes

@@ -117,6 +117,28 @@ fn continued_fifo() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// A pipe that is missing or that nobody reads is no error, as for inetutils-syslogd.
+#[test]
+fn nobody_at_the_pipe() {
+    let dir = scratch("nobody");
+    bu_sys::make_node(&dir.join("alone"), bu_sys::S_IFIFO | 0o600, 0).unwrap();
+    let mut rules = String::new();
+    for name in ["|none", "|alone", "log"] {
+        let (mark, name) = name.split_at(name.starts_with('|').into());
+        rules += &format!("*.* {mark}{}\n", dir.join(name).display());
+    }
+    fs::write(dir.join("rules"), rules).unwrap();
+    input(&dir, b"<13>one\n<13>two\n");
+    let log = fs::read_to_string(dir.join("log")).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        log.matches("pipe").count() + log.matches("syslogd: ").count(),
+        0,
+        "{log}"
+    );
+    assert!(log.ends_with(" two\n"));
+}
+
 /// What inetutils-syslogd 2:2.6-3+deb13u3 wrote for these rules and messages,
 /// without its own line about the start. The first line is no rule there either.
 #[test]

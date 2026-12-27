@@ -535,6 +535,9 @@ def index(pages, groups, directories):
 def main(names):
     pages = []
     for path in sorted(MANUAL.glob("man*/*")):
+        # Another name for a page has none of its own here.
+        if path.read_bytes().startswith(b".so "):
+            continue
         try:
             pages.append(Page(path))
         except ValueError as error:

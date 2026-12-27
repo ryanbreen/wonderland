@@ -14,10 +14,10 @@ use std::{
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     os::{
         fd::{AsFd, OwnedFd},
-        unix::{ffi::OsStrExt, net::UnixDatagram, process::CommandExt},
+        unix::{ffi::OsStrExt, net::UnixDatagram},
     },
     path::{Path, PathBuf},
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -450,9 +450,8 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         })?
     };
     if standalone && !foreground {
-        let mut child = Command::new(std::env::current_exe()?);
+        let mut child = bu_sys::again("tftpd")?;
         child
-            .arg0("tftpd")
             .arg("-L")
             .args(args)
             .env("TFTPD_BOUND_FD0", "1")

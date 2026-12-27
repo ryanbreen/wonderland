@@ -4,7 +4,7 @@
 
 Change the group of a file.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 15 of its [16 test cases](../../userland/chgrp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 17 of its [18 test cases](../../userland/chgrp/suite).
 
 ## Examples
 

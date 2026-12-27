@@ -104,6 +104,15 @@ fn expand(args: impl Iterator<Item = OsString>) -> Result<Vec<OsString>> {
     Ok(out)
 }
 
+/// Words that are no command for ar: what is wrong, if that needs saying, and the usage.
+fn misused(what: &str) -> super::Error {
+    if !what.is_empty() {
+        let _ = super::warning(what.as_bytes());
+    }
+    bu_sys::eprintln!("{HELP}");
+    super::Error(Vec::new(), super::FAILURE)
+}
+
 impl Options {
     pub fn parse(release: &str, args: impl Iterator<Item = OsString>) -> Result<Option<Self>> {
         let mut opt = Self::default();
@@ -130,7 +139,10 @@ impl Options {
                     value
                         .map(|s| OsString::from_vec(s.to_vec()))
                         .or_else(|| args.next())
-                        .ok_or("missing option argument")
+                        .ok_or_else(|| {
+                            let text = format!("option '--{}' requires an argument", name.escape_ascii());
+                            misused(&text)
+                        })
                 };
                 match name {
                     b"plugin" => return Err("--plugin requires plugin support".into()),
@@ -145,12 +157,12 @@ impl Options {
                     b"version" if value.is_none() => version = true,
                     b"" => {
                         let word = String::from_utf8_lossy(bytes).into_owned();
-                        return Err(format!("unrecognized option '{word}'").as_str().into());
+                        return Err(misused(&format!("unrecognized option '{word}'")));
                     }
                     _ => {
                         let name = String::from_utf8_lossy(name);
                         let text = format!("option '--{name}' doesn't allow an argument");
-                        return Err(text.as_str().into());
+                        return Err(misused(&text));
                     }
                 }
             } else if !key && bytes == b"-X32_64" {
@@ -182,7 +194,9 @@ impl Options {
                         b'l' => {
                             opt.deps = Some(if i + 1 == flags.len() {
                                 args.next()
-                                    .ok_or("missing library dependencies")?
+                                    .ok_or_else(|| {
+                                        misused("option requires an argument -- 'l'")
+                                    })?
                                     .into_vec()
                             } else {
                                 flags[i + 1..].to_vec()
@@ -205,7 +219,7 @@ impl Options {
                         _ => {
                             let flag = String::from_utf8_lossy(&flags[i..]);
                             let flag = flag.chars().next().unwrap_or_default();
-                            return Err(format!("invalid option -- '{flag}'").as_str().into());
+                            return Err(misused(&format!("invalid option -- '{flag}'")));
                         }
                     }
                 }
@@ -223,11 +237,11 @@ impl Options {
             return Ok(Some(opt));
         }
         if words.is_empty() {
-            return Err("missing archive name".into());
+            return Err(misused(""));
         }
         if opt.op == 0 {
             if opt.index != Some(true) {
-                return Err("missing operation".into());
+                return Err(misused(""));
             }
             opt.op = b's';
         }
@@ -261,7 +275,7 @@ impl Options {
                     .ok_or("Value for `N' must be positive.")?,
             );
         }
-        opt.archive = words.next().ok_or("missing archive name")?.into();
+        opt.archive = words.next().ok_or_else(|| misused(""))?.into();
         opt.inputs = words.collect();
         if opt.deps.is_some() {
             // The record is one more file, after the first.

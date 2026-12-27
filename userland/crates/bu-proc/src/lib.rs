@@ -14,6 +14,7 @@ use std::{
     str::FromStr,
 };
 
+mod command;
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 mod native;
 mod task;

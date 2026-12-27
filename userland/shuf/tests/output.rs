@@ -1,8 +1,9 @@
 use bu_sys::Signal;
 use std::{
     fs,
-    io::Read,
+    io::{Read, Write},
     process::{Command, Stdio},
+    time::{Duration, Instant},
 };
 
 /// The records of a file that is shuffled onto itself are nowhere else.
@@ -60,4 +61,36 @@ fn the_file_stays_when_the_result_cannot_be_kept() {
     }
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(found, vec![(Some(1), "one\ntwo\n".to_owned()); 2]);
+}
+
+/// A terminal goes on after an end of input, so shuf reads no more after the first one.
+#[test]
+fn one_end_of_input_is_enough_at_a_terminal() {
+    // An end after a line, and one in a line, which takes the character twice.
+    for (options, typed) in [
+        (&["-r", "-n1"][..], &b"one\none\n\x04"[..]),
+        (&["-r", "-n1"], b"one\none\x04\x04"),
+        (&["-n1"], b"one\none\n\x04"),
+        (&["-n1"], b"one\none\x04\x04"),
+        (&[], b"one\x04\x04"),
+    ] {
+        let (mut master, slave) = bu_sys::process::terminal_pair().unwrap();
+        // The terminal keeps what is typed until it is read.
+        master.write_all(typed).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_shuf"))
+            .args(options)
+            .stdin(slave.try_clone().unwrap())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let end = Instant::now() + Duration::from_secs(20);
+        while child.try_wait().unwrap().is_none() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let ended = child.try_wait().unwrap().is_some();
+        let _ = child.kill();
+        let text = child.wait_with_output().unwrap().stdout;
+        assert!(ended, "{options:?} {typed:?} waits for more");
+        assert_eq!(text, b"one\n", "{options:?}");
+    }
 }

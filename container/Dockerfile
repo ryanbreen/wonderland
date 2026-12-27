@@ -9,10 +9,7 @@ ARG SNAPSHOT=20261226T000000Z
 ARG RUST=rust:1.91-slim-trixie@sha256:f75071363e7f4771769d4cf81b1b7b290e607f4d4459e8731f6abdcee9982dc8
 
 # bu, the static program that holds every command, built as the README of the repository says, and the
-# commands that also get a file of their own (own-files says why). In one respect bu is not built as there:
-# with opt-level 3 for bu itself. The commands that are packages with a level 3 of their own, such as grep
-# and wc, have it only as separate programs. In bu they get the level of bu, which is s, and are up to nine
-# times as slow. This way bu is as fast as the separate programs.
+# commands that also get a file of their own (own-files says why).
 FROM --platform=$BUILDPLATFORM ${RUST} AS compiled
 ARG TARGETARCH
 WORKDIR /src
@@ -26,8 +23,7 @@ RUN set -eu; \
     case $TARGETARCH in arm64) target=aarch64 ;; amd64) target=x86_64 ;; esac; \
     target=$target-unknown-linux-musl; \
     export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld; \
-    cargo build --manifest-path userland/Cargo.toml --release --locked -p bu --target $target \
-        --config profile.release.package.bu.opt-level=3; \
+    cargo build --manifest-path userland/Cargo.toml --release --locked -p bu --target $target; \
     cargo build --manifest-path userland/Cargo.toml --release --locked $(printf ' -p %s' $own) --target $target; \
     mkdir /programs; \
     cd userland/target/$target/release; \

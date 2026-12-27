@@ -4,7 +4,7 @@
 
 Resolve shared library names without running a program.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in 6 of its [7 test cases](../../userland/ldd/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in 8 of its [9 test cases](../../userland/ldd/suite).
 
 > [!NOTE]
 > **What's missing:** The loader's cache, so a library that only the cache names is not found.
@@ -25,7 +25,7 @@ ldd /bin/ls
 ldd [OPTIONS] FILE ...
 ```
 
-Read the ELF dynamic segment and follow dependencies in breadth-first order. Neither the inspected file nor its interpreter is started. A name containing a slash names a path directly. Other names use the applicable RPATH, `LD_LIBRARY_PATH`, RUNPATH, and standard library directories. ORIGIN expands relative to the object containing the name.
+Read the ELF dynamic segment and follow dependencies in breadth-first order. Neither the inspected file nor its interpreter is started. A file that loads no library, or that is no program at all, is "not a dynamic executable", and the status is 1. A name containing a slash names a path directly. Other names use the applicable RPATH, `LD_LIBRARY_PATH`, RUNPATH, and standard library directories. ORIGIN expands relative to the object containing the name.
 
 ## Options
 

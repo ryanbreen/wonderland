@@ -37,6 +37,8 @@ pub struct Manner {
     pub terminal: bool,
     /// The editor of fdisk, which words two of the messages in its own way.
     pub editor: bool,
+    /// The editor keeps the boot code, also with a new table.
+    pub protect_boot: bool,
     pub quiet: bool,
 }
 impl Manner {
@@ -46,7 +48,20 @@ impl Manner {
             how => how == Wipe::Always,
         }
     }
+
+    /// Whether the boot code goes when a new table is written. It starts nothing any more, and
+    /// that of a FAT volume would still tell of the volume.
+    fn clears_boot(&self) -> bool {
+        if self.editor {
+            !self.protect_boot
+        } else {
+            self.disk == Wipe::Always
+        }
+    }
 }
+
+/// The bytes of boot code, all of the first sector before the identifier of the disk.
+const BOOT: usize = 440;
 
 /// The signatures that were found.
 #[derive(Default)]
@@ -163,47 +178,52 @@ impl Found {
 
     /// Tell what the disk holds besides its table and its partitions, of which a table that
     /// is `replaced` has none. A new table can also be of another kind than the one that was
-    /// there. The result is the number of warnings.
+    /// there. Only the first thing that is found is told, as in the original. The result is the
+    /// number of warnings.
     pub fn warn(&self, out: &mut dyn Write, new: Option<bool>, replaced: bool) -> Result<usize> {
         let Manner { editor, quiet, .. } = self.manner;
         if quiet {
             return Ok(0);
         }
-        let mut count = 0;
         let name = if editor { "fdisk" } else { "sfdisk" };
-        let mut tell = |kind: &str, removes: bool, table: bool| {
+        let mut tell = |kind: &str, removes: bool| {
             out.flush()?;
             let mut text = format!("The device contains '{kind}' signature and it ");
             text += &match removes {
                 true => format!("{} be removed by a write command. See {name}(8) man page and --wipe option for more details.", if editor { "will" } else { "may" }),
                 false => format!("may remain on the device. It is recommended to wipe the device with wipefs(8) or {name} --wipe, in order to avoid possible collisions."),
             };
-            count += 1;
             // The empty line after it goes where the reference puts it.
-            if table && !editor {
+            if !removes && !editor {
                 text.push('\n')
             }
             crate::paint::warn(&text)?;
-            if table || editor {
-                return Ok(());
+            if !removes || editor {
+                return Ok(1);
             }
-            writeln!(out)
+            writeln!(out).map(|()| 1)
         };
-        for s in self.own(replaced) {
-            tell(s.kind, self.manner.removes(), false)?;
+        if let Some(s) = self.own(replaced).next() {
+            return tell(s.kind, self.manner.removes());
         }
         // A table of another kind goes, but for --wipe never.
         let never = self.manner.disk == Wipe::Never;
         let other = self.old.filter(|&old| new.is_some_and(|new| new != old));
         match other.or(self.left.then_some(true)) {
-            Some(old) if editor || never => tell(if old { "gpt" } else { "dos" }, !never, true)?,
-            _ => {}
+            Some(old) if editor || never => tell(if old { "gpt" } else { "dos" }, !never),
+            _ => Ok(0),
         }
-        Ok(count)
     }
 
-    /// A new table takes the place of the old one.
+    /// A new table takes the place of the old one, which is told. The result is the number of
+    /// warnings.
     pub fn label(&mut self, out: &mut dyn Write, new: &mut Table) -> Result<usize> {
+        self.replace(new)?;
+        self.warn(out, Some(new.gpt), true)
+    }
+
+    /// The same without a word, as for a script that the editor loads.
+    pub fn replace(&mut self, new: &mut Table) -> Result<()> {
         new.spare = self.manner.disk == Wipe::Never;
         self.partitions.clear();
         self.kept.clear();
@@ -213,7 +233,7 @@ impl Found {
                 self.kept.push((p.start, probe(file, p.start, p.size)?));
             }
         }
-        self.warn(out, Some(new.gpt), true)
+        Ok(())
     }
 
     /// Look into partition `n`, which is new. The user may be asked whether to remove what
@@ -280,11 +300,17 @@ impl Found {
 
     /// Remove what is to go, before the table is written.
     pub fn remove(&self, t: &Table) -> Result<()> {
-        let Some(file) = &self.file else {
+        let Some(mut file) = self.file.as_ref() else {
             return Ok(());
         };
         if self.manner.removes() {
-            erase(file, 0, &self.own(t.is_new()).collect::<Vec<_>>())?
+            // One in the boot code goes only with all of it, and only for a new table.
+            let own = self.own(t.is_new()).filter(|s| s.offset >= BOOT as u64);
+            erase(file, 0, &own.collect::<Vec<_>>())?
+        }
+        if t.is_new() && self.manner.clears_boot() {
+            file.rewind()?;
+            file.write_all(&[0; BOOT])?;
         }
         self.lose(t).try_for_each(|(_, start, found)| erase(file, start, &found))
     }

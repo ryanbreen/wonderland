@@ -23,6 +23,11 @@ List the built-in rules for editing.
 .TP
 .B \-\-print\-ls\-colors
 Preview the colors for the selected entries.
+.SH EXIT STATUS
+0, or 1 after an error. Each bad line of FILE is reported with its number, and nothing else is
+written then. A line is bad when it has only one word, or a word that is no kind of file, such as
+DIRS. Of the second sort, only those are reported that hold for the terminal by a line with TERM or
+COLORTERM above them.
 .SH EXAMPLE
 Print the shell commands that set the colors of a file.
 .EX

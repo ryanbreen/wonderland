@@ -1222,6 +1222,9 @@
       ]
     },
     {"id":"table-length-late","argv":["disk"],"source":"gnu","fixture":"small-blank","tree":["disk"]},
-    {"id": "color-equals", "argv": ["--color==never", "-d", "disk"], "source": "gnu", "fixture": "small"}
+    {"id": "color-equals", "argv": ["--color==never", "-d", "disk"], "source": "gnu", "fixture": "small"},
+    {"id": "fat-volume", "argv": ["disk"], "source": "gnu", "fixture": "fat", "tree": ["disk"]},
+    {"id": "fat-volume-wiped", "argv": ["-w", "always", "disk"], "source": "gnu", "fixture": "fat", "tree": ["disk"]},
+    {"id": "verify-no-table", "argv": ["-V", "disk"], "source": "gnu", "fixture": "small-blank"}
   ]
 }

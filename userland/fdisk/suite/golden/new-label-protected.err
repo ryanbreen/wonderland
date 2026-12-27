@@ -1,0 +1,1 @@
+The device contains 'vfat' signature and it will be removed by a write command. See fdisk(8) man page and --wipe option for more details.

@@ -36,7 +36,15 @@ pub enum Existence {
 pub struct Finder<'a> {
     options: &'a Options,
     proc: Proc,
-    program: Option<Metadata>,
+    program: Option<Program<'a>>,
+}
+
+/// The program of --exec.
+struct Program<'a> {
+    path: &'a Path,
+    file: Metadata,
+    /// Whether the file holds many commands, and the path says which one is meant.
+    many: bool,
 }
 
 /// Whether a file is the bit bucket, which any user may write.
@@ -47,10 +55,15 @@ pub fn is_null(metadata: &Metadata) -> bool {
 
 impl<'a> Finder<'a> {
     pub fn new(options: &'a Options) -> Result<Self, Failure> {
+        let proc = Proc::new("/");
         let program = match &options.exec {
             None => None,
             Some(path) => {
-                Some(fs::metadata(path).map_err(|e| fatal("unable to stat ", path, Some(&e)))?)
+                let file =
+                    fs::metadata(path).map_err(|e| fatal("unable to stat ", path, Some(&e)))?;
+                let path = Path::new(path);
+                let many = proc.holds_many(path, &file);
+                Some(Program { path, file, many })
             }
         };
         let cut = cfg!(any(target_os = "linux", target_os = "breenix"));
@@ -67,7 +80,7 @@ impl<'a> Finder<'a> {
         }
         Ok(Self {
             options,
-            proc: Proc::new("/"),
+            proc,
             program,
         })
     }
@@ -125,7 +138,7 @@ impl<'a> Finder<'a> {
             && self
                 .program
                 .as_ref()
-                .is_none_or(|program| self.runs(stat.pid, program))
+                .is_none_or(|program| self.runs(stat, program))
     }
 
     /// The effective user, which owns the process's directory in proc(5).
@@ -145,7 +158,15 @@ impl<'a> Finder<'a> {
     /// service, whose link then says that the old one is deleted. The new file
     /// of that name counts as its program. In another mount namespace, such as
     /// a container's, the same name means another file.
-    fn runs(&self, pid: u32, program: &Metadata) -> bool {
+    ///
+    /// All commands of a file such as `bu` run that file, and one of them has to be the one
+    /// that the path names. Else to stop one would stop the shell too.
+    fn runs(&self, stat: &Stat, program: &Program) -> bool {
+        self.runs_file(stat.pid, &program.file)
+            && (!program.many || self.proc.runs_command(stat, program.path))
+    }
+
+    fn runs_file(&self, pid: u32, program: &Metadata) -> bool {
         let same = |m: &Metadata| m.dev() == program.dev() && m.ino() == program.ino();
         let link = format!("{pid}/exe");
         let file = self.proc.metadata(&link);

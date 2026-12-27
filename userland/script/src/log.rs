@@ -11,6 +11,7 @@ use std::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
     },
+    path::Path,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -157,12 +158,21 @@ impl Logs {
                 field(&mut context, &term)?;
                 context.extend_from_slice(b"\" ");
             }
-            if let Ok(tty) = std::fs::read_link("/proc/self/fd/0") {
+            if let Some(name) = bu_sys::identity::session::terminal_name(0) {
+                let tty = Path::new("/dev").join(name);
                 self.header("TTY", tty.as_os_str())?;
+                context.extend_from_slice(b"TTY=\"");
+                field(&mut context, tty.as_os_str())?;
+                context.extend_from_slice(b"\" ");
             }
-            self.header("COLUMNS", w.ws_col.to_string().as_ref())?;
-            self.header("LINES", w.ws_row.to_string().as_ref())?;
-            write!(context, "COLUMNS=\"{}\" LINES=\"{}\"", w.ws_col, w.ws_row)?;
+            // A terminal that has no size has this one in the original.
+            let [columns, lines] = [w.ws_col, w.ws_row].map(|n| match n {
+                0 => "-1".to_string(),
+                n => n.to_string(),
+            });
+            self.header("COLUMNS", columns.as_ref())?;
+            self.header("LINES", lines.as_ref())?;
+            write!(context, "COLUMNS=\"{columns}\" LINES=\"{lines}\"")?;
         } else {
             context.extend_from_slice(b"<not executed on terminal>");
         }

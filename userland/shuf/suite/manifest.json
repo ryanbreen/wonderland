@@ -54,6 +54,19 @@
     {"id": "raw-name", "argv": [{"hex": "642f78ff2de9"}], "source": "gnu"},
     {"id": "raw-input", "argv": ["-n1"], "source": "gnu"},
     {"id": "bad-random", "argv": ["--random-source=missing"], "source": "gnu"},
-    {"id": "raw-option-value", "argv": [{"hex": "2d6effe9"}], "source": "gnu"}
+    {"id": "raw-option-value", "argv": [{"hex": "2d6effe9"}], "source": "gnu"},
+    {"id": "all-of-a-file", "argv": ["--random-source=seeds", "f"], "source": "gnu", "fixture": "seeds"},
+    {"id": "some-of-an-input", "argv": ["--random-source=seeds", "-n", "3"], "source": "gnu", "fixture": "seeds"},
+    {"id": "as-many-as-there-are", "argv": ["--random-source=seeds", "-n", "7"], "source": "gnu", "fixture": "seeds"},
+    {"id": "some-again", "argv": ["--random-source=seeds", "-r", "-n", "9", "f"], "source": "gnu", "fixture": "seeds"},
+    {"id": "some-numbers", "argv": ["--random-source=seeds", "-i", "1-100000", "-n", "5"], "source": "gnu", "fixture": "seeds"},
+    {"id": "numbers", "argv": ["--random-source=seeds", "-i", "1-9"], "source": "gnu", "fixture": "seeds"},
+    {"id": "huge-count", "argv": ["--random-source=seeds", "-n", "99999999999999999999999", "f"], "source": "gnu", "fixture": "seeds"},
+    {"id": "extra-file", "argv": ["f", "seeds"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "seeds"},
+    {"id": "file-and-range", "argv": ["-i", "1-2", "f"], "source": "gnu"},
+    {"id": "echo-and-range", "argv": ["-e", "-i", "1-2"], "source": "gnu"},
+    {"id": "two-ranges", "argv": ["-i", "1-2", "-i", "1-2"], "source": "gnu"},
+    {"id": "two-outputs", "argv": ["-o", "a", "-o", "b"], "source": "gnu"},
+    {"id": "two-sources", "argv": ["--random-source=a", "--random-source=b"], "source": "gnu"}
   ]
 }

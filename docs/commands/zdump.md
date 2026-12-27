@@ -40,6 +40,6 @@ Print the current local date and time for each zone. A name can identify a TZif 
 
 ## Related
 
-[tzselect(8)](tzselect.md), [zic(8)](zic.md)
+[tzselect(1)](tzselect.md), [zic(8)](zic.md)
 
 [Manual page](../../userland/man/pages/man8/zdump.8) · [All commands](README.md)

@@ -1,0 +1,4 @@
+{prog}: -:1: invalid line;  missing second token
+{prog}: -:5: invalid line;  missing second token
+{prog}: -:8: unrecognized keyword WEIRD
+{prog}: -:10: invalid line;  missing second token
