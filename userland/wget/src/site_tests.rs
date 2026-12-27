@@ -1512,8 +1512,10 @@ fn the_last_original_is_that_of_the_page() {
         assert_eq!(wget(&["-qrkK", "-l1", &url]), 8);
     }
     let from = site.lines().len();
+    // With -k, -nc does nothing, as in GNU wget.
     assert_eq!(wget(&["-qrkKnc", "-l1", &url]), 8);
-    assert_eq!(site.lines()[from..], ["GET /robots.txt", "GET /1"]);
+    let asked = ["GET /page.html", "GET /robots.txt", "GET /1"];
+    assert_eq!(site.lines()[from..], asked);
     assert_eq!(site.read("page.html.orig.2"), "<a href=/1>");
     assert!(!site.dir().join("page.html.orig.3").exists());
 }

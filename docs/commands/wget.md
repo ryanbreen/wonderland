@@ -4,7 +4,7 @@
 
 Retrieve files over HTTP, HTTPS, FTP, and FTPS.
 
-Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 239 of its [249 test cases](../../userland/wget/suite).
+Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 240 of its [249 test cases](../../userland/wget/suite).
 
 > [!NOTE]
 > **What's missing:** Servers with TLS 1.1 or older, unless you ask for that version by name. [Limits](#limits) has more.
