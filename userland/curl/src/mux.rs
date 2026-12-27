@@ -1003,6 +1003,10 @@ impl Trunks {
     fn avoids(&self, since: Instant, trunk: &Trunk) -> bool {
         self.hurries.load(Relaxed) && trunk.users > 0 && trunk.made > since
     }
+    /// Whether someone makes a connection that others can share.
+    pub(crate) fn makes(&self) -> bool {
+        !held(&self.rows).making.is_empty()
+    }
     /// Whether transfers wait for the connection of another.
     pub(crate) fn shares(&self) -> bool {
         self.many.load(Relaxed) && !self.hurries.load(Relaxed)
