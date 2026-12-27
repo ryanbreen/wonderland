@@ -5,3 +5,5 @@ wide-word.zip:      Zip archive data, made by v3.0 UNIX, extract using at least 
 finder.ipa:         IOS/iPadOS IPA file iOS App
 folder-payload.zip: Zip archive data, made by v3.0 UNIX, extract using at least v2.0, last modified Mar 05 2024 06:09:34, uncompressed size 0, method=store
 ebcdic.json:        JSON text data
+include.s:          assembler source, ASCII text
+wide.ttf:           TrueType Font data, 1 tables, 1st "name", 1 names, Microsoft, language 0x804, type 1 string, \346\200\235\346\272\220\351\273\221\344\275\223

@@ -130,7 +130,7 @@ pub(super) fn extract(
             enter(part, &fs::symlink_metadata(part)?)?;
         }
         publish(Path::new(leaf), Some(m.attrs.mode), None, unmade, |temp| {
-            m.copy(archive, temp)?;
+            m.copy_to(archive, &mut *temp, said)?;
             if keep_time {
                 let delta = Duration::from_secs(m.attrs.date.unsigned_abs());
                 let stamp = if m.attrs.date < 0 {
@@ -163,7 +163,7 @@ impl Options {
                     if self.verbose {
                         line(&[&b"\n<"[..], &shown(name), b">\n"].concat())?;
                     }
-                    m.copy(archive, &mut bu_sys::DataOutput)?;
+                    m.copy_to(archive, bu_sys::DataOutput, b"stdout")?;
                 }
                 b'x' => {
                     let root = self.output.as_deref().unwrap_or(Path::new("."));
@@ -189,9 +189,7 @@ impl Options {
                 if let Some(i) = self.find(members, input.as_bytes()) {
                     show(archive, &members[i])?;
                 } else {
-                    bu_sys::messages()
-                        .lock()
-                        .write_all(&[b"no entry ", input.as_bytes(), b" in archive\n"].concat())?;
+                    super::tell(&[b"no entry ", input.as_bytes(), b" in archive"].concat())?;
                 }
             }
         }

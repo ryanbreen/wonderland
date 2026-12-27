@@ -45,7 +45,9 @@ most of what they test:
 | names, outside, unicode | control characters, versions, parent directories, absolute paths, and Unicode names |
 | comments, front, short-directory, void, several | comments, bytes in front of the archive, a cut directory, no archive, and two archives |
 
-The `manual` rows cover behavior the reference cannot supply. Method 95
+The `manual` rows cover behavior the reference cannot supply. In `set-id`, the archive names
+an owner that the user is not, and the set-ID bits stay away, where the reference gives them to
+whoever unpacks. Method 95
 wraps the output of `xz -c`. Method 14 uses `xz --format=lzma -c`,
 replacing the standalone size with APPNOTE's version and property length
 and setting the end-marker bit. Both must recover the stored golden.

@@ -4,7 +4,7 @@
 
 Read the beginning of a file or stream.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [16 test cases](../../userland/head/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [17 test cases](../../userland/head/suite).
 
 ## Examples
 

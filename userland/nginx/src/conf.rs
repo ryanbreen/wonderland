@@ -17,7 +17,9 @@ use crate::{
 };
 use bu_time::Zone;
 use bu_tls::Version;
-use std::{cell::RefCell, collections::HashMap, net::IpAddr, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell, collections::HashMap, net::IpAddr, ops::RangeInclusive, rc::Rc, time::Duration,
+};
 
 /// Where a directive may stand, and what a block is.
 pub mod place {
@@ -252,6 +254,21 @@ settings! {
     proxy_next_upstream: u16 = next::ERROR | next::TIMEOUT;
     proxy_next_upstream_tries: usize = 0;
     proxy_next_upstream_timeout: Duration = Duration::ZERO;
+    proxy_cache: Option<Value> = None;
+    proxy_cache_key: Option<Value> = None;
+    proxy_cache_valid: Rc<Vec<(RangeInclusive<u16>, Duration)>> = Rc::default();
+    proxy_cache_methods: Rc<Vec<Vec<u8>>> = Rc::new(vec![b"GET".to_vec(), b"HEAD".to_vec()]);
+    proxy_cache_convert_head: bool = true;
+    proxy_cache_min_uses: usize = 1;
+    proxy_cache_use_stale: u16 = 0;
+    proxy_cache_background_update: bool = false;
+    proxy_cache_revalidate: bool = false;
+    proxy_cache_lock: bool = false;
+    proxy_cache_lock_age: Duration = seconds(5);
+    proxy_cache_lock_timeout: Duration = seconds(5);
+    proxy_cache_max_range_offset: Option<u64> = None;
+    proxy_cache_bypass: Rc<Vec<Value>> = Rc::default();
+    proxy_no_cache: Rc<Vec<Value>> = Rc::default();
     proxy_ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
     proxy_ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"DEFAULT".to_vec());
     proxy_ssl_name: Option<Value> = None;
@@ -297,6 +314,11 @@ settings! {
     server_name_in_redirect: bool = false;
     chunked_transfer_encoding: bool = true;
     satisfy_any: bool = false;
+    auth_request: Option<Rc<Vec<u8>>> = None;
+    auth_request_set: Rc<Vec<(Var, Value)>> = Rc::default();
+    mirror: Rc<Vec<Vec<u8>>> = Rc::default();
+    mirror_request_body: bool = true;
+    log_subrequest: bool = false;
     access: Rc<Vec<Rule>> = Rc::default();
     set_real_ip_from: Rc<Vec<Rule>> = Rc::default();
     real_ip_header: Rc<RealHeader> = Rc::new(RealHeader::Named(b"x-real-ip".to_vec()));
@@ -363,7 +385,8 @@ impl Settings {
     /// The same for that of an answer, where X-Accel-Buffering has a say.
     pub fn keeps_answers(&self) -> bool {
         let may_ask = self.proxy_ignore_headers & crate::proxy::ignored::BUFFERING == 0;
-        self.proxy_max_temp_file_size > 0 && (self.proxy_buffering || may_ask)
+        (self.proxy_max_temp_file_size > 0 || self.proxy_cache.is_some())
+            && (self.proxy_buffering || may_ask)
     }
 }
 

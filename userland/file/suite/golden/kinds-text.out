@@ -1,0 +1,27 @@
+MANIFEST.MF: JAR Manifest, ASCII text, with CRLF line terminators
+ME.SF:       JAR Signature File, ASCII text
+printer.ppd: PPD file, version "4.3"
+scene.usda:  USD ASCII, version 1.0
+echo.phpt:   PHP core test, ASCII text
+driver.inf:  Windows setup INFormation
+later.inf:   Windows setup INFormation
+cd.inf:      Microsoft Windows Autorun file
+rem.bat:     DOS batch file, ASCII text, with CRLF line terminators
+en.aff:      affix definition for MySpell/Hunspell, "UTF-8" encoded, 1st line "# mine", 2nd line "SET UTF-8"
+num.aff:     affix definition for MySpell/Hunspell, 1st line "FLAG num", 3rd line "COMPOUNDFLAG 1"
+no-set.aff:  ASCII text
+four.vcf:    vCard visiting card, version 4.0
+late.vcf:    vCard visiting card, version 3.0, 2nd line does not start with VERSION:
+dos.csv:     CSV ASCII text
+de.po:       ASCII text
+late.po:     GNU gettext message catalogue, ASCII text
+flags.mk:    makefile script, ASCII text
+path.mk:     makefile script, ASCII text
+all.mk:      makefile script, ASCII text
+precious.mk: makefile script, ASCII text
+bsd.mk:      BSD makefile script, ASCII text
+automake.mk: automake makefile script, ASCII text
+cc.mk:       ASCII text
+short.vcf:   vCard visiting card, lines not separated by CRLF
+start.S:     C source, ASCII text
+page.1:      troff or preprocessor input, ASCII text

@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 mod attributes;
 mod backup;
+mod caught;
 mod failure;
 mod replacing;
 mod source;
@@ -360,6 +361,8 @@ pub struct Engine {
     trees: HashMap<Id, (PathBuf, Entry)>,
     /// Where a tree is prepared, and the name that messages show for it.
     stage: Option<(PathBuf, PathBuf)>,
+    /// What ends the copy of a stage early.
+    caught: Option<Rc<caught::Caught>>,
     /// Another way to the directory that sources go to, and the name that messages show for it.
     detour: Option<(PathBuf, PathBuf)>,
     /// A new directory in one with a default ACL does not have it applied.
@@ -407,6 +410,7 @@ impl Engine {
             sources: HashSet::new(),
             trees: HashMap::new(),
             stage: None,
+            caught: None,
             detour: None,
             umask,
             dir: None,
@@ -835,7 +839,29 @@ impl Engine {
             self.refuse_clone(src, dst, m, None)?;
         }
         let mut backup = None;
+        // Held until the backup of a move that fails has its first name again.
+        let mut caught = None;
         if let Some(target) = &old {
+            let through = target.is_symlink()
+                && !opts.remove_destination
+                && matches!(opts.operation, Operation::Copy | Operation::AttributesOnly)
+                && opts.opens(m)
+                && first.is_none()
+                && matches!(opts.backup, Backup::None);
+            // What the link leads to, which a copy would write to.
+            let resolve = || {
+                let name = || format!("not writing through dangling symlink {}", self.shown(dst));
+                fs::metadata(dst).map_err(|e| match e.kind() {
+                    io::ErrorKind::NotFound => {
+                        self.begin(src, dst, None);
+                        said(e.kind(), name())
+                    }
+                    _ => cannot("stat", &self.name(dst))(e),
+                })
+            };
+            if through && matches!(opts.overwrite, Overwrite::NoClobber | Overwrite::Refuse) {
+                resolve()?;
+            }
             match opts.overwrite {
                 Overwrite::NoClobber => return Ok(self.skipped(src, dst)),
                 Overwrite::Refuse => {
@@ -857,21 +883,7 @@ impl Engine {
                 }
                 return Err(just_created(src, &self.name(dst)));
             }
-            let through = target.is_symlink()
-                && !opts.remove_destination
-                && matches!(opts.operation, Operation::Copy | Operation::AttributesOnly)
-                && opts.opens(m)
-                && first.is_none()
-                && matches!(opts.backup, Backup::None);
-            let resolved = if through {
-                let name = || format!("not writing through dangling symlink {}", self.shown(dst));
-                Some(fs::metadata(dst).map_err(|e| match e.kind() {
-                    io::ErrorKind::NotFound => said(e.kind(), name()),
-                    _ => cannot("stat", &self.name(dst))(e),
-                })?)
-            } else {
-                None
-            };
+            let resolved = if through { Some(resolve()?) } else { None };
             let dest = resolved.as_ref().unwrap_or(target);
             if let Operation::Install { mode, owner, group } = opts.operation {
                 if opts.compare
@@ -994,6 +1006,9 @@ impl Engine {
                 }
                 self.check_backup(src, dst, m, target, &path, operand.is_none())?;
                 let free = moving && lookup(&path)?.is_none();
+                if moving && caught.is_none() {
+                    caught = Some(Rc::new(caught::Caught::new()?));
+                }
                 let saved = match free {
                     true => tree::rename_new(dst, &path),
                     false => self.at(dst).rename(&self.at(&path)),
@@ -1023,7 +1038,8 @@ impl Engine {
                 failed(e, || format!("cannot exchange {from} and {to}"))
             })
         } else if moving {
-            let moved = self.move_file(src, dst, m, cross, first.as_deref(), vacant);
+            let held = caught.clone();
+            let moved = self.move_file(src, dst, m, cross, first.as_deref(), vacant, held);
             let came = |e: &io::Error| {
                 e.kind() == io::ErrorKind::AlreadyExists && matches!(lookup(dst), Ok(Some(_)))
             };
@@ -1033,6 +1049,7 @@ impl Engine {
                 if let Some(path) = &backup {
                     self.backups.insert(entry(path)?);
                 }
+                drop(caught);
                 return self.replace(src, dst, m, confirm, cross, operand);
             }
             moved
@@ -1047,6 +1064,7 @@ impl Engine {
             }
             Err(e)
         })?;
+        drop(caught);
         if let Some(path) = &backup {
             self.backups.insert(entry(path)?);
         }
@@ -1310,7 +1328,8 @@ impl Engine {
             let transfer = |input: &mut File, output: &File, holes| {
                 let mut buffer = self.buffer.borrow_mut();
                 buffer.resize(BUFFER, 0);
-                transfer(input, output, holes, &mut buffer).map_err(|(reading, e)| {
+                let go_on = || self.caught.as_ref().map_or(Ok(()), |caught| caught.check());
+                transfer(input, output, holes, &mut buffer, go_on).map_err(|(reading, e)| {
                     failed(e, || match reading {
                         true => format!("error reading {}", bu_quote::diagnostic(src)),
                         false => format!("error writing {}", self.shown(dst)),
@@ -1444,10 +1463,12 @@ fn transfer(
     mut output: &File,
     holes: bool,
     buffer: &mut [u8],
+    go_on: impl Fn() -> io::Result<()>,
 ) -> Result<(), (bool, io::Error)> {
     let writing = |e| (false, e);
     let mut length = 0;
     loop {
+        go_on().map_err(|e| (true, e))?;
         let count = match input.read(buffer) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             result => result.map_err(|e| (true, e))?,

@@ -5857,6 +5857,7 @@ dependencies = [
  "bu-bytes",
  "bu-diag",
  "bu-fmt",
+ "bu-io",
  "bu-locale",
  "bu-nls",
  "bu-num",
@@ -6730,6 +6731,7 @@ dependencies = [
 name = "split"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-human",
  "bu-io",
@@ -7913,7 +7915,7 @@ dependencies = [
 name = "xargs"
 version = "0.1.5"
 dependencies = [
- "bu-collate",
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
  "bu-io",

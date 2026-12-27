@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "a",
+      "text": "abc"
+    },
+    {
+      "kind": "symlink",
+      "path": "gone",
+      "target": "missing"
+    }
+  ]
+}

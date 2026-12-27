@@ -94,8 +94,10 @@ pub struct Server {
     limits: Limits,
     /// What waits to go to the client.
     pub out: Vec<u8>,
-    /// The part of a frame that is here.
+    /// The part of a frame that is here, and whether there are whole ones, behind a stream that is
+    /// over.
     input: Vec<u8>,
+    has_more: bool,
     has_begun: bool,
     decoder: Decoder,
     block: Option<Block>,
@@ -132,6 +134,7 @@ impl Server {
             limits,
             out,
             input: Vec::new(),
+            has_more: false,
             has_begun: false,
             decoder: Decoder::default(),
             block: None,
@@ -151,8 +154,9 @@ impl Server {
         }
     }
     /// Say before the next input how many requests may still come, of which the last one ends the
-    /// connection, and how many answers are over but not out. Those count as open streams, as they
-    /// do for the client, so that one that does not read cannot begin any number of them.
+    /// connection, and how many streams are over for the client or here while there is still work
+    /// with them. Those count as open, so that a client that does not read, or that cancels what it
+    /// asked for, cannot begin any number of them.
     pub fn allow(&mut self, left: usize, unsent: usize) {
         (self.left, self.unsent) = (left, unsent);
     }
@@ -182,7 +186,9 @@ impl Server {
         self.end.is_some()
     }
 
-    /// Take what the client sent. After a failure the client knows why, and nothing else counts.
+    /// Take what the client sent, up to a stream that is over ahead of its answer. What the caller
+    /// still has to do for that one can count against the next, so that the rest waits for `allow`,
+    /// and for a call without input. After a failure the client knows why, and nothing else counts.
     pub fn take(&mut self, input: &[u8], events: &mut Vec<Event>) -> Result<(), Failure> {
         if self.is_over {
             return Ok(());
@@ -193,10 +199,17 @@ impl Server {
             self.is_over = true;
             self.streams.clear();
             self.input = Vec::new();
+            self.has_more = false;
         }
         result
     }
+    /// Whether some of the input waits for another call.
+    pub fn has_more(&self) -> bool {
+        self.has_more
+    }
     fn parse(&mut self, input: &[u8], events: &mut Vec<Event>) -> Result<(), Failure> {
+        self.has_more = false;
+        let start = events.len();
         let mut input = match self.input.is_empty() {
             true => input.to_vec(),
             false => {
@@ -234,6 +247,11 @@ impl Server {
             let stream = u32::from_be_bytes([d & 127, e, f, g]);
             self.receive(kind, flags, stream, payload, events)?;
             at += 9 + size;
+            let is_reset = |event: &Event| matches!(event, Event::Reset(..));
+            if events[start..].last().is_some_and(is_reset) {
+                self.has_more = at < input.len();
+                break;
+            }
         }
         if at < input.len() {
             input.drain(..at);
@@ -915,6 +933,9 @@ mod tests {
         frame(&mut input, HEADERS, END | END_HEADERS, 1, &get());
         let mut events = Vec::new();
         server.take(&input, &mut events).unwrap();
+        while server.has_more() {
+            server.take(&[], &mut events).unwrap();
+        }
         let reset = |id: u32, code: u32| (RST_STREAM, 0, id, code.to_be_bytes().to_vec());
         let want = [
             reset(7, REFUSED_STREAM),
@@ -964,6 +985,24 @@ mod tests {
             events[..],
             [Event::Request { .. }, Event::Refused]
         ));
+        // What the caller has to do for one that the client canceled can count against the next.
+        for unsent in [2, 3] {
+            let mut server = begun();
+            events.clear();
+            let mut input = ask(&[1]);
+            frame(&mut input, RST_STREAM, 0, 1, &[0, 0, 0, 8]);
+            input.extend(ask(&[3]));
+            server.take(&input, &mut events).unwrap();
+            assert!(matches!(
+                events[..],
+                [Event::Request { .. }, Event::Reset(1, None)]
+            ));
+            assert!(server.has_more());
+            server.allow(9, unsent);
+            server.take(&[], &mut events).unwrap();
+            assert!(!server.has_more());
+            assert_eq!(events[2] == Event::Refused, unsent == 3);
+        }
     }
     /// A file that got shorter leaves zeros where its bytes would be.
     #[test]

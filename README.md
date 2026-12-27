@@ -243,8 +243,8 @@ their own right:
   original: servers by name, locations with regular expressions, rewrites, variables and maps,
   ranges, compression, listings, passwords, rules by address, limits on the requests and
   connections of each client, and logs in formats of your own. It stands in front of other
-  servers, plain or with TLS, with groups that share the load, buffers, and WebSocket, looks
-  their names up while it runs, and knows the client behind a load balancer. No
+  servers, plain or with TLS, with groups that share the load, buffers, WebSocket, and a cache,
+  looks their names up while it runs, and knows the client behind a load balancer. No
   connection is refused while a new configuration or certificate takes over, and a wrong one
   changes nothing.
 - **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from
@@ -373,7 +373,7 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
-| [`nginx`](docs/commands/nginx.md) | HTTP/3, FastCGI, and caches. It refuses a directive that it lacks, and names its line. |
+| [`nginx`](docs/commands/nginx.md) | HTTP/3, FastCGI, and gRPC. It refuses a directive that it lacks, and names its line. |
 | [`certbot`](docs/commands/certbot.md) | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
@@ -638,13 +638,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,517 cases. bcapture records the 14,280 marked
-`"source":"gnu"`, and the 1,237 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,875 rows, for 592 commands: 14,733 name a pinned reference
+The suites' manifests hold 15,563 cases. bcapture records the 14,325 marked
+`"source":"gnu"`, and the 1,238 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,920 rows, for 592 commands: 14,778 name a pinned reference
 program (508 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 680 of 15,517
-cases have no ORACLE row (680 of the 1,237 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,563
+cases have no ORACLE row (681 of the 1,238 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

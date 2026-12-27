@@ -1,3 +1,4 @@
+traditional-number	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 touch	coreutils 9.7-3
 calendar	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 touch	coreutils 9.7-3
 bad-day	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 touch	coreutils 9.7-3
 reference	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 touch	coreutils 9.7-3
@@ -14,4 +15,4 @@ argument-ff	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487c
 input-ff	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 touch	coreutils 9.7-3
 argument-latin	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 touch	coreutils 9.7-3
 input-latin	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 touch	coreutils 9.7-3
-traditional-number	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 touch	coreutils 9.7-3
+bad-time-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 touch	coreutils 9.7-3

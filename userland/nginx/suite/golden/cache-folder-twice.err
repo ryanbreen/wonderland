@@ -1,0 +1,2 @@
+{prog}: [emerg] the same path name "./kept" used in ./cache-folder-twice:5 and in ./cache-folder-twice:6
+{prog}: configuration file ./cache-folder-twice test failed

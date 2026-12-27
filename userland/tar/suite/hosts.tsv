@@ -9,6 +9,7 @@ native-pattern	refused-name	macos
 full-extract	refused-name	macos
 nul-names	refused-name	macos
 escaped-name	refused-name	macos
+pax-raw-name	refused-name	macos
 x-unsupported	macos-unsupported	host lacks the facility
 x-unsupported	freebsd-unsupported	host lacks the facility
 x-refused	macos-unsupported	host lacks the facility

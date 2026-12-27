@@ -412,7 +412,11 @@ fn finish(program: &str, options: Result<Option<Options>>) -> ExitCode {
             Some(exit) => exit.0,
             None => {
                 bu_sys::eprintln!("{program}: {}", bu_diag::file_error(&err));
-                bu_diag::TROUBLE
+                if is_full(&err) {
+                    50
+                } else {
+                    bu_diag::TROUBLE
+                }
             }
         },
     };

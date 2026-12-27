@@ -109,8 +109,13 @@ impl Session {
         is_all = is_all && stream.flush()?;
         self.out = self.gone - stream.waiting();
         let mut index = 0;
-        while let Some(stream) = self.streams.get(index) {
-            if matches!(stream.work, Work::Done(end) if end <= self.out) {
+        while let Some(stream) = self.streams.get_mut(index) {
+            let is_out = stream.is_out(self.out);
+            if is_out {
+                // What is left of the answer is for a cache.
+                stream.x.end_upstream();
+            }
+            if is_out && !stream.x.has_beside() {
                 let stream = self.streams.remove(index);
                 let is_complete = !stream.x.head.is_empty();
                 stream.end(is_complete);
@@ -123,7 +128,8 @@ impl Session {
             self.server.out.drain(..self.out);
             for stream in &mut self.streams {
                 if let Work::Done(end) = &mut stream.work {
-                    *end -= self.out;
+                    // One that is out can still wait for its mirrors.
+                    *end = end.saturating_sub(self.out);
                 }
             }
             self.gone -= self.out;
@@ -170,6 +176,10 @@ impl Session {
     /// End all requests whose connection breaks.
     pub fn close(&mut self, text: Option<&str>) {
         for mut stream in self.streams.drain(..) {
+            if stream.is_out(self.out) {
+                stream.end(true);
+                continue;
+            }
             if let Some(text) = text {
                 let doing = match stream.work {
                     Work::Held => "",
@@ -188,6 +198,7 @@ impl Session {
     fn fetch(&mut self, net: &Rc<Net>, owner: u64) {
         for stream in &mut self.streams {
             stream.fetch(&mut self.server, net, owner);
+            stream.x.go_beside(net, owner);
         }
     }
     /// Take what other servers have while the client has no room for it.
@@ -206,6 +217,10 @@ impl Stream {
         self.x.is_complete = is_complete;
         self.x.length = self.x.request.size + self.size;
         write_logs(&mut self.x);
+    }
+    /// Whether the client has all of the answer, where so much of the buffer is out.
+    fn is_out(&self, out: usize) -> bool {
+        matches!(self.work, Work::Done(end) if end <= out)
     }
     /// Whether there is no answer yet.
     fn has_none(&self) -> bool {
@@ -512,7 +527,34 @@ impl Connection {
 
     /// Take what the client sent. False means that the connection is over.
     fn hear(&mut self, session: &mut Session, input: &[u8], shared: &mut Shared) -> bool {
-        let mut events = Vec::new();
+        let was_in_head = session.server.is_in_request();
+        let (mut has_any, mut input) = (false, input);
+        let result = loop {
+            self.allow(session);
+            let mut events = Vec::new();
+            let result = session.server.take(std::mem::take(&mut input), &mut events);
+            has_any |= !events.is_empty();
+            self.heed(session, events, shared);
+            if result.is_err() || !session.server.has_more() {
+                break result;
+            }
+        };
+        if session.server.is_in_request() && (!was_in_head || has_any) {
+            session.head = Some(Instant::now() + self.settings.client_header_timeout);
+        }
+        let Err(failure) = result else {
+            return true;
+        };
+        if failure.in_request {
+            self.log_none(0, shared);
+        }
+        self.tell_h2(shared, &failure.why);
+        let _ = session.flush(&mut self.stream);
+        false
+    }
+    /// Say how many requests may still come, and how many streams count that the client is done
+    /// with.
+    fn allow(&self, session: &mut Session) {
         let settings = &self.settings;
         let is_last = self.is_last
             || settings.keepalive_timeout.0.is_zero()
@@ -524,13 +566,12 @@ impl Connection {
                 .saturating_sub(self.link.requests.get())
                 .max(1),
         };
-        let is_unsent =
-            |stream: &&Stream| matches!(stream.work, Work::Done(end) if end > session.out);
-        let unsent = session.streams.iter().filter(is_unsent).count();
-        session.server.allow(left, unsent);
-        let was_in_head = session.server.is_in_request();
-        let result = session.server.take(input, &mut events);
-        let begins = session.server.is_in_request() && (!was_in_head || !events.is_empty());
+        // Those that are over for the client count for as long as this server has work with them.
+        let is_done = |stream: &&Stream| matches!(stream.work, Work::Done(_));
+        let done = session.streams.iter().filter(is_done).count();
+        session.server.allow(left, done + self.link.left.get());
+    }
+    fn heed(&mut self, session: &mut Session, events: Vec<Event>, shared: &mut Shared) {
         for event in events {
             match event {
                 Event::Request {
@@ -569,18 +610,6 @@ impl Connection {
                 }
             }
         }
-        if begins {
-            session.head = Some(Instant::now() + self.settings.client_header_timeout);
-        }
-        let Err(failure) = result else {
-            return true;
-        };
-        if failure.in_request {
-            self.log_none(0, shared);
-        }
-        self.tell_h2(shared, &failure.why);
-        let _ = session.flush(&mut self.stream);
-        false
     }
     fn tell_h2(&self, shared: &Shared, text: &str) {
         let whom = self.whom();
@@ -760,9 +789,8 @@ impl Session {
             return;
         };
         if stream.has_none() {
-            stream.x.end_upstream();
-            stream.x.drop_body();
-            let reply = stream.x.finish(Outcome::Status(code));
+            let outcome = stream.x.lose_body(code);
+            let reply = stream.x.finish(outcome);
             stream.answer(reply, &mut self.server);
         } else {
             let stream = self.streams.remove(index);

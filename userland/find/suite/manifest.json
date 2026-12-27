@@ -959,6 +959,8 @@
     {"id": "regex-emacs-newline", "argv": [".", "-regex", "./a.b", "-printf", "%f\\n"], "fixture": "regex-emacs-newline", "source": "gnu"},
     {"id": "id-after-blanks", "argv": ["/", "-maxdepth", "0", "-user", " 0", "-group", "\t+0"], "source": "gnu"},
     {"id": "output-in-blocks", "argv": ["out", "-fprint", "out", "-size", "0", "-printf", "%p is empty\n"], "source": "gnu", "tree": ["out"]},
-    {"id": "ls-quote", "argv": ["a\"b", "-ls"], "source": "gnu", "fixture": "ls-quote", "steps": [{"resize": true, "rows": 24, "cols": 132}, {"wait": " a\\\"b", "row": 1, "any_col": true}, {"exit": true, "terminal_only": true}]}
+    {"id": "ls-quote", "argv": ["a\"b", "-ls"], "source": "gnu", "fixture": "ls-quote", "steps": [{"resize": true, "rows": 24, "cols": 132}, {"wait": " a\\\"b", "row": 1, "any_col": true}, {"exit": true, "terminal_only": true}]},
+    {"id": "age-forms", "argv": ["f", "-mtime", "+0x10", "-mtime", "+1e3", "-mtime", "+-1", "-mtime", "-inf"], "fixture": "kinds", "source": "gnu"},
+    {"id": "age-not-a-number", "argv": ["f", "-mtime", "nan"], "fixture": "kinds", "source": "gnu"}
   ]
 }

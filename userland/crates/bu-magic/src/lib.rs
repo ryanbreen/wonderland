@@ -3,6 +3,7 @@
 //! is text or `data`. Pattern files of the caller can take the place of the list.
 #![forbid(unsafe_code)]
 mod archive;
+mod color;
 mod compound;
 mod database;
 mod disk;
@@ -21,6 +22,7 @@ mod picture;
 mod program;
 mod script;
 mod sound;
+mod system;
 mod text;
 mod video;
 
@@ -448,10 +450,12 @@ fn format(
         .or_else(|| compound::container(input))
         .or_else(|| office::identify(head))
         .or_else(|| picture::identify(head))
+        .or_else(|| color::identify(head))
         .or_else(|| video::identify(head))
         .or_else(|| sound::identify(head))
         .or_else(|| archive::identify(head))
         .or_else(|| database::identify(head))
+        .or_else(|| system::identify(head))
         .or_else(|| program::identify(head))
         .or_else(|| font::identify(head))
         .or_else(|| disk::identify(head))
@@ -563,6 +567,9 @@ fn be16(bytes: &[u8], offset: usize) -> Option<u16> {
 }
 fn be32(bytes: &[u8], offset: usize) -> Option<u32> {
     field(bytes, offset).map(u32::from_be_bytes)
+}
+fn be64(bytes: &[u8], offset: usize) -> Option<u64> {
+    field(bytes, offset).map(u64::from_be_bytes)
 }
 
 /// The bytes up to a NUL or the end of the line, and at most `most` of them.

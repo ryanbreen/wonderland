@@ -70,6 +70,10 @@
     {"id": "directory-in-the-way", "argv": ["-sfT", "a", "dir"], "fixture": "edges", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "relative-hard", "argv": ["-r", "a", "b"], "fixture": "edges", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "just-made", "argv": ["-fv", "a", "./a", "x", "dir"], "fixture": "edges", "env": {"LC_ALL": "C"}, "source": "gnu"},
-    {"id": "just-made-numbered", "argv": ["-fv", "--backup=numbered", "a", "./a", "dir"], "fixture": "edges", "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "just-made-numbered", "argv": ["-fv", "--backup=numbered", "a", "./a", "dir"], "fixture": "edges", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "logical-nowhere", "argv": ["-L", "gone", "b"], "fixture": "nowhere", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "physical", "argv": ["-Pv", "link", "hard"], "fixture": "sample", "tree": ["hard"], "source": "gnu"},
+    {"id": "logical", "argv": ["-Lv", "link", "hard"], "fixture": "sample", "tree": ["hard"], "source": "gnu"},
+    {"id": "suffix", "argv": ["-v", "-S", ".old", "a", "x"], "fixture": "edges", "tree": ["x", "x.old"], "source": "gnu"}
   ]
 }
