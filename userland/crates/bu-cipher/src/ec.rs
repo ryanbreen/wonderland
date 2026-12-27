@@ -288,15 +288,26 @@ impl Name {
     /// The curve of an object identifier (RFC 5480 section 2.1.1.1, and RFC
     /// 5639 section 4.1).
     pub fn of(oid: &[u8]) -> Option<Self> {
-        Some(match oid {
-            b"\x2a\x86\x48\xce\x3d\x03\x01\x07" => Self::P256,
-            b"\x2b\x81\x04\x00\x22" => Self::P384,
-            b"\x2b\x81\x04\x00\x23" => Self::P521,
-            b"\x2b\x24\x03\x03\x02\x08\x01\x01\x07" => Self::Brainpool256,
-            b"\x2b\x24\x03\x03\x02\x08\x01\x01\x0b" => Self::Brainpool384,
-            b"\x2b\x24\x03\x03\x02\x08\x01\x01\x0d" => Self::Brainpool512,
-            _ => return None,
-        })
+        const ALL: [Name; 6] = [
+            Name::P256,
+            Name::P384,
+            Name::P521,
+            Name::Brainpool256,
+            Name::Brainpool384,
+            Name::Brainpool512,
+        ];
+        ALL.into_iter().find(|name| name.oid() == oid)
+    }
+    /// The curve's object identifier.
+    pub fn oid(self) -> &'static [u8] {
+        match self {
+            Self::P256 => b"\x2a\x86\x48\xce\x3d\x03\x01\x07",
+            Self::P384 => b"\x2b\x81\x04\x00\x22",
+            Self::P521 => b"\x2b\x81\x04\x00\x23",
+            Self::Brainpool256 => b"\x2b\x24\x03\x03\x02\x08\x01\x01\x07",
+            Self::Brainpool384 => b"\x2b\x24\x03\x03\x02\x08\x01\x01\x0b",
+            Self::Brainpool512 => b"\x2b\x24\x03\x03\x02\x08\x01\x01\x0d",
+        }
     }
     /// The bytes of a coordinate.
     pub fn size(self) -> usize {

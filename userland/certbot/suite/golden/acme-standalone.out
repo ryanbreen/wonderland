@@ -1,0 +1,9 @@
+Account registered.
+Requesting a certificate for site.test and www.site.test
+
+Successfully received certificate.
+Certificate is saved at: /work/etc/live/site.test/fullchain.pem
+Key is saved at:         /work/etc/live/site.test/privkey.pem
+This certificate expires on 2049-12-31.
+These files will be updated when the certificate renews.
+Certbot has set up a scheduled task to automatically renew this certificate in the background.

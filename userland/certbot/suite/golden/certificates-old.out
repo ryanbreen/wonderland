@@ -1,0 +1,11 @@
+
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Found the following matching certs:
+  Certificate Name: old.test
+    Serial Number: 1000
+    Key Type: ECDSA
+    Domains: old.test
+    Expiry Date: 2020-03-31 00:00:00+00:00 (INVALID: EXPIRED)
+    Certificate Path: etc/live/old.test/fullchain.pem
+    Private Key Path: etc/live/old.test/privkey.pem
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

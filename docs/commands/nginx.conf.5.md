@@ -344,7 +344,7 @@ These stand in events.
 
 ## Https
 
-An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. The settings for TLS of that server come with it, `ssl_ciphers` among them, and of their own only `ssl_buffer_size` counts. A client names the server that it wants before anything else (SNI), and gets the certificate and its settings. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
+An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. The settings for TLS of that server come with it, `ssl_ciphers` among them, and of their own only `ssl_buffer_size` counts. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that one. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
 
 The master reads all of these files at the start and at a reload, before its workers give up their rights, so that only root needs to read a key. A reload takes a renewed certificate for new connections, and open ones end as they began. If a file is wrong, the reload changes nothing. Messages name a file with a key, and never show what is in it.
 

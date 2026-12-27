@@ -1,0 +1,5 @@
+Saving debug log to /work/logs/letsencrypt.log
+An unexpected error occurred:
+The policy forbids this name
+The authority makes no certificates for such a name. It has to be a public name that you control.
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /work/logs/letsencrypt.log or re-run Certbot with -v for more details.

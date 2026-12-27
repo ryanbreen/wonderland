@@ -6,7 +6,7 @@
 mod fixture;
 mod fuzz;
 mod golden;
-pub mod json;
+pub use bu_json as json;
 mod steps;
 mod tree;
 pub use fuzz::{damaged, Fuzz, Rationed};

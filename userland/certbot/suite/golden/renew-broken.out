@@ -1,0 +1,11 @@
+
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+Processing /work/etc/renewal/words.test.conf
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+No renewals were attempted.
+
+Additionally, the following renewal configurations were invalid: 
+  /work/etc/renewal/words.test.conf (parsefail)
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
