@@ -6,7 +6,7 @@ use crate::{
     limits::Use,
 };
 
-pub fn path(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+pub fn path(reader: &mut Reader<'_>, source: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     let mut plan = Plan {
         name: Vec::new(),
         size: 0,
@@ -80,7 +80,7 @@ pub fn path(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
         }
     }
     if plan.name.is_empty() {
-        return Err("\"proxy_cache_path\" must have \"keys_zone\" parameter".into());
+        return Err(format!("\"{}\" must have \"keys_zone\" parameter", of.name).into());
     }
     zone(reader, &plan.name, Some(plan.size), Use::Cache)?;
     if reader.caches.iter().any(|(own, _)| own.name == plan.name) {
@@ -96,7 +96,7 @@ pub fn path(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
     Ok(())
 }
 /// proxy_cache: a zone that can be made later, or a value that names one.
-pub fn cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+pub fn cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     let value = match &words[0][..] {
         b"off" => Value::default(),
         word => {
@@ -107,13 +107,13 @@ pub fn cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
             value
         }
     };
-    put(&mut reader.said().proxy_cache, "proxy_cache", Some(value))
+    put(&mut of.said(reader).cache, of.name, Some(value))
 }
-pub fn valid(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+pub fn valid(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     let (word, codes) = words.split_last().ok_or("no time")?;
     let time = units::time(word);
     let time = time.ok_or_else(|| format!("invalid time value \"{}\"", text(word)))?;
-    let list = Rc::make_mut(reader.said().proxy_cache_valid.get_or_insert_default());
+    let list = Rc::make_mut(of.said(reader).cache_valid.get_or_insert_default());
     if codes.is_empty() {
         list.extend(USUAL.map(|code| (code..=code, time)));
     }
@@ -130,7 +130,7 @@ pub fn valid(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     }
     Ok(())
 }
-pub fn methods(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+pub fn methods(reader: &mut Reader<'_>, source: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     let known = ["GET", "HEAD", "POST"];
     let bits: Vec<_> = (0..3)
         .map(|bit| (known[bit].to_owned(), 1 << bit))
@@ -138,27 +138,33 @@ pub fn methods(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Ou
     let set = proxy::bits(reader, source, words, &bits)? | 3;
     let list = (0..3).filter(|bit| set >> bit & 1 != 0);
     let list = list.map(|bit| known[bit].as_bytes().to_vec()).collect();
-    put(
-        &mut reader.said().proxy_cache_methods,
-        "proxy_cache_methods",
-        Rc::new(list),
-    )
+    put(&mut of.said(reader).cache_methods, of.name, Rc::new(list))
 }
-pub fn use_stale(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+pub fn use_stale(
+    reader: &mut Reader<'_>,
+    source: &Source,
+    words: Words<'_>,
+    of: &Of<'_>,
+) -> Outcome {
     let set = proxy::bits(
         reader,
         source,
         words,
         &proxy::kinds(&[("updating", UPDATING)]),
     )?;
-    proxy::add(&mut reader.said().proxy_cache_use_stale, set);
+    proxy::add(&mut of.said(reader).cache_use_stale, set);
     Ok(())
 }
 /// Values of which one that is neither empty nor "0" is enough.
-pub fn values(reader: &mut Reader<'_>, words: Words<'_>, slot: Slot<Rc<Vec<Value>>>) -> Outcome {
+pub fn values(
+    reader: &mut Reader<'_>,
+    words: Words<'_>,
+    of: &Of<'_>,
+    part: Part<Rc<Vec<Value>>>,
+) -> Outcome {
     for word in words {
         let value = Value::parse(word, &mut reader.names)?;
-        Rc::make_mut(slot(reader.said()).get_or_insert_default()).push(value);
+        Rc::make_mut(part(of.said(reader)).get_or_insert_default()).push(value);
     }
     Ok(())
 }

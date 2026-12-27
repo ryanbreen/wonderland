@@ -52,6 +52,7 @@ pub enum To {
 }
 pub struct Pass {
     pub to: To,
+    pub protocol: Protocol,
     /// Whether it begins with `https://`. One with variables tells only then.
     pub is_safe: bool,
     /// The word of the directive.
@@ -492,8 +493,13 @@ impl Exchange {
         }
     }
     /// How a connection to a server begins.
-    pub fn ways(&mut self, settings: &Settings, is_safe: bool) -> Result<Ways, String> {
-        let from = match &settings.proxy_bind {
+    pub fn ways(
+        &mut self,
+        settings: &Settings,
+        onward: &Onward,
+        is_safe: bool,
+    ) -> Result<Ways, String> {
+        let from = match &onward.bind {
             Some(value) => {
                 let text = self.expand(value);
                 match text.is_empty() {
@@ -505,7 +511,7 @@ impl Exchange {
         };
         Ok(Ways {
             from,
-            keeps_alive: settings.proxy_socket_keepalive,
+            keeps_alive: onward.socket_keepalive,
             safety: match is_safe {
                 true => Some(self.safety(settings)?),
                 false => None,
@@ -588,7 +594,7 @@ impl Exchange {
                 line(name, value);
             }
         }
-        if settings.proxy_pass_request_headers {
+        if settings.proxy.pass_request_headers {
             // HTTP/2 lets a client cut its cookies up, and before HTTP/2 there is one field of
             // them: RFC 9113 section 8.2.3.
             let mut cookies: Vec<&[u8]> = Vec::new();
@@ -635,6 +641,7 @@ impl Exchange {
             length: head.length,
             ..Reply::default()
         };
+        let onward = settings.onward(pass.protocol);
         let mut fields = Vec::with_capacity(head.fields.len());
         for (name, value) in &head.fields {
             let lower = name.to_ascii_lowercase();
@@ -650,9 +657,7 @@ impl Exchange {
                     | b"x-accel-buffering"
                     | b"x-accel-charset"
             );
-            if is_hidden && !shows(&settings.proxy_pass_header)
-                || shows(&settings.proxy_hide_header)
-            {
+            if is_hidden && !shows(&onward.pass_header) || shows(&onward.hide_header) {
                 continue;
             }
             match &lower[..] {
@@ -666,7 +671,7 @@ impl Exchange {
                 b"content-encoding" => reply.is_packed = !value.is_empty(),
                 b"last-modified" => reply.modified = bu_http::date::parse(value),
                 b"etag" => reply.etag = String::from_utf8(value.clone()).ok(),
-                b"accept-ranges" if settings.proxy_force_ranges => continue,
+                b"accept-ranges" if onward.force_ranges => continue,
                 b"location" => {
                     if let Some(to) = self.redirected(value, pass, settings) {
                         // A path that came of a change names this server, as one of its own does.

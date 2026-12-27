@@ -474,7 +474,7 @@ impl Connection {
                 self.break_exchange(400);
             }
             State::Fetch(x) | State::Answer(x, _) if x.is_relaying() || x.is_asking() => {
-                if x.settings().proxy_ignore_client_abort {
+                if x.goes_on_alone() {
                     self.is_gone = true;
                     return;
                 }

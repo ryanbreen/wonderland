@@ -79,6 +79,7 @@ pub const PID: &str = "/run/nginx.pid";
 /// Where parts of the bodies of requests go, and of the answers of other servers.
 pub const BODIES: &str = "/var/lib/nginx/body";
 pub const ANSWERS: &str = "/var/lib/nginx/proxy";
+pub const FASTCGI: &str = "/var/lib/nginx/fastcgi";
 
 fn usage() -> String {
     let name = called();

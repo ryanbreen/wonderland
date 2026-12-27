@@ -71,6 +71,7 @@ pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
     reader.nodes[reader.at].maker = None;
     reader.nodes[reader.at].pass = Some(Rc::new(Pass {
         to,
+        protocol: Protocol::Http,
         is_safe,
         url: word.clone(),
         uri,
@@ -127,43 +128,45 @@ impl Reader<'_> {
             is_shared: false,
         })
     }
-    /// Look at the sizes of the buffers of a block together.
-    pub fn check_buffers(&self, settings: &Settings, place: &str) -> Outcome {
-        let (count, size) = settings.proxy_buffers;
-        let largest = settings.proxy_buffer_size.max(size);
-        let least = format!(
-            "must be equal to or greater than the maximum of the value of \
-             \"proxy_buffer_size\" and one of the \"proxy_buffers\"{place}"
-        );
-        let fail = |text: String| Err(Fault::Placed(Level::Emerg, text));
-        if count < 2 {
-            return fail(format!("there must be at least 2 \"proxy_buffers\"{place}"));
-        }
-        let busy = settings.proxy_busy_buffers_size.unwrap_or(2 * largest);
-        if busy < largest {
-            return fail(format!("\"proxy_busy_buffers_size\" {least}"));
-        }
-        if busy > size.saturating_mul(count - 1) {
-            return fail(format!(
-                "\"proxy_busy_buffers_size\" must be less than the size of all \"proxy_buffers\" \
-                 minus one buffer{place}"
-            ));
-        }
-        if settings
-            .proxy_temp_file_write_size
-            .is_some_and(|size| size < largest)
-        {
-            return fail(format!("\"proxy_temp_file_write_size\" {least}"));
-        }
-        let most = settings.proxy_max_temp_file_size;
-        if most != 0 && most < largest as u64 {
-            return fail(format!(
-                "\"proxy_max_temp_file_size\" must be equal to zero to disable temporary files \
-                 usage or {least}"
-            ));
-        }
-        Ok(())
+}
+/// Look at the sizes of the buffers of a block together.
+pub fn check_buffers(settings: &Onward, prefix: &str, place: &str) -> Outcome {
+    let (count, size) = settings.buffers;
+    let largest = settings.buffer_size.max(size);
+    let least = format!(
+        "must be equal to or greater than the maximum of the value of \
+         \"{prefix}_buffer_size\" and one of the \"{prefix}_buffers\"{place}"
+    );
+    let fail = |text: String| Err(Fault::Placed(Level::Emerg, text));
+    if count < 2 {
+        return fail(format!(
+            "there must be at least 2 \"{prefix}_buffers\"{place}"
+        ));
     }
+    let busy = settings.busy_buffers_size.unwrap_or(2 * largest);
+    if busy < largest {
+        return fail(format!("\"{prefix}_busy_buffers_size\" {least}"));
+    }
+    if busy > size.saturating_mul(count - 1) {
+        return fail(format!(
+            "\"{prefix}_busy_buffers_size\" must be less than the size of all \"{prefix}_buffers\" \
+             minus one buffer{place}"
+        ));
+    }
+    if settings
+        .temp_file_write_size
+        .is_some_and(|size| size < largest)
+    {
+        return fail(format!("\"{prefix}_temp_file_write_size\" {least}"));
+    }
+    let most = settings.max_temp_file_size;
+    if most != 0 && most < largest as u64 {
+        return fail(format!(
+            "\"{prefix}_max_temp_file_size\" must be equal to zero to disable temporary files \
+             usage or {least}"
+        ));
+    }
+    Ok(())
 }
 
 pub fn upstream(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> Outcome {
@@ -420,12 +423,6 @@ pub fn secret(
         Some(named).filter(|_| !word.is_empty()),
     )
 }
-pub fn hide_header(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    push(&mut reader.said().proxy_hide_header, words[0].clone())
-}
-pub fn pass_header(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    push(&mut reader.said().proxy_pass_header, words[0].clone())
-}
 
 /// A rule of two words, the first of which can be a pattern.
 fn swap(reader: &mut Reader<'_>, words: Words<'_>, icase: bool) -> Result<Swap, Fault> {
@@ -569,10 +566,15 @@ pub(super) fn kinds(more: &[(&str, u16)]) -> Vec<(String, u16)> {
     known.extend(more.iter().map(|(name, bit)| ((*name).into(), *bit)));
     known
 }
-pub fn next_upstream(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+pub fn next_upstream(
+    reader: &mut Reader<'_>,
+    source: &Source,
+    words: Words<'_>,
+    of: &Of<'_>,
+) -> Outcome {
     let known = kinds(&[("non_idempotent", next::NOT_IDEMPOTENT)]);
     let set = bits(reader, source, words, &known)?;
-    add(&mut reader.said().proxy_next_upstream, set);
+    add(&mut of.said(reader).next_upstream, set);
     Ok(())
 }
 /// Another line adds to the first one, and "off" wins.
@@ -583,7 +585,12 @@ pub(super) fn add(slot: &mut Option<u16>, set: u16) {
         old => old.unwrap_or(0) | set,
     });
 }
-pub fn ignore_headers(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+pub fn ignore_headers(
+    reader: &mut Reader<'_>,
+    source: &Source,
+    words: Words<'_>,
+    of: &Of<'_>,
+) -> Outcome {
     let known: Vec<(String, u16)> = vec![
         ("X-Accel-Redirect".into(), ignored::REDIRECT),
         ("X-Accel-Limit-Rate".into(), ignored::LIMIT_RATE),
@@ -596,24 +603,19 @@ pub fn ignore_headers(reader: &mut Reader<'_>, source: &Source, words: Words<'_>
         ("Vary".into(), ignored::VARY),
     ];
     let set = bits(reader, source, words, &known)?;
-    *reader.said().proxy_ignore_headers.get_or_insert(0) |= set;
+    *of.said(reader).ignore_headers.get_or_insert(0) |= set;
     Ok(())
 }
 
 /// proxy_temp_path and client_body_temp_path. The levels of folders below it are for names of
 /// files, and the files here have none.
-pub fn folder(
-    reader: &mut Reader<'_>,
-    name: &str,
-    words: Words<'_>,
-    slot: Slot<Folder>,
-) -> Outcome {
+pub fn folder(reader: &Reader<'_>, name: &str, words: Words<'_>) -> Result<Folder, Fault> {
     let is_level = |word: &Vec<u8>| matches!(&word[..], b"1" | b"2" | b"3");
     if !words[1..].iter().all(is_level) {
         return Err(invalid(name).into());
     }
     let path = reader.path(&words[0], false);
-    put(slot(reader.said()), name, Folder(Rc::new(path), true))
+    Ok(Folder(Rc::new(path), true))
 }
 
 /// The address of proxy_bind, with a port or without.
@@ -628,7 +630,7 @@ pub fn local_address(word: &[u8]) -> Result<SocketAddr, String> {
     });
     address.ok_or_else(|| format!("invalid address \"{shown}\""))
 }
-pub fn bind(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+pub fn bind(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     match words.get(1) {
         Some(word) if word == b"transparent" => {
             return Err("the \"transparent\" parameter is not supported".into())
@@ -643,5 +645,5 @@ pub fn bind(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     if let Some(word) = value.plain().filter(|word| !word.is_empty()) {
         local_address(word)?;
     }
-    put(&mut reader.said().proxy_bind, "proxy_bind", Some(value))
+    put(&mut of.said(reader).bind, of.name, Some(value))
 }

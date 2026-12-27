@@ -169,20 +169,30 @@ pub type Types = HashMap<Vec<u8>, Vec<u8>>;
 pub type Paths = Rc<Vec<Vec<u8>>>;
 
 macro_rules! settings {
-    ($($name:ident: $type:ty = $default:expr;)*) => {
+    (
+        $said:ident, $settings:ident;
+        [$($part:ident: $part_said:ident, $part_settings:ident = $settle:expr;)*]
+        $($name:ident: $type:ty = $default:expr;)*
+    ) => {
         /// What a block says itself.
         #[derive(Default, Clone)]
-        pub struct Said { $(pub $name: Option<$type>,)* }
-        impl Said {
+        pub struct $said { $(pub $part: $part_said,)* $(pub $name: Option<$type>,)* }
+        impl $said {
             /// The same, with what is missing from the block around it.
             pub fn under(&self, outer: &Self) -> Self {
-                Self { $($name: self.$name.clone().or_else(|| outer.$name.clone()),)* }
+                Self {
+                    $($part: self.$part.under(&outer.$part),)*
+                    $($name: self.$name.clone().or_else(|| outer.$name.clone()),)*
+                }
             }
-            pub fn settle(self) -> Settings {
-                Settings { $($name: self.$name.unwrap_or_else(|| $default),)* }
+            pub fn settle(self) -> $settings {
+                $settings {
+                    $($part: Rc::new($settle(self.$part)),)*
+                    $($name: self.$name.unwrap_or_else(|| $default),)*
+                }
             }
         }
-        pub struct Settings { $(pub $name: $type,)* }
+        pub struct $settings { $(pub $part: Rc<$part_settings>,)* $(pub $name: $type,)* }
     };
 }
 
@@ -194,7 +204,54 @@ fn kinds(list: &[&str]) -> Rc<Kinds> {
     Rc::new(Kinds::These(list.collect()))
 }
 
+// What there is to say of every kind of other server.
 settings! {
+    SaidOnward, Onward; []
+    pass_request_headers: bool = true;
+    pass_request_body: bool = true;
+    hide_header: Rc<Vec<Vec<u8>>> = Rc::default();
+    pass_header: Rc<Vec<Vec<u8>>> = Rc::default();
+    ignore_headers: u16 = 0;
+    connect_timeout: Duration = seconds(60);
+    send_timeout: Duration = seconds(60);
+    read_timeout: Duration = seconds(60);
+    buffering: bool = true;
+    request_buffering: bool = true;
+    buffer_size: usize = 4096;
+    buffers: (usize, usize) = (8, 4096);
+    busy_buffers_size: Option<usize> = None;
+    max_temp_file_size: u64 = 1 << 30;
+    temp_file_write_size: Option<usize> = None;
+    temp_path: Folder = Folder::of("");
+    intercept_errors: bool = false;
+    ignore_client_abort: bool = false;
+    limit_rate: u64 = 0;
+    bind: Option<Value> = None;
+    socket_keepalive: bool = false;
+    force_ranges: bool = false;
+    next_upstream: u16 = next::ERROR | next::TIMEOUT;
+    next_upstream_tries: usize = 0;
+    next_upstream_timeout: Duration = Duration::ZERO;
+    cache: Option<Value> = None;
+    cache_key: Option<Value> = None;
+    cache_valid: Rc<Vec<(RangeInclusive<u16>, Duration)>> = Rc::default();
+    cache_methods: Rc<Vec<Vec<u8>>> = Rc::new(vec![b"GET".to_vec(), b"HEAD".to_vec()]);
+    cache_min_uses: usize = 1;
+    cache_use_stale: u16 = 0;
+    cache_background_update: bool = false;
+    cache_revalidate: bool = false;
+    cache_lock: bool = false;
+    cache_lock_age: Duration = seconds(5);
+    cache_lock_timeout: Duration = seconds(5);
+    cache_max_range_offset: Option<u64> = None;
+    cache_bypass: Rc<Vec<Value>> = Rc::default();
+    no_cache: Rc<Vec<Value>> = Rc::default();
+}
+settings! {
+    Said, Settings; [
+        proxy: SaidOnward, Onward = |said| settled(said, crate::ANSWERS);
+        fastcgi: SaidOnward, Onward = |said| settled(said, crate::FASTCGI);
+    ]
     root: Root = Root { value: Value::text(b"html"), strip: Strip::Nothing };
     index: Rc<Vec<Value>> = Rc::new(vec![Value::text(b"index.html")]);
     default_type: Rc<Vec<u8>> = Rc::new(b"text/plain".to_vec());
@@ -232,50 +289,11 @@ settings! {
     proxy_http_version: u16 = 10;
     proxy_method: Option<Value> = None;
     proxy_set_body: Option<Value> = None;
-    proxy_pass_request_headers: bool = true;
-    proxy_pass_request_body: bool = true;
     proxy_redirect: Rc<Vec<Swap>> = Rc::new(vec![Swap::Default]);
     proxy_cookie_domain: Rc<Vec<Swap>> = Rc::default();
     proxy_cookie_path: Rc<Vec<Swap>> = Rc::default();
     proxy_cookie_flags: Rc<Vec<Flags>> = Rc::default();
-    proxy_hide_header: Rc<Vec<Vec<u8>>> = Rc::default();
-    proxy_pass_header: Rc<Vec<Vec<u8>>> = Rc::default();
-    proxy_ignore_headers: u16 = 0;
-    proxy_connect_timeout: Duration = seconds(60);
-    proxy_send_timeout: Duration = seconds(60);
-    proxy_read_timeout: Duration = seconds(60);
-    proxy_buffering: bool = true;
-    proxy_request_buffering: bool = true;
-    proxy_buffer_size: usize = 4096;
-    proxy_buffers: (usize, usize) = (8, 4096);
-    proxy_busy_buffers_size: Option<usize> = None;
-    proxy_max_temp_file_size: u64 = 1 << 30;
-    proxy_temp_file_write_size: Option<usize> = None;
-    proxy_temp_path: Folder = Folder::of(crate::ANSWERS);
-    proxy_intercept_errors: bool = false;
-    proxy_ignore_client_abort: bool = false;
-    proxy_limit_rate: u64 = 0;
-    proxy_bind: Option<Value> = None;
-    proxy_socket_keepalive: bool = false;
-    proxy_force_ranges: bool = false;
-    proxy_next_upstream: u16 = next::ERROR | next::TIMEOUT;
-    proxy_next_upstream_tries: usize = 0;
-    proxy_next_upstream_timeout: Duration = Duration::ZERO;
-    proxy_cache: Option<Value> = None;
-    proxy_cache_key: Option<Value> = None;
-    proxy_cache_valid: Rc<Vec<(RangeInclusive<u16>, Duration)>> = Rc::default();
-    proxy_cache_methods: Rc<Vec<Vec<u8>>> = Rc::new(vec![b"GET".to_vec(), b"HEAD".to_vec()]);
     proxy_cache_convert_head: bool = true;
-    proxy_cache_min_uses: usize = 1;
-    proxy_cache_use_stale: u16 = 0;
-    proxy_cache_background_update: bool = false;
-    proxy_cache_revalidate: bool = false;
-    proxy_cache_lock: bool = false;
-    proxy_cache_lock_age: Duration = seconds(5);
-    proxy_cache_lock_timeout: Duration = seconds(5);
-    proxy_cache_max_range_offset: Option<u64> = None;
-    proxy_cache_bypass: Rc<Vec<Value>> = Rc::default();
-    proxy_no_cache: Rc<Vec<Value>> = Rc::default();
     proxy_ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
     proxy_ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"DEFAULT".to_vec());
     proxy_ssl_name: Option<Value> = None;
@@ -377,6 +395,26 @@ settings! {
     uninitialized_variable_warn: bool = true;
 }
 
+/// The settings for one kind of other server, whose answers go to a folder of their own.
+fn settled(mut said: SaidOnward, folder: &str) -> Onward {
+    said.temp_path.get_or_insert_with(|| Folder::of(folder));
+    said.settle()
+}
+/// How another server is spoken to.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Protocol {
+    Http,
+    FastCgi,
+}
+impl Said {
+    pub fn onward(&mut self, protocol: Protocol) -> &mut SaidOnward {
+        match protocol {
+            Protocol::Http => &mut self.proxy,
+            Protocol::FastCgi => &mut self.fastcgi,
+        }
+    }
+}
+
 /// Where bodies go that are too large for memory, and whether a directive says so.
 #[derive(Clone)]
 pub struct Folder(pub Rc<Vec<u8>>, pub bool);
@@ -386,16 +424,27 @@ impl Folder {
     }
 }
 impl Settings {
-    /// Whether proxying can write the body of a request to a file.
-    pub fn keeps_bodies(&self) -> bool {
-        // HTTP/1.0 needs the size of a body that comes in chunks.
-        self.proxy_request_buffering || self.proxy_http_version == 10
+    pub fn onward(&self, protocol: Protocol) -> &Rc<Onward> {
+        match protocol {
+            Protocol::Http => &self.proxy,
+            Protocol::FastCgi => &self.fastcgi,
+        }
     }
+    /// Whether another server can be one that cannot take chunks, so that it needs the size of a
+    /// body.
+    pub fn needs_size(&self, protocol: Protocol) -> bool {
+        protocol == Protocol::FastCgi || self.proxy_http_version == 10
+    }
+    /// Whether another server can have the body of a request written to a file.
+    pub fn keeps_bodies(&self, protocol: Protocol) -> bool {
+        self.onward(protocol).request_buffering || self.needs_size(protocol)
+    }
+}
+impl Onward {
     /// The same for that of an answer, where X-Accel-Buffering has a say.
     pub fn keeps_answers(&self) -> bool {
-        let may_ask = self.proxy_ignore_headers & crate::proxy::ignored::BUFFERING == 0;
-        (self.proxy_max_temp_file_size > 0 || self.proxy_cache.is_some())
-            && (self.proxy_buffering || may_ask)
+        let may_ask = self.ignore_headers & crate::proxy::ignored::BUFFERING == 0;
+        (self.max_temp_file_size > 0 || self.cache.is_some()) && (self.buffering || may_ask)
     }
 }
 
