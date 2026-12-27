@@ -1,5 +1,6 @@
 use super::exchange::{Secrets, P256, P384, X25519};
 use super::hello::*;
+use super::wait::now;
 use super::*;
 use crate::x25519::x25519_basepoint;
 
@@ -176,12 +177,12 @@ fn record_authentication() {
         traffic().send(&mut frame, 23, b"abc").unwrap();
         let mut rx = traffic();
         assert_eq!(
-            rx.recv(&mut &frame[..], false).unwrap(),
+            now(rx.recv(&mut &frame[..], false)).unwrap(),
             (23, b"abc".to_vec())
         );
-        assert!(rx.recv(&mut &frame[..], false).is_err());
+        assert!(now(rx.recv(&mut &frame[..], false)).is_err());
         *frame.last_mut().unwrap() ^= 1;
-        assert!(traffic().recv(&mut &frame[..], false).is_err());
+        assert!(now(traffic().recv(&mut &frame[..], false)).is_err());
     }
 }
 

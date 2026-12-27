@@ -7,6 +7,7 @@ use super::hello::{retry_request, server_hello, Reply};
 use super::premaster::Theirs;
 use super::quic::{Level, Side};
 use super::session::Session;
+use super::wait::now;
 use super::*;
 use bu_damage::run;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -84,7 +85,7 @@ fn flight(newest: Version, suite: u16, identity: Option<&Identity>) -> Vec<u8> {
 /// The handshake messages in records that nothing protects.
 fn messages(mut flight: &[u8]) -> Vec<Vec<u8>> {
     let mut whole = Vec::new();
-    while let Ok(([22, ..], body)) = record::frame(&mut flight, |_| ()) {
+    while let Ok(([22, ..], body)) = now(record::frame(&mut flight, |_| ())) {
         whole.extend(body);
     }
     let mut out = Vec::new();

@@ -291,7 +291,7 @@
       "path": "unsupported-directive",
       "kind": "file",
       "mode": "0644",
-      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { proxy_pass https://127.0.0.1; }\n    }\n}\n"
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { fastcgi_pass 127.0.0.1:9000; }\n    }\n}\n"
     },
     {
       "path": "unsupported-word",
@@ -370,6 +370,12 @@
       "kind": "file",
       "mode": "0644",
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location ~ x { proxy_pass http://127.0.0.1:1/y; }\n    }\n}\n"
+    },
+    {
+      "path": "proxy-verify-without-authorities",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    proxy_ssl_verify on;\n    server {\n        listen 127.0.0.1:18099;\n        location / { proxy_pass https://127.0.0.1:1; }\n    }\n}\n"
     },
     {
       "path": "proxy-without-a-scheme",

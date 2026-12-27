@@ -5,13 +5,18 @@
 //! that no shell sends: one that becomes a conversation, and one whose body stops for a moment
 //! when exactly the buffer is full. And requests that could reach such a server as two, or
 //! without their body.
-use bu_tls::{Client, Settings, Trust};
+use bu_tls::{
+    server::{self, Site, Sites},
+    Client, Identity, Settings, Trust,
+};
 use std::{
+    cell::RefCell,
     fs,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     path::Path,
     process::{Child, Command, Stdio},
+    rc::Rc,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -483,7 +488,8 @@ fn a_server_behind_gets_requests_whole() {
         "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; http2 on;
         limit_req_zone $server_port zone=slow:1m rate=2r/s; client_max_body_size 1k;
         client_body_temp_path bodies; proxy_temp_path answers; proxy_set_header Host x;
-        proxy_http_version 1.1;
+        proxy_http_version 1.1; map $upstream_addr $turns {{ '' GET; default PUT; }}
+        map $request_body $patches {{ hello PATCH; default POST; }}
         server {{ listen 127.0.0.1:{port}; root .; error_page 400 413 /page;
         location / {{ proxy_pass http://{to}; }}
         location /files {{ try_files $uri /app?q=$uri; }}
@@ -492,6 +498,11 @@ fn a_server_behind_gets_requests_whole() {
         proxy_pass http://{to}; }}
         location /small {{ client_max_body_size 5; error_page 413 = @other; }}
         location /wrong {{ return 400; error_page 400 = @other; }}
+        location /files/ {{ alias ./; error_page 416 = @post; }}
+        location @post {{ proxy_method POST; proxy_pass http://{to}; }}
+        location /turns {{ client_max_body_size 5; error_page 413 = @turns; }}
+        location @turns {{ proxy_method $turns; proxy_pass http://{to}; }}
+        location /patches {{ proxy_method $patches; proxy_pass http://{to}; }}
         location @other {{ proxy_pass http://{to}; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
@@ -511,7 +522,11 @@ fn a_server_behind_gets_requests_whole() {
         let mut other = loop {
             match behind.accept() {
                 Ok((other, _)) => break other,
-                Err(_) => assert!(start.elapsed() < Duration::from_secs(10), "no request"),
+                Err(_) => assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "no request for {}",
+                    parts[0].escape_ascii()
+                ),
             }
             std::thread::sleep(Duration::from_millis(10));
         };
@@ -589,12 +604,175 @@ fn a_server_behind_gets_requests_whole() {
         format!("PUT /wrong {head}Content-Length: 5\r\n\r\nhello")
     );
 
+    // A body of no bytes cannot be lost, so what comes for a bad range can use any method.
+    let request =
+        b"GET /files/pid HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nRange: bytes=99-\r\n\r\n";
+    let (_, got) = send(&[request], ok);
+    assert!(got.starts_with("POST /files/pid HTTP/1.1\r\n"), "{got}");
+    // The method of the check is that of the request, whatever proxy_method says a second time.
+    let request = b"POST /turns HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nhello";
+    let (_, got) = send(&[request], ok);
+    assert_eq!(got, format!("GET /turns {head}\r\n"));
+    // Where the body is whole, it has a say in the method, even if it comes later.
+    let request = b"POST /patches HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n";
+    let (_, got) = send(&[request, b"hello"], ok);
+    assert!(got.starts_with("PATCH /patches HTTP/1.1\r\n"), "{got}");
+
     // Two fields of cookies in frames, and an empty SETTINGS frame ahead of them.
     let mut frames = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0".to_vec();
     frames.extend(b"\0\0\x12\x01\x05\0\0\0\x01\x82\x86\x84\x41\x01x");
     frames.extend(b"\x0f\x11\x03a=1\x0f\x11\x03b=2");
     let (_, got) = send(&[&frames], ok);
     assert_eq!(got, format!("GET / {head}cookie: a=1; b=2\r\n\r\n"));
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A connection to a server that nobody checked, or its session, is not for a location that wants
+/// the server checked. The original shares both. And a session with one certificate of this side
+/// is not for the next one in the same file.
+#[test]
+fn a_server_that_was_not_checked_is_checked_where_it_has_to_be() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-checked-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let input = concat!(env!("CARGO_MANIFEST_DIR"), "/../batteries/web-server/input");
+    let copy = |from: &str, to: &str| {
+        for kind in ["pem", "key"] {
+            let from = Path::new(input).join(format!("{from}.{kind}"));
+            fs::copy(from, folder.join(format!("{to}.{kind}"))).unwrap();
+        }
+    };
+    copy("one", "one");
+    copy("two", "two");
+    for version in ["TLSv1.2", "TLSv1.3"] {
+        let [port, behind] = ports();
+        let text = format!(
+            "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+            proxy_ssl_protocols {version}; proxy_http_version 1.1; proxy_set_header Connection '';
+            upstream kept {{ server 127.0.0.1:{behind}; keepalive 4; }}
+            upstream new {{ server 127.0.0.1:{behind}; }}
+            server {{ listen 127.0.0.1:{behind} ssl; ssl_certificate one.pem; ssl_certificate_key one.key; ssl_session_cache shared:s:1m;
+            return 200 '$ssl_protocol $connection_requests $ssl_session_reused'; }}
+            server {{ listen 127.0.0.1:{port}; client_body_temp_path b; proxy_temp_path p;
+            proxy_ssl_name one.test; proxy_ssl_trusted_certificate one.pem;
+            location /open/ {{ proxy_pass https://$arg_to; }}
+            location /plain/ {{ proxy_ssl_certificate one.pem; proxy_ssl_certificate_key one.key;
+            proxy_pass https://$arg_to; }}
+            location /own/ {{ proxy_ssl_certificate $arg_own.pem;
+            proxy_ssl_certificate_key $arg_own.key; proxy_pass https://$arg_to; }}
+            location /right/ {{ proxy_ssl_verify on; proxy_pass https://$arg_to; }}
+            location /name/ {{ proxy_ssl_verify on; proxy_ssl_name two.test; proxy_pass https://$arg_to; }}
+            location /unknown/ {{ proxy_ssl_verify on; proxy_ssl_trusted_certificate two.pem;
+            proxy_pass https://$arg_to; }} }} }}"
+        );
+        fs::write(folder.join("nginx.conf"), text).unwrap();
+        // The files are beside the configuration, wherever that is from here.
+        let check = Command::new(env!("CARGO_BIN_EXE_nginx"))
+            .args(["-t", "-q", "-c", "nginx.conf", "-p"])
+            .arg(folder.file_name().unwrap())
+            .current_dir(folder.parent().unwrap())
+            .status();
+        assert!(check.unwrap().success());
+        let server = Server::new(&folder);
+        wait_for("the start", || {
+            TcpStream::connect(("127.0.0.1", port)).is_ok()
+        });
+        let is = |path: &str, want: &str| {
+            let answer = ask_for(port, path, "").unwrap();
+            let is_so = match want {
+                "502" => answer.starts_with("HTTP/1.1 502 "),
+                _ => answer.ends_with(&format!("\r\n\r\n{version} {want}")),
+            };
+            assert!(is_so, "{version} {path}: {want}: {answer}");
+        };
+        is("/open/?to=kept", "1 .");
+        is("/open/?to=kept", "2 .");
+        is("/open/?to=new", "1 .");
+        is("/open/?to=new", "1 r");
+        for to in ["kept", "new"] {
+            for place in ["name", "unknown", "name", "unknown"] {
+                is(&format!("/{place}/?to={to}"), "502");
+            }
+        }
+        is("/right/?to=kept", "1 .");
+        is("/right/?to=kept", "2 .");
+        is("/right/?to=new", "1 .");
+        is("/right/?to=new", "1 r");
+        is("/open/?to=kept", "3 .");
+        for name in ["one", "two"] {
+            copy(name, "own");
+            is("/own/?to=new&own=own", "1 .");
+            is("/own/?to=new&own=own", "1 r");
+        }
+        drop(server);
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// The end of TLS can come right behind an answer, and long before that of the connection, which
+/// then is no good for a request that goes out only once.
+#[test]
+fn a_server_that_ends_tls_behind_its_answer_gets_no_other_request_there() {
+    struct One(Rc<Site>);
+    impl Sites for One {
+        fn site(&self, _: Option<&[u8]>) -> Option<Rc<Site>> {
+            Some(Rc::clone(&self.0))
+        }
+    }
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-ended-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let behind = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = behind.local_addr().unwrap();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers; proxy_http_version 1.1;
+        proxy_set_header Connection ''; upstream kept {{ server {to}; keepalive 4; }}
+        server {{ listen 127.0.0.1:{port}; location / {{ proxy_pass https://kept; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    let connect = || TcpStream::connect(("127.0.0.1", port));
+    wait_for("the start", || connect().is_ok());
+    let certificate = include_bytes!("../../batteries/web-server/input/one.pem");
+    let key = include_bytes!("../../batteries/web-server/input/one.key");
+    let own = Rc::new(Identity::read(certificate, key).unwrap());
+    let site = One(Rc::new(Site::new(vec![(own, None)])));
+    let limit = Some(Duration::from_secs(10));
+    let mut open = Vec::new();
+    behind.set_nonblocking(true).unwrap();
+    for _ in 0..2 {
+        let mut client = connect().unwrap();
+        client.set_read_timeout(limit).unwrap();
+        write!(client, "POST / HTTP/1.0\r\nContent-Length: 1\r\n\r\nx").unwrap();
+        let other = RefCell::new(None);
+        wait_for("a connection of its own", || {
+            *other.borrow_mut() = behind.accept().ok();
+            other.borrow().is_some()
+        });
+        let (mut other, _) = other.into_inner().unwrap();
+        other.set_nonblocking(false).unwrap();
+        other.set_read_timeout(limit).unwrap();
+        let (mut tls, mut room) = (server::Server::default(), [0; 4096]);
+        while !tls.plain.ends_with(b"\r\n\r\nx") {
+            let count = other.read(&mut room).unwrap();
+            assert!(count > 0);
+            tls.take(&room[..count], &site).unwrap();
+            other.write_all(&tls.out).unwrap();
+            tls.out.clear();
+        }
+        // A long record is read along with what follows it.
+        let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: 9000\r\n\r\n{:9000}", "");
+        tls.send(answer.as_bytes(), answer.len()).unwrap();
+        tls.close();
+        other.write_all(&tls.out).unwrap();
+        open.push(other);
+        let mut answer = String::new();
+        client.read_to_string(&mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+    }
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

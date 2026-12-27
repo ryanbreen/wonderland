@@ -1,0 +1,2 @@
+{prog}: [emerg] no proxy_ssl_trusted_certificate for proxy_ssl_verify
+{prog}: configuration file ./proxy-verify-without-authorities test failed

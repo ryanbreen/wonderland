@@ -109,20 +109,20 @@ impl Stream {
             Self::Local(stream) => stream.as_fd(),
         }
     }
-    pub fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+    pub fn read(&self, bytes: &mut [u8]) -> io::Result<usize> {
         match self {
-            Self::Net(stream) => io::Read::read(stream, bytes),
-            Self::Local(stream) => io::Read::read(stream, bytes),
+            Self::Net(stream) => io::Read::read(&mut &*stream, bytes),
+            Self::Local(stream) => io::Read::read(&mut &*stream, bytes),
         }
     }
     /// Put up to so many bytes behind those that are in `out`.
-    pub fn read_more(&mut self, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
+    pub fn read_more(&self, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
         shell::read_more(self.fd(), out, most)
     }
-    pub fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+    pub fn write(&self, bytes: &[u8]) -> io::Result<usize> {
         match self {
-            Self::Net(stream) => io::Write::write(stream, bytes),
-            Self::Local(stream) => io::Write::write(stream, bytes),
+            Self::Net(stream) => io::Write::write(&mut &*stream, bytes),
+            Self::Local(stream) => io::Write::write(&mut &*stream, bytes),
         }
     }
     /// Say that nothing more comes, while the other end may still send.
@@ -344,8 +344,10 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
                 continue;
             }
             ("bind", None) => (),
-            // Only Linux has a call for either.
-            ("deferred", None) | ("fastopen", Some(_)) if !cfg!(target_os = "linux") => {
+            // Only these have a call for either.
+            ("deferred", None) | ("fastopen", Some(_))
+                if !cfg!(any(target_os = "linux", target_os = "breenix")) =>
+            {
                 return Err(format!(
                     "the \"{name}\" parameter of the \"listen\" directive is not supported on this platform"
                 ));
@@ -519,10 +521,12 @@ pub fn open(
 }
 
 fn backlog(options: &Options) -> i32 {
-    options.backlog.unwrap_or(match cfg!(target_os = "linux") {
-        true => 511,
-        false => -1,
-    })
+    options.backlog.unwrap_or(
+        match cfg!(any(target_os = "linux", target_os = "breenix")) {
+            true => 511,
+            false => -1,
+        },
+    )
 }
 fn bind(
     address: &Address,
@@ -588,7 +592,7 @@ fn prepare(fd: &OwnedFd, address: SocketAddr, options: &Options) -> io::Result<(
             }
         }
     }
-    if options.deferred && cfg!(target_os = "linux") {
+    if options.deferred {
         socket::set_bytes(fd.as_fd(), DEFER.0, DEFER.1, &1i32.to_ne_bytes())?;
     }
     if let Some(length) = options.fast_open {

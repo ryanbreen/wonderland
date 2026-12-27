@@ -4,12 +4,13 @@ use crate::{
     body::Intake,
     conf::*,
     log::{cause, failure, shown},
+    outward::trouble,
     proxy::{framing, next, Framing, Head, Pass, Target},
     request::Length,
     serve::{Exchange, Outcome},
     spool::Spool,
     units,
-    upstream::{Choice, Net, Socket, Use},
+    upstream::{Choice, Net, Socket, Start, Use},
 };
 use bu_sys::events::Interest;
 use std::{
@@ -39,6 +40,8 @@ enum Stage {
     /// The body of the request has to be here first.
     Body,
     Connect,
+    /// The connection is there, and TLS begins.
+    Greet,
     Talk,
     /// The head of the answer went on, and its body follows.
     Relay,
@@ -47,6 +50,13 @@ enum Stage {
     /// All of the answer is here, or no more of it comes.
     Over,
     Broken,
+}
+
+impl Stage {
+    /// Whether the server may have some of the request.
+    fn has_request(self) -> bool {
+        !matches!(self, Self::Body | Self::Connect | Self::Greet)
+    }
 }
 
 /// The largest part that is read or written at once.
@@ -82,11 +92,13 @@ pub struct Relay {
     /// Whether proxy_limit_rate lets the server wait until then.
     is_paused: bool,
     tries: usize,
-    is_idempotent: bool,
     /// Whether the next attempt is the first one for its URI.
     is_first: bool,
     /// Whether the body of the request goes on while it comes in, and is not kept.
     is_streamed: bool,
+    /// Empty until the request begins, unless the loss of its body settled it before.
+    method: Vec<u8>,
+    is_idempotent: bool,
     is_head: bool,
     /// Whether the request asks for another protocol.
     upgrades: bool,
@@ -109,6 +121,8 @@ pub struct Relay {
     pub spool: Spool,
     is_buffered: bool,
     rate: u64,
+    /// Whether the server ended a conversation.
+    pub has_ended: bool,
 }
 
 /// Why an attempt fails.
@@ -134,6 +148,7 @@ fn timed_out() -> String {
     format!("upstream timed out ({})", cause(&error))
 }
 const BAD_CHUNKS: &str = "upstream sent invalid chunked response";
+const HANDSHAKE: &str = " while SSL handshaking to upstream";
 const READS_HEAD: &str = "reading response header from upstream";
 
 impl Exchange {
@@ -144,20 +159,17 @@ impl Exchange {
             Err(code) => return Outcome::Status(code),
         };
         let settings = self.settings();
-        let method = self.upstream_method(&settings);
-        if let Err(code) = self.have_body(&method) {
-            return Outcome::Status(code);
-        }
+        let method = match self.have_body(&settings) {
+            Ok(method) => method.unwrap_or_default(),
+            Err(code) => return Outcome::Status(code),
+        };
         self.has_upload = true;
         self.upload.rewind();
         let is_buffered = settings.proxy_buffering;
         let now = Instant::now();
         self.upstream = Some(Box::new(Relay {
             net: None,
-            choice: Choice {
-                key: self.choice_key(&target.group.way),
-                ..Choice::default()
-            },
+            choice: Choice::default(),
             pass: Rc::clone(pass),
             target,
             number: None,
@@ -173,10 +185,11 @@ impl Exchange {
             until: None,
             is_paused: false,
             tries: 0,
-            is_idempotent: !matches!(&method[..], b"POST" | b"LOCK" | b"PATCH"),
             is_first: true,
             is_streamed: false,
-            is_head: method == b"HEAD",
+            method,
+            is_idempotent: false,
+            is_head: false,
             upgrades: false,
             framing: Framing::None,
             own_body: None,
@@ -191,6 +204,7 @@ impl Exchange {
             spool: Spool::default(),
             is_buffered,
             rate: settings.proxy_limit_rate,
+            has_ended: false,
             settings,
         }));
         // What came while limit_req let the request wait can be more than has room.
@@ -318,6 +332,7 @@ impl Exchange {
     pub fn doing(&self) -> &'static str {
         match self.upstream.as_ref().map(|own| own.stage) {
             Some(Stage::Connect) => " while connecting to upstream",
+            Some(Stage::Greet) => HANDSHAKE,
             Some(Stage::Talk) => " while sending request to upstream",
             Some(Stage::Relay) => " while reading upstream",
             _ => "",
@@ -344,25 +359,28 @@ fn have_buffer(net: &Option<Rc<Net>>, buffer: &mut Vec<u8>) {
         *buffer = net.buffer();
     }
 }
-/// Whether an Upgrade field names a protocol, and none that the other one lacks: RFC 9110
-/// section 7.8.
-fn is_among(chosen: Option<&[u8]>, asked: Option<&[u8]>) -> bool {
-    let names = |list: Option<&[u8]>| -> Vec<Vec<u8>> {
-        let names = list.unwrap_or_default().split(|byte| *byte == b',');
-        let names = names.map(|name| name.trim_ascii().to_ascii_lowercase());
-        names.filter(|name| !name.is_empty()).collect()
-    };
-    let (chosen, asked) = (names(chosen), names(asked));
+/// The protocols that all the Upgrade fields name: RFC 9110 sections 5.3 and 7.8.
+fn protocols<'a>(fields: impl Iterator<Item = (&'a [u8], &'a [u8])>) -> Vec<Vec<u8>> {
+    let own = fields.filter(|(name, _)| name.eq_ignore_ascii_case(b"upgrade"));
+    let names = own.flat_map(|(_, list)| list.split(|byte| *byte == b','));
+    let names = names.map(|name| name.trim_ascii().to_ascii_lowercase());
+    names.filter(|name| !name.is_empty()).collect()
+}
+/// Whether a server chose a protocol, and none that the client did not ask for.
+fn is_among(chosen: &[Vec<u8>], asked: &[Vec<u8>]) -> bool {
     !chosen.is_empty() && chosen.iter().all(|name| asked.contains(name))
 }
 #[test]
 fn a_protocol_that_was_asked_for() {
-    let is_right =
-        |chosen: &str, asked: &str| is_among(Some(chosen.as_bytes()), Some(asked.as_bytes()));
-    assert!(is_right("WebSocket", "h2c, websocket"));
-    assert!(!is_right("h2c", "websocket"));
-    assert!(!is_right("websocket, h2c", "websocket"));
-    assert!(!is_right("", "websocket"));
+    let list =
+        |lines: &[&str]| protocols(lines.iter().map(|line| (&b"Upgrade"[..], line.as_bytes())));
+    let is_right = |chosen: &[&str], asked: &[&str]| is_among(&list(chosen), &list(asked));
+    assert!(is_right(&["WebSocket"], &["h2c, websocket"]));
+    assert!(is_right(&["websocket"], &["h2c", "websocket"]));
+    assert!(!is_right(&["h2c"], &["websocket"]));
+    assert!(!is_right(&["websocket, h2c"], &["websocket"]));
+    assert!(!is_right(&["websocket", "h2c"], &["websocket"]));
+    assert!(!is_right(&[""], &["websocket"]));
 }
 /// Note something of the present attempt.
 fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
@@ -396,7 +414,8 @@ impl Relay {
             if !x.is_uploaded && self.needs_whole(x.request.body) {
                 return None;
             }
-            x.toward = [b"http://", &self.target.group.name[..], &self.target.uri].concat();
+            let scheme = self.target.scheme();
+            x.toward = [scheme, &self.target.group.name[..], &self.target.uri].concat();
             self.begin(x);
             self.net = Some(Rc::clone(net));
             self.number = self.target.group.pick(&mut self.choice);
@@ -419,7 +438,7 @@ impl Relay {
         loop {
             let result = match self.stage {
                 Stage::Connect if self.socket.is_none() => self.connect(x, net, owner),
-                Stage::Connect | Stage::Talk => match self.talk(x) {
+                Stage::Connect | Stage::Greet | Stage::Talk => match self.talk(x) {
                     Ok(Some(head)) => match self.judge(x, head) {
                         Some(outcome) => return Some(outcome),
                         None => Ok(()),
@@ -437,9 +456,16 @@ impl Relay {
             }
         }
     }
-    /// Settle what goes out, now that it is known how much of a body there is.
+    /// Settle what goes out, and what chooses the server, now that variables have the body.
     fn begin(&mut self, x: &mut Exchange) {
         let settings = Rc::clone(&self.settings);
+        // The key comes second, since a map in it can change what $1 stands for.
+        if self.method.is_empty() {
+            self.method = x.upstream_method(&settings);
+        }
+        self.choice.key = x.choice_key(&self.target.group.way);
+        self.is_idempotent = !matches!(&self.method[..], b"POST" | b"LOCK" | b"PATCH");
+        self.is_head = self.method == b"HEAD";
         let own = settings.proxy_set_body.as_ref().map(|body| x.expand(body));
         self.framing = match &own {
             Some(own) => Framing::Length(own.len() as u64),
@@ -467,7 +493,7 @@ impl Relay {
         let shown = address.to_string();
         let colon = if shown.starts_with("unix:") { ":" } else { "" };
         x.toward = [
-            b"http://",
+            self.target.scheme(),
             shown.as_bytes(),
             colon.as_bytes(),
             &self.target.uri,
@@ -479,7 +505,8 @@ impl Relay {
             ..Attempt::default()
         });
         x.upstream_fields.clear();
-        (self.out, self.upgrades) = x.request_head(&settings, &self.target.uri, self.framing);
+        let uri = &self.target.uri;
+        (self.out, self.upgrades) = x.request_head(&settings, &self.method, uri, self.framing);
         (self.gone, self.is_cut) = (0, false);
         self.is_all = matches!(self.framing, Framing::None | Framing::Length(0));
         if let Some(own) = &self.own_body {
@@ -490,13 +517,22 @@ impl Relay {
         (self.is_kept, self.stage) = (false, Stage::Connect);
         self.until = Some(self.began + settings.proxy_connect_timeout);
         let wrong = |text| Failure::new(next::ERROR, Level::Error, text);
-        let ways = x.ways(&settings).map_err(wrong)?;
+        let ways = x.ways(&settings, self.target.is_safe).map_err(wrong)?;
         if let Some((socket, use_)) = group.kept(number, owner, &ways) {
             (self.socket, self.use_, self.is_kept) = (Some(socket), use_, true);
             return Ok(());
         }
-        let opened = Socket::open(net, address, &ways, owner);
-        let (socket, _) = opened.map_err(|error| self.not_connected(&error))?;
+        let mut start = Start::default();
+        if let Some(safety) = &ways.safety {
+            // No other server gets the request without the certificate.
+            start.identity = safety.identity().map_err(|text| Failure {
+                status: 500,
+                ..Failure::new(0, Level::Error, text + " while connecting to upstream")
+            })?;
+            start.slot = group.slot(number, safety, start.identity.as_deref());
+        }
+        let opened = Socket::open(net, address, &ways, start, owner);
+        let socket = opened.map_err(|error| self.not_connected(&error))?;
         self.socket = Some(socket);
         self.use_ = Use {
             since: self.began,
@@ -536,7 +572,7 @@ impl Relay {
                 // What is out of a long request needs no room any more.
                 self.out.drain(..std::mem::take(&mut self.gone));
                 // Nobody asks again for a body that the server gets as it comes.
-                let is_passed = self.is_streamed && self.stage != Stage::Connect;
+                let is_passed = self.is_streamed && self.stage.has_request();
                 if self.framing == Framing::Chunked {
                     let mut body = Vec::new();
                     x.upload.read(&mut body, PART)?;
@@ -559,7 +595,8 @@ impl Relay {
             if self.is_cut || self.gone == self.out.len() {
                 self.out.clear();
                 self.gone = 0;
-                return Ok(self.is_all || self.is_cut);
+                let is_out = socket.flush()? || self.is_cut;
+                return Ok(is_out && (self.is_all || self.is_cut));
             }
             match socket.write(&self.out[self.gone..]) {
                 Ok(count) => {
@@ -570,9 +607,10 @@ impl Relay {
                         attempt.sent += count as u64;
                         attempt.connected.get_or_insert(since);
                     });
-                    if self.stage == Stage::Connect {
-                        self.stage = Stage::Talk;
-                    }
+                    self.stage = match self.stage {
+                        Stage::Connect | Stage::Greet => Stage::Talk,
+                        stage => stage,
+                    };
                     self.until = Some(now + self.settings.proxy_send_timeout);
                     if self.gone == self.out.len() {
                         self.out.clear();
@@ -592,6 +630,14 @@ impl Relay {
             if let Some(Err(error)) = state {
                 return Err(self.not_connected(&error));
             }
+            if self.socket.as_ref().is_some_and(Socket::is_safe) && matches!(state, Some(Ok(true)))
+            {
+                self.stage = Stage::Greet;
+                self.until = Some(Instant::now() + self.settings.proxy_connect_timeout);
+            }
+        }
+        if self.stage == Stage::Greet && !self.greet()? {
+            return Ok(None);
         }
         let is_sent = match self.push(x) {
             Ok(is_sent) => is_sent,
@@ -630,7 +676,7 @@ impl Relay {
         if self.socket.is_none() {
             return Ok(None);
         }
-        let is_waiting = !is_sent && self.gone == self.out.len();
+        let is_waiting = !is_sent && self.is_out();
         // Time is up for a server that did nothing, and not for one whose client does nothing.
         if is_late(self) && !is_waiting {
             let doing = if is_sent {
@@ -652,6 +698,32 @@ impl Relay {
             false => Interest::Both,
         });
         Ok(None)
+    }
+    /// Whether all that was read of the request is out.
+    fn is_out(&self) -> bool {
+        let is_flushed = |socket: &Socket| socket.flush().unwrap_or(true);
+        self.gone == self.out.len() && self.socket.as_ref().is_none_or(is_flushed)
+    }
+    /// Go on with the handshake of TLS. False means that it is not over.
+    fn greet(&mut self) -> Result<bool, Failure> {
+        let Some(socket) = &mut self.socket else {
+            return Ok(true);
+        };
+        match socket.greet() {
+            Ok(true) => return Ok(true),
+            Ok(false) => (),
+            Err(text) => return Err(Failure::new(next::ERROR, Level::Error, text + HANDSHAKE)),
+        }
+        if self.until.is_some_and(|until| until <= Instant::now()) {
+            let text = timed_out() + HANDSHAKE;
+            return Err(Failure::new(next::TIMEOUT, Level::Error, text));
+        }
+        let is_flushed = socket.flush().unwrap_or(true);
+        self.watch(match is_flushed {
+            true => Interest::Read,
+            false => Interest::Both,
+        });
+        Ok(false)
     }
     fn watch(&mut self, interest: Interest) {
         if let Some(socket) = &mut self.socket {
@@ -711,7 +783,7 @@ impl Relay {
                 }
                 Err(_) if is_unused => return Ok(self.connect_again(x)),
                 Err(error) => {
-                    let text = format!("recv() failed ({}) while {READS_HEAD}", cause(&error));
+                    let text = format!("recv() failed ({}) while {READS_HEAD}", trouble(&error));
                     return Err(Failure::new(next::ERROR, Level::Error, text));
                 }
             }
@@ -732,7 +804,12 @@ impl Relay {
         x.log(failure.level, &failure.text);
         note(x, |attempt| attempt.status = Some(failure.status));
         let doing = failure.text.rfind(" while ").map(|at| &failure.text[at..]);
-        match self.turn_to_next(x, failure.kind, true, doing.unwrap_or_default()) {
+        match self.turn_to_next(
+            x,
+            failure.kind,
+            failure.kind != 0,
+            doing.unwrap_or_default(),
+        ) {
             true => None,
             false => Some(Outcome::Status(failure.status)),
         }
@@ -741,7 +818,7 @@ impl Relay {
     fn turn_to_next(&mut self, x: &mut Exchange, kind: u16, is_bad: bool, doing: &str) -> bool {
         let settings = Rc::clone(&self.settings);
         let group = Rc::clone(&self.target.group);
-        let is_sent = self.stage != Stage::Connect;
+        let is_sent = self.stage.has_request();
         let may_go_on = settings.proxy_next_upstream & kind != 0
             && (self.is_idempotent
                 || !is_sent
@@ -856,7 +933,9 @@ impl Relay {
         reply.has_ranges =
             settings.proxy_force_ranges && head.status == 200 && head.length.is_some();
         if head.status == 101 {
-            let is_asked = is_among(head.field("upgrade"), x.request.field("upgrade"));
+            let fields = head.fields.iter();
+            let chosen = protocols(fields.map(|(name, value)| (&name[..], &value[..])));
+            let is_asked = is_among(&chosen, &protocols(x.request.fields()));
             if x.request.version != 11 || !is_asked || !self.upgrades {
                 let text = "upstream switched to a protocol that nobody asked for";
                 x.log(Level::Error, &(text.to_owned() + &doing));
@@ -934,7 +1013,8 @@ impl Relay {
         };
         self.target.group.leave(number, stage == Stage::Broken);
         let is_all_out = self.is_all && self.gone == self.out.len();
-        if let Some(socket) = socket.filter(|_| self.may_keep && is_all_out) {
+        let is_out = |socket: &Socket| is_all_out && socket.flush().unwrap_or(false);
+        if let Some(socket) = socket.filter(|own| self.may_keep && is_out(own)) {
             let use_ = Use {
                 requests: self.use_.requests + 1,
                 ..self.use_
@@ -1017,7 +1097,7 @@ impl Relay {
                     }
                     self.is_paused = false;
                     self.until = until.or(Some(now + self.settings.proxy_read_timeout));
-                    let is_out = self.is_cut || self.gone == self.out.len();
+                    let is_out = self.is_cut || self.is_out();
                     self.watch(if is_out {
                         Interest::Read
                     } else {
@@ -1026,7 +1106,7 @@ impl Relay {
                     return;
                 }
                 Err(error) => {
-                    let text = format!("recv() failed ({})", cause(&error));
+                    let text = format!("recv() failed ({})", trouble(&error));
                     self.break_off(x, &text);
                 }
             }

@@ -872,6 +872,20 @@
       "fixture": "config"
     },
     {
+      "id": "proxy-verify-without-authorities",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "proxy-verify-without-authorities"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "proxy-without-a-scheme",
       "argv": [
         "-t",

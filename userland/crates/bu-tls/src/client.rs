@@ -146,6 +146,11 @@ pub struct Settings<'a> {
     /// Leave it to the caller to refuse a certificate for another name, which
     /// `named` tells, so that it can say more about it.
     pub unnamed: bool,
+    /// Do not tell the server which name it is asked for (RFC 6066 section 3).
+    pub silent: bool,
+    /// How many certificates may come between that of the server and its authority, for one
+    /// that these settings trust.
+    pub depth: Option<usize>,
     /// Ask for the status of the server's certificate, which `status` tells.
     pub status: bool,
     /// Take this up again if the server still knows it.
@@ -199,6 +204,8 @@ impl Default for Settings<'_> {
             short: false,
             revoked: None,
             unnamed: false,
+            silent: false,
+            depth: None,
             status: false,
             session: None,
             early: None,
@@ -331,13 +338,20 @@ impl<S: Read + Write> std::ops::Deref for Client<S> {
 }
 
 impl<S: Read + Write> Client<S> {
-    pub fn connect(mut stream: S, host: &[u8], settings: &Settings) -> io::Result<Self> {
+    pub fn connect(stream: S, host: &[u8], settings: &Settings) -> io::Result<Self> {
+        wait::now(Self::begin(stream, host, settings))
+    }
+    /// The same for a stream that does not block. Whenever more has to come first, the future
+    /// is pending, and it wakes nobody: poll it again once there is something to read. All that
+    /// goes out is written at once, so the stream has to take it even if it cannot send it yet.
+    pub async fn begin(mut stream: S, host: &[u8], settings: &Settings<'_>) -> io::Result<Self> {
         let mut hs = Handshake {
             older: settings.newest == Version::Tls12,
             watch: settings.watch.cloned(),
             ..Handshake::default()
         };
-        let agreed = Self::agree(&mut stream, &mut hs, host, settings).inspect_err(|error| {
+        let agreed = Self::agree(&mut stream, &mut hs, host, settings).await;
+        let agreed = agreed.inspect_err(|error| {
             if let Some(code) = Fault::answer(error) {
                 let _ = hs.refuse(&mut stream, code);
             }
@@ -348,11 +362,11 @@ impl<S: Read + Write> Client<S> {
         client.watch = settings.watch.cloned();
         Ok(client)
     }
-    fn agree(
+    async fn agree(
         stream: &mut S,
         hs: &mut Handshake,
         host: &[u8],
-        settings: &Settings,
+        settings: &Settings<'_>,
     ) -> io::Result<older::Agreed> {
         let groups = exchange::offered(settings);
         let schemes = schemes(settings);
@@ -442,7 +456,7 @@ impl<S: Read + Write> Client<S> {
             hs.say(stream, 1, &hs.log)?;
         }
         let jury = Jury::call(settings, hs.ahead)?;
-        let mut hello = hs.next(stream, None, 2)?;
+        let mut hello = hs.next(stream, None, 2).await?;
         let reply = Reply::parse(&hello[4..])?;
         if !settings.takes(reply.suite) {
             return Err(invalid("the server chose a suite that was not offered"));
@@ -462,7 +476,7 @@ impl<S: Read + Write> Client<S> {
             // Without a login, a suite that needs one proves nothing.
             ensure(settings.older().any(|suite| suite.id == reply.suite))?;
             let both = (&reply, &own_random);
-            return older::handshake(stream, hs, both, &groups, host, settings, &jury);
+            return older::handshake(stream, hs, both, &groups, host, settings, &jury).await;
         }
         ensure(offer.modern && hs.pending.is_empty())?;
         let mut ticket = ticket;
@@ -488,7 +502,7 @@ impl<S: Read + Write> Client<S> {
             stream.flush()?;
             hs.log = retried(retry.suite.bits, &hs.log, &hello, &again);
             promised = Some(retry.suite);
-            hello = hs.next(stream, None, 2)?;
+            hello = hs.next(stream, None, 2).await?;
             ensure(hs.pending.is_empty())?;
         }
         let reply = Reply::parse(&hello[4..])?;
@@ -508,7 +522,7 @@ impl<S: Read + Write> Client<S> {
         keys.server.watch.clone_from(&hs.watch);
 
         let offered = settings.protocols;
-        let (protocol, taken) = Self::extensions(stream, hs, &mut keys, offered)?;
+        let (protocol, taken) = Self::extensions(stream, hs, &mut keys, offered).await?;
         // A server takes early data only with the ticket that goes with it.
         let sound = ticket.is_some_and(|t| t.suite == suite && t.protocol == protocol);
         ensure(!taken || early.is_some() && sound)?;
@@ -521,9 +535,9 @@ impl<S: Read + Write> Client<S> {
             (shown, None, Vec::new())
         } else {
             let server = &mut keys.server;
-            Self::certified(stream, hs, server, &mut requested, host, settings, &jury)?
+            Self::certified(stream, hs, server, &mut requested, host, settings, &jury).await?
         };
-        let finished = hs.next(stream, Some(&mut keys.server), 20)?;
+        let finished = hs.next(stream, Some(&mut keys.server), 20).await?;
         ensure(hs.pending.is_empty() && ct_eq(&finished[4..], &keys.server.finished(&hs.log)))?;
         hs.log.extend(finished);
         let (tx, rx) = keys.application(&hs.log);
@@ -574,25 +588,25 @@ impl<S: Read + Write> Client<S> {
     }
     /// Read the server's certificates and its proof that they are its own, and
     /// tell the scheme of that, and the certificates up to an authority.
-    fn certified(
+    async fn certified(
         stream: &mut S,
         hs: &mut Handshake,
         keys: &mut Traffic,
         requested: &mut Option<Vec<u8>>,
         host: &[u8],
-        settings: &Settings,
-        jury: &Jury,
+        settings: &Settings<'_>,
+        jury: &Jury<'_>,
     ) -> io::Result<(Shown, Option<u16>, Vec<Vec<u8>>)> {
-        let mut certs = hs.next_one_of(stream, Some(keys), &[11, 13])?;
+        let mut certs = hs.next_one_of(stream, Some(keys), &[11, 13]).await?;
         if certs[0] == 13 {
             *requested = Some(request(&certs[4..])?);
             hs.log.extend(certs);
-            certs = hs.next(stream, Some(keys), 11)?;
+            certs = hs.next(stream, Some(keys), 11).await?;
         }
         let shown = Shown::modern(&certs[4..], settings.status)?;
         let path = jury.trusted(&shown.chain, host, settings, true)?;
         hs.log.extend(certs);
-        let verify = hs.next(stream, Some(keys), 15)?;
+        let verify = hs.next(stream, Some(keys), 15).await?;
         let past = (keys.suite.bits, &hs.log[..]);
         let scheme = proven(&verify[4..], &shown.chain, settings, past)?;
         hs.log.extend(&verify);
@@ -617,13 +631,13 @@ impl<S: Read + Write> Client<S> {
     }
     /// Read EncryptedExtensions, and return the protocol it chose, and whether
     /// the server took the early data.
-    fn extensions(
+    async fn extensions(
         stream: &mut S,
         hs: &mut Handshake,
         keys: &mut Schedule,
         offered: &[&[u8]],
     ) -> io::Result<(Option<Vec<u8>>, bool)> {
-        let ee = hs.next(stream, Some(&mut keys.server), 8)?;
+        let ee = hs.next(stream, Some(&mut keys.server), 8).await?;
         let mut body = &ee[4..];
         let mut ext = vector(&mut body, 2)?;
         ensure(body.is_empty())?;
@@ -692,6 +706,11 @@ impl<S: Read + Write> Client<S> {
     pub fn buffered(&self) -> bool {
         !self.plain.is_empty()
     }
+    /// Whether something came that the stream does not tell of any more: data that nobody read, a
+    /// part of a record, or the end.
+    pub fn holds(&self) -> bool {
+        self.buffered() || self.closed || !self.next.is_empty()
+    }
     pub fn get_ref(&self) -> &S {
         &self.stream
     }
@@ -704,6 +723,33 @@ impl<S: Read + Write> Client<S> {
     pub fn quiet(&mut self) -> bool {
         let waits = self.read(&mut [0]).is_err_and(|e| e.kind() == WouldBlock);
         waits && self.next.is_empty()
+    }
+    /// Put data behind that which is in `out`, up to so many bytes. As with `read`, none is the
+    /// end.
+    pub fn pull(&mut self, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
+        if most > 0 {
+            self.wait()?;
+        }
+        let size = most.min(self.plain.len());
+        out.extend(&self.raw[self.plain.start..][..size]);
+        self.plain.start += size;
+        Ok(size)
+    }
+    /// Read until there is data, or the end.
+    fn wait(&mut self) -> io::Result<()> {
+        ensure(!self.failed)?;
+        let mut idle = 0;
+        while !self.closed && !self.buffered() {
+            idle += 1;
+            ensure(idle <= IDLE)?;
+            let arrived = self.arrive();
+            // A pause does no harm, as the part that arrived is kept.
+            self.failed = !arrived.as_ref().is_err_and(|e| e.kind() == WouldBlock);
+            arrived?;
+            self.refill()?;
+            self.failed = false;
+        }
+        Ok(())
     }
     /// Read up to the end of the next record. After WouldBlock, another call
     /// goes on from there.
@@ -914,16 +960,8 @@ pub(super) fn request(mut body: &[u8]) -> io::Result<Vec<u8>> {
 impl<S: Read + Write> Read for Client<S> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         ensure(!self.failed)?;
-        let mut idle = 0;
-        while !out.is_empty() && !self.closed && !self.buffered() {
-            idle += 1;
-            ensure(idle <= IDLE)?;
-            let arrived = self.arrive();
-            // A pause does no harm, as the part that arrived is kept.
-            self.failed = !arrived.as_ref().is_err_and(|e| e.kind() == WouldBlock);
-            arrived?;
-            self.refill()?;
-            self.failed = false;
+        if !out.is_empty() {
+            self.wait()?;
         }
         let size = out.len().min(self.plain.len());
         out[..size].copy_from_slice(&self.raw[self.plain.start..][..size]);

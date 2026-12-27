@@ -3,6 +3,7 @@
 //! deliberately public and self-signed. Never put this in a trust store.
 use super::exchange::{Secrets, X25519};
 use super::hello::*;
+use super::wait::now;
 use super::*;
 use std::{net::TcpStream, sync::Mutex, time::Instant};
 
@@ -394,7 +395,7 @@ impl<S: Read + Write> Server<S> {
 impl<S: Read + Write> Read for Server<S> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         while !self.closed && self.pending.position() as usize == self.pending.get_ref().len() {
-            match self.rx.recv(&mut self.stream, false)? {
+            match now(self.rx.recv(&mut self.stream, false))? {
                 (23, data) => self.pending = io::Cursor::new(data),
                 (21, data) if data == [1, 0] => self.closed = true,
                 (21, data) => return Err(alert(&data)),
@@ -437,7 +438,7 @@ fn known(chain: &[Vec<u8>], modern: bool, body: &[u8], message: &[u8]) -> io::Re
 pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     ensure(stream.local()?)?;
     let mut hs = Handshake::default();
-    hs.log = hs.next(&mut stream, None, 1)?;
+    hs.log = now(hs.next(&mut stream, None, 1))?;
     let mut client = offer(&hs.log[4..])?;
     let own = match &client.host[..] {
         host if host.ends_with(FORGER) => forged(),
@@ -469,13 +470,13 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
         stream.write_all(&[20, 3, 3, 0, 1, 1])?;
         // Early data comes before the answer, and no longer counts.
         while std::mem::take(&mut ahead) {
-            let (header, data) = frame(&mut stream, |_| ())?;
+            let (header, data) = now(frame(&mut stream, |_| ()))?;
             match header[0] {
                 20 | 23 => ahead = true,
                 _ => hs.pending.extend(data),
             }
         }
-        let again = hs.next(&mut stream, None, 1)?;
+        let again = now(hs.next(&mut stream, None, 1))?;
         let first = client;
         ensure(first.ticket.is_some() || !first.early)?;
         client = offer(&again[4..])?;
@@ -552,7 +553,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     let mut data = Vec::new();
     if let Some(mut early) = early {
         loop {
-            match early.recv(&mut stream, true)? {
+            match now(early.recv(&mut stream, true))? {
                 (23, part) => data.extend(part),
                 (22, end) if end == [5, 0, 0, 0] => break hs.log.extend(end),
                 _ => return Err(invalid("unexpected early record")),
@@ -561,32 +562,29 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     } else if ahead {
         // Pass over what these keys do not open (section 4.2.10).
         loop {
-            let (header, body) = frame(&mut stream, |_| ())?;
+            let (header, body) = now(frame(&mut stream, |_| ()))?;
             let raw = [&header[..], &body].concat();
             let secret = keys.client.secret.clone().unwrap_or_default();
-            if header[0] == 23
-                && Traffic::new(suite, secret)
-                    .recv(&mut &raw[..], true)
-                    .is_ok()
-            {
-                break hs.pending = keys.client.recv(&mut &raw[..], true)?.1;
+            let opens = || now(Traffic::new(suite, secret).recv(&mut &raw[..], true)).is_ok();
+            if header[0] == 23 && opens() {
+                break hs.pending = now(keys.client.recv(&mut &raw[..], true))?.1;
             }
         }
     }
     let mut proven = false;
     if site.asks && !resumed {
-        let cert = hs.next(&mut stream, Some(&mut keys.client), 11)?;
+        let cert = now(hs.next(&mut stream, Some(&mut keys.client), 11))?;
         let Shown { chain, .. } = Shown::modern(&cert[4..], false)?;
         hs.log.extend(cert);
         if !chain.is_empty() {
-            let verify = hs.next(&mut stream, Some(&mut keys.client), 15)?;
+            let verify = now(hs.next(&mut stream, Some(&mut keys.client), 15))?;
             let text = signed("client", suite.bits, &hs.log);
             known(&chain, true, &verify[4..], &text)?;
             hs.log.extend(verify);
             proven = true;
         }
     }
-    let finish = hs.next(&mut stream, Some(&mut keys.client), 20)?;
+    let finish = now(hs.next(&mut stream, Some(&mut keys.client), 20))?;
     ensure(ct_eq(&finish[4..], &keys.client.finished(&hs.log)))?;
     hs.log.extend(finish);
     if let Some(keep) = site.keep {
@@ -708,9 +706,9 @@ fn accept_older<S: Local>(
         let own = message(20, &own);
         tx.send(&mut stream, 22, &own)?;
         hs.log.extend(own);
-        let (header, data) = frame(&mut stream, |_| ())?;
+        let (header, data) = now(frame(&mut stream, |_| ()))?;
         ensure(header[0] == 20 && data == [1])?;
-        let finish = hs.next(&mut stream, Some(&mut rx), 20)?;
+        let finish = now(hs.next(&mut stream, Some(&mut rx), 20))?;
         let want = older::finished(suite.bits, &kept.secret, "client", &hs.log);
         ensure(ct_eq(&finish[4..], &want))?;
         return Ok(Server {
@@ -797,11 +795,11 @@ fn accept_older<S: Local>(
 
     let mut chain = Vec::new();
     if asks {
-        let cert = hs.next(&mut stream, None, 11)?;
+        let cert = now(hs.next(&mut stream, None, 11))?;
         chain = Shown::read(&cert[4..], false, false)?.chain;
         hs.log.extend(cert);
     }
-    let exchange = hs.next(&mut stream, None, 16)?;
+    let exchange = now(hs.next(&mut stream, None, 16))?;
     let mut body = &exchange[4..];
     let shared = match (suite.by, &host) {
         (_, Some(host)) => host.shared(&prime, vector(&mut body, 2)?),
@@ -821,15 +819,15 @@ fn accept_older<S: Local>(
     let log = extended.then_some(&hs.log[..]);
     let master = older::master(bits, &shared, log, &client.random, &random);
     if !chain.is_empty() {
-        let verify = hs.next(&mut stream, None, 15)?;
+        let verify = now(hs.next(&mut stream, None, 15))?;
         known(&chain, false, &verify[4..], &hs.log)?;
         hs.log.extend(verify);
     }
     let randoms = [&random[..], &client.random].concat();
     let (mut rx, mut tx) = Traffic::older(suite, &master, &randoms, outside);
-    let (header, data) = frame(&mut stream, |_| ())?;
+    let (header, data) = now(frame(&mut stream, |_| ()))?;
     ensure(header[0] == 20 && data == [1])?;
-    let finish = hs.next(&mut stream, Some(&mut rx), 20)?;
+    let finish = now(hs.next(&mut stream, Some(&mut rx), 20))?;
     let want = older::finished(bits, &master, "client", &hs.log);
     ensure(ct_eq(&finish[4..], &want))?;
     hs.log.extend(finish);
@@ -891,6 +889,7 @@ mod tests {
     use super::exchange::{P256, P384};
     use super::*;
     use std::{
+        future::Future,
         net::{Ipv4Addr, TcpListener},
         sync::Arc,
     };
@@ -1059,12 +1058,12 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let mut stream = listener.accept().unwrap().0;
             let mut hs = Handshake::default();
-            hs.next(&mut stream, None, 1).unwrap();
+            now(hs.next(&mut stream, None, 1)).unwrap();
             let suite = *OLDER.iter().find(|suite| suite.id == 0xc020).unwrap();
             let own = hello(&[7; 32], &[], suite, &extension(0xff01, &[0]));
             plain(&mut stream, &own).unwrap();
             // The alert: illegal parameter.
-            assert_eq!(frame(&mut stream, |_| ()).unwrap().1, [2, 47]);
+            assert_eq!(now(frame(&mut stream, |_| ())).unwrap().1, [2, 47]);
         });
         let settings = Settings {
             trust: Trust::Anyone,
@@ -1140,6 +1139,67 @@ mod tests {
             assert!(!pin::matches(wrong, &key));
         }
         assert!(!pin::matches(hash, b""));
+    }
+
+    /// A stream that gives a few bytes at a time, and in between has none.
+    struct Slow(TcpStream, bool);
+    impl Read for Slow {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            self.1 = !self.1;
+            if self.1 {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            let few = out.len().min(3);
+            self.0.read(&mut out[..few])
+        }
+    }
+    impl Write for Slow {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            self.0.write(data)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.0.flush()
+        }
+    }
+    #[test]
+    fn a_handshake_can_wait_anywhere() {
+        for newest in [Version::Tls13, Version::Tls12] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let served = std::thread::spawn(move || {
+                let site = Site {
+                    newest,
+                    ..Site::default()
+                };
+                answer(accept(listener.accept().unwrap().0, &site).unwrap()).unwrap()
+            });
+            let settings = Settings {
+                trust: Trust::Anyone,
+                ..Settings::default()
+            };
+            let slow = Slow(socket, false);
+            let mut greeting = std::pin::pin!(Client::begin(slow, b"127.0.0.1", &settings));
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            let mut waits = 0;
+            let mut client = loop {
+                match greeting.as_mut().poll(&mut context) {
+                    std::task::Poll::Ready(client) => break client.unwrap(),
+                    std::task::Poll::Pending => waits += 1,
+                }
+            };
+            assert!(waits > 100);
+            client.write_all(b"GET /secure HTTP/1.1\r\n\r\n").unwrap();
+            let mut data = Vec::new();
+            loop {
+                match client.pull(&mut data, 5) {
+                    Ok(0) => break,
+                    Ok(count) => assert!(count <= 5),
+                    Err(error) => assert_eq!(error.kind(), io::ErrorKind::WouldBlock),
+                }
+            }
+            assert!(data.ends_with(b"\r\n\r\ntls\n"));
+            served.join().unwrap();
+        }
     }
 
     /// What waits on a connection between two requests.

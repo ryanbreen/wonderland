@@ -100,8 +100,9 @@ fn tell(config: &Config, clock: &Clock, level: Level, text: &str) {
     );
 }
 /// Find the place of this process's name. Each child of fork() has to, so this cannot come before
-/// the keys are read. With keys in its memory, Linux lets only root find it. Another user may for
+/// the keys are read. With keys in its memory, only root can find it. Another user may for
 /// this moment, when other processes of that user could look in too: they can read the same files.
+/// nginx(8) says so.
 fn title(config: &Config) -> bu_sys::Title {
     let is_barred = config.has_keys && bu_sys::user_ids().1 != 0;
     if is_barred {
