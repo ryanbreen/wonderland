@@ -13,10 +13,11 @@ use servers::{Choice, Refers, IANA};
 use std::{
     env,
     ffi::OsString,
-    io::{self, BufReader, Write},
+    io::{self, BufReader, IsTerminal, Read, Write},
+    net::TcpStream,
     os::unix::ffi::{OsStrExt, OsStringExt},
     process::ExitCode,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const HELP: &str = "\
@@ -59,8 +60,24 @@ const FLAGS: [&str; 14] = [
 ];
 const VALUES: [&str; 7] = ["g", "i", "q", "s", "t", "T", "v"];
 
-/// How long to wait for a connection, and for more of an answer.
+/// How long one server may take, from the connection to the end of its answer.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// An answer that has to end in time. A limit on each read alone would let a
+/// server that sends a little at a time go on for as long as it likes.
+struct Limited(TcpStream, Instant);
+impl Read for Limited {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.0.set_read_timeout(Some(left(self.1)?))?;
+        self.0.read(out)
+    }
+}
+fn left(end: Instant) -> io::Result<Duration> {
+    match end.saturating_duration_since(Instant::now()) {
+        Duration::ZERO => Err(io::ErrorKind::TimedOut.into()),
+        left => Ok(left),
+    }
+}
 
 #[derive(Default)]
 struct Settings {
@@ -211,6 +228,8 @@ struct Session<'a> {
     object: String,
     utf8: bool,
     japanese: bool,
+    /// Whether the answers go to a terminal.
+    terminal: bool,
     out: &'a mut dyn Write,
 }
 impl Session<'_> {
@@ -250,7 +269,6 @@ impl Session<'_> {
                 // An answer names another server, and that one's names no third.
                 let refers = match how {
                     How::Referred => Refers::No,
-                    _ if self.settings.stay => Refers::No,
                     _ => servers::refers(&host, &self.object, chosen),
                 };
                 (question, refers)
@@ -283,20 +301,20 @@ impl Session<'_> {
         };
         let addresses =
             reason.or_else(|reason| say(format!("getaddrinfo({host}): {reason}"), 2))?;
+        let end = Instant::now() + PATIENCE;
         let connected = bu_inet::try_addresses(&addresses, |address| {
-            bu_inet::connect(address, Some(PATIENCE))
+            bu_inet::connect(address, Some(left(end)?))
         });
         let failed = |call: &str, error: io::Error| {
             let timeout = matches!(
                 error.kind(),
                 io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
             );
-            let reason = if timeout {
-                "Connection timed out".into()
-            } else {
-                bu_diag::file_error(&error)
+            let text = match timeout {
+                true => "Timeout.".into(),
+                false => format!("{call}: {}", bu_diag::file_error(&error)),
             };
-            Stop::Say(format!("{call}: {reason}"), 2)
+            Stop::Say(text, 2)
         };
         let mut stream = connected.map_err(|error| failed("connect", error))?;
         let line = [question.as_bytes(), b"\r\n"].concat();
@@ -307,13 +325,15 @@ impl Session<'_> {
             hide: self.settings.hide,
             utf8: self.utf8,
             japanese: matches!(&*host, "whois.nic.ad.jp" | "whois.jprs.jp"),
+            terminal: self.terminal,
         };
         let mut nowhere = io::sink();
         let out = match how {
             How::Top(_) => &mut nowhere,
             _ => &mut *self.out,
         };
-        let found = answer::copy(BufReader::new(stream), &shown, refers, out)?;
+        let answer = BufReader::new(Limited(stream, end));
+        let found = answer::copy(answer, &shown, refers, out)?;
         self.out.flush()?;
         found.map(Some).map_err(|error| failed("read", error))
     }
@@ -326,17 +346,22 @@ impl Session<'_> {
         let (host, _) = split(server);
         let refers = match how {
             How::Start => Refers::Iana,
-            _ if self.settings.stay => Refers::No,
             _ => servers::refers(host, &self.object, how != How::Named),
         };
         let next = found.filter(|next| !split(next).0.eq_ignore_ascii_case(host));
+        // An answer without another server is that of a name that is free.
+        if refers == Refers::Registrar && next.as_ref().is_none_or(String::is_empty) {
+            return Ok(Some(1));
+        }
+        if self.settings.stay && how != How::Start {
+            return Ok(Some(0));
+        }
         match (refers, next) {
-            (Refers::Registrar | Refers::Iana, None) => return Ok(Some(1)),
+            (Refers::Iana, None) => return Ok(Some(1)),
             (_, None) => return Ok(Some(0)),
-            // An empty name is that of a registrar without a server.
             (_, Some(next)) if next.is_empty() => return Ok(Some(0)),
             (_, Some(next)) => {
-                if refers == Refers::Registry {
+                if matches!(refers, Refers::Registry | Refers::Perhaps) {
                     writeln!(self.out, "\n\nFound a referral to {next}.\n")?;
                 }
                 self.ask(&next, How::Referred)?;
@@ -478,6 +503,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             object,
             utf8,
             japanese: spoken.is_some_and(|name| name.as_bytes().starts_with(b"ja")),
+            terminal: io::stdout().is_terminal(),
             out,
         };
         match session.run() {

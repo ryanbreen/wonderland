@@ -153,8 +153,9 @@ pub fn delete(n: &mut Net, o: &Options, list: &[&[u8]], w: &mut dyn Write) -> Re
     Err(refuse("", 255))
 }
 
-/// ethers(5): a host, its address, and any words, on each line. A line that
-/// fails is named, and the rest are still read.
+/// A host and its hardware address, in either order (ethers(5) has the address
+/// first), and any words, on each line. A line that fails is named, and the rest
+/// are still read.
 pub fn file(n: &mut Net, o: &Options, list: &[&[u8]]) -> Result<()> {
     let (name, path) = match list {
         [] => (&b"/etc/ethers"[..], n.root.join("etc/ethers")),
@@ -172,13 +173,16 @@ pub fn file(n: &mut Net, o: &Options, list: &[&[u8]]) -> Result<()> {
         if !data.is_empty() {
             trace(o, &[b">> ", line].concat())?
         }
-        let words: Vec<_> = fields(line).collect();
+        let mut words: Vec<_> = fields(line).collect();
         if words.is_empty() || line.first() == Some(&b'#') {
             continue;
         }
         if words.len() < 2 {
             why("format error")?;
             continue;
+        }
+        if words[0].contains(&b':') {
+            words.swap(0, 1)
         }
         let Err(e) = set(n, o, &words) else { continue };
         match e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {

@@ -354,7 +354,7 @@ fn what(word: &[u8]) -> std::io::Error {
 
 fn plain(ip: &Ip, row: &mut Row, data: &[u8]) -> Result<()> {
     if !data.is_empty() {
-        ip.counters(row, data, ip.opt.stats > 0, None)
+        ip.counters(row, data, ip.opt.stats > 0 || ip.opt.details, None)
     }
     Ok(())
 }

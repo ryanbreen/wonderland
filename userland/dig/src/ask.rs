@@ -163,6 +163,7 @@ impl Session {
             SocketAddr::V6(_) => SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), 0),
         };
         let socket = UdpSocket::bind(self.source.unwrap_or(any))?;
+        bu_sys::udp::hear(&socket);
         socket.connect(to)?;
         Ok(socket)
     }
@@ -216,6 +217,7 @@ impl Session {
             }
         })?;
         self.sending(l, q, to, way);
+        self.clock.start(Some(self.timeout));
         let bytes = match way {
             Way::Http | Way::Https => {
                 let bytes = way::exchange(s, &l.travel, way, server, to.port(), &q.bytes);
@@ -226,12 +228,8 @@ impl Session {
             _ => s.send(&q.bytes).and_then(|()| s.message()),
         };
         let mut bytes = bytes.map_err(Failure::Talk)?;
-        let start = Instant::now();
         while talk::replies(q.id(), &bytes) && !talk::same_opcode(&Message::read(&bytes), l.opcode)
         {
-            if start.elapsed() > self.timeout {
-                return Err(Failure::Talk(io::ErrorKind::TimedOut.into()));
-            }
             bytes = s.message().map_err(Failure::Talk)?;
         }
         if Message::read(&bytes).id != q.id() {
@@ -359,15 +357,20 @@ impl Session {
                     verified: true,
                     transfer: None,
                 };
-                if let Err(why) = check
+                let signed = check
                     .as_mut()
-                    .map_or(Ok(()), |c| c.reply(&bytes, &reply.message))
-                {
-                    self.refuse(&format!("Couldn't verify signature: {why}"));
-                    reply.verified = false;
-                }
+                    .map_or(Ok(()), |c| c.reply(&bytes, &reply.message));
+                reply.verified = signed.is_ok();
+                // It matters for a reply that dig shows or ends with, and not
+                // for one that only sends it on to the next question.
+                let judge = || {
+                    if let Err(why) = &signed {
+                        self.refuse(&format!("Couldn't verify signature: {why}"));
+                    }
+                };
                 if let Some(fault) = reply.message.broken {
                     if !l.best_effort || !fault.mild {
+                        judge();
                         self.unread(&bytes, fault.why);
                         return Ok(Outcome::Told);
                     }
@@ -387,6 +390,7 @@ impl Session {
                 let version = m.opt.as_ref().map_or(0, |o| (o.ttl >> 16) as u8);
                 if code == 16 && l.negotiate && l.edns.is_some_and(|v| v > version) {
                     if l.show_bad_version {
+                        judge();
                         self.reply(&l, &reply);
                     }
                     if !self.short && l.comments {
@@ -401,6 +405,7 @@ impl Session {
                 let own = q.cookie.as_deref().and_then(|c| server_cookie(m, c));
                 if code == 23 && l.bad_cookie && cookie.is_none() && own.is_some() {
                     if l.show_bad_cookie {
+                        judge();
                         self.reply(&l, &reply);
                     }
                     if !self.short && l.comments {
@@ -424,6 +429,7 @@ impl Session {
                         break;
                     }
                 }
+                judge();
                 // Over UDP, one message has the changes, or the SOA record that
                 // tells the client to ask over TCP (RFC 1995 section 2).
                 if let Some(s) = stream.filter(|_| l.transfer()) {
@@ -495,6 +501,7 @@ impl Session {
                 reply.transfer = Some([totals[0], count]);
                 return Outcome::Reply(reply.into());
             }
+            self.clock.start(Some(self.timeout));
             let bytes = match stream.message() {
                 Ok(bytes) => bytes,
                 Err(e) => {

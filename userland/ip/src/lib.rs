@@ -33,6 +33,7 @@ mod tunnel;
 mod tuntap;
 mod vf;
 mod vrf;
+mod xfrm;
 
 use args::*;
 use bu_netcfg::kernel::{Message, Netlink, Request, DUMP};
@@ -65,6 +66,7 @@ Show, change, or watch the network's links, addresses, routes, and rules.
   token     list|get|set|del
   addrlabel list|add|del|flush
   vrf       show|identify|pids|exec
+  xfrm      state|policy|monitor
   monitor   [OBJECT]...
 
   -4, -6, -0         use IPv4, IPv6, or link addresses only
@@ -351,6 +353,8 @@ fn command(
         ip.stats(words)
     } else if is("vrf") {
         ip.vrfs(words)
+    } else if is("xfrm") {
+        ip.xfrm(words)
     } else if object.len() > 4 && is("addrlabel") {
         ip.labels(words)
     } else {

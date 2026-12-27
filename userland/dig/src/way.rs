@@ -2,7 +2,10 @@
 //! TLS or without it (RFC 8484), and through a proxy that wants to hear where
 //! they come from.
 use crate::options::Session;
-use bu_dns::{ask::Server, talk::Stream};
+use bu_dns::{
+    ask::Server,
+    talk::{Stream, Timed},
+};
 use bu_http::{
     auth::base64,
     h2::{self, Got, Mux},
@@ -233,10 +236,7 @@ impl Session {
         socket::set(socket.as_fd(), socket::Setting::ReuseAddress, 1)?;
         socket::set_local(socket.as_fd(), own)?;
         socket::set_remote(socket.as_fd(), to, limit)?;
-        let stream = TcpStream::from(socket);
-        stream.set_read_timeout(limit)?;
-        stream.set_write_timeout(limit)?;
-        Ok(stream)
+        Ok(TcpStream::from(socket))
     }
     /// Connect to a server, and send what goes ahead of the messages.
     pub fn open(
@@ -247,7 +247,8 @@ impl Session {
         server: &Server,
         to: SocketAddr,
     ) -> Result<Line, Closed> {
-        let mut stream = self.dial(to)?;
+        self.clock.start(Some(self.timeout));
+        let mut stream = Timed(self.dial(to)?, self.clock.clone());
         let (ahead, inside) = match &travel.proxy {
             Some(proxy) if proxy.ahead || !way.secure() => (proxy.header(way), Vec::new()),
             Some(proxy) => (Vec::new(), proxy.header(way)),

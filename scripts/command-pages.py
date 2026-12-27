@@ -28,7 +28,7 @@ ESCAPE = re.compile(r"\\(?:f(.)|\*?\((..)|(.))")
 # The headings that differ from the manual's, which are in capitals there.
 TITLES = {"EXAMPLE": "Examples", "SYNOPSIS": "Usage", "SEE ALSO": "Related"}
 SPELLINGS = {word.upper(): word for word in (
-    "ACL AIX Asian East FTP IPv6 Kerberos MQTT RIPE RTMP RTSP SCP SFTP SMB SNTP TCP TLS VRF WebSocket").split()}
+    "ACL AIX Asian East FTP IPsec IPv6 Kerberos MQTT RIPE RTMP RTSP SCP SFTP SMB SNTP TCP TLS VRF WebSocket").split()}
 LIMITS = ("LIMITS", "LIMITATIONS", "BUGS", "DIFFERENCES")
 # Limits of up to this many words stand in the note at the top, and up to that many come right
 # after the options.

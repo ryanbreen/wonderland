@@ -153,7 +153,41 @@ and, for each option of the stanza, a variable such as
 or
 .BR IF_DNS_SEARCH .
 Any other name can be an option for the use of these programs.
-When an option is given more than once, its first value counts.
+When a stanza has an option more than once, its variable has all values, each on
+a line of its own.
+As with the original, the address of a static method is an exception: its value ends at
+the first prefix length, so with 192.0.2.5/24 and 192.0.2.6, IF_ADDRESS is only 192.0.2.5.
+.SS An option given more than once
+A stanza can have several lines with an option that only the programs above use,
+such as dns\-nameservers.
+An option of its method has one value.
+An option that a stanza inherits and gives again has two, and the new one does
+not replace the old one.
+.PP
+.BR ifup (8)
+does nothing for a stanza that gives an option of its method more than once, and
+the interface fails with a message that names the option.
+With
+.BR \-\-ignore\-errors ,
+the first value counts, with a message.
+The original fails too, but only when it reaches the command that the option
+belongs to, so it can leave half of the interface configured.
+.PP
+In these cases the first value counts, there is a message, and the interface comes up:
+.IP \(bu 2
+An address of the static method of inet with a prefix length, and the options
+privext, accept_ra, autoconf, dhcp, request_prefix, dad\-attempts, dad\-interval,
+ll\-attempts, and ll\-interval of inet6, and its mtu. It comes up with the original too.
+.IP \(bu 2
+gateway, metric, preferred\-lifetime, and dstaddr, and the options of dhcp, bootp,
+ppp, and wvdial, except hwaddress. The original uses the first value too, and then
+says that the interface failed, though it works. After preferred\-lifetime or
+dstaddr it adds no gateway, and with "client no" twice, it still starts dhclient
+with \-i.
+.PP
+For
+.BR ifdown (8),
+the first value counts.
 .SS Options for every method
 .TP
 .BI description " TEXT"
@@ -226,6 +260,28 @@ A connection by wvdial, with the option
 .TP
 .B ipv4ll
 A link-local address from avahi-autoipd.
+.TP
+.B tunnel
+A GRE or IPIP tunnel, made with
+.BR ip (8).
+The options
+.BR address ,
+.BR netmask ,
+.BR mode ,
+gre or ipip, and
+.BR endpoint ,
+the address of the other end, are required.
+The others are
+.BR dstaddr ,
+the address inside the tunnel at the other end;
+.BR local ,
+the address of this end;
+.BR ttl ;
+.BR mtu ;
+and
+.BR metric " and " gateway ,
+for the default route.
+The address has no prefix length, because netmask has it.
 .SS The inet6 family
 .TP
 .B auto
@@ -242,6 +298,8 @@ The options are
 .BR ll\-attempts " and " ll\-interval ,
 how often and with what pause to look for the link-local address that dhclient
 needs, by default 60 times, with 0.1 seconds between them.
+The address counts when duplicate address detection has passed it.
+With 0 attempts, dhclient starts at once.
 .TP
 .B loopback
 The address ::1.
@@ -285,11 +343,86 @@ by default 1,
 .BR ll\-attempts ,
 and
 .BR ll\-interval .
+.TP
+.B tunnel
+A tunnel over IPv6, made with ip(8).
+The options
+.BR mode ,
+ip6gre, ip6ip6, or ipip6, and
+.B endpoint
+are required.
+.BR address ,
+.BR netmask ,
+and
+.B dstaddr
+are the IPv4 addresses in the tunnel, and
+.BR local ,
+.BR ttl ,
+.BR mtu ,
+.BR encaplimit ,
+none or a number,
+.BR metric ,
+and
+.B gateway
+are as for inet.
+As in the original, an address without a netmask is not set, and one of IPv6
+cannot be: an up line can add it.
+.TP
+.B v4tunnel
+IPv6 in a tunnel over IPv4.
+.BR endpoint ,
+the IPv4 address of the other end, or any, is required.
+The other options are
+.BR address ,
+which can have a prefix length;
+.BR netmask ;
+.BR local ;
+.BR ttl ;
+.BR mtu ;
+.BR metric " and " gateway ;
+and
+.BR preferred\-lifetime .
+.TP
+.B 6to4
+IPv6 in a tunnel over IPv4, with addresses that follow from the IPv4 address
+.BR local ,
+which is required, and with the default route to the relays of RFC 3068.
+The other options are
+.BR ttl ,
+.BR mtu ,
+.BR metric ,
+and
+.BR preferred\-lifetime .
+.PP
+For another name of a device, such as eth0:1, preferred\-lifetime is always 0, so no
+connection starts from its address.
+.SS The can family
+.TP
+.B static
+A CAN bus, with these options:
+.BR bitrate ,
+which is required;
+.BR loopback ,
+.BR listenonly ,
+.BR triple ,
+.BR oneshot ,
+and
+.BR berr ,
+each on or off; and
+.BR restart\-ms .
+.SS The ipx family
+.TP
+.BR static ", " dynamic
+An IPX interface, with the option
+.B frame
+and, for static,
+.BR netnum .
 .SH LIMITS
-These methods are not supported, and an interface that uses one fails with a
-message: tunnel of inet; tunnel, v4tunnel, and 6to4 of inet6; and all methods
-of the families can and ipx.
-Stanzas with them are read, so other interfaces of the same file work.
+The methods for tunnels and for the families can and ipx run the commands of the original.
+The tunnels and the options of can need an ip(8) that knows them, such as the one of iproute2.
+Wonderland's refuses them, and the interface fails with its message.
+The family ipx needs ipx_interface, which Debian no longer has.
+The option samplepoint of can has no effect, as in the original.
 On Breenix, the methods of inet can set addresses, default routes, the MTU, and
 DHCP without options, and their other commands fail with a message. Those of inet6
 set addresses and routes, and take what routers advertise unless accept_ra is 0. An
@@ -309,6 +442,22 @@ iface eth0 inet6 static
 iface eth0.5 inet dhcp
 
 source interfaces.d/*
+.EE
+.PP
+A stanza can have several name servers for the programs in
+.IR if\-up.d ,
+and a tunnel carries IPv6 over a network that has only IPv4.
+.EX
+iface eth0 inet static
+    address 192.0.2.5/24
+    dns\-nameservers 192.0.2.53
+    dns\-nameservers 198.51.100.53
+
+iface six inet6 v4tunnel
+    address 2001:db8:1::2/64
+    endpoint 203.0.113.9
+    local 192.0.2.5
+    ttl 64
 .EE
 .SH SEE ALSO
 ifup(8), ifdown(8), ifquery(8), ip(8), run\-parts(8)

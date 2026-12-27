@@ -39,8 +39,8 @@ Delete the entry of HOST: the one of a neighbor or, when there is none, an
 address that this host answers for.
 .TP
 .BR \-f ", " \-\-file
-Add the entries of FILE, or of /etc/ethers. Each line has a host, its hardware
-address, and any words. Empty lines, and lines that begin with #, are skipped. A
+Add the entries of FILE, or of /etc/ethers. Each line has a host and its hardware
+address, in either order, and any words. An address that comes first needs colons. Empty lines, and lines that begin with #, are skipped. A
 line that fails is named, the rest are still read, and the status stays 0. A word
 that is not one of those below ends the run with the number of its line and
 status 3.
