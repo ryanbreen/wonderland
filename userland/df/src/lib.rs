@@ -246,14 +246,16 @@ fn blank(fields: &[&str], row: &mut [std::ffi::OsString]) {
 }
 /// Which mounts nobody can reach, by the parents that the system names. A mount is lost
 /// below one on its own root. So is all that is mounted in a mount whose mount point is
-/// below a later one, or below one on a directory above it, in the same parent.
+/// below a later one, or below one on a directory above it, in the same parent. The root
+/// of the tree may name itself as its parent (proc_pid_mountinfo(5)). It covers nothing.
 fn covered(mounts: &[Mount]) -> Vec<bool> {
     use std::collections::HashMap;
+    let above = |m: &Mount| m.parent.filter(|_| m.parent != m.id);
     // The first and the last mount on a directory in one parent.
     let mut places: HashMap<_, (usize, usize)> = HashMap::new();
     let mut numbers = HashMap::new();
     for (i, m) in mounts.iter().enumerate() {
-        if let Some(parent) = m.parent {
+        if let Some(parent) = above(m) {
             let place = (parent, Path::new(&m.target));
             places.entry(place).or_insert((i, i)).1 = i;
         }
@@ -262,7 +264,7 @@ fn covered(mounts: &[Mount]) -> Vec<bool> {
         }
     }
     let beside = |i: usize| {
-        let Some(parent) = mounts[i].parent else { return false };
+        let Some(parent) = above(&mounts[i]) else { return false };
         let mut above = Path::new(&mounts[i].target).ancestors();
         let here = above.next().and_then(|at| places.get(&(parent, at)));
         here.is_some_and(|&(_, last)| last > i) || above.any(|at| places.contains_key(&(parent, at)))
@@ -270,7 +272,7 @@ fn covered(mounts: &[Mount]) -> Vec<bool> {
     let beside: Vec<_> = (0..mounts.len()).map(beside).collect();
     let covered = |i: usize| {
         let parents = std::iter::successors(Some(i), |&at| {
-            mounts[at].parent.and_then(|parent| numbers.get(&parent).copied())
+            above(&mounts[at]).and_then(|parent| numbers.get(&parent).copied())
         });
         let on_root = mounts[i].id.and_then(|id| places.get(&(id, Path::new(&mounts[i].target))));
         on_root.is_some_and(|&place| place != (i, i))
@@ -297,6 +299,12 @@ fn a_mount_below_another_is_covered() {
     let shown = mounts.iter().zip(covered).filter(|(_, covered)| !covered);
     let shown: Vec<_> = shown.map(|(m, _)| m.source.to_str().unwrap()).collect();
     assert_eq!(shown, ["r", "y", "v", "z", "q"]);
+}
+
+#[test]
+fn a_root_that_is_its_own_parent_covers_nothing() {
+    let table = b"0 0 0:2 / / rw - breenfs none rw\n1 0 0:3 / /home rw - breenfs none rw\n";
+    assert_eq!(covered(&bu_mount::parse(table, true).unwrap()), [false, false]);
 }
 
 fn percent(used: u128, total: u128) -> String {
