@@ -8,9 +8,19 @@ use super::{
 use bu_num::Natural;
 use std::io;
 
+/// A sequence of values with secrets in them, which it wipes.
+fn secrets(mut parts: Vec<Vec<u8>>) -> Vec<u8> {
+    let mut all = parts.concat();
+    let out = value(48, &all);
+    parts.iter_mut().for_each(|part| bu_sys::wipe(part));
+    bu_sys::wipe(&mut all);
+    out
+}
 /// PrivateKeyInfo (RFC 5208 section 5).
-pub(crate) fn info(algorithm: &[&[u8]], key: &[u8]) -> Vec<u8> {
-    sequence(&[&integer(&[0]), &sequence(algorithm), &value(4, key)])
+pub(crate) fn info(algorithm: &[&[u8]], mut key: Vec<u8>) -> Vec<u8> {
+    let own = value(4, &key);
+    bu_sys::wipe(&mut key);
+    secrets(vec![integer(&[0]), sequence(algorithm), own])
 }
 
 /// A new key on a curve: the bytes of a PrivateKeyInfo.
@@ -39,14 +49,14 @@ pub(crate) fn sec1(name: ec::Name, key: &dyn ec::Scalar, named: bool) -> Vec<u8>
     };
     let point = value(0xa1, &value(3, &[&[0], &key.public()[..]].concat()));
     let mut scalar = key.secret();
-    let raw = sequence(&[&integer(&[1]), &value(4, &scalar), &own, &point]);
+    let raw = secrets(vec![integer(&[1]), value(4, &scalar), own, point]);
     bu_sys::wipe(&mut scalar);
     raw
 }
 /// The same key as a PrivateKeyInfo.
 pub(crate) fn curve_info(name: ec::Name, key: &dyn ec::Scalar) -> Vec<u8> {
     let own = sec1(name, key, false);
-    info(&[&value(6, EC), &value(6, name.oid())], &own)
+    info(&[&value(6, EC), &value(6, name.oid())], own)
 }
 
 /// The numbers of an RSA key (RFC 8017 section 3.2), as big-endian bytes.
@@ -184,11 +194,11 @@ impl Rsa {
             &self.dq,
             &self.qi,
         ];
-        value(48, &parts.map(integer).concat())
+        secrets(parts.map(integer).into())
     }
     /// The same inside a PrivateKeyInfo.
     pub fn info(&self) -> Vec<u8> {
-        info(&[&value(6, RSA), &value(5, &[])], &self.der())
+        info(&[&value(6, RSA), &value(5, &[])], self.der())
     }
 }
 

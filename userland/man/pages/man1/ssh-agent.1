@@ -119,9 +119,9 @@ know, so that no such limit is lost.
 .PP
 It differs from the original here:
 .IP \(bu 2
-The agent makes no signature with SHA-1 for a key of RSA. Servers from before 2016 need one.
-.IP \(bu 2
-When the time of a key ends while the question of \-c is open, the agent does not sign. The original does.
+While the question of \-c is open, and in the wait after a wrong password, the agent answers others, forgets keys whose time is
+over, and ends at a signal, which takes the question off the screen. A key that is gone when you say yes signs nothing. The
+original does nothing else until then.
 .IP \(bu 2
 A comment of a key cannot add lines to the question of \-c.
 .IP \(bu 2

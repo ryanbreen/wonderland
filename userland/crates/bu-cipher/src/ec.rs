@@ -1,7 +1,10 @@
 //! Short Weierstrass curves with cofactor one (SP 800-186 and RFC 5639).
 //! Field elements use Montgomery form, while wire values and scalar bits use
 //! ordinary integers.
-use super::num::{same, Field, Num};
+use super::{
+    joined,
+    num::{same, Field, Num},
+};
 use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
     OnceLock,
@@ -489,17 +492,20 @@ impl<const N: usize> Scalar for Secret<N> {
         let z = Num::<N>::read(&digest[..digest.len().min(size)]).reduce(0, n.m);
         let bytes = |x| self.bytes(x);
         // RFC 6979 section 3.2, steps b through g.
-        let seed = [bytes(self.0), bytes(z)].concat();
+        let mut scalar = self.secret();
         let mut v = vec![1; digest.len()];
         let mut k = vec![0; digest.len()];
         for step in 0..2 {
-            k = mac(&k, &[&v[..], &[step], &seed].concat());
+            let mut seed = joined(&[&v, &[step], &scalar, &bytes(z)]);
+            k = mac(&k, &seed);
+            bu_sys::wipe(&mut seed);
             v = mac(&k, &v);
         }
+        bu_sys::wipe(&mut scalar);
         // Step h. Most orders are close to a power of two, so even a second
         // round is rare. Those of brainpool take one in three times.
         for _ in 0..128 {
-            let mut t: Vec<u8> = Vec::new();
+            let mut t: Vec<u8> = Vec::with_capacity(2 * size);
             while t.len() < size {
                 v = mac(&k, &v);
                 t.extend(&v);
@@ -511,11 +517,17 @@ impl<const N: usize> Scalar for Secret<N> {
                     t[i] = t[i] >> 7 | if i > 0 { t[i - 1] << 1 } else { 0 };
                 }
             }
-            if let Some(nonce) = Self::key(&t, self.1) {
+            let nonce = Self::key(&t, self.1);
+            // Who knows it can compute the key from the signature.
+            bu_sys::wipe(&mut t);
+            if let Some(nonce) = nonce {
                 let r = nonce.generated().0.reduce(0, n.m);
                 let sum = n.add(z, n.mul(n.encode(r), self.0));
                 let s = n.mul(n.inverse(n.encode(nonce.0)), sum);
                 if r != Num::ZERO && s != Num::ZERO {
+                    [&mut k, &mut v]
+                        .into_iter()
+                        .for_each(|own| bu_sys::wipe(own));
                     return Some((bytes(r), bytes(s)));
                 }
             }

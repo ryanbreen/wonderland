@@ -180,6 +180,7 @@ pub fn algorithms(kind: Kind) -> &'static [&'static str] {
         Kind::Rsa => &[
             "rsa-sha2-512-cert-v01@openssh.com",
             "rsa-sha2-256-cert-v01@openssh.com",
+            "ssh-rsa-cert-v01@openssh.com",
         ],
     }
 }

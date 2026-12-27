@@ -124,8 +124,7 @@ This is missing:
 
 It differs from the original here:
 
-- The agent makes no signature with SHA-1 for a key of RSA. Servers from before 2016 need one.
-- When the time of a key ends while the question of `-c` is open, the agent does not sign. The original does.
+- While the question of `-c` is open, and in the wait after a wrong password, the agent answers others, forgets keys whose time is over, and ends at a signal, which takes the question off the screen. A key that is gone when you say yes signs nothing. The original does nothing else until then.
 - A comment of a key cannot add lines to the question of `-c`.
 - The time that this computer sleeps counts for `-t`.
 - A relative PATH gets the current folder before it in `SSH_AUTH_SOCK`, unless that is too long for a socket: 107 bytes on Linux and Breenix, and 103 elsewhere. Such a PATH works only in the folder where the agent started, as each relative one does in the original.

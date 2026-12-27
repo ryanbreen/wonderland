@@ -164,7 +164,8 @@ impl Way {
         match self {
             // What comes out of the counter is the same both ways.
             Self::Count(_) => {
-                self.open(&[key, vector].concat(), data, &[]);
+                let mut counter = u128::from_be_bytes(first(vector));
+                Aes::new(key).count(&mut counter, data);
             }
             Self::Chain(_) => locked::chain(key, false, vector, data),
             Self::Des => locked::chain(key, true, vector, data),

@@ -54,6 +54,10 @@ impl Family {
             "aes128-ctr",
             "aes192-ctr",
             "aes256-ctr",
+            "3des-cbc",
+            "aes128-cbc",
+            "aes192-cbc",
+            "aes256-cbc",
         ],
         wild: false,
     };
@@ -89,10 +93,22 @@ impl Family {
             "hmac-sha1",
         ],
         ours: &[
+            "umac-64-etm@openssh.com",
+            "umac-128-etm@openssh.com",
             "hmac-sha2-256-etm@openssh.com",
             "hmac-sha2-512-etm@openssh.com",
+            "hmac-sha1-etm@openssh.com",
+            "umac-64@openssh.com",
+            "umac-128@openssh.com",
             "hmac-sha2-256",
             "hmac-sha2-512",
+            "hmac-sha1",
+            "hmac-sha1-96",
+            "hmac-md5",
+            "hmac-md5-96",
+            "hmac-sha1-96-etm@openssh.com",
+            "hmac-md5-etm@openssh.com",
+            "hmac-md5-96-etm@openssh.com",
         ],
         wild: false,
     };
@@ -126,13 +142,20 @@ impl Family {
         ],
         ours: &[
             "mlkem768x25519-sha256",
+            "sntrup761x25519-sha512",
+            "sntrup761x25519-sha512@openssh.com",
             "curve25519-sha256",
             "curve25519-sha256@libssh.org",
             "ecdh-sha2-nistp256",
             "ecdh-sha2-nistp384",
             "ecdh-sha2-nistp521",
-            "diffie-hellman-group-exchange-sha256",
+            "diffie-hellman-group1-sha1",
+            "diffie-hellman-group14-sha1",
             "diffie-hellman-group14-sha256",
+            "diffie-hellman-group16-sha512",
+            "diffie-hellman-group18-sha512",
+            "diffie-hellman-group-exchange-sha1",
+            "diffie-hellman-group-exchange-sha256",
         ],
         wild: false,
     };
@@ -189,6 +212,8 @@ impl Family {
             "ecdsa-sha2-nistp521",
             "rsa-sha2-512",
             "rsa-sha2-256",
+            "ssh-rsa-cert-v01@openssh.com",
+            "ssh-rsa",
         ],
         wild: true,
     };
@@ -213,11 +238,12 @@ impl Family {
             "ecdsa-sha2-nistp521",
             "rsa-sha2-512",
             "rsa-sha2-256",
+            "ssh-rsa",
         ],
         ..Self::KEY
     };
 
-    /// The names that LIST comes to, or the one that is not known.
+    /// The names that LIST comes to, or the one that is not known. A list with - can take away all.
     pub fn names<'a>(&self, list: &'a [u8]) -> Result<Vec<&'static str>, &'a [u8]> {
         let (sign, rest) = match list {
             [sign @ (b'+' | b'-' | b'^'), rest @ ..] => (*sign, rest),
@@ -225,13 +251,7 @@ impl Family {
         };
         if sign == b'-' {
             let kept = |name: &&&str| !patterns::list(rest, name.as_bytes());
-            let left: Vec<&'static str> = self.usual.iter().filter(kept).copied().collect();
-            // The original goes on with its defaults when nothing is left.
-            return Ok(if left.is_empty() {
-                self.usual.to_vec()
-            } else {
-                left
-            });
+            return Ok(self.usual.iter().filter(kept).copied().collect());
         }
         let mut found: Vec<&'static str> = Vec::new();
         for entry in wire::names(rest) {

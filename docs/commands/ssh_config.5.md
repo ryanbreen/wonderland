@@ -11,6 +11,16 @@ Settings of the SSH client.
 
 ## Examples
 
+An old device that knows only algorithms from before 2010:
+
+```
+Host switch
+    KexAlgorithms +diffie-hellman-group14-sha1
+    HostKeyAlgorithms +ssh-rsa
+    PubkeyAcceptedAlgorithms +ssh-rsa
+    Ciphers +aes128-cbc
+```
+
 A short name for a server that is behind another one:
 
 ```
@@ -83,7 +93,7 @@ Lines before the first Host or Match are for every host. After one, they are for
     The command, which your shell runs, ends with status 0. It does not run when an earlier condition fails.
 
   - **`final`**, **`canonical`**\
-    The files are read a second time, when final is in one of them, and this is that time.
+    This is the second time that the files are read. That happens when CanonicalizeHostname asks for it, or when final is in one of them. Host and Match host then look at the name that the first time led to, and what the first time set stays.
 
   A LIST has patterns with commas between them. A condition with spaces needs quotes.
 
@@ -97,6 +107,21 @@ Lines before the first Host or Match are for every host. After one, they are for
 
 - **`Port`**\
   The port of the server. It is 22 otherwise.
+
+- **`CanonicalizeHostname`**\
+  yes: look for the whole name of a host that you name by its first part, and read the files again for that name. ssh puts each of CanonicalDomains behind the name, and the first one that DNS knows counts. ssh then connects to the address that it found. An address stays as it is. So does a name with a dot at its end, without the dot. With ProxyJump or ProxyCommand, only always looks for the name. It is no otherwise.
+
+- **`CanonicalDomains`**\
+  The domains to try, with spaces between them.
+
+- **`CanonicalizeMaxDots`**\
+  A name with more dots than this is whole already. It is 1 otherwise.
+
+- **`CanonicalizeFallbackLocal`**\
+  no: end with an error when no domain has the name. yes, the usual value, leaves the name to the system.
+
+- **`CanonicalizePermittedCNAMEs`**\
+  Which aliases ssh may follow to another name, as SOURCES:TARGETS with a list of patterns on each side, such as `*.a.example.com:*.b.example.com`. \* alone lets each name lead to any other. Without a line, or with none, a name never leads to another one. ssh follows none to a name with other characters than letters, digits, `-`, `_`, and dots.
 
 - **`User`**\
   The name to log in with. It is your own otherwise.
@@ -174,6 +199,18 @@ Lines before the first Host or Match are for every host. After one, they are for
 
 - **`GlobalKnownHostsFile`**\
   Those of the system: `/etc/ssh/ssh_known_hosts` and `/etc/ssh/ssh_known_hosts2` otherwise.
+
+- **`KnownHostsCommand`**\
+  A program whose output counts like a file of known hosts, for keys that are kept in some other place. Give its whole path. ssh starts it without a shell, once before it asks the server for a kind of key, and again with each key to check. %I tells it why, as [Tokens](#tokens) says. Keys that it knows are not written to your file. A program that fails ends the connection. none has no program.
+
+- **`CheckHostIP`**\
+  yes: check the key under the address of the host too, and write new keys down for both. That finds an address that has gone to another host, and a name that leads to a wrong address. A changed key at the address alone counts as `StrictHostKeyChecking` says. An address of this computer, a certificate, and a connection through ProxyJump or ProxyCommand have no such check. It is no otherwise.
+
+- **`VerifyHostKeyDNS`**\
+  Compare the key with the SSHFP records of the host in DNS, which ssh-keygen `-r` makes. yes trusts a key that is there without a look at the files, but only when the name server says that it has checked the signatures of the zone, and `/etc/resolv.conf` has `options trust-ad`. Everyone between you and that name server can forge its word, so it should be on this computer or on a network that you trust. Other answers, and all answers with ask, are shown with the question about a new host. A key that is not the one in DNS gets a warning, and your files decide. It is no otherwise.
+
+- **`VisualHostKey`**\
+  yes: draw the key of the host under its fingerprint, at each login and in the question about a new host. A picture that looks different from last time is easier to see than a letter that does. It is no otherwise.
 
 - **`HashKnownHosts`**\
   yes: write hashes in place of the names of new hosts, so that nobody can read them in the file. It is no otherwise.
@@ -289,6 +326,12 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
 - **`LogLevel`**\
   QUIET, FATAL, ERROR, INFO, VERBOSE, DEBUG, DEBUG2, or DEBUG3. `-q` and `-v` set it too.
 
+- **`LogVerbose`**\
+  Show every message from these places in the source of ssh, whatever LogLevel says, with the place in front of it. A value is a list of patterns for FILE::LINE, as in trust.rs:\*. \*:\* shows all. none shows no more than LogLevel does.
+
+- **`SyslogFacility`**\
+  Where in the log of the system the messages go that `-y` sends there: DAEMON, USER, AUTH, AUTHPRIV, or LOCAL0 to LOCAL7. It is USER otherwise.
+
 - **`Tag`**\
   A name for a later Match tagged.
 
@@ -333,14 +376,21 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
 ## Algorithms
 
 - **`Ciphers`**, **`MACs`**, **`KexAlgorithms`**\
-  What to offer, with commas between the names and the best one first. A list that starts with + adds to the usual one, one with ^ puts its names at the head of it, and one with `-` takes them out. ssh `-Q` shows the names. The same goes for HostKeyAlgorithms, PubkeyAcceptedAlgorithms, HostbasedAcceptedAlgorithms, and CASignatureAlgorithms. Names that ssh knows and lacks are left out. A list with nothing else is an error.
+  What to offer, with commas between the names and the best one first. A list that starts with + adds to the usual one, one with ^ puts its names at the head of it, and one with `-` takes them out. ssh `-Q` shows the names. The same goes for HostKeyAlgorithms, PubkeyAcceptedAlgorithms, HostbasedAcceptedAlgorithms, and CASignatureAlgorithms. Names that ssh knows and lacks are left out. A list with nothing else is an error. When `-` takes out every name, ssh connects and then ends, because nothing is left that both sides have. Only MACs can be empty for a cipher that needs none.
 
 The usual lists:
 
 - Ciphers: `chacha20-poly1305@openssh.com`, `aes128-gcm@openssh.com`, `aes256-gcm@openssh.com`, aes128-ctr, aes192-ctr, and aes256-ctr
-- MACs: `hmac-sha2-256-etm@openssh.com`, `hmac-sha2-512-etm@openssh.com`, hmac-sha2-256, and hmac-sha2-512
-- KexAlgorithms: mlkem768x25519-sha256, which also holds against quantum computers, curve25519-sha256, ecdh-sha2-nistp256, ecdh-sha2-nistp384, ecdh-sha2-nistp521, diffie-hellman-group-exchange-sha256, and diffie-hellman-group14-sha256
+- MACs: `umac-64-etm@openssh.com`, `umac-128-etm@openssh.com`, `hmac-sha2-256-etm@openssh.com`, `hmac-sha2-512-etm@openssh.com`, `hmac-sha1-etm@openssh.com`, `umac-64@openssh.com`, `umac-128@openssh.com`, hmac-sha2-256, hmac-sha2-512, and hmac-sha1
+- KexAlgorithms: mlkem768x25519-sha256 and sntrup761x25519-sha512, which also hold against quantum computers, curve25519-sha256, ecdh-sha2-nistp256, ecdh-sha2-nistp384, ecdh-sha2-nistp521, diffie-hellman-group-exchange-sha256, diffie-hellman-group16-sha512, diffie-hellman-group18-sha512, and diffie-hellman-group14-sha256
 - Keys: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-512, and rsa-sha2-256, and certificates of each
+
+Old servers and devices can need one of these. Each is weak, so name it only in the block of the host that has nothing better:
+
+- Ciphers: aes128-cbc, aes192-cbc, aes256-cbc, and 3des-cbc
+- MACs: hmac-sha1-96, hmac-md5, and hmac-md5-96, and the `-etm@openssh.com` form of each
+- KexAlgorithms: diffie-hellman-group14-sha1, diffie-hellman-group-exchange-sha1, and diffie-hellman-group1-sha1
+- Keys: ssh-rsa, which is a signature with SHA-1 by a key of RSA, and `ssh-rsa-cert-v01@openssh.com`
 
 ## Tokens
 
@@ -362,17 +412,32 @@ In a value, these stand for something else:
     %u   your user name
 ```
 
+KnownHostsCommand has all of these, and:
+
+```
+    %H   the name or the address to look for, as in a line of known_hosts
+    %I   why it runs: ORDER before the server shows a key, HOSTNAME for
+         the name of the host, or ADDRESS for its address with CheckHostIP
+    %f   the fingerprint of the key, or NONE with ORDER
+    %K   the key in base64, or NONE
+    %t   the kind of the key, such as ssh-ed25519, or NONE
+```
+
 They count in CertificateFile, ControlPath, IdentityAgent, IdentityFile, Include, LocalCommand, LocalForward and RemoteForward with sockets, Match exec, RemoteCommand, RevokedHostKeys, and UserKnownHostsFile. User has them without %r and %C, HostName has %h, and ProxyCommand has %h, %n, %p, and %r. The same values, other than HostName, ProxyCommand, LocalCommand, RemoteCommand, and Match exec, can have `${NAME}` for a variable of the environment. \~ at the start of a path is your home directory, and \~NAME that of another user.
 
 ## Limits
 
 ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With another value than no, none, or their usual one, ssh says so and does not connect:
 
-- CanonicalizeHostname, CheckHostIP, GSSAPIKeyExchange, HostbasedAuthentication, KnownHostsCommand, LogVerbose, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, Tunnel, VerifyHostKeyDNS, and VisualHostKey
+- GSSAPIKeyExchange, HostbasedAuthentication, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, and Tunnel
 - PubkeyAuthentication host-bound. A login never names the key of the host, which the agent needs for keys that `ssh-add -h` limits to some hosts. The original logs in without that when the server does not know such logins, and says nothing.
 - ForwardX11, when DISPLAY has a value
 
-These only shape one of them, or a login with Kerberos, and change nothing: CanonicalDomains, CanonicalizeFallbackLocal, CanonicalizeMaxDots, CanonicalizePermittedCNAMEs, EnableSSHKeysign, ForwardX11Timeout, ForwardX11Trusted, the other keywords that start with GSSAPI, HostbasedAcceptedAlgorithms, SyslogFacility, TunnelDevice, and XAuthLocation. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
+These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, ForwardX11Timeout, ForwardX11Trusted, the other keywords that start with GSSAPI, HostbasedAcceptedAlgorithms, TunnelDevice, and XAuthLocation. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
+
+Three checks are stricter than the original's. A key with the mark `@revoked` in a file of known hosts is refused even when VerifyHostKeyDNS finds it in DNS, and also when only a line about the address has the mark and CheckHostIP is on. When the address of a new host has another key in the files, ssh writes the new host down only if the connection goes on. The original writes it down first, and its key then counts as known.
+
+LogVerbose names files and lines of this ssh, which are not those of OpenSSH, and a place has no name of a function.
 
 ObscureKeystrokeTiming sends a request that no server knows in place of a key, and the server says no to it, as RFC 4254 asks of it. A server that hangs up at such a request needs no here. The length of a message still tells a key with several bytes, such as an arrow, from a letter, and with Compression it can tell a key from what stands in its place. More than 64 bytes at once, as from a paste, go out without all this.
 

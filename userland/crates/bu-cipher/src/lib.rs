@@ -24,6 +24,8 @@ pub mod poly1305;
 pub mod private;
 pub mod rsa;
 pub mod signature;
+pub mod sntrup;
+pub mod umac;
 pub mod x25519;
 pub mod x448;
 
@@ -74,10 +76,29 @@ pub fn pads(bits: usize, key: &[u8]) -> (Vec<u8>, Vec<u8>) {
     (inner, outer)
 }
 pub fn hmac(bits: usize, key: &[u8], msg: &[u8]) -> Vec<u8> {
-    let (mut inner, mut outer) = pads(bits, key);
-    inner.extend(msg);
+    let (mut front, mut outer) = pads(bits, key);
+    let mut inner = joined(&[&front, msg]);
     outer.extend(hash(bits, &inner));
-    hash(bits, &outer)
+    let mac = hash(bits, &outer);
+    // Each of these can have a part of a private key.
+    [&mut front, &mut inner, &mut outer]
+        .into_iter()
+        .for_each(|own| bu_sys::wipe(own));
+    mac
+}
+/// All parts in one buffer, which has its whole size at once, so that no copy stays behind.
+fn joined(parts: &[&[u8]]) -> Vec<u8> {
+    let mut all = Vec::with_capacity(parts.iter().map(|part| part.len()).sum());
+    parts.iter().for_each(|part| all.extend(*part));
+    all
+}
+/// Write over what the calls before this one left on the stack, such as the numbers of a private
+/// key. Whoever made them calls this from the function that made the calls.
+#[inline(never)]
+pub fn clear_stack() {
+    // More than the tables of the largest RSA key take.
+    let mut below = [0u64; 4096];
+    bu_sys::wipe(&mut below);
 }
 
 /// The bytes that digits of base 16 stand for, in the vectors of the tests.

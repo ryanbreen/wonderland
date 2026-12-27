@@ -57,7 +57,7 @@ sftp copies files to and from another computer over SSH, and lists, renames, and
 
 DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IPv6 address stands in \[ ]. A PATH begins in the user's home folder, unless it begins with a slash. In an sftp:// address, that takes two slashes, and % with two digits stands for a byte.
 
-- Without a PATH, sftp reads commands. At a terminal it shows a prompt for each one. There the keys of Emacs edit the line, the arrow keys and `^R` bring earlier lines of the session back, and Tab completes commands and the names of files, on the server or here, whichever the command takes. Each line that you paste runs at once, as if you had typed it, but a tab in it is a blank and completes nothing.
+- Without a PATH, sftp reads commands. At a terminal it shows a prompt for each one. There the keys of Emacs edit the line, the arrow keys and `^R` bring earlier lines of the session back, and Tab completes commands and the names of files, on the server or here, whichever the command takes. Each line that you paste runs at once, as if you had typed it, but a tab in it is a blank and completes nothing. What you paste after `^R` is text to look for, and only Enter runs the line that was found.
 - With the PATH of a folder, it does the same, and begins there.
 - With the PATH of a file, or a pattern for several, it copies them to TARGET or to the current folder, and ends.
 

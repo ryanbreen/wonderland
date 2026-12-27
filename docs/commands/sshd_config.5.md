@@ -76,7 +76,7 @@ Those with an asterisk may be in a Match block.
   Show this text before the login (default none).
 
 - **`CASignatureAlgorithms LIST *`**\
-  The signatures of the authorities that sshd takes, written like PubkeyAcceptedAlgorithms: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-512, and rsa-sha2-256.
+  The signatures of the authorities that sshd takes, written like PubkeyAcceptedAlgorithms: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-512, and rsa-sha2-256, and ssh-rsa when LIST names it.
 
 - **`ChannelTimeout TYPE=TIME ... *`**\
   Close a channel of this type when nothing came or went for this long (default none). TYPE can have \* and ?. The types are session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, and agent-connection. As in OpenSSH, session alone counts only before a program runs. global closes all channels once all of them have been silent for this long.
@@ -126,6 +126,9 @@ Those with an asterisk may be in a Match block.
 - **`MaxStartups START[:RATE:FULL]`**\
   How many connections may be waiting to log in (default 10:30:100). Once START are, sshd turns away RATE percent of the new ones, more as their number grows, and all of them from FULL on. START alone turns away every one from there on.
 
+- **`PidFile FILE|none`**\
+  The file that has the process ID of the server while it runs (default `/run/sshd.pid`). sshd writes to a file that is there only when it belongs to root or to the account of the server, and never by way of a link, which OpenSSH's follows. When the file cannot be written, or another process has it locked, the log says so and sshd goes on without it. Each server on the same machine needs a file of its own. When two have the same one, it names the one that started last, and stays until that one ends. OpenSSH's takes it away when any of them ends.
+
 - **`PerSourceMaxStartups N`**, **`PerSourceNetBlockSize BITS`**\
   How many of them may come from one network of so many address bits (defaults none and 32, for one address).
 
@@ -151,7 +154,7 @@ Those with an asterisk may be in a Match block.
   Whether a login shell first shows the last login and `/etc/motd` (default yes). An account with a file `~/.hushlogin` sees neither.
 
 - **`PubkeyAcceptedAlgorithms LIST *`**\
-  The signatures that a client may log in with. + in front of LIST adds to OpenSSH's defaults, `-` takes away from them, and ^ puts LIST first. sshd takes ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-256, and rsa-sha2-512, and for certificates each of them with `-cert-v01@openssh.com` after it. `-T` prints none when no key can log in.
+  The signatures that a client may log in with. + in front of LIST adds to OpenSSH's defaults, `-` takes away from them, and ^ puts LIST first. When `-` leaves none, sshd does not start, and ends at SIGHUP, where OpenSSH's goes on with the defaults. That is so for each list of algorithms, also in a Match block. sshd takes ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-256, and rsa-sha2-512, and for certificates each of them with `-cert-v01@openssh.com` after it. When LIST names them, it also takes ssh-rsa and `ssh-rsa-cert-v01@openssh.com`, whose hash SHA-1 is broken. `-T` prints none when no key can log in.
 
 - **`PubkeyAuthentication yes|no *`**\
   With no, no login can succeed.
@@ -190,7 +193,9 @@ Those with an asterisk may be in a Match block.
   End a connection that has had no session for this long (default none).
 
 - **`Ciphers`**, **`MACs`**, **`KexAlgorithms`**, **`HostKeyAlgorithms LIST`**\
-  What a client can choose from, written like PubkeyAcceptedAlgorithms. sshd uses those of a list that it has: the ciphers `chacha20-poly1305@openssh.com`, `aes128-gcm@openssh.com`, `aes256-gcm@openssh.com`, aes128-ctr, aes192-ctr, and aes256-ctr; the MACs hmac-sha2-256 and hmac-sha2-512, and the `-etm@openssh.com` form of both; the exchanges mlkem768x25519-sha256, curve25519-sha256, ecdh-sha2-nistp256, ecdh-sha2-nistp384, and ecdh-sha2-nistp521, and, when a list names them, diffie-hellman-group14-sha256 and diffie-hellman-group-exchange-sha256; and the signatures of PubkeyAcceptedAlgorithms. It has no sntrup761x25519-sha512, no UMAC, and no hmac-sha1, which OpenSSH offers by default.
+  What a client can choose from, written like PubkeyAcceptedAlgorithms. The defaults are the ciphers `chacha20-poly1305@openssh.com`, `aes128-gcm@openssh.com`, `aes256-gcm@openssh.com`, aes128-ctr, aes192-ctr, and aes256-ctr; the MACs `umac-64@openssh.com`, `umac-128@openssh.com`, hmac-sha2-256, hmac-sha2-512, and hmac-sha1, and the `-etm@openssh.com` form of each; the exchanges mlkem768x25519-sha256, sntrup761x25519-sha512, curve25519-sha256, ecdh-sha2-nistp256, ecdh-sha2-nistp384, and ecdh-sha2-nistp521; and the signatures of PubkeyAcceptedAlgorithms.
+
+  When a list names them, sshd also has the exchanges diffie-hellman-group-exchange-sha256, diffie-hellman-group14-sha256, diffie-hellman-group16-sha512, and diffie-hellman-group18-sha512, and for old clients some that are weak: the ciphers aes128-cbc, aes192-cbc, aes256-cbc, and 3des-cbc; the MACs hmac-sha1-96, hmac-md5, and hmac-md5-96, and the `-etm@openssh.com` form of each; the exchanges diffie-hellman-group14-sha1, diffie-hellman-group-exchange-sha1, and diffie-hellman-group1-sha1; and the signature ssh-rsa. The group of an exchange that leaves it to the server is one of RFC 7919.
 
 HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does, and so always hold: there are no logins by host, and none with the keys of security devices, as keys or as authorities.
 
@@ -215,8 +220,8 @@ HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does,
 
 - **`VersionAddendum`**, **`DebianBanner yes`**
 
-- **`LogLevel`**, **`LogVerbose`**, **`SyslogFacility`**, **`FingerprintHash`**, **`PidFile`**\
-  The log goes to standard error, and has one level of detail and SHA-256 fingerprints.
+- **`LogLevel`**, **`LogVerbose`**, **`SyslogFacility`**, **`FingerprintHash`**\
+  The log goes to standard error or to the file of `-E`, and has one level of detail and SHA-256 fingerprints.
 
 - **`HostKeyAgent`**\
   Host keys come from files only.
@@ -236,7 +241,7 @@ sshd also warns about the keywords that OpenSSH calls deprecated or unsupported,
 
 ## Lines that stop the start
 
-- **`Ciphers`**, **`MACs`**, **`KexAlgorithms`**, **`HostKeyAlgorithms`**\
+- **`HostKeyAlgorithms`**\
   A list without any algorithm that sshd has. The message names those.
 
 - **`AuthenticationMethods`**\

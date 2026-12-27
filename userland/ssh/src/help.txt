@@ -37,6 +37,7 @@ Log in on another computer, or run a command there.
   -v                  show what happens; more with -vv and -vvv
   -W HOST:PORT        connect the standard input and output with HOST from there
   -x                  forward no windows of X
+  -y                  write messages to the log of the system
       --help          show this help
 
 A socket path can stand for a port in -L and -R. The status is that of the

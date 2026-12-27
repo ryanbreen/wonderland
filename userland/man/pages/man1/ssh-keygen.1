@@ -233,7 +233,7 @@ Something else, with or without a value. A server that does not know NAME refuse
 The private KEY is in your agent (see ssh\-agent(1)), and KEY names the file of its public one.
 .TP
 .BI \-t " ALGORITHM"
-How a key of RSA signs: rsa\-sha2\-512, which is usual, or rsa\-sha2\-256.
+How a key of RSA signs: rsa\-sha2\-512, which is usual, rsa\-sha2\-256, or ssh\-rsa, whose SHA-1 only old programs still take.
 .TP
 .B \-L
 Print what is in each certificate of a file, or of the standard input for \-f \-. A certificate whose signature is wrong is not shown.
@@ -408,9 +408,11 @@ Keys in hardware: security keys (ed25519\-sk, ecdsa\-sk, \-K, and \-w), and toke
 .IP \(bu 2
 Signatures of files by security keys. \-Y does not check them either.
 .IP \(bu 2
-Certificates that are signed with SHA-1 (\-t ssh\-rsa). \-L does not show them either, and nor does it show those of security keys.
+Certificates of security keys. \-L does not show them either.
 .PP
 It differs from the original here:
+.IP \(bu 2
+\-Y takes no certificate that its authority signed with SHA-1 (ssh\-rsa). The original takes one.
 .IP \(bu 2
 \-i reads only public keys. The original also reads a private key in the format of SSH2 that has no passphrase.
 .IP \(bu 2

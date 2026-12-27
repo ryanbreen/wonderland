@@ -2,7 +2,7 @@
 //! certificates in test-keys.txt were made for this by ssh-keygen of Debian 13.
 use crate::{
     options::{self, Plan, Request},
-    reach::{hosts_before, Peer},
+    reach::{connect, hosts_before, Peer},
     trust::{check, Book, Trusted},
 };
 use bu_ssh::key;
@@ -69,9 +69,20 @@ impl Home {
     /// Whether the host may ask for secrets, and whether it can bring other keys. None is for one
     /// that ssh does not talk to.
     fn check(&self, key: &str, lines: &str, options: &[&str]) -> Option<(bool, bool)> {
+        self.check_at(None, key, lines, options)
+    }
+    fn check_at(
+        &self,
+        address: Option<&str>,
+        key: &str,
+        lines: &str,
+        options: &[&str],
+    ) -> Option<(bool, bool)> {
         self.known(lines);
         let plan = self.plan(options);
-        let found = check(&plan, &Book::read(&plan), &Peer::unknown(), &bytes(key));
+        let mut peer = Peer::unknown();
+        peer.address = address.map(|address| address.parse().unwrap());
+        let found = check(&plan, &mut Book::read(&plan), &peer, &bytes(key));
         found.ok().map(|Trusted { sure, updates }| (sure, updates))
     }
 }
@@ -123,6 +134,83 @@ fn only_a_host_with_its_known_key_is_trusted() {
     ] {
         assert_eq!(home.check(key, lines, options), want, "{lines} {options:?}");
     }
+}
+#[test]
+fn the_address_of_a_host_counts_when_that_is_wanted() {
+    let home = Home::new("address");
+    let ask = ["CheckHostIP=yes", "HashKnownHosts=no"];
+    let new = [&ask[..], &["StrictHostKeyChecking=accept-new"]].concat();
+    let no = [&ask[..], &["StrictHostKeyChecking=no"]].concat();
+    const HOST: &str = "[web]:2222 {host}\n";
+    let same = |lines: &str| lines.to_string();
+    for (lines, options, want, after) in [
+        // The address joins its host, or a line of its own.
+        (
+            HOST,
+            &ask[..],
+            OWN,
+            same("[web]:2222 {host}\n[192.0.2.1]:2222 {host}\n"),
+        ),
+        ("", &new, FINE, same("[web]:2222,[192.0.2.1]:2222 {host}\n")),
+        (
+            "[192.0.2.1]:2222 {other}\n[web]:2222 {host}\n",
+            &ask,
+            None,
+            String::new(),
+        ),
+        (
+            "[192.0.2.1]:2222 {other}\n[web]:2222 {host}\n",
+            &no,
+            OWN,
+            String::new(),
+        ),
+        (
+            "@revoked [192.0.2.1]:2222 {host}\n[web]:2222 {host}\n",
+            &ask,
+            None,
+            String::new(),
+        ),
+        // A new host that is turned away leaves nothing in the file.
+        ("[192.0.2.1]:2222 {other}\n", &new, None, String::new()),
+        (
+            "@revoked [192.0.2.1]:2222 {host}\n",
+            &new,
+            None,
+            String::new(),
+        ),
+        // Another host can have the bare name.
+        ("web {host}\n", &ask, FINE, String::new()),
+    ] {
+        let found = home.check_at(Some("192.0.2.1:2222"), "host", lines, options);
+        assert_eq!(found, want, "{lines} {options:?}");
+        let after = if after.is_empty() { same(lines) } else { after };
+        let read = fs::read_to_string(home.0.join("known")).unwrap();
+        assert_eq!(read, filled(&after));
+    }
+}
+#[test]
+fn a_command_can_know_the_hosts() {
+    let home = Home::new("command");
+    let check = |command: &str| {
+        let option = filled(&format!("KnownHostsCommand={command}"));
+        home.check("host", "", &[&option, "StrictHostKeyChecking=yes"])
+    };
+    assert_eq!(check("/bin/echo %H {host}"), FINE);
+    assert_eq!(check("/bin/echo '[web]:2222' %t %K"), FINE);
+    assert_eq!(check("/bin/echo web {host}"), None);
+    assert_eq!(check("/bin/echo %H {other}"), None);
+    // Its lines do not count when it fails.
+    assert_eq!(check("/bin/sh -c 'echo \"%H {host}\"; exit 1'"), None);
+    assert_eq!(check("echo %H {host}"), None);
+    // What it says about the address is not about the name.
+    let of = |reason: &str| {
+        let command = format!("/bin/sh -c 'test %I = {reason} && echo \"* {{host}}\" || :'");
+        let command = filled(&format!("KnownHostsCommand={command}"));
+        let options = [&command, "StrictHostKeyChecking=yes", "CheckHostIP=yes"];
+        home.check_at(Some("192.0.2.1:2222"), "host", "", &options)
+    };
+    assert_eq!(of("HOSTNAME"), FINE);
+    assert_eq!(of("ADDRESS"), None);
 }
 #[test]
 fn a_certificate_counts_for_its_names_and_its_time() {
@@ -219,13 +307,14 @@ fn connections_side_by_side_lose_no_keys() {
             scope.spawn(move || {
                 for at in 0..EACH {
                     let plan = named(&format!("h{part}-{at}"));
-                    Book::read(&plan).add(&plan, &[other]).unwrap();
+                    let name = format!("h{part}-{at}");
+                    Book::read(&plan).add(&plan, &[other], &[&name]).unwrap();
                     // The server has another key now, so that the file is written anew.
                     let book = Book::read(&plan);
                     let news = book.news(&plan, &[host]);
                     book.learn(&plan, &news).unwrap();
                     // A second connection to the same host finds the key there.
-                    book.add(&plan, &[host]).unwrap();
+                    book.add(&plan, &[host], &[&name]).unwrap();
                 }
             });
         }
@@ -256,8 +345,10 @@ fn a_program_without_the_lock_loses_no_host_to_one_that_is_added() {
             }
         });
         for at in 0..EACH {
-            let plan = home.plan(&["HashKnownHosts=no", &format!("HostKeyAlias=ours-{at}")]);
-            Book::read(&plan).add(&plan, &[&bytes("host")]).unwrap();
+            let name = format!("ours-{at}");
+            let plan = home.plan(&["HashKnownHosts=no", &format!("HostKeyAlias={name}")]);
+            let book = Book::read(&plan);
+            book.add(&plan, &[&bytes("host")], &[&name]).unwrap();
             // The server has one more key, and none that has to go.
             let book = Book::read(&plan);
             let news = book.news(&plan, &[&bytes("host"), &bytes("rsa")]);
@@ -331,6 +422,17 @@ fn a_name_that_a_shell_would_expand_is_an_error() {
     }
 }
 #[test]
+fn a_host_that_was_looked_up_is_not_looked_up_again() {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let port = address.port().to_string();
+    let argv = ["-q", "-F", "none", "-p", &port, "web.invalid"];
+    let mut plan = planned(argv).unwrap();
+    plan.settings.addresses = Some(vec![([127, 0, 0, 1], 0).into()]);
+    let reached = connect(&plan).ok().unwrap();
+    assert_eq!(reached.from.address, Some(address));
+}
+#[test]
 fn a_host_in_between_is_not_in_its_own_way() {
     let home = Home::new("jumps");
     let config = home.0.join("config");
@@ -358,4 +460,19 @@ fn a_host_in_between_is_not_in_its_own_way() {
     ] {
         assert_eq!(before(jumps, argv).as_deref(), want, "{jumps} {argv:?}");
     }
+}
+
+#[test]
+fn a_list_can_lose_every_name() {
+    let plan = |words: &[&str]| planned([&["-q", "-F", "/dev/null"], words, &["web"]].concat());
+    for name in ["Ciphers", "MACs", "KexAlgorithms", "HostKeyAlgorithms"] {
+        let left = |value: &str| {
+            let plan = plan(&["-o", &format!("{name}={value}")]).unwrap();
+            plan.settings.list(&name.to_ascii_lowercase())
+        };
+        assert!(left("-*").is_empty(), "{name}");
+        assert!(!left("-none").is_empty(), "{name}");
+    }
+    assert!(plan(&["-c", "-*"]).is_none() && plan(&["-m", "-*"]).is_none());
+    assert!(plan(&["-c", "-aes*"]).is_some());
 }

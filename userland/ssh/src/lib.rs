@@ -2,11 +2,14 @@
 #![forbid(unsafe_code)]
 
 mod ahead;
+mod canonical;
 mod channel;
 mod client;
 mod config;
+mod dns;
 mod escape;
 mod forward;
+mod helper;
 mod keywords;
 mod login;
 mod options;
@@ -14,6 +17,7 @@ mod place;
 mod reach;
 mod share;
 mod show;
+mod system;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -87,14 +91,16 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
             }
         }
     }
-    let book = Book::read(plan);
+    let mut book = Book::read(plan);
     let Reached { line, mut from } = reach::connect(plan)?;
     let mut offer = Offer::default();
+    // An empty list means none, and not each kind.
+    offer.hosts.clear();
     offer.signatures = settings.list("hostkeyalgorithms");
     // The key that is known comes first, unless the user has an order.
     let usual = keywords::usual_list(&bu_ssh::algorithms::Family::KEY);
     if settings.word("hostkeyalgorithms") == usual {
-        offer.signatures = book.order(offer.signatures);
+        offer.signatures = book.order(plan, offer.signatures)?;
     }
     offer.exchanges = settings.list("kexalgorithms");
     offer.ciphers = settings.list("ciphers");
@@ -136,7 +142,7 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
     }
     // From here on the user can have questions to answer, which takes as long as it takes.
     unproven.stream().be_patient(None);
-    let trusted = trust::check(plan, &book, &from, unproven.key())?;
+    let trusted = trust::check(plan, &mut book, &from, unproven.key())?;
     let line = login::enter(plan, unproven.accept(), &from, trusted.sure)?;
     reach::mark(plan, line.stream(), from.address);
     if settings.yes("permitlocalcommand") {
@@ -164,6 +170,14 @@ fn foreign(from: &Peer, error: &Error) -> Exit {
         Error::Io(error) if error.kind() == ErrorKind::TimedOut => {
             log::error("Connection timed out during banner exchange");
             log::error(&format!("Connection to {name} timed out"));
+        }
+        Error::Name(theirs) => {
+            log::error(&format!(
+                "Bad remote protocol version identification: '{theirs}'"
+            ));
+            log::error(&format!(
+                "banner exchange: Connection to {name}: invalid format"
+            ));
         }
         Error::Foreign | Error::Version(_) => {
             if let Error::Version(theirs) = error {

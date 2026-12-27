@@ -297,7 +297,7 @@ fn addresses(
         None if terms.gateway => all(),
         None | Some(b"localhost") => near(),
         Some(b"" | b"*") => all(),
-        Some(host) => bu_inet::endpoints_of(host, port, family(plan))?,
+        Some(host) => bu_inet::endpoints_of(host, port, family(&plan.settings))?,
     })
 }
 fn listen_port(address: SocketAddr) -> io::Result<TcpListener> {
@@ -376,7 +376,7 @@ pub fn dial(plan: &Plan, to: &Place) -> Result<Reached, String> {
         Place::Path(path) => local(Path::new(bu_sys::os_str(path))).map(Reached::Now),
         Place::Port(host, port) => {
             let host = host.as_deref().unwrap_or(b"localhost");
-            let found = bu_inet::endpoints_of(host, *port, family(plan));
+            let found = bu_inet::endpoints_of(host, *port, family(&plan.settings));
             Dial::begin(found.map_err(|error| bu_inet::lookup_reason(&error).to_string())?)
         }
     }

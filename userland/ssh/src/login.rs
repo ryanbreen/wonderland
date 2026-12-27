@@ -96,7 +96,7 @@ pub fn enter(
     let method = this.go(sure).map_err(lost)?;
     let Some(method) = method else {
         let names = shown(this.login.names());
-        log::error(&format!("{}: Permission denied ({names}).", this.who));
+        log::fatal(&format!("{}: Permission denied ({names}).", this.who));
         return Err(Exit(255));
     };
     let way = match peer.address {
@@ -519,7 +519,10 @@ impl Entrance<'_> {
             }
             // Without anyone to ask, the empty password is tried, as in the original.
             let mut password = ask(&prompt, false).unwrap_or_default();
-            let done = self.login.password(&password);
+            let who = &self.who;
+            let done = self
+                .login
+                .password_or(&password, &mut |why| renewed(who, why));
             bu_sys::wipe(&mut password);
             done?;
             if self.login.inside() || self.login.partial() || !self.login.offers(Method::Password) {
@@ -553,6 +556,27 @@ impl Entrance<'_> {
             }
         }
         Ok(())
+    }
+}
+/// The old password of a user and the new one, which the server wants, or None without an answer.
+fn renewed(who: &str, why: &[u8]) -> Option<[Vec<u8>; 2]> {
+    if !why.is_empty() {
+        log::info(&banner(why));
+    }
+    let mut old = ask(&format!("Enter {who}'s old password: "), false).unwrap_or_default();
+    loop {
+        let Some(mut new) = ask(&format!("Enter {who}'s new password: "), false) else {
+            bu_sys::wipe(&mut old);
+            return None;
+        };
+        let mut again = ask(&format!("Retype {who}'s new password: "), false).unwrap_or_default();
+        let same = new == again;
+        bu_sys::wipe(&mut again);
+        if same {
+            return Some([old, new]);
+        }
+        bu_sys::wipe(&mut new);
+        log::info("Mismatch; try again, EOF to quit.");
     }
 }
 fn first_line(text: &[u8]) -> &[u8] {

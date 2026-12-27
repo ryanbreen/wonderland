@@ -345,11 +345,14 @@ impl Signature {
         if !fields.0.is_empty() {
             return Err(form("invalid format"));
         }
-        // What a certificate says counts only when its authority signed it.
+        // What a certificate says counts only when its authority signed it, and not with SHA-1,
+        // for which someone else can make a second certificate that fits the signature.
         if Certificate::is(&own.key) {
             let read = Certificate::read(&own.key).map_err(|_| form("invalid format"))?;
-            if read.algorithm().is_none() {
-                return Err(form("the certificate has an incorrect signature"));
+            match read.algorithm() {
+                None => return Err(form("the certificate has an incorrect signature")),
+                Some(b"ssh-rsa") => return Err(form("the certificate is signed with SHA-1")),
+                _ => {}
             }
         } else if !key::plain(&own.key) {
             return Err(form("a key of a kind that is not supported"));
