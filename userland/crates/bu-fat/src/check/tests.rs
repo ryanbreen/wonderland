@@ -213,6 +213,72 @@ fn an_unreadable_cluster_of_a_file_is_replaced() {
 }
 
 #[test]
+fn an_unreadable_cluster_of_a_directory_ends_no_check() {
+    // One table marks it as bad, and the other has a circle of it.
+    let mut build = Builder::new();
+    let dir = build.dir(0, 0, "D");
+    set(&mut build.0, 0, dir, BAD);
+    set(&mut build.0, 1, dir, dir as u16);
+    let bytes = Rc::new(RefCell::new(build.0));
+    let (status, said) = run(&["-at"], &bytes, place(dir)..place(dir + 1));
+    assert_eq!(status.unwrap(), 1, "{said}");
+    assert_eq!(get(&bytes.borrow(), 0, dir), BAD);
+
+    // It comes after one with nothing but a deleted entry.
+    let mut build = Builder::new();
+    let dir = build.dir(0, 0, "D");
+    let rest = build.chain(3);
+    for table in 0..2 {
+        set(&mut build.0, table, dir, rest as u16);
+    }
+    build.0[place(rest)..place(rest + 3)].fill(0);
+    build.0[place(rest)] = 0xe5;
+    let start = build.chain(1);
+    build.entry(rest + 2, 0, "A       TXT", 0x20, start, SECTOR);
+    let bytes = Rc::new(RefCell::new(build.0));
+    let broken = place(rest + 1)..place(rest + 2);
+    let (status, said) = run(&["-at"], &bytes, broken.clone());
+    assert_eq!(status.unwrap(), 1, "{said}");
+    let new = bytes.borrow().clone();
+    assert_eq!(get(&new, 0, rest), rest as u16 + 2, "{said}");
+    assert_eq!(get(&new, 0, rest + 1), BAD);
+    let (status, said) = run(&["-at"], &bytes, broken);
+    assert_eq!(status.unwrap(), 0, "{said}");
+    assert!(said.contains("2 files"), "{said}");
+}
+
+#[test]
+fn without_room_a_file_keeps_what_comes_after_an_unreadable_cluster() {
+    // A directory names it too, and leaves it first.
+    let mut build = Builder::new();
+    let start = build.chain(3);
+    build.entry(0, 0, "D", 0x10, start + 1, 0);
+    build.entry(0, 1, "A       TXT", 0x20, start, 3 * SECTOR);
+    fill(&mut build, 2);
+    let old = build.0.clone();
+    let bytes = Rc::new(RefCell::new(build.0));
+    let (status, said) = run(&["-at"], &bytes, place(start + 1)..place(start + 2));
+    assert_eq!(status.unwrap(), 1, "{said}");
+    let new = bytes.borrow();
+    for n in start..start + 3 {
+        assert_eq!(get(&new, 0, n), get(&old, 0, n), "{said}");
+    }
+    assert_eq!(new[ROOT + 32..ROOT + 64], old[ROOT + 32..ROOT + 64]);
+}
+
+#[test]
+fn a_label_waits_until_every_directory_can_be_read() {
+    let mut build = Builder::wide(1);
+    let dir = build.dir(0, 0, "D");
+    let old = build.0.clone();
+    let bytes = Rc::new(RefCell::new(build.0));
+    let refused = label_with(&bytes, b"NEW        ", place(dir)..place(dir + 1));
+    let refused = refused.unwrap_err().to_string();
+    assert!(refused.contains("fsck.fat -t"), "{refused}");
+    assert!(*bytes.borrow() == old);
+}
+
+#[test]
 fn a_deleted_file_comes_back_with_its_text() {
     let mut build = Builder::new();
     let start = build.chain(2);
@@ -514,6 +580,46 @@ fn a_floppy_disk_with_entries_of_another_width_stays_as_it_is() {
     }
 }
 
+/// The numbers of 12 bits come from the first three quarters of a table of 16.
+#[test]
+fn a_floppy_disk_with_faults_at_the_end_of_its_tables_loses_no_file() {
+    let settings = Settings {
+        atari: true,
+        width: Some(16),
+        ..Settings::default()
+    };
+    let mut bytes = made(360, settings);
+    let table = usize::from(word(&bytes, 14)) * SECTOR;
+    let len = usize::from(word(&bytes, 22)) * SECTOR;
+    let root = table + usize::from(bytes[16]) * len;
+    let files = [(263_u16, 39_u16), (302, 21), (323, 6)];
+    for (slot, (start, count)) in files.into_iter().enumerate() {
+        for n in start..start + count {
+            // The links of some are damaged.
+            let link = match n % 8 {
+                7 => 0,
+                _ if n + 1 == start + count => 0xffff,
+                _ => n + 1,
+            };
+            for table in [table, table + len] {
+                let at = table + usize::from(n) * 2;
+                bytes[at..at + 2].copy_from_slice(&link.to_le_bytes());
+            }
+        }
+        let at = root + slot * 32;
+        bytes[at..at + 12].copy_from_slice(format!("FILE{slot}   TXT ").as_bytes());
+        bytes[at + 26..at + 28].copy_from_slice(&start.to_le_bytes());
+        let size = u32::from(count) * 1024;
+        bytes[at + 28..at + 32].copy_from_slice(&size.to_le_bytes());
+    }
+    let old = bytes.clone();
+    let bytes = Rc::new(RefCell::new(bytes));
+    let (status, said) = run(&["-a", "-A"], &bytes, 0..0);
+    let refused = status.expect_err(&said).to_string();
+    assert!(refused.contains("--variant=atari16"), "{refused}");
+    assert!(*bytes.borrow() == old, "{said}");
+}
+
 #[test]
 fn the_width_is_told_without_a_table_that_cannot_be_read() {
     let old = made(
@@ -718,10 +824,11 @@ fn lost(before: &Found, after: &Found) -> Vec<String> {
     lost
 }
 fn label(bytes: &Bytes, name: &[u8; 11]) -> Result<()> {
-    let disk = Disk {
-        bytes: bytes.clone(),
-        broken: 0..0,
-    };
+    label_with(bytes, name, 0..0)
+}
+fn label_with(bytes: &Bytes, name: &[u8; 11], broken: Range<usize>) -> Result<()> {
+    let bytes = bytes.clone();
+    let disk = Disk { bytes, broken };
     let mut volume = Volume::open(Box::new(disk), Variant::Standard)?;
     change_label(&mut volume, &CodePage::default(), *name, false)?;
     volume.flush()

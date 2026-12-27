@@ -12,6 +12,8 @@ const INFO_FREE: usize = 488;
 /// The places in the boot sector of the sector of free clusters, and of the copy.
 const INFO: usize = 48;
 const BACKUP: usize = 50;
+/// The faults that a width may have before those of the other one count against it.
+const SPARE: u64 = 8;
 
 impl Check<'_> {
     fn sector_place(&self, sector: u32) -> u64 {
@@ -406,7 +408,8 @@ impl Check<'_> {
 
     /// Find out how wide the entries of an Atari volume are, where the boot sector fits
     /// both widths: the volume is whole with one of them only. A damaged one is read with
-    /// the width that GEMDOS would take if the other makes more than twice as many faults.
+    /// the width that GEMDOS would take if the other makes more than twice as many faults,
+    /// and enough of them that one small file cannot be the reason.
     pub fn tell_width(&mut self) -> Result<()> {
         let (usual, wanted) = (self.volume.width, self.set.table);
         let Some(other) = self.volume.other_width.take() else {
@@ -431,7 +434,8 @@ impl Check<'_> {
         });
         let width = match (with_usual, with_other) {
             (Some(1..), Some(0)) => other,
-            (Some(a), Some(b)) if b > 2 * a => usual,
+            (Some(0), Some(1..)) => usual,
+            (Some(a), Some(b)) if b > 2 * a + SPARE => usual,
             _ => return Err(fail(
                 1,
                 "It is not certain whether the FAT has entries of 12 bits or of 16. Say it with\n\

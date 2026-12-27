@@ -43,6 +43,11 @@ pub struct Survey {
     /// Those that two directories name.
     twice: Bits,
     pub faults: u64,
+    /// The clusters that files have too few, by their sizes.
+    missing: u64,
+    /// A cluster of a directory that the disk does not give out. What it names is not
+    /// known.
+    pub unread: Option<u32>,
 }
 impl Survey {
     /// Whether a cluster of a directory has the text of a file too, or the entries of
@@ -177,6 +182,8 @@ impl Reader<'_> {
             elsewhere: new(),
             twice: new(),
             faults: 0,
+            missing: 0,
+            unread: None,
         };
         let mut seen = Seen {
             read: new(),
@@ -203,7 +210,10 @@ impl Reader<'_> {
                                 found.faults += u64::from(!is_sound);
                                 slots.extend(more);
                             }
-                            Err(_) => found.faults += 1,
+                            Err(_) => {
+                                found.faults += 1;
+                                found.unread = Some(cluster);
+                            }
                         }
                     }
                     slots
@@ -290,6 +300,7 @@ impl Reader<'_> {
             return;
         }
         found.faults += 1;
+        found.missing += u64::from(need - longest);
         let mut at = start;
         for _ in 0..need.min(self.volume.count) {
             match self.volume.link_in_other(at) {
@@ -368,7 +379,8 @@ impl Reader<'_> {
         }
     }
     /// How much is wrong if the tables have entries of the width in use. Unlike in a
-    /// survey, each cluster counts that no file has: with the wrong width, there are more.
+    /// survey, each cluster counts that no file has, or that one lacks: with the wrong
+    /// width, there are more.
     pub fn faults(&self) -> u64 {
         let found = self.survey();
         let is_odd = |n: u32| {
@@ -377,7 +389,7 @@ impl Reader<'_> {
         };
         let has_begin = self.volume.link(1) == Link::End;
         let odd = (2..self.volume.count + 2).filter(|&n| is_odd(n)).count();
-        found.faults + odd as u64 + u64::from(!has_begin)
+        found.faults + found.missing + odd as u64 + u64::from(!has_begin)
     }
 }
 
