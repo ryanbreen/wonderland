@@ -41,6 +41,11 @@ list still run, for the text that is there then, and the lines after this one ge
 V and G show each line and ask for its commands. They may be followed by p, l, or n, which
 says how a line is shown.
 .PP
+A backslash at the end of a line takes the list of g and v, the text of s, a shell command,
+and the name of a file on to the next line. Where the address of g, v, or s is wrong, it does
+not, and the next line is a command of its own. In a list, z and an empty line start at the
+line that was found, so g/RE/z3 shows two more lines after each match.
+.PP
 A FILE that is not there gives the buffer its name, and w writes it. The first change to
 a file that cannot be written brings a warning.
 s/RE/TEXT/ takes the suffixes g, I, a count in place of g, and p, l, and n, each

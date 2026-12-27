@@ -834,40 +834,80 @@ impl Editor {
         }
         Ok(())
     }
-    /// A command of ed, with the lines after it that it goes on in.
-    fn ed_line(&self, input: &mut dyn BufRead) -> Result<Option<Vec<u8>>> {
+    /// A command of ed, with the lines after it that it goes on in. The end of the input there
+    /// is the end of the script.
+    fn ed_line(&mut self, input: &mut dyn BufRead) -> Result<Option<Vec<u8>>> {
         let Some(mut line) = read_line(input)? else {
             return Ok(None);
         };
-        while quoted_end(&line) && self.goes_on(&line)? {
+        while quoted_end(&line) {
+            let Some(keeps) = self.goes_on(&line)? else {
+                break;
+            };
             line.pop();
-            if !commands::after_address(&line).is_some_and(|s| s.starts_with(b"!")) {
+            if keeps {
                 line.push(b'\n');
             }
-            line.extend(read_line(input)?.ok_or("Unexpected end of file")?);
+            let Some(more) = read_line(input)? else {
+                return Ok(None);
+            };
+            line.extend(more);
         }
         Ok(Some(line))
     }
-    /// Whether a backslash at its end takes a command of ed to the next line. Measured: it does
-    /// for a list of commands, for a replacement without its end, and for a shell command, which
-    /// keeps neither the backslash nor the newline.
-    fn goes_on(&self, line: &[u8]) -> Result<bool> {
-        let Some((command, mut rest)) = commands::after_address(line).and_then(<[u8]>::split_first)
-        else {
-            return Ok(false);
+    /// Whether a backslash at its end takes a command of ed to the next line, and if so,
+    /// whether the newline stays. Measured: an address that is wrong keeps it from that, and
+    /// the next line is then a command of its own.
+    fn goes_on(&mut self, line: &[u8]) -> Result<Option<bool>> {
+        let before = (self.buffer.dot, self.last_pattern.clone());
+        let mut rest = line;
+        let range = self.addresses(&mut rest);
+        let result = range.map_or(Ok(None), |range| self.goes_on_after(range, rest));
+        // The command looks at them once more, when it has all of its lines.
+        (self.buffer.dot, self.last_pattern) = before;
+        result
+    }
+    /// The same, for what follows the address. Measured: a list of commands goes on, and a
+    /// replacement without its end. So do a shell command and the name of a file, which lose
+    /// the newline.
+    fn goes_on_after(
+        &mut self,
+        range: Option<(usize, usize)>,
+        command: &[u8],
+    ) -> Result<Option<bool>> {
+        let Some((command, mut rest)) = command.trim_ascii_start().split_first() else {
+            return Ok(None);
         };
-        if *command == b'!' {
-            return Ok(true);
-        }
-        if !b"gvGVs".contains(command) || rest.is_empty() {
-            return Ok(false);
+        let (dot, len) = (self.buffer.dot, self.buffer.len());
+        let (lo, hi) = match command {
+            b'!' | b'e' | b'E' | b'f' if range.is_some() => return Ok(None),
+            b'!' => return Ok(Some(false)),
+            // It first says that there is text to save.
+            b'e' if self.buffer.modified() && !self.warned => return Ok(None),
+            b'e' | b'E' | b'f' | b'r' | b'w' | b'W' => {
+                let quits = rest.strip_prefix(b"q").filter(|_| *command == b'w');
+                let name = quits.unwrap_or(rest).first();
+                return Ok(name.is_some_and(u8::is_ascii_whitespace).then_some(false));
+            }
+            b's' => range.unwrap_or((dot, dot)),
+            b'g' | b'v' | b'G' | b'V' => range.unwrap_or((1, len)),
+            _ => return Ok(None),
+        };
+        if rest.is_empty() || self.buffer.check(lo, hi).is_err() {
+            return Ok(None);
         }
         let delim = address::take(&mut rest)?;
         // What is wrong with a pattern is for the command to say.
-        if !matches!(self.pattern_field(&mut rest, delim), Ok((_, true))) {
-            return Ok(false);
-        }
-        Ok(*command != b's' || !address::field(&mut rest, delim, false)?.1)
+        let Ok((pattern, true)) = self.pattern_field(&mut rest, delim) else {
+            return Ok(None);
+        };
+        let goes = if *command == b's' {
+            let known = !pattern.is_empty() || !self.last_pattern.is_empty();
+            known && !address::field(&mut rest, delim, false)?.1
+        } else {
+            self.regex(&pattern, None).is_ok()
+        };
+        Ok(goes.then_some(true))
     }
     /// An empty line at ex's prompt goes to the next line and shows it.
     fn next_line(&mut self, out: &mut dyn Write) -> Result<()> {

@@ -269,6 +269,10 @@
     {"id": "comma-in-an-empty-text", "argv": ["-s"], "source": "gnu"},
     {"id": "global-over-ranges", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
     {"id": "loose-end-with-changes", "argv": ["-s", "-l", "doc"], "fixture": "lines", "source": "gnu"},
-    {"id": "put-and-undo-after-each-change", "argv": ["-v", "-s", "doc"], "fixture": "lines", "source": "gnu"}
+    {"id": "put-and-undo-after-each-change", "argv": ["-v", "-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "list-after-a-wrong-address", "argv": ["-s", "-p", ">", "doc"], "fixture": "lines", "env": {"TERM": "xterm"}, "steps": [{"wait": ">", "row": 1, "col": 1}, {"send": "9g/two/p\\\r"}, {"wait": ">", "row": 3, "col": 1}, {"send": "/zero/s/o/x\\\r"}, {"wait": ">", "row": 5, "col": 1}, {"send": "2p\r"}, {"wait": ">", "row": 7, "col": 1}, {"send": "Q\r"}, {"exit": true}], "source": "gnu"},
+    {"id": "lines-of-a-list", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "names-over-two-lines", "argv": ["doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "pattern-after-a-repeat", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"}
   ]
 }

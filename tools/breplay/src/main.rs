@@ -314,7 +314,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "ftp" => case.id == "alone",
             "ed" => matches!(
                 case.id.as_str(),
-                "shell" | "read-command" | "shell-file-name"
+                "shell" | "read-command" | "shell-file-name" | "names-over-two-lines"
             ),
             "gawk" => matches!(
                 case.id.as_str(),

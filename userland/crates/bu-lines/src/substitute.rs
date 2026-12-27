@@ -191,6 +191,11 @@ impl Confirmation<'_> {
     }
 }
 
+/// Whether what follows ed's s asks for the last substitution once more.
+pub(crate) fn repeats(args: &[u8]) -> bool {
+    matches!(args.first(), None | Some(b'1'..=b'9' | b'g' | b'p' | b'r'))
+}
+
 impl Substitution {
     /// ed's suffixes. Each stands once, in any order, and a count excludes g. Those of a
     /// repeated substitution turn g and p around, and r takes the last pattern of a search.
@@ -262,7 +267,7 @@ impl Editor {
         }
         let mut s = args;
         let mut continuation;
-        let repeat = matches!(s.first(), None | Some(b'1'..=b'9' | b'g' | b'p' | b'r'));
+        let repeat = repeats(s);
         let mut sub = if repeat {
             self.last_sub.clone().ok_or("No previous substitution")?
         } else {
@@ -299,8 +304,13 @@ impl Editor {
             }
         };
         sub.suffixes(s, repeat)?;
+        let sought = self.last_pattern.clone();
         let re = self.regex(&sub.pattern, sub.icase)?;
         sub.pattern.clone_from(&self.last_pattern);
+        if repeat {
+            // Measured: only a pattern that was typed is the last one.
+            self.last_pattern = sought;
+        }
         self.last_sub = Some(sub.clone());
         self.start_over();
         let mut changes = Vec::new();

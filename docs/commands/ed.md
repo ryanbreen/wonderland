@@ -4,7 +4,7 @@
 
 Edit a file with numbered line commands.
 
-Compared with **GNU ed 1.21.1**, the version in Debian 13, in 69 of its [70 test cases](../../userland/ed/suite).
+Compared with **GNU ed 1.21.1**, the version in Debian 13, in 69 of its [74 test cases](../../userland/ed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -58,6 +58,8 @@ Run a shell command with ! followed by its text. A % in it is the name of the fi
 Commands in a file stop at the first error, and those from a pipe go on after it. Either way ed then ends with status 1. A last command without a newline runs, where the original leaves it out, and a w there writes nothing.
 
 g/RE/COMMANDS runs its commands on each matching line, and one u then takes back all that g changed. A u or an e among those commands acts there. The commands after it in the list still run, for the text that is there then, and the lines after this one get no turn. V and G show each line and ask for its commands. They may be followed by p, l, or n, which says how a line is shown.
+
+A backslash at the end of a line takes the list of g and v, the text of s, a shell command, and the name of a file on to the next line. Where the address of g, v, or s is wrong, it does not, and the next line is a command of its own. In a list, z and an empty line start at the line that was found, so g/RE/z3 shows two more lines after each match.
 
 A FILE that is not there gives the buffer its name, and w writes it. The first change to a file that cannot be written brings a warning. s/RE/TEXT/ takes the suffixes g, I, a count in place of g, and p, l, and n, each once. A match of no characters does not move on, so s/x\*/-/g is refused as an infinite loop on a line where one stands before the end. s alone repeats the last substitution, and there g and p turn those suffixes around. Another character can stand for the slashes. Inside, a backslash before it stays in the expression, so with | the pattern a\\|b is a or b.
 
