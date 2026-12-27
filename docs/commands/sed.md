@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [140 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in 140 of its [141 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -84,6 +84,8 @@ With `--posix`, w `/dev/stdout` writes each line in its place among the others, 
 In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original an expression such as a\[^x]b matches the second kind.
 
 With the flag I, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without case. In the original one of them in an expression also stands for the letter of today, and that letter stands for it only in a line that has the letter of today too.
+
+`--debug` shows the commands as they are written. The original shows them as it reads them: with \\x41 as A, a new line in the new text as itself, and most backslashes of an expression twice. After g it shows the hold space, and here the pattern space.
 
 \\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
 

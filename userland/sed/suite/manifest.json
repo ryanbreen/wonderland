@@ -775,6 +775,7 @@
     {"id": "posix-one-address-text", "argv": ["--posix", "1,2a\\\nX"], "source": "gnu"},
     {"id": "posix-one-address-inverted", "argv": ["--posix", "2,3!l"], "source": "gnu"},
     {"id": "posix-one-address-change", "argv": ["--posix", "1,2c\\\nX"], "source": "gnu"},
-    {"id": "read-the-rest-of-a-pipe", "argv": ["-e", "1R /dev/stdin", "-e", "2r /dev/stdin", "a"], "source": "gnu", "fixture": "data"}
+    {"id": "read-the-rest-of-a-pipe", "argv": ["-e", "1R /dev/stdin", "-e", "2r /dev/stdin", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "debug-spaces", "argv": ["--debug", "-n", "h\nN\nH\nx\nP\nD"], "source": "gnu"}
   ]
 }

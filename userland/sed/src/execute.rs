@@ -11,6 +11,25 @@ use std::{
     process::{Command, Stdio},
 };
 
+/// TEXT on one line of ASCII, as --debug shows it.
+fn shown(text: &[u8]) -> String {
+    let mut out = String::new();
+    for &b in text {
+        match b {
+            b'\\' => out.push_str("\\\\"),
+            7 => out.push_str("\\a"),
+            9 => out.push_str("\\t"),
+            b'\n' => out.push_str("\\n"),
+            11 => out.push_str("\\v"),
+            12 => out.push_str("\\f"),
+            b'\r' => out.push_str("\\r"),
+            b' '..=b'~' => out.push(char::from(b)),
+            _ => out.push_str(&format!("\\o{b:03o}")),
+        }
+    }
+    out
+}
+
 struct Patterns<'a> {
     program: &'a Program,
     last: Option<usize>,
@@ -159,7 +178,8 @@ pub fn run(
             writeln!(
                 out.dest,
                 "INPUT:   {name} line {}\nPATTERN: {}",
-                input.line, space.text
+                input.line,
+                shown(&space.text)
             )?;
         }
         while let Some(cmd) = program.code.get(pc) {
@@ -240,6 +260,9 @@ pub fn run(
                         if let Some(i) = space.text[start..].iter().position(|&b| b == sep) {
                             start += i + 1;
                             pc = 0;
+                            if config.debug {
+                                writeln!(out.dest, "PATTERN: {}", shown(&space.text[start..]))?
+                            }
                             continue;
                         }
                     }
@@ -368,10 +391,10 @@ pub fn run(
                         | Action::Replace(_)
                         | Action::Simple('g' | 'G' | 'x' | 'z' | 'n' | 'N')
                 ) {
-                    writeln!(out.dest, "PATTERN: {}", space.text)?
+                    writeln!(out.dest, "PATTERN: {}", shown(&space.text))?
                 }
                 if matches!(cmd.action, Action::Simple('h' | 'H' | 'x')) {
-                    writeln!(out.dest, "HOLD:    {}", hold.text)?
+                    writeln!(out.dest, "HOLD:    {}", shown(&hold.text))?
                 }
             }
         }
