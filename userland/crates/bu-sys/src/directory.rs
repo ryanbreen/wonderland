@@ -267,6 +267,11 @@ impl Entry<'_> {
         })
     }
 
+    /// Rename, and leave what is at `new` alone, which is an error then.
+    pub fn rename_new(&self, new: &Entry<'_>) -> io::Result<()> {
+        self.publish(new, false)
+    }
+
     pub fn set_owner_nofollow(&self, uid: u32, gid: u32) -> io::Result<()> {
         let (dir, name) = self.parts()?;
         // SAFETY: the kernel only reads the terminated name, which outlives the call.

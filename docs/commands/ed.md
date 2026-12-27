@@ -4,7 +4,7 @@
 
 Edit a file with numbered line commands.
 
-Compared with **GNU ed 1.21.1**, the version in Debian 13, in 64 of its [65 test cases](../../userland/ed/suite).
+Compared with **GNU ed 1.21.1**, the version in Debian 13, in 69 of its [70 test cases](../../userland/ed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -49,7 +49,9 @@ w does not replace a file that is there and could not be read when it gave the b
 
 ## Commands
 
-Use a to add lines after the address, i to insert before it or c to replace the selected lines. Finish input with a line containing only a period. Use p to print, d to delete and u to undo a change.
+Use a to add lines after the address, i to insert before it or c to replace the selected lines. Finish input with a line containing only a period. Use p to print, d to delete, and u to undo a change.
+
+x puts the lines behind the address that the last d, y, c, j, or s took away, copied, or replaced. Of several lines that one s changed, that is the last. Another file, read with e, leaves nothing to put. u goes back over the last command that can change the text, and over a u. After one that changed nothing, such as an a without lines or an s without a match, there is nothing to undo.
 
 Run a shell command with ! followed by its text. A % in it is the name of the file, in single quotes where the shell would split the name or act on it, as it does with a number in front of > or \<; the original puts the bare name there. Write the buffer with w and leave with q. An unwritten change causes a warning on the first q.
 

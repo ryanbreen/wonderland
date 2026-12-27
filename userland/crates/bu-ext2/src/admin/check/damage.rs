@@ -415,6 +415,59 @@ fn an_empty_file_outlives_its_extent_header() {
     assert!(!repair(&mut f).unwrap().repaired);
 }
 #[test]
+fn garbage_in_a_reserved_inode_does_not_stop_the_other_repairs() {
+    let mut f = made("reserved");
+    for n in [3, 4, 5, 6, 9, 10] {
+        let node = inode_at(&mut f, n);
+        write(&mut f, node, &[0xa5; 256]).unwrap();
+    }
+    let node = inode_at(&mut f, 13);
+    write(&mut f, node + 26, &[7]).unwrap();
+    assert!(repair(&mut f).unwrap().halted.is_none());
+    assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+    assert!(!repair(&mut f).unwrap().repaired);
+
+    // Without data the number says what counts as garbage. Inode 5 can be a file.
+    for (n, at, value, wrong) in [
+        (9, 1, 0x80, true),
+        (6, 1, 0x40, true),
+        (5, 1, 0x40, true),
+        (5, 1, 0x80, false),
+        (3, 26, 1, true),
+        (3, 1, 0x80, false),
+    ] {
+        let node = inode_at(&mut f, n);
+        write(&mut f, node, &[0; 256]).unwrap();
+        write(&mut f, node + at, &[value]).unwrap();
+        assert_eq!(repair(&mut f).unwrap().repaired, wrong, "{n} {at} {value}");
+        assert_eq!(read(&mut f, node + at, 1).unwrap()[0] == 0, wrong);
+        write(&mut f, node, &[0; 256]).unwrap();
+        repair(&mut f).unwrap();
+    }
+
+    // The kernel keeps a file for a boot loader in inode 5, and no name leads to it.
+    let (from, to) = (inode_at(&mut f, 13), inode_at(&mut f, 5));
+    let file = read(&mut f, from, 256).unwrap();
+    let blocks = [28..32, 40..100].map(|part| file[part].to_vec());
+    write(&mut f, to, &file).unwrap();
+    write(&mut f, from + 28, &[0; 4]).unwrap();
+    write(&mut f, from + 40, &[0; 60]).unwrap();
+    repair(&mut f).unwrap();
+    let kept = read(&mut f, to, 256).unwrap();
+    assert_eq!([28..32, 40..100].map(|part| kept[part].to_vec()), blocks);
+    assert!(!repair(&mut f).unwrap().repaired);
+}
+#[test]
+fn a_new_journal_leaves_no_device_for_one() {
+    let mut f = made("device");
+    write(&mut f, 1024 + 0xe0, &[0, 0, 0, 0, 1, 8, 0, 0]).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert_eq!(
+        read(&mut f, 1024 + 0xe0, 8).unwrap(),
+        [8, 0, 0, 0, 0, 0, 0, 0]
+    );
+}
+#[test]
 fn a_directory_can_lead_up_to_an_impossible_inode() {
     let mut f = made("up");
     let names = [(FOLDER, ".", 2), (0x7fff_ffff, "zz", 2)];

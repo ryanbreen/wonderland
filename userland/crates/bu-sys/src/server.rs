@@ -98,8 +98,8 @@ fn rename_no_replace(old: &CString, new: &CString) -> io::Result<()> {
 
 #[cfg(target_os = "linux")]
 fn rename_no_replace(old: &CString, new: &CString) -> io::Result<()> {
-    const RENAME_NOREPLACE: u32 = 1;
-    crate::storage::rename_as(old, new, RENAME_NOREPLACE)
+    use crate::storage::{rename_as, HERE, NOREPLACE};
+    rename_as((HERE, old), (HERE, new), NOREPLACE)
 }
 
 #[cfg(not(any(target_os = "breenix", target_os = "macos", target_os = "linux")))]

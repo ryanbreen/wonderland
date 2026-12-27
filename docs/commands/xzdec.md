@@ -22,7 +22,7 @@ xzdec [OPTION]... [FILE]...
 
 Expand each `.xz` file in turn and write the data to standard output. A dash or no operands reads standard input. Input files stay in place. A file can hold several streams, with padding between them. Every integrity check is verified.
 
-Only this format is read, and no option comes from `XZ_DEFAULTS` or `XZ_OPT`. xzdec stops at the first failure. The data before the fault may already be written, so check the exit status before using the result.
+Only this format is read, and no option comes from `XZ_DEFAULTS` or `XZ_OPT`. xzdec stops at the first failure. The data before the fault may already be written, so check the exit status before using the result. Code that a filter for a processor changed has its true addresses up to the damage, where the reference writes some that the filter did not change back. A file that is cut off in such code lacks up to 15 of the last bytes before the cut, as with the reference.
 
 ## Options
 

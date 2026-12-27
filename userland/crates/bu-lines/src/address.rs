@@ -447,7 +447,9 @@ impl Editor {
             };
             last = Some(address(self, s)?.unwrap_or(default_end));
         }
-        if first > last && !ex || first <= last && last > Some(len) {
+        // Measured: ed's commands of one address take the last one, wherever the first is. The
+        // others look at the range themselves.
+        if first <= last && last > Some(len) {
             return Err(ADDRESS);
         }
         Ok(first.zip(last))
