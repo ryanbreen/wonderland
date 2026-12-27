@@ -1,0 +1,12 @@
+# Options that take effect as the shell starts.
+echo $-; set -o | while read -r name value; do [[ $value == on ]] && echo $name; done
+g() { echo "$# $b"; }; g x b=2 y; set +k; g b=2
+sleep 0 & wait $!; set -m; sleep 0 & fg; echo $? $-; set +m
+bash -m -c 'echo $-; sleep 0 & fg; set -m; sleep 0 & fg' 2>&1 | while read -r line; do echo "${line/(*)/()}"; done
+echo "= one command"; echo 'echo rc
+echo rc2' > rc; printf 'echo a\necho b\n' > s
+BASH_ENV=./rc bash -t < s; bash --rcfile rc -i -t < s 2>/dev/null; bash -t s
+printf '\necho no\n' | bash -t; printf '. ./rc; set +t\necho b; set -t\necho no\n' | bash -t
+echo "= no commands"; echo 'echo x > made; for i in 1; do echo; done' > s; bash -n s; echo $?; bash -n -c 'set +n; echo x > made'
+echo 'echo x > made; done' > s; bash -n s; echo $?; bash -v -n -c 'echo $x'; [[ -e made ]]; echo $?
+echo "= at a prompt"; bash --norc --debugger -i -c 'shopt extdebug; echo $-' 2>/dev/null; bash --norc +m -i -c 'echo $-' 2>/dev/null

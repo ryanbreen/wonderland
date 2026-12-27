@@ -22,6 +22,7 @@ use crate::{
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
 pub use bu_jobs::path::{candidates, is_executable, search, Found};
 use bu_sys::{
+    screen::poll_input,
     shell::{self as sys, Fork},
     signal::{SignalSet, SIGCHLD, SIGINT},
 };
@@ -36,6 +37,7 @@ use std::{
     },
     path::Path,
     rc::Rc,
+    time::Duration,
 };
 
 /// sh(1p) gives this status when the shell cannot read its commands.
@@ -115,6 +117,14 @@ pub enum Lookup {
 impl Shell {
     /// Read and run commands to the end of the input.
     pub fn run(&mut self, input: &mut Input, label: &str) -> Flow {
+        input.runs = self.bash;
+        if !self.bash {
+            return self.run_input(input, label);
+        }
+        self.with_history(input, |shell, input| shell.run_input(input, label))
+    }
+
+    fn run_input(&mut self, input: &mut Input, label: &str) -> Flow {
         let typed = self.interactive && (input.is_stdin() || input.again);
         // The history of bash gets each line when it is read.
         let kept = typed && !self.bash;
@@ -173,13 +183,18 @@ impl Shell {
             match command {
                 Ok(None) => break,
                 Ok(Some(list)) => {
+                    let outer = self.levels == 0 && !self.starting && label.is_empty();
                     if self.skips() || list.0.is_empty() {
+                        // An empty line is that one command too.
+                        if outer && self.option(Opt::OneCommand) {
+                            return Err(Unwind::Exit);
+                        }
                         continue;
                     }
                     input.ran = true;
                     // The commands of a script count too, but not those of
                     // a file that it runs.
-                    let own = self.bash && !self.session && self.levels == 0 && label.is_empty();
+                    let own = self.bash && !self.session && outer;
                     self.entries += usize::from(typed || own);
                     if typed && self.bash {
                         self.runs_typed = true;
@@ -202,7 +217,7 @@ impl Shell {
                         Err(Unwind::Discard) if self.subshells == 0 => {}
                         result => result?,
                     }
-                    if self.option(Opt::OneCommand) && label.is_empty() {
+                    if outer && self.option(Opt::OneCommand) {
                         return Err(Unwind::Exit);
                     }
                 }
@@ -719,6 +734,12 @@ impl Shell {
     /// Run a command substitution and return its output.
     #[inline(never)]
     pub fn substitute(&mut self, list: &Rc<List>) -> Flow<Bytes> {
+        if let Some((command, given)) = self.set_aside.take() {
+            self.give_back(given);
+            let result = self.substitute(list);
+            self.set_aside = Some((command, self.take_given(command)));
+            return result;
+        }
         if list.0.is_empty() {
             self.substituted = Some(0);
             return Ok(Vec::new());
@@ -791,7 +812,7 @@ impl Shell {
         if self.drops_errexit() && self.option(Opt::ErrExit) && exported(self) {
             return Ok(None);
         }
-        let Some(defaults) = self.traps.defaults() else {
+        let Some(defaults) = self.traps.defaults(self.control) else {
             return Ok(None);
         };
         // What a subshell finds is not remembered.
@@ -883,6 +904,7 @@ impl Shell {
                 }
                 self.levels += 1;
                 self.captured = true;
+                self.past.keeps = false;
                 self.substitutes = true;
                 self.nested = true;
                 self.finish_child(run)
@@ -921,8 +943,11 @@ impl Shell {
     /// Read what a process writes for a substitution, and wait for it.
     fn finish_capture(&mut self, reader: OwnedFd, pid: i32, whole: bool) -> Flow<Bytes> {
         let mut text = Vec::new();
+        if self.interactive && self.control {
+            self.jobs.apart.push(pid);
+        }
         // This fails if the text does not fit in memory, too.
-        let result = fs::File::from(reader).read_to_end(&mut text);
+        let result = self.read_capture(reader.into(), pid, &mut text);
         let status = self.wait_child(pid, whole)?;
         self.end_capture(status);
         if self.interactive && self.traps.interrupting().is_some() {
@@ -934,6 +959,40 @@ impl Shell {
             return Err(self.abort());
         }
         Ok(self.captured_text(text))
+    }
+
+    /// Read the output of the process of a substitution. After Ctrl-C, bash does not wait for
+    /// a command with `&` that still has the pipe when that process has ended.
+    fn read_capture(
+        &mut self,
+        mut reader: fs::File,
+        pid: i32,
+        text: &mut Bytes,
+    ) -> std::io::Result<()> {
+        if !self.interactive && !self.traps.apart {
+            return reader.read_to_end(text).map(|_| ());
+        }
+        // `wait_child` ends what this begins.
+        self.traps.relay(true);
+        const PAUSE: Duration = Duration::from_millis(10);
+        let mut part = vec![0; 1 << 16];
+        while !self.traps.relayed() {
+            if self.bash && self.traps.interrupting() == Some(SIGINT) {
+                let ended = self.has_ended(pid);
+                match poll_input(Some(reader.as_fd()), PAUSE) {
+                    Ok(true) => {}
+                    Ok(false) if ended => return Ok(()),
+                    _ => continue,
+                }
+            }
+            match reader.read(&mut part) {
+                Ok(0) => return Ok(()),
+                Ok(count) => text.extend_from_slice(&part[..count]),
+                Err(error) if error.kind() == ErrorKind::Interrupted => self.wake_apart(),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
     }
 
     /// `$?` keeps the status of the last command of this shell, except in bash.
@@ -1061,12 +1120,10 @@ impl Shell {
             Kind::Simple(_) => unreachable!("the caller ran it"),
             Kind::Brace(list) => self.list(list, tail),
             Kind::Subshell(list) => self.subshell(command, list, tail, starts),
-            Kind::For {
-                name,
-                words,
-                body,
-                menu,
-            } => self.for_each(command, name, words.as_deref(), body, *menu),
+            Kind::For(each) => {
+                let words = each.words.as_deref();
+                self.for_each(command, &each.name, words, &each.body, each.menu)
+            }
             Kind::Count { parts, body } => self.count(command, parts, body),
             Kind::Arith(parts) => {
                 if !self.before(command)? {
@@ -2213,9 +2270,16 @@ impl Shell {
         self.for_program = false;
         self.assigning = assigning;
         result?;
-        if self.bash && self.option(Opt::XTrace) {
-            // One of them can be PS4, which is for the command alone.
-            return self.without_given(assignments.command, |shell| shell.trace_command(words));
+        if self.bash && self.option(Opt::XTrace) && self.subshells == 0 {
+            // The line does not see them, except in a subshell. One of them can
+            // be PS4, which is for the command alone.
+            let given = self.take_given(assignments.command);
+            let outer = self.set_aside.replace((assignments.command, given));
+            let result = self.trace_command(words);
+            if let Some((_, given)) = std::mem::replace(&mut self.set_aside, outer) {
+                self.give_back(given);
+            }
+            return result;
         }
         self.trace_command(words)
     }
@@ -2437,7 +2501,7 @@ impl Shell {
         let mut redirects = redirects;
         if let (true, Found::Path(path)) = (stays, &found) {
             let direct = self.starts_directly(command, redirects)?;
-            if let Some(defaults) = direct.then(|| self.traps.defaults()).flatten() {
+            if let Some(defaults) = direct.then(|| self.traps.defaults(false)).flatten() {
                 let opened = self.redirect(redirects);
                 if !matches!(opened, Ok(true)) {
                     self.restore_apart(scope);
@@ -2559,7 +2623,9 @@ impl Shell {
             self.environment()
         };
         self.poll_before_start();
-        sys::start(&own_path, &arguments, &environment, defaults)
+        let pid = sys::start(&own_path, &arguments, &environment, defaults)?;
+        self.jobs.started(pid);
+        Ok(pid)
     }
 
     /// Find a command and, with `set -h`, remember where it was.
@@ -2772,11 +2838,13 @@ fn without_braces(parts: Vec<Part>) -> Vec<Part> {
     let mut plain = Vec::new();
     for part in parts {
         let list = match part {
-            Part::Brace(Brace::List(list)) => list,
-            Part::Brace(Brace::Numbers { source, .. } | Brace::Letters { source, .. }) => {
-                plain.push(Part::Lit(source));
-                continue;
-            }
+            Part::Brace(brace) => match *brace {
+                Brace::List(list) => list,
+                Brace::Numbers { source, .. } | Brace::Letters { source, .. } => {
+                    plain.push(Part::Lit(source));
+                    continue;
+                }
+            },
             part => {
                 plain.push(part);
                 continue;

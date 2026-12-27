@@ -142,17 +142,18 @@ pub fn replace(name: &Path, text: &[u8], mode: Option<u32>) -> io::Result<()> {
     fs::write(&name, text)
 }
 
-/// Keep only the last commands of a file, with their times.
-pub fn shorten(name: &Path, most: usize) -> io::Result<()> {
+/// Keep only the last commands of a file, with their times. The result is how many lines
+/// are gone.
+pub fn shorten(name: &Path, most: usize) -> io::Result<usize> {
     if !fs::metadata(name)?.is_file() {
-        return Ok(());
+        return Ok(0);
     }
     let _held = hold(name);
     let text = fs::read(name)?;
     let all = lines(&text);
     let commands = || all.iter().filter(|line| stamp(line).is_none()).count();
     if commands() <= most {
-        return Ok(());
+        return Ok(0);
     }
     let mut left = most;
     let mut start = all.len();
@@ -172,7 +173,7 @@ pub fn shorten(name: &Path, most: usize) -> io::Result<()> {
     if !kept.is_empty() {
         kept.push(b'\n');
     }
-    replace(name, &kept, None)
+    replace(name, &kept, None).map(|()| start)
 }
 
 #[cfg(test)]

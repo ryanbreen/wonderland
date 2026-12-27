@@ -9,6 +9,8 @@ use std::{
 /// What the parser needs from the shell.
 pub trait Host {
     fn dialect(&self) -> Dialect;
+    /// Whether there are aliases at all.
+    fn has_aliases(&self) -> bool;
     fn alias(&self, name: &[u8]) -> Option<Bytes>;
     /// Read the next line of standard input. `first` is false inside a
     /// command, for the secondary prompt, and `starts` is whether no line of
@@ -17,6 +19,10 @@ pub trait Host {
     fn read_line(&mut self, first: bool, starts: bool) -> io::Result<Option<Bytes>>;
     /// Read the next line of the script file that is running.
     fn read_script(&mut self, starts: bool) -> io::Result<Option<Bytes>>;
+    /// Take a line of a text whose commands run. Without a result, none of it is left.
+    fn text_line(&mut self, _starts: bool, line: Bytes) -> Option<Bytes> {
+        Some(line)
+    }
     /// A line of commands that `fc` runs again.
     fn repeat_line(&mut self, starts: bool, line: &[u8]);
     /// Show each line of input for `set -v`.
@@ -82,6 +88,10 @@ pub struct Input {
     pub lone_ends: bool,
     /// Whether these are the commands that the shell was started for.
     pub own: bool,
+    /// Whether these lines go in the history of bash, which `set -o history` in them changes.
+    pub kept: bool,
+    /// Whether the lines of this text are commands that run.
+    pub runs: bool,
     /// Whether the last line can lack its newline.
     pub exact: bool,
     /// Whether the text ended in such a backslash.
@@ -139,6 +149,8 @@ impl Input {
             ran: false,
             lone_ends: false,
             own: false,
+            kept: false,
+            runs: false,
             exact: false,
             cut: false,
             seen: false,
@@ -364,7 +376,7 @@ impl Input {
             Source::Script => host.read_script(starts)?,
             Source::Fragment(_) => None,
         };
-        let line = lines.map(|mut lines| {
+        let mut line = lines.map(|mut lines| {
             let end = lines.iter().position(|&b| b == b'\n');
             let len = end.map_or(lines.len(), |end| end + 1);
             let rest = lines[len..].split_inclusive(|&b| b == b'\n');
@@ -372,10 +384,17 @@ impl Input {
             lines.truncate(len);
             lines
         });
-        if let Some(line) = line.as_ref().filter(|_| self.again) {
-            host.repeat_line(starts, line);
+        if self.again {
+            line.iter().for_each(|line| host.repeat_line(starts, line));
+            return Ok(line);
         }
-        Ok(line)
+        let (Some(text), true, Source::Text { .. }) = (&mut line, self.runs, &self.source) else {
+            return Ok(line);
+        };
+        match host.text_line(starts, std::mem::take(text)) {
+            Some(line) => Ok(Some(line)),
+            None => self.next_line(host),
+        }
     }
 
     fn refill(&mut self, host: &mut dyn Host) -> bool {
@@ -411,7 +430,12 @@ impl Input {
         if line.contains(&0) {
             line.retain(|&b| b != 0);
         }
-        self.entry.extend_from_slice(&line);
+        if !matches!(self.source, Source::Script) {
+            self.entry.extend_from_slice(&line);
+        } else if self.entry.is_empty() {
+            // The history has the lines of a script already, so this only says that there are some.
+            self.entry.push(b'\n');
+        }
         self.buf.extend_from_slice(&line);
         self.taken += line.len();
         true

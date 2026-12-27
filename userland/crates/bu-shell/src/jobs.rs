@@ -48,6 +48,10 @@ impl Shell {
         true
     }
 
+    pub fn has_terminal(&self) -> bool {
+        self.terminal.file.is_some()
+    }
+
     pub fn stop_control(&mut self) {
         if self.control {
             self.release_terminal();
@@ -75,7 +79,14 @@ impl Shell {
 
     /// Copy the shell. The process joins a job, or stays with the shell.
     pub fn spawn(&mut self, job: Option<(&mut Job, bool)>) -> Flow<Fork> {
-        self.poll_before_start();
+        // The group of a job is there only as long as nobody has collected its first process,
+        // so nothing is collected until the others have joined it.
+        if job.as_ref().is_none_or(|(job, _)| job.processes.is_empty()) {
+            self.poll_before_start();
+        }
+        // The process of a substitution is in no job that `fg` could resume, so a key that
+        // stops jobs does not stop it.
+        let apart = job.is_none() && self.control;
         let mut muted = false;
         let mut place = None;
         if let Some((job, foreground)) = job {
@@ -122,8 +133,16 @@ impl Shell {
                 handed = Some(group);
             }
         }
-        if let Ok(Fork::Child) = result {
-            self.enter_child(muted);
+        match result {
+            Ok(Fork::Child) => {
+                self.jobs.own.clear();
+                self.jobs.apart.clear();
+                self.jobs.early.clear();
+                self.traps.apart |= apart;
+                self.enter_child(muted);
+            }
+            Ok(Fork::Parent(pid)) => self.jobs.started(pid),
+            Err(_) => {}
         }
         if let Some(old) = old {
             let _ = old.restore();
@@ -182,18 +201,25 @@ impl Shell {
         changes: bool,
         wakes: fn(&Traps) -> Option<i32>,
     ) -> Option<(i32, State)> {
-        let look = |pid: i32, hang: bool| match sys::wait(pid, hang, changes) {
-            Ok(status) => status.map(|(_, status)| (pid, State::new(status))),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => None,
-            Err(_) => Some((pid, State::Ended(None))),
-        };
+        self.traps.relay(true);
+        let result = self.await_any(pids, changes, wakes);
+        if self.traps.relayed() {
+            self.die(SIGINT);
+        }
+        self.traps.relay(false);
+        result
+    }
+
+    fn await_any(
+        &mut self,
+        pids: &[i32],
+        changes: bool,
+        wakes: fn(&Traps) -> Option<i32>,
+    ) -> Option<(i32, State)> {
         if let ([pid], false) = (pids, self.traps.handles_any()) {
-            loop {
-                if let Some(found) = look(*pid, true) {
-                    self.jobs.count_end(*pid);
-                    return Some(found);
-                }
-            }
+            let found = self.await_one(*pid, changes);
+            self.jobs.count_end(*pid);
+            return Some((*pid, found));
         }
         // A blocked signal cannot arrive between the look and the wait.
         self.traps.watch_children();
@@ -201,26 +227,74 @@ impl Shell {
         let old = handled.block().ok()?;
         let result = loop {
             // The signal comes before the child whose end it can report.
-            if wakes(&self.traps).is_some() {
+            if wakes(&self.traps).is_some() || self.traps.relayed() {
                 break None;
             }
-            let found = pids.iter().find_map(|&pid| look(pid, false));
+            let jobs = &mut self.jobs;
+            let mut news = pids.iter();
+            let found = news.find_map(|&pid| Some((pid, jobs.look(pid, false, changes)?)));
+            let found = found.or_else(|| self.poll_until(pids, changes));
             if found.is_some() {
                 break found;
             }
             if self.notifies() {
-                self.poll_other_jobs(pids);
                 let text = self.changes();
                 self.error_text(&text);
             }
             // Its one result is the error of an interrupted call.
             let _ = old.suspend_without(handled);
+            self.wake_apart();
         };
         let _ = old.restore();
         if let Some((pid, State::Ended(Some(_)))) = result {
             self.jobs.count_end(pid);
         }
         result
+    }
+
+    /// Let Ctrl-C reach what stopped by itself in a substitution, as after
+    /// `x=$(kill -STOP $BASHPID)`. No job has it, so nobody could resume it. The shell of the
+    /// substitution does the same for what it started.
+    pub fn wake_apart(&self) {
+        if self.traps.interrupting() != Some(SIGINT) {
+            return;
+        }
+        let all = match self.traps.apart {
+            true => &self.jobs.own,
+            false => &self.jobs.apart,
+        };
+        for &pid in all {
+            // This fails only if the process is gone.
+            let _ = send(pid, SIGCONT);
+        }
+    }
+
+    /// Wait until something is new about this process, and note what is new about others.
+    fn await_one(&mut self, pid: i32, changes: bool) -> State {
+        if !self.jobs.early.is_empty() {
+            if let Some(state) = self.jobs.look(pid, false, changes) {
+                return state;
+            }
+        }
+        loop {
+            match sys::wait(-1, true, changes) {
+                Ok(Some((own, status))) if own == pid => {
+                    let state = State::new(status);
+                    self.jobs.collected(pid, state);
+                    return state;
+                }
+                Ok(Some((other, status))) => self.note(other, State::new(status)),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                // Another one took it away.
+                Ok(None) | Err(_) => return State::Ended(None),
+            }
+        }
+    }
+
+    fn note(&mut self, pid: i32, state: State) {
+        if self.jobs.note(pid, state) {
+            self.jobs.release();
+        }
     }
 
     /// What finds the signal that interrupts `wait`. In bash the end of a child
@@ -267,12 +341,13 @@ impl Shell {
             b""
         };
         let commands = self.job_commands(&job.text, job.processes.len());
+        let posix = self.option(Opt::Posix);
         let text = if long {
-            table(job, &commands)
+            table(job, &commands, posix)
         } else {
             let state = match job.shown_state() {
-                State::Stopped(_) => described(State::Stopped(SIGTSTP)),
-                state => described(state),
+                State::Stopped(_) if !posix => described(State::Stopped(SIGTSTP), posix),
+                state => described(state, posix),
             };
             [b" ", state.as_bytes(), &commands.join(&b" | "[..])].concat()
         };
@@ -339,7 +414,7 @@ impl Shell {
             format!("{}\n", death(status)).into_bytes()
         } else {
             let commands = self.job_commands(&job.text, job.processes.len());
-            self.located(&table(job, &commands))
+            self.located(&table(job, &commands, self.option(Opt::Posix)))
         };
         self.outer_error_text(&text);
     }
@@ -530,43 +605,57 @@ impl Shell {
         self.jobs.list.iter().filter(shown).count()
     }
 
-    /// See which jobs have changed, without waiting.
-    pub fn poll_jobs(&mut self) {
-        self.poll_other_jobs(&[]);
+    /// Whether this process, which is in no job, has ended. `wait_child` still finds it.
+    pub fn has_ended(&mut self, pid: i32) -> bool {
+        self.poll_jobs();
+        let ended = |state| matches!(state, State::Ended(_));
+        self.jobs
+            .early
+            .iter()
+            .any(|&(own, state)| own == pid && ended(state))
     }
 
-    /// The same, without the job that has one of these processes.
-    fn poll_other_jobs(&mut self, pids: &[i32]) {
-        if self.jobs.inherited {
-            return;
-        }
-        self.jobs.poll_gone();
-        let other = |job: &&mut Job| !job.processes.iter().any(|p| pids.contains(&p.pid));
-        let (mut ended, mut any_changed) = (Vec::new(), false);
-        for job in self.jobs.list.iter_mut().filter(other) {
-            let before = job.state();
-            let control = job.group.is_some();
-            for process in &mut job.processes {
-                let running = !matches!(process.state, State::Ended(_));
-                while !matches!(process.state, State::Ended(_)) {
-                    process.state = match sys::wait(process.pid, false, control) {
-                        Ok(Some((_, status))) => State::new(status),
-                        Ok(None) => break,
-                        Err(_) => State::Ended(None),
-                    };
+    /// See which jobs have changed, without waiting.
+    pub fn poll_jobs(&mut self) {
+        self.poll_until(&[], false);
+    }
+
+    /// The same, up to the first news of one of these processes, which is the result.
+    fn poll_until(&mut self, pids: &[i32], stops: bool) -> Option<(i32, State)> {
+        let changes = self.control || self.jobs.list.iter().any(|job| job.group.is_some());
+        loop {
+            match sys::wait(-1, false, changes) {
+                Ok(Some((pid, status))) => {
+                    let state = State::new(status);
+                    // Who waits for an end alone does not hear of a stop.
+                    if pids.contains(&pid) && (stops || matches!(state, State::Ended(_))) {
+                        self.jobs.collected(pid, state);
+                        return Some((pid, state));
+                    }
+                    self.note(pid, state);
                 }
-                if running && matches!(process.state, State::Ended(Some(_))) {
-                    ended.push(process.pid);
+                Ok(None) => return None,
+                Err(_) => break,
+            }
+        }
+        if self.jobs.inherited {
+            return None;
+        }
+        // There are no children, so nobody will hear of these.
+        self.jobs.gone.clear();
+        let mut lost = false;
+        for job in &mut self.jobs.list {
+            for process in &mut job.processes {
+                if !matches!(process.state, State::Ended(_)) {
+                    process.state = State::Ended(None);
+                    (job.changed, lost) = (true, true);
                 }
             }
-            let changed = job.state() != before;
-            job.changed |= changed;
-            any_changed |= changed;
         }
-        if any_changed {
+        if lost {
             self.jobs.release();
         }
-        ended.into_iter().for_each(|pid| self.jobs.count_end(pid));
+        None
     }
 
     /// Whether the user hears of a job at once, for `set -b`.
@@ -617,12 +706,15 @@ impl Shell {
 
     fn changes(&mut self) -> Bytes {
         let mut text = Vec::new();
-        for job in self
-            .jobs
-            .list
-            .iter()
-            .filter(|job| job.changed && !job.hidden)
-        {
+        for job in self.jobs.list.iter().filter(|job| !job.hidden) {
+            if let Some(again) = job.again.as_ref().filter(|_| !job.ended()) {
+                text.push(b'\n');
+                text.extend(again);
+                continue;
+            }
+            if !job.changed {
+                continue;
+            }
             let died = match job.state() {
                 State::Ended(Some(status)) => status.signal(),
                 _ => None,
@@ -641,6 +733,7 @@ impl Shell {
             let named = job.hidden && last.is_some_and(|last| job.is(last));
             job.told |= job.changed && job.ended() && !named;
             job.changed = false;
+            job.again = None;
         }
         text
     }
@@ -777,8 +870,13 @@ impl Shell {
 }
 
 /// How a job or a process is, in a column of its own.
-fn described(state: State) -> String {
+fn described(state: State, posix: bool) -> String {
     let (text, after) = match state {
+        // POSIX.1-2024 has these words.
+        State::Stopped(number) if posix => (format!("Stopped({})", signal::signame(number)), ""),
+        State::Ended(Some(status)) if posix && status.signal().is_none() && state.status() != 0 => {
+            (format!("Done({})", state.status()), "")
+        }
         State::Ended(Some(status)) if status.signal().is_some() => {
             let core = if status.core_dumped() {
                 "(core dumped) "
@@ -799,14 +897,15 @@ fn described(state: State) -> String {
 
 /// The processes of a job with their commands, one in each line. One that is
 /// like the one before it does not repeat how it is.
-fn table(job: &Job, commands: &[Bytes]) -> Bytes {
+fn table(job: &Job, commands: &[Bytes], posix: bool) -> Bytes {
     let mut text = Vec::new();
     let mut last = None;
     for (i, process) in job.processes.iter().enumerate() {
         let state = if last.replace(process.state) == Some(process.state) {
             " ".repeat(22)
         } else {
-            described(process.state)
+            let ended = matches!(process.state, State::Ended(_));
+            described(process.state, posix && ended)
         };
         let start = if i == 0 { "" } else { "\n     " };
         text.extend(format!("{start}{:>5} {state}", process.pid).bytes());
@@ -904,6 +1003,7 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.drop_ended(|job| told.contains(&job.number));
         for job in &mut shell.jobs.list {
             job.changed &= !told.contains(&job.number);
+            job.again.take_if(|_| told.contains(&job.number));
         }
     }
     shell.jobs.dismiss(&recalled);
@@ -1162,8 +1262,8 @@ impl Shell {
             return;
         };
         // Ending a background command with SIGTERM is routine.
-        let routine = matches!(state, State::Ended(Some(s)) if s.signal() == Some(SIGTERM));
-        if !routine {
+        let routine = |state| matches!(state, State::Ended(Some(s)) if s.signal() == Some(SIGTERM));
+        if !routine(state) {
             self.report_death(state);
         }
         let job = &mut self.jobs.list[index];
@@ -1175,8 +1275,10 @@ impl Shell {
         if stopped {
             self.jobs.release();
         }
-        if self.bash && !self.interactive && !routine && self.jobs.list[index].ended() {
-            self.report_job(&self.jobs.list[index]);
+        // The last command says how the job ended, whichever process was collected last.
+        let job = &self.jobs.list[index];
+        if self.bash && !self.interactive && job.ended() && !routine(job.state()) {
+            self.report_job(job);
         }
     }
 
@@ -1340,14 +1442,6 @@ fn wait_next(shell: &mut Shell, ids: &[Bytes], last: &mut Option<i32>) -> Flow<i
 fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>) -> Flow<i32> {
     if ids.is_empty() {
         shell.jobs.disown();
-        if shell.bash && shell.interactive {
-            // Nothing is said about jobs that had ended before.
-            shell.poll_jobs();
-            for job in shell.jobs.list.iter_mut().filter(|job| job.ended()) {
-                job.changed = false;
-                job.told = true;
-            }
-        }
         let last = shell.background;
         // The last job stays for a later `wait` of bash if it ended before its
         // turn came.
@@ -1374,11 +1468,25 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
             if let Some((id, _)) = shell.held_job(number).filter(|_| !ends) {
                 let text = format!("wait: warning: job {number}[{id}] stopped");
                 shell.error(text.as_bytes());
-            } else if let Err(signal) = shell.wait_job(number, None, ends) {
+                continue;
+            }
+            let running = |job: &Job| job.number == number && !job.ended();
+            let waits = shell.jobs.list.iter().any(running);
+            if let Err(signal) = shell.wait_job(number, None, ends) {
                 return Ok(128 + signal);
             }
+            // The end of each wait brings the news of all jobs. One that ends
+            // before its own turn and after that is not told of.
+            if waits {
+                shell.tell_changes();
+            }
         }
-        shell.tell_changes();
+        if shell.bash && shell.interactive {
+            for job in shell.jobs.list.iter_mut().filter(|job| job.ended()) {
+                job.changed = false;
+                job.told = true;
+            }
+        }
         shell.drop_ended(|job| Some(job.number) != kept);
         shell.jobs.past.clear();
         return Ok(0);
@@ -1538,8 +1646,13 @@ pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 status = 1;
                 continue;
             };
+            let job = &shell.jobs.list[index];
+            let stopped = matches!(job.state(), State::Stopped(_));
+            let tells = shell.bash && shell.interactive && stopped && signal != SIGCONT;
+            let again = tells.then(|| shell.news_line(job));
             let job = &mut shell.jobs.list[index];
             let sent = job.signal(signal);
+            job.again = again.filter(|_| sent.is_ok());
             // A stopped job could not act on these.
             let held = [SIGHUP, SIGTERM].contains(&signal);
             if held && matches!(job.state(), State::Stopped(_)) {

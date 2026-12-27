@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 269 of its [271 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 281 of its [283 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -58,7 +58,7 @@ Long options come before the others.
   List each string of the form \$"..." in double quotes, except those in arithmetic, and run nothing. `--dump-po-strings` writes them as a catalog for [gettext(1)](gettext.md).
 
 - **`--debugger`**\
-  Before the first command, run `/usr/share/bashdb/bashdb-main.inc`, the debugger that the Debian package bashdb installs, with `extdebug` on. `-O extdebug` does the same. Without the file there is a warning.
+  Before the first command, run `/usr/share/bashdb/bashdb-main.inc`, the debugger that the Debian package bashdb installs, with `extdebug` on. `-O extdebug` does the same. Without the file there is a warning. A shell that takes its commands from a prompt only has `extdebug` on.
 
 - **`-O NAME`**\
   Turn on an option of `shopt`. `+O` turns it off. Without a name, list the options.
@@ -93,9 +93,11 @@ Long options come before the others.
 - **`--version`**\
   Show the version of this program, and the version of bash whose language it has. The variables `BASH_VERSION` and `BASH_VERSINFO` have the second one, for scripts that ask.
 
-The letters of `set` work here too. Besides those of [psh(1)](psh.md), they are `-B` for brace expansion, which is on from the start, `-E` (`errtrace`) and `-T` (`functrace`) to give functions and subshells the traps for ERR, and for DEBUG and RETURN, `-P` (`physical`) to resolve symbolic links in `cd` and `pwd`, `-t` (`onecmd`) to end after one command, `-k` (`keyword`) to take every `NAME=VALUE` among the arguments of a command as an assignment in front of it, and `-p` (`privileged`).
+The letters of `set` work here too. Besides those of [psh(1)](psh.md), they are `-B` for brace expansion, which is on from the start, `-E` (`errtrace`) and `-T` (`functrace`) to give functions and subshells the traps for ERR, and for DEBUG and RETURN, `-P` (`physical`) to resolve symbolic links in `cd` and `pwd`, `-t` (`onecmd`) to end after one command, and an empty line is one, `-k` (`keyword`) to take every `NAME=VALUE` among the arguments of a command as an assignment in front of it, and `-p` (`privileged`).
 
 With `-p`, the shell takes no functions, no `SHELLOPTS`, and no `BASHOPTS` from its environment, runs no file that `BASH_ENV` or `ENV` names, and does not use `CDPATH` or a new value of `GLOBIGNORE`. A shell whose effective user is not its real one does the same, runs none of its startup files, and goes on as the real user. With `-p` it stays the other user, until `set +p`, and a login shell that is still the other user when it ends runs no logout files. The original runs those with the rights of the other user.
+
+With `-m` but no terminal, the shell says so and starts without job control. There, `set -m` still turns it on. At a prompt, `+m` has no effect as an option of the shell.
 
 ## Variables
 
@@ -332,7 +334,7 @@ After its startup files, a restricted shell refuses
 
 - `cd`, `pushd`, and `popd`;
 - a change of `SHELL`, `PATH`, `HISTFILE`, `ENV`, or `BASH_ENV`;
-- a name with a slash as a command, and for `source`, `history`, and `hash -p`;
+- a name with a slash as a command, and for `source`, `history`, and `hash -p`; for `history` also when the name comes from `HISTFILE`;
 - every redirection of output to a file;
 - `exec` with a command, `command -p`, `enable` to turn on or remove a command, and `set +r`.
 
@@ -448,10 +450,12 @@ The editor reads the file that `INPUTRC` names, or `.inputrc` in the home direct
 
 ## History
 
-A shell at a prompt keeps its commands, and reads and writes them in the file `HISTFILE`, which is `.bash_history` in the home directory unless the variable is set or unset. `set -o history` does the same for a script.
+A shell at a prompt keeps its commands, and reads and writes them in the file `HISTFILE`, which is `.bash_history` in the home directory, or `.sh_history` in POSIX mode, unless the variable is set or unset. `set -o history` does the same for a script, and for a shell that starts with `+o history`, if the variable is set. A script that starts with `-o history` adds its commands to the file, and does not read it. A startup file that unsets `HISTFILE` keeps the commands out of any file.
+
+The history has the lines of the script or of the prompt. Those of `-c`, of a startup file, of a file read with a period, and of `eval` come into it only after `set -o history` in the same text.
 
 - **`HISTSIZE`**, **`HISTFILESIZE`**\
-  How many commands to keep, and how many lines in the file: 500 and the same number. A negative number is no limit.
+  How many commands to keep, and how many lines in the file: 500 and the same number, or 500 for both after `-o history`. A negative number is no limit. A new value of `HISTFILESIZE` shortens the file at once. A limit from a startup file holds right before the first command, and only if `HISTFILE` still names the file that it named when the limit was set. A prompt also shortens the file that it reads then, and a shell the file that it saves to at the end.
 
 - **`HISTCONTROL`**\
   Words with colons between: `ignorespace` leaves out a line that starts with a space, `ignoredups` one that repeats the line before, `ignoreboth` is both, and `erasedups` removes older copies of the line.
@@ -567,14 +571,16 @@ Different from bash:
 - Text that names a subscript, as in `read 'a[$(date)]'` or in the value of a name reference, does not run commands, and is an error.
 - After `BASH_XTRACEFD=2`, `unset BASH_XTRACEFD` leaves the standard error open. The original closes it.
 - In { prog `</dev/fd/10`; } \<a, the number 10 is not open. The original keeps the input from before the group there, and prog reads that.
-- A \$( ) in `PS4` does not see `x=1` in the trace of `x=1` prog.
 - `declare -in r=x` makes a reference to x. The original fails, and makes no variable.
 - `LINENO` in the action of a trap for RETURN is the line of the call, also for a function whose body is ( ) or an `if`. The original has other numbers there.
 - `hash -l` lists the commands by name. In the original, the order has no meaning.
-- In a prompt, \\" keeps its backslash.
 - The last command of ( ), \$( ), or `bash -c` takes the place of the shell around it also when it has a redirection of its own. If a signal such as SEGV ends it, the line that tells of that names the whole ( ) or `bash -c`, and in \$( ) there can be none. The original names the command.
-- At a prompt, `kill` of a stopped job does not show the line with Stopped once more.
-- With `-i` and commands from a pipe, `jobs` lists a background job that has ended. The original lists nothing.
+- After `kill` of a stopped job, `jobs` and `wait` on the same line see that the job goes on and ends. The original still takes it for a stopped one there, with 148 from wait.
+- When `bind` turns horizontal-scroll-mode on at a prompt, a row shows one column less than the original's. In `~/.inputrc` there is no difference.
+- With `-i` and commands from a pipe, the line that tells that a background job is done comes on the standard error before the next command. The original does not write it.
+- While a prompt waits for a key, a child of another program that came to the shell and has ended stays a zombie until the next command. The original collects it at once.
+- The original shortens the history file as soon as a startup file sets `HISTFILESIZE` or turns the history on, so `HISTFILESIZE=0` before `HISTFILE=/dev/null` empties the default one. This shell deliberately shortens nothing until the startup is over, and leaves a file whole that `HISTFILE` no longer names, so that no old commands are lost.
+- `Ctrl-Z` does not stop \$( ), as in the original. There, a command after `exec` or in ( ) inside \$( ) still stops, and no prompt comes back. Here it goes on, and `Ctrl-C` also ends one that has stopped itself.
 
 ## Exit status
 
