@@ -7,7 +7,7 @@ no-such-program 2> /dev/null <<'E F'
 touch ran
 E F
 echo "$(cat <<EOF
-one)
+one
 EOF
 ) two"
 echo conf | while read name; do
