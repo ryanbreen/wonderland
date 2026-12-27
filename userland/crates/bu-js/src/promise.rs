@@ -107,6 +107,12 @@ impl Vm {
         self.kept.clear();
         Ok(())
     }
+    /// Forget what `run_jobs` and `unhandled_rejections` still have, because the script that left
+    /// it is over.
+    pub fn forget_jobs(&mut self) {
+        self.jobs.clear();
+        self.unhandled.clear();
+    }
     pub(crate) fn run_job(&mut self, job: Job) -> Res<()> {
         self.kept.clear();
         let mark = self.heap.temps.len();

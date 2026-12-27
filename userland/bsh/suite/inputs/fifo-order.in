@@ -1,0 +1,7 @@
+mkdir work; mkfifo way; echo old > work/way; echo old > report
+cat way &
+bsh -e 'run("echo", "hello", { cwd: "work", stdout: "way" })'
+wait; cat work/way
+cat < way > report &
+cat report
+echo new > way; wait; cat report

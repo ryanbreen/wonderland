@@ -6,4 +6,10 @@ print(wait(p) > 128, wait(p));
 run("sh", "-c", "kill -INT $PPID");
 print(Object.keys(trap()).join());
 try { trap("KILL", "echo"); } catch (error) { print(error.message); }
+trap("CHLD", "");
+print(run("false"));
+trap("CHLD", "echo child");
+run("true");
+trap("CHLD", null);
+Promise.resolve().then(() => exit(7));
 exit(3);

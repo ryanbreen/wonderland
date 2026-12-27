@@ -44,6 +44,8 @@ pub struct Traps {
     /// Whether the shell looks for the signals of `LAST`, and how often each had come before.
     looks: Cell<bool>,
     before: Cell<[u32; 2]>,
+    /// The signals whose traps run now.
+    running: RefCell<Vec<i32>>,
 }
 
 /// A signal by its name, in any case, or by its number, or the end of the shell.
@@ -60,6 +62,14 @@ pub fn trap_name(number: i32) -> &'static str {
     }
 }
 
+/// Whether the arguments of the command `trap` set none.
+pub fn only_shows(args: &[Bytes]) -> bool {
+    let options = |arg: &&Bytes| arg.len() > 1 && arg.starts_with(b"-") && *arg != b"--";
+    let count = args.iter().take_while(options).count();
+    // One that is not known is an error.
+    count > 0 || args.iter().all(|arg| arg == b"--")
+}
+
 impl Shell {
     /// Choose what a signal does when it has no trap, or a new one.
     fn follow(&self, number: i32) {
@@ -68,6 +78,8 @@ impl Shell {
         let interactive = self.interactive.get();
         let has_last = list.contains_key(&EXIT);
         let action = match own {
+            // The system would keep no status of a child then. Programs that start ignore it.
+            Some(Action::Ignore) if number == SIGCHLD => Sigaction::counted(),
             Some(Action::Ignore) => Sigaction::ignore(),
             Some(_) => Sigaction::counted(),
             None => match number {
@@ -156,6 +168,10 @@ impl Shell {
         let list = self.traps.list.borrow();
         list.get(&number).map(|trap| trap.action.clone())
     }
+    /// Whether programs are to start with the end of a child ignored.
+    pub fn ignores_children(&self) -> bool {
+        matches!(self.trap(SIGCHLD).as_deref(), Some(Action::Ignore))
+    }
     /// Whether Ctrl-C has a trap, after which a script goes on.
     pub fn keeps_on(&self) -> bool {
         self.traps.keeps_on.get() && !self.interactive.get()
@@ -175,10 +191,14 @@ impl Shell {
         came.find(|(own, _)| !list.contains_key(own))
             .map(|(own, _)| own)
     }
-    /// A signal that came and whose trap has not run.
+    /// A signal that came and whose trap has not run. One whose trap runs now waits for that.
     pub fn pending_trap(&self) -> Option<i32> {
         let list = self.traps.list.borrow();
-        let mut due = list.iter().filter(|(own, trap)| caught(**own) != trap.seen);
+        let running = self.traps.running.borrow();
+        let mut due = list.iter().filter(|(own, trap)| {
+            let does = !matches!(*trap.action, Action::Ignore);
+            does && caught(**own) != trap.seen && !running.contains(own)
+        });
         due.next().map(|(own, _)| *own)
     }
 
@@ -196,7 +216,16 @@ impl Shell {
             // What the script asks about the last command is not the trap.
             let status = self.status.get();
             let name = vm.text(trap_name(number));
-            if let Err(error) = self.run_action(vm, &action, name) {
+            self.traps.running.borrow_mut().push(number);
+            let result = self.run_action(vm, &action, name);
+            self.traps.running.borrow_mut().retain(|own| *own != number);
+            if number == SIGCHLD {
+                // The programs that the action itself ran are no news, or it would never end.
+                if let Some(trap) = self.traps.list.borrow_mut().get_mut(&number) {
+                    trap.seen = caught(number);
+                }
+            }
+            if let Err(error) = result {
                 self.failed(vm, error)?;
             }
             self.status.set(status);

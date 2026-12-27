@@ -1,3 +1,4 @@
 {prog}: umask: 9: octal number out of range
 {prog}: umask: there is no option -x
+{prog}: ulimit: this command of the shell cannot be in a pipeline
 {prog}: ulimit: there is no option -z

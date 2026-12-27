@@ -180,6 +180,8 @@ pub fn main(mut args: impl Iterator<Item = OsString>) -> ExitCode {
     let status = shell.leaving.get().unwrap_or(shell.status.get());
     let last = shell.last_signal();
     let last = last.or_else(|| (shell.interrupted.get() && !session).then_some(SIGINT));
+    // What its trap for the end gets is what the shell ends with.
+    let status = last.map_or(status, |signal| 128 + signal);
     if !session {
         shell.end_programs();
     }

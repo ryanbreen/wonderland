@@ -311,10 +311,13 @@ impl Shell {
         if !name.is_empty() {
             let text = String::from_utf8_lossy(name);
             let known = vm.variable(&text);
-            // To deny an object is of no use, so its name alone is one of a command.
-            let whole = name.len() == own.len() && known.is_some_and(|v| v.is_object());
+            // To deny a function of the shell is of no use, so `!cd` is a command.
+            let given = self.given.borrow();
+            let ours = given.get(&*text).map(|own| vm.kept(own));
+            let ours = name.len() == own.len() && known.is_some() && known == ours;
+            drop(given);
             let known = known.is_some() || KEYWORDS.contains(&&*text);
-            return whole || !known || !self.reads(vm, line);
+            return ours || !known || !self.reads(vm, line);
         }
         first.is_ascii_digit() || b"-?#^*:%".contains(first)
     }
@@ -444,8 +447,14 @@ impl Shell {
                 "alias" | "export" | "history" | "jobs" | "pwd" => true,
                 "trap" | "ulimit" | "umask" => first.is_some_and(|command| {
                     let words = command.words.iter().flat_map(|word| word.expand(self));
-                    let last = words.skip(1).last();
-                    last.is_none_or(|word| word.starts_with(b"-") && word.len() > 1)
+                    let args: Vec<_> = words.skip(1).collect();
+                    match &**name {
+                        "trap" => crate::traps::only_shows(&args),
+                        "ulimit" => limits::only_shows(&args),
+                        _ => args
+                            .iter()
+                            .all(|word| word.starts_with(b"-") && word != b"--"),
+                    }
                 }),
                 _ => false,
             };
@@ -535,7 +544,8 @@ impl Shell {
         };
         if let Err(broken) = self.wait_for(&run) {
             self.broken.set(Some(broken));
-            if broken == Broken::Interrupted {
+            // One that still runs has to end with the shell.
+            if broken == Broken::Interrupted && run.is_done() {
                 self.forget(&run);
             }
             return Err(Value::Empty);
@@ -987,10 +997,11 @@ pub fn stages(shell: &Shell, commands: Vec<Command>) -> Result<Vec<Stage>, Strin
                 (Some(name), true, _) => name,
                 _ => return Err("a redirection has to name one file".into()),
             };
+            let later = stage.opens_later();
             let opened = match own.how {
-                How::Read => Opened::input(&name),
-                How::Append | How::Both(true) => Opened::output(&name, true),
-                _ => Opened::output(&name, false),
+                How::Read => Opened::input(&name, later),
+                How::Append | How::Both(true) => Opened::output(&name, true, later),
+                _ => Opened::output(&name, false, later),
             };
             let opened = opened.and_then(|file| match file {
                 Opened::File(file) if high => sys::duplicate_owned(file.as_fd()).map(Opened::File),

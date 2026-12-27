@@ -6,6 +6,7 @@ umask
 print(umask(), umask(0o22), umask())
 ulimit -n 64; ulimit -Hn
 sh -c 'ulimit -n'
+ulimit -n32 | cat
 ulimit -z
 print(ulimit("-n"))
 umask | cat

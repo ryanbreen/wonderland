@@ -4,7 +4,7 @@
 
 A shell whose language is JavaScript.
 
-A command of our own, with no original. It has [79 test cases](../../userland/bsh/suite).
+A command of our own, with no original. It has [81 test cases](../../userland/bsh/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -272,7 +272,9 @@ A function gets the name of the signal, such as "SIGINT", and one for EXIT gets 
 
 A trap runs between two lines or commands, when the script waits for a program or a timer, and while you type. JavaScript that computes for long is not interrupted. A signal that comes while `wait` waits ends the wait, with 128 and the number of the signal, and the program goes on. For `exec`, `run`, and a command in front, the trap runs once the program is over. `$?` is the same after a trap as before.
 
-The trap for EXIT runs once: at the end, after `exit`, after an error, and if HUP, TERM, or `Ctrl-C` ends the shell. The timers and the promises of exec that the script left are gone then. An `exit` in it changes the status, except that a signal still ends the shell as that signal. A trap for INT in a script lets it go on after `Ctrl-C`.
+While a trap runs, its own signal waits until it is over. A trap for CHLD runs when a program that the shell started ends or stops. The programs that end while that trap runs bring it no second time.
+
+The trap for EXIT runs once: at the end, after `exit`, after an error, and if HUP, TERM, or `Ctrl-C` ends the shell. The status is then 128 and the number of that signal. The timers, the promises of exec, and the callbacks that the script left are gone by then. An `exit` in it changes the status, except that a signal still ends the shell as that signal. A trap for INT in a script lets it go on after `Ctrl-C`.
 
 Nothing can catch KILL and STOP. ILL, BUS, FPE, and SEGV are refused, because they tell of an error in the shell, and at the prompt so are TSTP, TTIN, and TTOU, which it needs for jobs. A signal that a script was started to ignore, as [nohup(1)](nohup.md) does with HUP, stays ignored. There is no ERR, DEBUG, or RETURN.
 
@@ -299,7 +301,7 @@ The keys are those of Emacs that [bash(1)](bash.md) has under EDITING THE LINE, 
 - **`Ctrl-D`**\
   End the shell, in an empty line.
 
-The first line of a command can bring back lines of the history, as in [bash(1)](bash.md) under HISTORY EXPANSION: `!!` is the last line, `!make` the last that starts with make, `!12` and `!-2` are by number, `!$` is the last word of the last line, and `^old^new` changes the last line. The new line is shown before it runs. With `:p` at its end it is only shown. Single quotes and a backslash keep a ! as it is. In JavaScript a ! stays too: a line such as !done, or one with != in it, is a value if JavaScript can read all of it and `done` is one of its names.
+The first line of a command can bring back lines of the history, as in [bash(1)](bash.md) under HISTORY EXPANSION: `!!` is the last line, `!make` the last that starts with make, `!12` and `!-2` are by number, `!$` is the last word of the last line, and `^old^new` changes the last line. The new line is shown before it runs. With `:p` at its end it is only shown. Single quotes and a backslash keep a ! as it is. In JavaScript a ! stays too: a line such as !done, or one with != in it, is a value if JavaScript can read all of it and `done` is one of its names. But !cd, and ! with the name of any other function that the shell itself gives JavaScript, brings back a line.
 
 The newest 1000 lines are kept in `~/.bsh_history`. Each is added when you enter it, so two sessions do not lose each other's. If that name is there and is not a regular file, such as a link to `/dev/null`, no history is read or kept.
 

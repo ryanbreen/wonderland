@@ -8,7 +8,7 @@ use crate::{
 use bu_diag::file_error;
 use bu_glob::{Paths, Rules, Text};
 use bu_jobs::{Jobs, Terminal};
-use bu_js::{Host, JsStr, Module, ObjId};
+use bu_js::{Handle, Host, JsStr, Module, ObjId};
 use bu_prompt::history::History;
 use bu_sys::{
     handlers::caught,
@@ -175,6 +175,8 @@ pub struct Shell {
     /// What programs write goes through here.
     pub room: RefCell<Bytes>,
     pub traps: Traps,
+    /// What the shell itself gave JavaScript, by its names, for `!` at the prompt.
+    pub given: RefCell<BTreeMap<String, Handle>>,
     seen: Cell<u32>,
     begun: Instant,
     zone: RefCell<Option<(Option<Bytes>, Zone)>>,
@@ -217,6 +219,7 @@ impl Shell {
             above: Cell::new(0),
             room: RefCell::default(),
             traps: Traps::default(),
+            given: RefCell::default(),
             seen: Cell::new(caught(SIGINT)),
             begun: Instant::now(),
             zone: RefCell::new(None),

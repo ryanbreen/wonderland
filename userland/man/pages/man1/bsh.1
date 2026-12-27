@@ -357,10 +357,13 @@ waits ends the wait, with 128 and the number of the signal, and the program goes
 .BR exec ", " run ,
 and a command in front, the trap runs once the program is over. $? is the same after a trap as before.
 .PP
+While a trap runs, its own signal waits until it is over. A trap for CHLD runs when a program that the
+shell started ends or stops. The programs that end while that trap runs bring it no second time.
+.PP
 The trap for EXIT runs once: at the end, after
 .BR exit ,
-after an error, and if HUP, TERM, or Ctrl-C ends the shell. The timers and the promises of exec that
-the script left are gone then. An
+after an error, and if HUP, TERM, or Ctrl-C ends the shell. The status is then 128 and the number of
+that signal. The timers, the promises of exec, and the callbacks that the script left are gone by then. An
 .B exit
 in it changes the status, except that a signal still ends the shell as that signal. A trap for INT in
 a script lets it go on after Ctrl-C.
@@ -426,7 +429,8 @@ changes the last line. The new line is shown before it runs. With :p at its end 
 Single quotes and a backslash keep a ! as it is. In JavaScript a ! stays too: a line such as !done, or
 one with != in it, is a value if JavaScript can read all of it and
 .B done
-is one of its names.
+is one of its names. But !cd, and ! with the name of any other function that the shell itself gives
+JavaScript, brings back a line.
 .PP
 The newest 1000 lines are kept in ~/.bsh_history. Each is added when you enter it, so two sessions
 do not lose each other's. If that name is there and is not a regular file, such as a link to

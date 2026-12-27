@@ -108,11 +108,16 @@ const RESOURCES: &[Resource] = &[
     resource(b'x', Some(Limit::Locks), "file locks", "", 1),
 ];
 
-/// Do what the arguments say, and give the text to print. A block of `-c` and `-f` has so many
-/// bytes.
-pub fn ulimit(args: &[Vec<u8>], block: u64, limits: &impl Limits) -> Result<String, Refused> {
+/// What the arguments ask for.
+struct Asked<'a> {
+    hard: bool,
+    soft: bool,
+    all: bool,
+    /// Each resource with its new limit, which can be in the same word or the next one.
+    chosen: Vec<(&'static Resource, Option<&'a [u8]>)>,
+}
+fn read(args: &[Vec<u8>]) -> Result<Asked<'_>, Refused> {
     let (mut hard, mut soft, mut all) = (false, false, false);
-    // Each resource with its new limit, which can be in the same word or the next one.
     let mut chosen: Vec<(&Resource, Option<&[u8]>)> = Vec::new();
     let mut words = args.iter().map(|word| &word[..]).peekable();
     while let Some(word) = words.next_if(|word| word.len() > 1 && word[0] == b'-') {
@@ -155,6 +160,27 @@ pub fn ulimit(args: &[Vec<u8>], block: u64, limits: &impl Limits) -> Result<Stri
             *value = words.next();
         }
     }
+    Ok(Asked {
+        hard,
+        soft,
+        all,
+        chosen,
+    })
+}
+/// Whether the arguments change no limit. Wrong ones change nothing.
+pub fn only_shows(args: &[Vec<u8>]) -> bool {
+    read(args).map_or(true, |asked| asked.chosen.iter().all(|own| own.1.is_none()))
+}
+
+/// Do what the arguments say, and give the text to print. A block of `-c` and `-f` has so many
+/// bytes.
+pub fn ulimit(args: &[Vec<u8>], block: u64, limits: &impl Limits) -> Result<String, Refused> {
+    let Asked {
+        hard,
+        soft,
+        all,
+        chosen,
+    } = read(args)?;
     let fail =
         |subject: &[u8], reason: &str| Err(Refused::About(subject.to_vec(), reason.to_owned()));
     let unit = |resource: &Resource| match resource.unit {

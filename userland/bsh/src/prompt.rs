@@ -337,6 +337,8 @@ impl Typing {
     fn command(&mut self, shell: &Shell, vm: &mut Vm) -> io::Result<Option<Bytes>> {
         let mut whole = Bytes::new();
         loop {
+            // As in the shells of sh, no `!` counts in a paste of several lines.
+            let pasted = !self.ahead.is_empty();
             let line = match self.ahead.pop_front() {
                 Some(line) => line,
                 None => {
@@ -375,6 +377,8 @@ impl Typing {
             if !whole.is_empty() {
                 whole.push(b'\n');
                 whole.extend(line);
+            } else if pasted {
+                whole = line;
             } else if let Some(line) = self.recall(shell, vm, line) {
                 whole = line;
             }

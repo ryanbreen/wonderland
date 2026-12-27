@@ -149,6 +149,7 @@ impl Shell {
             }
             run.let_go();
         }
+        vm.forget_jobs();
     }
 
     /// Let things go on until a promise settles, or until nothing is left that could happen.

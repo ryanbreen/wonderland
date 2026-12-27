@@ -3,4 +3,6 @@ true 4
 interrupted
 EXIT,SIGINT,SIGUSR1
 trap: SIGKILL: nothing can catch it
+1
+child
 end 3

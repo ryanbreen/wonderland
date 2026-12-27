@@ -584,10 +584,18 @@ fn method(
 
 /// Give the engine everything.
 pub fn install(shell: &Rc<Shell>, vm: &mut Vm) {
+    let before = vm.variable_names();
     programs(shell, vm);
     files(shell, vm);
     session(shell, vm);
     console(shell, vm);
+    if shell.interactive.get() {
+        for name in vm.variable_names() {
+            if let Some(v) = vm.variable(&name).filter(|_| !before.contains(&name)) {
+                shell.given.borrow_mut().insert(name, vm.keep(v));
+            }
+        }
+    }
     let own = shell.clone();
     vm.on_drop(move |vm, promise| {
         match own.run_of(vm, promise.into()) {
