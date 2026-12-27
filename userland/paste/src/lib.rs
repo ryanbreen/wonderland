@@ -23,26 +23,38 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
-/// An input that is over at its first end, also where a terminal would give more.
-fn open(name: &OsStr) -> io::Result<Box<dyn BufRead>> {
-    if name == "-" {
-        return Ok(Box::new(bu_io::ToEnd::new(bu_io::stdin()?)));
-    }
-    let file = BufReader::with_capacity(bu_io::PIECE, File::open(name)?);
-    Ok(Box::new(bu_io::ToEnd::new(file)))
+struct Input {
+    text: Box<dyn BufRead>,
+    /// The last line had no end of its own, so the input is over for the next one. A terminal
+    /// would give more.
+    ended: bool,
+}
+
+fn open(name: &OsStr) -> io::Result<Input> {
+    let text: Box<dyn BufRead> = match name == "-" {
+        true => bu_io::stdin()?,
+        false => Box::new(BufReader::with_capacity(bu_io::PIECE, File::open(name)?)),
+    };
+    Ok(Input { text, ended: false })
 }
 
 /// Give the next line to `each`, in parts and without its end, and tell whether there was one.
 /// An error of `each` is the outer one, and one of the input the inner one.
 fn line(
-    input: &mut dyn BufRead,
+    input: &mut Input,
     end: u8,
     mut each: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> io::Result<io::Result<bool>> {
+    if std::mem::take(&mut input.ended) {
+        return Ok(Ok(false));
+    }
     let mut any = false;
     loop {
-        let ready = match input.fill_buf() {
-            Ok([]) => return Ok(Ok(any)),
+        let ready = match input.text.fill_buf() {
+            Ok([]) => {
+                input.ended = any;
+                return Ok(Ok(any));
+            }
             Ok(ready) => ready,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Ok(Err(e)),
@@ -51,7 +63,7 @@ fn line(
         let found = find_byte(ready, end);
         each(&ready[..found.unwrap_or(ready.len())])?;
         let used = found.map_or(ready.len(), |at| at + 1);
-        input.consume(used);
+        input.text.consume(used);
         if found.is_some() {
             return Ok(Ok(true));
         }
@@ -131,7 +143,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let index = inputs.len();
         if file == "-" {
             if let Some(slot) = stdin {
-                slots.push(slot);
+                slots.push(Some(slot));
                 continue;
             }
             stdin = Some(index);
@@ -139,7 +151,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         match open(file) {
             Ok(f) => {
                 inputs.push(Some(f));
-                slots.push(index);
+                slots.push(Some(index));
             }
             Err(e) => {
                 return diag.error(
@@ -158,7 +170,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 };
                 for i in 0.. {
                     let mut first = i > 0;
-                    let read = line(&mut *input, term, |part| {
+                    let read = line(&mut input, term, |part| {
                         if std::mem::take(&mut first) {
                             out.write_all(sep(i - 1))?;
                         }
@@ -176,24 +188,28 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             loop {
                 held.clear();
                 let mut any = false;
-                for (i, &index) in slots.iter().enumerate() {
+                for (i, slot) in slots.iter_mut().enumerate() {
                     if i > 0 {
                         held.extend_from_slice(sep(i - 1))
                     }
-                    let Some(input) = &mut inputs[index] else {
+                    let Some((index, input)) =
+                        slot.and_then(|index| Some((index, inputs[index].as_mut()?)))
+                    else {
                         continue;
                     };
-                    let read = line(&mut **input, term, |part| {
+                    let read = line(input, term, |part| {
                         if !held.is_empty() {
                             out.write_all(&held)?;
                             held.clear();
                         }
                         out.write_all(part)
                     })?;
-                    // A file that cannot be read has ended for the others.
                     match diag.input_result(files[i], read, &mut failed) {
                         Some(true) => any = true,
-                        _ => inputs[index] = None,
+                        // One dash has ended, and the next one can still get a line of a terminal.
+                        Some(false) => *slot = None,
+                        // A file that cannot be read has ended for the others.
+                        None => inputs[index] = None,
                     }
                 }
                 if !any {

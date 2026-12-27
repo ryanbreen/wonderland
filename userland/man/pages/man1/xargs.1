@@ -48,8 +48,8 @@ Fetch the addresses in a list, four at a time.
 xargs \-n 1 \-P 4 curl \-sSO < urls.txt
 .EE
 .SH LIMITS
-With -I and no -d, a NUL in a line ends what takes the place of TEXT. The original ends the whole
-argument there.
+With -I, a NUL in the input ends what takes the place of TEXT, and the rest of the argument stays.
+The original ends the whole argument there.
 .PP
 Without -P, xargs waits for COMMAND before it reads more input. So it ends at once when COMMAND
 exits with 255, and with -o and arguments from a terminal, what you type while COMMAND runs is

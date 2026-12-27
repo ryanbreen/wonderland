@@ -77,7 +77,7 @@ colrm	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	2	https://www.kernel.org/
 column	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	56	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 comm	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 coresched	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	18	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
-cp	GNU Coreutils	9.7	coreutils 9.7-3	92	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+cp	GNU Coreutils	9.7	coreutils 9.7-3	93	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 cpio	GNU cpio	2.15	cpio 2.15+dfsg-2	138	https://ftp.gnu.org/gnu/cpio/	unknown	0	none	2.15	cpio 2.15+dfsg-2	same
 cron	cron	3.0pl1	cron 3.0pl1-197	2	https://tracker.debian.org/pkg/cron	unknown	0	none	3.0pl1	cron 3.0pl1-197	same
 crond	cron	3.0pl1	cron 3.0pl1-197	1	https://tracker.debian.org/pkg/cron	own	1	none	1.7.2	cronie 1.7.2-4	other
@@ -109,7 +109,7 @@ domainname	hostname	3.25	hostname 3.25	4	https://tracker.debian.org/pkg/hostname
 dos2unix	dos2unix	7.5.2	dos2unix 7.5.2-1+b1	29	https://dos2unix.sourceforge.io/	unknown	0	none	7.5.2	dos2unix 7.5.2-1+b1	same
 dosfsck	dosfstools	4.2	dosfstools 4.2-1.2	8	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
 dosfslabel	dosfstools	4.2	dosfstools 4.2-1.2	10	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
-du	GNU Coreutils	9.7	coreutils 9.7-3	41	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 1 (unknown)	9.7	coreutils 9.7-3	same
+du	GNU Coreutils	9.7	coreutils 9.7-3	44	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 1 (unknown)	9.7	coreutils 9.7-3	same
 dump-acct	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	25	https://ftp.gnu.org/gnu/acct/	unknown	0	none	6.6.4	acct 6.6.4-8	same
 dump-utmp	GNU Accounting Utilities	6.6.4	acct 6.6.4-8	16	https://ftp.gnu.org/gnu/acct/	6.6.4	0	none	6.6.4	acct 6.6.4-8	same
 dumpe2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	19	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same

@@ -4,7 +4,7 @@
 
 Divide a stream into named pieces.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 36 of its [37 test cases](../../userland/split/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 37 of its [38 test cases](../../userland/split/suite).
 
 ## Examples
 

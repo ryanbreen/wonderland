@@ -284,6 +284,54 @@ fn walk(
     Ok(())
 }
 
+/// Whether the value of `option` is negative, and its size. It takes fewer forms than --block-size.
+fn threshold(option: &str, value: &str) -> Result<(bool, u128), String> {
+    let shown = format!("'{value}'");
+    let number = value.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let unsigned = number.strip_prefix(['+', '-']).unwrap_or(number);
+    let prefixed = |prefix: [&str; 2], radix| {
+        let digits = prefix.iter().find_map(|p| unsigned.strip_prefix(p))?;
+        digits
+            .starts_with(|c: char| c.is_digit(radix))
+            .then_some((digits, radix))
+    };
+    let (digits, radix) = prefixed(["0x", "0X"], 16)
+        .or_else(|| prefixed(["0b", "0B"], 2))
+        .unwrap_or((unsigned, if unsigned.starts_with('0') { 8 } else { 10 }));
+    let unit = digits.trim_start_matches(|c: char| c.is_digit(radix));
+    let digits = &digits[..digits.len() - unit.len()];
+    let mut letters = unit.chars();
+    let power = match letters.next() {
+        Some('k') => Some(0),
+        Some('m') => Some(1),
+        Some(c) => "KMGTPEZYRQ".find(c),
+        None => None,
+    };
+    if digits.is_empty() && (power.is_none() || unit != value) {
+        return Err(format!("invalid {option} argument {shown}"));
+    }
+    let scale = match (power, letters.as_str()) {
+        _ if unit.is_empty() => 1,
+        (Some(power), "" | "iB") => 1024_u128.pow(power as u32 + 1),
+        (Some(power), "B") => 1000_u128.pow(power as u32 + 1),
+        _ => return Err(format!("invalid suffix in {option} argument {shown}")),
+    };
+    let count = match digits {
+        "" => Ok(1),
+        _ => u128::from_str_radix(digits, radix),
+    };
+    let negative = number.starts_with('-');
+    let most = i64::MAX as u128 + u128::from(negative);
+    let size = count.ok().and_then(|count| count.checked_mul(scale));
+    match size.filter(|&size| size <= most) {
+        Some(0) if value.starts_with('-') => Err("invalid --threshold argument '-0'".into()),
+        // Every size is at least zero.
+        Some(0) => Ok((false, 0)),
+        Some(size) => Ok((negative, size)),
+        None => Err(format!("{option} argument {shown} too large")),
+    }
+}
+
 fn input(file: &OsStr) -> io::Result<Box<dyn BufRead>> {
     if file == "-" {
         Ok(Box::new(io::stdin().lock()))
@@ -384,27 +432,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 } else {
                     "--threshold"
                 };
-                let (negative, count) = match value.strip_prefix('-') {
-                    Some(count) => (true, count),
-                    None => (false, value),
-                };
-                let is_zero = !count.is_empty() && count.bytes().all(|b| b == b'0');
-                let size = bu_human::size(name, OsStr::new(count));
-                let amount = match size.map(|units| units.size) {
-                    _ if is_zero && !negative => 0,
-                    Ok(BlockSize::Fixed(n, _)) => n.get(),
-                    problem => {
-                        let problem = match problem {
-                            Err(problem) if !is_zero => problem,
-                            Err(_) => format!("invalid --threshold argument '{count}'"),
-                            Ok(_) => format!("invalid {name} argument '{count}'"),
-                        };
-                        // The value without its sign says what is wrong with it.
-                        let (count, shown) = (format!("'{count}'"), bu_quote::diagnostic(raw));
-                        return DIAG.error(problem.replacen(&count, &shown, 1), 1);
-                    }
-                };
-                settings.threshold = Some((negative, amount));
+                match threshold(name, value) {
+                    Ok(threshold) => settings.threshold = Some(threshold),
+                    Err(e) => return DIAG.error(e, 1),
+                }
             }
             "exclude" => settings.patterns.push(raw.to_owned()),
             "exclude-from" => {

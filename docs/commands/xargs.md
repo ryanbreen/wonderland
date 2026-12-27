@@ -4,7 +4,7 @@
 
 Run a command with batches of input arguments.
 
-Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 48 of its [52 test cases](../../userland/xargs/suite).
+Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 49 of its [52 test cases](../../userland/xargs/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -53,7 +53,7 @@ Append words from standard input to COMMAND, which defaults to echo. Ordinary in
 
 ## Limits
 
-With `-I` and no `-d`, a NUL in a line ends what takes the place of TEXT. The original ends the whole argument there.
+With `-I`, a NUL in the input ends what takes the place of TEXT, and the rest of the argument stays. The original ends the whole argument there.
 
 Without `-P`, xargs waits for COMMAND before it reads more input. So it ends at once when COMMAND exits with 255, and with `-o` and arguments from a terminal, what you type while COMMAND runs is for COMMAND. The original reads on, ends when more input comes, and can take what was typed for COMMAND as the next argument.
 

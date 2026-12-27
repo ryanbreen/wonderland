@@ -4,7 +4,7 @@
 
 Measure space under files and directories.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [39 test cases](../../userland/du/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [44 test cases](../../userland/du/suite).
 
 ## Examples
 
@@ -37,7 +37,7 @@ Walk the named trees or the current directory. Charge allocated space once per h
   Follow operand links with `-D` or `-H`, all links with `-L` or none with `-P`. Use `-x` to stay on one device.
 
 - **`--exclude=GLOB`**, **`-X FILE`**, **`-t SIZE`**\
-  Skip matches of a pattern or a file of patterns. A positive threshold sets a minimum, a negative one a maximum magnitude.
+  Skip matches of a pattern or a file of patterns. A positive threshold sets a minimum, a negative one a maximum magnitude. Its unit is one of K, M, G, T, P, and E, or k or m, in steps of 1024, also with iB after it, and with B in steps of 1000.
 
 - **`--files0-from=FILE`**, **`-0`**\
   Read NUL-separated names from FILE or `-` for standard input. Use `-0` to terminate results with NUL.

@@ -852,7 +852,10 @@ impl Engine {
             let resolve = || {
                 let name = || format!("not writing through dangling symlink {}", self.shown(dst));
                 fs::metadata(dst).map_err(|e| match e.kind() {
-                    io::ErrorKind::NotFound => said(e.kind(), name()),
+                    io::ErrorKind::NotFound => {
+                        self.begin(src, dst, None);
+                        said(e.kind(), name())
+                    }
                     _ => cannot("stat", &self.name(dst))(e),
                 })
             };

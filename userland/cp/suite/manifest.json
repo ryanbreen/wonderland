@@ -247,6 +247,7 @@
     {"id": "debug-skip", "argv": ["--debug", "-n", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "verbose-before-failure", "argv": ["-v", "tree/data", "no/such"], "fixture": "links", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "attributes-only-link", "argv": ["-v", "--attributes-only", "-l", "a", "new"], "fixture": "edges", "env": {"LC_ALL": "C"}, "tree": ["new"], "source": "gnu"},
-    {"id": "no-clobber-nowhere", "argv": ["-n", "a", "gone"], "fixture": "nowhere", "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "no-clobber-nowhere", "argv": ["-n", "a", "gone"], "fixture": "nowhere", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "verbose-nowhere", "argv": ["-nv", "a", "gone"], "fixture": "nowhere", "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

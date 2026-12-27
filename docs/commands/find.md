@@ -4,7 +4,7 @@
 
 Walk directory trees and act on matching entries.
 
-Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 125 of its [126 test cases](../../userland/find/suite).
+Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 127 of its [128 test cases](../../userland/find/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

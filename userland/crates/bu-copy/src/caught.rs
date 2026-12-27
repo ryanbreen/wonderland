@@ -3,8 +3,8 @@
 use bu_sys::{
     handlers::caught,
     signal::{
-        kill, sigaction, Sigaction, SIGALRM, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGXCPU, SIGXFSZ,
-        SIG_IGN,
+        kill, sigaction, Sigaction, SIGALRM, SIGHUP, SIGINT, SIGPIPE, SIGPROF, SIGQUIT, SIGTERM,
+        SIGUSR1, SIGUSR2, SIGVTALRM, SIGXCPU, SIGXFSZ, SIG_IGN,
     },
 };
 use std::io;
@@ -22,7 +22,10 @@ pub(super) struct Caught(Vec<One>);
 impl Caught {
     pub fn new() -> io::Result<Self> {
         let mut all = Self(Vec::new());
-        for signal in [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGALRM, SIGXCPU, SIGXFSZ] {
+        for signal in [
+            SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGALRM, SIGPIPE, SIGUSR1, SIGUSR2, SIGXCPU, SIGXFSZ,
+            SIGVTALRM, SIGPROF,
+        ] {
             let mut usual = Sigaction::default();
             sigaction(signal, None, Some(&mut usual))?;
             // As nohup(1) and a shell's background jobs have it.
