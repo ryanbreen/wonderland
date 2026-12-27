@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 330 and with **GNU Awk 5.4.2** in 1 of its [331 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 330 and with **GNU Awk 5.4.2** in 1 of its [341 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -23,6 +23,12 @@ Replace a word in a file, and keep the old one as colors.old.
 
 ```sh
 gawk -i inplace -v inplace::suffix=.old '{sub(/red/, "blue")} 1' colors
+```
+
+Count words, and keep the totals from one run to the next.
+
+```sh
+gawk -l rwarray 'BEGIN {reada("totals", n)} {n[$1]++} END {writea("totals", n)}' log
 ```
 
 Print the square root of two with 50 digits.
@@ -112,10 +118,25 @@ A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their
   intdiv(A, B, RESULT) fills RESULT\["quotient"] and RESULT\["remainder"]. If B is 0 it returns `-1` and leaves RESULT empty. With `-M`, it does so for an infinity and NaN too.
 
 - **`filefuncs`**\
-  chdir(DIR), and stat(FILE, DATA \[, FOLLOW]), which fills DATA. Both return `-1` on failure, and stat then leaves DATA empty.
+  chdir(DIR), stat(FILE, DATA \[, FOLLOW]), and statvfs(DIR, DATA), which fill DATA. They return `-1` on failure, and stat then leaves DATA empty. fts(PATHS, FLAGS, TREE) walks each path that is an element of PATHS, and returns 0, or `-1` after a mistake. TREE has an element for each path: an array with path, stat, and error for a file, and for a folder an array with an element for each name in it, where "." is the folder itself. FLAGS is the sum of `FTS_PHYSICAL` or `FTS_LOGICAL`, which describe a symbolic link or what it names, and of `FTS_COMFOLLOW`, `FTS_XDEV`, `FTS_SEEDOT`, `FTS_NOCHDIR`, and `FTS_SKIP`, which reads only what is in the paths themselves.
 
 - **`readdir`**\
   A directory among the files is read as INODE/NAME/TYPE records.
+
+- **`fnmatch`**\
+  fnmatch(PATTERN, TEXT, FLAGS) is 0 when a shell pattern matches the whole text, and `FNM_NOMATCH` when it does not. FLAGS is 0, or a sum of FNM\["CASEFOLD"], `FNM["FILE_NAME"]`, `FNM["LEADING_DIR"]`, FNM\["NOESCAPE"], FNM\["PATHNAME"], and FNM\["PERIOD"].
+
+- **`fork`**\
+  `fork()` gives 0 in the new process, and the number of that process in the old one. waitpid(PID) and `wait()` give the number of a process that has ended, or `-1`. `wait()` waits, also for the commands of pipes. `waitpid()` does not wait, and gives 0 while the process runs, as in the original. Output that was not written before `fork()` is written by both, so call `fflush()` first.
+
+- **`rwarray`**\
+  writea(FILE, ARRAY) and reada(FILE, ARRAY) keep an array in a file, and writeall(FILE) and readall(FILE) all global variables. They return 1, or 0 with the reason in ERRNO. The original describes its files nowhere, so these have a form of our own, and neither reads the files of the other.
+
+- **`revoutput`**\
+  When REVOUT is true as an output file is opened, each piece that is printed to it is reversed, byte by byte. Standard output that is not named, and pipes, are left alone.
+
+- **`revtwoway`**\
+  print |& "/magic/mirror" keeps a line, and "/magic/mirror" |& getline gives all that was kept since the last read, reversed.
 
 - **`inplace`**\
   inplace::begin(FILE, SUFFIX) sends standard output to a new file, and inplace::end(FILE, SUFFIX) puts that in the place of FILE. A SUFFIX that is not empty keeps the old file, with SUFFIX behind its name, and only inplace::end looks at it. inplace::begin returns `-1` for what is not a file to edit. Without inplace::end the new file is dropped. `-i` inplace calls both, so a program that uses it needs neither.
@@ -170,7 +191,15 @@ A file called inplace or inplace.awk in a folder of AWKPATH, which starts with t
 
 The names of network files, which start with /inet/, /inet4/, or /inet6/, are refused as files and behind |&. Nothing is connected or run.
 
-`-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. filefuncs has no `fts()`. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
+`-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
+
+A pattern of `fnmatch()` cannot name an equivalence class with accented letters, so \[\[=e=]] matches e alone.
+
+`fts()` returns `-1` where an element of PATHS is an array. The original ends on an empty path. A folder that cannot be read is told as an error under its own ".", and what follows keeps its place, where the original puts it inside that folder.
+
+`writea()` keeps empty arrays, and refuses one that is more than 1000 levels deep. The original writes no empty array. A fraction written under `-M` comes back with every digit it had. Without `-M`, a long number is read as the nearest that fits, where the original ends.
+
+A read of "/magic/mirror" before anything was printed to it gives 0. The original crashes.
 
 A number in ENVIRON reaches a command as its text, where the original gives an empty value.
 

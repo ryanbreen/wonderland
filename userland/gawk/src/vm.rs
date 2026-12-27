@@ -20,6 +20,7 @@ use super::{
         integer, number, prefix, read_numbers_as, whole, Array, Numbers, Pieces, Shape, Text,
         Value, SHORT,
     },
+    wildcard::Wildcard,
     ByteSlice, Flow, OsStringExt, Res,
 };
 use bu_num::{Context, Round};
@@ -117,6 +118,10 @@ pub(super) struct Vm {
     pub(super) scratch: Vec<u8>,
     pub(super) spans: Vec<Span>,
     spare: Vec<u8>,
+    /// The last pattern of fnmatch().
+    pub(super) wildcard: Option<Wildcard>,
+    /// Whether a module that turns output around is there.
+    pub(super) mirrors: bool,
     /// Buffers that nothing refers to.
     pool: Vec<Rc<Vec<u8>>>,
 }
@@ -339,6 +344,8 @@ impl Vm {
             scratch: Vec::new(),
             spans: Vec::new(),
             spare: Vec::new(),
+            wildcard: None,
+            mirrors: false,
             pool: Vec::new(),
             cfg,
         };
@@ -1561,6 +1568,7 @@ impl Vm {
         for (name, v) in self.cfg.vars.clone() {
             self.set(&name, Value::input(&v))?;
         }
+        self.set_up_modules()?;
         if let Arr(info) = &self.globals[PROCINFO as usize] {
             info.borrow_mut().set(b"identifiers", self.identifiers());
         }
@@ -2369,18 +2377,34 @@ impl Vm {
             self.build_record()?;
             line.extend_from_slice(self.record.text());
         }
+        // Each part is turned around on its own.
+        let turned = match &path {
+            Some(path) if self.mirrors => self.is_mirrored(dest, path)?,
+            _ => false,
+        };
+        let mut start = 0;
+        let mut turn = |line: &mut Vec<u8>| {
+            if turned {
+                line[start..].reverse();
+                start = line.len();
+            }
+        };
+        turn(&mut line);
         let base = self.stack.len() - n;
         for (i, v) in self.stack[base..].iter().enumerate() {
             if i > 0 {
                 line.extend_from_slice(&self.globals[OFS as usize].plain());
+                turn(&mut line);
             }
             match v.bytes() {
                 Some(s) => line.extend_from_slice(s),
                 None => line.extend_from_slice(&self.text_as(v, true)?),
             }
+            turn(&mut line);
         }
         self.stack.truncate(base);
         line.extend_from_slice(&self.globals[ORS as usize].plain());
+        turn(&mut line);
         self.output(dest, path, &line)?;
         self.scratch = line;
         Ok(())
@@ -2393,6 +2417,11 @@ impl Vm {
         let mut out = std::mem::take(&mut self.scratch);
         out.clear();
         self.formatted(n, &mut out)?;
+        if let Some(path) = path.as_ref().filter(|_| self.mirrors) {
+            if self.is_mirrored(dest, path)? {
+                out.reverse();
+            }
+        }
         self.output(dest, path, &out)?;
         self.scratch = out;
         Ok(())

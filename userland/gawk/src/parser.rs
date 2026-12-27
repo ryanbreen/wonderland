@@ -1587,7 +1587,8 @@ impl<'a> Parser<'a> {
                 let id = self.ident()?;
                 let known = !self.functions.insert(id.clone())
                     || self.taken(&id)
-                    || modules::function(&self.cfg.modules, &id).is_some();
+                    || modules::function(&self.cfg.modules, &id).is_some()
+                    || modules::variables(&self.cfg.modules).any(|name| name == id);
                 if known {
                     return Err(format!("error: function name `{id}' previously defined"));
                 }

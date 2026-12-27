@@ -1,0 +1,55 @@
+0
+r[d][.][path] d
+r[d][.][stat] d directory drwxr-xr-x
+r[d][f][path] d/f
+r[d][f][stat] f file -rw-r--r--
+r[d][ln][path] d/ln
+r[d][ln][stat] ln symlink f
+r[d][sub][.][path] d/sub
+r[d][sub][.][stat] sub directory drwxr-xr-x
+r[d][sub][deep][.][path] d/sub/deep
+r[d][sub][deep][.][stat] deep directory drwxr-xr-x
+r[d][sub][up][path] d/sub/up
+r[d][sub][up][stat] up symlink ..
+r[none][error] No such file or directory
+r[none][path] none
+0
+l[d][.][path] d
+l[d][.][stat] d directory drwxr-xr-x
+l[d][f][path] d/f
+l[d][f][stat] f file -rw-r--r--
+l[d][ln][path] d/ln
+l[d][ln][stat] ln file -rw-r--r--
+l[d][sub][.][path] d/sub
+l[d][sub][.][stat] sub directory drwxr-xr-x
+l[d][sub][deep][.][path] d/sub/deep
+l[d][sub][deep][.][stat] deep directory drwxr-xr-x
+l[d][sub][up][error] Success
+l[d][sub][up][path] d/sub/up
+l[f][path] d/f
+l[f][stat] f file -rw-r--r--
+0
+t[kept] 1
+t[top][path] top
+t[top][stat] top symlink d
+0
+c[kept] 1
+c[top][.][path] top
+c[top][.][stat] top directory drwxr-xr-x
+0
+s[][.][path] d/sub/
+s[][.][stat]  directory drwxr-xr-x
+s[][..][path] d/sub/..
+s[][..][stat] .. directory drwxr-xr-x
+s[][deep][.][path] d/sub/deep
+s[][deep][.][stat] deep directory drwxr-xr-x
+s[][deep][..][path] d/sub/deep/..
+s[][deep][..][stat] .. directory drwxr-xr-x
+s[][up][path] d/sub/up
+s[][up][stat] up symlink ..
+s[kept] 1
+s[top][.][path] top
+s[top][.][stat] top directory drwxr-xr-x
+-1 Invalid argument
+-1
+-1

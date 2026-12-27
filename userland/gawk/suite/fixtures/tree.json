@@ -1,0 +1,51 @@
+{
+  "entries": [
+    {
+      "path": "d",
+      "kind": "directory",
+      "mode": "755"
+    },
+    {
+      "path": "d/sub",
+      "kind": "directory",
+      "mode": "755"
+    },
+    {
+      "path": "d/sub/deep",
+      "kind": "directory",
+      "mode": "755"
+    },
+    {
+      "path": "d/f",
+      "kind": "file",
+      "text": "x\n",
+      "mode": "644"
+    },
+    {
+      "path": "d/ln",
+      "kind": "symlink",
+      "target": "f"
+    },
+    {
+      "path": "d/sub/up",
+      "kind": "symlink",
+      "target": ".."
+    },
+    {
+      "path": "top",
+      "kind": "symlink",
+      "target": "d"
+    },
+    {
+      "path": "f",
+      "kind": "file",
+      "text": "x\n",
+      "mode": "644"
+    },
+    {
+      "path": "ln",
+      "kind": "symlink",
+      "target": "f"
+    }
+  ]
+}

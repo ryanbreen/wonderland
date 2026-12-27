@@ -106,7 +106,25 @@ pub(super) struct Reader {
     pending: Vec<u8>,
     /// Take all of the file as one record.
     pub(super) whole: bool,
+    /// What a program sends to the module revtwoway, and reads from it.
+    glass: Option<Glass>,
 }
+
+/// Text on its way from the output of a two-way pipe to its input.
+#[derive(Clone, Default)]
+struct Glass(Rc<RefCell<Vec<u8>>>);
+impl Write for Glass {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The command that the module revtwoway answers itself.
+const MIRROR: &[u8] = b"/magic/mirror";
 
 impl Reader {
     pub(super) fn open(path: &[u8]) -> Res<Self> {
@@ -136,6 +154,7 @@ impl Reader {
             eof: false,
             pending: Vec::new(),
             whole: false,
+            glass: None,
         }
     }
     fn refill(&mut self, bytes: bool) -> Res<()> {
@@ -180,6 +199,14 @@ impl Reader {
         out: &mut Vec<u8>,
     ) -> Res<Option<Value>> {
         out.clear();
+        if let Some(glass) = &self.glass {
+            // All that was sent since the last time is one record.
+            out.append(&mut glass.0.borrow_mut());
+            let ended = out.ends_with(b"\n");
+            let found = ended || !out.is_empty();
+            out.truncate(out.len() - usize::from(ended));
+            return Ok(found.then(|| Value::text(if ended { b"\n" } else { b"" })));
+        }
         if self.whole {
             let read = self.source.read_to_end(out)?;
             return Ok((read > 0).then(|| Value::text(b"")));
@@ -429,6 +456,10 @@ pub(super) struct Streams {
     /// In a cell for a warning, which can come where nothing else may change.
     stdout: RefCell<Stream>,
     pub(super) environ: Environment,
+    /// Whether the module revtwoway is there.
+    pub(super) glass: bool,
+    /// Whether a file that is opened now gets its output turned around.
+    pub(super) turns: bool,
 }
 #[derive(Clone, Copy, PartialEq, PartialOrd, Eq, Ord)]
 pub(super) enum Kind {
@@ -650,6 +681,8 @@ struct Channel {
     output: Option<Stream>,
     /// What is printed here goes to standard output.
     shared: bool,
+    /// The module revoutput turns around what is printed here.
+    turned: bool,
     child: Option<Child>,
 }
 /// The error of a redirection with no name behind OPERATOR.
@@ -687,16 +720,20 @@ fn ended(status: std::process::ExitStatus) -> i32 {
     status.code().unwrap_or_else(signal)
 }
 impl Channel {
-    fn open(kind: Kind, path: &[u8], append: bool, environ: &Environment) -> Res<Self> {
-        let mut channel = Self {
+    fn new(kind: Kind, path: &[u8], append: bool) -> Self {
+        Self {
             kind,
             append,
             path: path.to_owned(),
             input: None,
             output: None,
             shared: kind == Kind::Output && standard(path),
+            turned: false,
             child: None,
-        };
+        }
+    }
+    fn open(kind: Kind, path: &[u8], append: bool, environ: &Environment) -> Res<Self> {
+        let mut channel = Self::new(kind, path, append);
         match kind {
             Kind::Output | Kind::Coprocess if network(path) => return Err(NO_NETWORK.into()),
             Kind::Input => channel.input = Some(Reader::open(path)?),
@@ -750,12 +787,28 @@ impl Channel {
             .map(|lost| lost.by("flush to", &self.path));
         let over = self.input.is_none() && self.output.is_none();
         let child = over.then(|| self.child.take()).flatten();
-        let status = child.map(|mut child| child.wait()).transpose()?;
+        // After a fork the command can be a child of the other process, or its end was told of
+        // already.
+        let gone = |e: &io::Error| e.raw_os_error() == Some(10);
+        let status = match child.map(|mut child| child.wait()) {
+            Some(Err(e)) if gone(&e) => None,
+            status => status.transpose()?,
+        };
         Ok((status.map_or(0, ended), lost))
     }
 }
 
 impl Streams {
+    /// Whether the module revtwoway is what PATH stands for.
+    pub(super) fn mirrors(&self, kind: Kind, path: &[u8]) -> bool {
+        self.glass && kind == Kind::Coprocess && path == MIRROR
+    }
+    /// Whether output to PATH is turned around, or would be if it were opened now.
+    pub(super) fn is_turned(&self, path: &[u8]) -> bool {
+        let mut open = self.open.iter();
+        open.find(|c| c.kind == Kind::Output && c.path == path)
+            .map_or(self.turns, |c| c.turned)
+    }
     fn channel(&mut self, kind: Kind, path: &[u8], append: bool) -> Res<&mut Channel> {
         if let Some(i) = self
             .open
@@ -767,13 +820,24 @@ impl Streams {
         if !matches!(kind, Kind::Input | Kind::Output) {
             self.settle();
         }
-        let channel = Channel::open(kind, path, append, &self.environ).map_err(|e| match e {
-            Flow::Fail(e) if kind == Kind::Output => {
-                format!("cannot redirect to `{}': {}", path.diagnostic(), e.text()).into()
-            }
+        if self.mirrors(kind, path) {
+            let (mut channel, glass) = (Channel::new(kind, path, append), Glass::default());
+            channel.output = Some(Stream::new(Box::new(glass.clone()), 0));
+            let mut input = Reader::memory(Vec::new());
+            input.glass = Some(glass);
+            channel.input = Some(input);
+            self.open.push(channel);
+            return Ok(self.open.last_mut().unwrap());
+        }
+        let mut channel =
+            Channel::open(kind, path, append, &self.environ).map_err(|e| match e {
+                Flow::Fail(e) if kind == Kind::Output => {
+                    format!("cannot redirect to `{}': {}", path.diagnostic(), e.text()).into()
+                }
 
-            e => e,
-        })?;
+                e => e,
+            })?;
+        channel.turned = kind == Kind::Output && self.turns;
         self.open.push(channel);
         Ok(self.open.last_mut().unwrap())
     }
