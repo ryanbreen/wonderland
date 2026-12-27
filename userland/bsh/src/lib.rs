@@ -2,6 +2,7 @@
 //! files, and a terminal.
 #![forbid(unsafe_code)]
 
+mod braces;
 mod complete;
 mod jobs;
 mod library;
@@ -12,10 +13,12 @@ mod session;
 mod startup;
 mod text;
 mod timers;
+mod traps;
 mod words;
 
 use bu_diag::{file_error, NOT_FOUND};
 use bu_js::{Limits, Res, Value, Vm};
+use bu_sys::signal::SIGINT;
 use session::{path, Shell};
 use std::{ffi::OsString, fs, io, os::unix::ffi::OsStringExt, process::ExitCode};
 use text::{shown, to_js, Bytes};
@@ -166,7 +169,7 @@ pub fn main(mut args: impl Iterator<Item = OsString>) -> ExitCode {
         }
         Work::File(name) => shell.run_file(&mut vm, &name),
         Work::Text(text) => {
-            let result = shell.evaluate(&mut vm, "-e", to_js(&text), false);
+            let result = shell.evaluate(&mut vm, "-e", to_js(&text), true);
             shell.finish_script(&mut vm, result);
         }
         Work::Command(line) => {
@@ -174,14 +177,22 @@ pub fn main(mut args: impl Iterator<Item = OsString>) -> ExitCode {
             shell.finish_script(&mut vm, result.map(|_| Value::Undefined));
         }
     }
-    let mut status = shell.leaving.get().unwrap_or(shell.status.get());
+    let status = shell.leaving.get().unwrap_or(shell.status.get());
+    let last = shell.last_signal();
+    let last = last.or_else(|| (shell.interrupted.get() && !session).then_some(SIGINT));
+    // What its trap for the end gets is what the shell ends with.
+    let status = last.map_or(status, |signal| 128 + signal);
+    if !session {
+        shell.end_programs();
+    }
+    let mut status = shell.run_last_trap(&mut vm, status);
     if !shell.is_written() && status == 0 {
         status = 1;
     }
-    if shell.interrupted.get() && !session {
-        status = shell.die_interrupted();
-    }
     shell.terminal.borrow_mut().release();
+    if let Some(signal) = last {
+        status = shell.die_by(signal);
+    }
     ExitCode::from(status as u8)
 }
 
@@ -203,13 +214,16 @@ impl Shell {
             true => Err(Stop::Shell(String::new())),
             false => words::parse(vec![Piece::Text(line)], &|_| None),
         };
-        let words = list.map(|list| {
+        let words = list.and_then(|list| {
             let commands = list.into_iter().flat_map(|pipeline| pipeline.commands);
-            let words = commands.flat_map(|command| command.words);
-            words.flat_map(|word| word.expand(self)).collect::<Vec<_>>()
+            let words: Vec<_> = commands.flat_map(|command| command.words).collect();
+            if words.iter().any(|word| braces::expand(word).is_some()) {
+                return Err(Stop::Shell(String::new()));
+            }
+            Ok(words.iter().flat_map(|word| word.expand(self)).collect())
         });
         match words {
-            Ok(words) if words.is_empty() => Some(0),
+            Ok(words) if Vec::is_empty(&words) => Some(0),
             Ok(words)
                 if !words::is_of_shell(&words[0])
                     && lines::BUILTINS
@@ -302,9 +316,9 @@ impl Shell {
                     rest.extend(line);
                 }
                 let text = [&whole[..], &rest].concat();
-                if vm.check(library::script(&text)).is_ok() {
+                if vm.check_line(library::script(&text)).is_ok() {
                     self.strict.set(true);
-                    let result = self.evaluate(vm, "stdin", library::script(&text), false);
+                    let result = self.evaluate(vm, "stdin", library::script(&text), true);
                     return self.finish_script(vm, result);
                 }
                 let lines = rest.split(|b| *b == b'\n').skip(1).map(<[u8]>::to_vec);

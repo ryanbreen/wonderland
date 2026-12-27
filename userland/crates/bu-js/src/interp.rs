@@ -1455,6 +1455,12 @@ impl Vm {
                         let v = tri!(self.import_call(r!(r), r!(r + 1)));
                         r!(d) = v;
                     }
+                    Op::GetExport(d, m, k) => {
+                        self.pc = pc;
+                        let name = code.names[k as usize];
+                        let v = tri!(self.export_value(r!(m), name));
+                        r!(d) = v;
+                    }
                     Op::ImportMeta(d) => {
                         self.pc = pc;
                         let v = self.import_meta(&code.source);

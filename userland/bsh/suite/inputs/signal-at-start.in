@@ -1,0 +1,3 @@
+const all = Array(8).fill("sleep").map(name => spawn(name, 5, { cwd: "/" }));
+all.forEach(pid => kill(pid, "INT"));
+print(all.every(pid => wait(pid) === 130));

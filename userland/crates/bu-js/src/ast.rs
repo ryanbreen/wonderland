@@ -267,6 +267,8 @@ pub enum St {
     With(Expr, Box<Stmt>, ScopeNo),
     Debugger,
     Import(Box<Import>),
+    /// An import in a line of a prompt: the expression that waits for the module, and the names.
+    ImportNow(Expr, Vec<(Option<StrId>, Name, u32)>),
     /// Names of this module and those under which others see them.
     ExportNames(Vec<(Name, StrId)>),
     ExportFrom(Box<ExportFrom>),

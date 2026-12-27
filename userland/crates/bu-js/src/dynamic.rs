@@ -110,7 +110,8 @@ impl Vm {
         self.run_text(name, text)
     }
     /// Run a script that may use `await` outside its functions. With `again` it is a line of a
-    /// prompt, which may declare what an earlier line declared with `let`, `const`, or `class`.
+    /// prompt, which may declare what an earlier line declared with `let`, `const`, or `class`,
+    /// and may import. The names of an import are constants with what the module exports by then.
     pub fn start(&mut self, name: &str, text: impl Into<JsStr>, again: bool) -> Res<Ran> {
         self.forget_temps(0);
         let source = Source::new(name, text.into());
@@ -124,7 +125,7 @@ impl Vm {
         r
     }
     fn start_source(&mut self, source: &Rc<Source>, again: bool) -> Res<Ran> {
-        let code = match self.compile_waiting(source) {
+        let code = match self.compile_waiting(source, again) {
             Ok(code) => code,
             Err(e) => return Err(self.syntax_error(&e, source)),
         };
@@ -151,9 +152,14 @@ impl Vm {
         })
     }
     /// A script in which `await` is a keyword, or its name if it cannot be read that way.
-    fn compile_waiting(&mut self, source: &Rc<Source>) -> Result<Rc<Code>, SyntaxError> {
+    fn compile_waiting(
+        &mut self,
+        source: &Rc<Source>,
+        line: bool,
+    ) -> Result<Rc<Code>, SyntaxError> {
         let ctx = Ctx {
             awaits: true,
+            line,
             ..Ctx::default()
         };
         let info = outside(false);
@@ -168,9 +174,15 @@ impl Vm {
     }
     /// Whether a text is a script that `start` would run.
     pub fn check(&mut self, text: impl Into<JsStr>) -> Result<(), Fault> {
-        let text: JsStr = text.into();
+        self.check_as(text.into(), false)
+    }
+    /// The same for a line of a prompt, which `start` runs with `again`.
+    pub fn check_line(&mut self, text: impl Into<JsStr>) -> Result<(), Fault> {
+        self.check_as(text.into(), true)
+    }
+    fn check_as(&mut self, text: JsStr, line: bool) -> Result<(), Fault> {
         let source = Source::new("", text.clone());
-        let e = match self.compile_waiting(&source) {
+        let e = match self.compile_waiting(&source, line) {
             Ok(_) => return Ok(()),
             Err(e) => e,
         };

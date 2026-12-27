@@ -1,0 +1,14 @@
+umask 027; umask; umask -S
+umask u=rwx,go=
+umask 9
+umask -x
+umask
+print(umask(), umask(0o22), umask())
+ulimit -n 64; ulimit -Hn
+sh -c 'ulimit -n'
+ulimit -n32 | cat
+ulimit -z
+print(ulimit("-n"))
+umask | cat
+umask -- | cat
+umask -S 027

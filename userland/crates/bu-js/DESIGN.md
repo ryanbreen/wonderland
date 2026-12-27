@@ -80,7 +80,9 @@ endless loop when the user presses Ctrl-C.
 otherwise only a module may. Its frame then moves to the heap at each `await`, as that of an async
 function does, and a promise gets the value of the last statement. For a line of a prompt, `let`,
 `const`, and `class` may declare a name again, and code from before sees the new variable.
-`Vm::check` tells a text that is not finished from one that is wrong, by where the parser stopped.
+An `import` there is a statement that awaits the module and declares constants with what it exports
+by then. `Vm::check`, and `Vm::check_line` for a prompt, tell a text that is not finished from one
+that is wrong, by where the parser stopped.
 
 A host whose promises stand for something that runs can ask with `Vm::on_drop` which of them a
 program lets go: the value of an expression statement, or what a function gave to `forEach`. The

@@ -1,0 +1,4 @@
+echo lines
+import word, { twice } from './lib/m.js'
+print(word, twice(4))
+word = 1

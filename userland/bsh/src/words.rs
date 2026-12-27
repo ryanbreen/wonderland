@@ -2,12 +2,12 @@
 //!
 //! Only what somebody typed is taken apart. A value, whatever is in it, stays one word. What the
 //! language of sh has beyond this gives `Stop::Shell`, and the line is then one for sh.
-use crate::text::Bytes;
+use crate::{braces, text::Bytes};
 use bu_glob::Text;
 use std::{collections::VecDeque, ops::Range};
 
 #[derive(Clone, Debug, PartialEq)]
-enum Part {
+pub enum Part {
     /// Text, and whether quotes keep it from being a pattern.
     Text(Bytes, bool),
     Variable(Bytes),
@@ -20,9 +20,9 @@ enum Part {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Word {
-    parts: Vec<Part>,
+    pub parts: Vec<Part>,
     /// It has quotes, so it is a word also when it is empty.
-    quoted: bool,
+    pub quoted: bool,
 }
 
 /// What a word asks of the shell.
@@ -40,14 +40,54 @@ impl Word {
             _ => None,
         }
     }
-    fn add(&mut self, bytes: &[u8], quoted: bool) {
+    pub fn add(&mut self, bytes: &[u8], quoted: bool) {
         match self.parts.last_mut() {
             Some(Part::Text(text, same)) if *same == quoted => text.extend(bytes),
             _ => self.parts.push(Part::Text(bytes.to_vec(), quoted)),
         }
     }
+    /// This word with the parts of another one at its end.
+    pub fn joined(&self, other: &Word) -> Word {
+        let mut own = self.clone();
+        for part in &other.parts {
+            match part {
+                Part::Text(text, quoted) => own.add(text, *quoted),
+                part => own.parts.push(part.clone()),
+            }
+        }
+        own
+    }
+    /// Take `~`, or `~` with a name, at the start for a home directory.
+    pub fn find_home(&mut self) {
+        let Some(Part::Text(text, false)) = self.parts.first() else {
+            return;
+        };
+        let Some(rest) = text.strip_prefix(b"~") else {
+            return;
+        };
+        let end = rest.iter().position(|b| *b == b'/');
+        let len = match end {
+            Some(len) => len,
+            None if self.parts.len() == 1 => rest.len(),
+            None => return,
+        };
+        if rest[..len].iter().all(is_of_user) {
+            let (user, rest) = (rest[..len].to_vec(), rest[len..].to_vec());
+            let parts = [Part::Home(user), Part::Text(rest, false)];
+            self.parts.splice(..1, parts);
+        }
+    }
     /// The arguments that the word stands for.
     pub fn expand(&self, around: &impl Around) -> Vec<Bytes> {
+        match braces::expand(self) {
+            Some(words) => {
+                let words = words.iter();
+                words.flat_map(|word| word.expand_one(around)).collect()
+            }
+            None => self.expand_one(around),
+        }
+    }
+    fn expand_one(&self, around: &impl Around) -> Vec<Bytes> {
         let mut done: Vec<Text> = Vec::new();
         let mut now = Text::default();
         let mut keeps = self.quoted;
@@ -155,6 +195,10 @@ const BLANKS: &[u8] = b" \t\n";
 /// What ends a word outside quotes.
 const SIGNS: &[u8] = b" \t\n;&|<>()";
 
+/// Whether a byte can be in the name of a user.
+fn is_of_user(b: &u8) -> bool {
+    b.is_ascii_alphanumeric() || b"_.-".contains(b)
+}
 pub fn is_name(text: &[u8]) -> bool {
     let starts = |b: &u8| b.is_ascii_alphabetic() || *b == b'_';
     text.first().is_some_and(starts) && text.iter().all(|b| starts(b) || b.is_ascii_digit())
@@ -313,8 +357,7 @@ impl Lexer {
                     let rest = &s[i + 1..];
                     let ends = |b: &u8| *b == b'/' || SIGNS.contains(b);
                     let len = rest.iter().position(ends).unwrap_or(rest.len());
-                    let known = |b: &u8| b.is_ascii_alphanumeric() || b"_.-".contains(b);
-                    if rest[..len].iter().all(known) {
+                    if rest[..len].iter().all(is_of_user) {
                         let user = rest[..len].to_vec();
                         self.word(i).parts.push(Part::Home(user));
                         i + 1 + len
@@ -983,6 +1026,101 @@ pub fn is_in_brackets(text: &[u8]) -> bool {
     quote.is_some() || !open.is_empty()
 }
 
+/// Whether a bracket of JavaScript has no end yet. The text can have errors, so only brackets,
+/// texts, comments, and regular expressions count, and an end that does not fit counts for nothing.
+pub fn is_open_script(text: &[u8]) -> bool {
+    /// The text of a template, and a value in it.
+    const TEMPLATE: u8 = b'`';
+    const VALUE: u8 = b'$';
+    let mut open: Vec<u8> = Vec::new();
+    // Where the last thing ended that is no blank and no comment.
+    let mut last = 0;
+    let mut i = 0;
+    while let Some(&b) = text.get(i) {
+        let next = text.get(i + 1).copied();
+        let top = open.last().copied();
+        if top == Some(TEMPLATE) {
+            match b {
+                b'\\' => i += 1,
+                b'`' => drop(open.pop()),
+                b'$' if next == Some(b'{') => {
+                    open.push(VALUE);
+                    i += 1;
+                }
+                _ => {}
+            }
+            i += 1;
+            last = i;
+            continue;
+        }
+        match b {
+            // Each of these ends with its line at the latest.
+            b'\'' | b'"' => i = end_on_line(text, i, b),
+            b'/' if next == Some(b'/') => {
+                let rest = &text[i..];
+                i += rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
+                continue;
+            }
+            b'/' if next == Some(b'*') => {
+                match text[i + 2..].windows(2).position(|two| two == b"*/") {
+                    Some(len) => i += len + 4,
+                    None => return true,
+                }
+                continue;
+            }
+            b'/' if expects_value(&text[..last]) => i = end_on_line(text, i, b),
+            b'(' | b'[' | b'{' | TEMPLATE => open.push(b),
+            b')' if top == Some(b'(') => drop(open.pop()),
+            b']' if top == Some(b'[') => drop(open.pop()),
+            b'}' if matches!(top, Some(b'{' | VALUE)) => drop(open.pop()),
+            _ => {}
+        }
+        i += 1;
+        if !b.is_ascii_whitespace() {
+            last = i;
+        }
+    }
+    !open.is_empty()
+}
+/// Where a text in quotes, or a regular expression, ends that begins at a place.
+fn end_on_line(text: &[u8], start: usize, sign: u8) -> usize {
+    let mut set = false;
+    let mut i = start + 1;
+    while let Some(&b) = text.get(i) {
+        match b {
+            b'\\' => i += 1,
+            b'[' => set = sign == b'/',
+            b']' => set = false,
+            _ if b == b'\n' || b == sign && !set => break,
+            _ => {}
+        }
+        i += 1;
+    }
+    i
+}
+/// Whether a value follows this text of JavaScript, and `/` would begin a regular expression.
+fn expects_value(before: &[u8]) -> bool {
+    let words = [
+        &b"return"[..],
+        b"typeof",
+        b"case",
+        b"in",
+        b"of",
+        b"await",
+        b"yield",
+    ];
+    match before.last() {
+        None => true,
+        Some(b) if b.is_ascii_alphanumeric() || *b == b'_' => {
+            let start = before
+                .iter()
+                .rposition(|b| !b.is_ascii_alphanumeric() && *b != b'_');
+            words.contains(&&before[start.map_or(0, |at| at + 1)..])
+        }
+        Some(b) => !b")]}'\"`$.".contains(b) && *b < 0x80,
+    }
+}
+
 /// Whether a text begins with `function`. POSIX has no such word, so an sh can take the first line
 /// for a command, and then run the body at once.
 pub fn defines(line: &[u8]) -> bool {
@@ -1106,6 +1244,40 @@ mod tests {
             words("a#b $ $1x".split(" $1").next().unwrap()),
             ["a#b", "$"]
         );
+    }
+    #[test]
+    fn braces_make_words() {
+        for (line, expected) in [
+            ("a{1,2}b {x,y{1..3}}", "a1b a2b x y1 y2 y3"),
+            (
+                "{08..11} {3..-1..2} {a..e..2} {c..a}",
+                "08 09 10 11 3 1 -1 a c e c b a",
+            ),
+            ("f{,.bak} {,x}", "f f.bak x"),
+            ("{a,b}{1,2} {{a,b},c}", "a1 a2 b1 b2 a b c"),
+            // These are not what it takes.
+            (
+                "{} {a} {a,b '{a,b}' {a\\,b} \"{1..2}\"",
+                "{} {a} {a,b {a,b} {a,b} {1..2}",
+            ),
+            (
+                "{1..} {a..3} {1..2..x} {a{1,2}}",
+                "{1..} {a..3} {1..2..x} {a1} {a2}",
+            ),
+            ("{1..99999999999}", "{1..99999999999}"),
+            (
+                "{$V,\"b c\"}/x {~,~root/y}",
+                "a * b/x|b c/x|/home/me|/home/root/y",
+            ),
+            ("{*,q*}.c", "a.c|b c.c|q*.c"),
+        ] {
+            let sign = if expected.contains('|') { '|' } else { ' ' };
+            let expected: Vec<_> = expected.split(sign).collect();
+            assert_eq!(words(line), expected, "{line}");
+        }
+        // As many as that would not fit into any memory.
+        let far = "{1,2}".repeat(100);
+        assert_eq!(words(&far), [&far[..]]);
     }
     #[test]
     fn signs_join_programs() {
@@ -1357,6 +1529,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_script_goes_on_to_its_last_bracket() {
+        for (text, open) in [
+            ("if (x) {\n  let a = = 1;", true),
+            ("if (x) {\n  let a = = 1;\n}", false),
+            ("const f = () => {\n  // it's }\n", true),
+            ("f(`${a ? '}' : `b`} {`)", false),
+            ("f(`${a", true),
+            ("x = { a: /[/}]{'/.test(b) }", false),
+            ("x = { a: 6 / 2 }; y = '}", false),
+            ("return /* } */ /\"}/ {", true),
+            ("/* {", true),
+        ] {
+            assert_eq!(is_open_script(text.as_bytes()), open, "{text}");
+        }
+    }
     #[test]
     fn a_block_goes_on_to_its_last_bracket() {
         for (text, open) in [

@@ -1,22 +1,26 @@
 //! Lines: whether one is JavaScript or a command, and what happens then.
 use crate::{
     library,
-    programs::{open_input, open_output, Broken, From, Opened, Order, Stage},
+    programs::{Broken, From, Opened, Order, Stage},
     session::Shell,
     text::{from_js, shown, to_js, Bytes},
     words::{self, Around, Command, How, Link, Piece, Pipeline, Stop},
 };
 use bu_diag::file_error;
 use bu_glob::Text;
-use bu_jobs::path::{is_executable, Found};
+use bu_jobs::{
+    limits::{self, Limits, Refused},
+    path::{is_executable, Found},
+    umask,
+};
 use bu_js::{ErrorKind, JsStr, Ran, Res, Value, Vm};
 use bu_sys::shell as sys;
-use std::os::fd::AsFd;
+use std::{io, os::fd::AsFd};
 
 /// The commands that the shell runs itself.
-pub const BUILTINS: [&str; 15] = [
+pub const BUILTINS: [&str; 18] = [
     "alias", "bg", "cd", "exit", "export", "fg", "history", "jobs", "kill", "logout", "pwd",
-    "source", "unalias", "unset", "wait",
+    "source", "trap", "ulimit", "umask", "unalias", "unset", "wait",
 ];
 /// Words with which a line of JavaScript begins.
 pub const KEYWORDS: [&str; 34] = [
@@ -191,7 +195,7 @@ impl Shell {
     }
     /// Whether a text is a script, or the start of one.
     fn reads(&self, vm: &mut Vm, line: &[u8]) -> bool {
-        vm.check(to_js(line))
+        vm.check_line(to_js(line))
             .map_or_else(|fault| fault.unfinished, |()| true)
     }
 
@@ -214,7 +218,7 @@ impl Shell {
             }
         }
         if !self.is_command(vm, line) {
-            return match vm.check(to_js(line)) {
+            return match vm.check_line(to_js(line)) {
                 Err(fault) if fault.unfinished => Line::Unfinished,
                 Err(_) => self.read_sh(own),
                 Ok(()) => Line::Script,
@@ -252,15 +256,70 @@ impl Shell {
             true if shape.open => Line::Open,
             true if !words::defines(text) => Line::Sh(text.to_vec()),
             // The lines of a block that nobody can read are no commands of their own. Somebody who
-            // types sees the error before the next line, so there sh has no say in where it ends.
+            // types sees the error before the next line, so there sh has a say in where it ends
+            // only if it begins like one of sh.
             _ if matches!(text.first(), Some(b'{' | b'('))
-                && (words::is_in_brackets(text) || shape.open && !self.interactive.get()) =>
+                && (words::is_in_brackets(text)
+                    || shape.open
+                        && (!self.interactive.get() || self.begins_block_of_sh(text))) =>
             {
                 Line::Unfinished
             }
+            // The same for a block of JavaScript with an error in it.
+            _ if !self.interactive.get() && words::is_open_script(text) => Line::Unfinished,
             // The error comes from the run, with its place.
             _ => Line::Script,
         }
+    }
+
+    /// Whether the first word in a block is a command, or begins one of sh.
+    fn begins_block_of_sh(&self, text: &[u8]) -> bool {
+        let skipped = |b: &u8| b"({;".contains(b) || b.is_ascii_whitespace();
+        let start = text.iter().position(|b| !skipped(b)).unwrap_or(text.len());
+        let own = &text[start..];
+        let end = |b: &u8| b.is_ascii_whitespace() || b";&|<>()'\"`,".contains(b);
+        let word = &own[..own.iter().position(end).unwrap_or(own.len())];
+        let rest = trim(&own[word.len()..]);
+        words::begins_sh(own)
+            || !word.is_empty()
+                && !rest.starts_with(b"(")
+                && !assigns(rest)
+                && !KEYWORDS.iter().any(|known| known.as_bytes() == word)
+                && (self.is_own(word) || self.is_program(word))
+    }
+
+    /// Whether `!` in a line that somebody typed stands for one of the history. In JavaScript it
+    /// denies a value.
+    pub fn recalls(&self, vm: &mut Vm, line: &[u8]) -> bool {
+        if line.starts_with(b"^") {
+            return true;
+        }
+        let own = trim(line);
+        if !own.starts_with(b"!") {
+            return own.contains(&b'!')
+                && matches!(
+                    self.read_line(vm, line),
+                    Line::Commands(_) | Line::Sh(_) | Line::Open | Line::Wrong(_)
+                );
+        }
+        let start = own.iter().position(|b| *b != b'!').unwrap_or(own.len());
+        let own = &own[start..];
+        let name = &own[..name_length(own)];
+        let Some(first) = own.first() else {
+            return true;
+        };
+        if !name.is_empty() {
+            let text = String::from_utf8_lossy(name);
+            let known = vm.variable(&text);
+            // To deny a function of the shell is of no use, so `!cd` is a command.
+            let given = self.given.borrow();
+            let ours = given.get(&*text).map(|own| vm.kept(own));
+            let ours = name.len() == own.len() && known.is_some() && known == ours;
+            drop(given);
+            let known = known.is_some() || KEYWORDS.contains(&&*text);
+            return ours || !known || !self.reads(vm, line);
+        }
+        first.is_ascii_digit() || b"-?#^*:%".contains(first)
     }
 
     /// Run a line. The value is that of JavaScript, if it was that.
@@ -273,7 +332,7 @@ impl Shell {
                 if trim(line).starts_with(b"{") {
                     // An object, and no block.
                     let own = to_js(&[b"(", trim(line), b"\n)"].concat());
-                    if vm.check(own.clone()).is_ok() {
+                    if vm.check_line(own.clone()).is_ok() {
                         text = own;
                     }
                 }
@@ -293,6 +352,7 @@ impl Shell {
                         || pipeline.link == Link::Or && !failed;
                     if !skip {
                         self.run_pipeline(vm, pipeline, line.trim_ascii_start())?;
+                        self.run_traps(vm)?;
                     }
                 }
                 Ok(None)
@@ -308,6 +368,7 @@ impl Shell {
                     }
                     None => self.run_order(order)?,
                 }
+                self.run_traps(vm)?;
                 Ok(None)
             }
             Line::Wrong(message) => {
@@ -382,8 +443,23 @@ impl Shell {
                 let why = "a command of the shell cannot run in the background";
                 return Ok(failed(format!("{name}: {why}")));
             }
-            let tells = ["alias", "export", "history", "jobs", "pwd"];
-            if own.commands.len() > 1 && !tells.contains(&&**name) {
+            let tells = match &**name {
+                "alias" | "export" | "history" | "jobs" | "pwd" => true,
+                "trap" | "ulimit" | "umask" => first.is_some_and(|command| {
+                    let words = command.words.iter().flat_map(|word| word.expand(self));
+                    let args: Vec<_> = words.skip(1).collect();
+                    match &**name {
+                        "trap" => crate::traps::only_shows(&args),
+                        "ulimit" => limits::only_shows(&args),
+                        _ => {
+                            let option = |word: &&Bytes| word.starts_with(b"-") && *word != b"--";
+                            args.iter().skip_while(option).all(|word| word == b"--")
+                        }
+                    }
+                }),
+                _ => false,
+            };
+            if own.commands.len() > 1 && !tells {
                 let why = "this command of the shell cannot be in a pipeline";
                 return Ok(failed(format!("{name}: {why}")));
             }
@@ -447,9 +523,7 @@ impl Shell {
         order.background = true;
         let status = match self.start(order) {
             Ok(run) => {
-                if self.interactive.get() {
-                    self.announce(&run);
-                }
+                self.tell_of(&run);
                 0
             }
             Err(message) => {
@@ -471,7 +545,8 @@ impl Shell {
         };
         if let Err(broken) = self.wait_for(&run) {
             self.broken.set(Some(broken));
-            if broken == Broken::Interrupted {
+            // One that still runs has to end with the shell.
+            if broken == Broken::Interrupted && run.is_done() {
                 self.forget(&run);
             }
             return Err(Value::Empty);
@@ -505,18 +580,33 @@ impl Shell {
     /// Run a command of the shell itself. The result is its output and its status.
     fn builtin(&self, vm: &mut Vm, words: &[Bytes]) -> Res<(Bytes, i32)> {
         let name = String::from_utf8_lossy(&words[0]).into_owned();
-        let args = words[1..].to_vec();
-        let first = args.first().map(|own| &own[..]);
+        let mut args = words[1..].to_vec();
         let wrong = |message: String| {
             self.complain(&format!("{name}: {message}"));
             Ok((Bytes::new(), 1))
         };
+        // The others read what they know themselves.
+        let known: Option<&[&[u8]]> = match &*name {
+            "exit" | "kill" | "logout" | "trap" | "ulimit" | "umask" => None,
+            "history" => Some(&[b"-c"]),
+            "jobs" => Some(&[b"-l", b"-p"]),
+            "unalias" => Some(&[b"-a"]),
+            "unset" => Some(&[b"-v"]),
+            _ => Some(&[]),
+        };
+        if let (Some(known), Some(first)) = (known, args.first()) {
+            if first == b"--" {
+                args.remove(0);
+            } else if first.len() > 1 && first.starts_with(b"-") && !known.contains(&&first[..]) {
+                return wrong(format!("there is no option {}", shown(first)));
+            }
+        }
+        let first = args.first().map(|own| &own[..]);
         let mut out = Bytes::new();
         let mut status = 0;
         match &*name {
             "cd" => {
                 let to = match &args[..] {
-                    [mark, to] if mark == b"--" => Some(&to[..]),
                     [] => None,
                     [to] => Some(&to[..]),
                     _ => return wrong("too many arguments".into()),
@@ -581,7 +671,7 @@ impl Shell {
                 }
             }
             "unset" => {
-                for arg in &args {
+                for arg in args.iter().filter(|arg| *arg != b"-v") {
                     self.variables.borrow_mut().set(arg, None);
                 }
             }
@@ -618,22 +708,41 @@ impl Shell {
                     };
                     let skip = past.len().saturating_sub(count);
                     for (i, own) in past.iter().enumerate().skip(skip) {
-                        out.extend(format!("{:5}  ", i + 1).as_bytes());
+                        out.extend(format!("{:5}  ", i + past.base()).as_bytes());
                         out.extend(&own.text);
                         out.push(b'\n');
                     }
                 }
             },
             "jobs" => {
-                let long = first == Some(b"-l");
+                let is_option = |arg: &&Bytes| matches!(&arg[..], b"-l" | b"-p");
+                let options = args.iter().take_while(is_option).count();
+                let how = options.checked_sub(1).map(|last| &args[last][..]);
+                let mut chosen = Vec::new();
+                for arg in &args[options..] {
+                    match self.find_job(arg) {
+                        Ok(run) => chosen.push(run),
+                        Err(message) => return wrong(message),
+                    }
+                }
                 self.look();
-                let runs = self.runs.borrow().clone();
-                for run in runs.iter().filter(|run| run.number.get() != 0) {
+                if args.len() == options {
+                    chosen = self.runs.borrow().clone();
+                }
+                for run in chosen.iter().filter(|run| run.number.get() != 0) {
+                    if how == Some(b"-p") {
+                        let first = self.with_job(run, |job| job.first());
+                        out.extend(format!("{}\n", first.unwrap_or(run.pid)).as_bytes());
+                        continue;
+                    }
                     let jobs = self.jobs.borrow();
                     let job = jobs
                         .index(run.number.get())
                         .and_then(|at| jobs.list.get(at));
-                    out.extend(job.map(|job| jobs.line(job, long)).unwrap_or_default());
+                    out.extend(
+                        job.map(|job| jobs.line(job, how.is_some()))
+                            .unwrap_or_default(),
+                    );
                     drop(jobs);
                     self.with_job(run, |job| job.changed = false);
                     if run.is_done() && run.promise.borrow().is_none() {
@@ -697,9 +806,14 @@ impl Shell {
                             continue;
                         }
                     };
-                    if let Err(broken) = self.wait_quietly(&run) {
-                        self.broken.set(Some(broken));
-                        return Err(Value::Empty);
+                    match self.wait_quietly(&run) {
+                        // The trap runs after this.
+                        Ok(Some(signal)) => return Ok((out, 128 + signal)),
+                        Ok(None) => {}
+                        Err(broken) => {
+                            self.broken.set(Some(broken));
+                            return Err(Value::Empty);
+                        }
                     }
                     // One that is stopped stays in the list.
                     status = self.status_now(&run);
@@ -711,6 +825,51 @@ impl Shell {
                     status = 0;
                 }
             }
+            "trap" => match self.trap_command(vm, &args) {
+                Ok(text) => out = text,
+                Err(message) => return wrong(message),
+            },
+            "umask" => {
+                let known = |arg: &&Bytes| matches!(&arg[..], b"-S" | b"-p" | b"-pS" | b"-Sp");
+                let options: Vec<_> = args.iter().take_while(known).collect();
+                let has = |letter: u8| options.iter().any(|arg| arg.contains(&letter));
+                let rest = &args[options.len()..];
+                let rest = match rest {
+                    [mark, rest @ ..] if mark == b"--" => rest,
+                    [mark, ..] if mark.starts_with(b"-") => {
+                        return wrong(format!("there is no option {}", shown(mark)));
+                    }
+                    _ => rest,
+                };
+                match rest {
+                    [] => {
+                        let mask = umask::current();
+                        let start = match (has(b'p'), has(b'S')) {
+                            (true, true) => "umask -S ",
+                            (true, false) => "umask ",
+                            _ => "",
+                        };
+                        out = match has(b'S') {
+                            true => format!("{start}{}\n", umask::symbolic(mask)),
+                            false => format!("{start}{mask:04o}\n"),
+                        }
+                        .into();
+                    }
+                    [mode] => {
+                        if let Err(message) = umask::set(mode) {
+                            return wrong(shown(&message));
+                        }
+                        if has(b'S') {
+                            out = format!("{}\n", umask::symbolic(umask::current())).into();
+                        }
+                    }
+                    _ => return wrong("too many arguments".into()),
+                }
+            }
+            "ulimit" => match limits::ulimit(&args, BLOCK, &Own) {
+                Ok(text) => out = text.into(),
+                Err(refused) => return wrong(why_refused(&refused)),
+            },
             "exit" | "logout" => {
                 let text = args.join(&b' ');
                 let own = self.exit_status(vm, &text)?;
@@ -786,23 +945,46 @@ fn goes_on(files: &[(i32, Opened)], fd: i32) -> bool {
     match files.iter().rposition(|(own, _)| *own == fd) {
         None => fd == 1,
         Some(at) => match files[at].1 {
-            Opened::File(_) => false,
+            Opened::File(_) | Opened::Later(..) => false,
             Opened::Same(of) => goes_on(&files[..at], of),
         },
     }
 }
 
+/// A text as one word of a command line.
+pub fn in_quotes(text: &[u8]) -> Bytes {
+    let parts: Vec<_> = text.split(|b| *b == b'\'').collect();
+    [b"'", &parts.join(&b"'\\''"[..])[..], b"'"].concat()
+}
 fn alias_line(name: &[u8], value: &[u8]) -> Bytes {
-    let value = value
-        .split(|b| *b == b'\'')
-        .collect::<Vec<_>>()
-        .join(&b"'\\''"[..]);
-    [b"alias ", name, b"='", &value, b"'\n"].concat()
+    [b"alias ", name, b"=", &in_quotes(value)[..], b"\n"].concat()
+}
+
+/// The bytes in a block of `ulimit -c` and `ulimit -f`, as in bash.
+pub const BLOCK: u64 = 1024;
+/// The limits of this process.
+pub struct Own;
+impl Limits for Own {
+    fn get(&self, which: sys::Limit) -> io::Result<[Option<u64>; 2]> {
+        sys::limit(which)
+    }
+    fn set(&self, which: sys::Limit, next: [Option<u64>; 2]) -> io::Result<()> {
+        sys::set_limit(which, next)
+    }
+}
+pub fn why_refused(refused: &Refused) -> String {
+    match refused {
+        Refused::Option(letter) => format!("there is no option -{}", shown(&[*letter])),
+        Refused::About(subject, reason) => format!("{}: {reason}", shown(subject)),
+    }
 }
 
 /// The programs of a pipeline, with their words and files.
 pub fn stages(shell: &Shell, commands: Vec<Command>) -> Result<Vec<Stage>, String> {
     let mut out = Vec::new();
+    // A file must not lie at a number that another one gets, or that a copy names.
+    let mut all = commands.iter().flat_map(|command| &command.redirects);
+    let high = all.any(|own| own.fd > 2 || matches!(own.how, How::Same(from) if from > 2));
     for command in commands {
         let words = command
             .words
@@ -810,30 +992,34 @@ pub fn stages(shell: &Shell, commands: Vec<Command>) -> Result<Vec<Stage>, Strin
             .flat_map(|word| word.expand(shell))
             .collect();
         let mut stage = Stage::new(words);
-        // A file must not lie at a number that another one gets.
-        let high = command.redirects.iter().any(|own| own.fd > 2);
         for own in command.redirects {
             let mut names = own.to.expand(shell);
             let name = match (names.pop(), names.is_empty(), own.how) {
                 (_, _, How::Same(from)) => {
+                    // Before a file after it is opened, because that can empty it.
+                    if from > 2 && !stage.files.iter().any(|(fd, _)| *fd == from) {
+                        sys::duplicate_number(from)
+                            .map_err(|error| format!("{from}: {}", file_error(&error)))?;
+                    }
                     stage.files.push((own.fd, Opened::Same(from)));
                     continue;
                 }
                 (Some(name), true, _) => name,
                 _ => return Err("a redirection has to name one file".into()),
             };
+            let later = stage.opens_later();
             let opened = match own.how {
-                How::Read => open_input(&name),
-                How::Append | How::Both(true) => open_output(&name, true),
-                _ => open_output(&name, false),
+                How::Read => Opened::input(&name, later),
+                How::Append | How::Both(true) => Opened::output(&name, true, later),
+                _ => Opened::output(&name, false, later),
             };
-            let opened = opened.and_then(|file| match high {
-                true => sys::duplicate_owned(file.as_fd()),
-                false => Ok(file),
+            let opened = opened.and_then(|file| match file {
+                Opened::File(file) if high => sys::duplicate_owned(file.as_fd()).map(Opened::File),
+                file => Ok(file),
             });
             let file =
                 opened.map_err(|error| format!("{}: {}", shown(&name), file_error(&error)))?;
-            stage.files.push((own.fd, Opened::File(file)));
+            stage.files.push((own.fd, file));
             if let How::Both(_) = own.how {
                 stage.files.push((2, Opened::Same(1)));
             }

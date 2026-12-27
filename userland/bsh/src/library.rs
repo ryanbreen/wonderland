@@ -4,10 +4,11 @@ use crate::{
     programs::{open_input, open_output, Broken, From, Order, Run, Stage, To},
     session::{path, Shell},
     text::{from_js, shown, to_js, Bytes},
+    traps::{trap_name, trap_number, Action},
     words::{self, Piece, Stop},
 };
 use bu_diag::file_error;
-use bu_jobs::path::Found;
+use bu_jobs::{limits, path::Found, umask};
 use bu_js::{Call, ErrorKind, JsStr, Key, ObjId, Res, Value, Vm};
 use bu_sys::{
     errno::ESRCH,
@@ -355,7 +356,7 @@ fn exec(shell: &Rc<Shell>, vm: &mut Vm, c: &Call, how: Way) -> Res {
 /// Wait for programs in the middle of a script. A key can end the script then.
 pub fn wait(shell: &Shell, vm: &mut Vm, run: &Run) -> Res<()> {
     match shell.wait_for(run) {
-        Ok(()) => Ok(()),
+        Ok(()) => shell.run_traps(vm),
         Err(broken) => {
             shell.broken.set(Some(broken));
             vm.end()
@@ -424,7 +425,8 @@ pub fn signal_number(name: &str) -> Option<i32> {
     number.or_else(|| {
         (1..=64).find(|&n| {
             let own = signame(n);
-            own == name || own.strip_prefix("SIG") == Some(name)
+            let short = own.strip_prefix("SIG").unwrap_or(own);
+            own.eq_ignore_ascii_case(name) || short.eq_ignore_ascii_case(name)
         })
     })
 }
@@ -582,10 +584,19 @@ fn method(
 
 /// Give the engine everything.
 pub fn install(shell: &Rc<Shell>, vm: &mut Vm) {
+    let before = vm.variable_names();
     programs(shell, vm);
     files(shell, vm);
     session(shell, vm);
     console(shell, vm);
+    if shell.interactive.get() {
+        for name in vm.variable_names() {
+            let v = vm.variable(&name).filter(|v| vm.is_callable(*v));
+            if let Some(v) = v.filter(|_| !before.contains(&name)) {
+                shell.given.borrow_mut().insert(name, vm.keep(v));
+            }
+        }
+    }
     let own = shell.clone();
     vm.on_drop(move |vm, promise| {
         match own.run_of(vm, promise.into()) {
@@ -617,9 +628,7 @@ fn programs(shell: &Rc<Shell>, vm: &mut Vm) {
     method(shell, vm, global, "spawn", 1, |shell, vm, c| {
         let (order, _) = order(shell, vm, c, Way::Spawn)?;
         let run = shell.start(order).or_else(|message| fault(vm, message))?;
-        if shell.interactive.get() {
-            shell.announce(&run);
-        }
+        shell.tell_of(&run);
         Ok(run.pid.into())
     });
     method(shell, vm, global, "kill", 2, |shell, vm, c| {
@@ -658,10 +667,14 @@ fn programs(shell: &Rc<Shell>, vm: &mut Vm) {
         };
         let mut status = 0;
         for run in runs {
-            shell.wait_quietly(&run).or_else(|broken| {
+            let signal = shell.wait_quietly(&run).or_else(|broken| {
                 shell.broken.set(Some(broken));
                 vm.end()
             })?;
+            if let Some(signal) = signal {
+                shell.run_traps(vm)?;
+                return Ok((128 + signal).into());
+            }
             status = shell.status_now(&run);
             if !run.is_done() {
                 // It is stopped, and stays a job.
@@ -895,6 +908,86 @@ fn session(shell: &Rc<Shell>, vm: &mut Vm) {
         let name = name_of(vm, c, "the name")?;
         let was = shell.aliases.borrow_mut().remove(&name);
         Ok(was.is_some().into())
+    });
+    method(shell, vm, global, "umask", 1, |_, vm, c| {
+        let v = c.arg(vm, 0);
+        let mode = match v {
+            Value::Undefined => {
+                let mask = format!("{:04o}", umask::current());
+                return Ok(vm.text(&*mask));
+            }
+            Value::Num(n) if n.fract() == 0.0 && (0.0..=511.0).contains(&n) => {
+                format!("{:o}", n as u32).into()
+            }
+            Value::Num(_) => return vm.range_error("the mask has to be from 0 to 0o777"),
+            v => system_text(vm, v, "the mask")?,
+        };
+        match umask::set(&mode) {
+            Ok(()) => Ok(Value::Undefined),
+            Err(message) => vm.type_error(format!("umask: {}", shown(&message))),
+        }
+    });
+    method(shell, vm, global, "ulimit", 2, |_, vm, c| {
+        let mut words = Vec::new();
+        for v in c.args(vm) {
+            words.push(match v {
+                Value::Num(n) if n == f64::INFINITY => b"unlimited".to_vec(),
+                v => system_text(vm, v, "argument")?,
+            });
+        }
+        let told = match limits::ulimit(&words, lines::BLOCK, &lines::Own) {
+            Ok(told) => told,
+            Err(refused) => return fault(vm, format!("ulimit: {}", lines::why_refused(&refused))),
+        };
+        Ok(match told.trim_end() {
+            "" => Value::Undefined,
+            "unlimited" => f64::INFINITY.into(),
+            told => match told.parse::<f64>() {
+                Ok(n) => n.into(),
+                Err(_) => vm.text(told),
+            },
+        })
+    });
+    method(shell, vm, global, "trap", 2, |shell, vm, c| {
+        let value = |vm: &mut Vm, action: Option<Rc<Action>>| match action.as_deref() {
+            None => Value::Undefined,
+            Some(Action::Call(handle)) => vm.kept(handle),
+            Some(action) => {
+                let line = shell.action_text(vm, action);
+                text(vm, &line)
+            }
+        };
+        if c.argc == 0 {
+            let own = vm.new_object();
+            for number in shell.trapped() {
+                let v = value(vm, shell.trap(number));
+                vm.define_visible(own, trap_name(number), v);
+            }
+            return Ok(own.into());
+        }
+        let v = c.arg(vm, 0);
+        let name = vm.to_text(v)?;
+        let Some(number) = trap_number(&name) else {
+            return vm.type_error(format!("there is no signal {name}"));
+        };
+        if c.argc == 1 {
+            return Ok(value(vm, shell.trap(number)));
+        }
+        let action = match c.arg(vm, 1) {
+            Value::Undefined | Value::Null => None,
+            v if vm.is_callable(v) => Some(Action::Call(vm.keep(v))),
+            v => {
+                let line = system_text(vm, v, "the action")?;
+                Some(match line.is_empty() {
+                    true => Action::Ignore,
+                    false => Action::Line(line),
+                })
+            }
+        };
+        match shell.set_trap(vm, number, action) {
+            Ok(()) => Ok(Value::Undefined),
+            Err(message) => fault(vm, format!("trap: {message}")),
+        }
     });
     let past = vm.new_object();
     vm.define(global, "history", past.into());

@@ -22,6 +22,7 @@ use crate::{
 };
 use bu_diag::{file_error, FAILURE, NOT_FOUND, TROUBLE};
 use bu_fmt::escape;
+use bu_jobs::limits::{self, Limits, Refused};
 use bu_sys::{
     errno::EBADF,
     screen::poll_input,
@@ -1934,210 +1935,30 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     })
 }
 
-struct Resource {
-    letter: u8,
-    /// None for the size of a pipe, which is what a write to one cannot be split in.
-    limit: Option<Limit>,
-    name: &'static str,
-    unit: &'static str,
-    size: u64,
-}
+const ULIMIT: &str = "[-SHabcdefiklmnpqrstuvxPRT] [limit]";
 
-const fn resource(
-    letter: u8,
-    limit: Option<Limit>,
-    name: &'static str,
-    unit: &'static str,
-    size: u64,
-) -> Resource {
-    Resource {
-        letter,
-        limit,
-        name,
-        unit,
-        size,
+/// The limits of the shell, whose stack can be larger than what its programs get.
+impl Limits for Shell {
+    fn get(&self, which: Limit) -> io::Result<[Option<u64>; 2]> {
+        self.limit(which)
     }
-}
-
-const PIPE_BUF: u64 = if cfg!(any(target_os = "macos", target_os = "freebsd")) {
-    512
-} else {
-    4096
-};
-
-const RESOURCES: &[Resource] = &[
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    resource(
-        b'R',
-        Some(Limit::RealtimeTime),
-        "real-time non-blocking time",
-        "microseconds, ",
-        1,
-    ),
-    resource(b'c', Some(Limit::Core), "core file size", "blocks, ", 512),
-    resource(b'd', Some(Limit::Data), "data seg size", "kbytes, ", 1024),
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    resource(b'e', Some(Limit::Nice), "scheduling priority", "", 1),
-    resource(b'f', Some(Limit::FileSize), "file size", "blocks, ", 512),
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    resource(b'i', Some(Limit::Signals), "pending signals", "", 1),
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    resource(
-        b'l',
-        Some(Limit::LockedMemory),
-        "max locked memory",
-        "kbytes, ",
-        1024,
-    ),
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    resource(
-        b'm',
-        Some(Limit::Resident),
-        "max memory size",
-        "kbytes, ",
-        1024,
-    ),
-    resource(b'n', Some(Limit::Files), "open files", "", 1),
-    resource(b'p', None, "pipe size", "512 bytes, ", 512),
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    resource(
-        b'q',
-        Some(Limit::Queues),
-        "POSIX message queues",
-        "bytes, ",
-        1,
-    ),
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    resource(b'r', Some(Limit::Realtime), "real-time priority", "", 1),
-    resource(b's', Some(Limit::Stack), "stack size", "kbytes, ", 1024),
-    resource(b't', Some(Limit::Cpu), "cpu time", "seconds, ", 1),
-    resource(b'u', Some(Limit::Processes), "max user processes", "", 1),
-    resource(
-        b'v',
-        Some(Limit::AddressSpace),
-        "virtual memory",
-        "kbytes, ",
-        1024,
-    ),
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    resource(b'x', Some(Limit::Locks), "file locks", "", 1),
-];
-
-/// The unit of a limit. That of a file's size is larger in bash.
-fn unit(shell: &Shell, resource: &Resource) -> u64 {
-    if resource.unit == "blocks, " && shell.lenient() {
-        1024
-    } else {
-        resource.size
+    fn set(&self, which: Limit, next: [Option<u64>; 2]) -> io::Result<()> {
+        self.set_limit(which, next)
     }
 }
 
 fn ulimit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    let (mut hard, mut soft, mut all) = (false, false, false);
-    // Each resource with its new limit, which can be in the same word or the next one.
-    let mut chosen: Vec<(&Resource, Option<&[u8]>)> = Vec::new();
-    let mut words = args[1..].iter().map(|word| &word[..]).peekable();
-    while let Some(word) = words.next_if(|word| word.len() > 1 && word[0] == b'-') {
-        if word == b"--" {
-            break;
+    // The unit of a file's size is larger in bash.
+    let block = if shell.lenient() { 1024 } else { 512 };
+    match limits::ulimit(&args[1..], block, shell) {
+        Ok(text) => write_out(shell, b"ulimit", text.as_bytes()),
+        Err(Refused::Option(letter)) => {
+            shell.error(&[b"ulimit: -", &[letter][..], b": invalid option"].concat());
+            Ok(usage(shell, "ulimit", ULIMIT))
         }
-        let mut letters = &word[1..];
-        while let Some((&letter, rest)) = letters.split_first() {
-            letters = rest;
-            match letter {
-                b'H' => hard = true,
-                b'S' => soft = true,
-                b'a' => all = true,
-                _ => {
-                    let Some(resource) = RESOURCES.iter().find(|r| r.letter == letter) else {
-                        shell.error(&[b"ulimit: -", &[letter][..], b": invalid option"].concat());
-                        let synopsis = "[-SHabcdefiklmnpqrstuvxPRT] [limit]";
-                        return Ok(usage(shell, "ulimit", synopsis));
-                    };
-                    let value = if letters.is_empty() {
-                        words.next_if(|word| !word.starts_with(b"-"))
-                    } else {
-                        Some(std::mem::take(&mut letters))
-                    };
-                    chosen.push((resource, value));
-                }
-            }
+        Err(Refused::About(subject, reason)) => {
+            shell.error_about(&[b"ulimit: ", &subject[..]].concat(), &reason);
+            Ok(1)
         }
     }
-    if all {
-        chosen = RESOURCES.iter().map(|resource| (resource, None)).collect();
-    } else {
-        if chosen.is_empty() {
-            chosen.extend(
-                RESOURCES
-                    .iter()
-                    .filter(|r| r.letter == b'f')
-                    .map(|r| (r, None)),
-            );
-        }
-        if let Some((_, value @ None)) = chosen.last_mut() {
-            *value = words.next();
-        }
-    }
-    let fail = |shell: &Shell, subject: &[u8], reason: &str| {
-        shell.error_about(&[b"ulimit: ", subject].concat(), reason);
-        Ok(1)
-    };
-    let mut text = String::new();
-    let labelled = chosen.len() > 1;
-    for (resource, setting) in chosen {
-        let own = |limit| shell.limit(limit);
-        let current = match resource.limit.map_or(Ok([Some(PIPE_BUF); 2]), own) {
-            Ok(current) => current,
-            // A kernel can lack one of them.
-            Err(_) if all => continue,
-            Err(error) => return fail(shell, resource.name.as_bytes(), &file_error(&error)),
-        };
-        let Some(setting) = setting else {
-            let value = current[usize::from(hard && !soft)];
-            if labelled {
-                let unit = format!("({}-{})", resource.unit, char::from(resource.letter));
-                text.push_str(&format!("{:20}{unit:>20} ", resource.name));
-            }
-            match value {
-                Some(value) => text.push_str(&(value / unit(shell, resource)).to_string()),
-                None => text.push_str("unlimited"),
-            }
-            text.push('\n');
-            continue;
-        };
-        let refused = |shell: &Shell, error: &io::Error| {
-            let reason = format!("cannot modify limit: {}", file_error(error));
-            fail(shell, resource.name.as_bytes(), &reason)
-        };
-        let Some(limit) = resource.limit else {
-            return refused(shell, &io::ErrorKind::InvalidInput.into());
-        };
-        let value = match setting {
-            b"unlimited" => None,
-            b"hard" => current[1],
-            b"soft" => current[0],
-            digits if digits.iter().all(u8::is_ascii_digit) => {
-                // A number that is too large is the largest one.
-                let count = digits.iter().fold(0u64, |count, digit| {
-                    let count = count.saturating_mul(10);
-                    count.saturating_add(u64::from(digit - b'0'))
-                });
-                let Some(bytes) = count.checked_mul(unit(shell, resource)) else {
-                    return fail(shell, digits, "limit out of range");
-                };
-                Some(bytes)
-            }
-            other => return fail(shell, other, "invalid number"),
-        };
-        // Without -H or -S both limits change.
-        let next = [
-            if hard && !soft { current[0] } else { value },
-            if soft && !hard { current[1] } else { value },
-        ];
-        if let Err(error) = shell.set_limit(limit, next) {
-            return refused(shell, &error);
-        }
-    }
-    write_out(shell, b"ulimit", text.as_bytes())
 }
