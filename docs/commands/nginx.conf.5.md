@@ -116,6 +116,41 @@ server {
 }
 ```
 
+The same site behind a load balancer with the address 10.0.0.2. Its pages show the address of the client's own machine to the application and in the log, and only the machine itself sees how busy the server is:
+
+```
+set_real_ip_from 10.0.0.2;
+real_ip_header X-Forwarded-For;
+geo $is_office {
+    default 0;
+    192.0.2.0/24 1;
+}
+server {
+    listen 80;
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Office $is_office;
+    }
+    location = /status {
+        stub_status;
+        allow 127.0.0.1;
+        deny all;
+    }
+}
+```
+
+A server whose address changes from time to time, which is looked up again when the answer of the name server has run out:
+
+```
+resolver 10.0.0.53 ipv6=off;
+resolver_timeout 5s;
+location /shop/ {
+    set $shop shop.example.org;
+    proxy_pass http://$shop:8080;
+}
+```
+
 A location whose requests go to a server elsewhere, over [Https](#https) and only if its certificate is right:
 
 ```
@@ -170,6 +205,9 @@ A directive that is not on this page stops the start, with an error that names t
 
 - **`map SOURCE $VARIABLE { VALUE RESULT; ... }`**\
   In http: gives `$VARIABLE` the RESULT of the VALUE that SOURCE has. A VALUE with \~ or \~\* ahead of it is a pattern. default has the result for all others, hostnames lets names with a star at one end match, and volatile works the result out for each use. A backslash ahead of a value that is one of these words, or that begins with \~, takes it as it is.
+
+- **`geo [$SOURCE] $VARIABLE { NETWORK RESULT; ... }`**\
+  In http: gives `$VARIABLE` the RESULT of the smallest NETWORK that the address of the client is in, or that in `$SOURCE`. default has the result for all others, and delete takes a NETWORK out that stands above it. With proxy NETWORK, a client from there is one that X-Forwarded-For names, and `proxy_recursive` goes on to the last address there that is from no such network. With ranges as the first line, each NETWORK is a range of IPv4 addresses, as in 10.0.0.1-10.0.0.9.
 
 ### Which server answers
 
@@ -355,6 +393,20 @@ These stand in events.
 - **`gzip_static on|off|always`**\
   Send FILE.gz in place of FILE where it exists: to clients that take gzip, or to all (default off).
 
+### Other texts in a page
+
+- **`sub_filter TEXT NEW`**\
+  Put NEW in place of TEXT in an answer, whatever the case of its letters. Both can have variables. There can be several, and of two that fit at the same place the first counts. An answer that is compressed already is searched as it is, so ask another server for a plain one, with `proxy_set_header` Accept-Encoding "".
+
+- **`sub_filter_once on|off`**\
+  Replace each TEXT once (the default), or everywhere.
+
+- **`sub_filter_types TYPE ...`**\
+  The types of answers to look into, besides text/html, or \* for all.
+
+- **`sub_filter_last_modified on|off`**\
+  Keep Last-Modified, and an ETag as a weak one (default off).
+
 ## Requests and connections
 
 - **`client_max_body_size SIZE`**\
@@ -423,6 +475,27 @@ These limits count by a KEY, a text with variables in it, such as `$binary_remot
 - **`satisfy all|any`**\
   Whether both the address and the password have to be right (the default), or one of them.
 
+- **`valid_referers none|blocked|server_names|HOST[URI]|~PATTERN ...`**\
+  In server and location: the pages whose links are welcome. `$invalid_referer` is empty when the Referer of a request is one of these, and 1 if not. HOST can have a star at one end, and URI is the beginning of the page's. none is a request without the field, blocked one whose field has no http:// or https://, and `server_names` stands for the names of the server. A client can send any Referer it likes, so this keeps out no one who means it.
+
+### A client behind another server
+
+Behind a load balancer, every request comes from that one's address. It can say who the client is.
+
+- **`set_real_ip_from ADDRESS|NETWORK|HOST|unix:`**\
+  Believe what a server there says of its client. There can be several. Name only servers of your own: anyone else could take the address of someone who may come in.
+
+- **`real_ip_header NAME`**\
+  The field with the address of the client (default X-Real-IP), of which the last address counts, for example X-Forwarded-For. It then is `$remote_addr`, and what allow, `limit_conn`, `limit_req`, geo, and the logs go by. With a port in the field, `$remote_port` has that.
+
+- **`real_ip_recursive on|off`**\
+  With several servers in a row, take the last address that `set_real_ip_from` does not name (default off).
+
+### How busy the server is
+
+- **`stub_status`**\
+  In server and location: answer with the connections that are open, how many there were, how many requests, and how many connections read, write, and wait for a request, of all workers together.
+
 ## Other servers
 
 nginx can give the requests of a location to another server that speaks HTTP, such as an application, and its answers to the client. These directives stand in http, server, and location, unless they say otherwise.
@@ -430,7 +503,13 @@ nginx can give the requests of a location to another server that speaks HTTP, su
 - **`proxy_pass URL`**\
   In a location, an if in a location, and `limit_except`: give the requests to the server at URL, which is `http://HOST[:PORT][URI]`, `http://unix:PATH[:URI]`, or `http://GROUP`, a group of upstream (see below), or one of these with https:// for a server with TLS. The port is 80 without another, and 443 with `https://`. A HOST is looked up once, at the start, and all of its addresses take turns.
 
-  With a URI, even a single slash, that comes in place of the part of the request's URI that the location names. Without one, the server gets the URI as the client sent it, or as rewrite changed it. A location with a pattern, a location with a name, an if, and `limit_except` cannot have a URI. With variables, URL is worked out for each request, and a URI in it is the whole one. Its host is then a group, a server that stands elsewhere in the configuration, or an address in numbers.
+  With a URI, even a single slash, that comes in place of the part of the request's URI that the location names. Without one, the server gets the URI as the client sent it, or as rewrite changed it. A location with a pattern, a location with a name, an if, and `limit_except` cannot have a URI. With variables, URL is worked out for each request, and a URI in it is the whole one. Its host is then a group, a server that stands elsewhere in the configuration, an address in numbers, or a name that resolver looks up.
+
+- **`resolver ADDRESS[:PORT] ... [valid=TIME] [ipv4=on|off] [ipv6=on|off]`**\
+  The name servers for names that only a request says, on port 53 without another. They take turns, and one that is silent for 5 seconds makes way for the next. Other clients do not wait meanwhile. Each worker keeps an answer as long as it says, or for TIME. `ipv4=off` and `ipv6=off` leave out addresses of that kind. Whoever can answer in the place of these servers decides where the requests go, so use ones on your own network.
+
+- **`resolver_timeout TIME`**\
+  How long a lookup may take (default 30s). Then, and for a name that is not there, the client gets 502.
 
 - **`proxy_set_header NAME VALUE`**\
   Send this field to the server, or none if VALUE is empty. Without it, Host is `$proxy_host`, the name in URL with its port if it has one, and Connection is close. The other fields of the client go on as they came, but for those that belong to its own connection.
@@ -509,13 +588,19 @@ nginx can give the requests of a location to another server that speaks HTTP, su
 - **`least_conn`**, **`ip_hash`**, **`hash KEY [consistent]`**\
   Choose the server with the fewest connections for its weight, or always the same one for a client's network (the first three parts of an IPv4 address) or for KEY, a text with variables. With consistent, few keys move when a server comes or goes.
 
+- **`random [two [least_conn]]`**\
+  Choose a server by chance and by its weight, or of two such the one with fewer connections for its weight.
+
+- **`zone NAME [SIZE]`**\
+  Keep turns, failures, and connections in memory that all workers share, so that `max_conns` and `max_fails` count for all of them together. SIZE has to be 32k or more, and groups can share a NAME, of which one says the SIZE. When a worker is killed, its connections no longer count. With the original, they count until it starts again. A reload begins anew.
+
 - **`keepalive NUMBER`**\
   How many idle connections to the servers each worker keeps. It needs `proxy_http_version` 1.1 and an empty Connection field.
 
 - **`keepalive_requests NUMBER`**, **`keepalive_time TIME`**, **`keepalive_timeout TIME`**\
   How many requests such a connection has (default 1000), for how long (default 1h), and how long it stays idle (default 60s).
 
-Each worker counts turns, failures, and connections for itself.
+Without zone, each worker counts turns, failures, and connections for itself.
 
 ### Upgrades
 
@@ -638,7 +723,7 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 
 `$status`, `$body_bytes_sent`, `$bytes_sent`, `$sent_http_NAME`, `$sent_trailer_NAME`, `$gzip_ratio`, and `$limit_rate` are about the answer. `$limit_req_status` and `$limit_conn_status` say what came of the limits: PASSED, DELAYED, REJECTED, `DELAYED_DRY_RUN`, or `REJECTED_DRY_RUN`.
 
-`$remote_addr`, `$binary_remote_addr`, `$remote_port`, `$proxy_add_x_forwarded_for`, `$server_addr`, `$server_port`, `$server_name`, `$connection`, `$connection_requests`, `$connection_time`, and `$pipe` are about the connection.
+`$remote_addr`, `$binary_remote_addr`, `$remote_port`, `$proxy_add_x_forwarded_for`, `$server_addr`, `$server_port`, `$server_name`, `$connection`, `$connection_requests`, `$connection_time`, and `$pipe` are about the connection. `$realip_remote_addr` and `$realip_remote_port` are those of the connection where `real_ip_header` names another client. `$connections_active`, `$connections_reading`, `$connections_writing`, and `$connections_waiting` are the counts of `stub_status`. `$invalid_referer` is that of `valid_referers`.
 
 `$hostname`, `$msec`, `$nginx_version`, `$pid`, `$time_iso8601`, and `$time_local` are about the server. `$nginx_version` is the version of this program, as in 0.1.0.
 
@@ -657,9 +742,10 @@ These are missing, and stop the start:
 - HTTP/3, and some of [Http/2](#http2): http3, `http3_*`, `quic_*`, `http2_pool_size`, `http2_streams_index_size`, and the words quic and `proxy_protocol` of listen
 - certificates of clients, and more of TLS: `ssl_verify_client` except as off, `ssl_verify_depth`, `ssl_client_certificate`, `ssl_trusted_certificate`, `ssl_crl`, `ssl_ocsp`, `ssl_ocsp_cache`, `ssl_ocsp_responder`, `ssl_stapling_responder`, `ssl_early_data` except as off, `ssl_conf_command`, and variables, data:, engine:, and store: in `ssl_certificate` and `ssl_certificate_key`
 - of proxying: `proxy_ssl_certificate_cache`, `proxy_ssl_conf_command`, `proxy_ssl_key_log`, data:, engine:, and store: in `proxy_ssl_certificate` and `proxy_ssl_certificate_key`, `proxy_cache` and `proxy_store` except as off, `proxy_cache_*`, `proxy_no_cache`, `proxy_store_access`, `proxy_pass_trailers`, `proxy_allow_upstream`, `proxy_bind_dynamic`, `proxy_request_dynamic`, `proxy_socket_rcvbuf`, `proxy_socket_sndbuf`, and transparent in `proxy_bind`
-- of upstream: zone, random, sticky, state, queue, ntlm, `least_time`, and the words resolve, service, `slow_start`, route, and drain of server; and resolver and `resolver_timeout`, so that a name that is known only from a variable gets 502
+- of upstream: sticky, state, queue, ntlm, `least_time`, and the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
+- the word `proxy_protocol` of `real_ip_header`
 - other kinds of servers: `fastcgi_*`, `uwsgi_*`, `scgi_*`, `grpc_*`, and `memcached_*`; and mirror and `auth_request`
-- ssi, `sub_filter`, addition, dav, flv, mp4, slice, `secure_link`, geo, `split_clients`, userid, `valid_referers` with `referer_hash_max_size` and `referer_hash_bucket_size`, `random_index`, `stub_status`, `real_ip_*`, `image_filter`, xslt, and perl
+- ssi, addition, dav, flv, mp4, slice, `secure_link`, `split_clients`, userid, `random_index`, `image_filter`, xslt, and perl
 - gunzip and `gunzip_buffers`, `empty_gif`, and `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
 - the blocks mail and stream, and `load_module`
 - aio, directio, `disable_symlinks`, `open_file_cache`, `open_log_file_cache`, and `pcre_jit`, except as off, and `accept_mutex`, except as off
@@ -676,11 +762,13 @@ The original keeps connections and sessions for a server, whoever asked for them
 
 [Http/2](#http2) is stricter than the original's where a client breaks its rules: a frame for a stream that never began, `PUSH_PROMISE`, or a field of the request line behind the others is an error. Each field counts with 32 bytes more than it has against `large_client_header_buffers`. A client that sends more than about a thousand frames that ask for nothing, such as PING, SETTINGS, and empty DATA, or that cancels some 250 requests, ahead of any answers that make up for them, loses the connection. The ranks that a client gives its requests do not count, since the protocol has given them up (RFC 9113). An answer to [Http/2](#http2) goes through the memory of the worker, also with sendfile.
 
-A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`, but for those of `referer_hash`), because tables grow as they need to; `client_body_in_single_buffer`, because a body in memory is always in one piece; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
+A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_in_single_buffer`, because a body in memory is always in one piece; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
 
 Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that, and a body of which one server got a part goes to no other. A request that lost its body goes to a server only with GET or HEAD. With any other method, such as a PUT with `error_page` 413 = `@NAME`, the client gets the error in place of the page. The original sends that PUT on with an empty body, which can take the place of a file there. A kept connection serves only locations with the same `proxy_bind` and the same settings for TLS. Where `proxy_method` makes HEAD of a request, the client gets an empty body, and no length of one that never comes. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or with a bare carriage return in its reason phrase, gets 502, and so does a 101 for a protocol that the client did not ask for. The original passes the last two on. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type.
 
 Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no `proxy_pass` can write there.
+
+A name server that refuses a connection makes way for the next one at once, where the original waits until its time is over. An answer that is good for no time (a TTL of 0) serves only the clients that wait for it. A resolver that has a path of a Unix socket for its server is an error, where the original starts and finds no name. Where `set_real_ip_from` stands in a location, set in front of it still sees the address of the connection, and `$remote_addr` has the client's from then on; with the original, it keeps the first of the two that anyone asked for.
 
 Patterns are those of PCRE that grep `-P` has. One that takes too many steps for a text does not match it.
 

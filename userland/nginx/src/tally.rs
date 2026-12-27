@@ -26,9 +26,15 @@ impl Tally {
     pub fn new() -> io::Result<Self> {
         Common::new(LINE * LINES).map(Self)
     }
-    fn sum(&self, number: usize) -> u64 {
-        let words = self.0.iter().skip(number).step_by(LINE);
-        words.map(|word| word.load(SeqCst)).sum()
+    /// Each count, of all workers together.
+    fn sums(&self) -> [u64; REQUESTS + 1] {
+        let mut sums = [0; REQUESTS + 1];
+        for line in self.0.chunks(LINE) {
+            for (sum, word) in sums.iter_mut().zip(line) {
+                *sum += word.load(SeqCst);
+            }
+        }
+        sums
     }
     /// Forget the connections of a worker that is gone.
     pub fn clear(&self, line: usize) {
@@ -76,12 +82,10 @@ impl Counter {
 }
 
 impl Exchange {
-    /// The connections that wait, read, and write. The one of this request writes, though its
-    /// worker counts it only behind the answer.
-    fn connections(&self) -> [u64; 3] {
-        let tally = &self.config.memory.tally;
-        let mut counts =
-            [Doing::Waits, Doing::Reads, Doing::Writes].map(|own| tally.sum(own as usize));
+    /// Each count. The connection of this request writes, though its worker counts it only behind
+    /// the answer.
+    fn counts(&self) -> [u64; REQUESTS + 1] {
+        let mut counts = self.config.memory.tally.sums();
         let own = &mut counts[self.link.doing.get() as usize];
         *own = own.saturating_sub(1);
         counts[Doing::Writes as usize] += 1;
@@ -89,18 +93,17 @@ impl Exchange {
     }
     /// The value of one of the variables: a kind of connections, or all.
     pub fn connected(&self, doing: Option<Doing>) -> u64 {
-        let counts = self.connections();
-        doing.map_or(counts.iter().sum(), |doing| counts[doing as usize])
+        let counts = self.counts();
+        let all = || counts[..ACCEPTED].iter().sum();
+        doing.map_or_else(all, |doing| counts[doing as usize])
     }
     /// The page of stub_status.
     pub fn tally(&self) -> Outcome {
         if self.method != b"GET" && !self.is_head() {
             return Outcome::Status(405);
         }
-        let [waiting, reading, writing] = self.connections();
+        let [waiting, reading, writing, accepted, requests] = self.counts();
         let active = waiting + reading + writing;
-        let tally = &self.config.memory.tally;
-        let (accepted, requests) = (tally.sum(ACCEPTED), tally.sum(REQUESTS));
         let text = format!(
             "Active connections: {active} \nserver accepts handled requests\n {accepted} \
              {accepted} {requests} \nReading: {reading} Writing: {writing} Waiting: {waiting} \n"
