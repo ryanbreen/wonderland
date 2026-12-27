@@ -1,0 +1,31 @@
+certificates:
+        Type: ssh-rsa-cert-v01@openssh.com user certificate
+        Public key: RSA-CERT SHA256:ujboRrmHL5M+bTa8tIyOOHaMnWKfqYmEpiJS33IURbA
+        Signing CA: ED25519 SHA256:e4bxANO1zruXWNRDU8YYK2Fx6myg9W//T9ZLwwK4TUE (using ssh-ed25519)
+        Key ID: "web 7"
+        Serial: 41
+        Valid: from 2026-01-01T00:00:00 to 2027-02-01T12:00:00
+        Principals: 
+                una
+                root
+        Critical Options: 
+                force-command ls -l
+                limit@example.com UNKNOWN OPTION: 0000000133 (len 5)
+                source-address 192.0.2.0/24,2001:db8::/32
+        Extensions: 
+                flag@example.com UNKNOWN FLAG OPTION
+                permit-X11-forwarding
+                permit-agent-forwarding
+                permit-port-forwarding
+                permit-user-rc
+certificates:5:
+        Type: ecdsa-sha2-nistp384-cert-v01@openssh.com host certificate
+        Public key: ECDSA-CERT SHA256:lG6HgrewlDJTP+uKan/AeO0WnKXfZIej7k8r+dgt/Ks
+        Signing CA: ED25519 SHA256:e4bxANO1zruXWNRDU8YYK2Fx6myg9W//T9ZLwwK4TUE (using ssh-ed25519)
+        Key ID: "host"
+        Serial: 0
+        Valid: forever
+        Principals: 
+                web.example.com
+        Critical Options: (none)
+        Extensions: (none)

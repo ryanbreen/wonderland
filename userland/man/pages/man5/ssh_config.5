@@ -226,6 +226,11 @@ attempts needs it.
 .B IdentityAgent
 The socket of the agent, SSH_AUTH_SOCK, a variable as $NAME, or none.
 .TP
+.B AddKeysToAgent
+yes: give the agent each key that ssh opens from a file, so that you type its passphrase once. ask: ask before that, by the program of SSH_ASKPASS. confirm: the
+agent asks before each use of the key, and confirm with a time after it lets the agent forget the key after that. A time alone, such as 1h, does only
+that. It is no otherwise. A certificate stays with its file.
+.TP
 .B PreferredAuthentications
 What to try, in this order: publickey, keyboard\-interactive, and password.
 .TP
@@ -389,7 +394,7 @@ ssh \-G db
 ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With
 another value than no, none, or their usual one, ssh says so and does not connect:
 .IP \(bu 2
-AddKeysToAgent, CanonicalizeHostname, CheckHostIP, GSSAPIKeyExchange, HostbasedAuthentication, KnownHostsCommand, LogVerbose,
+CanonicalizeHostname, CheckHostIP, GSSAPIKeyExchange, HostbasedAuthentication, KnownHostsCommand, LogVerbose,
 PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, Tunnel, VerifyHostKeyDNS, and VisualHostKey
 .IP \(bu 2
 PubkeyAuthentication host\-bound. A login never names the key of the host, which the agent needs for keys that

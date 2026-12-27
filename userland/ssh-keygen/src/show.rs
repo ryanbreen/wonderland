@@ -219,7 +219,7 @@ pub fn words(bytes: &[u8]) -> String {
 /// The records of DNS (RFC 4255) that let others check the keys of a host.
 pub fn records(options: &Options, host: &str) -> Result<()> {
     let mut hashes = vec![1, 2];
-    for option in &options.record {
+    for option in &options.extras {
         let text = shown(option);
         let Some(name) = option.strip_prefix(b"hashalg=") else {
             return Err(fatal(&format!("Invalid option \"{text}\"")));

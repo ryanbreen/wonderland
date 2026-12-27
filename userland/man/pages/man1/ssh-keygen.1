@@ -1,6 +1,6 @@
 .TH SSH-KEYGEN 1 "December 2026" "Wonderland"
 .SH NAME
-ssh-keygen \- make, show, change, and convert keys for SSH
+ssh-keygen \- make, show, change, convert, and certify keys for SSH
 .SH SYNOPSIS
 .B ssh\-keygen
 .RB [ \-q ]
@@ -38,6 +38,20 @@ ssh-keygen \- make, show, change, and convert keys for SSH
 .br
 .BR "ssh\-keygen \-e" " | " \-i
 .RB [ \-m " FORM" ]
+.RB [ \-f " FILE" ]
+.br
+.BI "ssh\-keygen \-s " KEY " \-I " ID
+.RB [ \-hqU ]
+.RB [ \-n " NAMES" ]
+.RB [ \-V " TIMES" ]
+.RB [ \-z " NUMBER" ]
+.RB [ \-O " LIMIT" ]
+.RB [ \-t " ALGORITHM" ]
+.RB [ \-P " PASSPHRASE" ]
+.IR FILE ...
+.br
+.B ssh\-keygen \-L
+.RB [ \-E " HASH" ]
 .RB [ \-f " FILE" ]
 .br
 .BI "ssh\-keygen \-F " HOST
@@ -145,6 +159,75 @@ Print them in the general form, for a server that does not know SSHFP.
 .TP
 .BI "\-O hashalg=" HASH
 Print only the record with this hash: sha1 or sha256.
+.SS Certificates
+A certificate is a public key that an authority has signed, which is a key itself. A server that trusts the authority, by TrustedUserCAKeys in
+sshd_config(5) or a line with cert\-authority in authorized_keys, lets in everyone who has a certificate of it. A client trusts each server that has
+one after a line with @cert\-authority in known_hosts. So no server needs a list of keys, and no user is asked about a new server.
+.TP
+.BI \-s " KEY"
+Sign the public key of each FILE with the private KEY of an authority. The certificate of web.pub goes to web\-cert.pub, where ssh(1) and
+ssh\-add(1) look for it. A FILE that is a private key stands for its public one.
+.TP
+.BI \-I " ID"
+The name of the certificate, which servers write into their logs. \-s needs it.
+.TP
+.BI \-n " NAMES"
+The users or the hosts that it is good for, with commas between them. ssh(1) and sshd(8) refuse a certificate without any, except where a line of
+authorized_keys names the authority.
+.TP
+.B \-h
+Make a certificate for a host, and not for a user.
+.TP
+.BI \-V " TIMES"
+When it is good: START:END, or +TIME, which is from now on and for that long. It is good for ever otherwise. START and END can each be
+.RS
+.IP \(bu 2
+YYYYMMDD, YYYYMMDDHHMM, or YYYYMMDDHHMMSS, in the time of this computer, or in UTC with a Z at its end;
+.IP \(bu 2
+\-TIME or +TIME, before or after now, such as \-1h or +4w2d, with s, m, h, d, and w;
+.IP \(bu 2
+0x and a hexadecimal number, the seconds since 1970;
+.IP \(bu 2
+always as START, and forever as END.
+.RE
+.IP
+A time in the summer is read as one of the winter: 20260701 in New York begins at 1:00 of that day. The original does so too. Z has no such doubt.
+.TP
+.BI \-z " NUMBER"
+The number of the certificate, which is 0 otherwise. With a + in front, each further FILE gets the next number.
+.TP
+.BI \-O " LIMIT"
+What the certificate allows. A user may do everything otherwise: open a terminal, and forward ports, the agent, and X11. Each \-O changes that, from the first
+one to the last one:
+.RS
+.TP
+.B clear
+Allow nothing. What follows can allow some of it again.
+.TP
+.BR no\-pty ", " no\-port\-forwarding ", " no\-agent\-forwarding ", " no\-X11\-forwarding ", " no\-user\-rc
+Allow no terminal, no forwarding of that kind, or no ~/.ssh/rc. With permit in the place of no, allow it.
+.TP
+.BI force\-command= COMMAND
+Run only this command.
+.TP
+.BI source\-address= LIST
+Take the certificate only from these addresses and networks, such as 192.0.2.7,2001:db8::/32.
+.TP
+.BR verify\-required ", " no\-touch\-required
+For security keys, which this ssh does not have.
+.TP
+.BI critical: NAME = VALUE "\fR, \fPextension:" NAME = VALUE
+Something else, with or without a value. A server that does not know NAME refuses the certificate for critical, and ignores extension.
+.RE
+.TP
+.B \-U
+The private KEY is in your agent (see ssh\-agent(1)), and KEY names the file of its public one.
+.TP
+.BI \-t " ALGORITHM"
+How a key of RSA signs: rsa\-sha2\-512, which is usual, or rsa\-sha2\-256.
+.TP
+.B \-L
+Print what is in each certificate of a file, or of the standard input for \-f \-. A certificate whose signature is wrong is not shown.
 .SS Known hosts
 These take ~/.ssh/known_hosts, or the file of \-f.
 .TP
@@ -176,7 +259,8 @@ secret that locks the key out of the passphrase. ssh\-keygen looks for it in the
 says so and ends with an error, and never writes the key without its lock. A key of ecdsa or rsa can have the form of
 PKCS8 instead, which needs no other program.
 .SH EXIT STATUS
-0 when all went well. 1 when it could not be done, \-F found nothing, or an option does not exist. 255 for an option that is not
+0 when all went well. 1 when it could not be done, \-F found nothing, or an option does not exist. 1 also when \-L found no
+certificate. 255 for an option that is not
 supported or has a wrong value, and for a key that cannot be read.
 .SH ENVIRONMENT
 .TP
@@ -223,20 +307,28 @@ Give a key a new passphrase.
 .EX
 ssh\-keygen \-p \-f ~/.ssh/id_ed25519
 .EE
+.PP
+Give una a certificate for her key, for a week, with which she can log in as una on each server that trusts ca. Look at it, and give a server one for its key.
+.EX
+ssh\-keygen \-f ca \-C 'the authority of example.com'
+ssh\-keygen \-s ca \-I una@laptop \-n una \-V +1w id_ed25519.pub
+ssh\-keygen \-L \-f id_ed25519\-cert.pub
+ssh\-keygen \-s ca \-I web \-h \-n web.example.com ssh_host_ed25519_key.pub
+.EE
 .SH LIMITS
 This is missing. Each of these options ends ssh\-keygen with an error that says so.
 .IP \(bu 2
-Certificates: making them (\-s, with \-I, \-h, \-n, \-U, \-V, and \-z), and showing what is in one (\-L).
-.IP \(bu 2
 Lists of revoked keys (\-k, \-u, and \-Q).
 .IP \(bu 2
-Signatures of files (\-Y, also with \-U).
+Signatures of files (\-Y).
 .IP \(bu 2
 Primes for a key exchange (\-M).
 .IP \(bu 2
 Keys in hardware: security keys (ed25519\-sk, ecdsa\-sk, \-K, and \-w), and tokens and smart cards (\-D).
 .IP \(bu 2
-\-O without \-r.
+\-O without \-r or \-s, and \-U without \-s.
+.IP \(bu 2
+Certificates that are signed with SHA-1 (\-t ssh\-rsa). \-L does not show them either, and nor does it show those of security keys.
 .PP
 It differs from the original here:
 .IP \(bu 2
@@ -252,6 +344,9 @@ else shows it print \e012 for the line end. The original prints the line end.
 \-p saves nothing when a question for the new passphrase gets no answer, and also when the standard input ends. Neither does a new key when you cancel the question, or when the
 standard input cannot be read. The
 original takes no answer for an empty passphrase then, and saves the key without a lock.
+.IP \(bu 2
+In a certificate, \-L and \-s print control characters as octal numbers, so that a name cannot look like another line. \-s refuses the same critical: or
+extension: twice.
 .IP \(bu 2
 A new key, and \-A, leave a file that came after ssh\-keygen looked for it. The original writes over it. On a file system without locks,
 \-A can still write over a key that another program puts in the place of an empty file at the same moment.

@@ -1,7 +1,8 @@
-//! ssh-keygen(1): makes keys for SSH, and shows, changes, and converts them. It also looks after
-//! the files of known hosts.
+//! ssh-keygen(1): makes keys for SSH, shows, changes, and converts them, and signs certificates.
+//! It also looks after the files of known hosts.
 #![forbid(unsafe_code)]
 
+mod certify;
 mod change;
 mod convert;
 mod hosts;
@@ -157,6 +158,8 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
         )),
         Task::Make => make::one(&options),
         Task::Hosts => make::missing(&options),
+        Task::Certify => certify::sign(&options),
+        Task::Show => certify::show(&options),
         Task::Find(name) => hosts::find(&options, name),
         Task::Remove(name) => hosts::remove(&options, name),
         Task::Hash => hosts::hash(&options),

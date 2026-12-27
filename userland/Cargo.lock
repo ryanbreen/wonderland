@@ -6721,6 +6721,8 @@ dependencies = [
  "bu-diag",
  "bu-ssh",
  "bu-sys",
+ "bu-time",
+ "bu-utmp",
 ]
 
 [[package]]

@@ -222,7 +222,8 @@ their own right:
   sockets, and the agent, serves as a SOCKS proxy, and goes by way of other hosts. Several
   sessions can share one connection.
 - **`ssh-keygen`** makes keys that OpenSSH takes too, changes their passphrases, converts them,
-  shows their fingerprints and pictures, and looks after your known hosts. **`ssh-agent`** keeps
+  signs certificates for users and servers, shows fingerprints and pictures, and looks after
+  your known hosts. **`ssh-agent`** keeps
   them in memory, on request with a time limit or a question before each use, and
   **`ssh-add`** gives them to it.
 - **`sshd`** gives OpenSSH's clients shells, commands, and file transfers over SFTP, with many
@@ -358,7 +359,7 @@ either, it isn't here.
 | [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
 | [`ssh`](docs/commands/ssh.md) | Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | Making certificates, lists of revoked keys, signatures of files, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
+| [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, signatures of files, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
 | [`nginx`](docs/commands/nginx.md) | HTTP/2, proxying, FastCGI, caches, and limits on the rate of requests. It refuses a directive that it lacks, and names its line. |
