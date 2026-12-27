@@ -26,6 +26,8 @@ const ADD: &str = "cd && umask 077 && mkdir -p -- \"$1\" && \
 
 /// What stands behind the name of a file for the folder that locks it, and how often to try for that.
 const LOCK: &[u8] = b".lock";
+/// A file that is not there yet begins under this name, in that folder.
+const NEW: &[u8] = b"/new";
 const TRIES: usize = 20;
 /// These end the program, but not before it has cleaned up at both ends.
 const ENDS: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
@@ -275,34 +277,40 @@ impl<'a> Remote<'a> {
             let shown = log::shown(&String::from_utf8_lossy(&target));
             fatal(&format!("{shown} {why}"))
         };
-        let list = words(&[b"-ls -1a \"", &folder, b"\"\n"]);
+        let list = words(&[b"ls -1a \"", &folder, b"\"\n"]);
+        // Nothing when the folder is not there, and also when it cannot be read.
         let look = |this: &Self| {
             let output = this.sftp(&list, false)?;
-            match output.status.success() {
-                true => Ok(output),
-                false => Err(fatal("sftp did not work there")),
-            }
+            Ok(Some(output).filter(|output| output.status.success() && has(output, b".")))
         };
-        if !has(&look(self)?, b".") {
-            let make = words(&[b"mkdir \"", &folder, b"\"\nchmod 700 \"", &folder, b"\"\n"]);
-            // Another one that runs now can have made it.
-            if !self.sftp(&make, true)?.status.success() && !has(&look(self)?, b".") {
-                return Err(fatal("the keys were not added"));
+        let unseen = "can be there, but its folder cannot be read";
+        if look(self)?.is_none() {
+            let folder = |what: &[u8]| words(&[what, b" \"", &folder, b"\"\n"]);
+            if self.sftp(&folder(b"mkdir"), true)?.status.success() {
+                if !self.sftp(&folder(b"chmod 700"), true)?.status.success() {
+                    // sshd refuses a folder that others can write. The next run is not to find it.
+                    self.sftp(&folder(b"rmdir"), false)?;
+                    return Err(failed(
+                        "was not made: its new folder did not take its rights",
+                    ));
+                }
+            } else if look(self)?.is_none() {
+                // Another one that runs now could have made it.
+                return Err(failed(unseen));
             }
         }
         // Only one ssh-copy-id at a time reads the file and writes it: a server makes a folder for
         // one of them.
         let (lock, own) = ([&target[..], LOCK].concat(), [&name[..], LOCK].concat());
-        let take = words(&[b"mkdir \"", &lock, b"\"\n", &list]);
+        let take = words(&[b"mkdir \"", &lock, b"\"\n"]);
         let (mut tries, mut free) = (0, 0);
-        let now = loop {
+        loop {
             go_on()?;
-            let output = self.sftp(&take, false)?;
-            if output.status.success() {
-                self.lock = Some(lock);
-                break output;
+            if self.sftp(&take, false)?.status.success() {
+                self.lock = Some(lock.clone());
+                break;
             }
-            if !has(&look(self)?, &own) {
+            if !look(self)?.is_some_and(|now| has(&now, &own)) {
                 // The other one can have ended just now, but not each time.
                 free += 1;
                 if free == 5 {
@@ -318,9 +326,9 @@ impl<'a> Remote<'a> {
                 )));
             }
             thread::sleep(Duration::from_secs(1));
-        };
+        }
         // A file that is there and cannot be read whole stays as it is.
-        let there = has(&now, &name);
+        let there = has(&look(self)?.ok_or_else(|| failed(unseen))?, &name);
         let mut all = Vec::new();
         if there {
             let get = words(&[b"get \"", &target, b"\" \"", &place, b"\"\n"]);
@@ -337,25 +345,34 @@ impl<'a> Remote<'a> {
         fs::write(&copy, &all).map_err(|error| stuck(&error))?;
         // `reput` writes only what comes after the bytes that are there. So those stay, whatever
         // happens on the way, and the file keeps its rights, its owner, and its place behind a link.
-        let mut batch = match there {
-            true => words(&[b"reput \"", &place, b"\" \"", &target, b"\"\n"]),
-            false => {
-                let put = [
-                    b"put \"",
-                    &place[..],
-                    b"\" \"",
-                    &target,
-                    b"\"\nchmod 600 \"",
-                ];
-                words(&[&put.concat(), &target, b"\"\n"])
+        if there {
+            let add = words(&[b"reput \"", &place, b"\" \"", &target, b"\"\n"]);
+            if !self.sftp(&add, true)?.status.success() {
+                return Err(fatal("the keys were not added"));
             }
-        };
+        } else {
+            let new = [&lock[..], NEW].concat();
+            let put = words(&[b"put \"", &place, b"\" \"", &new, b"\"\nchmod 600 \"", &new]);
+            if !self.sftp(&words(&[&put, b"\"\n"]), true)?.status.success() {
+                return Err(fatal("the keys were not added"));
+            }
+            // `rename` replaces a file that another program made meanwhile, and `ln` never does.
+            // The first name goes away with the lock.
+            let name = words(&[b"ln \"", &new, b"\" \"", &target, b"\"\n"]);
+            if !self.sftp(&name, true)?.status.success() {
+                return Err(failed(
+                    "was not made: it is there now, or the server has no hard links",
+                ));
+            }
+        }
         // A program that knows nothing of the lock can have written at the same time.
         let after = ours.join("after");
         let place = after.as_os_str().as_bytes();
-        batch.extend(words(&[b"get \"", &target, b"\" \"", place, b"\"\n"]));
-        if !self.sftp(&batch, true)?.status.success() {
-            return Err(fatal("the keys were not added"));
+        let get = words(&[b"get \"", &target, b"\" \"", place, b"\"\n"]);
+        if !self.sftp(&get, true)?.status.success() {
+            return Err(failed(
+                "cannot be read again, to see that the keys are there",
+            ));
         }
         match fs::read(&after) {
             Ok(text) if text == all => Ok(()),
@@ -368,7 +385,8 @@ impl<'a> Remote<'a> {
 impl Drop for Remote<'_> {
     fn drop(&mut self) {
         if let Some(lock) = self.lock.take() {
-            let _ = self.sftp(&[b"-rmdir \"", &lock[..], b"\"\n"].concat(), false);
+            let remove = [b"-rm \"", &lock[..], NEW, b"\"\n-rmdir \"", &lock, b"\"\n"];
+            let _ = self.sftp(&remove.concat(), false);
         }
         if let Some(socket) = self.shared.take() {
             let mut command = self.ssh();

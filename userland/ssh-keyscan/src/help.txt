@@ -12,7 +12,7 @@ lists with commas: the addresses are tried in turn, and the key is printed for e
   -D            print records of DNS (SSHFP)
   -O hashalg=HASH
                 the hash of those records, sha1 or sha256, and not both
-  -H            print hashes in place of the names
+  -H            print hashes in place of the names, and no comments
   -p PORT       the port of the servers
   -T TIME       how long a server can take to connect, or to say more: seconds, or numbers
                 with s, m, h, d, or w. The usual time is 5 seconds.

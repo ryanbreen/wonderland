@@ -222,14 +222,11 @@ fn ask(line: Line, host: &str, place: &Place, kinds: Kinds, options: &Options) -
     }
     let run = || -> std::result::Result<Vec<u8>, Error> {
         let greeted = Greeted::open(line, offer)?;
-        if !options.quiet {
+        // What the server calls itself can have the name that is to be hidden.
+        if !options.quiet && !options.hidden {
             let mark = if options.records.is_some() { ';' } else { '#' };
             let name = log::shown(&String::from_utf8_lossy(greeted.server()));
-            // Not the name that is to be hidden. The names of records of DNS are in the open.
-            told.out += &match options.hidden && options.records.is_none() {
-                true => format!("{mark} {name}\n"),
-                false => format!("{mark} {host}:{} {name}\n", options.port),
-            };
+            told.out += &format!("{mark} {host}:{} {name}\n", options.port);
         }
         Ok(greeted.agree()?.key().to_vec())
     };

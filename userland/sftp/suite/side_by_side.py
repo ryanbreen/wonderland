@@ -191,14 +191,16 @@ def copied_keys(lab):
     for words in (
         ["-i", str(WORK / "key"), "h"], ["-n", "-f", "-i", new, "h"], ["-f", "-i", new, "h"], ["-sf", "-i", new, "h"],
         ["-t", "o/a b/keys", "-f", "-i", new, "h"], ["-t", "o/keys", "-sf", "-i", new, "h"],
+        ["-p", str(PORT), "-sf", "-i", new, "h"],
     ):  # fmt: skip
         # Neither file ends its last line.
         own.write_bytes(first.strip())
         start = len(lab.said)
         lab.run("ssh-copy-id", *words)
-        # Debian's shows what its sftp does, and leaves the key out of its advice with -f.
+        # Debian's shows what its sftp does, leaves the key out of its advice with -f, and names the port first.
         shown = [line for line in lab.said[start:] if not re.match(r'sftp> |File "|remote mkdir', line)]
-        lab.said[start:] = [re.sub(r"^(Now try .*) -i (/\S+ )?", r"\1 ", line) for line in shown]
+        shown = [re.sub(r"^(Now try .*) -i (/\S+ )?", r"\1 ", line) for line in shown]
+        lab.said[start:] = [re.sub(r"(-F \S+) (-P \S+)", r"\2 \1", line) for line in shown]
         lab.said += own.read_text().splitlines()
     lab.files()
     own.write_bytes(first)

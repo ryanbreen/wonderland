@@ -37,7 +37,7 @@ ssh-copy-id adds your public keys to `~/.ssh/authorized_keys` of an account on a
 
 It first tries to log in with each key, and adds only those that the server does not take yet. Whether another key logs in, such as one that `~/.ssh/config` names, does not count. Then it makes the folder and the file when they are missing, for the owner alone, and adds one line for each key. Nothing that is there gets lost: a last line without an end gets one, and folders and files keep their rights.
 
-Without `-i`, it takes all keys that [ssh-agent(1)](ssh-agent.md) has. When there is no agent, or it has no key, ssh-copy-id takes the newest file in `~/.ssh` whose name begins with id and ends with `.pub`. A certificate does not count, because a server takes one through its authority.
+Without `-i`, it takes all keys that [ssh-agent(1)](ssh-agent.md) has, but none of its certificates. When there is no agent, or it has no key, ssh-copy-id takes the newest file in `~/.ssh` whose name begins with id and ends with `.pub`. A certificate does not count there either, because a server takes one through its authority.
 
 ## Options
 
@@ -96,14 +96,17 @@ Without `-i`, it takes all keys that [ssh-agent(1)](ssh-agent.md) has. When ther
 
 `-x` shows the programs that run, where the original, which is a script, shows each step of its shell.
 
-When ssh-copy-id `-s` is killed, or the connection breaks off, the folder `.ssh/authorized_keys.lock` can stay on the other computer. The next `-s` then ends with an error that names it, and you have to remove it. Only `-s` looks at that folder. When another program changes the file at the same moment, `-s` ends with an error, and the end of the file can have a part of a line.
+When ssh-copy-id `-s` is killed, or the connection breaks off, the folder `.ssh/authorized_keys.lock` can stay on the other computer. The next `-s` then ends with an error that names it, and you have to remove it. Only `-s` looks at that folder. When another program changes the file at the same moment, `-s` ends with an error, and the end of the file can have a part of a line. When two runs of `-s` name the same file by different paths at the same moment, or one runs beside a run without `-s`, a new key can get lost, and both say that they added theirs.
+
+`-s` makes a file that is not there yet with the ln of [sftp(1)](sftp.md), which never replaces one. A server without hard links takes no first key this way, and ssh-copy-id ends with an error.
 
 It differs from the original here:
 
+- The original adds the line of a certificate that the agent has, and of one that `-i` KEY-cert.pub names. This one leaves out the first, and ends with an error for the second.
 - When a key that `~/.ssh/config` names logs in, the original takes the key of `-i` for one that is there, and does not add it. This one asks the server about the key itself.
 - The original looks at the version of the server first, for some that keep the keys elsewhere. This one does not. Use `-t` for these.
 - Of several keys in one FILE.pub, the original tries the first private key for all. So it leaves out the others when the first one logs in.
-- With `-s`, ssh-copy-id ends with an error when the file is there and cannot be read. The original writes a new one in its place, and the old keys are gone. The original also writes the whole file again, and can lose keys when the disk is full, or when two of them run at the same time. It also gives a folder that was there new rights, which this one leaves alone.
+- With `-s`, ssh-copy-id ends with an error when the file is there and cannot be read. The original writes a new one in its place when the account may write it, and the old keys are gone. The original also writes the whole file again, and can lose keys when the disk is full, or when two of them run at the same time. It also gives a folder that was there new rights, which this one leaves alone.
 - `-s` takes no path with one of the characters \*?\[]\\", which sftp reads as patterns and quotes.
 - `-s` shares one connection between ssh and sftp, and so needs both from the same project.
 - A HOST that begins with `-` is refused, because ssh would take it for an option.

@@ -47,7 +47,7 @@ An operand, or a line of a file, is one of these:
 - **`NETWORK/BITS`**\
   All addresses of a network, such as 192.168.16.0/28 or 2001:db8::/120. The last parts of an IPv4 address can be left out, as in 192.168.16/28.
 
-The lines come in the order of the operands. A comment with what the server calls itself stands before each key. A server that does not answer, and one that has no key of a kind, leave out the line, and `-v` tells why.
+The lines come in the order of the operands. Without `-H`, a comment with what the server calls itself stands before each key. A server that does not answer, and one that has no key of a kind, leave out the line, and `-v` tells why.
 
 ## Options
 
@@ -67,7 +67,7 @@ The lines come in the order of the operands. A comment with what the server call
   Print only the records with this hash: sha1 or sha256.
 
 - **`-H`**\
-  Print a hash in place of each name, so that someone who gets the file does not learn which servers you use. The comments leave the name out too. It changes nothing with `-D`.
+  Print a hash in place of each name, so that someone who gets the file does not learn which servers you use. There are no comments then, because a server can write its name in them. The names in records of `-D` stay as they are.
 
 - **`-p PORT`**\
   The port of the servers. Names in the output have the form \[HOST]:PORT, unless it is 22.
@@ -90,6 +90,10 @@ The lines come in the order of the operands. A comment with what the server call
 - **`--version`**\
   Show the version.
 
+## Exit status
+
+0 when at least one key was found. 1 when there was none, and for most wrong options. 255 for a kind, a hash, or an `-O` that does not exist, and for a file that cannot be read.
+
 ## Limits
 
 This is missing. ssh-keyscan ends with an error that says so.
@@ -103,11 +107,9 @@ It differs from the original here:
 - `-O` with a hash that does not exist is an error. The original says so only when it prints a record, and leaves the record out.
 - `-D` with `-c` prints the records of the keys in the certificates. The original has no records for them.
 - Control characters in what a server calls itself are printed as octal numbers.
-- With `-H`, the original prints the names of the servers in the comments.
-
-## Exit status
-
-0 when at least one key was found. 1 when there was none, and for most wrong options. 255 for a kind, a hash, or an `-O` that does not exist, and for a file that cannot be read.
+- With `-H`, the original prints comments, with the names of the servers.
+- At port 22, the original prints one line for several names of a server, with commas between them. This one prints a line for each name, as both do at other ports, and with `-H`.
+- When a name has several addresses and the first one refuses, this one tries the next. The original finds no key then, and ends with status 1.
 
 ## Related
 

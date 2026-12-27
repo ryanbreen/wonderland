@@ -62,6 +62,11 @@ taken out and written again by agents that had seen neither that source nor the 
 [#419](https://github.com/ryanbreen/wonderland/pull/419), and each of those says what was seen.
 There may be cases that we have not found.
 
+Debian's `ssh-copy-id` is a shell script. When ours was finished and was compared with it
+([#547](https://github.com/ryanbreen/wonderland/pull/547)), a checker ran the script once with the
+shell's trace on, and saw many of its steps. Ours was written before that, without a look at the
+script. The checker wrote no code, passed on none of what the trace showed, and works on `ssh-copy-id` no more.
+
 ## One function that lives outside
 
 The function that turns the passphrase of an OpenSSH key into its secret, bcrypt_pbkdf, has
@@ -74,8 +79,8 @@ What OpenSSH's own documents say about its key files, its agent, and its additio
 protocol (PROTOCOL.key, PROTOCOL.agent, and PROTOCOL) was read by one agent, which answered
 written questions about them. The agents that write `ssh`, `sshd`, `ssh-keygen`,
 `ssh-agent`, `ssh-add`, `sftp-server`, `sftp`, and `scp` had those answers and not the documents. Signatures of
-files (`ssh-keygen -Y`) come from a published draft, draft-josefsson-sshsig-format. Debian's `ssh-copy-id` is a script,
-and nobody here read it.
+files (`ssh-keygen -Y`) come from a published draft, draft-josefsson-sshsig-format. Debian's `ssh-copy-id` is a script.
+The agents that write ours did not read it. A checker saw a part of it later, as told above.
 
 ## Black-box references
 

@@ -162,7 +162,9 @@ impl Options {
     fn again(&self) -> Vec<u8> {
         let mut out = Vec::new();
         for (letter, value) in &self.passed {
-            out.extend([b'-', *letter, b' ']);
+            // The port of sftp is -P, and its -p keeps the times of files.
+            let port = if self.sftp { b'P' } else { b'p' };
+            out.extend([b'-', if *letter == b'p' { port } else { *letter }, b' ']);
             let write = if *letter == b'p' { bare } else { quoted };
             out.extend(write(value.as_bytes()));
             out.push(b' ');
@@ -249,7 +251,13 @@ fn of_a_file(file: &Path, force: bool) -> Result<(Vec<Key>, PathBuf, String)> {
     };
     let lines: Vec<_> = key::lines(&text).filter_map(own).collect();
     if lines.is_empty() {
-        return Err(fatal(&format!("'{shown}' has no public key")));
+        let what = match key::lines(&text).any(|line| key::line(line).is_some()) {
+            true => {
+                "has a certificate, which a server takes through its authority, and no plain key"
+            }
+            false => "has no public key",
+        };
+        return Err(fatal(&format!("'{shown}' {what}")));
     }
     if !force && !private.exists() {
         let shown_private = log::shown(&private.display().to_string());
@@ -365,6 +373,17 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
     out.extend(options.again());
     out.extend(b"\"\nand check to make sure that only the key(s) you wanted were added.\n\n");
     print(&out)
+}
+
+#[test]
+fn the_advice_names_the_port_as_the_program_does() {
+    let again = |words: &[&str]| {
+        let words: Vec<_> = words.iter().map(|word| word.as_bytes().to_vec()).collect();
+        Options::read(&words).ok().map(|options| options.again())
+    };
+    let is = |text: &str| Some(text.as_bytes().to_vec());
+    assert_eq!(again(&["-p", "22", "h"]), is("-p 22 'h'"));
+    assert_eq!(again(&["-p22", "-s", "h"]), is("-P 22 'h'"));
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
