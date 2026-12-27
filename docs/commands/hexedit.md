@@ -4,10 +4,10 @@
 
 Edit bytes in a file or a device.
 
-Compared with **hexedit 1.6**, the version in Debian 13, in 13 of its [15 test cases](../../userland/hexedit/suite).
+Compared with **hexedit 1.6**, the version in Debian 13, in 14 of its [16 test cases](../../userland/hexedit/suite).
 
 > [!NOTE]
-> **Limits:** F1 shows a list of the keys, and the original its manual page. A region that is copied or filled can have at most 256 MiB, since it is in memory. The copied bytes cannot replace the file that is on the screen.
+> See [Limits](#limits) for what is missing or different.
 
 ## Examples
 
@@ -65,7 +65,7 @@ A key after Esc can also be typed with Alt.
   Write the copied bytes over those from the cursor on. They can go past the end of the file, and into another file that F3 opened.
 
 - **`Esc Y`**, **`F11`**\
-  Write the copied bytes to a file of their own. A file that exists keeps its owner and its permissions, and after an error it is as it was.
+  Write the copied bytes to a file of their own. A file that exists keeps its owner and its permissions, and after an error it is as it was. When there is no memory for the bytes that it would lose, it is refused, and nothing is written.
 
 - **`Esc I`**, **`F12`**\
   Fill the region with hexadecimal digits, or with text in the text, again and again up to its end. One digit alone is a byte.
@@ -98,6 +98,12 @@ A key after Esc can also be typed with Alt.
 
 - **`-s`**, **`--sector`**\
   Show 16 bytes in a row and one sector of 512 bytes at a time, or half of one, and so on, on a screen with fewer rows. The bottom line names the sector. The option `-l` has no effect then.
+
+## Limits
+
+F1 shows a list of the keys, and the original its manual page. A region that is copied or filled can have at most 256 MiB, since it is in memory. The copied bytes cannot replace the file that is on the screen.
+
+Escape ends a question without an answer, and the original takes it as text. `Ctrl-C` at a question leaves hexedit without saving, and the original stays. Among the hexadecimal digits, `Ctrl-Q` and a letter such as A enter the byte of that letter, and in the original the digit.
 
 ## Related
 

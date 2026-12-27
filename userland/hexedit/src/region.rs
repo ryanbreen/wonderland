@@ -1,5 +1,5 @@
 //! Copied bytes that go to a file of their own.
-use super::editor::{failure, put_back};
+use super::editor::{failure, put_back, room};
 use std::{
     fs::{self, File},
     io::{self, Write},
@@ -39,7 +39,10 @@ fn create(path: &Path, bytes: &[u8]) -> io::Result<()> {
 fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let file = File::options().read(true).write(true).open(path)?;
     let length = file.metadata()?.len();
-    let mut old = vec![0; length.min(bytes.len() as u64) as usize];
+    // All of the old bytes that change are in memory before anything is written.
+    let count = length.min(bytes.len() as u64) as usize;
+    let mut old = room(count)?;
+    old.resize(count, 0);
     file.read_exact_at(&mut old, 0)?;
     // What makes the file longer comes first, since a full disk shows there.
     let result = file

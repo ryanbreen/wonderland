@@ -87,7 +87,10 @@ error. In C, POSIX, and C.UTF\-8, on a system without such files, and with \-P, 
 by the numbers of the characters.
 .SH LIMITS
 After a selected line that is not text in this locale, the lines of context that \-A, \-B, or
-\-C asks for are printed as usual. The original leaves some of them out.
+\-C asks for are printed as usual. The original leaves some of them out, and with \-A it can
+print lines before the selected one instead, from the place where its last read of the file began.
+Where a line of context is itself not text, it is left out here, and the original can print \-\-
+there.
 .PP
 These items of the syntax of -P are refused with an error, and the original accepts
 them:

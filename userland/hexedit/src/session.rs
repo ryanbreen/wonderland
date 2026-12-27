@@ -1,6 +1,6 @@
 //! The screen, the keys, and the questions on the last lines.
 use super::{
-    editor::{Editor, Progress, Search},
+    editor::{room, Editor, Progress, Search},
     region, view,
     view::{Look, Row},
 };
@@ -448,7 +448,11 @@ impl Session {
             (Ok(bytes), Some(region)) if !bytes.is_empty() => (bytes, region),
             _ => return,
         };
-        let new: Vec<u8> = bytes.into_iter().cycle().take(count as usize).collect();
+        let mut new = match room(count as usize) {
+            Ok(new) => new,
+            Err(e) => return self.dialog = failed("Fill", &e),
+        };
+        new.extend(bytes.into_iter().cycle().take(count as usize));
         let pos = std::mem::replace(&mut self.ed.pos, at);
         self.put_all(&new);
         self.ed.pos = pos;
@@ -585,8 +589,7 @@ impl Session {
                     _ => (sector(&line), "Invalid sector!"),
                 };
                 match at {
-                    Some(at) if at <= self.ed.size().unwrap_or(i64::MAX as u64) => self.ed.seek(at),
-                    _ if line.is_empty() => (),
+                    Some(at) if at <= self.ed.size().unwrap_or(i64::MAX as u64) => self.ed.go(at),
                     _ => self.say(what),
                 }
             }
@@ -863,7 +866,7 @@ impl Display {
         Ok(Self {
             tty,
             screen: Screen::new(bu_sys::stdout(), false)?,
-            keys: Decoder::default(),
+            keys: Decoder::whole(),
         })
     }
     fn draw(

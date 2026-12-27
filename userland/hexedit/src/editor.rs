@@ -90,6 +90,11 @@ impl Editor {
         self.pos = n.min(self.len);
         self.low = false
     }
+    /// Move for an answer to a question. As in the original, a byte that is half typed goes on
+    /// with its second digit there.
+    pub(super) fn go(&mut self, n: u64) {
+        self.pos = n.min(self.len);
+    }
     /// Move to another line and stay on the same digit if the file has it.
     pub(super) fn page(&mut self, n: u64) {
         let low = self.low && n < self.len;
@@ -211,6 +216,9 @@ impl Editor {
         if end > self.saved && !self.regular {
             return Ok(false);
         }
+        // A lack of memory shows here, and not when some of the bytes are changed: the old ones
+        // and the pages of the changes take this much.
+        drop(room(2 * new.len() + new.len() / 32)?);
         let within = self.saved.saturating_sub(self.pos).min(new.len() as u64);
         let old = self.region(self.pos, within, |editor, at, n| {
             Ok(editor.original(at, n)?.to_vec())
@@ -230,9 +238,9 @@ impl Editor {
         mut count: u64,
         read: impl Fn(&mut Self, u64, usize) -> io::Result<Vec<u8>>,
     ) -> io::Result<Vec<u8>> {
+        let mut all = room(count as usize)?;
         let shown = (std::mem::take(&mut self.piece), self.start, self.wanted);
         self.wanted = 0;
-        let mut all = Vec::new();
         let mut result = Ok(());
         while count > 0 && result.is_ok() {
             let some = count.min(STEP as u64);
@@ -286,8 +294,7 @@ impl Editor {
     /// The bytes of the file that the changes replace, one for each. All of them are in memory
     /// before anything is written, so that a lack of memory cannot stop a save halfway.
     fn replaced(&mut self, changes: &Changes) -> io::Result<Vec<u8>> {
-        let mut old = Vec::new();
-        old.try_reserve_exact(changes.len())?;
+        let mut old = room(changes.len())?;
         for (at, _) in changes.range(0, self.saved) {
             let byte = self.original(at, 1)?.first();
             old.push(*byte.ok_or(io::ErrorKind::UnexpectedEof)?);
@@ -333,7 +340,7 @@ impl Editor {
         };
         if let Some(n) = found {
             let last = if search.reverse { overlap } else { 0 };
-            self.seek(from + (n + last) as u64);
+            self.go(from + (n + last) as u64);
             return Ok(Progress::Found);
         }
         let last = if search.reverse {
@@ -384,6 +391,14 @@ fn write(file: &File, changes: &Changes, old: &[u8], saved: u64, len: u64) -> io
     }
     Err(failure(error, back))
 }
+/// An empty vector for this many bytes, or an error where the memory does not have them.
+pub(super) fn room(count: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(count)
+        .map_err(|_| io::ErrorKind::OutOfMemory)?;
+    Ok(bytes)
+}
 /// The error of a write, and whether what it left could be put right.
 pub(super) fn failure(error: io::Error, back: io::Result<()>) -> io::Error {
     if back.is_ok() {
@@ -395,15 +410,18 @@ pub(super) fn failure(error: io::Error, back: io::Result<()>) -> io::Error {
 /// Write old bytes again. Where that is no more possible than the new ones were, they may still
 /// be there.
 pub(super) fn put_back(file: &File, at: u64, old: &[u8]) -> io::Result<()> {
-    file.write_all_at(old, at).or_else(|error| {
-        let mut now = vec![0; old.len()];
-        file.read_exact_at(&mut now, at)?;
-        if now == old {
-            Ok(())
-        } else {
-            Err(error)
+    let mut now = [0; 4096];
+    for (n, part) in old.chunks(now.len()).enumerate() {
+        let at = at + (n * now.len()) as u64;
+        if let Err(error) = file.write_all_at(part, at) {
+            let now = &mut now[..part.len()];
+            file.read_exact_at(now, at)?;
+            if now != part {
+                return Err(error);
+            }
         }
-    })
+    }
+    Ok(())
 }
 /// Call `each` with the bytes that follow one another, at most a piece at a time.
 fn runs(

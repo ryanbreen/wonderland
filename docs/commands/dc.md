@@ -4,7 +4,7 @@
 
 Calculate with a stack and registers.
 
-Compared with **GNU bc 1.07.1**, the version in Debian 13, in all of its [45 test cases](../../userland/dc/suite).
+Compared with **GNU bc 1.07.1**, the version in Debian 13, in all of its [46 test cases](../../userland/dc/suite).
 
 ## Examples
 
@@ -22,7 +22,7 @@ dc [OPTION]... [FILE]...
 
 Push numbers before operators. The example prints 14. Use +, `-`, \*, /, and ^ for arithmetic and v for a square root. p prints the top, f the whole stack, and q quits. At a terminal, `Ctrl-C` stops the macros of a line, and at the prompt it ends dc. One long calculation goes on to its end, as in the original.
 
-? runs the next line of the input. As in the original, the rest of the line with the ? comes first, once the terminal has the next one.
+? runs the next line of the input. As in the original, the rest of the line with the ? comes first, once the terminal has the next one. With a second ? in that line, the line that was typed runs there. The original mixes its text with that of the first line, and goes on with what comes later in the same way.
 
 Use k for precision and i and o for input and output bases. Store with s followed by a register letter and retrieve with l and the letter. Enclose commands in brackets and run them with x.
 

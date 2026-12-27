@@ -59,7 +59,8 @@ and into another file that F3 opened.
 .TP
 .B Esc Y, F11
 Write the copied bytes to a file of their own. A file that exists keeps its owner and its
-permissions, and after an error it is as it was.
+permissions, and after an error it is as it was. When there is no memory for the bytes that it
+would lose, it is refused, and nothing is written.
 .TP
 .B Esc I, F12
 Fill the region with hexadecimal digits, or with text in the text, again and again up to its
@@ -106,5 +107,9 @@ hexedit image.bin
 F1 shows a list of the keys, and the original its manual page. A region that is copied or
 filled can have at most 256 MiB, since it is in memory. The copied bytes cannot replace the
 file that is on the screen.
+.PP
+Escape ends a question without an answer, and the original takes it as text. Ctrl\-C at a
+question leaves hexedit without saving, and the original stays. Among the hexadecimal digits,
+Ctrl\-Q and a letter such as A enter the byte of that letter, and in the original the digit.
 .SH SEE ALSO
 hexdump(1), xxd(1)

@@ -201,7 +201,7 @@ hardlink	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/
 hd	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	5	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 head	GNU Coreutils	9.7	coreutils 9.7-3	16	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 hexdump	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	32	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
-hexedit	hexedit	1.6	hexedit 1.6-2	13	https://github.com/pixel/hexedit/tags	unknown	2	none	1.6	hexedit 1.6-2	same
+hexedit	hexedit	1.6	hexedit 1.6-2	14	https://github.com/pixel/hexedit/tags	unknown	2	none	1.6	hexedit 1.6-2	same
 host	BIND 9	9.20.30	bind9-host 1:9.20.30-1~deb13u1	68	https://downloads.isc.org/isc/bind9/	unknown	0	none	9.20.30	bind9-host 1:9.20.30-1~deb13u1	same
 hostid	GNU Coreutils	9.7	coreutils 9.7-3	2	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 hostname	hostname	3.25	hostname 3.25	2	https://tracker.debian.org/pkg/hostname	unknown	0	none	3.25	hostname 3.25	same

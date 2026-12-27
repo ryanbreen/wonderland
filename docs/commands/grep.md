@@ -92,7 +92,7 @@ A repetition that starts an extended expression or one of its branches has nothi
 
 ## Limits
 
-After a selected line that is not text in this locale, the lines of context that `-A`, `-B`, or `-C` asks for are printed as usual. The original leaves some of them out.
+After a selected line that is not text in this locale, the lines of context that `-A`, `-B`, or `-C` asks for are printed as usual. The original leaves some of them out, and with `-A` it can print lines before the selected one instead, from the place where its last read of the file began. Where a line of context is itself not text, it is left out here, and the original can print `--` there.
 
 These items of the syntax of `-P` are refused with an error, and the original accepts them:
 

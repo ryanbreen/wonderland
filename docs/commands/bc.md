@@ -27,9 +27,9 @@ bc [OPTION]... [FILE]...
 
 Read the files in order, then standard input. Enter an expression to print its value. Set scale for fractional division and ibase and obase for input and output bases. Use define for functions and quit to end the session.
 
-`read()` takes one number from standard input, and the character that ends it. What is on the rest of the line is for the next `read()`. At the end of the input it gives 0. All lines of a paste are the program, as in the original, so a `read()` in one waits for a number that is typed.
+`read()` takes one number from standard input, and the character that ends it. What is on the rest of the line is for the next `read()`. At the end of the input it gives 0. When the terminal marks a paste as one, all of its lines are the program, as in the original, and a `read()` in it waits for a number that is typed. Without such marks, `read()` takes the next line of it, there too.
 
-At a terminal, a line that is typed can be edited, with the keys of bash and the settings of the user's `.inputrc`: the arrows move in it and bring back the lines of this session, and `Ctrl-R` searches them. Tab completes nothing.
+At a terminal, a line that is typed can be edited, with the keys of bash and the settings of the user's `.inputrc`: the arrows move in it and bring back the lines of this session, and `Ctrl-R` searches them. Tab completes nothing. The original completes the names of files.
 
 `Ctrl-C` stops the statements that run, and does not end bc. What was typed of a line stays. As in the original, a `read()` that waits stops them with the next line that is not empty, and that line is dropped. One long calculation goes on to its end.
 
@@ -66,7 +66,7 @@ A new definition of a function that has an error in its body forgets the functio
 
 ## Limits
 
-In a program that comes from a pipe, `read()` takes the next line of the program. The original does not end there, nor when `read()` finds the end of the input.
+In a program that comes from a pipe, `read()` takes the next line of the program. The original does not end there, nor when `read()` finds the end of the input. At a terminal, `Ctrl-D` in `read()` gives 0 here too, and the original goes on waiting.
 
 After a syntax error the next line starts afresh. GNU bc 1.07.1 can take the next line as part of the one with the error, and then drops it too. An exponent larger than 2147483649 and an array index larger than 16777215 are refused.
 
