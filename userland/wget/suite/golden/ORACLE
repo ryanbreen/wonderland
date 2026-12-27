@@ -85,6 +85,7 @@ site-log-cut	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 site-log-rest	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 site-log-dated	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 site-log-kept	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+site-kept-converted	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 site-kept-about	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 site-log-login	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 site-log-bits	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
@@ -188,7 +189,7 @@ site-start-error	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357
 ftp-deleted-backups	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 ftp-deleted-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
 web-hsts-nowhere	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
-web-hsts-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget	wget 1.25.0-2
+web-hsts-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wget manual: wget -q --no-check-certificate --hsts-file=known -O - https://localhost:29433/hsts-end; the output and the file are the reference's, but for the first line of the file, which names the program	wget 1.25.0-2
 lacks-dns-servers	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget manual: wget --dns-servers=127.0.0.1 http://h.test/; bcapture leaves usage text to be written by hand	wget 1.25.0-2
 lacks-dns-address	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget manual: wget --bind-dns-address=127.0.0.1 http://h.test/; bcapture leaves usage text to be written by hand	wget 1.25.0-2
 version	sha256:8d9ee2ae4bed753031ea5f6a3d2e2437c5a46f33032c3e312aea17d0bfe7657c wget manual: wget -V; the version and the text are ours	wget 1.25.0-2

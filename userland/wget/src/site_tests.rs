@@ -1512,8 +1512,10 @@ fn the_last_original_is_that_of_the_page() {
         assert_eq!(wget(&["-qrkK", "-l1", &url]), 8);
     }
     let from = site.lines().len();
+    // With -k, -nc does nothing, as in GNU wget.
     assert_eq!(wget(&["-qrkKnc", "-l1", &url]), 8);
-    assert_eq!(site.lines()[from..], ["GET /robots.txt", "GET /1"]);
+    let asked = ["GET /page.html", "GET /robots.txt", "GET /1"];
+    assert_eq!(site.lines()[from..], asked);
     assert_eq!(site.read("page.html.orig.2"), "<a href=/1>");
     assert!(!site.dir().join("page.html.orig.3").exists());
 }
@@ -1711,6 +1713,58 @@ fn a_converted_link_stays_in_its_attribute_and_style() {
         site.read("s.css"),
         "i{filter:url(#f)} b{background:url(q%27)} u{mask:url(q%27\\23 a)}"
     );
+}
+
+/// GNU wget 1.25.0 damages each of these pages.
+#[test]
+fn conversion_keeps_scripts_and_sheets_whole() {
+    for (page, wanted) in [
+        // A link that the scans of the tags and of the sheet both find, and one in another.
+        (
+            "<style><div style=background:url(a.png)></style><a href=z>",
+            "<style><div style=background:url(H/a.png)></style><a href=\"H/z\">",
+        ),
+        (
+            "<style>a{x:url('<a href=\"2\">')}</style><a href=z>",
+            "<style>a{x:url('H/%3Ca%20href=%222%22%3E')}</style><a href=\"H/z\">",
+        ),
+        // No quotes come into a string.
+        (
+            "<script>s=\"<img src=a.png>\"</script><a href=z>",
+            "<script>s=\"<img src=H/a.png>\"</script><a href=\"H/z\">",
+        ),
+        (
+            "<style>a{content:\"<a href=2>\"}</style><a href=z>",
+            "<style>a{content:\"<a href=H/2>\"}</style><a href=\"H/z\">",
+        ),
+        (
+            "<script>s='<a href=\"/it%27s\"><base href=/b/ id=b>'</script><a href=z>",
+            "<script>s='<a href=\"H/it%27s\"><base href=. id=b>'</script><a href=\"H/b/z\">",
+        ),
+        // A part of the program is no link.
+        (
+            "<script>s='<a href=\"'+x+'\">'+\"<a href=\\\"y\\\"><a href=\";t=\">\"</script><a href=z>",
+            "<script>s='<a href=\"'+x+'\">'+\"<a href=\\\"y\\\"><a href=\";t=\">\"</script><a href=\"H/z\">",
+        ),
+        // In XHTML a script can have its end in its start.
+        (
+            "<script src='s.js'/><a href=/q?q=a+b><script async /><a href='/q?q=(a)'>",
+            "<script src='H/s.js'/><a href=\"H/q?q=a+b\"><script async /><a href='H/q?q=(a)'>",
+        ),
+        // The script ends in a value.
+        (
+            "<script>if(a<b &&(x='</script><p title='><a href=(z)>",
+            "<script>if(a<b &&(x='</script><p title='><a href=\"H/(z)\">",
+        ),
+        // A name is not a value.
+        ("<a href>x</a><a href=z>", "<a href>x</a><a href=\"H/z\">"),
+    ] {
+        let site = Site::new(move |_, _| html(page));
+        let dir = format!("-P{}", site.origin);
+        let origin = format!("http://{}", site.origin);
+        assert_eq!(wget(&["-qk", &dir, &format!("{origin}/p.html")]), 0);
+        assert_eq!(site.read("p.html").replace(&origin, "H"), wanted);
+    }
 }
 
 #[test]

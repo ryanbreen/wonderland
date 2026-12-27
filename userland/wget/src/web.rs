@@ -97,11 +97,14 @@ pub(super) fn resolve(base: &Url, reference: &[u8], opt: &Options) -> Result<Url
     covered(&letters::spelled(reference, opt), |text| base.resolve(text))
 }
 
+/// The name of this program for servers, which know it by what is before the slash.
+pub(super) const OWN: &str = concat!("Wget/", env!("CARGO_PKG_VERSION"), " (Wonderland)");
+
 /// The User-Agent field, unless an empty one was asked for.
 pub(super) fn agent(opt: &Options) -> Option<Vec<u8>> {
     match &opt.agent {
         Some(agent) => Some(agent.as_bytes().to_vec()).filter(|agent| !agent.is_empty()),
-        None => Some(format!("Wget/{}", env!("CARGO_PKG_VERSION")).into_bytes()),
+        None => Some(OWN.as_bytes().to_vec()),
     }
 }
 pub(super) fn proxy_login(proxy: &Url, opt: &Options) -> Option<Vec<u8>> {
