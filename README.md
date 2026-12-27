@@ -9,7 +9,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **928,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **931,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **More than 15,500 test cases.** For more than 14,200 of them, the expected output was
   recorded by running the real tool.
@@ -504,7 +504,14 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 715 workspace members.
+one, and `--workspace` builds the 715 workspace members. Some commands are slower in `bu` than
+in a binary of their own: `grep` took about 9 times as long to search a 352 MB file for one
+pattern. Adding `--config profile.release.package.bu.opt-level=3` to the build of `bu` closed
+that gap, and made the program 3 MB larger.
+
+To the system, all the commands in `bu` are one file. `start-stop-daemon --exec` and `killall`
+with a path go by the file, Debian's as well as ours, so with links to `bu` they take each of
+its processes for the command that you name, and can end them all.
 
 ### A static Linux binary
 
