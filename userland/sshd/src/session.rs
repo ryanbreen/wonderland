@@ -83,6 +83,19 @@ impl Visit<'_> {
     pub fn jail(&self) -> Option<&Path> {
         self.rules.as_ref()?.root()
     }
+    /// The line for a client who may have no session now. Others may have logged in since this
+    /// connection began. One with a login in utmp(5) is counted already.
+    fn one_too_many(&self, others: &[i32]) -> Option<String> {
+        let rules = self.rules.as_ref()?;
+        let live = || bu_utmp::listing(Some(OsStr::new(bu_utmp::LIVE))).unwrap_or_default();
+        let ours = |login: &bu_utmp::Record| login.active() && others.contains(&login.pid);
+        if !others.is_empty() && live().iter().any(ours) {
+            return None;
+        }
+        let line = rules.admit().err()?;
+        bu_sys::eprintln!("sshd: session for '{}' refused: {line}", self.account.name);
+        Some(line)
+    }
     /// The directory of ChrootDirectory, where only root can change what the
     /// account finds. If limits.conf(5) gives the session another root directory, the path
     /// is one in there, and `enter` looks at it.
@@ -202,6 +215,8 @@ pub struct Setting<'a> {
     pub terminal: Option<&'a mut Terminal>,
     /// The socket that leads to the client's agent.
     pub agent: Option<&'a Path>,
+    /// The other programs of this connection that still run.
+    pub others: Vec<i32>,
 }
 
 /// Start the program of a session. An error is for the log, and the client learns only that
@@ -272,7 +287,7 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     };
     match shell::fork().map_err(said("fork"))? {
         Fork::Child => {
-            let why = plan.run(theirs, setting.terminal, &environment);
+            let why = plan.run(theirs, setting.terminal, &setting.others, &environment);
             bu_sys::eprintln!("sshd: session for '{}' refused: {why}", visit.account.name);
             exit(1)
         }
@@ -416,9 +431,10 @@ impl<'a> Plan<'a> {
         &self,
         ends: Theirs,
         terminal: Option<&mut Terminal>,
+        others: &[i32],
         environment: &Environment,
     ) -> String {
-        match self.prepare(ends, terminal) {
+        match self.prepare(ends, terminal, others) {
             Ok(()) => {}
             Err(why) => return why,
         }
@@ -431,7 +447,12 @@ impl<'a> Plan<'a> {
         let path = String::from_utf8_lossy(&self.path);
         format!("cannot run {path}: {}", bu_diag::file_error(&error))
     }
-    fn prepare(&self, ends: Theirs, terminal: Option<&mut Terminal>) -> Result<(), String> {
+    fn prepare(
+        &self,
+        ends: Theirs,
+        terminal: Option<&mut Terminal>,
+        others: &[i32],
+    ) -> Result<(), String> {
         let account = &self.visit.account;
         let said = |what: &'static str| {
             move |error: io::Error| format!("{what}: {}", bu_diag::file_error(&error))
@@ -439,7 +460,7 @@ impl<'a> Plan<'a> {
         fresh_signals();
         // The session is the program's, whether it has a terminal or not.
         bu_sys::process::setsid().map_err(said("setsid"))?;
-        let barred = self.visit.barred.as_ref();
+        let barred = self.visit.barred.clone().or_else(|| self.visit.one_too_many(others));
         if let Some(rules) = self.visit.rules.as_ref().filter(|_| barred.is_none()) {
             // A session that cannot start is no login, so this comes before the records.
             let further = self.confinement.as_deref().map(|dir| move || confine(dir));
@@ -635,6 +656,7 @@ mod tests {
             barred: None,
         };
         let setting = Setting {
+            others: Vec::new(),
             variables: &[b"LD_NONE=x".to_vec()],
             terminal: None,
             agent: None,

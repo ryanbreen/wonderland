@@ -403,8 +403,8 @@ impl<'a> Connection<'a> {
     fn global(&mut self, mut fields: Fields) -> Result<()> {
         let kind = fields.string()?;
         let wanted = fields.flag()?;
-        let answer = match kind {
-            b"tcpip-forward" | b"streamlocal-forward@openssh.com" if self.room().is_err() => None,
+        let before = self.ears.len();
+        let mut answer = match kind {
             b"tcpip-forward" => forward::from_tcp(self.visit, fields, &mut self.ears)?,
             b"streamlocal-forward@openssh.com" => {
                 forward::from_unix(self.visit, fields, &mut self.ears)?
@@ -428,6 +428,11 @@ impl<'a> Connection<'a> {
             }
             _ => None,
         };
+        if self.ears.len() > before && self.room().is_err() {
+            // It could take nobody in.
+            self.ears.truncate(before);
+            answer = None;
+        }
         if !wanted {
             return Ok(());
         }
@@ -519,6 +524,7 @@ impl<'a> Connection<'a> {
             bu_sys::eprintln!("sshd: no session for '{user}': {}", error_text(&e));
             return Ok(false);
         }
+        let others = self.channels.values().filter_map(|c| c.session.as_ref()?.pid).collect();
         let channel = self.channels.get_mut(&own).ok_or(WRONG)?;
         let Some(session) = &mut channel.session else {
             return Ok(false);
@@ -608,6 +614,7 @@ impl<'a> Connection<'a> {
             variables: &session.variables,
             terminal: session.terminal.as_mut(),
             agent: self.agent.as_deref().filter(|_| session.agent),
+            others,
         };
         match session::start(visit, asked, setting) {
             Ok(started) => {

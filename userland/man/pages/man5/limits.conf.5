@@ -112,7 +112,7 @@ A limit that the system refuses goes to its log, and the session starts without 
 cannot be set ends the session.
 .SH COUNTING LOGINS
 The sessions are those that logind(8) knows, and the ones in utmp(5) that it does not know and whose process still runs:
-those of login, of sshd with a terminal, and of others that write there. A connection that only forwards ports is no session here. Those of su, runuser, and sudo are not
+those of login, of sshd with a terminal, and of others that write there. A connection that only forwards ports is no session here. sshd counts when a connection begins, and again when it starts a session, unless one of its own with a terminal is still there. Those of su, runuser, and sudo are not
 in it, but the limit holds for them too, so a user with as many logins as allowed cannot use su.
 Nothing here limits how many sessions root has.
 .SH LIMITS

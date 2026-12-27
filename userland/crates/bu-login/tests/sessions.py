@@ -468,8 +468,8 @@ def test_limits_of_sessions():
     seen = Terminal("/bin/login", "-f", "ua").end(1).replace(b"\r", b"")
     assert many + b"\n\nPermission denied\n" in seen, seen
     assert log().count("refused:too-many-logins") == 2, log()
-    # Another user's session that logind(8) knows does not hide these, which it does not.
-    put("/run/systemd/sessions/7", "USER=ub\nCLASS=user\nTTY=tty9\nLEADER=1\n")
+    # Another user's session that logind(8) knows does not hide these, which it does not, not even on the same terminal.
+    put("/run/systemd/sessions/7", f"USER=ub\nCLASS=user\nTTY={first.slave.removeprefix('/dev/')}\nLEADER=1\n")
     assert shown()[0] == 1
     shutil.rmtree("/run/systemd/sessions")
     second.send(b"exit\n").end(0)
@@ -544,6 +544,23 @@ def test_limits_of_sshd():
             put("/etc/security/limits.conf", f"ua - {bar}\n")
             assert ask(*to) == (255, b"", b"stdio forwarding failed\r\n"), bar
             assert ask("-oExitOnForwardFailure=yes", "-NR", "2223:127.0.0.1:2222", "ua@127.0.0.1")[0] == 255
+        # A connection that was there first gets no session either once the logins are as many as allowed, and its own
+        # sessions are one login.
+        put("/etc/security/limits.conf", "ua - maxlogins 1\n")
+        shared = ("-S", work / "shared", "ua@127.0.0.1")
+        idle = subprocess.Popen(["ssh", *common, "-MN", *shared])
+        while not (work / "shared").exists():
+            assert idle.poll() is None
+            time.sleep(0.05)
+        other = Terminal("/usr/bin/ssh", *common, "-tt", "ua@127.0.0.1").expect(b"$ ")
+        assert ask(*shared, "id") == (254, b"There were too many logins for 'ua'.\n", b"")
+        other.send(b"exit\n").end(0)
+        own = Terminal("/usr/bin/ssh", *common, "-tt", *shared).expect(b"$ ")
+        assert ask(*shared, "echo two") == (0, b"two\n", b"")
+        assert ask("ua@127.0.0.1", "id")[0] == 254
+        own.send(b"exit\n").end(0)
+        idle.terminate()
+        idle.wait(20)
         # The socket of the client's agent is in the session's root directory.
         put("/etc/security/limits.conf", "ua - chroot /home/ua\nub - chroot /srv/jail\n")
         put("/srv/jail/users/ub/tmp/file", "")
@@ -565,6 +582,7 @@ def test_limits_of_sshd():
         # Without the right to enter ChrootDirectory there is no login either.
         server.terminate()
         server.wait(20)
+        before = kept()
         put("/etc/security/limits.conf", "")
         put(work / "config", (work / "config").read_text().replace("/users/ub", "/srv/jail"))
         server = serve("setpriv", "--bounding-set=-sys_chroot", "--inh-caps=-sys_chroot")

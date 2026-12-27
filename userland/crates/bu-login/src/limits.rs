@@ -415,7 +415,7 @@ impl Rules {
             let written = Some(OsStr::new(bu_utmp::LIVE)).filter(|_| there.registered);
             let written = written.and_then(|file| bu_utmp::listing(Some(file)).ok()).unwrap_or_default();
             let known = |own: &bu_utmp::Record| {
-                there.records.iter().any(|r| r.pid == own.pid || !r.line.is_empty() && r.line == own.line)
+                there.records.iter().any(|r| r.user == own.user && (r.pid == own.pid || !r.line.is_empty() && r.line == own.line))
             };
             let others = written.iter().filter(|own| own.active() && !known(own) && counted(own, false));
             let others = others.count();
