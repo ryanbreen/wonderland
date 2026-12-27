@@ -313,8 +313,16 @@ fn path_of<'n>(dir: Option<&Path>, name: &'n OsStr) -> Cow<'n, Path> {
     }
 }
 
+/// The memory of a list, for the entries of another directory.
+fn emptied<'n>(mut entries: Vec<Entry<'_>>) -> Vec<Entry<'n>> {
+    entries.clear();
+    // The standard library collects in the place of the list that it reads.
+    entries.into_iter().filter_map(|_| None).collect()
+}
+
 struct Listing<'a> {
     o: &'a Options,
+    ranks: Vec<order::Rank>,
     diag: Diagnostics<'a>,
     zone: Zone,
     now: Timestamp,
@@ -372,8 +380,9 @@ impl Listing<'_> {
     }
     /// Read the names of a directory. It stays open with them, because one of
     /// the files in /proc/self/fd is this one.
-    fn names(&mut self, dir: &Path, open: File) -> (Names, Option<Directory>) {
-        let mut names = Names::default();
+    fn names(&mut self, dir: &Path, open: File, names: &mut Names) -> Option<Directory> {
+        names.bytes.clear();
+        names.ends.clear();
         let mut open = Directory::new(open);
         let read = match &mut open {
             Err(_) => Ok(()),
@@ -388,10 +397,10 @@ impl Listing<'_> {
         let open = open
             .and_then(|open| read.map(|()| open))
             .inspect_err(|e| self.fail("read directory", dir, e, 1));
-        (names, open.ok())
+        open.ok()
     }
-    fn entries<'n>(&mut self, dir: &Path, names: &'n Names) -> Vec<Entry<'n>> {
-        let mut entries = Vec::with_capacity(names.ends.len());
+    fn entries<'n>(&mut self, dir: &Path, names: &'n Names, entries: &mut Vec<Entry<'n>>) {
+        entries.reserve(names.ends.len());
         // One buffer has the path of each file in turn.
         let mut path = dir.join("").into_os_string().into_vec();
         let start = path.len();
@@ -404,7 +413,11 @@ impl Listing<'_> {
                 Err(e) => self.fail("access", path, &e, 1),
             }
         }
-        self.o.sort_entries(&self.collation, entries)
+        self.sort(entries);
+    }
+    fn sort(&mut self, entries: &mut [Entry<'_>]) {
+        self.o
+            .sort_entries(&self.collation, entries, &mut self.ranks);
     }
     fn list(&mut self, paths: &[PathBuf], out: &mut impl Write) -> io::Result<()> {
         let headers = self.o.recurse || paths.len() > 1;
@@ -420,8 +433,8 @@ impl Listing<'_> {
         // The line after the files comes even if no directory can be opened.
         let mut separate = false;
         let is_split = headers && !files.is_empty() && !dirs.is_empty();
-        let files = self.o.sort_entries(&self.collation, files);
-        let dirs = self.o.sort_entries(&self.collation, dirs);
+        self.sort(&mut files);
+        self.sort(&mut dirs);
         self.render(&files, &dirs, None, out)?;
         if is_split {
             self.position += 1;
@@ -438,6 +451,8 @@ impl Listing<'_> {
             .map(|dir| Step::Visit(dir.name.into(), true))
             .collect();
         let mut active = HashSet::new();
+        let mut names = Names::default();
+        let mut room = Vec::new();
         while let Some(step) = stack.pop() {
             let (dir, operand) = match step {
                 Step::Visit(dir, operand) => (dir, operand),
@@ -488,8 +503,9 @@ impl Listing<'_> {
                 self.position += name.len() + 2;
             }
             separate = true;
-            let (names, _open) = self.names(&dir, open);
-            let entries = self.entries(&dir, &names);
+            let _open = self.names(&dir, open, &mut names);
+            let mut entries = emptied(room);
+            self.entries(&dir, &names, &mut entries);
             self.report(out)?;
             self.render(&entries, &[], Some(&dir), out)?;
             if self.o.recurse {
@@ -500,6 +516,7 @@ impl Listing<'_> {
                         .map(|e| Step::Visit(dir.join(e.name), false)),
                 );
             }
+            room = emptied(entries);
         }
         let mut last = Vec::new();
         self.colors.finish(&mut last);
@@ -620,6 +637,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     };
     let mut listing = Listing {
         o: &o,
+        ranks: Vec::new(),
         diag,
         zone,
         now,
