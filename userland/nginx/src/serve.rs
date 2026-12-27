@@ -236,6 +236,9 @@ pub struct Exchange {
     pub attempts: Vec<Attempt>,
     /// What came of the cache, and the right to get a new answer for it.
     pub kept: Option<Kept>,
+    /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it
+    /// is still good.
+    pub known: [Option<Vec<u8>>; 2],
     pub update: Option<Claim>,
     /// The fields of the last answer of one.
     pub upstream_fields: Vec<(Vec<u8>, Vec<u8>)>,
@@ -319,6 +322,7 @@ impl Exchange {
             upstream: None,
             attempts: Vec::new(),
             kept: None,
+            known: [None, None],
             update: None,
             upstream_fields: Vec::new(),
             toward: Vec::new(),

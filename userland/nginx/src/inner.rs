@@ -1,6 +1,7 @@
 //! Requests that this server makes for itself beside the one of a client: the one of
 //! auth_request, those of mirror, and those that get answers for a cache.
 use crate::{
+    access::challenge,
     cache::Claim,
     conf::Level,
     conn::write_logs,
@@ -20,7 +21,7 @@ enum At {
     Held(Instant),
     /// Another server has it.
     Fetch,
-    /// Its answer goes by, and nobody gets it.
+    /// Its answer goes by into a cache, and nobody else gets it.
     Body,
     /// More of that is here, and others have their turn first.
     Turn(Instant),
@@ -29,7 +30,7 @@ enum At {
 pub struct Inner {
     x: Box<Exchange>,
     at: At,
-    /// Whether the body of its answer has to go by.
+    /// Whether it is over only once a cache has all of its answer.
     has_body: bool,
     /// Whether it is the rest of a request that has its line in the log.
     is_quiet: bool,
@@ -61,6 +62,17 @@ pub struct Beside {
     /// Those that it does not wait for. Its connection does.
     others: Vec<Inner>,
 }
+impl Beside {
+    /// Have those for a cache go on without the client of a connection. The others end here.
+    fn let_go(&mut self, link: &Rc<Link>) {
+        for mut inner in std::mem::take(&mut self.others) {
+            if let Some(net) = inner.net.clone() {
+                inner.left = Some(Left::new(link));
+                net.alone.borrow_mut().push(inner);
+            }
+        }
+    }
+}
 /// What a request waits for before it goes on in its location.
 enum First {
     /// The answer of auth_request, and the code of an access rule that it can lift.
@@ -78,6 +90,7 @@ impl Inner {
         (own.upstream, own.toward) = (Some(upstream), x.toward.clone());
         (own.proxy_host, own.proxy_port) = (x.proxy_host.clone(), x.proxy_port.clone());
         (own.kept, own.attempts) = (x.kept, x.attempts.clone());
+        own.known.clone_from(&x.known);
         Self {
             x: own,
             at: if has_head { At::Body } else { At::Fetch },
@@ -121,14 +134,22 @@ impl Inner {
         if is_lent {
             self.lend(x);
         }
-        // What is left of its answer may go to a cache too.
-        if let Some(own) = self.x.beside.take_if(|_| is_over) {
+        // What is left of an answer may go to a cache too.
+        if let Some(own) = self.x.beside.take() {
             x.beside().others.extend(own.others);
         }
         is_over
     }
+    /// Go on without a client, and have what is left of an answer do so as well.
+    pub fn go_alone(&mut self, net: &Rc<Net>, owner: u64) -> bool {
+        let is_over = self.step(net, owner);
+        if let Some(mut own) = self.x.beside.take() {
+            own.let_go(&self.x.link);
+        }
+        is_over
+    }
     /// Go on as far as it goes. True means that it is over.
-    pub fn step(&mut self, net: &Rc<Net>, owner: u64) -> bool {
+    fn step(&mut self, net: &Rc<Net>, owner: u64) -> bool {
         let mut left = TURN;
         while !matches!(self.at, At::Over) {
             let result = match self.at {
@@ -138,8 +159,7 @@ impl Inner {
                 At::Fetch => match self.x.fetch(net, owner) {
                     // Nobody gets a page in place of the answer.
                     Some(outcome) if self.is_quiet => {
-                        let has_body = matches!(outcome, Outcome::Reply(_));
-                        if has_body && self.x.is_relaying() {
+                        if matches!(outcome, Outcome::Reply(_)) && self.x.is_storing() {
                             self.at = At::Body;
                             continue;
                         }
@@ -152,6 +172,11 @@ impl Inner {
                 At::Turn(_) => {
                     self.at = At::Body;
                     continue;
+                }
+                // Without a cache, the beginning of an answer is enough.
+                At::Body if !self.x.is_storing() => {
+                    self.end();
+                    break;
                 }
                 At::Body => match self.x.pull() {
                     Pulled::Some => {
@@ -187,7 +212,7 @@ impl Inner {
         self.at = match result.and_then(|reply| reply::finish(x, reply, true)) {
             Err(Pending::Time(time)) => At::Held(Instant::now() + time),
             Err(Pending::Upstream) => At::Fetch,
-            Ok(_) if self.has_body && x.is_relaying() => At::Body,
+            Ok(_) if self.has_body && x.is_storing() => At::Body,
             Ok(_) => return self.end(),
         };
     }
@@ -243,14 +268,8 @@ impl Exchange {
     }
     /// The client is gone, and what is on its way to a cache goes on without it.
     pub fn let_go(&mut self) {
-        let Some(beside) = self.beside.as_mut().filter(|_| !self.is_inner) else {
-            return;
-        };
-        for mut inner in std::mem::take(&mut beside.others) {
-            if let Some(net) = inner.net.clone() {
-                inner.left = Some(Left::new(&self.link));
-                net.alone.borrow_mut().push(inner);
-            }
+        if let Some(beside) = self.beside.as_mut().filter(|_| !self.is_inner) {
+            beside.let_go(&self.link);
         }
     }
     /// Go on without a body that is too large, or that found no room. Nothing waits for it.
@@ -377,6 +396,10 @@ impl Exchange {
             }
             code @ (401 | 403) => code,
             code => {
+                // The client can still try a password.
+                if let Some(realm) = self.realm.take() {
+                    self.carried.push(challenge(&realm));
+                }
                 let text =
                     format!("auth request unexpected status: {code} while sending to client");
                 self.log(Level::Error, &text);
@@ -400,11 +423,15 @@ impl Exchange {
     }
     /// Go on with the requests that this one does not wait for.
     pub fn go_beside(&mut self, net: &Rc<Net>, owner: u64) {
-        let Some(beside) = self.beside.as_mut().filter(|own| !own.others.is_empty()) else {
-            return;
-        };
-        let mut others = std::mem::take(&mut beside.others);
-        others.retain_mut(|inner| !inner.go(self, net, owner));
-        self.beside().others.append(&mut others);
+        let mut others = Vec::new();
+        // One of them can leave another here, which has to begin as well.
+        while let Some(beside) = self.beside.as_mut().filter(|own| !own.others.is_empty()) {
+            let mut new = std::mem::take(&mut beside.others);
+            new.retain_mut(|inner| !inner.go(self, net, owner));
+            others.append(&mut new);
+        }
+        if !others.is_empty() {
+            self.beside().others = others;
+        }
     }
 }

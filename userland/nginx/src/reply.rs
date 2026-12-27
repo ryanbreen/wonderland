@@ -1,6 +1,7 @@
 //! The head of an answer, and the filters that its body goes through: ranges, gzip, and
 //! chunks.
 use crate::{
+    access::challenge,
     conf::*,
     content::has_tag,
     log::since_epoch,
@@ -481,13 +482,9 @@ pub fn finish(
     if reply.is_packed && is_own {
         fields.add("Content-Encoding", "gzip");
     }
-    if let Some(realm) = x.realm.take().filter(|_| status == 401) {
-        fields.add(
-            "WWW-Authenticate",
-            [b"Basic realm=\"", &realm[..], b"\""].concat(),
-        );
-    }
-    for (name, value) in std::mem::take(&mut x.carried) {
+    let asks = x.realm.take().filter(|_| status == 401);
+    let asks = asks.map(|realm| challenge(&realm));
+    for (name, value) in asks.into_iter().chain(std::mem::take(&mut x.carried)) {
         fields.add(&String::from_utf8_lossy(&name), value);
     }
     fields.list.extend(more.list);
@@ -615,10 +612,7 @@ fn first_fields(x: &Exchange, settings: &Settings, reply: &Reply, keeps: bool) -
         line("Location", &location.to);
     }
     if let Some(realm) = &x.realm {
-        line(
-            "WWW-Authenticate",
-            &[b"Basic realm=\"", &realm[..], b"\""].concat(),
-        );
+        line("WWW-Authenticate", &challenge(realm).1);
     }
     line("Connection", if keeps { b"keep-alive" } else { b"close" });
     if let Some(seconds) = settings.keepalive_timeout.1.filter(|_| keeps) {

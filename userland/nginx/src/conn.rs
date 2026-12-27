@@ -197,7 +197,9 @@ impl Connection {
     /// Go on as far as it goes. Nothing means that the connection is over.
     pub fn go(&mut self, mut is_readable: bool, shared: &mut Shared) -> Option<Interest> {
         loop {
-            if let State::Answer(x, _) | State::Rest(x) = &mut self.state {
+            if let State::Answer(x, _) | State::Rest(x) | State::Held(x) | State::Tunnel(x) =
+                &mut self.state
+            {
                 x.go_beside(&shared.net, self.token);
             }
             match &mut self.state {
@@ -475,7 +477,9 @@ impl Connection {
             state => self.state = state,
         }
         let is_late = match &self.state {
-            State::Fetch(x) | State::Answer(x, _) | State::Rest(x) => x.is_late(),
+            State::Fetch(x) | State::Answer(x, _) | State::Rest(x) | State::Tunnel(x) => {
+                x.is_late()
+            }
             _ => false,
         };
         if is_late {
@@ -1070,7 +1074,13 @@ impl Connection {
             return None;
         };
         let interest = match result {
-            Ok(Some(interest)) => return Some(interest),
+            Ok(Some(interest)) => {
+                // Copies of the request have times of their own.
+                self.deadline = x
+                    .wake()
+                    .map_or(self.deadline, |wake| wake.min(self.deadline));
+                return Some(interest);
+            }
             Ok(None) => None,
             Err((call, error)) => {
                 let text = format!("{call} failed ({})", cause(&error));

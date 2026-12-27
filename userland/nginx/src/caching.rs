@@ -270,6 +270,15 @@ impl Caching {
             }
         }
         x.kept = Some(Kept::Expired);
+        x.known = [None, None];
+        if settings.proxy_cache_revalidate {
+            let modified = entry.head.field("last-modified");
+            let modified = modified
+                .and_then(bu_http::date::parse)
+                .map(bu_http::date::format);
+            let etag = entry.head.field("etag").filter(|etag| !etag.is_empty());
+            x.known = [modified.map(String::into_bytes), etag.map(<[u8]>::to_vec)];
+        }
         self.old = Some(entry);
         Step::Ask
     }
@@ -322,21 +331,12 @@ impl Caching {
     }
 
     /// The fields that ask the server whether the answer whose time is over is still good.
-    pub fn questions(&self, settings: &Settings) -> Vec<(&'static [u8], &[u8])> {
-        let Some(old) = self
-            .old
-            .as_ref()
-            .filter(|_| settings.proxy_cache_revalidate)
-        else {
-            return Vec::new();
-        };
-        let known = [
-            (&b"If-Modified-Since"[..], old.head.field("last-modified")),
-            (b"If-None-Match", old.head.field("etag")),
-        ];
-        let known = known.into_iter();
+    pub fn questions<'a>(&self, x: &'a Exchange) -> Vec<(&'static [u8], &'a [u8])> {
+        let names = [&b"If-Modified-Since"[..], b"If-None-Match"];
+        let known = names.into_iter().zip(&x.known);
+        let known = known.filter(|_| self.old.is_some());
         known
-            .filter_map(|(name, value)| Some((name, value.filter(|value| !value.is_empty())?)))
+            .filter_map(|(name, value)| Some((name, value.as_deref()?)))
             .collect()
     }
     /// The answer whose time is over, if the server says that it is still good.
@@ -346,7 +346,7 @@ impl Caching {
         settings: &Settings,
         head: &Head,
     ) -> Option<Box<Entry>> {
-        if head.status != 304 || self.questions(settings).is_empty() {
+        if head.status != 304 || self.questions(x).is_empty() {
             return None;
         }
         let mut old = self.old.take()?;

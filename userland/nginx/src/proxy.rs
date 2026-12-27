@@ -583,7 +583,7 @@ impl Exchange {
             Framing::Chunked => line(b"Transfer-Encoding", b"chunked"),
             _ => (),
         }
-        for (name, value) in cache.map(|own| own.questions(settings)).unwrap_or_default() {
+        for (name, value) in cache.map(|own| own.questions(self)).unwrap_or_default() {
             if !is_set(name) {
                 line(name, value);
             }

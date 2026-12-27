@@ -527,7 +527,34 @@ impl Connection {
 
     /// Take what the client sent. False means that the connection is over.
     fn hear(&mut self, session: &mut Session, input: &[u8], shared: &mut Shared) -> bool {
-        let mut events = Vec::new();
+        let was_in_head = session.server.is_in_request();
+        let (mut has_any, mut input) = (false, input);
+        let result = loop {
+            self.allow(session);
+            let mut events = Vec::new();
+            let result = session.server.take(std::mem::take(&mut input), &mut events);
+            has_any |= !events.is_empty();
+            self.heed(session, events, shared);
+            if result.is_err() || !session.server.has_more() {
+                break result;
+            }
+        };
+        if session.server.is_in_request() && (!was_in_head || has_any) {
+            session.head = Some(Instant::now() + self.settings.client_header_timeout);
+        }
+        let Err(failure) = result else {
+            return true;
+        };
+        if failure.in_request {
+            self.log_none(0, shared);
+        }
+        self.tell_h2(shared, &failure.why);
+        let _ = session.flush(&mut self.stream);
+        false
+    }
+    /// Say how many requests may still come, and how many streams count that the client is done
+    /// with.
+    fn allow(&self, session: &mut Session) {
         let settings = &self.settings;
         let is_last = self.is_last
             || settings.keepalive_timeout.0.is_zero()
@@ -543,9 +570,8 @@ impl Connection {
         let is_done = |stream: &&Stream| matches!(stream.work, Work::Done(_));
         let done = session.streams.iter().filter(is_done).count();
         session.server.allow(left, done + self.link.left.get());
-        let was_in_head = session.server.is_in_request();
-        let result = session.server.take(input, &mut events);
-        let begins = session.server.is_in_request() && (!was_in_head || !events.is_empty());
+    }
+    fn heed(&mut self, session: &mut Session, events: Vec<Event>, shared: &mut Shared) {
         for event in events {
             match event {
                 Event::Request {
@@ -584,18 +610,6 @@ impl Connection {
                 }
             }
         }
-        if begins {
-            session.head = Some(Instant::now() + self.settings.client_header_timeout);
-        }
-        let Err(failure) = result else {
-            return true;
-        };
-        if failure.in_request {
-            self.log_none(0, shared);
-        }
-        self.tell_h2(shared, &failure.why);
-        let _ = session.flush(&mut self.stream);
-        false
     }
     fn tell_h2(&self, shared: &Shared, text: &str) {
         let whom = self.whom();

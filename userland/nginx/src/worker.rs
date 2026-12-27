@@ -59,7 +59,8 @@ pub struct Worker {
     is_accepting: bool,
     /// Whether it ends once its connections do.
     is_ending: bool,
-    /// Requests that go on without a client, by their tokens, and how many there were.
+    /// Requests that go on without a client, by their tokens, and how many there were. As they
+    /// count for worker_connections like a client does, there are never more of them than that.
     alone: HashMap<u64, Inner>,
     turns: u64,
     /// When to accept again after a failure.
@@ -431,7 +432,7 @@ impl Worker {
     fn go_on(&mut self, token: u64) {
         if token & ALONE != 0 {
             if let Entry::Occupied(mut own) = self.alone.entry(token) {
-                if own.get_mut().step(&self.shared.net, token) {
+                if own.get_mut().go_alone(&self.shared.net, token) {
                     own.remove();
                 }
             }

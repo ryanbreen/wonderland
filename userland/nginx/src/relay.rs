@@ -1405,13 +1405,6 @@ impl Relay {
         let start = self.frames.size;
         loop {
             self.read_on(x, self.most());
-            // The file of a cache has it anyway.
-            let largest = match self.is_storing() {
-                true => u64::MAX,
-                false => self.settings.proxy_max_temp_file_size,
-            };
-            // A part of what is in memory may still fit into the file.
-            let may_spill = self.is_buffered && self.spool.filed() < largest;
             if self.stage != Stage::Relay || self.spool.held() < self.most() {
                 return;
             }
@@ -1419,16 +1412,22 @@ impl Relay {
                 // There is more, and other connections have their turn.
                 return self.watch(Interest::Read);
             }
-            if !may_spill {
-                return self.watch(Interest::Nothing);
-            }
-            let folder = Rc::clone(&self.settings);
-            let folder = &folder.proxy_temp_path.0;
             if let Some((file, size)) = self.cache.as_mut().and_then(|own| own.whole(x)) {
                 if self.spool.leave_to(file, size).is_ok() {
                     continue;
                 }
             }
+            // The file of a cache has it anyway, unless the cache just gave it up.
+            let largest = match self.is_storing() {
+                true => u64::MAX,
+                false => self.settings.proxy_max_temp_file_size,
+            };
+            // A part of what is in memory may still fit into the file.
+            if !self.is_buffered || self.spool.filed() >= largest {
+                return self.watch(Interest::Nothing);
+            }
+            let folder = Rc::clone(&self.settings);
+            let folder = &folder.proxy_temp_path.0;
             match self.spool.spill(folder, largest) {
                 Ok(Some(path)) => {
                     let text = "an upstream response is buffered to a temporary file";
