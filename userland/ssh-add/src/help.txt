@@ -1,0 +1,23 @@
+Usage: ssh-add [OPTION...] [FILE...]
+  or:  ssh-add -T PUBLIC-KEY...
+Give private keys to ssh-agent(1), or show or remove the keys that it has. Without FILE,
+this takes ~/.ssh/id_rsa, ~/.ssh/id_ecdsa, and ~/.ssh/id_ed25519, as far as they are there.
+FILE can be - for standard input. A certificate in FILE-cert.pub goes along with the key.
+
+  -c            let the agent ask before each use of the keys
+  -t LIFE       let the agent forget the keys after this time: seconds, or numbers with
+                s, m, h, d, or w, as in 1h30m
+  -C            only the certificates, for adding or removing
+  -k            only the keys, and no certificates
+  -d            remove the keys of the files
+  -D            remove all keys
+  -l            list the fingerprints of all keys
+  -L            list all public keys
+  -E HASH       the hash of the fingerprints: sha256, which is usual, or md5
+  -T            test whether the agent can sign with these keys
+  -x            lock the agent with a password
+  -X            unlock it
+  -q            say nothing when all goes well
+  -v            say more about what is done; up to three times
+      --help     display this help and exit
+      --version  output version information and exit

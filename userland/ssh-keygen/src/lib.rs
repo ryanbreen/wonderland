@@ -9,13 +9,16 @@ mod make;
 mod options;
 mod show;
 
-use bu_ssh::{ask, file, log, Key, Kind};
+use bu_ssh::{
+    ask::{self, Secret},
+    file::{self, beside},
+    log, Key, Kind,
+};
 use options::{Options, Task};
 use std::{
     ffi::OsString,
     fs, io,
     io::{Read, Write},
-    ops::Deref,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -44,29 +47,12 @@ fn shown(text: &[u8]) -> String {
     log::shown(&String::from_utf8_lossy(text))
 }
 
-/// A passphrase, which does not stay in memory after this.
-pub struct Secret(Vec<u8>);
-impl Drop for Secret {
-    fn drop(&mut self) {
-        bu_sys::wipe(&mut self.0);
-    }
-}
-impl Deref for Secret {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        &self.0
-    }
-}
-/// Ask for a passphrase. None is for the end of the input.
-fn passphrase(prompt: &str) -> Option<Secret> {
-    ask::ask_or_read(prompt).map(Secret)
-}
 /// Ask twice for a new passphrase. None is for two answers that are not the same. Where the input
 /// ends counts as empty, but only without an answer before, and where nothing is lost with that:
 /// `bare` says that the key may be left without a passphrase so.
 fn new_passphrase(prompt: &str, bare: bool) -> Result<Option<Secret>> {
-    let one = passphrase(prompt);
-    let two = passphrase("Enter same passphrase again: ");
+    let one = ask::ask_or_read(prompt);
+    let two = ask::ask_or_read("Enter same passphrase again: ");
     match (one, two) {
         (Some(one), Some(two)) => Ok((*one == *two).then_some(one)),
         (None, None) if bare => Ok(Some(Secret(Vec::new()))),
@@ -104,12 +90,6 @@ fn named(options: &Options, prompt: &str) -> Result<PathBuf> {
         false => bu_sys::os_str(&answer).into(),
     })
 }
-/// The name of a file with something behind it.
-fn beside(file: &Path, more: &str) -> PathBuf {
-    let mut name = OsString::from(file);
-    name.push(more);
-    name.into()
-}
 
 /// The private key in a file, and the passphrase that opened it. `old` is the one of the command
 /// line, `prompt` asks for another one, and `failed` begins what is said about a file without a key.
@@ -144,7 +124,7 @@ fn load(
     let secret = match old {
         Some(old) => Secret(old.to_vec()),
         // The end of the input is no answer, and so none that fits.
-        None => passphrase(prompt).unwrap_or(Secret(Vec::new())),
+        None => ask::ask_or_read(prompt).unwrap_or(Secret(Vec::new())),
     };
     let key = own.open(&secret).map_err(|why| stop(&why))?;
     Ok((key, Some(secret)))

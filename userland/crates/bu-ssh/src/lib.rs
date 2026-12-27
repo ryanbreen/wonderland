@@ -9,7 +9,7 @@
 //! that key and calls `Unproven::accept`.
 #![forbid(unsafe_code)]
 
-mod agent;
+pub mod agent;
 pub mod algorithms;
 pub mod ask;
 pub mod certificate;

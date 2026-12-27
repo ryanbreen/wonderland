@@ -2,14 +2,49 @@
 use super::{
     derive::Maker,
     host::kind,
-    key::{Key, Shut},
-    Sealed,
+    key::{self, Key, Shut},
+    sealed, Sealed,
 };
 use std::{
+    ffi::OsString,
     fmt,
-    fs::Metadata,
+    fs::{self, Metadata},
+    io,
     os::unix::fs::{MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
 };
+
+/// The name of a file with something behind it.
+pub fn beside(file: &Path, more: &str) -> PathBuf {
+    let mut name = OsString::from(file);
+    name.push(more);
+    name.into()
+}
+/// A public key, and its comment if the file has one.
+pub type Public = (Vec<u8>, Option<Vec<u8>>);
+/// The public key that goes with the name of a file: the one in the file .pub beside it, the one
+/// in it, or the public half of the private key in it.
+pub fn public(file: &Path) -> io::Result<Option<Public>> {
+    let first = |text: &[u8]| {
+        let (key, comment) = key::lines(text).find_map(key::entry)?;
+        Some((key, Some(comment.to_vec())))
+    };
+    let own = fs::read(beside(file, ".pub")).ok();
+    if let Some(found) = own.and_then(|text| first(&text)) {
+        return Ok(Some(found));
+    }
+    let mut text = fs::read(file)?;
+    let found = first(&text).or_else(|| half(&text));
+    bu_sys::wipe(&mut text);
+    Ok(found)
+}
+/// The public half of a private key, as far as no passphrase hides it.
+pub fn half(text: &[u8]) -> Option<Public> {
+    Some(match Key::read(text, None) {
+        Ok(key) => (key.public().to_vec(), key.comment().map(<[u8]>::to_vec)),
+        Err(_) => (sealed::public(text)?, None),
+    })
+}
 
 const BAR: &str = "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@";
 /// What to say about a key of the user that others can read, or None for one that they cannot.
@@ -70,6 +105,7 @@ impl File {
             maker: None,
         }
     }
+
     /// The key of a file that nothing locks.
     pub fn key(&self) -> Result<Key, Stuck> {
         Key::read(&self.text, None).map_err(|why| match (why, &self.sealed) {

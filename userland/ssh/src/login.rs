@@ -12,9 +12,9 @@ use crate::{
 use bu_ssh::{
     certificate::Certificate,
     config::shown,
-    file::{open_to_others, File, Stuck},
+    file::{self, open_to_others, File, Stuck},
     key::{self, title},
-    rsa_bits, sealed, Agent, Asked, Error, Key, Line, Login, Method,
+    rsa_bits, Agent, Asked, Error, Key, Line, Login, Method,
 };
 use std::{
     fs,
@@ -277,13 +277,7 @@ impl Entrance<'_> {
             bu_sys::wipe(&mut text);
             key
         };
-        // A file of OpenSSH has the public key in the clear, beside the private one.
-        let inside = |path: &Path| {
-            let mut text = fs::read(path).ok()?;
-            let key = sealed::public(&text);
-            bu_sys::wipe(&mut text);
-            key
-        };
+
         let certified = |path: &Path| read(path).filter(|key| Certificate::is(key));
         let mut files: Vec<Identity> = Vec::new();
         let certificates: Vec<Vec<u8>> = settings
@@ -299,11 +293,8 @@ impl Entrance<'_> {
             let Some(path) = own(path) else { continue };
             let name = path.display().to_string();
             // A file with only the public key stands for one that the agent has.
-            let beside = |end: &str| PathBuf::from(format!("{name}{end}"));
-            let public = read(&beside(".pub"))
-                .or_else(|| read(&path))
-                .or_else(|| inside(&path))
-                .filter(|key| key::plain(key));
+            let public = file::public(&path).ok().flatten();
+            let public = public.map(|(key, _)| key).filter(|key| key::plain(key));
             if !path.exists() && public.is_none() {
                 let line = format!("no such identity: {name}: No such file or directory");
                 log::at(if explicit { Level::Error } else { Level::Debug }, &line);
@@ -311,7 +302,8 @@ impl Entrance<'_> {
             }
             // The certificate comes ahead of its key.
             let own = certificates.iter().cloned();
-            let own = own.chain(certified(&beside("-cert.pub"))).filter(|one| {
+            let beside = certified(&file::beside(&path, "-cert.pub"));
+            let own = own.chain(beside).filter(|one| {
                 let key = Certificate::read(one).map(|one| one.key);
                 public.is_none() || key.ok() == public
             });

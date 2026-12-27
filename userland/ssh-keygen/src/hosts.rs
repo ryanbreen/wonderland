@@ -82,7 +82,7 @@ impl Hosts {
                 return Err(io::ErrorKind::ResourceBusy.into());
             }
             match fs::remove_file(&old) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
                 _ => fs::hard_link(&self.file, &old),
             }
         });

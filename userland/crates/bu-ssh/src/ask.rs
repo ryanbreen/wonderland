@@ -12,6 +12,7 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{self, ErrorKind, Read, Write},
+    ops::Deref,
     os::fd::AsFd,
     process::{Command, Stdio},
     time::Duration,
@@ -20,14 +21,28 @@ use std::{
 /// The longest answer. The buffer never grows, so that no copy of a secret stays behind.
 const MOST: usize = 4096;
 
+/// An answer, or something else that does not stay in memory after this.
+pub struct Secret(pub Vec<u8>);
+impl Drop for Secret {
+    fn drop(&mut self) {
+        bu_sys::wipe(&mut self.0);
+    }
+}
+impl Deref for Secret {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 /// Ask, and give the line that comes back. `shown` lets the user see what the keys do. None means
 /// that nobody can be asked.
 pub fn ask(prompt: &str, shown: bool) -> Option<Vec<u8>> {
     asked(prompt, shown, false)
 }
 /// Ask for a passphrase. Without a terminal and without a program that asks, standard input has it.
-pub fn ask_or_read(prompt: &str) -> Option<Vec<u8>> {
-    asked(prompt, false, true)
+pub fn ask_or_read(prompt: &str) -> Option<Secret> {
+    asked(prompt, false, true).map(Secret)
 }
 fn asked(prompt: &str, shown: bool, reads: bool) -> Option<Vec<u8>> {
     let set = |name: &str| env::var_os(name).filter(|value| !value.is_empty());

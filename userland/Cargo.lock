@@ -6647,6 +6647,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ssh-add"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
+ "bu-ssh",
+ "bu-sys",
+]
+
+[[package]]
+name = "ssh-agent"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
+ "bu-ssh",
+ "bu-sys",
+]
+
+[[package]]
 name = "ssh-keygen"
 version = "0.1.0"
 dependencies = [

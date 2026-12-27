@@ -3,13 +3,13 @@ use bu_sys::socket;
 use std::{
     fs, io,
     os::{
-        fd::{AsFd, BorrowedFd},
+        fd::{AsFd, BorrowedFd, OwnedFd},
         unix::{
             fs::{FileTypeExt, MetadataExt, PermissionsExt},
             net::{UnixListener, UnixStream},
         },
     },
-    path::{Path, PathBuf},
+    path::{absolute, Path, PathBuf},
 };
 
 /// A socket that listens. Its file goes away with this.
@@ -51,8 +51,21 @@ impl Door {
         socket.set_nonblocking(true)?;
         Ok(Self {
             socket,
-            path: path.to_owned(),
+            // The user of this can change its folder.
+            path: absolute(path).unwrap_or_else(|_| path.to_owned()),
             own: number_of(path),
+        })
+    }
+    /// A socket that listens already, whose file is someone else's.
+    pub fn given(socket: OwnedFd) -> io::Result<Self> {
+        let socket = UnixListener::from(socket);
+        // This is an error for what is no socket.
+        socket.local_addr()?;
+        socket.set_nonblocking(true)?;
+        Ok(Self {
+            socket,
+            path: PathBuf::new(),
+            own: None,
         })
     }
     /// The next one who wants in, or None for someone who is another user.

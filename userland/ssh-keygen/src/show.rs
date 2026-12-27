@@ -1,8 +1,9 @@
 //! Public keys as people compare them: fingerprints, their pictures, words, and records of DNS.
 use crate::{beside, fatal, options::Options, print, shown, wanted, why, Result};
 use bu_ssh::{
+    file,
     key::{self, title, Print},
-    log, sealed, Key, Kind,
+    log, Kind,
 };
 use std::{
     fs,
@@ -58,25 +59,26 @@ fn read(file: &Path) -> io::Result<Vec<u8>> {
 }
 /// All public keys of a file.
 fn all(options: &Options) -> Result<Vec<Found>> {
-    let file = wanted(options)?;
-    let name = match file.as_os_str() == "-" {
+    let path = wanted(options)?;
+    let name = match path.as_os_str() == "-" {
         true => "(stdin)".to_owned(),
-        false => file.display().to_string(),
+        false => path.display().to_string(),
     };
     if name != "(stdin)" {
-        if let Err(error) = file.metadata() {
+        if let Err(error) = path.metadata() {
             return Err(fatal(&format!("ssh-keygen: {name}: {}", why(&error))));
         }
         // Beside a private key is the file of its public one.
-        let public = beside(&file, ".pub");
-        if let Some(mut found) = fs::read(&public).ok().and_then(|text| first(&text)) {
+        let public = beside(&path, ".pub");
+        let own = fs::read(&public).ok();
+        if let Some(mut found) = own.and_then(|text| key::lines(&text).find_map(self::found)) {
             if found.note.is_empty() {
                 found.note = public.display().to_string();
             }
             return Ok(vec![found]);
         }
     }
-    let mut text = read(&file).unwrap_or_default();
+    let mut text = read(&path).unwrap_or_default();
     let mut found = Vec::new();
     for (at, line) in text.split(|b| *b == b'\n').enumerate() {
         let line = line.trim_ascii_start();
@@ -94,7 +96,12 @@ fn all(options: &Options) -> Result<Vec<Found>> {
         }
     }
     if found.is_empty() {
-        found.extend(private(&text));
+        let none = || "no comment".to_owned();
+        let own = file::half(&text);
+        found.extend(own.map(|(key, comment)| Found {
+            key,
+            note: comment.map_or_else(none, |own| shown(&own)),
+        }));
     }
     bu_sys::wipe(&mut text);
     match found.is_empty() {
@@ -102,35 +109,11 @@ fn all(options: &Options) -> Result<Vec<Found>> {
         false => Ok(found),
     }
 }
-/// The public half of a private key, as far as no passphrase hides it.
-fn private(text: &[u8]) -> Option<Found> {
-    let none = || "no comment".to_owned();
-    Some(match Key::read(text, None) {
-        Ok(key) => Found {
-            key: key.public().to_vec(),
-            note: key.comment().map_or_else(none, shown),
-        },
-        Err(_) => Found {
-            key: sealed::public(text)?,
-            note: none(),
-        },
-    })
-}
-/// The first public key of a text.
-pub fn first(text: &[u8]) -> Option<Found> {
-    key::lines(text).find_map(found)
-}
-/// The public key that goes with the name of a file: the one beside it, or the one in it.
+/// The public key that goes with the name of a file.
 pub fn public(file: &Path) -> Result<Option<Vec<u8>>> {
-    let own = fs::read(beside(file, ".pub")).ok();
-    if let Some(found) = own.and_then(|text| first(&text)) {
-        return Ok(Some(found.key));
-    }
-    let mut text = fs::read(file)
+    let found = file::public(file)
         .map_err(|error| fatal(&format!("ssh-keygen: {}: {}", file.display(), why(&error))))?;
-    let found = first(&text).or_else(|| private(&text));
-    bu_sys::wipe(&mut text);
-    Ok(found.map(|found| found.key))
+    Ok(found.map(|(key, _)| key))
 }
 
 pub fn prints(options: &Options) -> Result<()> {

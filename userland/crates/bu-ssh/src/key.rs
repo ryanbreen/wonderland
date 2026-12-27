@@ -368,6 +368,13 @@ pub fn bits(key: &[u8]) -> usize {
 /// What the messages of ssh(1) and sshd(8) call a kind of key.
 pub fn title(key: &[u8]) -> &'static str {
     let name = Fields(key).string().unwrap_or_default();
+    // An agent of others can have keys that are in hardware.
+    if name.starts_with(b"sk-") {
+        return match name.starts_with(b"sk-ssh-ed25519") {
+            true => "ED25519-SK",
+            false => "ECDSA-SK",
+        };
+    }
     match (
         Kind::named(certificate::plain(name)),
         name.ends_with(MARK.as_bytes()),
