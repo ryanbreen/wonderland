@@ -3,18 +3,27 @@
 //! on the main thread because the child is a fork of this process.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn main() -> std::io::Result<()> {
-    use bu_sys::{accounts::lock_whole_file, procinfo::record_lock_owner, shell};
+    use bu_sys::{
+        accounts::{lock_whole_file, try_lock_whole_file},
+        procinfo::record_lock_owner,
+        shell,
+    };
     use std::os::fd::AsFd;
 
     let path = std::env::temp_dir().join(format!("bu-sys-pwd-lock-{}", std::process::id()));
     let file = std::fs::File::create(&path)?;
     let parent = std::process::id() as i32;
-    // 0: the child saw the expected owner; 1: another owner; 2: the probe failed.
+    // 0: the child saw the expected owner, and could take the lock only without one;
+    // 1: something else; 2: the probe failed.
     let probe = |expected: Option<i32>| -> std::io::Result<i32> {
         match shell::fork()? {
             shell::Fork::Child => {
                 let code = match record_lock_owner(file.as_fd()) {
-                    Ok(owner) if owner == expected => 0,
+                    Ok(owner) if owner == expected => match try_lock_whole_file(file.as_fd()) {
+                        Ok(taken) if taken == owner.is_none() => 0,
+                        Ok(_) => 1,
+                        Err(_) => 2,
+                    },
                     Ok(_) => 1,
                     Err(_) => 2,
                 };

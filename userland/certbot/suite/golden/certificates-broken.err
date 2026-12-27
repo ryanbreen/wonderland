@@ -1,0 +1,3 @@
+Saving debug log to /work/logs/letsencrypt.log
+Renewal configuration file /work/etc/renewal/old.test.conf produced an unexpected error: target /work/etc/archive/old.test/cert7.pem of symlink etc/live/old.test/cert.pem does not exist. Skipping.
+Renewal configuration file /work/etc/renewal/words.test.conf produced an unexpected error: error parsing /work/etc/renewal/words.test.conf. Skipping.

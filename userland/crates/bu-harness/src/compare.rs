@@ -70,7 +70,7 @@ pub fn check(
     }
     // These commands print canonical paths. Require the exact case root
     // in place of the capture container's private working directory.
-    if ["partprobe", "mount", "sudo", "sudoedit"]
+    if ["partprobe", "mount", "sudo", "sudoedit", "certbot"]
         .iter()
         .any(|name| binary.ends_with(name))
     {

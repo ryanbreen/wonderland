@@ -14,6 +14,7 @@ pub mod des;
 pub mod dh;
 pub mod ec;
 pub mod edwards;
+pub mod fresh;
 pub mod gcm;
 pub mod locked;
 pub mod mlkem;

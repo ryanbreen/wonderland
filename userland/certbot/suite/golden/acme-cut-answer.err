@@ -1,0 +1,3 @@
+Saving debug log to /work/logs/letsencrypt.log
+failed to parse fullchain into cert and chain: less than 2 certificates in chain
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /work/logs/letsencrypt.log or re-run Certbot with -v for more details.

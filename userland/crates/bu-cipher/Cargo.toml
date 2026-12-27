@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-hash = { path = "../bu-hash" }
+bu-num = { path = "../bu-num" }
 bu-sys = { path = "../bu-sys" }
 
 [lints]
