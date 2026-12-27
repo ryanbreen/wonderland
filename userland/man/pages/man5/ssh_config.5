@@ -90,7 +90,8 @@ Connect from an address of this network interface.
 .TP
 .B ConnectTimeout
 How long to wait for the connection and the first steps of the protocol, in seconds or as in 1m30s. The time that you take
-to answer a question does not count. Without ConnectTimeout, the system's limit counts.
+to answer a question does not count. Without ConnectTimeout, the system's limit counts. When a host has several addresses,
+the next one starts a quarter of a second after one that does not answer, and the first connection counts.
 .TP
 .B ConnectionAttempts
 How often to try, once a second. It is 1 otherwise.

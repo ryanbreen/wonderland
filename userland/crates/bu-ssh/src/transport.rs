@@ -297,7 +297,12 @@ impl<S: Read + Write> Transport<S> {
             let line = line.strip_suffix(b"\r").unwrap_or(line);
             if line.starts_with(b"SSH-") {
                 if !line.starts_with(b"SSH-2.0-") && !line.starts_with(b"SSH-1.99-") {
-                    return Err(Error::Foreign);
+                    let number = line[4..].split(|b| *b == b'.').next().unwrap_or_default();
+                    let number = str::from_utf8(number)
+                        .ok()
+                        .and_then(|text| text.parse().ok());
+                    let other = number.filter(|number| *number != 2);
+                    return Err(other.map_or(Error::Foreign, Error::Version));
                 }
                 self.versions[1 - own] = line.to_vec();
                 self.from += end + 1;

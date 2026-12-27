@@ -35,11 +35,11 @@ pub struct How {
 const DEEP: usize = 64;
 /// The rights that a copy can have. A program that runs with the rights of its owner is not one
 /// once someone else owns the copy.
-const RIGHTS: u32 = 0o777;
+pub const RIGHTS: u32 = 0o777;
 /// Those of a folder. In one that everybody can write to, nobody removes the files of others.
-const FOLDER: u32 = 0o1777;
+pub const FOLDER: u32 = 0o1777;
 /// What this program needs in a folder that it fills.
-const OWN: u32 = 0o700;
+pub const OWN: u32 = 0o700;
 
 type Halves<'a> = (Download<'a, crate::pipe::Pipe>, Attributes);
 
@@ -55,7 +55,7 @@ fn times(known: &Attributes) -> Option<FileTimes> {
     Some(times.set_modified(time(modified)))
 }
 /// What the server is to know of a file of this computer.
-fn kept(status: &fs::Metadata) -> Attributes {
+pub fn kept(status: &fs::Metadata) -> Attributes {
     let time = |time: i64| u32::try_from(time.max(0)).unwrap_or(u32::MAX);
     let rights = if status.is_dir() { FOLDER } else { RIGHTS };
     Attributes {
@@ -66,7 +66,7 @@ fn kept(status: &fs::Metadata) -> Attributes {
 }
 /// The rights of a new folder without those that were there only until its files were, if there are
 /// such. umask has taken its part of `now` already.
-fn less(now: u32, wanted: u32) -> Option<u32> {
+pub fn less(now: u32, wanted: u32) -> Option<u32> {
     let added = OWN & !wanted;
     (added != 0).then_some(now & 0o7777 & !added)
 }
@@ -823,7 +823,7 @@ fn ends(server: &mut Server, path: &[u8], end: &End) -> Result<bool> {
     }
     Ok(size == Some(end.arrived))
 }
-fn fits(deep: usize) -> bool {
+pub fn fits(deep: usize) -> bool {
     if deep > DEEP {
         say(&format!("Maximum directory depth exceeded: {DEEP} levels"));
     }

@@ -165,9 +165,14 @@ fn foreign(from: &Peer, error: &Error) -> Exit {
             log::error("Connection timed out during banner exchange");
             log::error(&format!("Connection to {name} timed out"));
         }
-        Error::Foreign => log::error(&format!(
-            "banner exchange: Connection to {name}: could not read protocol version"
-        )),
+        Error::Foreign | Error::Version(_) => {
+            if let Error::Version(theirs) = error {
+                log::error(&format!("Protocol major versions differ: 2 vs. {theirs}"));
+            }
+            log::error(&format!(
+                "banner exchange: Connection to {name}: could not read protocol version"
+            ));
+        }
         error => {
             if let (Error::Io(error), Some(_)) = (error, from.address) {
                 let why = bu_diag::file_error(error);
