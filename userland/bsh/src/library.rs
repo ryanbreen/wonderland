@@ -60,7 +60,7 @@ fn name_of(vm: &mut Vm, c: &Call, what: &str) -> Res<Bytes> {
     system_text(vm, v, what)
 }
 /// The elements of an array.
-fn elements(vm: &mut Vm, v: Value) -> Res<Vec<Value>> {
+pub fn elements(vm: &mut Vm, v: Value) -> Res<Vec<Value>> {
     let Value::Obj(o) = v else {
         return Ok(Vec::new());
     };
@@ -591,9 +591,12 @@ pub fn install(shell: &Rc<Shell>, vm: &mut Vm) {
     session(shell, vm);
     console(shell, vm);
     for name in vm.variable_names() {
-        let v = vm.variable(&name).filter(|_| !before.contains(&name));
-        if let Some(v) = v {
-            shell.given.borrow_mut().insert(name, vm.keep(v));
+        let known = match before.contains(&name) {
+            true => &shell.language,
+            false => &shell.given,
+        };
+        if let Some(v) = vm.variable(&name) {
+            known.borrow_mut().insert(name, vm.keep(v));
         }
     }
     let own = shell.clone();
