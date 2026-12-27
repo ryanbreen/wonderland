@@ -6,6 +6,9 @@ head \- read the beginning of a file or stream
 .SH DESCRIPTION
 Print ten lines from each input unless given a count. A dash or no file
 selects standard input.
+.PP
+What follows the lines or bytes in a file is left for the next program that reads the same
+input. A pipe is read 8 KiB at a time for \-n, so the rest of the last 8 KiB is gone.
 .SH OPTIONS
 .TP
 .B \-n N, \-c N
@@ -27,6 +30,11 @@ head -n -2 notes
 Print the first five lines of each file.
 .EX
 head \-n 5 *.txt
+.EE
+.PP
+Print the first line, and count the lines after it.
+.EX
+(head \-n 1; wc \-l) < table.csv
 .EE
 .SH SEE ALSO
 tail(1)

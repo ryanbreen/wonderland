@@ -110,7 +110,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     );
                 };
                 special = s.starts_with('-');
-                let digits = s.strip_prefix(['-', '+']).unwrap_or(s);
+                // As strtoumax(3) reads a number, blanks and a plus can come first.
+                let amount = s.strip_prefix('-').unwrap_or(s);
+                let digits = amount.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+                let digits = digits.strip_prefix('+').unwrap_or(digits);
                 count = match digits.parse::<usize>().ok().or_else(|| {
                     match bu_fmt::BlockSize::parse(digits) {
                         Some(bu_fmt::BlockSize::Fixed(n, _)) => {
@@ -132,7 +135,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Some(n) => n,
                     None => {
                         let unit = if bytes { "bytes" } else { "lines" };
-                        return diag.error(format!("invalid number of {unit}: ‘{s}’"), 1);
+                        return diag.error(format!("invalid number of {unit}: ‘{amount}’"), 1);
                     }
                 };
             }
@@ -196,17 +199,30 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             // Without its last part, a file is read up to the end that it has now, so that one
             // to which the output goes does not grow without end.
             let mut limit = u64::MAX;
-            if special {
-                let meta = input.metadata()?;
-                if meta.is_file() && meta.len() != 0 {
-                    limit = meta.len().saturating_sub(input.stream_position()?);
+            let meta = input.metadata()?;
+            let (mut special, mut bytes, mut left) = (special, bytes, count);
+            if special && meta.is_file() && meta.len() != 0 {
+                let start = input.stream_position()?;
+                limit = meta.len().saturating_sub(start);
+                // In a large file, the last part is found from the end, and what is before it
+                // is so many bytes. A small one can be a device's, with less in it than it says.
+                if limit > PIECE as u64 {
+                    let end = match bytes {
+                        true => Ok(meta.len().saturating_sub(count as u64).max(start)),
+                        false => before_last(input, start, meta.len(), delimiter, count),
+                    };
+                    input.seek(SeekFrom::Start(start))?;
+                    // One that ends early is read as a pipe is.
+                    if let Ok(end) = end {
+                        (special, bytes, left) = (false, true, (end - start) as usize);
+                    }
                 }
             }
             let mut text = (&*input).take(limit);
-            let mut left = count;
             let mut unused = 0;
-            // Often the first lines of a file are all that is asked for.
-            let mut size = 1 << 15;
+            // Often the first lines of a file are all that is asked for. What is read from a
+            // pipe is gone for the next reader, so little is, and as much as in the reference.
+            let mut size = if meta.is_file() { 1 << 15 } else { 1 << 13 };
             let mut buf = Vec::new();
             while special || left > 0 {
                 // A pipe cannot take bytes back, so a byte count stops at its end.
@@ -226,7 +242,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         break;
                     }
                 };
-                size = PIECE;
+                if special || meta.is_file() {
+                    size = PIECE;
+                }
                 if special {
                     buf.truncate(block);
                     buf = last.add(std::mem::take(&mut buf), out)?;
@@ -267,7 +285,7 @@ use std::{
     collections::VecDeque,
     ffi::OsStr,
     fs::File,
-    io::{self, Read, Seek, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
 };
 /// How much is read at a time.
 const PIECE: usize = 1 << 16;
@@ -355,6 +373,36 @@ impl Last {
         }
         Ok(left)
     }
+}
+/// Where the last lines of the text between two places in a file begin.
+fn before_last(
+    mut file: &File,
+    start: u64,
+    end: u64,
+    delimiter: u8,
+    count: usize,
+) -> io::Result<u64> {
+    let mut buf = vec![0; PIECE];
+    let mut at = end;
+    let mut left = count;
+    while at > start {
+        let text = &mut buf[..PIECE.min((at - start) as usize)];
+        at -= text.len() as u64;
+        file.seek(SeekFrom::Start(at))?;
+        file.read_exact(text)?;
+        if at + text.len() as u64 == end {
+            // The end of the last line is not between two lines.
+            left = left.saturating_add(usize::from(text.last() == Some(&delimiter)));
+            if left == 0 {
+                return Ok(end);
+            }
+        }
+        match bu_bytes::nth_last_byte(text, delimiter, left) {
+            Ok(place) => return Ok(at + place as u64 + 1),
+            Err(passed) => left -= passed,
+        }
+    }
+    Ok(start)
 }
 fn label(file: &OsStr) -> String {
     if file == "-" {
