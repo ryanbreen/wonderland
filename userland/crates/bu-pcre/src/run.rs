@@ -212,8 +212,9 @@ pub fn search<'t>(
             Some(at) => earliest = at,
             None => return Ok(None),
         }
-    } else if let Some((literal, bound)) = &re.required {
-        let mut at = offset;
+    }
+    if let Some((literal, bound)) = &re.required {
+        let mut at = earliest;
         if let ([class::Part::Literal(c)], class::Fold::None) = (&literal.parts[..], literal.fold) {
             // No other character has a byte of ASCII in it.
             if c.is_ascii() {
@@ -232,7 +233,7 @@ pub fn search<'t>(
             }
             at += c.width();
         }
-        earliest = at.saturating_sub(*bound).max(offset);
+        earliest = at.saturating_sub(*bound).max(earliest);
         while !charset.is_boundary(text, earliest) {
             earliest += 1;
         }

@@ -144,6 +144,10 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
     let lone = firsts.next().filter(|_| firsts.next().is_none());
     let plain = !special && not_empty == Empty::Nowhere;
     let straight = plain.then(|| Straight::new(&branches, p.charset)).flatten();
+    // A search for the text at the start finds what is in it. Each character before the
+    // literal counts as four bytes.
+    let text = straight.as_ref().and_then(|quick| quick.text.as_ref());
+    let texted = text.map_or(0, |text| 4 * text.chars);
     Ok(Regex {
         charset: p.charset,
         straight,
@@ -151,7 +155,7 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
         groups,
         names,
         required: required
-            .filter(|_| !p.verbs)
+            .filter(|&(.., bound)| !p.verbs && bound >= texted)
             .map(|(c, fold, bound)| (Set::new(vec![Part::Literal(c)], false, fold), bound)),
         starts,
         lone,

@@ -40,17 +40,21 @@ pub struct Straight {
 pub struct Text {
     bytes: Vec<u8>,
     rare: usize,
+    /// How many characters it has.
+    pub chars: usize,
 }
 impl Text {
     /// The text that STEPS start with.
     fn new(steps: &[Step], charset: Charset) -> Option<Self> {
         let mut bytes = Vec::new();
+        let mut chars = 0;
         for step in steps {
             let Step::Char(set, 1, 1) = step else { break };
             let ([Part::Literal(c)], false, Fold::None) = (&set.parts[..], set.inverted, set.fold)
             else {
                 break;
             };
+            chars += 1;
             match charset {
                 Charset::Bytes => bytes.push(*c as u8),
                 Charset::Utf8 => bytes.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
@@ -60,7 +64,7 @@ impl Text {
         let common = b" etaoinsrhldcumfpgwybvk0123456789";
         let rank = |b: &u8| common.iter().position(|c| c == b).unwrap_or(common.len());
         let rare = (0..bytes.len()).max_by_key(|&i| rank(&bytes[i]))?;
-        (bytes.len() > 1).then_some(Self { bytes, rare })
+        (bytes.len() > 1).then_some(Self { bytes, rare, chars })
     }
     /// The first place of it at FROM or later.
     pub fn find(&self, text: &[u8], from: usize) -> Option<usize> {
