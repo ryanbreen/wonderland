@@ -24,15 +24,7 @@ pub enum Key<'a> {
 }
 
 fn hash(bits: usize, parts: &[&[u8]]) -> Vec<u8> {
-    let (name, length) = match bits {
-        160 => ("sha1", None),
-        _ => ("sha2", Some(bits)),
-    };
-    let mut h = bu_hash::new(name, length).unwrap();
-    for part in parts {
-        h.update(part);
-    }
-    h.finish()
+    crate::hash(bits, &parts.concat())
 }
 
 impl Key<'_> {
@@ -99,7 +91,8 @@ fn rsa(n: &[u8], e: &[u8], message: &[u8], sig: &[u8], bits: usize, pss: bool) -
     ct_eq(&em, &pkcs1(bits, &digest, em.len()))
 }
 
-/// The entire DigestInfo and its padding (RFC 8017 §9.2), for a hash of SHA-2 or SHA-1.
+/// The entire DigestInfo and its padding (RFC 8017 §9.2), for a hash of SHA-2 or SHA-1. The two
+/// hashes of old TLS stand there without a DigestInfo (RFC 2246 section 4.7).
 pub fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
     let last = match bits {
         224 => 4,
@@ -113,9 +106,12 @@ pub fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
         _ => &sha2,
     };
     let (named, len) = (name.len() as u8, digest.len() as u8);
-    let mut info = vec![0x30, 8 + named + len, 0x30, 4 + named, 6, named];
-    info.extend(name);
-    info.extend([5, 0, 4, len]);
+    let mut info = Vec::new();
+    if bits != crate::PAIR {
+        info.extend([0x30, 8 + named + len, 0x30, 4 + named, 6, named]);
+        info.extend(name);
+        info.extend([5, 0, 4, len]);
+    }
     info.extend(digest);
     let mut want = vec![0xff; size - info.len()];
     want[..2].copy_from_slice(&[0, 1]);

@@ -1,5 +1,6 @@
 //! The record layers of TLS 1.3 (RFC 8446 sections 5 and 7) and of TLS 1.2
-//! with AEAD ciphers (RFC 5246 section 6.2.3.3, RFC 5288, and RFC 7905) or CBC.
+//! with AEAD ciphers (RFC 5246 section 6.2.3.3, RFC 5288, and RFC 7905) or CBC, and
+//! those of TLS 1.1 and 1.0, which have CBC alone (RFC 4346 and RFC 2246).
 //! The inputs are at most one TLS record.
 use super::cbc::Cbc;
 use super::wait::fill;
@@ -17,6 +18,22 @@ pub(super) struct Suite {
     /// The bits of the hash of each record's HMAC, or 0 with an AEAD.
     pub(super) mac: usize,
     pub(super) by: By,
+    pub(super) version: Version,
+}
+impl Suite {
+    /// The same as this version of TLS has it, if it does. Those before 1.2 have only the suites
+    /// with SHA-1, and the same two hashes for all that has to do with keys.
+    pub(super) fn under(self, version: Version) -> Option<Self> {
+        if version == self.version {
+            return Some(self);
+        }
+        let fits = version < Version::Tls12 && self.mac == 160;
+        fits.then_some(Self {
+            version,
+            bits: PAIR,
+            ..self
+        })
+    }
 }
 /// How two sides come to a secret.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,16 +59,35 @@ pub(super) enum Kind {
     /// AES again, in the mode of RFC 6655.
     Ccm128,
     Ccm256,
+    /// The same with tags of 8 bytes. These and Camellia go out only by name.
+    Short128,
+    Short256,
+    Camellia128,
+    Camellia256,
 }
 impl Kind {
     pub(super) fn key(self) -> usize {
         match self {
-            Self::Aes128 | Self::Ccm128 => 16,
+            Self::Aes128 | Self::Ccm128 | Self::Short128 | Self::Camellia128 => 16,
             _ => 32,
         }
     }
     pub(super) fn ccm(self) -> bool {
-        matches!(self, Self::Ccm128 | Self::Ccm256)
+        matches!(self, Self::Ccm128 | Self::Ccm256) || self.tag() == 8
+    }
+    pub(super) fn camellia(self) -> bool {
+        matches!(self, Self::Camellia128 | Self::Camellia256)
+    }
+    /// The bytes of the tag of a record, with an AEAD.
+    pub(super) fn tag(self) -> usize {
+        match self {
+            Self::Short128 | Self::Short256 => 8,
+            _ => 16,
+        }
+    }
+    /// Whether it is for a user who names it, and never for one who names a group of ciphers.
+    pub(super) fn rare(self) -> bool {
+        self.camellia() || self.tag() == 8
     }
     /// The part of the nonce that comes from the keys in TLS 1.2. The rest
     /// is in each record.
@@ -64,7 +100,11 @@ impl Kind {
     }
 }
 const fn suite(id: u16, kind: Kind, bits: usize) -> Suite {
-    aead(id, kind, bits, By::Apart)
+    let own = aead(id, kind, bits, By::Apart);
+    Suite {
+        version: Version::Tls13,
+        ..own
+    }
 }
 const fn aead(id: u16, kind: Kind, bits: usize, by: By) -> Suite {
     Suite {
@@ -73,6 +113,7 @@ const fn aead(id: u16, kind: Kind, bits: usize, by: By) -> Suite {
         bits,
         mac: 0,
         by,
+        version: Version::Tls12,
     }
 }
 /// With CBC, and with this HMAC.
@@ -83,20 +124,23 @@ const fn cbc(id: u16, kind: Kind, mac: usize, by: By) -> Suite {
         bits: if mac == 384 { 384 } else { 256 },
         mac,
         by,
+        version: Version::Tls12,
     }
 }
 pub(super) const AES: Suite = suite(0x1301, Kind::Aes128, 256);
 /// The TLS 1.3 suites (RFC 8446 appendix B.4), in the order of preference.
-pub(super) const MODERN: [Suite; 4] = [
+pub(super) const MODERN: [Suite; 5] = [
     suite(0x1302, Kind::Aes256, 384),
     suite(0x1303, Kind::ChaCha, 256),
     AES,
     suite(0x1304, Kind::Ccm128, 256),
+    suite(0x1305, Kind::Short128, 256),
 ];
 /// The TLS 1.2 suites (RFC 5246 appendix A.5, RFC 5288, RFC 5289, RFC 6655, RFC 7251,
 /// RFC 7905, and RFC 8422 section 6). First comes what keeps past connections closed, and then
-/// CBC and the server's own key.
-pub(super) const OLDER: [Suite; 37] = [
+/// CBC and the server's own key. At the end are those that only a user who names them gets, with
+/// short tags and with Camellia (RFC 5932 and RFC 6367).
+pub(super) const OLDER: [Suite; 55] = [
     aead(0xc02c, Kind::Aes256, 384, By::Ecdsa),
     aead(0xc030, Kind::Aes256, 384, By::Curve),
     aead(0x009f, Kind::Aes256, 384, By::Field),
@@ -134,6 +178,24 @@ pub(super) const OLDER: [Suite; 37] = [
     cbc(0xc020, Kind::Aes256, 160, By::Password),
     cbc(0xc01e, Kind::Aes128, 160, By::PasswordRsa),
     cbc(0xc01d, Kind::Aes128, 160, By::Password),
+    aead(0xc0af, Kind::Short256, 256, By::Ecdsa),
+    aead(0xc0ae, Kind::Short128, 256, By::Ecdsa),
+    aead(0xc0a3, Kind::Short256, 256, By::Field),
+    aead(0xc0a2, Kind::Short128, 256, By::Field),
+    aead(0xc0a1, Kind::Short256, 256, By::Rsa),
+    aead(0xc0a0, Kind::Short128, 256, By::Rsa),
+    cbc(0xc073, Kind::Camellia256, 384, By::Ecdsa),
+    cbc(0xc077, Kind::Camellia256, 384, By::Curve),
+    cbc(0x00c4, Kind::Camellia256, 256, By::Field),
+    cbc(0xc072, Kind::Camellia128, 256, By::Ecdsa),
+    cbc(0xc076, Kind::Camellia128, 256, By::Curve),
+    cbc(0x00be, Kind::Camellia128, 256, By::Field),
+    cbc(0x0088, Kind::Camellia256, 160, By::Field),
+    cbc(0x0045, Kind::Camellia128, 160, By::Field),
+    cbc(0x00c0, Kind::Camellia256, 256, By::Rsa),
+    cbc(0x00ba, Kind::Camellia128, 256, By::Rsa),
+    cbc(0x0084, Kind::Camellia256, 160, By::Rsa),
+    cbc(0x0041, Kind::Camellia128, 160, By::Rsa),
 ];
 
 /// The proof that a side knows a secret and saw these messages (RFC 8446
@@ -159,8 +221,17 @@ pub(super) fn derive(bits: usize, key: &[u8], name: &[u8], messages: &[u8]) -> V
     label(bits, key, name, &hash(bits, messages), bits / 8)
 }
 
-/// The pseudorandom function of TLS 1.2 (RFC 5246 section 5).
+/// The pseudorandom function of TLS 1.2 (RFC 5246 section 5), or the older one, which combines
+/// one of MD5 with one of SHA-1, each with a half of the secret (RFC 2246 section 5).
 pub(super) fn prf(bits: usize, secret: &[u8], name: &[u8], seed: &[u8], size: usize) -> Vec<u8> {
+    if bits == PAIR {
+        // With an odd size, both have the byte in the middle.
+        let half = secret.len().div_ceil(2);
+        let mut out = prf(128, &secret[..half], name, seed, size);
+        let other = prf(160, &secret[secret.len() - half..], name, seed, size);
+        out.iter_mut().zip(other).for_each(|(a, b)| *a ^= b);
+        return out;
+    }
     let seed = [name, seed].concat();
     let mut a = seed.clone();
     let mut out = Vec::new();
@@ -176,17 +247,18 @@ pub(super) enum Cipher {
     Aes(gcm::Gcm),
     Ccm(ccm::Ccm),
     ChaCha([u8; 32]),
-    /// This makes and reads whole records of TLS 1.2, and has no tags.
+    /// This makes and reads whole records of TLS up to 1.2, and has no tags.
     Cbc(Cbc),
 }
 impl Cipher {
     pub(super) fn new(kind: Kind, key: &[u8]) -> Self {
         match kind {
             Kind::ChaCha => Self::ChaCha(key.try_into().unwrap()),
-            _ if kind.ccm() => Self::Ccm(ccm::Ccm::new(aes::Aes::new(key))),
+            _ if kind.ccm() => Self::Ccm(ccm::Ccm::new(aes::Aes::new(key), kind.tag())),
             _ => Self::Aes(gcm::Gcm::new(aes::Aes::new(key))),
         }
     }
+    /// The result begins with the tag.
     pub(super) fn seal(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> [u8; 16] {
         match self {
             Self::ChaCha(key) => chacha::seal(key, nonce, aad, data),
@@ -198,9 +270,13 @@ impl Cipher {
     /// Check the tag that follows the data, and decrypt what is before it. The
     /// result is its size.
     pub(super) fn open(&self, nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> io::Result<usize> {
-        let (data, tag) = data
-            .split_last_chunk_mut::<16>()
-            .ok_or_else(|| invalid("short TLS record"))?;
+        let size = match self {
+            Self::Ccm(ccm) => ccm.size(),
+            _ => 16,
+        };
+        let at = data.len().checked_sub(size);
+        let at = at.ok_or_else(|| invalid("short TLS record"))?;
+        let (data, tag) = data.split_at_mut(at);
         let good = match self {
             Self::ChaCha(key) => chacha::open(key, nonce, aad, data, tag),
             Self::Aes(gcm) => gcm.open(nonce, aad, data, tag),
@@ -220,7 +296,7 @@ const WORN: u64 = 1 << 24;
 /// One direction of a connection.
 pub(super) struct Traffic {
     pub(super) suite: Suite,
-    /// What the next keys come from. TLS 1.2 has none, and keeps its keys.
+    /// What the next keys come from. TLS up to 1.2 has none, and keeps its keys.
     pub(super) secret: Option<Vec<u8>>,
     iv: Vec<u8>,
     cipher: Cipher,
@@ -269,7 +345,7 @@ impl Traffic {
         self.watch.clone_from(watch);
         self
     }
-    /// The client's and the server's keys of TLS 1.2 (RFC 5246 section 6.3).
+    /// The client's and the server's keys of TLS up to 1.2 (RFC 5246 section 6.3).
     /// `outside` is whether an HMAC is over what is encrypted (RFC 7366).
     pub(super) fn older(
         suite: Suite,
@@ -278,21 +354,33 @@ impl Traffic {
         outside: bool,
     ) -> (Self, Self) {
         let (key, mac) = (suite.kind.key(), suite.mac / 8);
-        let salt = if mac > 0 { 0 } else { suite.kind.salt() };
+        // The first vector of TLS 1.0 comes from the keys, and later ones do not
+        // (RFC 2246 section 6.3 and RFC 4346 section 6.3).
+        let chained = suite.version == Version::Tls10;
+        let salt = match mac {
+            0 => suite.kind.salt(),
+            _ if chained => 16,
+            _ => 0,
+        };
         let size = 2 * (mac + key + salt);
         let block = prf(suite.bits, master, b"key expansion", randoms, size);
         let (macs, keys) = block.split_at(2 * mac);
         let (keys, salts) = keys.split_at(2 * key);
         let side = |n: usize| {
             let (mac, key) = (&macs[n * mac..][..mac], &keys[n * key..][..key]);
+            let iv = &salts[n * salt..][..salt];
             let cipher = match suite.mac {
                 0 => Cipher::new(suite.kind, key),
-                bits => Cipher::Cbc(Cbc::new(key, mac, bits, outside)),
+                _ => Cipher::Cbc(Cbc::new(suite, key, mac, iv, outside)),
             };
             Self {
                 suite,
                 secret: None,
-                iv: salts[n * salt..][..salt].to_vec(),
+                iv: if mac.is_empty() {
+                    iv.to_vec()
+                } else {
+                    Vec::new()
+                },
                 cipher,
                 seq: 0,
                 spare: Vec::new(),
@@ -312,14 +400,8 @@ impl Traffic {
         }
     }
     pub(super) fn tell(&self, out: bool, piece: Piece, data: &[u8]) {
-        let modern = self.secret.is_some();
-        let version = if modern {
-            Version::Tls13
-        } else {
-            Version::Tls12
-        };
         if let Some(watch) = &self.watch {
-            watch.piece(out, version, piece, data);
+            watch.piece(out, self.suite.version, piece, data);
         }
     }
     /// Send a handshake message, in records of its own.
@@ -334,14 +416,16 @@ impl Traffic {
     /// with these keys (RFC 8446 section 5.2, and RFC 5246 section 6.2.3).
     pub(super) fn fits(&self, header: &[u8]) -> bool {
         let size = usize::from(u16::from_be_bytes([header[3], header[4]]));
+        let tag = self.suite.kind.tag();
         if self.secret.is_some() {
-            return header[..3] == [23, 3, 3] && (17..=16401).contains(&size);
+            return header[..3] == [23, 3, 3] && (1 + tag..=16385 + tag).contains(&size);
         }
+        let same = header[1..3] == [3, self.suite.version.minor()];
         if let Cipher::Cbc(cbc) = &self.cipher {
-            return header[1..3] == [3, 3] && cbc.fits(size);
+            return same && cbc.fits(size);
         }
-        let front = self.explicit();
-        header[1..3] == [3, 3] && (front + 16..=front + 16400).contains(&size)
+        let least = self.explicit() + tag;
+        same && (least..=least + 16384).contains(&size)
     }
     /// Whether these keys have sealed enough records.
     pub(super) fn worn(&self) -> bool {
@@ -388,30 +472,40 @@ impl Traffic {
         // The last record under worn keys asks for new ones, which TLS 1.2
         // cannot do.
         ensure(plain.len() <= 16384 && self.seq <= WORN)?;
+        // Whoever sees the end of the last record knows the first vector of the next one in TLS
+        // 1.0, and could test a guess with text that goes out right behind it. A record with one
+        // byte before the others makes that vector one that nobody can know.
+        if kind == 23 && plain.len() > 1 && self.suite.version == Version::Tls10 {
+            let (first, rest) = plain.split_at(1);
+            self.put(out, kind, first)?;
+            return self.put(out, kind, rest);
+        }
         let (nonce, count) = self.nonce()?;
+        let minor = self.suite.version.minor();
+        let tag = self.suite.kind.tag();
         let start = out.len();
         if self.secret.is_some() {
             out.extend([23, 3, 3]);
-            out.extend(((plain.len() + 17) as u16).to_be_bytes());
+            out.extend(((plain.len() + 1 + tag) as u16).to_be_bytes());
             out.extend(plain);
             out.push(kind);
             let (head, data) = out[start..].split_at_mut(5);
-            let tag = self.cipher.seal(&nonce, head, data);
-            out.extend(tag);
-        } else if let Cipher::Cbc(cbc) = &self.cipher {
+            let own = self.cipher.seal(&nonce, head, data);
+            out.extend(&own[..tag]);
+        } else if let Cipher::Cbc(cbc) = &mut self.cipher {
             let data = cbc.seal(count, kind, plain)?;
-            out.extend([kind, 3, 3]);
+            out.extend([kind, 3, minor]);
             out.extend(sized(2, &data));
         } else {
             let front = &count[..self.explicit()];
-            out.extend([kind, 3, 3]);
-            out.extend(((front.len() + plain.len() + 16) as u16).to_be_bytes());
+            out.extend([kind, 3, minor]);
+            out.extend(((front.len() + plain.len() + tag) as u16).to_be_bytes());
             out.extend(front);
             out.extend(plain);
-            let aad = associated(count, kind, plain.len());
+            let aad = associated(count, [kind, 3, minor], plain.len());
             let data = &mut out[start + 5 + front.len()..];
-            let tag = self.cipher.seal(&nonce, &aad, data);
-            out.extend(tag);
+            let own = self.cipher.seal(&nonce, &aad, data);
+            out.extend(&own[..tag]);
         }
         self.tell(true, Piece::Header, &out[start..start + 5]);
         if self.secret.is_some() {
@@ -469,7 +563,7 @@ impl Traffic {
             self.tell(false, Piece::Kind, &data[end..=end]);
             return Ok((data[end], 0..end));
         }
-        if let Cipher::Cbc(cbc) = &self.cipher {
+        if let Cipher::Cbc(cbc) = &mut self.cipher {
             let size = cbc.open(count, hdr[0], data)?;
             ensure(size <= 16384)?;
             return Ok((hdr[0], 0..size));
@@ -479,15 +573,17 @@ impl Traffic {
             nonce[4..].copy_from_slice(&data[..front]);
         }
         let data = &mut data[front..];
-        let aad = associated(count, hdr[0], data.len() - 16);
+        let head = [hdr[0], hdr[1], hdr[2]];
+        let aad = associated(count, head, data.len() - self.suite.kind.tag());
         let size = self.cipher.open(&nonce, &aad, data)?;
         Ok((hdr[0], front..front + size))
     }
 }
-/// The associated data of a TLS 1.2 record (RFC 5246 section 6.2.3.3).
-pub(super) fn associated(count: [u8; 8], kind: u8, size: usize) -> Vec<u8> {
+/// The associated data of a record up to TLS 1.2, from its kind and its version on (RFC 5246
+/// section 6.2.3.3).
+pub(super) fn associated(count: [u8; 8], head: [u8; 3], size: usize) -> Vec<u8> {
     let mut out = count.to_vec();
-    out.extend([kind, 3, 3]);
+    out.extend(head);
     out.extend((size as u16).to_be_bytes());
     out
 }

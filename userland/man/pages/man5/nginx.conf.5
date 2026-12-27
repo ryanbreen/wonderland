@@ -886,8 +886,9 @@ logs to syslog: and memory:, and gzip= of access_log
 .IP \(bu 2
 charset_map, source_charset, and override_charset
 .PP
-TLS 1.1 and older versions are missing, and so are the suites with ARIA, Camellia, CCM_8, or PSK, those without a certificate, and those without encryption.
-LIST can have their names, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs
+TLS 1.1 and older versions are missing, and so are the suites with ARIA or PSK, those without a certificate, and those without encryption. Those with Camellia need their own name or CAMELLIA in LIST, where ALL and
+HIGH of the original have them too.
+LIST can have the names of missing suites, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs
 ssl_password_file, since nothing asks for one. A certificate with a key below 2048 bits for RSA, or with a key that is not its own, is an error, also where
 the original takes the second.
 .PP

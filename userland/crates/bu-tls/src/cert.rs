@@ -156,6 +156,32 @@ pub(crate) fn proven(chain: &[Vec<u8>], proof: &Proof<'_>) -> io::Result<()> {
     }
     Ok(())
 }
+/// What a key signs with before TLS 1.2, which leaves no choice: SHA-1 on a curve, and MD5 and
+/// SHA-1 together with RSA (RFC 2246 section 4.7 and RFC 8422 section 5.10).
+pub(crate) fn of_old(key: &Key) -> Option<Algorithm> {
+    match key {
+        Key::Ec(..) => Some(Algorithm::Ec(160)),
+        Key::Rsa(..) => Some(Algorithm::Pkcs1(crate::PAIR)),
+        _ => None,
+    }
+}
+/// Check such a signature of a server, whose suite asks for a key on a curve or not.
+pub(crate) fn proven_of_old(
+    chain: &[Vec<u8>],
+    curved: bool,
+    message: &[u8],
+    signature: &[u8],
+) -> io::Result<()> {
+    let leaf = leaf(chain)?;
+    crate::ensure(curved == matches!(leaf.key, Key::Ec(..)))?;
+    let algorithm = of_old(&leaf.key);
+    let algorithm =
+        algorithm.ok_or_else(|| crate::invalid("unsupported signature of the server"))?;
+    if !leaf.key.made(algorithm, message, signature) {
+        return Err(crate::invalid("the server's signature is wrong"));
+    }
+    Ok(())
+}
 /// Check that someone who counts vouches for the certificate of the server, and
 /// return the certificates from there up to that one. `signs` tells whether the
 /// server has to sign with its key.

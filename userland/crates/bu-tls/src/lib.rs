@@ -1,5 +1,6 @@
 //! TLS for versions 1.3 (RFC 8446) and 1.2 (RFC 5246), a client's side and a
-//! server's. Nothing older is offered, and no session is renegotiated.
+//! server's. A client that asks for them gets versions 1.1 (RFC 4346) and 1.0 (RFC 2246) too,
+//! whose handshake rests on MD5 and SHA-1. No session is renegotiated.
 #![forbid(unsafe_code)]
 #[cfg(test)]
 mod damaged;
@@ -9,8 +10,8 @@ mod tests;
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 
-use bu_cipher::{aes, ccm, chacha, ct_eq, dh, ec, edwards, gcm, hash, hmac, locked, mlkem, pads};
-use bu_cipher::{random, x25519, x448};
+use bu_cipher::{aes, camellia, ccm, chacha, ct_eq, dh, ec, edwards, gcm, hash, hmac, locked};
+use bu_cipher::{mlkem, pads, random, x25519, x448, PAIR};
 
 mod cbc;
 mod cert;
@@ -70,6 +71,8 @@ pub enum Fault {
     /// The server lacks what `Settings::extended` or `Settings::outside` asks for.
     Extended,
     Outside,
+    /// It has no version of TLS that is new enough.
+    Version,
 }
 impl From<Fault> for io::Error {
     fn from(fault: Fault) -> Self {
@@ -132,6 +135,7 @@ impl Fault {
             Some(Self::Cut) => Some(50),
             Some(Self::NoGroup | Self::NoScheme | Self::NoSuite) => Some(80),
             Some(Self::Group) => Some(71),
+            Some(Self::Version) => Some(70),
             Some(Self::Untrusted(Reason::Form)) => Some(43),
             Some(Self::Untrusted(Reason::Path(code))) => Some(cert::refusal(code)),
             None => match error.kind() {
@@ -156,6 +160,7 @@ impl std::fmt::Display for Fault {
             Self::Field => return f.write_str("dh key too small"),
             Self::Extended => return f.write_str("no extended master secret"),
             Self::Outside => return f.write_str("no encrypt-then-MAC"),
+            Self::Version => return f.write_str("the server has only an older TLS version"),
             Self::NoScheme => return f.write_str("no suitable signature algorithm"),
             Self::Alert(code) => *code,
         };
@@ -241,8 +246,8 @@ fn extension(t: u16, b: &[u8]) -> Vec<u8> {
     out
 }
 #[cfg(any(test, feature = "fixture"))]
-fn plain(w: &mut impl Write, body: &[u8]) -> io::Result<()> {
-    Handshake::default().say(w, 3, body)
+fn plain(w: &mut impl Write, minor: u8, body: &[u8]) -> io::Result<()> {
+    Handshake::default().say(w, minor, body)
 }
 
 // The entire transcript, including DER, is capped at 1 MiB. A record can
@@ -263,8 +268,8 @@ const CHANGE: [u8; 6] = [20, 3, 3, 0, 1, 1];
 struct Handshake {
     log: Vec<u8>,
     pending: Vec<u8>,
-    /// TLS 1.2 is chosen, where change_cipher_spec has a meaning and a place.
-    older: bool,
+    /// The version that the server chose, or until then the newest on offer.
+    version: Version,
     /// How many warnings came. Something has to come of them at last.
     warnings: u8,
     /// How many bytes of the caller went out before the server said anything.
@@ -273,14 +278,8 @@ struct Handshake {
 }
 impl Handshake {
     fn tell(&self, out: bool, piece: Piece, data: &[u8]) {
-        let older = self.older;
-        let version = if older {
-            Version::Tls12
-        } else {
-            Version::Tls13
-        };
         if let Some(watch) = &self.watch {
-            watch.piece(out, version, piece, data);
+            watch.piece(out, self.version, piece, data);
         }
     }
     /// Keys whose records the same one hears of.
@@ -304,13 +303,15 @@ impl Handshake {
         w.flush()
     }
     fn change(&self, w: &mut impl Write) -> io::Result<()> {
-        self.tell(true, Piece::Header, &CHANGE[..5]);
-        self.tell(true, Piece::Change, &CHANGE[5..]);
-        w.write_all(&CHANGE)
+        let mut out = CHANGE;
+        out[2] = self.version.minor();
+        self.tell(true, Piece::Header, &out[..5]);
+        self.tell(true, Piece::Change, &out[5..]);
+        w.write_all(&out)
     }
     /// Give up, and tell the server why with an alert in the clear.
     fn refuse(&self, w: &mut impl Write, code: u8) -> io::Result<()> {
-        let out = [21, 3, 3, 0, 2, 2, code];
+        let out = [21, 3, self.version.minor(), 0, 2, 2, code];
         self.tell(true, Piece::Header, &out[..5]);
         self.tell(true, Piece::Alert, &out[5..]);
         w.write_all(&out)?;
@@ -344,8 +345,9 @@ impl Handshake {
             } else {
                 let (h, data) = frame(r, |own| self.tell(false, Piece::Header, own)).await?;
                 // Section 5: drop change_cipher_spec, which a server may
-                // send right after its first handshake message.
-                if h[0] == 20 && data == [1] && !self.older {
+                // send right after its first handshake message. Before TLS 1.3 it
+                // has a meaning and a place.
+                if h[0] == 20 && data == [1] && self.version == Version::Tls13 {
                     self.tell(false, Piece::Change, &data);
                     continue;
                 }

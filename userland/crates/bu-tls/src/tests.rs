@@ -219,7 +219,7 @@ fn a_header_alone_refuses_a_record() {
     ] {
         let keys = || match version {
             Version::Tls13 => modern(AES),
-            Version::Tls12 => older(AES),
+            _ => older(AES),
         };
         let [high, low] = size.to_be_bytes();
         let stream = Stalled(io::Cursor::new(vec![23, 3, 3, high, low]));

@@ -186,6 +186,20 @@ impl Identity {
         secret
     }
 
+    /// Whether this key can sign in TLS before 1.2.
+    pub(super) fn signs_of_old(&self) -> bool {
+        let own = self.chain.first().and_then(|raw| leaf_key(raw));
+        own.is_some_and(|own| cert::of_old(&own).is_some())
+    }
+    /// Sign as TLS before 1.2 does.
+    pub(super) fn sign_of_old(&self, message: &[u8]) -> io::Result<Vec<u8>> {
+        let own = self.chain.first().and_then(|raw| leaf_key(raw));
+        let algorithm = own.and_then(|own| cert::of_old(&own));
+        let bad = || invalid("no signature");
+        self.key
+            .sign(algorithm.ok_or_else(bad)?, message)?
+            .ok_or_else(bad)
+    }
     /// Sign with a scheme that `scheme` chose.
     pub(super) fn sign(&self, scheme: u16, message: &[u8]) -> io::Result<Vec<u8>> {
         // TLS 1.2 has each of them.
