@@ -26,7 +26,7 @@ pub struct Words<'a> {
     pub raw: &'a [u8],
 }
 impl Words<'_> {
-    fn first(&self) -> &[u8] {
+    pub fn first(&self) -> &[u8] {
         self.all.first().map_or(b"", |word| word)
     }
     fn one(&self) -> Values {
@@ -679,10 +679,6 @@ impl Keyword {
                     return fatal(said(missing));
                 }
                 match family.names(words.first()) {
-                    // The original's server goes on with its defaults when - leaves nothing.
-                    Ok(names) if names.is_empty() && words.first().starts_with(b"-") => {
-                        vec![family.usual.join(",").into_bytes()]
-                    }
                     Ok(names) => vec![names.join(",").into_bytes()],
                     Err(wrong) => {
                         let kex = *what == KEX_SPEC.0;

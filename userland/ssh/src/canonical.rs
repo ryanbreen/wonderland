@@ -5,7 +5,7 @@ use crate::{
     reach::family,
 };
 use bu_ssh::{config::shown, patterns};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 /// The name of a host, and the addresses that were found for it here. A second look, without the
 /// dot at the end, could find another host.
@@ -71,8 +71,8 @@ fn look(settings: &Settings, name: &[u8]) -> Result<(Vec<u8>, Vec<SocketAddr>), 
     // The addresses are then those of the same answer: another one can be of another host.
     if found == name && rules(settings).next().is_some() {
         if let Ok((own, all)) = bu_inet::host(name) {
-            let all = all.into_iter().map(|ip| SocketAddr::new(ip, 0));
-            let all: Vec<_> = all.filter(|one| family(settings).has(one)).collect();
+            let mut all = scoped(&addresses, &all);
+            all.retain(|one| family(settings).has(one));
             if !all.is_empty() {
                 (found, addresses) = (own, all);
             }
@@ -80,6 +80,18 @@ fn look(settings: &Settings, name: &[u8]) -> Result<(Vec<u8>, Vec<SocketAddr>), 
     }
     let found = found.strip_suffix(b".").unwrap_or(&found).to_vec();
     Ok((found, addresses))
+}
+/// These addresses, each with the interface that an answer before has for it, if it needs one.
+fn scoped(before: &[SocketAddr], all: &[IpAddr]) -> Vec<SocketAddr> {
+    let mut found = Vec::new();
+    for ip in all {
+        let count = found.len();
+        found.extend(before.iter().filter(|one| one.ip() == *ip));
+        if found.len() == count {
+            found.push(SocketAddr::new(*ip, 0));
+        }
+    }
+    found
 }
 /// The pairs of CanonicalizePermittedCNAMEs.
 fn rules(settings: &Settings) -> impl Iterator<Item = (&[u8], &[u8])> {
@@ -111,6 +123,14 @@ fn alias(settings: &Settings, name: Vec<u8>, found: Vec<u8>) -> Vec<u8> {
     found.to_ascii_lowercase()
 }
 
+#[test]
+fn an_address_keeps_its_interface() {
+    let read = |text: &str| -> SocketAddr { text.parse().unwrap() };
+    let before = ["[fe80::1%4]:0", "[fe80::1%7]:0", "192.0.2.1:0"].map(read);
+    let all = ["192.0.2.1", "fe80::1", "2001:db8::1"].map(|text| text.parse().unwrap());
+    let want = [before[2], before[0], before[1], read("[2001:db8::1]:0")];
+    assert_eq!(scoped(&before, &all), want);
+}
 #[test]
 fn an_alias_leads_only_to_what_can_be_a_name() {
     let mut settings = Settings::default();

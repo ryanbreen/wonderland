@@ -644,7 +644,23 @@ pub mod tests {
         assert!(said(&[], "KexAlgorithms ,,").is_some());
         assert!(said(&[], "Match all\nPubkeyAcceptedAlgorithms ,").is_some());
         assert!(said(&["-oCiphers=aes128-ctr"], "Ciphers ,").is_none());
-        assert!(said(&[], "Ciphers ,aes128-ctr\nMACs -*\nKexAlgorithms +,").is_none());
+        assert!(said(&[], "Ciphers ,aes128-ctr\nKexAlgorithms +,").is_none());
+        // One that takes all away does not bring the usual ones back, for some clients either.
+        for name in [
+            "Ciphers",
+            "MACs",
+            "KexAlgorithms",
+            "HostKeyAlgorithms",
+            "PubkeyAcceptedAlgorithms",
+            "CASignatureAlgorithms",
+        ] {
+            let want = format!("c line 2: {name} leaves no algorithm");
+            let text = format!("Port 22\n{name} -*");
+            assert_eq!(said(&[], &text), Some(want.into_bytes()));
+        }
+        assert!(said(&["-oPubkeyAcceptedAlgorithms=-*"], "").is_some());
+        assert!(said(&[], "Match User bob\nPubkeyAcceptedAlgorithms -*").is_some());
+        assert!(said(&["-oMACs=hmac-sha2-256"], "MACs -*").is_none());
         // Nobody else than bob is kept out.
         let text = "Match User bob\nPubkeyAcceptedAlgorithms ,";
         assert!(said(&[], text).is_none());

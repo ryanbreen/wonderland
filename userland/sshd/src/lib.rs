@@ -44,6 +44,9 @@ mod login;
 mod peer;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod penalty;
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+mod pid;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod server;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]

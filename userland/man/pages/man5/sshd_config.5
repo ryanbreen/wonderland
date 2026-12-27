@@ -221,7 +221,9 @@ one from there on.
 .TP
 .BR PidFile " FILE|none"
 The file that has the process ID of the server while it runs (default
-/run/sshd.pid). When it cannot be written, the log says so and sshd goes on. Each server
+/run/sshd.pid). sshd writes to a file that is there only when it belongs to root or to the
+account of the server, and never by way of a link, which OpenSSH's follows. When the file
+cannot be written, or another process has it locked, the log says so and sshd goes on without it. Each server
 on the same machine needs a file of its own. When two have the same one, it names the
 one that started last, and stays until that one ends. OpenSSH's takes it away when any of
 them ends.
@@ -272,7 +274,8 @@ yes). An account with a file ~/.hushlogin sees neither.
 .B PubkeyAcceptedAlgorithms LIST *
 The signatures that a client may log in with. + in front of LIST adds to
 OpenSSH's defaults, \- takes away from them, and ^ puts LIST first. When \- leaves
-none, the defaults count, as with OpenSSH's. sshd takes
+none, sshd does not start, and ends at SIGHUP, where OpenSSH's goes on with the defaults.
+That is so for each list of algorithms, also in a Match block. sshd takes
 ssh\-ed25519, ecdsa\-sha2\-nistp256, ecdsa\-sha2\-nistp384, ecdsa\-sha2\-nistp521,
 rsa\-sha2\-256, and rsa\-sha2\-512, and for certificates each of them with
 \-cert\-v01@openssh.com after it. When LIST names them, it also takes ssh\-rsa and
