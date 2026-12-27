@@ -575,7 +575,7 @@ def test_more_settings():
         assert done[:2] == (status, b"" if status else b"ub\n" if argv else b"root\n"), (scope, argv, done)
     assert plain("-u", "nobody-here")[2] == b"sudo: unknown user nobody-here\n"
     # The full name of the host comes from /etc/hosts.
-    hosts = Path("/etc/hosts").read_text()
+    hosts, services = (Path(path).read_text() for path in ("/etc/hosts", "/etc/nsswitch.conf"))
     try:
         Path("/etc/hosts").write_text(f"192.0.2.7 box.example {socket.gethostname()}\n")
         policy("ua box.example=(root) NOPASSWD: ALL\n")
@@ -598,11 +598,12 @@ def test_more_settings():
         # A machine that cannot look up its own name is told so, and goes on.
         Path("/etc/hosts").write_text("127.0.0.1 localhost\n")
         lost = f"sudo: unable to resolve host {socket.gethostname()}: Name or service not known\n".encode()
-        for services, err in (("files", lost), ("files myhostname", b"")):
-            put("/etc/nsswitch.conf", f"hosts: {services}\n")
-            assert plain("-n", "true") == (0, b"", err), services
+        for source, err in (("files", lost), ("files myhostname", b"")):
+            put("/etc/nsswitch.conf", f"hosts: {source}\n")
+            assert plain("-n", "true") == (0, b"", err), source
     finally:
         Path("/etc/hosts").write_text(hosts)
+        Path("/etc/nsswitch.conf").write_text(services)
 
 
 def test_the_path_as_typed():
@@ -655,6 +656,11 @@ def test_what_is_logged():
     first, second = file.read_text().splitlines()
     assert first.endswith("PWD=/ ; USER=ub ; COMMAND=/usr/local/bin/me -u"), first
     assert second.endswith("PWD=/home/ub ; USER=ub ; COMMAND=/bin/bash --login -c 'shopt -q login_shell'"), second
+    # As in Debian, that is the home even if sudo has just said that it could not go there.
+    put("/etc/passwd", Path("/etc/passwd").read_text().replace("/home/ub:", "/home/absent:"))
+    lost = b"sudo: unable to change directory to /home/absent: No such file or directory\n"
+    assert plain("-i", "-u", "ub", "pwd") == (0, b"/\n", lost)
+    assert " : PWD=/home/absent ; USER=ub ; " in file.read_text().splitlines()[-1], file.read_text()
     policy("Defaults logfile=/absent/log\n" + rule)
     assert plain("-n", "id", "-u")[:2] == (0, b"0\n")
     policy("Defaults logfile=/absent/log, !ignore_logfile_errors\n" + rule)
@@ -993,12 +999,13 @@ def test_commands_get_their_own_terminal():
 
 
 def test_a_stopped_command_is_a_job():
-    policy("ua ALL=(root) NOPASSWD: ALL, PASSWD: /bin/id\n")
+    policy("ua ALL=(root) NOPASSWD: ALL, PASSWD: /bin/sh\n")
     t = Terminal("/bin/bash", "--norc", "-i", uid=2001, env={"PS1": "> "})
-    # At the question sudo itself stops, with the echo back on, and asks again later.
-    t.send(b"sudo -k id -u\n").expect(b"for ua: ").send(b"half\x1a").expect(b"Stopped")
+    # At the question sudo itself stops, with the echo back on, and asks again later. The command
+    # does not hear of that.
+    t.send(b"sudo -k sh -c 'sleep 1; id -u'\n").expect(b"for ua: ").send(b"half\x1a").expect(b"Stopped")
     t.send(b"stty -a | grep -o ' echo '\n").expect(b"\r echo \r").send(b"fg\n").expect(b"for ua: ")
-    t.send(GOOD + b"\n").expect(b"\n0\r\n")
+    t.send(GOOD + b"\n").expect(b"\n0\r\n").expect(b"> ")
     t.send(b"sudo cat\n").send(b"one\n").expect(b"one\r\none\r\n").send(b"\x1a").expect(b"Stopped")
     t.send(b"stty -a | grep -o .icanon\n").expect(b" icanon").send(b"fg\n").expect(b"sudo cat\r\n")
     t.send(b"two\n").expect(b"two\r\ntwo\r\n").send(b"\x04").expect(b"> ")

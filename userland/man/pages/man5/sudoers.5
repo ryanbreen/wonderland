@@ -206,7 +206,7 @@ A user is in a netgroup only if one of its triples has both the user and this ho
 Look for netgroups. On by default. Off, nobody is in one. This setting and netgroup_tuple count for the rules and for the Defaults entries behind them. An entry for a target or for a command cannot have them, and refuses the policy.
 .TP
 .B runcwd
-Where commands run, in the form of the option CWD. By default that is the directory of the caller, and with \-i the target's home. If the directory cannot be entered, the command does not run.
+Where commands run, in the form of the option CWD. By default that is the directory of the caller, and with \-i the target's home. If a directory that is set cannot be entered, the command does not run. A home that \-i cannot enter only gets a message, and the command runs in the caller's directory.
 .TP
 .B admin_flag
 The empty file that sudo makes, with the caller's rights, when it first does something for a member of the group sudo or admin. Debian's bash explains sudo to those who have no such file. It is an absolute path, or one that starts with ~/ for the caller's home, and the default is ~/.sudo_as_admin_successful. Turned off, sudo makes none.

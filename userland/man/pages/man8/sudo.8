@@ -34,7 +34,7 @@ Run as USER, a name or # and a user ID. The account has to exist.
 Run with the primary group GROUP, a name or # and a group ID. Without \-u the user stays the same.
 .TP
 .B \-i, \-\-login
-Run the target's login shell, from the password database, as a login shell in the target's home directory. COMMAND goes to the shell's \-c option, with every character escaped except letters, digits, underscores, hyphens, and dollar signs. The rule has to allow the shell with those arguments. With a COMMAND, a shell whose file is named bash gets \-\-login too, so that it reads the files of a login. The records show that.
+Run the target's login shell, from the password database, as a login shell in the target's home directory. COMMAND goes to the shell's \-c option, with every character escaped except letters, digits, underscores, hyphens, and dollar signs. The rule has to allow the shell with those arguments. With a COMMAND, a shell whose file is named bash gets \-\-login too, so that it reads the files of a login. The records show that. If the home cannot be entered, sudo says so, and the shell starts in the caller's directory. As with the original, the records still name the home then.
 .TP
 .B \-s, \-\-shell
 Run the shell that SHELL names, or else the caller's login shell. COMMAND is passed on as with \-i.

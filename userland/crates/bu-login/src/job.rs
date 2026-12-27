@@ -150,6 +150,9 @@ pub fn follow(start: &Start, tty: File, keyboard: bool) -> io::Result<Outcome> {
     let wants = keyboard && front && !shared;
     let mut held = Held::set(&[SIGTTIN, SIGTTOU], Sigaction::ignore())?;
     held.add(&[SIGCHLD, SIGCONT, SIGWINCH], Sigaction::counted())?;
+    // A stop that came at the question for a password has had its effect. One of the others
+    // would have ended this process, so the command still gets it.
+    let stops = caught(SIGTSTP);
     let relayed = held.add_unless_ignored(&RELAYED, Sigaction::counted())?;
     if start.tape.is_some() {
         // A pipeline whose next program has ended is the command's to notice.
@@ -190,7 +193,7 @@ pub fn follow(start: &Start, tty: File, keyboard: bool) -> io::Result<Outcome> {
         input: Vec::new(),
         output: Vec::new(),
         resized: 0,
-        signals: relayed.into_iter().map(|sig| (sig, 0)).collect(),
+        signals: relayed.into_iter().map(|sig| (sig, if sig == SIGTSTP { stops } else { 0 })).collect(),
         late: start.timeout.map(|left| (Instant::now() + left, LATE)),
     };
     let ended = relay.work();
