@@ -182,6 +182,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
             "chmod", "gzip", "md5sum", "mkdir", "sed", "touch", "uudecode", "wc",
         ]),
         ("bash", "complete-menu") => names.push("mkdir"),
+        ("bsh", "history-pipe") => names.push("mkfifo"),
+        ("bsh", "history-pipe-later") => names.extend(["mkfifo", "rm"]),
         ("bash", "directory-gone") => names.extend(["mkdir", "rmdir"]),
         ("bash", "editor-specials" | "prompt-reads" | "search-turns" | "terminal-without-size") => {
             names.push("stty");

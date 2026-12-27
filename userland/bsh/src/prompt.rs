@@ -23,7 +23,7 @@ use bu_sys::{
     terminal::{cc, lflag},
     terminal_attributes,
 };
-use std::{collections::VecDeque, fs, io, os::fd::AsFd, time::Duration};
+use std::{collections::VecDeque, fs, io, os::fd::AsFd, path::Path, time::Duration};
 
 /// The most commands that the history keeps.
 const MOST: usize = 1000;
@@ -164,32 +164,23 @@ impl Shell {
             return;
         };
         let name = path(&home).join(".bsh_history");
+        if !keeps_history(&name) {
+            return;
+        }
         let text = fs::read(&name).unwrap_or_default();
         let mut past = self.history.borrow_mut();
-        let mut lines = file::lines(&text).into_iter().peekable();
-        while let Some(line) = lines.next() {
-            let mut own = line.to_vec();
-            // The other lines of a command start with a NUL, which no command has.
-            while let Some(more) = lines.next_if(|line| line.starts_with(b"\0")) {
-                own.push(b'\n');
-                own.extend(&more[1..]);
-            }
-            if !own.is_empty() {
-                past.push(Entry::new(&own, None));
-            }
+        for line in file::lines(&text).into_iter().filter(|l| !l.is_empty()) {
+            past.push(Entry::new(&from_file(line), None));
         }
         *self.history_file.borrow_mut() = Some(name);
     }
     /// Add a line to the file before it runs, so that no end of the session loses it.
     fn record(&self, line: &[u8]) {
-        let Some(name) = self.history_file.borrow().clone() else {
+        let name = self.history_file.borrow().clone();
+        let Some(name) = name.filter(|name| keeps_history(name)) else {
             return;
         };
-        let line = line
-            .split(|b| *b == b'\n')
-            .collect::<Vec<_>>()
-            .join(&b"\n\0"[..]);
-        let written = file::append(&name, &[&line[..], b"\n"].concat()).and_then(|()| {
+        let written = file::append(&name, &for_file(line)).and_then(|()| {
             match self.history.borrow().len() + 1 >= MOST {
                 true => file::shorten(&name, MOST),
                 false => Ok(()),
@@ -211,7 +202,7 @@ impl Shell {
         self.history.borrow_mut().clear();
         self.cleared.set(true);
         let name = self.history_file.borrow().clone();
-        let Some(name) = name.filter(|name| name.exists()) else {
+        let Some(name) = name.filter(|name| name.is_file()) else {
             return Ok(());
         };
         file::replace(&name, b"", None)
@@ -245,6 +236,45 @@ impl Shell {
             .filter(|name| !name.is_empty());
         format!("bsh {}> ", shown(name.unwrap_or(b"/"))).into()
     }
+}
+
+/// Whether the history can be under that name: in a regular file, or in one that is not there yet.
+/// A pipe or a device keeps none, and to open a pipe can wait forever.
+fn keeps_history(name: &Path) -> bool {
+    fs::metadata(name).map_or(true, |about| about.is_file())
+}
+
+/// A command as one line of the history file: a line break in it is `\n`, a carriage return
+/// `\r`, and a backslash `\\`.
+fn for_file(command: &[u8]) -> Bytes {
+    let mut line = Bytes::with_capacity(command.len() + 1);
+    for byte in command {
+        match byte {
+            b'\\' => line.extend(b"\\\\"),
+            b'\n' => line.extend(b"\\n"),
+            b'\r' => line.extend(b"\\r"),
+            _ => line.push(*byte),
+        }
+    }
+    line.push(b'\n');
+    line
+}
+
+/// The command in a line of the history file. A backslash before anything else is itself.
+fn from_file(line: &[u8]) -> Bytes {
+    let mut command = Bytes::with_capacity(line.len());
+    let mut rest = line;
+    while let [byte, after @ ..] = rest {
+        let (byte, after) = match rest {
+            [b'\\', b'\\', after @ ..] => (b'\\', after),
+            [b'\\', b'n', after @ ..] => (b'\n', after),
+            [b'\\', b'r', after @ ..] => (b'\r', after),
+            _ => (*byte, after),
+        };
+        command.push(byte);
+        rest = after;
+    }
+    command
 }
 
 /// What came while the editor waited.

@@ -325,7 +325,8 @@ Ctrl-D
 End the shell, in an empty line.
 .PP
 The newest 1000 lines are kept in ~/.bsh_history. Each is added when you enter it, so two sessions
-do not lose each other's.
+do not lose each other's. If that name is there and is not a regular file, such as a link to
+/dev/null, no history is read or kept.
 .SH JOBS
 Each command at the prompt is a job. Ctrl-C ends the one in front, and Ctrl-Z stops it.
 .B fg
@@ -478,7 +479,8 @@ such as "fs", and no network functions: start programs for that. A script can us
 Startup files.
 .TP
 .I ~/.bsh_history
-The lines that you entered. Only you can read it.
+The lines that you entered. Only you can read it. Each command is one line of the file, in which \en is
+a line break, \er is a carriage return, and \e\e is a backslash.
 .TP
 .I ~/.inputrc\fR, \fI/etc/inputrc
 Keys of the editor.

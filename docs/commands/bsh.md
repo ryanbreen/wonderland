@@ -4,7 +4,7 @@
 
 A shell whose language is JavaScript.
 
-A command of our own, with no original. It has [64 test cases](../../userland/bsh/suite).
+A command of our own, with no original. It has [67 test cases](../../userland/bsh/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -241,7 +241,7 @@ The keys are those of Emacs that [bash(1)](bash.md) has under EDITING THE LINE, 
 - **`Ctrl-D`**\
   End the shell, in an empty line.
 
-The newest 1000 lines are kept in `~/.bsh_history`. Each is added when you enter it, so two sessions do not lose each other's.
+The newest 1000 lines are kept in `~/.bsh_history`. Each is added when you enter it, so two sessions do not lose each other's. If that name is there and is not a regular file, such as a link to `/dev/null`, no history is read or kept.
 
 ## Jobs
 
@@ -320,7 +320,7 @@ Of ECMAScript, the parts for other languages and countries (ECMA-402), shared me
   Startup files.
 
 - **`~/.bsh_history`**\
-  The lines that you entered. Only you can read it.
+  The lines that you entered. Only you can read it. Each command is one line of the file, in which \\n is a line break, \\r is a carriage return, and \\\\ is a backslash.
 
 - **`~/.inputrc`**, **`/etc/inputrc`**\
   Keys of the editor.
