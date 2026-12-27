@@ -3,6 +3,7 @@
 use super::{
     certificate::{self, MARK},
     host::{kind, Kind},
+    sealed,
     wire::{Fields, Put},
     Result,
 };
@@ -26,7 +27,7 @@ pub enum Shut {
     Form,
     /// The key needs a password.
     Locked,
-    /// The key is encrypted in the format of OpenSSH, which is not supported.
+    /// The key is encrypted in the format of OpenSSH, which `Sealed` can open.
     Sealed,
     /// The key is of a kind that SSH has no use for.
     Kind,
@@ -35,13 +36,8 @@ pub enum Shut {
 impl Key {
     /// The first private key of a file, with the password of it.
     pub fn read(text: &[u8], password: Option<&[u8]>) -> std::result::Result<Self, Shut> {
-        let own = pem::blocks(text).into_iter();
-        let own = own.filter(|(label, _)| *label == b"OPENSSH PRIVATE KEY");
-        if let Some((_, body)) = own.take(1).next() {
-            let mut body = body.ok_or(Shut::Form)?;
-            let key = Self::own(&body);
-            bu_sys::wipe(&mut body);
-            return key;
+        if let Some(own) = sealed::read(text) {
+            return own;
         }
         let password = password.filter(|password| !password.is_empty());
         let mut ask = || password.map(<[u8]>::to_vec);
@@ -85,33 +81,25 @@ impl Key {
             public,
         })
     }
-    fn own(raw: &[u8]) -> std::result::Result<Self, Shut> {
-        let raw = raw.strip_prefix(b"openssh-key-v1\0").ok_or(Shut::Form)?;
-        let read = || -> Result<Option<(Private, &[u8])>> {
+    /// The key in the private part of a file of OpenSSH, once nothing hides that part. The public
+    /// half stands elsewhere in the file.
+    pub(crate) fn held(raw: &[u8], public: &[u8]) -> std::result::Result<Self, Shut> {
+        let read = || -> Result<Option<Option<Private>>> {
             let mut fields = Fields(raw);
-            let sealed = fields.string()? != b"none" || fields.string()? != b"none";
-            if sealed {
+            // These are the same number when the passphrase was right.
+            if fields.number()? != fields.number()? {
                 return Ok(None);
             }
+            let Some(private) = secret(&mut fields, public)? else {
+                return Ok(Some(None));
+            };
+            // The comment, and what fills the last block: 1, 2, 3, and so on.
             fields.string()?;
-            // A file of more than one key has never been seen.
-            if fields.number()? != 1 {
-                return Err(super::Error::SHORT);
-            }
-            let public = fields.string()?;
-            let mut fields = Fields(fields.string()?);
-            if fields.number()? != fields.number()? {
-                return Err(super::Error::SHORT);
-            }
-            let private = secret(&mut fields)?;
-            Ok(private.map(|private| (private, public)))
+            let mut rest = (1..=255).cycle().zip(fields.0);
+            Ok(rest.all(|(n, own)| n == *own).then_some(Some(private)))
         };
-        let sealed = Fields(raw).string().is_ok_and(|cipher| cipher != b"none");
-        if sealed {
-            return Err(Shut::Sealed);
-        }
-        let (private, public) = read().map_err(|_| Shut::Form)?.ok_or(Shut::Kind)?;
-        let key = Self::new(private).ok_or(Shut::Kind)?;
+        let private = read().ok().flatten().ok_or(Shut::Form)?;
+        let key = private.and_then(Self::new).ok_or(Shut::Kind)?;
         // Both halves of the file belong together.
         if key.public != public {
             return Err(Shut::Form);
@@ -147,16 +135,22 @@ impl Key {
         Ok(out)
     }
 }
-/// A private key after its name, or None for a kind that is unknown here.
-fn secret(fields: &mut Fields) -> Result<Option<Private>> {
+/// A private key after its name, or None for a kind that is unknown here. A key on a curve has
+/// copies of the public half, which are to be the same as in `public`.
+fn secret(fields: &mut Fields, public: &[u8]) -> Result<Option<Private>> {
     let name = fields.string()?;
     let kind = Kind::named(name);
+    let same = |own: &[u8]| match public.ends_with(own) {
+        true => Ok(()),
+        false => Err(super::Error::Wrong("another public key")),
+    };
     Ok(match kind {
         None => None,
         Some(Kind::Ed25519) => {
-            fields.string()?;
+            same(fields.string()?)?;
             let both = fields.string()?;
-            let seed = both.get(..32).ok_or(super::Error::SHORT)?;
+            let (seed, own) = both.split_at_checked(32).ok_or(super::Error::SHORT)?;
+            same(own)?;
             Some(Private::Edwards(edwards::Name::Ed25519, seed.to_vec()))
         }
         Some(Kind::Rsa) => {
@@ -173,12 +167,14 @@ fn secret(fields: &mut Fields) -> Result<Option<Private>> {
         Some(kind) => {
             let curve: Option<(ec::Name, usize)> = kind.curve();
             fields.string()?;
-            fields.string()?;
+            same(fields.string()?)?;
             let digits = fields.integer()?;
             curve.and_then(|(curve, _)| {
                 let missing = curve.size().saturating_sub(digits.len());
-                let scalar = [&vec![0; missing][..], digits].concat();
-                Some(Private::Curve(curve, curve.key(&scalar)?))
+                let mut scalar = [&vec![0; missing][..], digits].concat();
+                let own = curve.key(&scalar);
+                bu_sys::wipe(&mut scalar);
+                Some(Private::Curve(curve, own?))
             })
         }
     })

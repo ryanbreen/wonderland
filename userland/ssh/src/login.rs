@@ -3,6 +3,7 @@
 use crate::{
     ask::ask,
     config::tokens,
+    derive::Maker,
     log::{self, Level},
     options::{Exit, Plan},
     reach::Peer,
@@ -13,7 +14,7 @@ use bu_ssh::{
     certificate::Certificate,
     config::shown,
     key::{self, title},
-    rsa_bits, Agent, Asked, Error, Key, Line, Login, Method, Shut,
+    kind, rsa_bits, sealed, Agent, Asked, Error, Key, Line, Login, Method, Sealed, Shut,
 };
 use std::{
     fs,
@@ -24,8 +25,8 @@ use std::{
 
 /// A key that the user can have.
 struct Identity {
-    /// What the server gets to see: a public key, or a certificate for one. A file that has none
-    /// ahead of its passphrase has no such thing yet.
+    /// What the server gets to see: a public key, or a certificate for one. A file in PEM with a
+    /// passphrase and nothing beside it has none yet.
     shown: Option<Vec<u8>>,
     /// The file of the private key, or what the agent calls it.
     name: String,
@@ -276,6 +277,13 @@ impl Entrance<'_> {
             bu_sys::wipe(&mut text);
             key
         };
+        // A file of OpenSSH has the public key in the clear, beside the private one.
+        let inside = |path: &Path| {
+            let mut text = fs::read(path).ok()?;
+            let key = sealed::public(&text);
+            bu_sys::wipe(&mut text);
+            key
+        };
         let certified = |path: &Path| read(path).filter(|key| Certificate::is(key));
         let mut files: Vec<Identity> = Vec::new();
         let certificates: Vec<Vec<u8>> = settings
@@ -294,6 +302,7 @@ impl Entrance<'_> {
             let beside = |end: &str| PathBuf::from(format!("{name}{end}"));
             let public = read(&beside(".pub"))
                 .or_else(|| read(&path))
+                .or_else(|| inside(&path))
                 .filter(|key| key::plain(key));
             if !path.exists() && public.is_none() {
                 let line = format!("no such identity: {name}: No such file or directory");
@@ -455,7 +464,23 @@ impl Entrance<'_> {
             return None;
         }
         let mut read = Key::read(&text, None);
-        if matches!(read, Err(Shut::Locked)) && !self.plan.settings.yes("batchmode") {
+        let sealed = Sealed::read(&text);
+        let asks = !self.plan.settings.yes("batchmode");
+        let mut maker = None;
+        if let (Err(Shut::Sealed), Some(sealed), true) = (&read, &sealed, asks) {
+            if kind(sealed.public()).is_none() {
+                read = Err(Shut::Kind);
+            } else {
+                match Maker::new(sealed) {
+                    Ok(made) => maker = Some(made),
+                    Err(why) => {
+                        failed(&why);
+                        return None;
+                    }
+                }
+            }
+        }
+        if (matches!(read, Err(Shut::Locked)) || maker.is_some()) && asks {
             let prompt = format!("Enter passphrase for key '{}': ", one.name);
             for _ in 0..self.plan.settings.number("numberofpasswordprompts") {
                 let mut password = ask(&prompt, false).unwrap_or_default();
@@ -463,7 +488,20 @@ impl Entrance<'_> {
                     log::debug("no passphrase given, try next key");
                     break;
                 }
-                read = Key::read(&text, Some(&password));
+                let made = maker.as_ref().map(|maker| maker.make(&password));
+                read = match (made, &sealed) {
+                    (Some(Ok(mut made)), Some(sealed)) => {
+                        let key = sealed.open(&made);
+                        bu_sys::wipe(&mut made);
+                        key
+                    }
+                    (Some(Err(why)), _) => {
+                        bu_sys::wipe(&mut password);
+                        failed(&why);
+                        break;
+                    }
+                    _ => Key::read(&text, Some(&password)),
+                };
                 bu_sys::wipe(&mut password);
                 if read.is_ok() {
                     break;
@@ -474,10 +512,9 @@ impl Entrance<'_> {
         bu_sys::wipe(&mut text);
         match read {
             Ok(key) => return Some(key),
-            Err(Shut::Sealed) => failed(
-                "a passphrase in the format of OpenSSH is not supported (use an agent, or a key \
-                 in the PEM or PKCS#8 format)",
-            ),
+            Err(Shut::Sealed) if sealed.is_none() => {
+                failed("it is encrypted in a way that is not supported");
+            }
             Err(Shut::Kind) => failed("the key is of a kind that is not supported"),
             // A file with the public key alone is one for the agent, and that has it not.
             Err(Shut::Form) if one.shown.is_none() => failed("invalid format"),

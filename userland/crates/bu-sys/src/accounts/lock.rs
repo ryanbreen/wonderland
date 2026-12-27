@@ -10,10 +10,27 @@ use std::{
 /// conflicting holder and retrying a wait that a signal interrupts.
 pub fn lock_whole_file(fd: BorrowedFd<'_>, lock: bool) -> io::Result<()> {
     loop {
-        match set_lock(fd.as_raw_fd(), lock) {
+        match set_lock(fd.as_raw_fd(), lock, SETLKW) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             result => return result,
         }
+    }
+}
+
+/// Take a write lock on the whole file if nobody else has one there, and say whether that
+/// worked. fcntl(2) F_SETLK does not wait.
+pub fn try_lock_whole_file(fd: BorrowedFd<'_>) -> io::Result<bool> {
+    // On each of these systems F_SETLK is the number before F_SETLKW.
+    match set_lock(fd.as_raw_fd(), true, SETLKW - 1) {
+        Ok(()) => Ok(true),
+        // POSIX lets a system say either.
+        Err(e)
+            if e.kind() == io::ErrorKind::WouldBlock
+                || e.kind() == io::ErrorKind::PermissionDenied =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -79,16 +96,16 @@ fn whole_file(lock: bool) -> Flock {
 }
 
 #[cfg(target_os = "breenix")]
-fn set_lock(fd: i32, lock: bool) -> io::Result<()> {
+fn set_lock(fd: i32, lock: bool, command: i32) -> io::Result<()> {
     use libbreenix::syscall::{nr, raw::syscall3};
     let mut record = whole_file(lock);
     // SAFETY: the descriptor is borrowed by the caller for the call, and
-    // F_SETLKW reads the struct flock, which outlives the system call.
+    // fcntl reads the struct flock, which outlives the system call.
     let ret = unsafe {
         syscall3(
             nr::FCNTL,
             fd as u64,
-            SETLKW as u64,
+            command as u64,
             &mut record as *mut Flock as u64,
         )
     } as i64;
@@ -99,14 +116,14 @@ fn set_lock(fd: i32, lock: bool) -> io::Result<()> {
 }
 
 #[cfg(not(target_os = "breenix"))]
-fn set_lock(fd: i32, lock: bool) -> io::Result<()> {
+fn set_lock(fd: i32, lock: bool, command: i32) -> io::Result<()> {
     extern "C" {
         fn fcntl(fd: i32, command: i32, ...) -> i32;
     }
     let mut record = whole_file(lock);
-    // SAFETY: the descriptor is borrowed by the caller for the call, and F_SETLKW reads the
+    // SAFETY: the descriptor is borrowed by the caller for the call, and fcntl reads the
     // host's struct flock behind the exclusive borrow.
-    if unsafe { fcntl(fd, SETLKW, &mut record as *mut Flock) } < 0 {
+    if unsafe { fcntl(fd, command, &mut record as *mut Flock) } < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())

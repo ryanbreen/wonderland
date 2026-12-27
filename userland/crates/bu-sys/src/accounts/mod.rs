@@ -10,6 +10,6 @@ mod macos;
 pub mod database;
 mod lock;
 pub use database::{group, group_by_id, groups, user, user_by_id, users, Group, Table, User};
-pub use lock::lock_whole_file;
+pub use lock::{lock_whole_file, try_lock_whole_file};
 
 pub mod session;

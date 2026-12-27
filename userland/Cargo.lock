@@ -367,6 +367,7 @@ dependencies = [
  "captoinfo",
  "cat",
  "catman",
+ "certbot",
  "cfdisk",
  "chacl",
  "chage",
@@ -1024,6 +1025,7 @@ name = "bu-case"
 version = "0.1.0"
 dependencies = [
  "bu-hash",
+ "bu-json",
 ]
 
 [[package]]
@@ -1038,6 +1040,7 @@ name = "bu-cipher"
 version = "0.1.0"
 dependencies = [
  "bu-hash",
+ "bu-num",
  "bu-sys",
 ]
 
@@ -1228,9 +1231,11 @@ dependencies = [
 name = "bu-fixture"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-hash",
  "bu-http",
  "bu-http3",
+ "bu-json",
  "bu-krb5",
  "bu-mac",
  "bu-ntlm",
@@ -1399,6 +1404,10 @@ dependencies = [
 
 [[package]]
 name = "bu-js"
+version = "0.1.0"
+
+[[package]]
+name = "bu-json"
 version = "0.1.0"
 
 [[package]]
@@ -1941,6 +1950,7 @@ dependencies = [
  "captoinfo",
  "cat",
  "catman",
+ "certbot",
  "cfdisk",
  "chacl",
  "chage",
@@ -2655,6 +2665,22 @@ dependencies = [
  "bu-opt",
  "bu-roff",
  "bu-sys",
+]
+
+[[package]]
+name = "certbot"
+version = "0.1.1"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
+ "bu-fixture",
+ "bu-hash",
+ "bu-http",
+ "bu-inet",
+ "bu-json",
+ "bu-sys",
+ "bu-time",
+ "bu-tls",
 ]
 
 [[package]]

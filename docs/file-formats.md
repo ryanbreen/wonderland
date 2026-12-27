@@ -79,6 +79,14 @@ that is not in this table is `data`, or it is text.
 
 An empty file is `empty`, and a file of one byte is too short to tell.
 
+## Private keys of OpenSSH
+
+`ssh` reads them with `userland/crates/bu-ssh/src/sealed.rs`, written from answers of the one
+agent that read OpenSSH's PROTOCOL.key, and from files that Debian's `ssh-keygen` made. The
+function that turns a passphrase into the secret of such a file is a port of the original, and it
+lives outside this repository, in [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf).
+[CLEAN-ROOM.md](../CLEAN-ROOM.md) says why.
+
 ## Order
 
 The tar checksum is checked first, then JSON, CSV, and the properties of compound

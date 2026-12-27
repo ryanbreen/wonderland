@@ -1,0 +1,12 @@
+Saving debug log to /work/logs/letsencrypt.log
+Missing command line flag or config entry for this setting:
+You have an existing certificate that contains a portion of the domains you requested (ref: /work/etc/renewal/old.test.conf)
+
+It contains these names: old.test
+
+You requested these names for the new certificate: old.test, sure.test.
+
+Do you want to expand and replace this existing certificate with the new certificate?
+
+(You can set this with the --expand flag)
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /work/logs/letsencrypt.log or re-run Certbot with -v for more details.

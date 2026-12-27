@@ -50,6 +50,7 @@ const COMMANDS: &[Row] = &[
     ("captoinfo", "captoinfo", portable!(::captoinfo::main)),
     ("cat", "cat", portable!(::cat::main)),
     ("catman", "catman", portable!(::catman::main)),
+    ("certbot", "certbot", portable!(::certbot::main)),
     ("cfdisk", "cfdisk", portable!(::cfdisk::main)),
     ("chacl", "chacl", portable!(::chacl::main)),
     ("chage", "chage", portable!(::chage::main)),

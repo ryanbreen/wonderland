@@ -27,6 +27,7 @@ name = "bu-case"
 version = "0.1.0"
 dependencies = [
  "bu-hash",
+ "bu-json",
 ]
 
 [[package]]
@@ -43,6 +44,10 @@ dependencies = [
  "bu-crc",
  "bu-sys",
 ]
+
+[[package]]
+name = "bu-json"
+version = "0.1.0"
 
 [[package]]
 name = "bu-sys"

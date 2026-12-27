@@ -30,6 +30,7 @@ pub mod patterns;
 mod pulse;
 pub mod revoked;
 pub mod scp;
+pub mod sealed;
 pub mod serve;
 pub mod sftp;
 #[cfg(test)]
@@ -46,6 +47,7 @@ pub use line::Line;
 pub use link::{number, Link, Stream};
 pub use login::{Asked, Login, Method};
 pub use pulse::{Beat, Pulse};
+pub use sealed::Sealed;
 pub use transport::{Agreed, Greeted, Offer, Unproven};
 
 use std::{fmt, io};

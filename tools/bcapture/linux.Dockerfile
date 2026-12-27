@@ -134,3 +134,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends nginx \
     && echo 'events {} http { server { listen 80; } }' > /tmp/none && nginx -t -c /tmp/none && rm /tmp/none /run/nginx.pid \
     && dpkg-query -W -f='${Package}\t${Version}\n' nginx >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# certbot, without plug-ins for the servers of other packages. No container has the service that
+# starts its renewals.
+RUN apt-get update && apt-get install -y --no-install-recommends certbot=4.0.0-2+deb13u1 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' certbot >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

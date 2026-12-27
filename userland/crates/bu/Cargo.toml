@@ -54,6 +54,7 @@ e2image = { path = "../../e2image" }
 e2undo = { path = "../../e2undo" }
 badblocks = { path = "../../badblocks" }
 logsave = { path = "../../logsave" }
+certbot = { path = "../../certbot" }
 cfdisk = { path = "../../cfdisk" }
 socat = { path = "../../socat" }
 iconv = { path = "../../iconv" }

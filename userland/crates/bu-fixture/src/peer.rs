@@ -22,9 +22,10 @@ mod clock;
 mod socket;
 mod submission;
 mod web;
+use crate::acme::Authority;
 use std::{
     io::{self, Read, Write},
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, UdpSocket},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, TcpStream, UdpSocket},
     sync::{
         atomic::{AtomicBool, Ordering::Relaxed},
         Arc,
@@ -50,6 +51,9 @@ const CLOCK: u16 = 29491;
 const DATAGRAMS: u16 = 29482;
 /// curl's cases of SFTP and scp.
 const SESSIONS: u16 = 29487;
+/// The authority of certbot's cases, and the port where it looks for the answers.
+const AUTHORITY: u16 = 29494;
+const ANSWERS: u16 = 29495;
 fn check(ok: bool) -> io::Result<()> {
     if ok {
         Ok(())
@@ -214,6 +218,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("curl", id) if id.starts_with("h3-") => DATAGRAMS,
         ("curl", id) if id.starts_with("sftp-") || id.starts_with("scp-") => SESSIONS,
         ("curl" | "wget", id) if id.starts_with("refused-") => CLOSED,
+        ("certbot", id) if id.starts_with("acme-") => AUTHORITY,
+        ("certbot", "refused-server") => CLOSED,
         ("whois" | "telnet" | "rdate", "refused") => CLOSED,
         ("rdate", id) if id.starts_with("refused-") => CLOSED,
         _ => return None,
@@ -299,6 +305,24 @@ impl Peer {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
             p.worker = Some(thread::spawn(move || ssh::sessions(&listener, &id)));
+            return Ok(p);
+        }
+        if port == AUTHORITY {
+            let listener = TcpListener::bind(addr)?;
+            p.listener = Some(listener.try_clone()?);
+            let over = p.over.clone();
+            p.worker = Some(thread::spawn(move || {
+                let authority = Authority::new(port, Box::new(answer));
+                thread::scope(|scope| loop {
+                    let stream = listener.accept()?.0;
+                    if over.load(Relaxed) {
+                        return Ok(());
+                    }
+                    let authority = &authority;
+                    // A client can leave at any time.
+                    scope.spawn(move || authority.serve(stream));
+                })
+            }));
             return Ok(p);
         }
         if port == DATAGRAMS {
@@ -438,6 +462,18 @@ impl Drop for Peer {
     fn drop(&mut self) {
         let _ = self.join();
     }
+}
+/// What the program itself serves for a host while it proves that the host is its own.
+fn answer(host: &str, path: &str) -> io::Result<Vec<u8>> {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, ANSWERS))?;
+    stream.set_read_timeout(Some(TIME))?;
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")?;
+    let mut all = Vec::new();
+    stream.read_to_end(&mut all)?;
+    let end = all.windows(4).position(|part| part == b"\r\n\r\n");
+    let end = end.ok_or(io::ErrorKind::InvalidData)?;
+    check(all.split(|&b| b == b' ').nth(1) == Some(b"200"))?;
+    Ok(all.split_off(end + 4))
 }
 fn datagram(s: UdpSocket, port: u16, id: &str) -> io::Result<()> {
     let mut packet = [0; 4096];

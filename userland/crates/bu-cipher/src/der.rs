@@ -1,5 +1,35 @@
-//! Borrowed DER reader for certificates and signatures. Reject indefinite,
-//! non-minimal, overflowing, and truncated lengths before taking a slice.
+//! Borrowed DER reader for certificates and signatures, and what writes them. Reject
+//! indefinite, non-minimal, overflowing, and truncated lengths before taking a slice.
+
+/// A value with its tag and its length.
+pub fn value(tag: u8, body: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag];
+    if body.len() < 128 {
+        out.push(body.len() as u8);
+    } else {
+        let size = body.len().to_be_bytes();
+        let zeros = size.iter().take_while(|b| **b == 0).count();
+        out.push(128 | (size.len() - zeros) as u8);
+        out.extend(&size[zeros..]);
+    }
+    out.extend(body);
+    out
+}
+pub fn sequence(parts: &[&[u8]]) -> Vec<u8> {
+    value(48, &parts.concat())
+}
+/// A whole number from its big-endian bytes, which can begin with zeros.
+pub fn integer(bytes: &[u8]) -> Vec<u8> {
+    let zeros = bytes.iter().take_while(|b| **b == 0).count();
+    let digits = &bytes[zeros..];
+    // A first bit of one would make the number negative.
+    let sign: &[u8] = match digits.first() {
+        Some(0..=127) => &[],
+        _ => &[0],
+    };
+    value(2, &[sign, digits].concat())
+}
+
 #[derive(Clone, Copy)]
 pub struct Der<'a>(pub &'a [u8]);
 

@@ -1,5 +1,5 @@
-//! Linux backend: ioctl(2) on a datagram socket, and a NETLINK_ROUTE socket
-//! for each route change.
+//! The backend of Linux and Breenix: ioctl(2) on a datagram socket, and a netlink(7) socket for
+//! each question and change.
 use crate::icmp6::{control_header, recvmsg, Header, Vector};
 use crate::socket::set_bytes;
 use std::io::{Error, ErrorKind, Result};
@@ -46,6 +46,8 @@ fn open(domain: i32, kind: i32, protocol: i32) -> Result<OwnedFd> {
 /// in6_rtmsg, an arpreq, or an rtentry or ifconf whose pointer mod.rs has set.
 pub fn ioctl(family: super::Family, request: u32, record: &mut [u8]) -> Result<()> {
     let domain = match family {
+        // Breenix changes IPv6 by netlink(7) alone.
+        super::Family::Inet6 if cfg!(target_os = "breenix") => return Err(ErrorKind::Unsupported.into()),
         super::Family::Inet => AF_INET,
         super::Family::Inet6 => AF_INET6,
     };
@@ -56,6 +58,11 @@ pub fn ioctl(family: super::Family, request: u32, record: &mut [u8]) -> Result<(
         return Err(Error::last_os_error());
     }
     Ok(())
+}
+
+/// Whether the kernel has NETLINK_ROUTE.
+pub fn answers() -> bool {
+    open(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE).is_ok()
 }
 
 pub fn rtnetlink(request: &[u8]) -> Result<Vec<u8>> {

@@ -29,16 +29,27 @@ pub fn ask(prompt: &str, shown: bool) -> Option<Vec<u8>> {
     let display = set("DISPLAY").is_some() || set("WAYLAND_DISPLAY").is_some();
     let program = set("SSH_ASKPASS").filter(|_| forced || display && wish != "never");
     if let Some(program) = program.as_ref().filter(|_| forced || wish == "prefer") {
-        return other(program, prompt);
+        return other(program, prompt, None);
     }
     match File::options().read(true).write(true).open("/dev/tty") {
         Ok(terminal) => typed(&terminal, prompt, shown).ok().flatten(),
-        Err(_) => program.and_then(|program| other(&program, prompt)),
+        Err(_) => program.and_then(|program| other(&program, prompt, None)),
     }
 }
-/// The answer of a program, which shows the prompt in its own way.
-fn other(program: &OsString, prompt: &str) -> Option<Vec<u8>> {
+/// Whether the user lets something happen, by the program of SSH_ASKPASS alone: whoever asks may
+/// have no terminal, or one that a session has. Without the program, that is a no.
+pub fn confirm(prompt: &str) -> bool {
+    let program = env::var_os("SSH_ASKPASS").filter(|value| !value.is_empty());
+    let answer = program.and_then(|program| other(&program, prompt, Some("confirm")));
+    answer.is_some_and(|answer| answer.is_empty() || answer.eq_ignore_ascii_case(b"yes"))
+}
+/// The answer of a program, which shows the prompt in its own way. `kind` tells it that the
+/// prompt is no question for a secret.
+fn other(program: &OsString, prompt: &str, kind: Option<&str>) -> Option<Vec<u8>> {
     let mut command = Command::new(program);
+    if let Some(kind) = kind {
+        command.env("SSH_ASKPASS_PROMPT", kind);
+    }
     let made = command.arg(prompt).stdout(Stdio::piped()).spawn();
     let mut child = match made {
         Ok(child) => child,

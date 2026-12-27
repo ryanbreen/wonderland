@@ -17,6 +17,7 @@ ssh \- log in on another computer, and run commands there
 .RB [ \-l " USER" ]
 .RB [ \-m " MACS" ]
 .RB [ \-o " KEYWORD=VALUE" ]
+.RB [ \-O " REQUEST" ]
 .RB [ \-P " TAG" ]
 .RB [ \-p " PORT" ]
 .RB [ \-R " FORWARD" ]
@@ -93,6 +94,30 @@ List these keys.
 .TP
 .B ~~
 Send one ~.
+.SS Shared connections
+Several runs of ssh can share one connection. Only the first one logs in, and the others begin at once. \-M makes ssh a master, which
+listens at the socket of \-S or ControlPath. Another ssh with the same path uses its connection, and makes one of its own when no
+master is there. With ControlMaster auto in ssh_config(5), each ssh does what is right by itself, and with ControlPersist the
+connection stays in the background after the first session.
+.PP
+Whoever can use the socket can act as you on the server, without a login. Only you can connect to it. Put it in a folder that nobody
+else can write to, with %C in its name, so that each server and user has one of its own.
+.PP
+A master goes on until the last session that shares its connection has ended. In a shared session, ~. ends that session alone, and
+~C, ~v, ~V, ~&, and ~^Z do nothing.
+.PP
+A session lets programs on the server reach an agent only when its own command says so, with \-A or ForwardAgent, and the master has one.
+It is the agent of the master.
+.PP
+\-L, \-R, and \-D of a shared session, and of \-O forward, are the work of the master, and stay when the session ends. If the master cannot do one of
+those of a session, it ends the others that it began for that session. Then ssh makes a connection of its own and tries all of them there, and
+ExitOnForwardFailure decides what a second failure means.
+.PP
+\-O forward makes no connection. When the master cannot do one of its forwardings, ssh ends with status 255. Those that came before it stay, and
+those after it are not tried.
+.PP
+An ssh that ControlPersist, or \-f with \-N, keeps in the background writes no more to the standard error, except with \-v. A program that
+reads the standard error of ssh \-v to its end then waits for the end of that ssh too. \-E avoids that.
 .SS Forwarding
 \-L, \-R, and \-D let programs reach places through the connection. A FORWARD names where to listen, and then the place
 to connect to:
@@ -145,7 +170,7 @@ Read FILE in place of ~/.ssh/config and /etc/ssh/ssh_config. none reads no file.
 .TP
 .B \-f
 Go to the background once you are logged in and \-L and \-D listen. ssh waits for the server's answer about
-\-R too when ExitOnForwardFailure is yes. \-f means \-n too, and needs a command or \-N.
+\-R too with \-N, and when ExitOnForwardFailure is yes. \-f means \-n too, and needs a command or \-N.
 .TP
 .B \-G
 Show the settings that count for HOST, and do not connect.
@@ -172,6 +197,10 @@ Listen here, and connect from the server.
 .BI \-l " USER"
 Log in as USER.
 .TP
+.B \-M
+Let others share this connection, by the socket of \-S or ControlPath. With \-MM, the program of SSH_ASKPASS asks you about each
+session, each forwarding, and \-O stop and exit. As in the original, \-O cancel ends a forwarding without a question.
+.TP
 .BI \-m " MACS"
 The message authentication codes to offer, with commas between them.
 .TP
@@ -180,6 +209,26 @@ Run no command. This is for \-L, \-R, and \-D.
 .TP
 .B \-n
 Read nothing from the standard input. ssh in the background needs it. \-W reads it all the same.
+.TP
+.BI \-O " REQUEST"
+Ask something of the master at the socket, and end:
+.RS
+.TP
+.B check
+Is it there? ssh shows its process ID.
+.TP
+.B forward
+Forward what \-L, \-R, and \-D say from now on. The port that a server picks for \-R goes to the standard output.
+.TP
+.B cancel
+End the forwardings that \-L, \-R, and \-D say. Connections that they have already made go on.
+.TP
+.B stop
+Let no more sessions share the connection, and end after the last one.
+.TP
+.B exit
+End the connection and all of its sessions.
+.RE
 .TP
 .BI \-o " KEYWORD=VALUE"
 Set what a line of the configuration file sets. It counts before the files.
@@ -202,7 +251,7 @@ Listen on the server, and connect from here. With port 0 the server picks one, a
 alone, programs there can connect to any place with SOCKS.
 .TP
 .BI \-S " PATH"
-Like ControlPath. As connections are not shared, it does nothing while nobody listens at PATH.
+The socket of a shared connection, like ControlPath. none shares nothing.
 .TP
 .B \-s
 COMMAND is the name of a subsystem of the server, such as sftp.
@@ -214,7 +263,7 @@ Ask for no terminal.
 Ask for a terminal for a COMMAND too. With \-tt, also when the standard input is none.
 .TP
 .BR \-V ", " \-\-version
-Show the version.
+Show the version. As in the original, \-V writes it to standard error.
 .TP
 .B \-v
 Show what ssh does. Up to three of them show more.
@@ -227,6 +276,15 @@ Forward no windows of X. They are never forwarded.
 .TP
 .B \-\-help
 Show a summary of the options.
+.SH KEYS WITH A PASSPHRASE
+ssh asks for the passphrase of a key only when the server accepts that key, and up to NumberOfPasswordPrompts times. BatchMode
+never asks. Then the next key has its turn.
+.PP
+A key that begins with BEGIN OPENSSH PRIVATE KEY, as ssh\-keygen writes it, needs one more program: bcrypt\-pbkdf, from
+https://github.com/ryanbreen/bcrypt\-pbkdf. It makes the secret that opens the key out of the passphrase. ssh looks for it in the folders of
+PATH. It passes over a folder that is not named from / on, and a program that someone other than you and root owns or can replace. When
+there is none, ssh says so and goes on with the next key. Keys without a passphrase, keys in PEM and PKCS#8 with one, the agent, and
+passwords do not need it.
 .SH EXIT STATUS
 The status of the command. 255 after an error of ssh, and when a signal ended the command: ssh
 then shows which one it was.
@@ -244,6 +302,9 @@ The type of the terminal. The server gets it.
 .TP
 .B SHELL
 The shell that runs ProxyCommand, LocalCommand, and Match exec.
+.TP
+.B PATH
+The folders where ssh looks for bcrypt\-pbkdf. See Keys with a passphrase.
 .SH FILES
 .TP
 .B ~/.ssh/config, /etc/ssh/ssh_config
@@ -279,10 +340,18 @@ Pack a folder there and unpack it here.
 .EX
 ssh web.example.com 'tar cz logs' | tar xz
 .EE
+.PP
+Log in once, run two commands over the same connection, and end it.
+.EX
+ssh \-M \-S ~/.ssh/%C \-f \-N web.example.com
+ssh \-S ~/.ssh/%C web.example.com uptime
+ssh \-S ~/.ssh/%C web.example.com 'df \-h /'
+ssh \-S ~/.ssh/%C \-O exit web.example.com
+.EE
 .SH LIMITS
 This is missing. Each of these options ends ssh with an error that says so.
 .IP \(bu 2
-Shared connections: \-M and \-O, and a ControlPath at which another ssh listens. Each ssh makes a connection of its own.
+\-O proxy
 .IP \(bu 2
 \-X and \-Y, when DISPLAY has a value. Without a display they do nothing, as with the original.
 .IP \(bu 2
@@ -290,12 +359,6 @@ Logins with Kerberos (\-K), keys of a token or a smart card (\-I), tunnels (\-w)
 (\-y).
 .PP
 These are missing too:
-.IP \(bu 2
-A key with a passphrase in the format of OpenSSH, which begins with BEGIN OPENSSH PRIVATE KEY. ssh says so and goes on with the next key. An agent can hold
-it, or
-.B ssh\-keygen \-p \-m PEM \-f FILE
-of OpenSSH writes it in a form that ssh reads. Keys of that format without a passphrase work, and so do keys in PEM and PKCS#8 with
-one.
 .IP \(bu 2
 Keys of security devices (ed25519\-sk and ecdsa\-sk).
 .IP \(bu 2
@@ -313,6 +376,30 @@ The keywords that ssh_config(5) names under LIMITS.
 .PP
 It differs from the original here:
 .IP \(bu 2
+A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh\-keygen \-a) is refused. The usual number is 24.
+.IP \(bu 2
+This ssh and the one of OpenSSH cannot share a connection with each other. When the other one listens at the socket, ssh says so and
+makes a connection of its own.
+.IP \(bu 2
+With ControlMaster auto, the original deletes a file that is where the socket should be, whatever it is. ssh deletes only a socket
+at which nobody listens.
+.IP \(bu 2
+A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.
+.IP \(bu 2
+A forwarding on a shared connection gets no more than the command that asks for it and the master both allow, by PermitRemoteOpen,
+GatewayPorts, StreamLocalBindMask, and StreamLocalBindUnlink. With the original, only what the master allows counts.
+.IP \(bu 2
+When the master cannot do all that a session wants, and ssh makes a connection of its own, the master ends the forwardings that it had begun
+for that session. The original leaves them there, and those with a fixed port are in the way of the same ones on the new connection.
+.IP \(bu 2
+\-O forward stops at the first forwarding that fails. The original tries the rest too.
+.IP \(bu 2
+A master that went on although the host had another key than the known one (StrictHostKeyChecking no) gives a session only to a command that
+says no too. Others make connections of their own, which check the host. The original gives a session to each.
+.IP \(bu 2
+With ControlPersist, and with \-f and \-N, ssh waits for the answers to \-R before it goes to the background, so that you see which port the server picked,
+or that it refused. The original does that only with ExitOnForwardFailure yes.
+.IP \(bu 2
 \-v shows fewer lines, and ~# fewer facts about each connection.
 .IP \(bu 2
 An ssh:// address can have an IPv6 address in brackets, which the original refuses.
@@ -327,9 +414,13 @@ A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts l
 ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
 .IP \(bu 2
 \-G shows a list of algorithms without those that ssh lacks.
+.IP \(bu 2
+A program that reads nothing for 10 minutes from a forwarded connection that the server has closed loses the rest. The original
+waits without an end.
 .SS Two programs and one known_hosts
-Each ssh of Wonderland waits for the others before it changes the file. Other programs, such as the ssh of OpenSSH, do not wait. When
-one of them changes the file at the same moment, this can happen:
+Each ssh of Wonderland waits for the others before it changes the file, if the file system has locks. Some do not, such as some network
+file systems. There, no ssh waits. Other programs, such as the ssh of OpenSSH, never wait. When one that does not wait changes the file at the same
+moment, this can happen:
 .IP \(bu 2
 Both add a host. Both lines are there, because ssh adds its line in one write at the end of the file. When both add the same host, it
 is there twice, which does no harm.

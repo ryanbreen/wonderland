@@ -1,6 +1,6 @@
 //! One channel: what is at this end of it, and how much can go each way now.
 use crate::{
-    forward::{writable, Caller, Dial},
+    forward::{writable, Caller, Dial, Terms},
     place::Place,
 };
 use bu_ssh::wire::Put;
@@ -16,6 +16,8 @@ use std::{
 /// What the far side can send before this side has used any of it, and what one message can have.
 pub const ROOM: u32 = 2 << 20;
 pub const PIECE: usize = 32 << 10;
+/// How long a socket can take none of what is left for it in a closed channel.
+pub const SLOW: Duration = Duration::from_secs(600);
 /// What a pipe that is ready takes without waiting (PIPE_BUF).
 const SMALL: usize = if cfg!(any(target_os = "macos", target_os = "freebsd")) {
     512
@@ -157,6 +159,8 @@ pub struct Channel {
     /// Where the connection goes, and who made one here that has yet to say so.
     pub to: Option<Place>,
     pub caller: Option<Caller>,
+    /// What a program of the far side that says so can reach.
+    pub terms: Option<Terms>,
     /// Whether the far side knows that the channel is open.
     pub answered: bool,
     /// Whether the far side sends no more, and whether it closed the channel.
@@ -190,6 +194,7 @@ impl Channel {
             answer: Vec::new(),
             to: None,
             caller: None,
+            terms: None,
             answered: false,
             ended: false,
             left_alone: false,
@@ -235,6 +240,11 @@ impl Channel {
     }
     pub fn hears(&self) -> bool {
         self.sinks.iter().any(|sink| !sink.waiting.is_empty())
+    }
+    /// Whether it has nothing left for a socket that is still read. A program that shows the output
+    /// of the session can take as long as it likes.
+    pub fn done(&self) -> bool {
+        !self.hears() || self.socket.is_some() && self.at.elapsed() >= SLOW
     }
     /// The far side sends no more, and all of that is handed on.
     pub fn finish(&mut self) {

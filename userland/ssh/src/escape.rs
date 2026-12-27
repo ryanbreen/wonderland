@@ -57,25 +57,35 @@ impl Escape {
         steps
     }
 }
-pub fn help(key: u8, line: bool) -> String {
+pub fn help(key: u8, line: bool, shared: bool) -> String {
     let key = shown(key);
     let mut text = String::from("Supported escape sequences:\r\n");
     let mut row = |letter: &str, what: &str| {
         text += &format!(" {:<5}- {what}\r\n", format!("{key}{letter}"));
     };
-    row(".", "terminate connection (and any multiplexed sessions)");
+    row(
+        ".",
+        match shared {
+            true => "terminate session",
+            false => "terminate connection (and any multiplexed sessions)",
+        },
+    );
     row("B", "send a BREAK to the remote system");
-    if line {
+    if line && !shared {
         row("C", "open a command line");
     }
     row("R", "request rekey");
-    row("V/v", "decrease/increase verbosity (LogLevel)");
-    row("^Z", "suspend ssh");
+    if !shared {
+        row("V/v", "decrease/increase verbosity (LogLevel)");
+        row("^Z", "suspend ssh");
+    }
     row("#", "list forwarded connections");
-    row(
-        "&",
-        "background ssh (when waiting for connections to terminate)",
-    );
+    if !shared {
+        row(
+            "&",
+            "background ssh (when waiting for connections to terminate)",
+        );
+    }
     row("?", "this message");
     row(&key, "send the escape character by typing it twice");
     text += "(Note that escapes are only recognized immediately after newline.)\r\n";

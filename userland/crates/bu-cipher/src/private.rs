@@ -1,7 +1,7 @@
 //! Private keys, as files keep them (RFC 5208, RFC 5915, and RFC 8017 appendix
 //! A.1.2), and what they sign.
 use super::{
-    der::Der,
+    der::{self, Der},
     ec, edwards, hash, hmac, locked,
     pem::{decode, texts},
     random, rsa,
@@ -23,6 +23,10 @@ impl Drop for Private {
         }
     }
 }
+
+/// The object identifiers of a key on a curve and of one for RSA (RFC 3279 section 2.3).
+pub(crate) const EC: &[u8] = b"\x2a\x86\x48\xce\x3d\x02\x01";
+pub(crate) const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01";
 
 /// Why a file gives no key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,11 +89,9 @@ impl Private {
         let mut algorithm = seq.seq()?;
         let key = seq.read(4)?;
         match algorithm.oid()? {
-            b"\x2a\x86\x48\xce\x3d\x02\x01" => Self::sec1(key, Some(algorithm.oid()?)),
+            EC => Self::sec1(key, Some(algorithm.oid()?)),
             // The last byte tells a key for PSS alone from one for each use.
-            b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01" | b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a" => {
-                Self::pkcs1(key)
-            }
+            RSA | b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0a" => Self::pkcs1(key),
             oid => {
                 // RFC 8410 section 7.
                 let name = edwards::Name::of(oid)?;
@@ -127,6 +129,20 @@ impl Private {
         };
         raw.and_then(|raw| Self::der(&raw)).ok_or(Unread::Form)
     }
+    /// The public key as SubjectPublicKeyInfo (RFC 5280 section 4.1).
+    pub fn public(&self) -> Vec<u8> {
+        let (oid, more, key) = match self {
+            Self::Curve(name, key) => (EC, der::value(6, name.oid()), key.public()),
+            Self::Edwards(name, seed) => (name.oid(), Vec::new(), name.public(seed)),
+            Self::Rsa(key) => {
+                let (n, e) = key.public();
+                let e = der::integer(&e.to_be_bytes());
+                (RSA, vec![5, 0], der::sequence(&[&der::integer(n), &e]))
+            }
+        };
+        let algorithm = der::sequence(&[&der::value(6, oid), &more]);
+        der::sequence(&[&algorithm, &der::value(3, &[&[0], &key[..]].concat())])
+    }
     pub fn fits(&self, key: Key) -> bool {
         match (self, key) {
             (Self::Curve(name, own), Key::Ec(other, point)) => {
@@ -150,7 +166,7 @@ impl Private {
                 let Some((r, s)) = self.pair(bits, message) else {
                     return Ok(None);
                 };
-                tlv(48, &[integer(&r), integer(&s)].concat())
+                der::sequence(&[&der::integer(&r), &der::integer(&s)])
             }
             (Self::Edwards(name, seed), _) => name.sign(seed, message),
             (Self::Rsa(key), Algorithm::Pss(bits)) => {
@@ -173,23 +189,4 @@ impl Private {
         let mac = |key: &[u8], text: &[u8]| hmac(bits, key, text);
         key.sign(&hash(bits, message), &mac)
     }
-}
-
-/// A DER value of at most 255 bytes.
-fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
-    let mut out = vec![tag];
-    if body.len() > 127 {
-        out.push(129);
-    }
-    out.push(body.len() as u8);
-    out.extend(body);
-    out
-}
-fn integer(bytes: &[u8]) -> Vec<u8> {
-    let zeros = bytes.iter().take_while(|b| **b == 0).count();
-    let mut body = bytes[zeros.min(bytes.len() - 1)..].to_vec();
-    if body[0] > 127 {
-        body.insert(0, 0);
-    }
-    tlv(2, &body)
 }

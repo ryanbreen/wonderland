@@ -5,13 +5,13 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **596 commands.** 593 stand in for programs from 90 existing packages. The other three are
+- **597 commands.** 594 stand in for programs from 91 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **806,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **869,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 15,100 test cases.** For more than 13,900 of them, the expected output was
+- **More than 15,300 test cases.** For more than 14,000 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -116,6 +116,7 @@ the project's test tools and shared libraries.
 | **curl** | 1 | [`curl`](docs/commands/curl.md) |
 | **GNU Wget** | 1 | [`wget`](docs/commands/wget.md) |
 | **nginx** | 1 | [`nginx`](docs/commands/nginx.md) |
+| **Certbot** | 1 | [`certbot`](docs/commands/certbot.md) |
 | **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 2 | [`ssh`](docs/commands/ssh.md) [`sshd`](docs/commands/sshd.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
@@ -218,7 +219,8 @@ their own right:
   prompt.
 - **`ssh`** logs in with keys, certificates, an agent, or a password, checks the server
   against your known hosts, and reads OpenSSH's configuration files. It forwards ports, Unix
-  sockets, and the agent, serves as a SOCKS proxy, and goes by way of other hosts.
+  sockets, and the agent, serves as a SOCKS proxy, and goes by way of other hosts. Several
+  sessions can share one connection.
 - **`sshd`** gives OpenSSH's clients shells, commands, and file transfers over SFTP, with many
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
@@ -227,6 +229,11 @@ their own right:
   locations with regular expressions, rewrites, variables and maps, ranges, compression,
   listings, passwords, rules by address, and logs in formats of your own. A new
   configuration takes over without a dropped request, and a wrong one changes nothing.
+- **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from
+  another authority that speaks ACME, and renews them before they end. It answers through a
+  running web server or with a small one of its own. It and the original can each renew what the
+  other made. It puts a new certificate in place in one step where the system can, so that a
+  run that is cut off leaves the old one in use, or the new one.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers.
 - **`ntpd`** keeps the clock by the servers that agree, serves the time to other hosts within
@@ -268,7 +275,7 @@ their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 603 manual pages come with the commands.
+  set that their language had before UTF-8. 606 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -308,13 +315,13 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 613 names, 585 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 614 names, 586 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
   6 with no original yet. The last three are `bsh`, `psh`, and
   `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 8,915 options and modes](tools/breplay/options.tsv), and
-  5,456 of them (61.2%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 9,080 options and modes](tools/breplay/options.tsv), and
+  5,531 of them (60.9%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -345,9 +352,10 @@ either, it isn't here.
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
-| [`ssh`](docs/commands/ssh.md) | Several sessions over one shared connection, security keys, X11 forwarding, tunnels, and keys with a passphrase in OpenSSH's own format, unless the agent has them. |
+| [`ssh`](docs/commands/ssh.md) | Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
 | [`nginx`](docs/commands/nginx.md) | HTTPS, HTTP/2, proxying, FastCGI, caches, and limits on the rate of requests. It refuses a directive that it lacks, and names its line. |
+| [`certbot`](docs/commands/certbot.md) | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
@@ -467,7 +475,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 700 workspace members.
+one, and `--workspace` builds the 706 workspace members.
 
 ### A static Linux binary
 
@@ -610,13 +618,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,293 cases. bcapture records the 14,124 marked
-`"source":"gnu"`, and the 1,169 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,684 rows, for 583 commands: 14,542 name a pinned reference
-program (471 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 15,380 cases. bcapture records the 14,183 marked
+`"source":"gnu"`, and the 1,197 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,771 rows, for 584 commands: 14,629 name a pinned reference
+program (499 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 647 of 15,293
-cases have no ORACLE row (647 of the 1,169 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 647 of 15,380
+cases have no ORACLE row (647 of the 1,197 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

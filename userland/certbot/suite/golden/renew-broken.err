@@ -1,0 +1,6 @@
+Saving debug log to /work/logs/letsencrypt.log
+Renewal configuration file /work/etc/renewal/words.test.conf is broken.
+The error was: error parsing /work/etc/renewal/words.test.conf
+Skipping.
+0 renew failure(s), 1 parse failure(s)
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /work/logs/letsencrypt.log or re-run Certbot with -v for more details.

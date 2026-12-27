@@ -1,0 +1,7 @@
+Saving debug log to /work/logs/letsencrypt.log
+Missing command line flag or config entry for this setting:
+Which certificate would you like to reconfigure?
+Choices: ['old.test', 'one.test']
+
+(You can set this with the --cert-name flag)
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /work/logs/letsencrypt.log or re-run Certbot with -v for more details.

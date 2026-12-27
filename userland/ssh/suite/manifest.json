@@ -231,11 +231,14 @@
       "source": "manual"
     },
     {
-      "id": "no-sharing",
+      "id": "no-master",
       "argv": [
         "-F",
         "none",
-        "-M",
+        "-S",
+        "absent",
+        "-O",
+        "check",
         "web"
       ],
       "source": "manual"

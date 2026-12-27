@@ -98,7 +98,7 @@ A command that fails has its message, and ifdown goes on with the next command. 
 
 ## Where it works
 
-On Linux, the commands of the methods run in `/bin/sh`, and need [ip(8)](ip.md) and, for some methods, others that [interfaces(5)](interfaces.5.md) names. On Breenix, the addresses, routes, and leases of IPv4 are removed with the kernel's own requests. Other systems can only use `-n`.
+On Linux, the commands of the methods run in `/bin/sh`, and need [ip(8)](ip.md) and, for some methods, others that [interfaces(5)](interfaces.5.md) names. On Breenix, the addresses, routes, and leases of IPv4 are removed with the kernel's own requests, and those of IPv6 with [ip(8)](ip.md). Other systems can only use `-n`.
 
 ## Related
 

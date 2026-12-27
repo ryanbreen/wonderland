@@ -50,6 +50,7 @@ const COMMANDS: &[Command] = &[
     ("captoinfo", "tic", captoinfo::main),
     ("cat", "cat", cat::main),
     ("catman", "catman", catman::main),
+    ("certbot", "certbot", certbot::main),
     ("cfdisk", "cfdisk", cfdisk::main),
     ("chacl", "chacl", chacl::main),
     ("chage", "chage", chage::main),
