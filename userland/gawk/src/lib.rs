@@ -4,6 +4,7 @@
 mod builtins;
 mod cli;
 mod code;
+mod debugger;
 mod exact;
 mod format;
 mod hierarchy;
@@ -92,6 +93,8 @@ enum Flow {
     NextFile,
     Exit,
     Fail(Box<Failure>),
+    /// The debugger gives the run up, to start again or to end.
+    Abandon,
 }
 #[derive(Debug)]
 enum Failure {
@@ -182,59 +185,89 @@ pub fn run_with_args(
     } else {
         program
     };
+    if cfg.debug.is_some() && !listed {
+        return debugger::session(cfg, &program);
+    }
     let mut vm = match vm::Vm::new(cfg, &program) {
         Ok(vm) => vm,
         Err((status, e)) => return failed(status, &e),
     };
     let result = if listed { vm.assign() } else { vm.execute() };
-    let ended = result.is_ok();
-    let left = vm.drop_edit();
-    let closed = vm.close_all(ended);
-    let finish = left.and(closed).and(vm.streams.finish());
-    if let Err(f) = result.and(finish) {
-        let mut message = vm.fatal(ended).into_bytes();
-        match f {
-            Flow::Fail(f) => match *f {
-                Failure::Stdout(why) => {
-                    vm.lost_output(&why);
-                    return if vm.status == 0 { 1 } else { vm.status }.into();
-                }
-                Failure::Open(path, why) => {
-                    for part in [b"cannot open file `", &*path, b"' for reading: "] {
-                        message.extend_from_slice(part);
-                    }
-                    message.extend_from_slice(why.as_bytes());
-                }
-                Failure::Error(e) | Failure::Late(e, _) | Failure::Write(e) => {
-                    message.extend_from_slice(e.as_bytes())
-                }
-            },
-            _ => message.extend_from_slice(b"invalid control transfer"),
-        }
-        message.push(b'\n');
-        use std::io::Write;
-        let _ = std::io::stderr().write_all(&message);
-        return 2.into();
+    if !finish(&mut vm, result) {
+        return vm.status.into();
     }
-    if let Some(path) = vm.cfg.dump.clone() {
-        if let Err(Flow::Fail(e)) = vm.build_record().and_then(|()| vm.count_fields()) {
-            return failed(2, e.text());
-        }
-        if let Err(e) = report::write(&path, &vm.dump()) {
-            return failed(2, &e);
-        }
-    }
-    if let Some(path) = &vm.cfg.profile {
-        let text = parser::compile(&vm.cfg, true)
-            .map(|program| pretty::source(&vm.cfg, &program, Some(&vm.profile())));
-        if let Err(e) = text.and_then(|text| report::write(path, &text)) {
-            return failed(2, &e);
-        }
+    if let Err(e) = reports(&mut vm) {
+        return failed(2, &e);
     }
     let status = vm.status;
     // The end of the process frees every value at once.
     std::mem::forget(vm);
     status.into()
+}
+
+/// Write the variables of -d and the profile of -p.
+fn reports(vm: &mut vm::Vm) -> Result<(), String> {
+    if let Some(path) = vm.cfg.dump.clone() {
+        if let Err(Flow::Fail(e)) = vm.build_record().and_then(|()| vm.count_fields()) {
+            return Err(e.text().to_owned());
+        }
+        report::write(&path, &vm.dump())?;
+    }
+    if let Some(path) = &vm.cfg.profile {
+        let program = parser::compile(&vm.cfg, true)?;
+        report::write(
+            path,
+            &pretty::source(&vm.cfg, &program, Some(&vm.profile())),
+        )?;
+    }
+    Ok(())
+}
+
+/// The message of what ends the program too early, which it does after its END rules if it has
+/// ENDED.
+fn complaint(vm: &vm::Vm, ended: bool, flow: Flow) -> Vec<u8> {
+    let mut message = vm.fatal(ended).into_bytes();
+    match flow {
+        Flow::Fail(f) => match *f {
+            Failure::Open(path, why) => {
+                for part in [b"cannot open file `", &*path, b"' for reading: "] {
+                    message.extend_from_slice(part);
+                }
+                message.extend_from_slice(why.as_bytes());
+            }
+            f => message.extend_from_slice(f.text().as_bytes()),
+        },
+        _ => message.extend_from_slice(b"invalid control transfer"),
+    }
+    message.push(b'\n');
+    message
+}
+
+/// Close what the program left open after it came to RESULT, and tell of an error. The status
+/// is that of the program then, and the result whether there was no error.
+fn finish(vm: &mut vm::Vm, result: Res<()>) -> bool {
+    let ended = result.is_ok();
+    let result = match result {
+        Err(Flow::Abandon) => Ok(()),
+        result => result,
+    };
+    let left = vm.drop_edit();
+    let closed = vm.close_all(ended);
+    let finish = left.and(closed).and(vm.streams.finish());
+    let Err(flow) = result.and(finish) else {
+        return true;
+    };
+    if let Flow::Fail(f) = &flow {
+        if let Failure::Stdout(why) = &**f {
+            vm.lost_output(why);
+            vm.status = vm.status.max(1);
+            return false;
+        }
+    }
+    use std::io::Write;
+    let _ = std::io::stderr().write_all(&complaint(vm, ended, flow));
+    vm.status = 2;
+    false
 }
 
 #[cfg(test)]

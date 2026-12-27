@@ -365,7 +365,7 @@ either, it isn't here.
 | [`info`](docs/commands/info.md) | More than one window, searching as you type, repeat counts, and settings files. |
 | [`iconv`](docs/commands/iconv.md) | Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. |
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
-| [`awk`](docs/commands/awk.md) | The debugger, and tracing with `-I`. |
+| [`awk`](docs/commands/awk.md) | Tracing with `-I`, and the debugger's commands for single inner instructions. |
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
@@ -639,12 +639,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,608 cases. bcapture records the 14,370 marked
+The suites' manifests hold 15,619 cases. bcapture records the 14,381 marked
 `"source":"gnu"`, and the 1,238 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,965 rows, for 592 commands: 14,823 name a pinned reference
+ORACLE files hold 14,976 rows, for 592 commands: 14,834 name a pinned reference
 program (508 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,608
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,619
 cases have no ORACLE row (681 of the 1,238 marked `manual`).
 <!-- goldens: end -->
 
