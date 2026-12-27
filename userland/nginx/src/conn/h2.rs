@@ -109,8 +109,12 @@ impl Session {
         is_all = is_all && stream.flush()?;
         self.out = self.gone - stream.waiting();
         let mut index = 0;
-        while let Some(stream) = self.streams.get(index) {
-            let is_out = matches!(stream.work, Work::Done(end) if end <= self.out);
+        while let Some(stream) = self.streams.get_mut(index) {
+            let is_out = stream.is_out(self.out);
+            if is_out {
+                // What is left of the answer is for a cache.
+                stream.x.end_upstream();
+            }
             if is_out && !stream.x.has_beside() {
                 let stream = self.streams.remove(index);
                 let is_complete = !stream.x.head.is_empty();
@@ -124,7 +128,8 @@ impl Session {
             self.server.out.drain(..self.out);
             for stream in &mut self.streams {
                 if let Work::Done(end) = &mut stream.work {
-                    *end -= self.out;
+                    // One that is out can still wait for its mirrors.
+                    *end = end.saturating_sub(self.out);
                 }
             }
             self.gone -= self.out;
@@ -171,6 +176,10 @@ impl Session {
     /// End all requests whose connection breaks.
     pub fn close(&mut self, text: Option<&str>) {
         for mut stream in self.streams.drain(..) {
+            if stream.is_out(self.out) {
+                stream.end(true);
+                continue;
+            }
             if let Some(text) = text {
                 let doing = match stream.work {
                     Work::Held => "",
@@ -208,6 +217,10 @@ impl Stream {
         self.x.is_complete = is_complete;
         self.x.length = self.x.request.size + self.size;
         write_logs(&mut self.x);
+    }
+    /// Whether the client has all of the answer, where so much of the buffer is out.
+    fn is_out(&self, out: usize) -> bool {
+        matches!(self.work, Work::Done(end) if end <= out)
     }
     /// Whether there is no answer yet.
     fn has_none(&self) -> bool {
@@ -526,10 +539,10 @@ impl Connection {
                 .saturating_sub(self.link.requests.get())
                 .max(1),
         };
-        let is_unsent =
-            |stream: &&Stream| matches!(stream.work, Work::Done(end) if end > session.out);
-        let unsent = session.streams.iter().filter(is_unsent).count();
-        session.server.allow(left, unsent);
+        // Those that are over for the client count for as long as this server has work with them.
+        let is_done = |stream: &&Stream| matches!(stream.work, Work::Done(_));
+        let done = session.streams.iter().filter(is_done).count();
+        session.server.allow(left, done + self.link.left.get());
         let was_in_head = session.server.is_in_request();
         let result = session.server.take(input, &mut events);
         let begins = session.server.is_in_request() && (!was_in_head || !events.is_empty());
@@ -762,9 +775,8 @@ impl Session {
             return;
         };
         if stream.has_none() {
-            stream.x.end_upstream();
-            stream.x.drop_body();
-            let reply = stream.x.finish(Outcome::Status(code));
+            let outcome = stream.x.lose_body(code);
+            let reply = stream.x.finish(outcome);
             stream.answer(reply, &mut self.server);
         } else {
             let stream = self.streams.remove(index);

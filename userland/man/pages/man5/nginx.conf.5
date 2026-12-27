@@ -515,7 +515,7 @@ Which cache the answers of this place go into and come from (default off). NAME 
 because the whole answer is kept.
 .TP
 .BR proxy_cache_key " TEXT"
-What tells two answers apart (default: the address that the server gets, with http or https, its host, and the URI). Put everything into it that changes the answer, such as a cookie.
+What tells two answers apart (default: the address that the server gets, with http or https, its host, or unix:PATH: for a Unix socket, and the URI). Put everything into it that changes the answer, such as a cookie.
 .TP
 .BR proxy_cache_valid " [STATUS ...] TIME"
 How long an answer with one of these is good, with any for every status, and 200, 301, and 302 without one. The first line that has the status counts. What the server says comes first: X\-Accel\-Expires with seconds, or with @ and a time since 1970,
@@ -533,7 +533,7 @@ Keep an answer only when it has been asked for so many times (default 1).
 .TP
 .BR proxy_cache_use_stale " off|error|timeout|invalid_header|updating|http_500|http_502|http_503|http_504|http_403|http_404|http_429 ..."
 When an answer that is no longer good may go out all the same (default off): where the server fails in one of these ways, or with updating, while another request already fetches a new one. stale\-if\-error=SECONDS in the Cache\-Control of the answer says the
-same for error and timeout, and stale\-while\-revalidate=SECONDS for updating, each for so long.
+same for error and timeout, and stale\-while\-revalidate=SECONDS for updating, each for so long. Without the first, the second counts for error and timeout too.
 .TP
 .BR proxy_cache_background_update " on|off"
 Give the client the old answer at once, where updating allows that, and fetch the new one after it (default off).
@@ -1036,8 +1036,8 @@ client did not ask for. The original passes the last two on. Answers ahead of th
 own, so that this server and the original send the same client to different ones. X\-Accel\-Charset counts for text of any type.
 The question of auth_request, and a copy without the body, say nothing of a length, where the original sends the Content\-Length of the client without the body that it speaks of, unless proxy_set_header takes it away.
 .PP
-Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. An answer whose first line is wrong is an error for
-proxy_cache_use_stale. A HEAD, and proxy_cache_background_update, do not hold up the next request of the same connection, as they do with the original.
+Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for worker_connections, limit_conn, and http2_max_concurrent_streams. Where worker_connections has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for
+proxy_cache_use_stale.
 .PP
 Where the server block refuses a request with 403, and its body is above client_max_body_size, the page of the 403 comes without the body, where the original answers 413. The page for a range
 that a file does not have (416) has no ETag, where the original sends that of the file. Without /var/lib/nginx the original never starts, and this server does where no proxy_pass can write there.

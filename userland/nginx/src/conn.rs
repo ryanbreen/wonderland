@@ -11,7 +11,7 @@ use crate::{
     names::Match,
     reply::{self, Output, Turn},
     request::{Next, Parser},
-    serve::{Exchange, Link, Outcome, Pending, Reply},
+    serve::{Exchange, Link, Pending, Reply},
     tally::{Counter, Doing},
     tls::Choice,
     units,
@@ -1035,9 +1035,7 @@ impl Connection {
                 Err(code) => {
                     self.intake = Intake::endless();
                     x.closes = true;
-                    x.end_upstream();
-                    x.drop_body();
-                    Some(Outcome::Status(code))
+                    Some(x.lose_body(code))
                 }
             };
             if let Some(outcome) = outcome {
@@ -1267,6 +1265,7 @@ fn allowance(rate: u64, after: u64, sent: u64, since: Duration) -> Result<usize,
 pub fn write_logs(x: &mut Exchange) {
     x.is_over = true;
     x.end_upstream();
+    x.let_go();
     let settings = x.settings();
     for log in settings.access_log.iter() {
         if let Some(only) = &log.only {

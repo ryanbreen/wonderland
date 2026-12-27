@@ -164,7 +164,7 @@ fn condition(
     modified: Option<i64>,
     etag: Option<&str>,
 ) -> Option<u16> {
-    if x.is_inner {
+    if x.is_inner || x.is_alone {
         return None;
     }
     let field = |name| x.request.field(name);

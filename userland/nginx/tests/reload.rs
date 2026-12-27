@@ -5,7 +5,8 @@
 //! that no shell sends: one that becomes a conversation, and one whose body stops for a moment
 //! when exactly the buffer is full. And requests that could reach such a server as two, or
 //! without their body. And name servers that do not answer or cannot be asked, and names that
-//! would add a line to a request.
+//! would add a line to a request. And clients that leave while a server answers, or that ask for
+//! something else while a copy of their request is on its way.
 use bu_tls::{
     server::{self, Site, Sites},
     Client, Identity, Settings, Trust,
@@ -907,6 +908,148 @@ fn a_server_behind_a_name_gets_its_own_requests() {
             .all(|(head, host)| head.contains(host)),
         "{heads:?}"
     );
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A server behind that answers with what a cache keeps, late where the path says so.
+fn behind() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let answer = |mut stream: TcpStream| {
+        let (mut got, mut room) = (Vec::<u8>::new(), [0; 1 << 16]);
+        while !got.windows(4).any(|part| part == b"\r\n\r\n") {
+            match stream.read(&mut room) {
+                Ok(count) if count > 0 => got.extend(&room[..count]),
+                _ => return,
+            }
+        }
+        if got.windows(5).any(|part| part == b"/slow") {
+            std::thread::sleep(Duration::from_millis(700));
+        }
+        let head = "HTTP/1.1 200 OK\r\nCache-Control: max-age=60\r\nContent-Length: 2\r\n";
+        let _ = write!(stream, "{head}Connection: close\r\n\r\nok");
+        // A body that is still on its way would break the answer off.
+        while matches!(stream.read(&mut room), Ok(1..)) {}
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || answer(stream));
+        }
+    });
+    port
+}
+
+/// A request whose client left goes on for a cache, but not past the limits, and what it says of
+/// itself still counts. And a body that is too large for a mirror ends there.
+#[test]
+fn what_a_client_leaves_behind() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-left-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], other) = (ports(), behind());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers; client_max_body_size 9;
+        proxy_cache_path cache keys_zone=all:1m; limit_conn_zone $server_port zone=clients:1m;
+        add_header X-Kept $upstream_cache_status;
+        server {{ listen 127.0.0.1:{port}; set $own $arg_own;
+        location / {{ proxy_cache all; proxy_no_cache $own; proxy_pass http://127.0.0.1:{other}; }}
+        location /slow/one {{ limit_conn clients 1; proxy_cache all; proxy_pass http://127.0.0.1:{other}; }}
+        location /copied {{ mirror /slow; proxy_pass http://127.0.0.1:{other}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    let get = |path: &str| ask_for(port, path, "").unwrap_or_default();
+    wait_for("the start", || get("/start").contains(" 200 "));
+    let leave = |path: &str| {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(stream, "GET {path} HTTP/1.0\r\n\r\n").unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    leave("/slow/one");
+    assert!(get("/slow/one?more").contains(" 503 "));
+    leave("/slow?own=1");
+    leave("/slow?own=");
+    std::thread::sleep(Duration::from_millis(1000));
+    for (path, kept) in [
+        ("/slow/one", "HIT"),
+        ("/slow?own=1", "MISS"),
+        ("/slow?own=", "HIT"),
+    ] {
+        let answer = get(path);
+        assert!(answer.contains(&format!("X-Kept: {kept}")), "{answer}");
+    }
+    let chunked = "Transfer-Encoding: chunked\r\n\r\n5\r\n12345\r\n5\r\n12345\r\n";
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let limit = Some(Duration::from_secs(10));
+    stream.set_read_timeout(limit).unwrap();
+    write!(stream, "POST /copied HTTP/1.1\r\nHost: x\r\n{chunked}").unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("an end");
+    assert!(answer.contains(" 413 "), "{answer}");
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A copy can take longer than its request, while others of the connection go on. And what comes
+/// of a body before the server says yes is only a part of what a copy needs.
+#[test]
+fn copies_of_requests_over_http_2() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-copies-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], other) = (ports(), behind());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; http2 on;
+        client_body_temp_path bodies; proxy_temp_path answers;
+        server {{ listen 127.0.0.1:{port};
+        location / {{ proxy_pass http://127.0.0.1:{other}; }}
+        location = /copy {{ mirror /slow; mirror_request_body off; proxy_pass http://127.0.0.1:{other}; }}
+        location = /asks {{ auth_request /slow; mirror /fast; proxy_pass http://127.0.0.1:{other}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    let connect = || TcpStream::connect(("127.0.0.1", port));
+    wait_for("the start", || connect().is_ok());
+    let mut stream = connect().unwrap();
+    let limit = Some(Duration::from_secs(10));
+    stream.set_read_timeout(limit).unwrap();
+    let ask = |method: u8, path: &str, id: u8| {
+        let mut head = vec![method, 0x86, 0x04, path.len() as u8];
+        head.extend(path.bytes());
+        head.extend(b"\x41\x01x");
+        // A GET ends with its head.
+        let flags = if method == 0x82 { 5 } else { 4 };
+        [&[0, 0, head.len() as u8, 1, flags, 0, 0, 0, id], &head[..]].concat()
+    };
+    // Wait for a frame of a kind for a request.
+    let next = |stream: &mut TcpStream, id: u8, kind: u8| loop {
+        let mut head = [0; 9];
+        stream.read_exact(&mut head).expect("a frame");
+        let mut body = vec![0; u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize];
+        stream.read_exact(&mut body).expect("a whole frame");
+        if (head[3], head[8]) == (kind, id) {
+            break;
+        }
+    };
+    let start = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0";
+    stream.write_all(start).unwrap();
+    for (path, id) in [("/copy", 1), ("/a", 3), ("/b", 5)] {
+        stream.write_all(&ask(0x82, path, id)).unwrap();
+        next(&mut stream, id, 0);
+    }
+    // As much as there is room for at first, and more once that has gone to a file.
+    let mut input = ask(0x83, "/asks", 7);
+    for size in [1 << 14, 1 << 14, 1 << 14, (1 << 14) - 1] {
+        input.extend(&u32::to_be_bytes(size)[1..]);
+        input.extend(b"\0\0\0\0\0\x07");
+        input.resize(input.len() + size as usize, b'x');
+    }
+    stream.write_all(&input).unwrap();
+    next(&mut stream, 7, 8);
+    stream.write_all(b"\0\0\x01\0\x01\0\0\0\x07x").unwrap();
+    next(&mut stream, 7, 1);
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

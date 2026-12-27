@@ -149,6 +149,11 @@ impl Worker {
             }
         }
     }
+    /// Whether there is no place for another connection.
+    fn is_full(&self) -> bool {
+        let taken = self.open + self.alone.len() + self.config.listeners.len();
+        taken >= self.config.main.connections.unwrap_or(512)
+    }
     /// Go on with the requests that lost their client just now.
     fn take_alone(&mut self) {
         loop {
@@ -157,6 +162,10 @@ impl Worker {
                 return;
             }
             for mut inner in new {
+                // Each one counts as the connection that it came from did.
+                if self.is_full() {
+                    continue;
+                }
                 self.turns = (self.turns + 1) % ALONE;
                 let token = ALONE | self.turns;
                 inner.give(token);
@@ -311,6 +320,9 @@ impl Worker {
                 self.close(index);
             }
         }
+        // Their files on the way to a cache go too.
+        self.alone.clear();
+        drop(self.shared.net.alone.take());
         self.flush();
     }
     /// Serve new connections by another configuration. A request that is here keeps the one of
@@ -437,8 +449,8 @@ impl Worker {
         let config = Rc::clone(&self.config);
         let listener = &config.listeners[number];
         loop {
-            let most = config.main.connections.unwrap_or(512);
-            if self.open + config.listeners.len() >= most && !self.make_room() {
+            if self.is_full() && !self.make_room() {
+                let most = config.main.connections.unwrap_or(512);
                 self.log(
                     Level::Alert,
                     &format!("{most} worker_connections are not enough"),
@@ -502,6 +514,7 @@ impl Worker {
             requests: Cell::new(0),
             pipelined: Cell::new(false),
             doing: Cell::new(Doing::Waits),
+            left: Cell::new(0),
             agreed: OnceCell::new(),
         };
         let mut connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));

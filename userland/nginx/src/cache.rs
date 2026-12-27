@@ -22,7 +22,7 @@ use std::{
     io::{self, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{DirBuilderExt, FileExt, OpenOptionsExt},
+        fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt},
     },
     path::Path,
     sync::{
@@ -138,7 +138,7 @@ impl Table {
         loop {
             let now = milliseconds().max(1);
             let free = match lock.load(SeqCst) {
-                since if since != 0 && now.wrapping_sub(since) > HELD => since,
+                since if since != 0 && now.saturating_sub(since) > HELD => since,
                 _ => 0,
             };
             if lock.compare_exchange(free, now, SeqCst, SeqCst).is_ok() {
@@ -419,10 +419,21 @@ impl Zone {
     pub fn renew(&self, entry: &mut Entry, life: Life) -> io::Result<()> {
         (entry.until, entry.grace) = (life.until, life.grace);
         entry.grace_for_errors = life.grace_for_errors;
-        let file = OpenOptions::new()
-            .write(true)
-            .open(as_path(&self.path(&entry.id)))?;
-        file.write_all_at(&life.bytes(), 8)
+        let mut options = OpenOptions::new();
+        let file = match options.write(true).open(as_path(&self.path(&entry.id))) {
+            // It was given up since.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            other => other?,
+        };
+        // Another answer can have taken its place, and has a life of its own.
+        let [own, other] = [&entry.file, &file].map(|file| {
+            let found = file.metadata()?;
+            io::Result::Ok((found.dev(), found.ino()))
+        });
+        match own? == other? {
+            true => file.write_all_at(&life.bytes(), 8),
+            false => Ok(()),
+        }
     }
 }
 /// How long an answer is good.
@@ -574,16 +585,16 @@ impl Store {
         self.size += rest.len() as u64;
         Ok(())
     }
-    fn flush(&mut self) -> io::Result<()> {
+    /// Have all that is here so far in the file. If this fails, nobody knows how much of it is.
+    pub fn flush(&mut self) -> io::Result<()> {
         self.file.write_all(&self.waiting)?;
         self.size += self.waiting.len() as u64;
         self.waiting.clear();
         Ok(())
     }
-    /// The file with all that is here so far, and how much that is.
-    pub fn whole(&mut self) -> io::Result<(&File, u64)> {
-        self.flush()?;
-        Ok((&self.file, self.size))
+    /// The file, and how much is in it.
+    pub fn whole(&self) -> (&File, u64) {
+        (&self.file, self.size)
     }
     /// All of the answer is here, and others can have it.
     pub fn finish(mut self) -> io::Result<()> {
@@ -605,6 +616,9 @@ impl Store {
             let name = [&own[..end], &self.path[base..]].concat();
             let copied = fs::copy(as_path(&self.path), as_path(&name));
             moved = copied.and_then(|_| fs::rename(as_path(&name), as_path(&own)));
+            if moved.is_err() {
+                let _ = fs::remove_file(as_path(&name));
+            }
             let _ = fs::remove_file(as_path(&self.path));
         }
         moved?;
@@ -868,6 +882,31 @@ fn an_answer_in_its_file() {
         ));
         fs::write(as_path(&path), &text).unwrap();
     }
+    fs::remove_dir_all(as_path(&plan.path)).unwrap();
+}
+#[test]
+fn a_new_time_is_for_its_own_answer() {
+    let plan = plan("renew");
+    let zone = Arc::new(Zone::new(&plan, None).unwrap());
+    let until = |id| match zone.find(id, b"key", &mut Vec::new(), |_| [0; 16]) {
+        Ok(Found::Entry(entry)) => (entry.until, Some(entry)),
+        _ => (0, None),
+    };
+    let id = keep(&zone, b"key", None, b"old");
+    let (before, entry) = until(&id);
+    let mut entry = entry.unwrap();
+    let life = Life {
+        until: before + 5,
+        ..Life::default()
+    };
+    zone.renew(&mut entry, life).unwrap();
+    assert_eq!(until(&id).0, before + 5);
+    // Another one takes its place, or it goes.
+    keep(&zone, b"key", None, b"new");
+    zone.renew(&mut entry, life).unwrap();
+    assert_eq!(until(&id).0, before);
+    fs::remove_file(as_path(&zone.path(&id))).unwrap();
+    zone.renew(&mut entry, life).unwrap();
     fs::remove_dir_all(as_path(&plan.path)).unwrap();
 }
 #[test]

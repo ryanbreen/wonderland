@@ -27,7 +27,7 @@ use std::{
 };
 
 /// What the variables say of one server that a request had.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Attempt {
     pub address: String,
     pub status: Option<u16>,
@@ -228,11 +228,7 @@ impl Exchange {
         // What came while limit_req let the request wait can be more than has room.
         match self.make_room() {
             Ok(()) => Outcome::Upstream,
-            Err(code) => {
-                self.end_upstream();
-                self.drop_body();
-                Outcome::Status(code)
-            }
+            Err(code) => self.lose_body(code),
         }
     }
     /// Go on with the request at the other server until its answer begins. Nothing means that
@@ -328,7 +324,7 @@ impl Exchange {
     }
     /// Move a body that is too large for the memory to a file, so that more of it can come. A
     /// server that gets it as it comes takes it out of memory.
-    fn make_room(&mut self) -> Result<(), u16> {
+    pub fn make_room(&mut self) -> Result<(), u16> {
         let settings = self.settings();
         let body = self.request.body;
         let is_kept = |own: &Relay| own.stage == Stage::Body && own.needs_whole(body);
@@ -361,11 +357,13 @@ impl Exchange {
             _ => self.doing_beside(),
         }
     }
-    /// Throw away what is here of the answer.
-    pub fn pass_over(&mut self) {
-        if let Some(upstream) = &mut self.upstream {
+    /// Throw away what is here of the answer, and say how much that was.
+    pub fn pass_over(&mut self) -> u64 {
+        self.upstream.as_mut().map_or(0, |upstream| {
+            let size = upstream.spool.len();
             upstream.spool.clear();
-        }
+            size
+        })
     }
     /// Whether the request is still on its way in.
     pub fn is_in_body(&self) -> bool {
@@ -386,25 +384,15 @@ impl Exchange {
     }
     /// The next part of an answer that goes to a cache, where it is large: the file, and from where
     /// to where.
-    pub fn kept_part(&mut self) -> io::Result<Option<(File, u64, u64)>> {
+    pub fn kept_part(&mut self) -> Option<(File, u64, u64)> {
         if !self.upstream.as_deref().is_some_and(Relay::is_storing) {
-            return Ok(None);
+            return None;
         }
         self.pull();
-        let Some(upstream) = &mut self.upstream else {
-            return Ok(None);
-        };
-        let size = upstream.spool.len();
-        let Some(store) = upstream.cache.as_mut().and_then(Caching::store) else {
-            return Ok(None);
-        };
-        if size < PART as u64 / 2 {
-            return Ok(None);
-        }
-        let (file, end) = store.whole()?;
-        let file = file.try_clone()?;
-        upstream.spool.clear();
-        Ok(Some((file, end - size, end)))
+        let mut upstream = self.upstream.take()?;
+        let part = upstream.kept_part(self);
+        self.upstream = Some(upstream);
+        part
     }
     /// Whether the answer goes to a cache, with or without the client.
     pub fn is_storing(&self) -> bool {
@@ -460,18 +448,36 @@ impl Relay {
             && self.is_buffered
             && x.request.body == Length::Nothing
     }
-    /// Go on without the client, for the cache.
+    /// Go on beside the client, or without it, for the cache.
     fn go_alone(mut self: Box<Self>, x: &mut Exchange) {
-        let since = self.began.elapsed();
-        note(x, |attempt| attempt.ended = Some(since));
+        let Some(net) = self.net.clone() else {
+            return self.leave(x);
+        };
         self.spool.clear();
-        if let Some(net) = self.net.clone() {
-            let has_head = self.stage == Stage::Relay;
-            net.alone.borrow_mut().push(Inner::rest(x, self, has_head));
+        let has_head = self.stage == Stage::Relay;
+        // The server answered before it had the whole body, and gets no more of it.
+        self.is_cut |= has_head && !self.is_all;
+        let since = self.began.elapsed();
+        let rest = Inner::rest(x, net, self, has_head);
+        note(x, |attempt| attempt.ended = Some(since));
+        x.add_beside(rest);
+    }
+    /// A large part of what is here, which the file of the cache has as well.
+    fn kept_part(&mut self, x: &Exchange) -> Option<(File, u64, u64)> {
+        let size = self.spool.len();
+        if size < PART as u64 / 2 {
+            return None;
         }
+        // Without it, the client still gets all of this from memory.
+        let (file, end) = self.cache.as_mut()?.whole(x)?;
+        let file = file.try_clone().ok()?;
+        self.spool.clear();
+        Some((file, end - size, end))
     }
     /// Have events reach a request with another token.
     pub fn give(&mut self, owner: u64) {
+        // Another lookup tells the new owner.
+        self.lookup = None;
         if let Some(socket) = &mut self.socket {
             socket.give(Some(owner));
         }
@@ -563,7 +569,12 @@ impl Relay {
     fn look(&mut self, x: &mut Exchange, net: &Rc<Net>) -> Option<Option<Outcome>> {
         let settings = Rc::clone(&self.settings);
         if self.cache.is_none() {
-            let host = x.proxy_host.clone().unwrap_or_default();
+            // $proxy_host is the same for all sockets.
+            let name = &self.target.group.name;
+            let host = match name.starts_with(b"unix:") {
+                true => [&name[..], b":"].concat(),
+                false => x.proxy_host.clone().unwrap_or_default(),
+            };
             let address = || [self.target.scheme(), &host, &self.target.uri].concat();
             match x.caching(&settings, address) {
                 Ok(cache) => self.cache = cache,
@@ -579,9 +590,9 @@ impl Relay {
             }
             Step::Give(kept, entry) => Some(self.give_kept(x, kept, *entry)),
             Step::Update(claim, entry) => {
-                net.alone
-                    .borrow_mut()
-                    .extend(Inner::update(x, &self.pass, claim));
+                if let Some(update) = Inner::update(x, net, &self.pass, claim) {
+                    x.add_beside(update);
+                }
                 Some(self.give_kept(x, Kept::Stale, *entry))
             }
         })
@@ -1391,15 +1402,14 @@ impl Relay {
         }
     }
     fn absorb(&mut self, x: &mut Exchange) {
-        // The file of a cache has it anyway.
-        let is_kept = self.is_storing();
-        let largest = match is_kept {
-            true => u64::MAX,
-            false => self.settings.proxy_max_temp_file_size,
-        };
         let start = self.frames.size;
         loop {
             self.read_on(x, self.most());
+            // The file of a cache has it anyway.
+            let largest = match self.is_storing() {
+                true => u64::MAX,
+                false => self.settings.proxy_max_temp_file_size,
+            };
             // A part of what is in memory may still fit into the file.
             let may_spill = self.is_buffered && self.spool.filed() < largest;
             if self.stage != Stage::Relay || self.spool.held() < self.most() {
@@ -1414,12 +1424,8 @@ impl Relay {
             }
             let folder = Rc::clone(&self.settings);
             let folder = &folder.proxy_temp_path.0;
-            if let Some(store) = self.cache.as_mut().and_then(Caching::store) {
-                let whole = store.whole();
-                if whole
-                    .and_then(|(file, size)| self.spool.leave_to(file, size))
-                    .is_ok()
-                {
+            if let Some((file, size)) = self.cache.as_mut().and_then(|own| own.whole(x)) {
+                if self.spool.leave_to(file, size).is_ok() {
                     continue;
                 }
             }

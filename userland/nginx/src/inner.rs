@@ -8,7 +8,7 @@ use crate::{
     relay::{Pulled, Relay},
     reply,
     request::Length,
-    serve::{Exchange, Outcome, Pending, Reply},
+    serve::{Exchange, Link, Outcome, Pending, Reply},
     upstream::Net,
 };
 use std::{mem::swap, rc::Rc, time::Instant};
@@ -22,6 +22,8 @@ enum At {
     Fetch,
     /// Its answer goes by, and nobody gets it.
     Body,
+    /// More of that is here, and others have their turn first.
+    Turn(Instant),
     Over,
 }
 pub struct Inner {
@@ -31,6 +33,25 @@ pub struct Inner {
     has_body: bool,
     /// Whether it is the rest of a request that has its line in the log.
     is_quiet: bool,
+    /// Where it goes on without its client, if it is one for a cache.
+    net: Option<Rc<Net>>,
+    left: Option<Left>,
+}
+/// How much of an answer that nobody gets goes by at once.
+const TURN: u64 = 1 << 20;
+
+/// Counts a request that goes on without its client for the connection that it came from.
+struct Left(Rc<Link>);
+impl Left {
+    fn new(link: &Rc<Link>) -> Self {
+        link.left.set(link.left.get() + 1);
+        Self(Rc::clone(link))
+    }
+}
+impl Drop for Left {
+    fn drop(&mut self) {
+        self.0.left.set(self.0.left.get() - 1);
+    }
 }
 
 /// What a request has beside it.
@@ -51,24 +72,25 @@ enum First {
 impl Inner {
     /// The rest of a request whose answer goes to a cache, where the client needs no more of it, or
     /// is gone.
-    pub fn rest(x: &Exchange, upstream: Box<Relay>, has_head: bool) -> Self {
-        let mut own = x.inner(&x.path);
-        (own.node, own.upstream) = (x.node, Some(upstream));
-        (own.method, own.toward) = (x.method.clone(), x.toward.clone());
+    pub fn rest(x: &Exchange, net: Rc<Net>, upstream: Box<Relay>, has_head: bool) -> Self {
+        let mut own = x.again();
+        (own.is_inner, own.is_alone) = (x.is_inner, true);
+        (own.upstream, own.toward) = (Some(upstream), x.toward.clone());
         (own.proxy_host, own.proxy_port) = (x.proxy_host.clone(), x.proxy_port.clone());
+        (own.kept, own.attempts) = (x.kept, x.attempts.clone());
         Self {
             x: own,
             at: if has_head { At::Body } else { At::Fetch },
             has_body: true,
             is_quiet: true,
+            net: Some(net),
+            left: None,
         }
     }
     /// A request that gets a new answer for a cache, while the client gets the old one.
-    pub fn update(x: &Exchange, pass: &Rc<Pass>, claim: Claim) -> Option<Self> {
-        let mut own = x.inner(&x.path);
-        (own.node, own.method, own.args) = (x.node, x.method.clone(), x.args.clone());
-        (own.own, own.groups) = (x.own.clone(), x.groups.clone());
-        (own.is_rewritten, own.update) = (x.is_rewritten, Some(claim));
+    pub fn update(x: &Exchange, net: &Rc<Net>, pass: &Rc<Pass>, claim: Claim) -> Option<Self> {
+        let mut own = x.again();
+        own.update = Some(claim);
         if x.request.body != Length::Nothing && x.is_uploaded {
             own.have_upload(x.request.body, x.upload.copy().ok()?, x.uploaded);
         }
@@ -78,6 +100,8 @@ impl Inner {
             at: At::Fetch,
             has_body: true,
             is_quiet: false,
+            net: Some(Rc::clone(net)),
+            left: None,
         })
     }
     /// Have events reach it with another token.
@@ -88,26 +112,55 @@ impl Inner {
     }
     /// Go on beside the request of a client.
     fn go(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> bool {
-        self.lend(x);
+        // One for a cache has all that it needs, since it can outlive the other.
+        let is_lent = self.net.is_none();
+        if is_lent {
+            self.lend(x);
+        }
         let is_over = self.step(net, owner);
-        self.lend(x);
+        if is_lent {
+            self.lend(x);
+        }
+        // What is left of its answer may go to a cache too.
+        if let Some(own) = self.x.beside.take_if(|_| is_over) {
+            x.beside().others.extend(own.others);
+        }
         is_over
     }
     /// Go on as far as it goes. True means that it is over.
     pub fn step(&mut self, net: &Rc<Net>, owner: u64) -> bool {
+        let mut left = TURN;
         while !matches!(self.at, At::Over) {
             let result = match self.at {
                 At::Start => self.x.answer(),
                 At::Held(until) if until > Instant::now() => break,
                 At::Held(_) => self.x.go_on(),
                 At::Fetch => match self.x.fetch(net, owner) {
+                    // Nobody gets a page in place of the answer.
+                    Some(outcome) if self.is_quiet => {
+                        let has_body = matches!(outcome, Outcome::Reply(_));
+                        if has_body && self.x.is_relaying() {
+                            self.at = At::Body;
+                            continue;
+                        }
+                        self.end();
+                        break;
+                    }
                     Some(outcome) => self.x.finish(outcome),
                     None => break,
                 },
+                At::Turn(_) => {
+                    self.at = At::Body;
+                    continue;
+                }
                 At::Body => match self.x.pull() {
                     Pulled::Some => {
-                        self.x.pass_over();
-                        continue;
+                        left = left.saturating_sub(self.x.pass_over());
+                        if left > 0 {
+                            continue;
+                        }
+                        self.at = At::Turn(Instant::now());
+                        break;
                     }
                     Pulled::Dry => break,
                     Pulled::End | Pulled::Broken => {
@@ -148,7 +201,7 @@ impl Inner {
     }
     pub fn wake(&self) -> Option<Instant> {
         match self.at {
-            At::Held(until) => Some(until),
+            At::Held(until) | At::Turn(until) => Some(until),
             _ => self.x.wake(),
         }
     }
@@ -162,9 +215,20 @@ impl Exchange {
         let mut x = Self::new(config, clock, link, self.request.clone(), self.server);
         (x.number, x.real, x.started) = (self.number, self.real, self.started);
         (x.path, x.args) = (path.into(), None);
+        x.holds.clone_from(&self.holds);
         x.drop_body();
         x.begin_inner();
         Box::new(x)
+    }
+    /// The same request once more, without its body, and with all that its variables have.
+    fn again(&self) -> Box<Self> {
+        let mut x = self.inner(&self.path);
+        (x.node, x.method, x.args) = (self.node, self.method.clone(), self.args.clone());
+        (x.own, x.groups, x.id) = (self.own.clone(), self.groups.clone(), self.id);
+        (x.is_rewritten, x.rate) = (self.is_rewritten, self.rate);
+        x.request_limit = self.request_limit;
+        x.connection_limit = self.connection_limit;
+        x
     }
     fn beside(&mut self) -> &mut Beside {
         self.beside.get_or_insert_default()
@@ -172,6 +236,31 @@ impl Exchange {
     pub fn has_beside(&self) -> bool {
         let is_busy = |beside: &Beside| beside.first.is_some() || !beside.others.is_empty();
         self.beside.as_deref().is_some_and(is_busy)
+    }
+    /// Have a request for a cache go on beside this one.
+    pub fn add_beside(&mut self, inner: Inner) {
+        self.beside().others.push(inner);
+    }
+    /// The client is gone, and what is on its way to a cache goes on without it.
+    pub fn let_go(&mut self) {
+        let Some(beside) = self.beside.as_mut().filter(|_| !self.is_inner) else {
+            return;
+        };
+        for mut inner in std::mem::take(&mut beside.others) {
+            if let Some(net) = inner.net.clone() {
+                inner.left = Some(Left::new(&self.link));
+                net.alone.borrow_mut().push(inner);
+            }
+        }
+    }
+    /// Go on without a body that is too large, or that found no room. Nothing waits for it.
+    pub fn lose_body(&mut self, code: u16) -> Outcome {
+        self.end_upstream();
+        if let Some(beside) = &mut self.beside {
+            beside.first = None;
+        }
+        self.drop_body();
+        Outcome::Status(code)
     }
     /// Whether auth_request has not said yet that the request may go on.
     pub fn is_asking(&self) -> bool {
@@ -208,17 +297,21 @@ impl Exchange {
             at: At::Start,
             has_body: false,
             is_quiet: false,
+            net: None,
+            left: None,
         };
         self.beside().first = Some(First::Leave(inner, denied));
         Outcome::Upstream
     }
-    /// Begin the mirrors of the location. False means that they need the body first.
-    pub fn mirror(&mut self) -> bool {
+    /// Begin the mirrors of the location. False means that they need the body first. The error is
+    /// a code.
+    pub fn mirror(&mut self) -> Result<bool, u16> {
         let settings = self.settings();
         let has_body = settings.mirror_request_body && self.request.body != Length::Nothing;
         if has_body && !self.is_uploaded {
             self.beside().first = Some(First::Body);
-            return false;
+            // What came while auth_request had its say can be more than has room.
+            return self.make_room().map(|()| false);
         }
         for path in settings.mirror.iter() {
             let mut x = self.inner(path);
@@ -239,9 +332,11 @@ impl Exchange {
                 at: At::Start,
                 has_body: true,
                 is_quiet: false,
+                net: None,
+                left: None,
             });
         }
-        true
+        Ok(true)
     }
     /// Go on with what the request waits for. Nothing means that it waits for none of this.
     pub fn go_first(&mut self, net: &Rc<Net>, owner: u64) -> Option<Option<Outcome>> {
@@ -256,10 +351,10 @@ impl Exchange {
                     Err(code) => Outcome::Status(code),
                 }))
             }
-            First::Body if self.is_uploaded => {
-                self.mirror();
-                Some(Some(self.behind_mirrors()))
-            }
+            First::Body if self.is_uploaded => Some(Some(match self.mirror() {
+                Ok(_) => self.behind_mirrors(),
+                Err(code) => self.lose_body(code),
+            })),
             First::Body => {
                 self.beside().first = Some(First::Body);
                 Some(None)

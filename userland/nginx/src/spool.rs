@@ -51,6 +51,10 @@ impl Spool {
     /// bytes. The answer is the name that a new file had.
     pub fn spill(&mut self, folder: &[u8], most: u64) -> io::Result<Option<Vec<u8>>> {
         let mut name = None;
+        if self.is_theirs && self.filed == 0 {
+            // The cache gave the file up, and parts of it may still be on their way to the client.
+            (self.file, self.base, self.is_theirs) = (None, 0, false);
+        }
         if self.file.is_none() {
             let (file, path) = create(folder)?;
             (self.file, name) = (Some(file), Some(path));
@@ -64,9 +68,13 @@ impl Spool {
         }
         Ok(name)
     }
-    /// Give up what is in memory, since it is the end of the first so many bytes of a file.
+    /// Give up what is in memory, since it is the end of the first so many bytes of a file. This
+    /// fails where another file has the part before that.
     pub fn leave_to(&mut self, file: &File, end: u64) -> io::Result<()> {
         if !self.is_theirs {
+            if self.filed > 0 {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
             (self.file, self.is_theirs) = (Some(file.try_clone()?), true);
         }
         if self.filed == 0 {
@@ -174,4 +182,23 @@ fn a_body_in_two_places() {
     spool.put(b"h");
     assert!(spool.swap(&mut out));
     assert_eq!((out, spool.len()), (b"h".to_vec(), 0));
+}
+/// A cache that gives its file up leaves what the client still needs in memory.
+#[test]
+fn a_body_in_the_file_of_a_cache() {
+    let folder = std::env::temp_dir();
+    let folder = std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str());
+    let (theirs, _) = create(folder).unwrap();
+    theirs.write_all_at(b"headabcd", 0).unwrap();
+    let (mut spool, mut out) = (Spool::default(), Vec::new());
+    spool.put(b"abcd");
+    spool.leave_to(&theirs, 8).unwrap();
+    spool.read(&mut out, 9).unwrap();
+    spool.forget();
+    spool.put(b"efg");
+    assert!(spool.spill(folder, 2).unwrap().is_some());
+    assert!(spool.leave_to(&theirs, 11).is_err());
+    while spool.read(&mut out, 9).unwrap() > 0 {}
+    assert_eq!(out, b"abcdefg");
+    assert_eq!(theirs.metadata().unwrap().len(), 8);
 }

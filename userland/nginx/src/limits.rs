@@ -394,7 +394,7 @@ impl Exchange {
                 Ok(place) => {
                     self.connection_limit = Some((Verdict::Passed, false));
                     let table = Rc::clone(&zone.table);
-                    self.holds.push(Hold { table, place });
+                    self.holds.push(Rc::new(Hold { table, place }));
                     continue;
                 }
                 Err(refusal) => refusal,

@@ -44,6 +44,8 @@ pub struct Link {
     pub pipelined: Cell<bool>,
     /// What the worker counts the connection as.
     pub doing: Cell<Doing>,
+    /// How many of its requests go on without the client.
+    pub left: Cell<usize>,
     /// What came of the handshake, with TLS.
     pub agreed: OnceCell<Agreed>,
 }
@@ -192,6 +194,8 @@ pub struct Exchange {
     is_internal: bool,
     /// Whether this server made the request, beside the one of a client.
     pub is_inner: bool,
+    /// Whether it goes on for a cache only.
+    pub is_alone: bool,
     /// The requests beside this one.
     pub beside: Option<Box<Beside>>,
     /// Whether a rewrite asks for another location.
@@ -226,7 +230,7 @@ pub struct Exchange {
     pub request_limit: Option<(Verdict, bool)>,
     pub connection_limit: Option<(Verdict, bool)>,
     /// The connections that this request counts for.
-    pub holds: Vec<Hold>,
+    pub holds: Vec<Rc<Hold>>,
     /// The present work of another server, and each one that had the request.
     pub upstream: Option<Box<Relay>>,
     pub attempts: Vec<Attempt>,
@@ -291,6 +295,7 @@ impl Exchange {
             has_failed: false,
             is_internal: false,
             is_inner: false,
+            is_alone: false,
             beside: None,
             is_moved: false,
             turns: TURNS,
@@ -658,10 +663,11 @@ impl Exchange {
             return outcome;
         }
         let has_mirrors = !self.is_inner && !self.settings().mirror.is_empty();
-        if has_mirrors && !self.mirror() {
-            return Outcome::Upstream;
+        match has_mirrors.then(|| self.mirror()) {
+            Some(Ok(false)) => Outcome::Upstream,
+            Some(Err(code)) => self.lose_body(code),
+            _ => self.behind_mirrors(),
         }
-        self.behind_mirrors()
     }
     pub fn behind_mirrors(&mut self) -> Outcome {
         match self.config.nodes[self.node].pass.clone() {

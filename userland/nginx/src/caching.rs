@@ -4,12 +4,14 @@ use crate::{
     conf::*,
     log::failure,
     proxy::{ignored, Head},
+    request::Length,
     serve::Exchange,
     units,
     value::Value,
     vars::is_wanted,
 };
 use std::{
+    fs::File,
     io,
     ops::RangeInclusive,
     sync::Arc,
@@ -97,11 +99,16 @@ fn life(head: &Head, status: u16, settings: &Settings, now: u64) -> Option<Life>
         }
     }
     let seconds = |word: &[u8]| number(&control, word).flatten().unwrap_or(0);
+    let grace = seconds(b"stale-while-revalidate=");
     let good = |until| {
         Some(Life {
             until,
-            grace: seconds(b"stale-while-revalidate="),
-            grace_for_errors: seconds(b"stale-if-error="),
+            grace,
+            // Without a word about errors, the other one counts for them too.
+            grace_for_errors: match number(&control, b"stale-if-error=") {
+                Some(time) => time.unwrap_or(0),
+                None => grace,
+            },
         })
     };
     if let Some(value) = field("x-accel-expires", ignored::ACCEL_EXPIRES) {
@@ -180,7 +187,7 @@ impl Exchange {
         };
         let name = self.expand(name);
         let is_for = |method: &[u8]| settings.proxy_cache_methods.iter().any(|own| own == method);
-        if name.is_empty() || !is_for(&self.method) {
+        if matches!(&name[..], b"" | b"off") || !is_for(&self.method) {
             return Ok(None);
         }
         let zones = &self.config.memory.caches;
@@ -254,7 +261,9 @@ impl Caching {
             if self.claim.is_none() {
                 return Step::Give(Kept::Updating, entry);
             }
-            if settings.proxy_cache_background_update {
+            // An update cannot wait for a body that is still on its way.
+            let has_all = x.is_uploaded || x.request.body == Length::Nothing;
+            if settings.proxy_cache_background_update && has_all {
                 if let Some(claim) = self.claim.take() {
                     return Step::Update(claim, entry);
                 }
@@ -362,8 +371,8 @@ impl Caching {
     pub fn stale(&mut self, settings: &Settings, kind: u16, is_code: bool) -> Option<Box<Entry>> {
         let old = self.old.as_ref()?;
         let age = seconds().saturating_sub(old.until);
-        let is_good = settings.proxy_cache_use_stale & kind != 0
-            || !is_code && age <= old.grace.max(old.grace_for_errors);
+        let is_good =
+            settings.proxy_cache_use_stale & kind != 0 || !is_code && age <= old.grace_for_errors;
         self.old.take().filter(|_| is_good && kind != 0)
     }
 
@@ -419,9 +428,13 @@ impl Caching {
     pub fn may_store(&self) -> bool {
         self.may_store
     }
-    /// The file that has all of the answer so far.
-    pub fn store(&mut self) -> Option<&mut Store> {
-        self.store.as_mut()
+    /// The file with all of the answer so far, and how much that is. One that has no room for it
+    /// is given up, since nobody knows what it has.
+    pub fn whole(&mut self, x: &Exchange) -> Option<(&File, u64)> {
+        if let Some(Err(error)) = self.store.as_mut().map(Store::flush) {
+            self.lose(x, "write()", &error);
+        }
+        self.store.as_ref().map(Store::whole)
     }
     /// Keep a part of the body.
     pub fn put(&mut self, x: &Exchange, bytes: &[u8]) {
@@ -501,6 +514,14 @@ fn how_long_an_answer_is_good() {
         (
             "Cache-Control: max-age=9, stale-while-revalidate=3, stale-if-error=4",
             Some((1009, 3, 4)),
+        ),
+        (
+            "Cache-Control: max-age=9, stale-while-revalidate=3",
+            Some((1009, 3, 3)),
+        ),
+        (
+            "Cache-Control: max-age=9, stale-while-revalidate=3, stale-if-error=0",
+            Some((1009, 3, 0)),
         ),
     ] {
         assert_eq!(until(fields, &own), expected, "{fields}");
