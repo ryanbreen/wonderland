@@ -128,6 +128,8 @@ pub struct Shell {
     pub directory: RefCell<Bytes>,
     pub before: RefCell<Option<Bytes>>,
     pub out: Output,
+    /// The errors of a command of the shell, while they are for the next program of a pipeline.
+    pub caught: RefCell<Option<Bytes>>,
     pub jobs: RefCell<Jobs>,
     pub terminal: RefCell<Terminal>,
     /// The programs that have not ended, or whose end nobody was told of.
@@ -185,6 +187,7 @@ impl Shell {
             directory: RefCell::default(),
             before: RefCell::default(),
             out: Output::default(),
+            caught: RefCell::default(),
             jobs: RefCell::default(),
             terminal: RefCell::default(),
             runs: RefCell::default(),
@@ -352,6 +355,10 @@ impl Shell {
         !self.out.failed.get()
     }
     pub fn error_text(&self, text: &[u8]) {
+        if let Some(caught) = &mut *self.caught.borrow_mut() {
+            caught.extend(text);
+            return;
+        }
         self.flush();
         // There is nowhere else to say it.
         let _ = write_all(2, text);

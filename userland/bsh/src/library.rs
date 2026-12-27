@@ -445,6 +445,10 @@ fn target(shell: &Shell, vm: &mut Vm, v: Value) -> Res<Target> {
         return Ok(Target::Run(run));
     }
     let find = |pid: i32| {
+        // A program that did not start has this number, and any pipeline can have one.
+        if pid == 0 {
+            return None;
+        }
         let has = |run: &&Rc<Run>| shell.with_job(run, |job| job.has(pid)) == Some(true);
         let runs = shell.runs.borrow();
         let own = runs.iter().find(|run| run.pid == pid || has(run)).cloned();
@@ -677,7 +681,10 @@ fn programs(shell: &Rc<Shell>, vm: &mut Vm) {
         for job in &jobs.list {
             let own = vm.new_object();
             vm.define_visible(own, "number", job.number.into());
-            vm.define_visible(own, "pid", job.first().into());
+            // One that did not start has no number.
+            let mut pids = job.processes.iter().map(|process| process.pid);
+            let pid = pids.find(|pid| *pid != 0).unwrap_or(0);
+            vm.define_visible(own, "pid", pid.into());
             let state = vm.text(job.shown_state().text());
             vm.define_visible(own, "state", state);
             let command = text(vm, &job.text);

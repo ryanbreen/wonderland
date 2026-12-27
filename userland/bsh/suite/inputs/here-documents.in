@@ -14,7 +14,7 @@ echo conf | while read name; do
   echo "[$name]"
 done
 for name in conf; do
-  touch ran
+  echo "($name)"
 done
 echo kept > report
 // cat conf > report

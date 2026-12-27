@@ -197,7 +197,8 @@ impl Shell {
 
     /// See what a line is.
     pub fn read_line(&self, vm: &mut Vm, line: &[u8]) -> Line {
-        let own = trim(line);
+        // What is at the end can count, as a blank does after the mark of a here-document.
+        let own = line.trim_ascii_start();
         if own.is_empty() || own.starts_with(b"#") {
             return Line::Nothing;
         }
@@ -215,10 +216,8 @@ impl Shell {
         if !self.is_command(vm, line) {
             return match vm.check(to_js(line)) {
                 Err(fault) if fault.unfinished => Line::Unfinished,
-                // None of the lines that belong to a command of sh is one of its own.
-                Err(_) if self.is_open_sh(own) => Line::Open,
-                // The error comes from the run, with its place.
-                _ => Line::Script,
+                Err(_) => self.read_sh(own),
+                Ok(()) => Line::Script,
             };
         }
         let alias = |name: &[u8]| {
@@ -245,10 +244,16 @@ impl Shell {
         }
     }
 
-    /// Whether a line that JavaScript cannot read is one for sh, and goes on.
-    fn is_open_sh(&self, line: &[u8]) -> bool {
-        let shape = words::shape(line);
-        shape.open && (shape.document || words::begins_sh(line))
+    /// See what a text is that JavaScript cannot read, and that begins with no command.
+    fn read_sh(&self, text: &[u8]) -> Line {
+        let shape = words::shape(text);
+        match shape.document || words::begins_sh(text) {
+            // None of the lines that belong to a command of sh is one of its own.
+            true if shape.open => Line::Open,
+            true if !words::defines(text) => Line::Sh(text.to_vec()),
+            // The error comes from the run, with its place.
+            _ => Line::Script,
+        }
     }
 
     /// Run a line. The value is that of JavaScript, if it was that.
@@ -280,7 +285,7 @@ impl Shell {
                     let skip = pipeline.link == Link::And && failed
                         || pipeline.link == Link::Or && !failed;
                     if !skip {
-                        self.run_pipeline(vm, pipeline, trim(line))?;
+                        self.run_pipeline(vm, pipeline, line.trim_ascii_start())?;
                     }
                 }
                 Ok(None)
@@ -288,8 +293,8 @@ impl Shell {
             Line::Sh(line) => {
                 let words = [&b"/bin/sh"[..], b"-c", &line].map(<[u8]>::to_vec);
                 let mut order = Order::new(vec![Stage::new(words.into())]);
-                order.text = line;
-                match words::stays_behind(&order.text) {
+                order.text = trim(&line).to_vec();
+                match words::stays_behind(&line) {
                     Some(own) => {
                         order.stages[0].words[2] = own.to_vec();
                         self.run_behind(order);
@@ -388,20 +393,27 @@ impl Shell {
         let mut input = From::Same;
         if here.is_some() {
             let stage = stages.remove(0);
-            // Without a file of its own, what it says is for the next program.
-            let passes = !stages.is_empty() && !stage.files.iter().any(|(fd, _)| *fd == 1);
+            // What goes into the pipe waits here, because the next program has not started.
+            let (passes, errors) = match stages.is_empty() {
+                true => (false, false),
+                false => (goes_on(&stage.files, 1), goes_on(&stage.files, 2)),
+            };
             let result = self.with_files(&stage.files, || -> Res<_> {
-                let (out, mut status) = self.builtin(vm, &stage.words)?;
-                if passes {
-                    return Ok((out, status));
-                }
-                if stage.files.is_empty() {
-                    self.write(&out);
-                } else if let Err(error) = crate::session::write_all(1, &out) {
-                    self.complain(&format!("write error: {}", file_error(&error)));
-                    status = 1;
-                }
-                Ok((Bytes::new(), status))
+                self.caught.replace(errors.then(Bytes::new));
+                let mut passed = Bytes::new();
+                let result = self.builtin(vm, &stage.words).map(|(out, status)| {
+                    if passes {
+                        passed = out;
+                    } else if stage.files.is_empty() {
+                        self.write(&out);
+                    } else if let Err(error) = crate::session::write_all(1, &out) {
+                        self.complain(&format!("write error: {}", file_error(&error)));
+                        return 1;
+                    }
+                    status
+                });
+                let caught = self.caught.take().unwrap_or_default();
+                Ok(([caught, passed].concat(), result?))
             });
             let (out, status) = match result {
                 Ok(result) => result?,
@@ -642,22 +654,24 @@ impl Shell {
                 }
             }
             "wait" => {
+                // The programs, or the status of those that are over, as the arguments name them.
                 let mut runs = Vec::new();
                 for arg in &args {
-                    let pid = String::from_utf8_lossy(arg).parse::<i32>();
-                    let past = pid.as_ref().ok().and_then(|pid| self.past_status(*pid));
-                    if let Some(past) = past {
-                        status = past;
+                    // A program that did not start has the number 0.
+                    let pid = String::from_utf8_lossy(arg).parse().ok();
+                    let pid = pid.filter(|pid: &i32| *pid != 0);
+                    if let Some(past) = pid.and_then(|pid| self.past_status(pid)) {
+                        runs.push(Err(past));
                         continue;
                     }
                     let own = self
                         .runs
                         .borrow()
                         .iter()
-                        .find(|run| pid == Ok(run.pid))
+                        .find(|run| pid == Some(run.pid))
                         .cloned();
                     match own.map_or_else(|| self.find_job(arg), Ok) {
-                        Ok(run) => runs.push(run),
+                        Ok(run) => runs.push(Ok(run)),
                         Err(message) => return wrong(message),
                     }
                 }
@@ -666,9 +680,16 @@ impl Shell {
                     let behind = |run: &&std::rc::Rc<crate::programs::Run>| {
                         run.background || run.number.get() != 0
                     };
-                    runs.extend(all.iter().filter(behind).cloned());
+                    runs.extend(all.iter().filter(behind).cloned().map(Ok));
                 }
                 for run in runs {
+                    let run = match run {
+                        Ok(run) => run,
+                        Err(past) => {
+                            status = past;
+                            continue;
+                        }
+                    };
                     if let Err(broken) = self.wait_quietly(&run) {
                         self.broken.set(Some(broken));
                         return Err(Value::Empty);
@@ -750,6 +771,17 @@ impl Shell {
                 None
             }
         }
+    }
+}
+
+/// Whether a descriptor of the first program of a pipeline is the pipe, after its redirections.
+fn goes_on(files: &[(i32, Opened)], fd: i32) -> bool {
+    match files.iter().rposition(|(own, _)| *own == fd) {
+        None => fd == 1,
+        Some(at) => match files[at].1 {
+            Opened::File(_) => false,
+            Opened::Same(of) => goes_on(&files[..at], of),
+        },
     }
 }
 

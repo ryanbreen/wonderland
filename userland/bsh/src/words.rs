@@ -241,7 +241,8 @@ impl Lexer {
                 None => {}
             }
             i = match b {
-                _ if BLANKS.contains(&b) => {
+                // A line can end as those of other systems do.
+                _ if BLANKS.contains(&b) || b == b'\r' && matches!(next, None | Some(b'\n')) => {
                     self.end_word(i);
                     i + 1
                 }
@@ -622,6 +623,16 @@ enum Open {
     Group,
 }
 
+/// The line that ends a here-document.
+#[derive(Default)]
+struct Mark {
+    text: Bytes,
+    /// Whether tabs before it do not count.
+    tabs: bool,
+    /// With a quote in it, a backslash in the here-document is one like any other byte.
+    quoted: bool,
+}
+
 /// What a text of sh looks like from outside.
 #[derive(Debug, Default, PartialEq)]
 pub struct Shape {
@@ -636,7 +647,7 @@ pub struct Shape {
 pub fn shape(s: &[u8]) -> Shape {
     let mut document = false;
     let mut open: Vec<Open> = Vec::new();
-    let mut awaited: Vec<(Bytes, bool)> = Vec::new();
+    let mut awaited: Vec<Mark> = Vec::new();
     // Whether a word such as `do` means something here, and whether a word begins here.
     let (mut starts, mut fresh) = (true, true);
     // Whether a sign such as `|` asks for a command.
@@ -745,7 +756,9 @@ pub fn shape(s: &[u8]) -> Shape {
             }
             b'\n' => {
                 i += 1;
-                for (mark, tabs) in awaited.drain(..) {
+                for mark in awaited.drain(..) {
+                    // Whether the line before ends in a backslash, and this one belongs to it.
+                    let mut joined = false;
                     loop {
                         if i > s.len() {
                             return Shape {
@@ -756,12 +769,14 @@ pub fn shape(s: &[u8]) -> Shape {
                         let len = s[i..].iter().position(|b| *b == b'\n');
                         let mut line = &s[i..len.map_or(s.len(), |len| i + len)];
                         i += line.len() + 1;
-                        while let (true, Some(own)) = (tabs, line.strip_prefix(b"\t")) {
+                        while let (true, Some(own)) = (mark.tabs, line.strip_prefix(b"\t")) {
                             line = own;
                         }
-                        if line == mark {
+                        if line == mark.text && !joined {
                             break;
                         }
+                        let signs = line.iter().rev().take_while(|b| **b == b'\\').count();
+                        joined = !mark.quoted && signs % 2 == 1;
                     }
                 }
                 (starts, fresh) = (true, true);
@@ -815,19 +830,29 @@ pub fn shape(s: &[u8]) -> Shape {
                     i += 1;
                 }
                 let from = i;
-                let mut mark = Bytes::new();
+                let mut mark = Mark {
+                    tabs,
+                    ..Mark::default()
+                };
                 let mut quote = None;
                 while let Some(&b) = s.get(i) {
-                    match quote {
-                        Some(own) if own == b => quote = None,
-                        Some(_) => mark.push(b),
-                        None if SIGNS.contains(&b) => break,
-                        None if b == b'\'' || b == b'"' => quote = Some(b),
-                        None if b == b'\\' => {
+                    let next = s.get(i + 1).copied();
+                    let escapes = |b: u8| quote.is_none() || b"\"\\$`".contains(&b);
+                    match b {
+                        _ if quote == Some(b) => quote = None,
+                        _ if quote == Some(b'\'') => mark.text.push(b),
+                        b'\\' if next == Some(b'\n') => i += 1,
+                        b'\\' if next.is_none_or(escapes) => {
+                            mark.quoted = true;
+                            mark.text.extend(next);
                             i += 1;
-                            mark.extend(s.get(i));
                         }
-                        None => mark.push(b),
+                        b'\'' | b'"' if quote.is_none() => {
+                            mark.quoted = true;
+                            quote = Some(b);
+                        }
+                        _ if quote.is_none() && SIGNS.contains(&b) => break,
+                        _ => mark.text.push(b),
                     }
                     i += 1;
                 }
@@ -835,7 +860,7 @@ pub fn shape(s: &[u8]) -> Shape {
                 let named = |b: &u8| b.is_ascii_alphabetic() || b"_'\"\\".contains(b);
                 document |= begin.is_some_and(named);
                 if begin.is_some() {
-                    awaited.push((mark, tabs));
+                    awaited.push(mark);
                 }
                 (starts, fresh) = (false, true);
             }
@@ -915,10 +940,22 @@ pub fn begins_sh(line: &[u8]) -> bool {
     let len = name_length(line);
     let rest = line[len..].trim_ascii_start();
     match &line[..len] {
-        b"if" | b"while" | b"until" | b"for" | b"select" | b"case" => !rest.starts_with(b"("),
+        b"if" | b"while" | b"until" | b"for" | b"select" | b"case" => {
+            let first = line.split(|b| *b == b'\n').next().unwrap_or(line);
+            let mut words = first.rsplit(|b| b.is_ascii_whitespace() || b";)".contains(b));
+            let last = words.find(|word| !word.is_empty());
+            !rest.starts_with(b"(") || matches!(last, Some(b"do" | b"then"))
+        }
         b"function" => true,
         _ => len > 0 && rest.starts_with(b"()"),
     }
+}
+
+/// Whether a text begins with `function`. POSIX has no such word, so an sh can take the first line
+/// for a command, and then run the body at once.
+pub fn defines(line: &[u8]) -> bool {
+    let line = line.trim_ascii();
+    line[..name_length(line)] == *b"function"
 }
 
 /// The same as `needs_shell` for a line that starts with `exit`, whose argument is JavaScript.
@@ -1128,6 +1165,12 @@ mod tests {
             "cat > f <<EOF",
             "cat <<EOF\nrm -rf x",
             "cat <<EOF\nEOF ",
+            "cat <<EOF\n\tEOF",
+            "cat <<EOF\nEOF\r",
+            "cat <<-'EOF'\n\tEOF\t",
+            "cat <<A <<'B C'\nA\nB C ",
+            "cat <<EOF\nx\\\nEOF",
+            "cat <<\"E\\\"F\"\nEF",
             "cat <<'E F'\nE",
             "cat <<A <<B\nA",
             "cat <<-E\n\tx",
@@ -1158,6 +1201,12 @@ mod tests {
             "cat > f <<EOF\nrm -rf 'x\nEOF",
             "cat <<E\\OF; b\nx\nEOF\nc",
             "cat <<A <<B\nA\nB",
+            "cat <<A <<'B C'\nA \nA\nB C",
+            "cat <<EOF\r\nx\r\nEOF\r",
+            "cat <<'EOF'\nx\\\nEOF",
+            "cat <<EOF\nx\\\\\nEOF",
+            "cat <<\"E\\\"F\"\nE\"F",
+            "cat <<E\\\nOF\nEOF",
             "cat <<-E\n\tx\n\t\tE\n",
             "cat <<''\nx\n",
             "cat <<< x",
@@ -1183,6 +1232,7 @@ mod tests {
         for (line, begins) in [
             ("for f in *; do", true),
             ("for (const f of a b) {", false),
+            ("for ((i = 0; i < 3; i++)); do\n:", true),
             ("if test -d x; then", true),
             ("f() {", true),
             ("f(1) {", false),

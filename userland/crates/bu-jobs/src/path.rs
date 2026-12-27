@@ -64,6 +64,12 @@ pub fn program_names(typed: &[u8], path: &[u8], settings: &Settings) -> Vec<Byte
 }
 
 pub fn search(name: &[u8], path: &[u8]) -> Found {
+    search_from(b"", name, path)
+}
+
+/// The same for a program that starts in the directory `place`, or in this one if that is empty.
+/// What is found has the name that it has there.
+pub fn search_from(place: &[u8], name: &[u8], path: &[u8]) -> Found {
     if name.contains(&b'/') {
         return Found::Path(name.to_vec());
     }
@@ -72,10 +78,12 @@ pub fn search(name: &[u8], path: &[u8]) -> Found {
     }
     let mut denied = None;
     for candidate in candidates(name, path) {
-        if is_executable(&candidate) {
+        // An absolute name replaces the place.
+        let file = Path::new(OsStr::from_bytes(place)).join(OsStr::from_bytes(&candidate));
+        if is_executable(file.as_os_str().as_bytes()) {
             return Found::Path(candidate);
         }
-        if denied.is_none() && Path::new(OsStr::from_bytes(&candidate)).is_file() {
+        if denied.is_none() && file.is_file() {
             denied = Some(candidate);
         }
     }

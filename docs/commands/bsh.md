@@ -4,7 +4,7 @@
 
 A shell whose language is JavaScript.
 
-A command of our own, with no original. It has [59 test cases](../../userland/bsh/suite).
+A command of our own, with no original. It has [62 test cases](../../userland/bsh/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -106,7 +106,9 @@ These have the meaning that they have in sh:
 - **`<`**, **`>`**, **`>>`**, **`2>`**, **`2>&1`**, **`&>`**\
   Redirections. A number before the sign is the descriptor.
 
-A line with more of the language of sh, such as `$(date)` or a `NAME=value` before a command, goes to `/bin/sh` as it is, and changes nothing in bsh. If it is not finished, as with a here-document (`<<`), an open quote, or a `for` without its `done`, the next lines belong to it, and all of it goes to sh as one text. Nothing runs if its end never comes. A line that starts with // is a comment, also if it goes on with a command.
+A line with more of the language of sh, such as `$(date)` or a `NAME=value` before a command, goes to `/bin/sh` as it is, and changes nothing in bsh. If it is not finished, as with a here-document (`<<`), an open quote, or a `for` without its `done`, the next lines belong to it, and all of it goes to sh as one text. Nothing runs if its end never comes. The line that ends a here-document has nothing else in it, not even a blank at its end. A line that starts with // is a comment, also if it goes on with a command.
+
+`for`, `while`, `if`, and the like are JavaScript if that can read them, or if ( follows and the line does not end in `do` or `then`. All others go to sh, also in one line. A line that starts with `function` is JavaScript too, and so is one that starts with ( or { and has no here-document. If it was meant for sh, it gives an error.
 
 The commands of the shell are `alias`, `bg`, `cd`, `exit`, `export`, `fg`, `history`, `jobs`, `kill`, `logout`, `pwd`, `source`, `unalias`, `unset`, and `wait`.
 
@@ -143,7 +145,7 @@ In JavaScript, a program gets its words as they are. No text of a value is ever 
   Send a signal, such as "INT", or TERM without one, to a promise of exec, a process ID, or a job such as "%1". A promise of exec also has `kill(`signal`)`, which says whether it still ran. A program that ended gets no signal, and the process ID 0 is an error.
 
 - **`wait(program)`**\
-  Wait for it, or without one for all in the background, and give the exit status, also if the program ended before. For a job that is stopped, that is 128 and the number of the signal, and the job stays.
+  Wait for it, or without one for all in the background, and give the exit status, also if the program ended before. For a job that is stopped, that is 128 and the number of the signal, and the job stays. The process ID 0 is an error here too.
 
 - **`which(name)`**\
   The path of a program, or null.
@@ -163,7 +165,7 @@ The last argument can be an object with these options. Any other name in it is a
   The directory to start in.
 
 - **`env`**\
-  An object with variables to change for this program. null takes one away. A `PATH` in it also says where the program is looked for.
+  An object with variables to change for this program. null takes one away. A `PATH` in it also says where the program is looked for. A directory in it without a / at its start is one in `cwd`.
 
 - **`encoding`**\
   "bytes" to get the output as a Uint8Array. Without it, output is text in UTF-8, and bytes that are none come back unchanged when you write the text or pass it on.
@@ -220,7 +222,7 @@ The last argument can be an object with these options. Any other name in it is a
 
 The prompt is `bsh` and the last name of the directory. A global variable `prompt` replaces it, with a text or with a function that gives one.
 
-A line that is not finished goes on in the next one. `Ctrl-C` drops it. The value of a line is shown, unless it is undefined. A promise is waited for, and its result shown. If you paste lines and one has an error, those after it do not run. An iterator shows what it would give, and keeps it. You can declare a name again with `let`, `const`, or `class` in a later line.
+A line that is not finished goes on in the next one. `Ctrl-C` drops it. The value of a line is shown, unless it is undefined. A promise is waited for, and its result shown. If you paste lines and one is JavaScript with a wrong syntax, those after it do not run. After a command that fails they do, as in [bash(1)](bash.md). An iterator shows what it would give, and keeps it. You can declare a name again with `let`, `const`, or `class` in a later line.
 
 The keys are those of Emacs that [bash(1)](bash.md) has under EDITING THE LINE, or those of vi, and `/etc/inputrc` and the file that `INPUTRC` names, or `~/.inputrc`, can change them. The most useful are:
 

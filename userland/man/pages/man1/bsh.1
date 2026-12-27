@@ -101,7 +101,16 @@ an open quote, or a
 without its
 .BR done ,
 the next lines belong to it, and all of it goes to sh as one text. Nothing runs if its end never
-comes. A line that starts with // is a comment, also if it goes on with a command.
+comes. The line that ends a here-document has nothing else in it, not even a blank at its end. A line
+that starts with // is a comment, also if it goes on with a command.
+.PP
+.BR for ", " while ", " if ,
+and the like are JavaScript if that can read them, or if ( follows and the line does not end in
+.BR do " or " then .
+All others go to sh, also in one line. A line that starts with
+.B function
+is JavaScript too, and so is one that starts with ( or { and has no here-document. If it was meant for
+sh, it gives an error.
 .PP
 The commands of the shell are
 .BR alias ", " bg ", " cd ", " exit ", " export ", " fg ", " history ", " jobs ", " kill ,
@@ -179,7 +188,7 @@ error.
 .BI wait( program )
 Wait for it, or without one for all in the background, and give the exit status, also if the
 program ended before. For a job that is stopped, that is 128 and the number of the signal, and the
-job stays.
+job stays. The process ID 0 is an error here too.
 .TP
 .BI which( name )
 The path of a program, or null.
@@ -203,7 +212,8 @@ The directory to start in.
 .B env
 An object with variables to change for this program. null takes one away. A
 .B PATH
-in it also says where the program is looked for.
+in it also says where the program is looked for. A directory in it without a / at its start is one in
+.BR cwd .
 .TP
 .B encoding
 "bytes" to get the output as a Uint8Array. Without it, output is text in UTF-8, and bytes that are
@@ -277,9 +287,10 @@ and the last name of the directory. A global variable
 replaces it, with a text or with a function that gives one.
 .PP
 A line that is not finished goes on in the next one. Ctrl-C drops it. The value of a line is shown,
-unless it is undefined. A promise is waited for, and its result shown. If you paste lines and one has an error, those after
-it do not run. An iterator shows what it
-would give, and keeps it. You can declare a name again with
+unless it is undefined. A promise is waited for, and its result shown. If you paste lines and one is
+JavaScript with a wrong syntax, those after it do not run. After a command that fails they do, as in
+.BR bash (1).
+An iterator shows what it would give, and keeps it. You can declare a name again with
 .BR let ", " const ", or " class
 in a later line.
 .PP

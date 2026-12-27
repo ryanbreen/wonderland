@@ -327,7 +327,8 @@ impl Shell {
         // The variables can be others than those of the shell, and `PATH` one of them.
         let mut list = variables.iter().map(|own| own.to_bytes());
         let list = list.find_map(|own| own.strip_prefix(b"PATH="));
-        let own = match bu_jobs::path::search(&words[0], list.unwrap_or(PATH)) {
+        let list = list.unwrap_or(PATH);
+        let own = match bu_jobs::path::search_from(place.unwrap_or_default(), &words[0], list) {
             Found::Path(own) => own,
             Found::Denied(own) => {
                 let own = shown(&own);

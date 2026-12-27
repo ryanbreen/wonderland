@@ -1,0 +1,24 @@
+cat <<'EOF'
+EOF 
+touch ran
+	EOF
+EOF
+print("bsh again")
+cat <<-A; cat <<"B C"
+	one
+A 
+	A
+B C 
+touch ran
+B C
+print("bsh again")
+cat <<E
+joined \
+E
+touch ran
+E
+print("bsh again")
+cat <<EOF
+two
+EOF
+print("bsh again")
