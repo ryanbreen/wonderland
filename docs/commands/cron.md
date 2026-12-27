@@ -9,7 +9,7 @@ Compared with **cron 3.0pl1**, the version in Debian 13, in 2 of its [4 test cas
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** PAM, so neither `/etc/environment` nor `/etc/security/limits.conf` reaches a job. [Limits](#limits) has more.
 
 > [!WARNING]
 > This command has had no outside audit.
