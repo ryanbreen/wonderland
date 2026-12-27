@@ -302,6 +302,7 @@ impl Editor {
         let re = self.regex(&sub.pattern, sub.icase)?;
         sub.pattern.clone_from(&self.last_pattern);
         self.last_sub = Some(sub.clone());
+        self.start_over();
         let mut changes = Vec::new();
         for row in lo..=hi {
             self.checkpoint()?;
@@ -314,6 +315,10 @@ impl Editor {
         }
         if changes.is_empty() && !self.in_global {
             return Err(NO_MATCH);
+        }
+        if let Some(&(row, ..)) = changes.last() {
+            // Measured: x puts back the last line that changed.
+            self.buffer.yank(row, row, None, false);
         }
         self.replace_lines(changes);
         Ok(sub.print)

@@ -852,12 +852,23 @@ impl Editor {
             _ => {
                 let found = self.buffer.register(name);
                 let found = found.map(|(data, _)| data.to_vec());
-                return found.ok_or("Nothing in the register");
+                return found.ok_or(match self.options.ex {
+                    true => "Nothing in the register",
+                    false => "Nothing to put",
+                });
             }
         };
         match text.is_empty() {
             true => Err(none),
             false => Ok(text.split(|&b| b == b'\n').map(Text::from).collect()),
+        }
+    }
+    /// ed goes back over one command. Measured: that is the last one that can change the text,
+    /// also when it changed nothing, or found nothing to change.
+    pub(crate) fn start_over(&mut self) {
+        if self.options.ed_compat && !self.in_global {
+            self.buffer.forget_changes();
+            self.toggle = false;
         }
     }
     /// Put lines in the place of others as a whole. A mark stays on its row, but for :g the
@@ -1338,6 +1349,12 @@ impl Editor {
                     b'i' => (hi.saturating_sub(1), 0),
                     _ => (hi, 0),
                 };
+                self.start_over();
+                if !ex && remove > 0 {
+                    // Measured: x can put back what c, j, and s took the place of.
+                    self.buffer.yank(lo, hi, None, false);
+                    self.pass(lo, hi);
+                }
                 let auto = ex && !self.options.script && (self.flag("autoindent") != force);
                 let mut indent: Vec<u8> = if auto {
                     self.buffer
@@ -1406,6 +1423,8 @@ impl Editor {
                 }
                 if ex && empty {
                     self.buffer.focus(at);
+                } else if empty && remove == 0 {
+                    self.buffer.dot = hi;
                 }
             }
             b'd' | b'y' => {
@@ -1439,6 +1458,7 @@ impl Editor {
                     // pu! puts above the line.
                     hi = hi.saturating_sub(1);
                 }
+                self.start_over();
                 let data = self.lines_of(reg.unwrap_or(b'"'));
                 if ex && data.is_err() && hi > 0 {
                     self.buffer.focus(hi);
@@ -1463,6 +1483,7 @@ impl Editor {
                     return Ok(());
                 }
                 self.buffer.check(lo, hi)?;
+                self.start_over();
                 if lo == hi {
                     return if let Some(how) = print {
                         self.print(dot, dot, how, out)
@@ -1471,6 +1492,9 @@ impl Editor {
                     };
                 }
                 let (data, _) = self.joined(lo, hi, !ex || force);
+                if !ex {
+                    self.buffer.yank(lo, hi, None, false);
+                }
                 self.buffer
                     .replace(lo - 1, hi - lo + 1, vec![Text::from(data)]);
                 // Only :g says how many lines went.
@@ -1513,7 +1537,14 @@ impl Editor {
                     if !ex {
                         self.pass(lo, hi);
                     }
-                    self.buffer.relocate(lo - 1, hi - lo + 1, dest);
+                    if !ex && dest + 1 == lo {
+                        // Measured: this counts as a change, but there is nothing to undo.
+                        self.start_over();
+                        self.buffer.alter();
+                        self.buffer.dot = hi;
+                    } else {
+                        self.buffer.relocate(lo - 1, hi - lo + 1, dest);
+                    }
                     self.note(hi - lo + 1, "moved");
                 } else {
                     let block = self.buffer.lines.range(lo - 1..hi);

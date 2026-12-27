@@ -22,6 +22,8 @@ const ROOM: usize = 1024 * 1024;
 const AGAIN: Duration = Duration::from_secs(30);
 /// How long messages wait for a new address before they go to the old one.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// The time between two tries to send where the socket has no room.
+const PAUSE: Duration = Duration::from_millis(5);
 
 /// A socket, and the address to send to.
 type Target = (UdpSocket, SocketAddr);
@@ -47,7 +49,8 @@ struct State {
     /// What went wrong with the host, for the log.
     told: Mutex<Vec<String>>,
     /// The owner has told how many messages were not sent, so none goes out any more. The
-    /// thread holds it while it sends one and counts it.
+    /// thread holds it while it sends one and counts it, but never while it waits, because
+    /// the owner writes the local files too.
     over: Mutex<bool>,
 }
 impl State {
@@ -147,7 +150,13 @@ fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, state: &State, look_up: 
             if let Some(found) = found {
                 (asked, next) = (None, Instant::now() + AGAIN);
                 match found {
-                    Ok(found) => target = Some(found),
+                    Ok(found) => {
+                        // Without this a send waits for room in the socket.
+                        if let Err(e) = found.0.set_nonblocking(true) {
+                            state.say(host, &bu_diag::file_error(&e));
+                        }
+                        target = Some(found);
+                    }
                     Err(e) if target.is_none() && !told => {
                         told = true;
                         state.say(host, &bu_diag::file_error(&e));
@@ -157,13 +166,18 @@ fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, state: &State, look_up: 
             }
         }
         if let Some((socket, address)) = &target {
-            for message in waiting.drain(..) {
+            while let Some(message) = waiting.front() {
                 // Its owner may give up during a lookup that takes long.
                 let over = state.over.lock().unwrap_or_else(PoisonError::into_inner);
                 if *over {
                     return;
                 }
-                let sent = socket.send_to(&message, address);
+                let sent = socket.send_to(message, address);
+                if matches!(&sent, Err(e) if e.kind() == io::ErrorKind::WouldBlock) {
+                    drop(over);
+                    std::thread::sleep(PAUSE);
+                    continue;
+                }
                 let failed = state.failing.swap(sent.is_err(), Ordering::Relaxed);
                 if let Err(e) = sent {
                     state.lost.fetch_add(1, Ordering::Relaxed);
@@ -171,7 +185,8 @@ fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, state: &State, look_up: 
                         state.say(host, &bu_diag::file_error(&e));
                     }
                 }
-                state.gone(&message);
+                state.gone(message);
+                waiting.pop_front();
             }
         }
         if closed {

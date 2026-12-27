@@ -427,6 +427,24 @@ fn garbage_in_a_reserved_inode_does_not_stop_the_other_repairs() {
     assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
     assert!(!repair(&mut f).unwrap().repaired);
 
+    // Without data the number says what counts as garbage. Inode 5 can be a file.
+    for (n, at, value, wrong) in [
+        (9, 1, 0x80, true),
+        (6, 1, 0x40, true),
+        (5, 1, 0x40, true),
+        (5, 1, 0x80, false),
+        (3, 26, 1, true),
+        (3, 1, 0x80, false),
+    ] {
+        let node = inode_at(&mut f, n);
+        write(&mut f, node, &[0; 256]).unwrap();
+        write(&mut f, node + at, &[value]).unwrap();
+        assert_eq!(repair(&mut f).unwrap().repaired, wrong, "{n} {at} {value}");
+        assert_eq!(read(&mut f, node + at, 1).unwrap()[0] == 0, wrong);
+        write(&mut f, node, &[0; 256]).unwrap();
+        repair(&mut f).unwrap();
+    }
+
     // The kernel keeps a file for a boot loader in inode 5, and no name leads to it.
     let (from, to) = (inode_at(&mut f, 13), inode_at(&mut f, 5));
     let file = read(&mut f, from, 256).unwrap();

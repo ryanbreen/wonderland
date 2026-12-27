@@ -213,6 +213,10 @@ a damaged index of a directory: the index is taken away, and the names stay
 a damaged or missing root directory, journal, resize inode, or list of orphans, which
 are made again
 .IP \(bu 2
+garbage in an inode among the first 10 that the volume does not use, also a type alone:
+the inode is cleared wherever the original clears it. The one for a boot loader may have
+blocks.
+.IP \(bu 2
 files and directories that no directory names, which go to
 .I lost+found
 with # and their number as the name, a missing
@@ -401,6 +405,8 @@ When the directories in the only table of inodes say that they have other number
 descriptor leads to the wrong place, and the check ends with status 4 and repairs nothing. It
 ends in the same way when no directory shows that the table is in its place, and a reserved
 inode looks like a file. The original clears the reserved inodes there, which can be files.
+When the root is the only directory, a wrong number in it is repaired, unless the root is
+found where that number says that it is.
 .PP
 A damaged block that the volume needs for itself, such as one of its maps, is told and not
 listed. The original lists it, and does not move what is in it either. When such a block,

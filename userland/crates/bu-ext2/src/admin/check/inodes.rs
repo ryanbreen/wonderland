@@ -419,15 +419,21 @@ impl Volume<'_> {
         if n < first && n != 2 && !(n == 7 && self.disk.compat() & RESIZE != 0) {
             // The kernel can put a file for a boot loader there, which no name leads to.
             let loader = n == 5 && mode(inode) >> 12 == 8;
-            let expected = loader || long(&self.disk.sb, 0xe0) == n;
             let has_data = inode[28..32].iter().chain(&inode[40..112]).any(|&b| b != 0);
+            let expected = loader && has_data || long(&self.disk.sb, 0xe0) == n;
+            // Measured: garbage without data counts too, but each number has its own rule.
+            let odd = match n {
+                3 | 4 | 8 => word(inode, 26) != 0,
+                5 => kind(inode) == 2,
+                _ => mode(inode) != 0,
+            };
             if !expected && has_data && n > 10 {
                 // The count of reserved inodes may be what is wrong, and this a file.
                 return Err(Error::other(format!(
                     "inode {n} has blocks, but the superblock says that it is reserved; the check ends here"
                 )));
             }
-            if !expected && has_data && n != 7 {
+            if !expected && (has_data || odd) && n != 7 {
                 let text = match n {
                     3 | 4 => "Quota inode is not in use, but contains data.".into(),
                     5 => reserved(n, "The boot loader inode"),

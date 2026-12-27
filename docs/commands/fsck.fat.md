@@ -140,6 +140,8 @@ The FAT of an Atari floppy disk has entries of 12 bits, and that of a larger vol
 
 Where a full volume has an unreadable directory cluster (`-t`) whose directory cannot be changed either, because files share its clusters, the check ends with an error.
 
+The time for a directory whose clusters hold no entries grows with the square of its length.
+
 Volumes with more than two copies of the FAT, with no reserved sector, or with clusters whose size is no power of two are refused.
 
 ## Related
