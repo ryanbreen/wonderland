@@ -54,7 +54,7 @@ A web server that already runs can give the answer with `--webroot`, and where n
 
 waxseal remembers how it got each certificate, so that "waxseal renew" can do it again. Its folders and settings are those of the original, and either program can go on with what the other made.
 
-Where scripts call it certbot, make a link of that name: ln `-s` waxseal certbot, or `--original-names` of [bu(1)](bu.md). The messages that begin with the name of the program, and the commands in its advice, then say certbot. What `--version` prints, and a name inside of a message, as in the error for a second run at the same time, stay waxseal.
+Where scripts call it certbot, make a link of that name: ln `-s` waxseal certbot, or `--original-names` of [bu(1)](bu.md). The messages that begin with the name of the program, and the commands in its advice, then say certbot. So does the error for a second run at the same time, and `--version` prints "certbot: waxseal (Wonderland) VERSION, compatible with certbot 4.0.0". Other names inside of a message stay waxseal.
 
 ## Options
 

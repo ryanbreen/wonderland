@@ -134,9 +134,14 @@ pub fn lock(folders: &Folders) -> Result<Vec<Lock>, Failure> {
         match Lock::take(folder).map_err(|error| denied(folder, &error))? {
             Some(lock) => locks.push(lock),
             None => {
-                return Err(Failure::Plain(
-                    "Another instance of waxseal is already running.".into(),
-                ))
+                // Scripts look for the words of the original.
+                let name = match crate::called() {
+                    crate::ORIGINAL => "Certbot",
+                    name => name,
+                };
+                return Err(Failure::Plain(format!(
+                    "Another instance of {name} is already running."
+                )));
             }
         }
     }

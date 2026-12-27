@@ -34,6 +34,7 @@ use talk::Talk;
 const NAME: &str = "waxseal";
 /// The original, whose name a link to this program can have.
 const ORIGINAL: &str = "certbot";
+const COMPATIBLE: &str = "certbot 4.0.0";
 /// The name that this program was called by. Scripts look for the original's at the start of a
 /// message, and it is the command that whoever reads advice can type.
 static CALLED: OnceLock<&str> = OnceLock::new();
@@ -167,7 +168,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         };
     }
     if options.on("version") {
-        return bu_diag::Diagnostics(NAME).version(env!("CARGO_PKG_VERSION"), 0);
+        let version = env!("CARGO_PKG_VERSION");
+        if called() == NAME {
+            return bu_diag::Diagnostics(NAME).version(version, 0);
+        }
+        let line = format_args!(
+            "{}: {NAME} (Wonderland) {version}, compatible with {COMPATIBLE}",
+            called()
+        );
+        return bu_sys::finish(called(), writeln!(bu_sys::stdout(), "{line}"));
     }
     let absolute = |path: &mut String| {
         if let Ok(own) = std::path::absolute(&*path) {
