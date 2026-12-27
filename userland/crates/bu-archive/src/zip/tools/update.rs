@@ -348,13 +348,7 @@ impl Zip {
             // The new archive replaces this one, so only its folder has to be writable. An
             // archive without write permission stays as it is all the same.
             let changes = !must && !self.o.lists() && !tests;
-            let reached = archive.try_exists().and_then(|found| {
-                if found && archive.is_file() && changes {
-                    File::options().write(true).open(archive)?;
-                }
-                Ok(found)
-            });
-            found = match reached {
+            found = match archive.try_exists() {
                 Err(e) if self.o.mode == Mode::Delete || tests => {
                     return Err(self.report.fail_file(&e, "Nothing to do!", &self.name, 12));
                 }
@@ -363,6 +357,11 @@ impl Zip {
                 }
                 reached => reached.unwrap_or(false),
             };
+            if found && archive.is_file() && changes {
+                if let Err(e) = File::options().write(true).open(archive) {
+                    return Err(self.report.fail_file(&e, NO_OUTPUT, &self.name, 15));
+                }
+            }
         }
         if !found && !must {
             return Ok(());

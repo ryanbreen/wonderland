@@ -4,7 +4,7 @@
 
 Say what a file holds.
 
-Compared with **file 5.46**, the version in Debian 13, in 164 of its [199 test cases](../../userland/file/suite).
+Compared with **file 5.46**, the version in Debian 13, in 171 of its [199 test cases](../../userland/file/suite).
 
 > [!NOTE]
 > **What's missing:** Some formats, such as Zoo archives, which are only `data`.

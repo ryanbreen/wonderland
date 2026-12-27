@@ -4,7 +4,7 @@
 
 List, test, or extract the members of a ZIP archive.
 
-Compared with **UnZip 6.0**, the version in Debian 13, in 118 of its [150 test cases](../../userland/unzip/suite).
+Compared with **UnZip 6.0**, the version in Debian 13, in 117 of its [150 test cases](../../userland/unzip/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

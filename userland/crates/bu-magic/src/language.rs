@@ -237,12 +237,12 @@ fn data(text: &[u8]) -> Option<Kind> {
         if let Some(version) = lines(text).find_map(|line| line.strip_prefix(b"VERSION:")) {
             out.extend(b", version ");
             out.extend(version);
-        }
-        if !second.starts_with(b"VERSION:") {
-            out.extend(b", 2nd line does not start with VERSION:");
-        }
-        if !crlf {
-            out.extend(b", lines not separated by CRLF");
+            if !second.starts_with(b"VERSION:") {
+                out.extend(b", 2nd line does not start with VERSION:");
+            }
+            if !crlf {
+                out.extend(b", lines not separated by CRLF");
+            }
         }
         return Some(kind(out, "text/vcard").extensions("vcf/vcard").end(Bare));
     }
