@@ -615,11 +615,14 @@ impl<'a> Job<'a> {
                     None
                 }
             };
-            if let Some(own) = &links.base {
-                start = whole(&start, own);
-            }
+            let bases = links.bases.iter();
+            let bases = bases.map(|(base, _)| whole(&start, base).or_else(|| start.clone()));
+            let bases: Vec<_> = bases.collect();
             for (link, mark) in links.found.iter().zip(&links.marks) {
-                let url = whole(&start, link);
+                let url = match links.base(mark) {
+                    Some(at) => whole(&bases[at], link),
+                    None => whole(&start, link),
+                };
                 found.extend(url.filter(|_| mark.tag != "form"));
             }
         } else {

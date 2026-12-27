@@ -520,7 +520,12 @@ k, m, g, and t stand for powers of 1024. Use 0 or inf for no limit.
 Follow same-origin links to depth five and create directories under
 the server name. Scan href, src, and CSS url() references. An escape in a reference of a style
 sheet, such as "a\e20 b" or "a\e(b", is the character that it stands for, where GNU wget asks for a name
-with the backslash.
+with the backslash. A tag in the text of a script counts too, and a base holds for the links up to
+the next one.
+In a broken page, a tag ends where the next one starts, one without its end is none, and a value in
+quotes that has both a line break and < or > is taken for one that lost its closing quote, so its tag
+is none either. All of this is as in GNU wget, but a tag of more than 1 MiB is always one, and a
+comment of that length without an end hides the rest of the page.
 After a redirect from HTTP to HTTPS on the same host, accept links to both.
 What came already is not asked for again, also when a redirect led to it.
 A reply without a media type counts as an HTML page.
@@ -1051,9 +1056,8 @@ run with
 does not touch a page that an earlier run converted and that is still
 current.
 .PP
-The first base of a page counts, as in browsers, and not the last one, and a
-URL in quotes in a refresh has no quotes. A link in the text of a script does not
-count, and a converted link has %XX for each byte that a URL cannot have, and keeps
+A URL in quotes in a refresh has no quotes, and a number such as &#233; in a link is its
+character. In a style attribute, &quot; is a quote. A converted link has %XX for each byte that a URL cannot have, and keeps
 its fragment in a style sheet. An apostrophe in it is escaped in an attribute between
 apostrophes, which it ends in a page that GNU wget converted. In CSS it also has %XX for quotes, parentheses, and
 angle brackets, and a fragment alone stays as it is, as it is one of the document that

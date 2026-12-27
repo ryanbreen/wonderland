@@ -353,12 +353,11 @@ impl Saved {
         opt: &Options,
     ) -> (Vec<u8>, [usize; 3]) {
         let (mut near, mut far) = (0, 0);
-        let base = links.base.as_ref();
-        let base = base.and_then(|base| web::resolve(&page.url, base, opt).ok());
-        let base = base.as_ref().unwrap_or(&page.url);
+        let bases = links.starts(&page.url, opt);
         let mut changes: Vec<(&Mark, Vec<u8>)> = Vec::new();
         let marked = links.found.iter().zip(&links.marks);
         for (link, mark) in marked {
+            let base = links.base(mark).map_or(&page.url, |at| &bases[at]);
             let made = self.link(base, link, &page.place.dirs, (mark, links.letters), opt);
             if let Some((mut new, local)) = made {
                 if let Some(wait) = mark.wait {
@@ -368,7 +367,7 @@ impl Saved {
                 *(if local { &mut near } else { &mut far }) += 1;
             }
         }
-        if let Some(mark) = &links.base_mark {
+        for (_, mark) in &links.bases {
             // The links no longer start from it.
             changes.push((mark, Vec::new()));
         }
