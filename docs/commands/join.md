@@ -46,7 +46,7 @@ Sort both files on their join fields first. The default key is field one. When a
 
 [sort(1)](sort.md) says where the order of a language comes from on each system. Without its file, the bytes decide in every locale.
 
-With `--check-order`, the original writes nothing of a key if the line after its last one is out of order. Where the lines of the first file with that key take more than a megabyte, a part of them is written before that error here. All lines of the second file with one key are in memory at a time.
+All lines of the second file with one key are in memory at a time, and with `--check-order` those of the first file too.
 
 Without `-t`, each blank of the locale ends a field: a space, a tab, and in UTF-8 others such as an em space, but not a no-break space.
 
