@@ -11,6 +11,11 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   [Every one is listed below](#every-command).
 - **931,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
+- **A JavaScript engine**, about 37,000 of those lines, written from the published
+  standard. It passes 43,718 of the 43,802 tests in its scope in test262, the test suite of
+  the standard, which is 99.8%. `bsh` runs on it, and any other Rust program can use it.
+  [Its README](userland/crates/bu-js/README.md) says what it leaves out, such as the
+  internationalization library.
 - **More than 15,500 test cases.** For more than 14,200 of them, the expected output was
   recorded by running the real tool.
 
@@ -178,7 +183,8 @@ their own right:
   for scripts of older versions, back to 3.1. At a prompt it reads `~/.bashrc` and
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
   expands `!`, and completes words by the rules of `complete`.
-- **`bsh`** is a shell whose language is JavaScript, on an engine written here. A line at its
+- **`bsh`** is a shell whose language is JavaScript, on
+  [an engine written here](userland/crates/bu-js/README.md). A line at its
   prompt is a command, such as `ls -l | wc -l`, or an expression, such as
   `exec("ls").stdout.split("\n").length`. From JavaScript, it passes a program its words as
   they are, so a file name with blanks needs no quotes, and a command takes values of
