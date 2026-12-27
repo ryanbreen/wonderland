@@ -793,7 +793,8 @@ fn described(state: State) -> String {
         State::Stopped(signal) if signal != SIGTSTP => ("Stopped (signal)".into(), ""),
         _ => (state.text(), ""),
     };
-    format!("{text:<23} {after}")
+    // Nothing is between a text of this width and what follows, as in the original.
+    format!("{text:<24}{after}")
 }
 
 /// The processes of a job with their commands, one in each line. One that is

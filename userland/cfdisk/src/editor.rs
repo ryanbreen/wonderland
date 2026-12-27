@@ -333,7 +333,7 @@ pub(super) fn run(
         screen,
         color,
         read_only,
-        keys: Decoder::default(),
+        keys: Decoder::whole(),
         lines: Vec::new(),
     };
     let mut table = match table {

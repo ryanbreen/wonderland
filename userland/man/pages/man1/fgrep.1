@@ -53,6 +53,11 @@ Use NUL records with -z or end printed filenames with NUL using -Z.
 .B \-\-color[=WHEN], \-\-colour[=WHEN], \-\-line\-buffered
 Apply GREP_COLORS always, never or automatically. Use line buffering to
 flush each result.
+.SH LIMITS
+The name of a locale that is not installed counts as UTF\-8.
+.PP
+The lines of context near a line that is not text in this locale differ from the original's: see
+.BR grep (1).
 .SH EXAMPLE
 Find text that has special characters, as it is.
 .EX

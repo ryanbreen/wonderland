@@ -100,7 +100,7 @@ impl Keys {
         let keys = Self {
             tty: Terminal::open_input(InputMode::Prompt)?,
             modes,
-            decoder: Decoder::default(),
+            decoder: Decoder::whole(),
             typed: VecDeque::new(),
             left: None,
             since: Instant::now(),

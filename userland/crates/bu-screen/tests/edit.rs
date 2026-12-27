@@ -64,6 +64,9 @@ fn terminal_keys_are_single_events() {
             }
         }
     }
+    for (end, n) in ('A'..='E').zip(1..) {
+        check(&format!("\x1b[[{end}"), Key::Function(n));
+    }
     for (n, key) in numbered {
         check(&format!("\x1b[{n}~"), key.clone());
         for modifier in 2..=16 {
@@ -75,6 +78,39 @@ fn terminal_keys_are_single_events() {
             }
         }
     }
+}
+
+#[test]
+fn an_unknown_key_is_no_text() {
+    let all = |bytes: &[u8]| {
+        let mut keys = Decoder::whole();
+        for b in bytes {
+            keys.push(&[*b]);
+        }
+        std::iter::from_fn(|| keys.take(true)).collect::<Vec<_>>()
+    };
+    let x = Key::Byte(b'x');
+    // F13, F13 with Control, a report of the focus, a keypad, and the Linux console.
+    for unknown in ["[25~", "[25;5~", "[I", "Oq", "O5P", "[[Z", "[?1;2c"] {
+        let mut keys = Decoder::whole();
+        let sequence = format!("\x1b{unknown}");
+        for b in sequence.bytes() {
+            assert_eq!(keys.take(false), None, "{sequence:?}");
+            keys.push(&[b]);
+        }
+        keys.push(b"x");
+        assert_eq!(keys.take(false), Some(Key::Unknown), "{sequence:?}");
+        assert_eq!(keys.take(false), Some(x.clone()));
+    }
+    assert_eq!(all(b"\x1b[25"), [Key::Unknown]);
+    assert_eq!(all(b"\x1b[25\rx"), [Key::Unknown, Key::Enter, x.clone()]);
+    assert_eq!(
+        all(b"\x1b[1;5Cx"),
+        [Key::Modified(Box::new(Key::Right), 4), x.clone()]
+    );
+    // Alt and a bracket, and Alt and a letter.
+    assert_eq!(all(b"\x1b["), [Key::Escape, Key::Byte(b'[')]);
+    assert_eq!(all(b"\x1bix"), [Key::Escape, Key::Byte(b'i'), x]);
 }
 
 #[test]

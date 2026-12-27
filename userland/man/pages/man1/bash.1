@@ -1336,6 +1336,23 @@ The original has other numbers there.
 lists the commands by name. In the original, the order has no meaning.
 .IP \(bu 2
 In a prompt, \e" keeps its backslash.
+.IP \(bu 2
+The last command of ( ), $( ), or
+.B "bash \-c"
+takes the place of the shell around it also when it has a redirection of its own. If a signal such
+as SEGV ends it, the line that tells of that names the whole ( ) or
+.BR "bash \-c" ,
+and in $( ) there can be none. The original names the command.
+.IP \(bu 2
+At a prompt,
+.B kill
+of a stopped job does not show the line with Stopped once more.
+.IP \(bu 2
+With
+.B \-i
+and commands from a pipe,
+.B jobs
+lists a background job that has ended. The original lists nothing.
 .SH EXIT STATUS
 As in
 .BR psh (1).

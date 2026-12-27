@@ -232,6 +232,7 @@ impl Vm {
             }
             "chdir" => {
                 let path = self.text(&values[0])?;
+                self.streams.anchor();
                 let moved = std::env::set_current_dir(OsStr::from_bytes(&path));
                 self.answer(moved.map(|()| Num(0.)), Num(-1.))
             }

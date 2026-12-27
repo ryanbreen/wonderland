@@ -67,7 +67,7 @@ fn interactive(p: Proc, mut o: Options) -> io::Result<()> {
     tty.end_on(&[SIGUSR1, SIGUSR2, SIGALRM, SIGPIPE]);
     let redirected = !io::stdout().is_terminal();
     let mut screen = Screen::primary(io::stdout().lock(), false);
-    let mut keys = Decoder::default();
+    let mut keys = Decoder::whole();
     let mut history = History::new(p);
     history.resample(&o, bu_sys::wait_interval)?;
     let mut count = 0u64;

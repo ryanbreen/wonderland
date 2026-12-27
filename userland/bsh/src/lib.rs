@@ -12,10 +12,12 @@ mod programs;
 mod prompt;
 mod rules;
 mod session;
+mod sh;
 mod startup;
 mod text;
 mod timers;
 mod traps;
+mod values;
 mod words;
 
 use bu_diag::{file_error, NOT_FOUND};

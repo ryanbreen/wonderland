@@ -201,7 +201,7 @@ pub fn search<'t>(
         origin: offset,
         steps,
         seen: Vec::new(),
-        slots: vec![None; re.groups + 1],
+        slots: Vec::new(),
         undo: Vec::new(),
     };
     let mut stack = Stack::default();
@@ -211,7 +211,7 @@ pub fn search<'t>(
         if let ([class::Part::Literal(c)], class::Fold::None) = (&literal.parts[..], literal.fold) {
             // No other character has a byte of ASCII in it.
             if c.is_ascii() {
-                match text[at..].iter().position(|&b| b == *c as u8) {
+                match bu_bytes::find_byte(&text[at..], *c as u8) {
                     Some(n) => at += n,
                     None => return Ok(None),
                 }
@@ -231,6 +231,8 @@ pub fn search<'t>(
             earliest += 1;
         }
     }
+    // Many searches of a text end before this.
+    let slots = || vec![None; re.groups + 1];
     let leading = match re.branches.as_slice() {
         [seq] if !re.verbs => seq.first(),
         branches if re.verbs && re.optimize => character(branches),
@@ -248,6 +250,7 @@ pub fn search<'t>(
     {
         let plain = !re.verbs && re.not_empty == Empty::Nowhere;
         if *min > 0 && (2..usize::MAX).contains(max) && plain {
+            state.slots = slots();
             return state.counted_prefix(set, *min, *max, *lazy, &re.branches[0][1..]);
         }
         if *min > 0 && re.verbs {
@@ -265,8 +268,22 @@ pub fn search<'t>(
     }
     loop {
         if let Some(starts) = &re.starts {
-            while start < text.len() && !starts[usize::from(text[start])] {
-                start += 1;
+            let can = |at: usize| starts[usize::from(text[at])];
+            if let Some(b) = re.lone {
+                start = bu_bytes::find_byte(&text[start..], b).map_or(text.len(), |n| start + n);
+            }
+            match straight.and_then(|quick| quick.before.as_ref()) {
+                Some(before) => {
+                    let can = |at: usize| can(at) && (at == 0 || before[usize::from(text[at - 1])]);
+                    start = (start..text.len())
+                        .find(|&at| can(at))
+                        .unwrap_or(text.len());
+                }
+                None => {
+                    start = (start..text.len())
+                        .find(|&at| can(at))
+                        .unwrap_or(text.len())
+                }
             }
             // The bytes of a character other than its first one are no start.
             if start == text.len() {
@@ -275,6 +292,9 @@ pub fn search<'t>(
                 start += 1;
                 continue;
             }
+        }
+        if state.slots.is_empty() {
+            state.slots = slots();
         }
         let next = start + state.after(start).map_or(1, Unit::width);
         // A leading .* tried every exit up to the next malformed

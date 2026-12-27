@@ -3,7 +3,7 @@
     {
       "path": "f",
       "kind": "file",
-      "text": "print \"go\"; while (1) x = x + 1\n"
+      "text": "print \"go\"; while (1) x = x + 1\nwhile (1) x = x + 1\n"
     }
   ]
 }

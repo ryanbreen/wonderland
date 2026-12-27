@@ -1,7 +1,7 @@
 //! The file and the edits that are not saved yet. Only the edits and one
 //! aligned piece of the file are in memory.
+use super::changes::Changes;
 use std::{
-    collections::BTreeMap,
     fs::{File, Metadata},
     io::{self, Seek, SeekFrom},
     os::unix::fs::{FileExt, FileTypeExt},
@@ -20,7 +20,7 @@ pub(super) struct Editor {
     saved: u64,
     len: u64,
     /// New bytes by position. Positions past the saved length have one each.
-    changes: BTreeMap<u64, u8>,
+    changes: Changes,
     /// Bytes of the file, where they start, and how many were wanted.
     piece: Vec<u8>,
     start: u64,
@@ -62,7 +62,7 @@ impl Editor {
             regular,
             saved,
             len: saved,
-            changes: BTreeMap::new(),
+            changes: Changes::default(),
             piece: Vec::new(),
             start: 0,
             wanted: 0,
@@ -73,6 +73,9 @@ impl Editor {
         editor.bytes(0, 1)?;
         Ok(editor)
     }
+    pub(super) fn file(&self) -> &File {
+        &self.file
+    }
     /// The length, unless this is a device that does not report a size.
     pub(super) fn size(&self) -> Option<u64> {
         (self.len != i64::MAX as u64).then_some(self.len)
@@ -81,11 +84,16 @@ impl Editor {
         !self.changes.is_empty()
     }
     pub(super) fn changed(&self, at: u64) -> bool {
-        self.changes.contains_key(&at)
+        self.changes.contains(at)
     }
     pub(super) fn seek(&mut self, n: u64) {
         self.pos = n.min(self.len);
         self.low = false
+    }
+    /// Move for an answer to a question. As in the original, a byte that is half typed goes on
+    /// with its second digit there.
+    pub(super) fn go(&mut self, n: u64) {
+        self.pos = n.min(self.len);
     }
     /// Move to another line and stay on the same digit if the file has it.
     pub(super) fn page(&mut self, n: u64) {
@@ -162,7 +170,7 @@ impl Editor {
             n => self.original(at, n)?.to_vec(),
         };
         let end = at + within(self.len) as u64;
-        for (&i, &b) in self.changes.range(at..end.max(at)) {
+        for (i, b) in self.changes.range(at, end) {
             match bytes.get_mut((i - at) as usize) {
                 Some(byte) => *byte = b,
                 None => bytes.push(b),
@@ -178,7 +186,7 @@ impl Editor {
             }
             self.len = self.len.max(self.pos + 1);
         } else if self.original(self.pos, 1)?.first() == Some(&b) {
-            self.changes.remove(&self.pos);
+            self.changes.remove(self.pos);
             return Ok(true);
         }
         self.changes.insert(self.pos, b);
@@ -192,9 +200,9 @@ impl Editor {
             self.changes.insert(self.pos, 0);
         } else if self.pos >= self.saved {
             self.len = self.pos;
-            self.changes.remove(&self.pos);
+            self.changes.remove(self.pos);
         } else {
-            self.changes.remove(&self.pos);
+            self.changes.remove(self.pos);
         }
     }
     pub(super) fn undo_all(&mut self) {
@@ -202,7 +210,66 @@ impl Editor {
         self.len = self.saved;
         self.pos = self.pos.min(self.len);
     }
-    /// Keep the original inode, and write only the edited ranges.
+    /// Take these bytes from the cursor on. Return false if a device ends before they do.
+    pub(super) fn put_all(&mut self, new: &[u8]) -> io::Result<bool> {
+        let end = self.pos + new.len() as u64;
+        if end > self.saved && !self.regular {
+            return Ok(false);
+        }
+        // A lack of memory shows here, and not when some of the bytes are changed: the old ones
+        // and the pages of the changes take this much.
+        drop(room(2 * new.len() + new.len() / 32)?);
+        let within = self.saved.saturating_sub(self.pos).min(new.len() as u64);
+        let old = self.region(self.pos, within, |editor, at, n| {
+            Ok(editor.original(at, n)?.to_vec())
+        })?;
+        self.changes.put(self.pos, new, &old);
+        self.len = self.len.max(end);
+        Ok(true)
+    }
+    /// The bytes of a region as edited.
+    pub(super) fn copy(&mut self, at: u64, count: u64) -> io::Result<Vec<u8>> {
+        self.region(at, count, Self::bytes)
+    }
+    /// Read many bytes, and hold the piece that the screen shows.
+    fn region(
+        &mut self,
+        mut at: u64,
+        mut count: u64,
+        read: impl Fn(&mut Self, u64, usize) -> io::Result<Vec<u8>>,
+    ) -> io::Result<Vec<u8>> {
+        let mut all = room(count as usize)?;
+        let shown = (std::mem::take(&mut self.piece), self.start, self.wanted);
+        self.wanted = 0;
+        let mut result = Ok(());
+        while count > 0 && result.is_ok() {
+            let some = count.min(STEP as u64);
+            result = read(self, at, some as usize).map(|bytes| all.extend(bytes));
+            at += some;
+            count -= some;
+        }
+        (self.piece, self.start, self.wanted) = shown;
+        result.map(|()| all)
+    }
+    /// End the file here, at once. Return false for a device.
+    pub(super) fn cut(&mut self) -> io::Result<bool> {
+        if !self.regular {
+            return Ok(false);
+        }
+        if self.pos < self.saved {
+            if self.file.metadata()?.len() != self.saved {
+                return Err(io::Error::other("file length changed"));
+            }
+            self.file.set_len(self.pos)?;
+            self.saved = self.pos;
+            self.wanted = 0;
+        }
+        self.changes.cut(self.pos);
+        self.len = self.pos;
+        Ok(true)
+    }
+    /// Keep the original inode, and write only the edited ranges. After an error the file is
+    /// as it was, and the edits stay.
     pub(super) fn save(&mut self) -> io::Result<()> {
         if self.changes.is_empty() {
             return Ok(());
@@ -213,21 +280,26 @@ impl Editor {
                 return Err(io::Error::other("file length changed"));
             }
         }
-        let mut run = Vec::new();
-        let mut next = 0;
-        for (&i, &b) in &self.changes {
-            if i != next || run.len() == PIECE {
-                self.file.write_all_at(&run, next - run.len() as u64)?;
-                run.clear();
-            }
-            run.push(b);
-            next = i + 1;
-        }
-        self.file.write_all_at(&run, next - run.len() as u64)?;
+        self.wanted = 0;
+        let changes = std::mem::take(&mut self.changes);
+        let old = self.replaced(&changes);
+        self.changes = changes;
+        let old = old?;
+        self.wanted = 0;
+        write(&self.file, &self.changes, &old, self.saved, self.len)?;
         self.saved = self.len;
         self.changes.clear();
-        self.wanted = 0;
         Ok(())
+    }
+    /// The bytes of the file that the changes replace, one for each. All of them are in memory
+    /// before anything is written, so that a lack of memory cannot stop a save halfway.
+    fn replaced(&mut self, changes: &Changes) -> io::Result<Vec<u8>> {
+        let mut old = room(changes.len())?;
+        for (at, _) in changes.range(0, self.saved) {
+            let byte = self.original(at, 1)?.first();
+            old.push(*byte.ok_or(io::ErrorKind::UnexpectedEof)?);
+        }
+        Ok(old)
     }
     pub(super) fn search(&self, needle: Vec<u8>, reverse: bool) -> Search {
         // A search backward goes to the last byte of a match, so that the next one
@@ -268,7 +340,7 @@ impl Editor {
         };
         if let Some(n) = found {
             let last = if search.reverse { overlap } else { 0 };
-            self.seek(from + (n + last) as u64);
+            self.go(from + (n + last) as u64);
             return Ok(Progress::Found);
         }
         let last = if search.reverse {
@@ -287,4 +359,87 @@ impl Editor {
             Progress::Unfinished
         })
     }
+}
+/// Write the changes to a file. What makes it longer comes first, since a full disk shows
+/// there. An error puts back the `old` bytes that were replaced, and the length.
+fn write(file: &File, changes: &Changes, old: &[u8], saved: u64, len: u64) -> io::Result<()> {
+    let mut tried = 0;
+    let mut result = runs(changes.range(saved, len), |at, new| {
+        file.write_all_at(new, at)
+    });
+    if result.is_ok() {
+        result = runs(changes.range(0, saved), |at, new| {
+            tried += new.len();
+            file.write_all_at(new, at)
+        });
+    }
+    let Err(error) = result else {
+        return Ok(());
+    };
+    // The same runs again, up to the one that failed.
+    let mut rest = &old[..tried];
+    let mut back = Ok(());
+    let _ = runs(changes.range(0, saved), |at, new| {
+        let (bytes, later) = rest.split_at(new.len().min(rest.len()));
+        rest = later;
+        let result = put_back(file, at, bytes);
+        back = std::mem::replace(&mut back, Ok(())).and(result);
+        Ok(())
+    });
+    if len > saved {
+        back = back.and(file.set_len(saved));
+    }
+    Err(failure(error, back))
+}
+/// An empty vector for this many bytes, or an error where the memory does not have them.
+pub(super) fn room(count: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(count)
+        .map_err(|_| io::ErrorKind::OutOfMemory)?;
+    Ok(bytes)
+}
+/// The error of a write, and whether what it left could be put right.
+pub(super) fn failure(error: io::Error, back: io::Result<()>) -> io::Error {
+    if back.is_ok() {
+        return error;
+    }
+    let error = bu_diag::file_error(&error);
+    io::Error::other(format!("{error}, and the old bytes could not be put back"))
+}
+/// Write old bytes again. Where that is no more possible than the new ones were, they may still
+/// be there.
+pub(super) fn put_back(file: &File, at: u64, old: &[u8]) -> io::Result<()> {
+    let mut now = [0; 4096];
+    for (n, part) in old.chunks(now.len()).enumerate() {
+        let at = at + (n * now.len()) as u64;
+        if let Err(error) = file.write_all_at(part, at) {
+            let now = &mut now[..part.len()];
+            file.read_exact_at(now, at)?;
+            if now != part {
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
+}
+/// Call `each` with the bytes that follow one another, at most a piece at a time.
+fn runs(
+    changes: impl Iterator<Item = (u64, u8)>,
+    mut each: impl FnMut(u64, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut run = Vec::with_capacity(PIECE);
+    let mut next = 0;
+    for (at, b) in changes {
+        if !run.is_empty() && (at != next || run.len() == PIECE) {
+            each(next - run.len() as u64, &run)?;
+            run.clear();
+        }
+        run.push(b);
+        next = at + 1;
+    }
+    if run.is_empty() {
+        return Ok(());
+    }
+    each(next - run.len() as u64, &run)
 }

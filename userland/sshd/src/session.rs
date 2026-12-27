@@ -3,6 +3,7 @@
 use crate::{
     access::{self, Owner},
     file::{Config, Connection},
+    forward::as_user,
     grant::Grant,
     login::Ends,
     note,
@@ -233,7 +234,7 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
                 Theirs::Terminal(slave),
             )
         }
-        None => pipes(!subsystem).map_err(said("pipe"))?,
+        None => as_user(&visit.account, || pipes(!subsystem)).map_err(said("pipe"))?,
     };
     match shell::fork().map_err(said("fork"))? {
         Fork::Child => {
@@ -269,6 +270,7 @@ enum Theirs {
 }
 /// What a subsystem writes to its standard error goes nowhere, as in the original. It must not
 /// have the log of the server, in which it could write what it likes, or which it could empty.
+/// The user makes them: only the owner of a pipe can open it by a name such as /dev/stderr.
 fn pipes(client_reads_errors: bool) -> io::Result<(Ours, Theirs)> {
     let (input, ours) = io::pipe()?;
     let (out, output) = io::pipe()?;

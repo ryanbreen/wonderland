@@ -1,0 +1,7 @@
+{prog}: ${dir:=build} would set the variable only for itself, and not for the rest of this line: set it in a line before, with export or let
+{prog}: $((n += 1)) would set the variable only for itself, and not for the rest of this line: set it in a line before, with export or let
+{prog}: TypeError: this line sets $count, and sh cannot have the value that it has in JavaScript: use another name in the line
+{prog}: TypeError: this line sets $object, and sh cannot have the value that it has in JavaScript: use another name in the line
+{prog}: TypeError: ${opts["--output"].at(0)} would run once, before the commands of this line: give its value to a variable first
+5
+{prog}: stdin:32:8: SyntaxError: expected ',', but found 'b'
