@@ -69,6 +69,6 @@ kbd's mapscrn refuses a line whose second column is '#' or a comment alone, and 
 
 ## Related
 
-[setfont(8)](setfont.md), [setvtrgb(8)](setvtrgb.md)
+[setfont(8)](setfont.md), [setvtrgb(1)](setvtrgb.md)
 
 [Manual page](../../userland/man/pages/man8/mapscrn.8) · [All commands](README.md)

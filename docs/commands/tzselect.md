@@ -1,4 +1,4 @@
-<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/tzselect.8. Do not edit it by hand. -->
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/tzselect.1. Do not edit it by hand. -->
 
 # tzselect
 
@@ -92,4 +92,4 @@ Zero means a selection was confirmed. An error or end of input returns one.
 
 [zdump(8)](zdump.md), [zic(8)](zic.md)
 
-[Manual page](../../userland/man/pages/man8/tzselect.8) · [All commands](README.md)
+[Manual page](../../userland/man/pages/man1/tzselect.1) · [All commands](README.md)

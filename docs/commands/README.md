@@ -941,7 +941,7 @@ Keyboard, fonts, and virtual consoles.
 - [`setfont`](setfont.md): Load a bitmap font for the text console
 - [`setkeycodes`](setkeycodes.md): Associate a keyboard scan code with a key code
 - [`setleds`](setleds.md): Report or change the console's NumLock, CapsLock, and ScrollLock
-- [`setvtrgb`](setvtrgb.md): Load the virtual consoles' 16 colours
+- [`setvtrgb`](setvtrgb.md): Load the virtual consoles' 16 colors
 - [`showconsolefont`](showconsolefont.md): Show the glyphs of the console's font
 - [`showkey`](showkey.md): Display keyboard events or character codes
 - [`unicode_start`](unicode_start.md): Put the console in UTF-8 mode

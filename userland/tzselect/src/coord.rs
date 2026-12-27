@@ -1,4 +1,4 @@
-//! ISO 6709 compact coordinates used in zone1970.tab and by tzselect(8).
+//! ISO 6709 compact coordinates used in zone1970.tab and by tzselect(1).
 #[derive(Clone, Copy)]
 pub struct Coord(f64, f64);
 
