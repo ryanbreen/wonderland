@@ -80,7 +80,7 @@ fn read(
         reader.history.clear();
     }
     let mut screen = Screen::new(bu_sys::Stdout, false)?;
-    let mut decoder = Decoder::default();
+    let mut decoder = Decoder::whole();
     let mut prefix = Prefix::None;
     loop {
         let (lines, row, column) = reader.draw();

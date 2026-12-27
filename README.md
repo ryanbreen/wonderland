@@ -181,7 +181,8 @@ their own right:
 - **`bsh`** is a shell whose language is JavaScript, on an engine written here. A line at its
   prompt is a command, such as `ls -l | wc -l`, or an expression, such as
   `exec("ls").stdout.split("\n").length`. From JavaScript, it passes a program its words as
-  they are, so a file name with blanks needs no quotes. It has job control, history,
+  they are, so a file name with blanks needs no quotes, and a command takes values of
+  JavaScript, as in `ls $files ${pkg.name}`. It has job control, history,
   `pushd`, `read`, and `type`, and completes names, properties, and arguments with Tab, by
   rules of `complete` whose words a function can give.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input,
@@ -359,7 +360,6 @@ either, it isn't here.
 | [`bash`](docs/commands/bash.md) | `enable -f`, which loads a built-in from a file. |
 | [`vi`](docs/commands/vi.md) | Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. |
 | [`nano`](docs/commands/nano.md) | Your own key bindings, colors for the bars, and linters. |
-| [`hexedit`](docs/commands/hexedit.md) | Marking, copying, and pasting bytes, colors, and the help screen. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
 | [`info`](docs/commands/info.md) | More than one window, searching as you type, repeat counts, and settings files. |
@@ -638,13 +638,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,503 cases. bcapture records the 14,270 marked
-`"source":"gnu"`, and the 1,233 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,865 rows, for 592 commands: 14,723 name a pinned reference
+The suites' manifests hold 15,517 cases. bcapture records the 14,280 marked
+`"source":"gnu"`, and the 1,237 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,875 rows, for 592 commands: 14,733 name a pinned reference
 program (508 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 676 of 15,503
-cases have no ORACLE row (676 of the 1,233 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 680 of 15,517
+cases have no ORACLE row (680 of the 1,237 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

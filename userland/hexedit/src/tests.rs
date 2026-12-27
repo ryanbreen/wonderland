@@ -1,5 +1,11 @@
-use super::*;
-use std::io::{Read, Seek, Write};
+use super::{
+    editor::{self, Editor, Progress},
+    region, view,
+};
+use std::{
+    fs::File,
+    io::{Read, Seek, Write},
+};
 
 fn file(bytes: &[u8]) -> File {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -97,13 +103,51 @@ fn edits_and_searches_past_four_gibibytes() {
     assert!(find(&mut editor, b"needle", true));
     assert_eq!(editor.pos, 5);
     assert!(!find(&mut editor, b"needle", true));
-    let lines = lines(&mut editor, far - 16, 2, 16).unwrap();
+    let row = view::Row {
+        width: 16,
+        group: 4,
+    };
+    let look = view::Look {
+        color: false,
+        marked: None,
+    };
+    let lines = view::lines(&mut editor, far - 16, 2, row, &look).unwrap();
     assert!(lines[0].starts_with(b"13FFFFFF0   00 00"), "{lines:?}");
-    assert!(lines[1].ends_with(b" dle............."), "{lines:?}");
+    assert!(
+        lines[1].ends_with(b" \x1b[0;1mdle\x1b[0m............."),
+        "{lines:?}"
+    );
     editor.save().unwrap();
     let mut saved = [0; 8];
     std::os::unix::fs::FileExt::read_exact_at(&f, &mut saved, at - 1).unwrap();
     assert_eq!(&saved, b"\0needle\0");
+}
+
+#[test]
+fn every_other_byte_is_saved() {
+    let f = file(&[0; 300_000]);
+    let mut editor = Editor::new(f.try_clone().unwrap()).unwrap();
+    editor.seek(1);
+    let new = [0xff, 0].repeat(150_000);
+    assert!(editor.put_all(&new).unwrap());
+    editor.save().unwrap();
+    assert_eq!(contents(&f), [&[0], &new[..]].concat());
+}
+
+#[test]
+fn a_file_that_is_written_over_keeps_its_permissions() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let folder = std::env::temp_dir().join(format!("hexedit-region-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let path = folder.join("private");
+    std::fs::write(&path, b"a long secret").unwrap();
+    std::fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
+    let before = path.metadata().unwrap();
+    region::write(&path, b"new", &file(b"")).unwrap();
+    let after = path.metadata().unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    assert_eq!((before.ino(), before.mode()), (after.ino(), after.mode()));
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
@@ -127,4 +171,36 @@ fn a_shortened_file_keeps_the_edits() {
     assert_eq!(editor.bytes(0, 2).unwrap(), b"Xa");
     assert!(editor.save().is_err());
     assert!(editor.modified());
+}
+
+#[test]
+fn a_region_is_filled_and_the_file_is_cut() {
+    let f = file(b"0123456789");
+    let mut editor = Editor::new(f.try_clone().unwrap()).unwrap();
+    // It crosses two pages of changes and the end of the file.
+    let long: Vec<u8> = (0..9000u32).map(|n| (n % 251) as u8).collect();
+    editor.seek(4);
+    assert!(editor.put_all(&long).unwrap());
+    assert_eq!(editor.size(), Some(9004));
+    assert_eq!(editor.copy(4, 9000).unwrap(), long);
+    assert_eq!(contents(&f), b"0123456789");
+    // A cut past the end of the file on the disk drops only edits.
+    editor.seek(5000);
+    assert!(editor.cut().unwrap());
+    assert_eq!(contents(&f), b"0123456789");
+    editor.save().unwrap();
+    assert_eq!(contents(&f), [b"0123", &long[..4996]].concat());
+    // The edits before a cut stay, and are not written with it.
+    editor.seek(1);
+    assert!(editor.put_all(b"ab").unwrap());
+    editor.seek(2);
+    assert!(editor.cut().unwrap());
+    assert_eq!(contents(&f), b"01");
+    assert!(editor.modified());
+    editor.save().unwrap();
+    assert_eq!(contents(&f), b"0a");
+    // The same bytes as in the file are no change.
+    editor.seek(0);
+    assert!(editor.put_all(b"0a").unwrap());
+    assert!(!editor.modified());
 }

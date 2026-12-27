@@ -133,6 +133,8 @@ pub struct Regex {
     required: Option<(class::Set, usize)>,
     /// The bytes that a match can start with, if it cannot be empty.
     starts: Option<Box<[bool; 256]>>,
+    /// The only one of them.
+    lone: Option<u8>,
     /// Whether a search may start at the first character that can match.
     optimize: bool,
     /// Whether there is a call, a condition, or a verb, and whether there is a verb.

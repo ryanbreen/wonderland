@@ -24,6 +24,8 @@ pub enum Key {
     /// A key with modifiers: Shift 1, Alt 2, Control 4, and Super 8.
     Modified(Box<Key>, u8),
     Paste(Vec<u8>),
+    /// A key that is not in the table, from a `Decoder::whole` alone.
+    Unknown,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum Input {
@@ -55,7 +57,12 @@ const KEYS: &[(&[u8], Key)] = &[
     (b"\x1bOF", Key::End),
     (b"\x1bOP", Key::Function(1)),
     (b"\x1bOQ", Key::Function(2)),
+    // The Linux console: console_codes(4) and infocmp linux, kf1 to kf5.
+    (b"\x1b[[A", Key::Function(1)),
     (b"\x1b[[B", Key::Function(2)),
+    (b"\x1b[[C", Key::Function(3)),
+    (b"\x1b[[D", Key::Function(4)),
+    (b"\x1b[[E", Key::Function(5)),
     (b"\x1bOR", Key::Function(3)),
     (b"\x1bOS", Key::Function(4)),
     (b"\x1b[1~", Key::Home),
@@ -146,6 +153,40 @@ fn modified_prefix(body: &[u8]) -> bool {
             if matches!(rest, [] | b":" | b":2"))
 }
 
+/// How the bytes of a key start, whether or not it is in the table.
+enum Sequence {
+    /// A sequence of this many bytes.
+    Ended(usize),
+    Unfinished,
+    /// Escape, and what was typed after it.
+    No,
+}
+// ECMA-48, 5.4: parameters, and then a final byte. An SS3 of a keypad has one letter, and the
+// Linux console sends CSI [ and a letter for F1 to F5.
+fn sequence(bytes: &[u8]) -> Sequence {
+    let (body, parameters) = match bytes {
+        [27, b'[', b'[', rest @ ..] => {
+            return if rest.is_empty() {
+                Sequence::Unfinished
+            } else {
+                Sequence::Ended(4)
+            }
+        }
+        [27, b'[', body @ ..] => (body, b' '..=b'?'),
+        [27, b'O', body @ ..] => (body, b'0'..=b'9'),
+        _ => return Sequence::No,
+    };
+    let n = body.iter().take_while(|b| parameters.contains(b)).count();
+    match body.get(n) {
+        None => Sequence::Unfinished,
+        Some(b'A'..=b'Z' | b'a'..=b'z') => Sequence::Ended(2 + n + 1),
+        Some(b'@'..=b'~') if bytes[1] == b'[' => Sequence::Ended(2 + n + 1),
+        // Another key came before its end.
+        Some(_) if n > 0 => Sequence::Ended(2 + n),
+        Some(_) => Sequence::No,
+    }
+}
+
 #[derive(Default)]
 pub struct Decoder {
     pending: Vec<u8>,
@@ -153,8 +194,17 @@ pub struct Decoder {
     since: Option<Instant>,
     /// Whether the start of a paste was taken, and not yet its end.
     pasting: bool,
+    whole: bool,
 }
 impl Decoder {
+    /// A decoder that gives a key that it does not know as `Key::Unknown`, and not as Escape
+    /// and text. It is for programs where each character is a command or goes into a file.
+    pub fn whole() -> Self {
+        Self {
+            whole: true,
+            ..Self::default()
+        }
+    }
     pub fn push(&mut self, bytes: &[u8]) {
         self.pending.extend_from_slice(bytes);
         // With no byte waiting, the clock starts at the next one.
@@ -212,13 +262,21 @@ impl Decoder {
             return self.paste();
         }
         let first = *self.pending.first()?;
+        let unknown = if self.whole {
+            sequence(&self.pending)
+        } else {
+            Sequence::No
+        };
         let (key, len) =
             if let Some((seq, key)) = KEYS.iter().find(|(s, _)| self.pending.starts_with(s)) {
                 (key.clone(), seq.len())
             } else if let Some(event) = modified(&self.pending) {
                 event
+            } else if let Sequence::Ended(len) = unknown {
+                (Key::Unknown, len)
             } else if !expired
-                && (START.starts_with(&self.pending)
+                && (matches!(unknown, Sequence::Unfinished)
+                    || START.starts_with(&self.pending)
                     || self
                         .pending
                         .strip_prefix(b"\x1b[")
@@ -226,6 +284,9 @@ impl Decoder {
                     || KEYS.iter().any(|(s, _)| s.starts_with(&self.pending)))
             {
                 return None;
+            } else if matches!(unknown, Sequence::Unfinished) && self.pending.len() > 2 {
+                // The rest did not come.
+                (Key::Unknown, self.pending.len())
             } else {
                 (
                     if first == 10 {

@@ -1,0 +1,4 @@
+{prog}: TypeError: $pkg is an object, and a command needs a text
+{prog}: TypeError: ${pkg.nope} is undefined, and a command needs a text
+{prog}: TypeError: $file is no whole number, and sh would compute it
+{prog}: TypeError: $text is no whole number, and sh would compute it

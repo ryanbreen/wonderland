@@ -60,6 +60,10 @@ those of the C locale.
 change evaluation. gawk(1) describes the other options, the modules, and what
 they lack.
 .PP
+As in gawk, a program can print to more files than a process may have open, and an output file is
+closed for a while to make room. gawk(1) says which one, what that means for a FIFO, and what
+differs from the original when too many files are open.
+.PP
 A for loop over an array visits text subscripts in byte order, and then
 integers from the lowest. The original's order depends on how the array was
 filled. Set PROCINFO["sorted_in"] when the order matters.

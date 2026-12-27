@@ -4,7 +4,7 @@ use super::{
     cli,
     code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, RT, SUBSEP},
     modules,
-    streams::{nameless, Patience, Reader},
+    streams::{full, nameless, Patience, Reader},
     table::Look,
     value::{prefix, Value},
     vm::{Place, Vm},
@@ -146,7 +146,8 @@ impl Vm {
                     .map(Reader::memory)
                     .map_err(|e| bu_diag::file_error(&e).into())
             } else {
-                Reader::open(&path, self.streams.links)
+                let links = self.streams.links;
+                self.with_room(|vm| vm.streams.with_room(false, |_| Reader::open(&path, links)))?
             };
             let why = match &reader {
                 Err(Flow::Fail(e)) => e.text().to_owned(),
@@ -239,20 +240,24 @@ impl Vm {
                 self.redirected(&name, &path, Err(source))?;
             }
             let mut out = std::mem::take(&mut self.scratch);
-            let next = match self.streams.reader(source, &path) {
+            let next = self.with_room(|vm| match vm.streams.reader(source, &path) {
                 Ok(reader) if reader.patience.is_some() => {
-                    reader.next(&self.separator, self.cfg.bytes, &mut out)
+                    reader.next(&vm.separator, vm.cfg.bytes, &mut out)
                 }
                 Ok(_) => {
-                    let patience = self.patience(&path);
-                    self.streams.reader(source, &path).and_then(|reader| {
+                    let patience = vm.patience(&path);
+                    vm.streams.reader(source, &path).and_then(|reader| {
                         reader.patience = Some(patience);
-                        reader.next(&self.separator, self.cfg.bytes, &mut out)
+                        reader.next(&vm.separator, vm.cfg.bytes, &mut out)
                     })
                 }
                 Err(e) => Err(e),
-            };
+            })?;
             self.scratch = out;
+            if matches!(&next, Err(Flow::Fail(e)) if source == Source::Pipe && e.text() == full()) {
+                let name = path.diagnostic();
+                return Err(format!("cannot open pipe `{name}': {}", full()).into());
+            }
             next.map(|rt| match rt {
                 Some(rt) => {
                     self.ended_by(rt);

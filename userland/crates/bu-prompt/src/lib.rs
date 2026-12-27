@@ -15,6 +15,7 @@ pub mod keys;
 mod paint;
 pub mod programmed;
 pub mod quote;
+pub mod reader;
 pub mod rules;
 pub mod screen;
 mod search;

@@ -249,6 +249,25 @@ fn bytes_are_found_from_both_ends() {
     }
 }
 
+/// How many bytes of S are B.
+pub fn count_byte(s: &[u8], b: u8) -> usize {
+    const LANES: usize = 64;
+    let mut count = 0;
+    // A lane holds a sum of 255 at most.
+    for part in s.chunks(255 * LANES) {
+        let mut lanes = [0u8; LANES];
+        let blocks = part.chunks_exact(LANES);
+        count += blocks.remainder().iter().filter(|&&x| x == b).count();
+        for block in blocks {
+            for (lane, &x) in lanes.iter_mut().zip(block) {
+                *lane = lane.wrapping_add(u8::from(x == b));
+            }
+        }
+        count += lanes.iter().map(|&n| usize::from(n)).sum::<usize>();
+    }
+    count
+}
+
 /// The place of B in S. Whole blocks are compared at a time.
 pub fn find_byte(s: &[u8], b: u8) -> Option<usize> {
     let mut at = 0;

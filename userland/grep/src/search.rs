@@ -239,6 +239,21 @@ impl Lines<'_> {
         Ok(None)
     }
 
+    /// How many lines of BLOCK have a match. It ends at an LF.
+    pub fn count(&self, block: &[u8]) -> io::Result<usize> {
+        if let Self::Expression { rough, perl, exact } = self {
+            if perl.is_none() || *exact {
+                return rough.count(block).map_err(io::Error::other);
+            }
+        }
+        let (mut from, mut count) = (0, 0);
+        while let Some(line) = self.line(block, from)? {
+            from = line.end + 1;
+            count += 1;
+        }
+        Ok(count)
+    }
+
     /// The first line of BLOCK that may have a match, where asking for it is as good as
     /// being sure.
     pub fn candidate(&self, block: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
