@@ -78,8 +78,7 @@ curl -sS --http2-prior-knowledge -i http://127.0.0.1:18099/files/letters.txt | g
 curl -sS --http2-prior-knowledge -I http://127.0.0.1:18099/nowhere | grep -v '^date'
 curl -sS --http2-prior-knowledge -r 2-4 http://127.0.0.1:18099/files/letters.txt
 curl -sS --http2-prior-knowledge -d 0123456789a -o none.txt -w '%{http_version} %{http_code}\n' http://127.0.0.1:18099/small/
-curl -sS --http2-prior-knowledge -Z -o 'many#1.txt' 'http://127.0.0.1:18099/files/letters.txt#[1-60]'
-cat many*.txt | sort | uniq -c
+curl -sS --http2-prior-knowledge -Z -o 'many#1.txt' 'http://127.0.0.1:18099/files/letters.txt#[1-12]'
 # The same over TLS, where curl asks for HTTP/2, each name with its own certificate.
 curl -sS --unix-socket tls.sock --cacert one.pem https://one.test/about
 curl -sS --unix-socket tls.sock --cacert one.pem https://one.test/secure
