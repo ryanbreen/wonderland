@@ -9,7 +9,7 @@ mod reader;
 mod view;
 
 use bu_opt::{Arg, Spec};
-use library::{index, invocation, split, Library, Place, Source};
+use library::{index, invocation, matching, split, Library, Place, Source};
 use manual::Manual;
 use std::{
     collections::HashSet,
@@ -30,7 +30,7 @@ Choosing a manual and a node:
   -f, --file=MANUAL        read MANUAL, a name or a file, and not the menu
   -n, --node=NODE          go to NODE; more than one can be printed
   -O, --show-options, --usage  go to the node on how to run the program
-      --index-search=TEXT  go to the first index entry that has TEXT
+      --index-search=TEXT  on a terminal, go to the index entry for TEXT
   -a, --all                use every manual with the name
   -d, --directory=DIR      look in DIR before the directories in INFOPATH
 Output:
@@ -142,6 +142,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Some(text) = apropos {
         return search_indices(&library, &text);
     }
+    let reads = settings.output.is_none() && bu_sys::isatty_fd(1);
+    if !reads {
+        // The reference looks the text up only for its reader.
+        settings.index = None;
+    }
     if settings.usage && words.is_empty() && settings.file.is_none() {
         say("No program name given");
         return ExitCode::FAILURE;
@@ -151,7 +156,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 
     let start = begin(&library, &settings, &words);
-    if settings.output.is_none() && bu_sys::isatty_fd(1) {
+    if reads {
         if start.places.is_empty() {
             say(start.error.as_deref().unwrap_or_default());
             return ExitCode::from(start.status);
@@ -264,26 +269,18 @@ fn proceed(
     rest: &[String],
     first: Place,
 ) -> Start {
+    if let (Some(text), Some(manual)) = (&settings.index, first.manual()) {
+        // The reader looks it up, so that a comma goes on from there. The
+        // other ways to name a node do not count, as in the reference.
+        let none = matching(manual, text).is_empty();
+        return Start {
+            error: none.then(|| format!("No index entries containing '{text}'")),
+            status: u8::from(none),
+            places: vec![first],
+        };
+    }
     let usage = settings.usage.then(|| usage(&first, words)).flatten();
     let mut firsts = vec![usage.unwrap_or_else(|| first.clone())];
-    if let (Some(text), Some(manual)) = (&settings.index, first.manual()) {
-        // The reader finds it again, so that a comma goes on from there.
-        let text = text.to_lowercase();
-        let entries = index(manual);
-        let hit = entries
-            .iter()
-            .find(|(r, _)| r.label.to_lowercase().contains(&text));
-        match hit.and_then(|(r, _)| library.follow(r, Some(manual))) {
-            Some(place) => firsts = vec![place],
-            None => {
-                return Start {
-                    error: Some(format!("No index entries containing '{text}'")),
-                    places: firsts,
-                    status: 1,
-                }
-            }
-        }
-    }
     if !settings.nodes.is_empty() {
         let mut places = Vec::new();
         for name in &settings.nodes {

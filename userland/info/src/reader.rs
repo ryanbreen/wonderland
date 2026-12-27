@@ -3,7 +3,7 @@
 //! suite/golden and the notes in suite/README.md.
 use crate::{
     keys::{command, unknown, Command, Prefix, Question, KEYS, VI_KEYS},
-    library::{entry, index, invocation, Library, Place, Source},
+    library::{entry, first_index, index, invocation, is_text, matching, Library, Place, Source},
     manual::{Manual, Page, Reference},
     view::{clipped, layout, shown, Subject, View},
 };
@@ -848,6 +848,12 @@ impl<'a> Reader<'a> {
             return;
         }
         if line.is_empty() {
+            // Nothing to look up in the index opens the index itself.
+            if let (Question::Index, Some(manual)) = (question, self.view.manual()) {
+                if let Some(index) = first_index(manual) {
+                    self.go(index);
+                }
+            }
             return;
         }
         match question {
@@ -963,20 +969,13 @@ impl<'a> Reader<'a> {
         self.view.manual().map(|m| index(m)).unwrap_or_default()
     }
 
-    fn matching(&self, text: &str) -> Vec<(Reference, String)> {
-        let wanted = text.to_lowercase();
-        let mut entries = self.entries();
-        entries.retain(|(r, _)| r.label.to_lowercase().contains(&wanted));
-        entries
-    }
-
     fn find_index(&mut self, text: &str) {
         let Some(manual) = self.view.manual().cloned() else {
             return;
         };
         self.index = Some(IndexSearch {
             text: text.to_string(),
-            hits: self.matching(text),
+            hits: matching(&manual, text),
             next: 0,
             manual,
         });
@@ -1010,21 +1009,23 @@ impl<'a> Reader<'a> {
     }
 
     fn index_menu(&mut self, text: &str) {
-        let hits = self.matching(text);
-        let Some(manual) = self.view.manual().cloned().filter(|_| !hits.is_empty()) else {
-            self.message = format!("No index entries containing '{text}'");
+        let Some(manual) = self.view.manual().cloned() else {
             return;
         };
+        let hits = matching(&manual, text);
+        if hits.is_empty() {
+            self.message = format!("No index entries containing '{text}'");
+            return;
+        }
         let title = format!("Index for '{text}'");
         let short = manual.short_name();
         let mut page =
             format!("File: {short},  Node: {title}\n\nIndex entries with '{text}'\n\n* Menu:\n\n");
         for (r, _) in &hits {
-            let line = r
-                .line
-                .map(|n| format!("  (line {n:4})"))
-                .unwrap_or_default();
-            page += &format!("* {:<38} {}.{line}\n", format!("{}:", r.label), r.target);
+            let line = r.line.map(|n| format!("(line {n:4})")).unwrap_or_default();
+            let (label, target) = (format!("{}:", r.label), format!("{}.", r.target));
+            page += format!("* {label:<38} {target:<20} {line}").trim_end();
+            page.push('\n');
         }
         let title = format!("({short}){title}");
         let manual = Some(manual);
@@ -1039,15 +1040,27 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// An index entry with the text that was looked up in capitals.
+/// An index entry with the text that was looked up in capitals, or in small
+/// letters when it starts with a capital there. One that is the text stays as it is.
 fn raised(label: &str, text: &str) -> String {
+    if is_text(label, text) {
+        return label.into();
+    }
     let lower = label.to_lowercase();
     match lower.find(&text.to_lowercase()) {
         // A letter whose small form has another length moves the rest.
         Some(at) if lower.len() == label.len() => {
             let end = at + text.to_lowercase().len();
             match (label.get(..at), label.get(at..end), label.get(end..)) {
-                (Some(a), Some(b), Some(c)) => format!("{a}{}{c}", b.to_uppercase()),
+                (Some(a), Some(b), Some(c)) => {
+                    let capital = b.starts_with(char::is_uppercase);
+                    let b = if capital {
+                        b.to_lowercase()
+                    } else {
+                        b.to_uppercase()
+                    };
+                    format!("{a}{b}{c}")
+                }
                 _ => label.into(),
             }
         }
@@ -1107,6 +1120,9 @@ mod tests {
     #[test]
     fn a_match_in_an_entry_is_in_capitals() {
         assert_eq!(raised("water, boiling", "Boil"), "water, BOILing");
+        assert_eq!(raised("Boiling water", "boil"), "boiling water");
+        assert_eq!(raised("the user ID", "user id"), "the USER ID");
+        assert_eq!(raised("boil <2>", "boil"), "boil <2>");
         assert_eq!(raised("ẞ boil", "x"), "ẞ boil");
     }
 

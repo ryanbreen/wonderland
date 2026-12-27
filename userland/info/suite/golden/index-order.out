@@ -1,0 +1,45 @@
+before 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 3 1 visible true
+1|Next: Shelf,  Prev: Date of picking,  Up: Top
+3|Sweet, with tea.
+13|-----Info: (order)Dates, 4 lines --All----------------------
+14|Found 'date' in Index. (',' tries to find next.)
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 3 1 visible true
+1|Next: Date of picking,  Prev: Top,  Up: Top
+3|Boils water.
+13|-----Info: (order)Kettle, 4 lines --All---------------------
+14|Found 'date <1>' in Index. (',' tries to find next.)
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 3 1 visible true
+1|Next: Shelf,  Prev: Date of picking,  Up: Top
+3|Sweet, with tea.
+13|-----Info: (order)Dates, 4 lines --All----------------------
+14|Found 'DATE cake' in Index. (',' tries to find next.)
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 3 1 visible true
+1|Next: Index,  Prev: Dates,  Up: Top
+3|Keep it dry.
+13|-----Info: (order)Shelf, 4 lines --All----------------------
+14|Found 'best DATE' in Index. (',' tries to find next.)
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 3 1 visible true
+1|Next: Dates,  Prev: Kettle,  Up: Top
+3|Spring is best.
+13|-----Info: (order)Date of picking, 4 lines --All------------
+14|Found 'date' in Index. (',' tries to find next.)
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 1 1 visible true
+1|Prev: Shelf,  Up: Top
+4|* Menu:
+6|* --date:              Shelf.   (line 3)
+7|* best date:           Shelf.   (line 3)
+8|* Date:                Date of picking.   (line 3)
+9|* date cake:           Dates.   (line 3)
+10|* date:                Dates.   (line 3)
+11|* date <1>:            Kettle.   (line 3)
+12|* dates:               Dates.   (line 3)
+13|-----Info: (order)Index, 15 lines --Top---------------------
+after 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

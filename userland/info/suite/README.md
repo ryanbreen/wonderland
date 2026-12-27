@@ -24,6 +24,15 @@ Observed, and followed:
   with status 0, and so does an output file that cannot be made.
 - `-w` puts `./` before a path that is relative, and prints nothing for a manual
   that is not found, with status 0.
+- An index is searched for entries that are the text, then for those that start
+  with it, both in the same letters, and then for the others that have it in any.
+  An entry that is the text shows as it is; the others show it in capitals, or in
+  small letters when it has a capital there.
+- A word after the manual's name is a menu entry, else an index entry in the same
+  letters, else the start of a menu entry, else the start of an index entry. Of
+  several words, each is only a menu entry.
+- `--index-search` counts only for the reader. When the output is not a terminal,
+  the whole manual is printed, whatever the text.
 - Moving the cursor past either end of a node, by line or by character, goes on
   to the next node or the one before.
 
@@ -38,13 +47,13 @@ place is named:
 
 - With no `dir` file, the reference prints nothing, with status 0. Wonderland
   says that there is none, with status 1.
-- `--index-search` prints the node that the entry names when the output is not a
-  terminal. The reference prints the whole manual.
-- `-a` prints every manual with the name, and follows the words, `-n`, `-O`, and
-  `--index-search` in each of them. When several manuals match, the reference prints
+- `-a` prints every manual with the name, and follows the words, `-n`, and `-O` in
+  each of them. When several manuals match, the reference prints
   the first one from its top, whatever the words.
 - `-a -w` prints each file once. The reference prints a file twice when its
   directory is relative.
+- `--index-search` with a text that no entry has opens the manual and says so. The
+  reference ends at once.
 - The welcome line, the help page, and the head of the merged `dir` page are in
   Wonderland's own words, so no case has them on its screen.
 - When it quits, the reference clears the last line of the screen that was there

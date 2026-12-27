@@ -16,7 +16,10 @@ without its suffix, or a path that has a slash. It can also be
 \fB(\fImanual\fB)\fInode\fR. Each other
 .I word
 is an entry in the menu of the node before it. Capital and small letters are the
-same, and the start of an entry is enough. Without
+same, and the start of an entry is enough. One
+.I word
+after the manual can also be an entry of its index. A whole entry, there in the same
+letters, comes before the start of one in the menu. Without
 .IR word ,
 .B info
 shows the menu of manuals.
@@ -47,9 +50,11 @@ manual's first node when it has none. With \fB\-\-all\fR, only the manuals that
 have one are used, when any does.
 .TP
 \fB\-\-index\-search=\fItext\fR
-Go to the place that the first index entry with
+On a terminal, go to the place that the index entry for
 .I text
-names.
+names, as the key
+.B i
+does. Otherwise this changes nothing, and the manual is printed.
 .TP
 .BR \-a ", " \-\-all
 Use every manual with the name, and not only the first. The words, and the
@@ -130,7 +135,9 @@ or previous match. Capital and small letters are the same unless the expression
 has a capital.
 .TP
 .BR i ", " ,
-Find an entry in the index, and the next one.
+Find an entry in the index, and the next one. Entries that are the text come
+first, then those that start with it, and then those that have it in another place
+or with other capital letters. No text opens the index.
 .TP
 .B q
 Quit.
@@ -175,6 +182,11 @@ info \-n Invoking\e sed sed | less
 Save a whole manual as text.
 .EX
 info \-\-subnodes \-o tar.txt tar
+.EE
+.PP
+Go to what the index of the manual of coreutils has for "sort order".
+.EX
+info \-\-index\-search="sort order" coreutils
 .EE
 .PP
 Look for a subject in the indices of all manuals.

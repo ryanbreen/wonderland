@@ -2,6 +2,8 @@ around	stdout	freebsd
 around	stdout	macos
 index	stdout	freebsd
 index	stdout	macos
+index-order	stdout	freebsd
+index-order	stdout	macos
 index-search	stdout	freebsd
 index-search	stdout	macos
 links	stdout	freebsd

@@ -1,6 +1,6 @@
 //! Finding manuals: INFOPATH, the names a manual's file can have, the "dir"
 //! menus, and the way from a menu entry or a reference to a node.
-use crate::manual::{parts, Manual, Page, Reference};
+use crate::manual::{parts, Manual, Node, Page, Reference};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -318,12 +318,25 @@ impl Library {
         let mut place = start;
         for word in words {
             let page = place.page(self);
-            let mut next = entry(page.menu().collect::<Vec<_>>().into_iter(), word)
-                .and_then(|r| self.follow(r, place.manual()));
-            if let (None, 1, Some(manual)) = (&next, words.len(), place.manual()) {
-                let entries: Vec<_> = index(manual).into_iter().map(|(r, _)| r).collect();
-                next = entry(entries.iter(), word).and_then(|r| self.follow(r, Some(manual)));
-            }
+            let manual = place.manual();
+            // A word alone can be an index entry too. One in the same letters
+            // counts before the start of a menu entry, and the start of one after.
+            let indexed: Vec<_> = match manual {
+                Some(manual) if words.len() == 1 => {
+                    index(manual).into_iter().map(|(r, _)| r).collect()
+                }
+                _ => Vec::new(),
+            };
+            let menu: Vec<_> = page.menu().collect();
+            let whole = |r: &&Reference| r.label.to_lowercase() == word.to_lowercase();
+            let next = menu
+                .iter()
+                .copied()
+                .find(whole)
+                .or_else(|| indexed.iter().find(|r| r.label == *word))
+                .or_else(|| entry(menu.iter().copied(), word))
+                .and_then(|r| self.follow(r, manual))
+                .or_else(|| entry(indexed.iter(), word).and_then(|r| self.follow(r, manual)));
             match next {
                 Some(next) => place = next,
                 None => return Err((place, word.clone())),
@@ -349,18 +362,54 @@ impl Library {
     }
 }
 
+/// Manuals from before the mark for an index have only the name.
+fn is_index(node: &Node, page: &Page) -> bool {
+    page.index || node.name.to_lowercase().ends_with("index")
+}
+
+/// The first index of a manual.
+pub fn first_index(manual: &Rc<Manual>) -> Option<Place> {
+    let mut nodes = manual.nodes.iter().enumerate();
+    let (node, _) = nodes.find(|(i, node)| is_index(node, &manual.page(*i)))?;
+    Some(Place::node(manual, node))
+}
+
 /// The entries of a manual's indices, each with its index's name.
 pub fn index(manual: &Manual) -> Vec<(Reference, String)> {
     let mut entries = Vec::new();
     for (i, node) in manual.nodes.iter().enumerate() {
-        // Manuals from before the mark for an index have only the name.
-        let named = node.name.to_lowercase().ends_with("index");
         let page = manual.page(i);
-        if page.index || named {
+        if is_index(node, &page) {
             entries.extend(page.menu().map(|r| (r.clone(), node.name.clone())));
         }
     }
     entries
+}
+
+/// Whether an entry is the text. " <2>" after it only tells it from another.
+pub fn is_text(label: &str, text: &str) -> bool {
+    label.strip_prefix(text).is_some_and(|after| {
+        let number = after.strip_prefix(" <").and_then(|n| n.strip_suffix('>'));
+        after.is_empty() || number.is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+/// The index entries that have a text: first those that are the text, then
+/// those that start with it, both in the same letters, and then the others that
+/// have it in any.
+pub fn matching(manual: &Manual, text: &str) -> Vec<(Reference, String)> {
+    let wanted = text.to_lowercase();
+    let rank = |label: &str| match () {
+        () if is_text(label, text) => 0,
+        () if label.starts_with(text) => 1,
+        () => 2,
+    };
+    let mut found = index(manual);
+    found.retain(|(r, _)| r.label.to_lowercase().contains(&wanted));
+    if !text.is_empty() {
+        found.sort_by_key(|(r, _)| rank(&r.label));
+    }
+    found
 }
 
 /// The node on how to run a program.
@@ -389,6 +438,42 @@ mod tests {
         assert_eq!(split("(a)"), (Some("a"), ""));
         assert_eq!(split("(a) b"), (Some("a"), "b"));
         assert_eq!(split("b (c)"), (None, "b (c)"));
+    }
+
+    #[test]
+    fn an_entry_that_is_the_text_comes_first() {
+        let labels = [
+            "--tea",
+            "black Tea",
+            "tea pot",
+            "TEA",
+            "tea",
+            "tea <1>",
+            "teapot",
+            "tea <2>",
+            "tea <x>",
+        ];
+        let menu: String = labels.map(|label| format!("* {label}: Top.\n")).concat();
+        let text = format!("\x1f\nNode: Top\n\0\x08[index\0\x08]\n* Menu:\n{menu}");
+        let manual = Manual::new("a".into(), "a".into(), text.into());
+        let found = |text: &str| {
+            let found = matching(&manual, text).into_iter();
+            found.map(|(r, _)| r.label).collect::<Vec<_>>()
+        };
+        let order = [
+            "tea",
+            "tea <1>",
+            "tea <2>",
+            "tea pot",
+            "teapot",
+            "tea <x>",
+            "--tea",
+            "black Tea",
+            "TEA",
+        ];
+        assert_eq!(found("tea"), order);
+        assert_eq!(found("TEA P"), ["tea pot"]);
+        assert_eq!(found(""), labels);
     }
 
     #[test]
