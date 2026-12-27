@@ -132,6 +132,8 @@
     {"id": "debug-named-zone", "argv": ["--debug", "-d", "TZ=\"JST-9\" 2020/1/31 3pm +1 month", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "debug-weekday", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "debug-refused", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "debug-overflow", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "debug-overflow", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "zone-without-rule-later", "argv": ["-d", "TZ=\"CET-1CEST\" 2000-04-10 06:00", "+%s"], "source": "gnu"},
+    {"id": "zone-before-rules", "argv": ["-d", "TZ=\"EST5EDT,M3.2.0,M11.1.0\" 1960-07-01 06:00", "+%s"], "source": "gnu"}
   ]
 }
