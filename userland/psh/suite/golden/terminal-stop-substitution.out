@@ -85,7 +85,7 @@ screen 24x80 cursor 23 3 visible true
 12|% echo $?; jobs
 13|130
 14|% s='trap "echo woken >/dev/tty; exit" CONT; kill -STOP $$; sleep 9'
-15|% set +m; { "$0" -c "$s" & } 2>/dev/null; p=$!; set -m
+15|% set +m; { "$0" -c "$s" & } 2>/dev/null; p=$!; sleep 1; set -m
 16|% x=$(echo on >&2; "$0" -c 'kill -STOP $$'; echo a)
 17|on
 18|^C
@@ -108,7 +108,7 @@ screen 24x80 cursor 24 1 visible true
 10|% echo $?; jobs
 11|130
 12|% s='trap "echo woken >/dev/tty; exit" CONT; kill -STOP $$; sleep 9'
-13|% set +m; { "$0" -c "$s" & } 2>/dev/null; p=$!; set -m
+13|% set +m; { "$0" -c "$s" & } 2>/dev/null; p=$!; sleep 1; set -m
 14|% x=$(echo on >&2; "$0" -c 'kill -STOP $$'; echo a)
 15|on
 16|^C
