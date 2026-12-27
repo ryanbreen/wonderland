@@ -8,8 +8,8 @@ Nobody outside the project has audited it. Until someone has:
   `passwd`, `newgrp`, and `mount`. `bu`, which holds every command in one file, refuses
   to run that way. A command built on its own does not check.
 - Do not put it in place of your system's own tools.
-- Do not rely on its TLS or SSH code (`curl`, `wget`, `nginx`, `certbot`, `ssh`, and `sshd`) to
-  protect secrets.
+- Do not rely on its TLS or SSH code (`curl`, `wget`, `teapot`, `waxseal`, `ssh`, and
+  `sshd`) to protect secrets.
 
 ## Password hashes
 

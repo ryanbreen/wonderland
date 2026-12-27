@@ -61,7 +61,6 @@ cal = { path = "../../cal" }
 captoinfo = { path = "../../captoinfo" }
 cat = { path = "../../cat" }
 catman = { path = "../../catman" }
-certbot = { path = "../../certbot" }
 cfdisk = { path = "../../cfdisk" }
 chacl = { path = "../../chacl" }
 chage = { path = "../../chage" }
@@ -336,7 +335,6 @@ newgrp = { path = "../../newgrp" }
 newuidmap = { path = "../../newuidmap" }
 newusers = { path = "../../newusers" }
 ngettext = { path = "../../ngettext" }
-nginx = { path = "../../nginx" }
 nice = { path = "../../nice" }
 nisdomainname = { path = "../../nisdomainname" }
 nl = { path = "../../nl" }
@@ -496,6 +494,7 @@ tac = { path = "../../tac" }
 tail = { path = "../../tail" }
 tar = { path = "../../tar" }
 taskset = { path = "../../taskset" }
+teapot = { path = "../../teapot" }
 tee = { path = "../../tee" }
 telinit = { path = "../../telinit" }
 telnet = { path = "../../telnet" }
@@ -565,6 +564,7 @@ waitpid = { path = "../../waitpid" }
 wall = { path = "../../wall" }
 watch = { path = "../../watch" }
 watchdog = { path = "../../watchdog" }
+waxseal = { path = "../../waxseal" }
 wc = { path = "../../wc" }
 wdctl = { path = "../../wdctl" }
 wget = { path = "../../wget" }

@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 USERLAND = ROOT / "userland"
 HAND = ROOT / "scripts/reference-projects.tsv"
 STABLE = ROOT / "scripts/debian-stable.tsv"
+RENAMED = USERLAND / "renamed.tsv"
 COLUMNS = ("program", "project", "version", "package", "cases", "announced", "option_list",
            "own_cases", "systems", "stable_version", "stable_package", "standing")
 NONE = ("none", "none", "none")
@@ -122,11 +123,14 @@ def read_stable(names, kept):
     for line in files.splitlines():
         path, places = line.rsplit(None, 1)
         owners[path.rsplit("/", 1)[1]].update(place.rsplit("/", 1)[1] for place in places.split(","))
-    for name, _ in names:
+    rows = [row.split("\t") for row in RENAMED.read_text(encoding="utf-8").splitlines()]
+    originals = {row[0]: row[1] for row in rows if not row[0].startswith("#")}
+    for ours, _ in names:
+        name = originals.get(ours, ours)
         # A command that Debian's alternatives choose is there under a longer name: which.gnu.
         for package in owners.get(name) or [package for path in owners if path.startswith(name + ".")
                                             for package in owners[path]]:
-            commands[package].append(name)
+            commands[package].append(ours)
     lines = ["# Debian stable's packages, written by `python3 scripts/reference-versions.py stable`.",
              "# release, its version, its codename, and the day that its package index was read",
              "# package, its project, its name, its version, and which of our commands it has",
