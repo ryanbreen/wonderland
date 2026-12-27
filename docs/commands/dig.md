@@ -329,6 +329,8 @@ A key file holds one key statement and no other. `-k` does not read the older pa
 
 \+trace and +nssearch ask one server after another, in the order of the reply. The original asks a zone's servers all at once, and the last of them to finish decides what it says: it can report that none could be reached after one that answered.
 
+An address record of the class CH is read as the four bytes of one of the class IN. The original reads another form there, so it shows other text for such a reply, or calls it a bad packet.
+
 When output is lost, for example on a full disk, the exit status is 10. The original's is not changed. For both, a reader that closes the pipe early is no error.
 
 ## Related

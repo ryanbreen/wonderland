@@ -101,6 +101,8 @@ impl Host {
         };
         let mut words = words.iter();
         let mut names = Vec::new();
+        // As in the original, -t ANY asks over TCP, unless -U says otherwise.
+        let (mut any, mut datagrams) = (false, false);
         while let Some(word) = words.next() {
             let mut letters = match &word[..] {
                 b"--" => break,
@@ -163,17 +165,19 @@ impl Host {
                     b'R' => h.rules.tries = number(given, "number of tries")?.max(1) + 1,
                     b's' => h.rules.fail = true,
                     b't' => match wire::type_number(&text) {
-                        Some(ty) => (h.ty, h.rules.serial) = (Some(ty), 0),
+                        Some(ty) => (h.ty, h.rules.serial, any) = (Some(ty), 0, ty == ANY),
                         None => match text.split_once('=') {
                             Some((ty, serial)) if ty.eq_ignore_ascii_case("IXFR") => {
                                 h.rules.serial = number(serial.as_bytes(), "serial number")?;
-                                h.ty = Some(IXFR);
+                                (h.ty, any) = (Some(IXFR), false);
                             }
                             _ => return stop(2, format!("invalid type: {text}\n")),
                         },
                     },
-                    b'T' => h.rules.tcp = true,
-                    b'U' => h.rules.tcp = false,
+                    b'T' | b'U' => {
+                        datagrams = *letter == b'U';
+                        h.rules.tcp = !datagrams;
+                    }
                     b'V' => {
                         version();
                         return Ok(None);
@@ -210,6 +214,7 @@ impl Host {
         }
         h.server = names.next();
         h.introduce = h.server.is_some();
+        h.rules.tcp |= any && !datagrams;
         h.verbose |= h.ty == Some(AXFR) && !h.list;
         h.rules.trying = h.verbose;
         Ok(Some(h))

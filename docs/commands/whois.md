@@ -42,7 +42,7 @@ Send one question over TCP to the server of the registry that knows the object, 
   Name each server before asking it, and show the question.
 
 - **`--no-recursion`**\
-  Do not go on to the server that the answer of Verisign, ARIN, or IANA names.
+  Do not go on to the server that an answer names.
 
 - **`--help`**, **`--version`**\
   Show the usage or the version, and end.
@@ -53,6 +53,9 @@ These come first, in this order: the server that `-h` names, whois.iana.org with
 
 - **`example.com`**, **`example.net`**\
   The server of Verisign, which has these domains. Its answer names the server of the registrar, which is asked next and knows more.
+
+- **`example.info`**, **`example.me`**\
+  The server that IANA names, by the rule for other domains below, and then that of the registrar, which the answer names in a line that starts with Registrar WHOIS Server:. The original does this for the domains `.bz`, `.in`, with those of India in other scripts, `.info`, `.lc`, `.me`, `.mobi`, `.pr`, `.tv`, and `.vc`, and so does this program. For any other domain, the answer of the registry is the last one.
 
 - **`example.dev`**\
   A generic domain that ICANN has added since 2013 has its server at `whois.nic.DOMAIN`, as its agreement with the registry says. If that host has no address, the next rule holds.
@@ -146,7 +149,9 @@ Some servers want more than the object. ARIN gets `n +` before an address, `r + 
 
 ## The answer
 
-Lines end as Unix ends them. In a UTF-8 locale, a line that is not UTF-8 is read as ISO 8859-1, and the answers of JPNIC and JPRS as ISO-2022-JP. In the C locale the bytes stay as they came. A connection, or a pause in the answer, may last 60 seconds.
+Lines end as Unix ends them. In a UTF-8 locale, a line that is not UTF-8 is read as ISO 8859-1, and the answers of JPNIC and JPRS as ISO-2022-JP. In the C locale the bytes stay as they came. Each server has 60 seconds, from the connection to the end of its answer.
+
+Anybody can put control characters into the record of a name, and a terminal would do what they say. On a terminal, all but tabs are shown as `cat -v` shows them, such as `^[` for ESC. A pipe or a file gets them as they came. The original sends them to the terminal too.
 
 ## Files
 
@@ -181,10 +186,10 @@ Lines end as Unix ends them. In a UTF-8 locale, a line that is not UTF-8 is read
   The server has answered. An answer may say that it knows no such object.
 
 - **`1`**\
-  No server is known for the object, a server that should name another one named none, as Verisign's does for a name that is free, or the usage was wrong.
+  No server is known for the object, a server that should name another one named none, as that of the registry does for a name that is free, or the usage was wrong.
 
 - **`2`**\
-  A server could not be found or reached, or the configuration has an error.
+  A server could not be found or reached, or took too long, or the configuration has an error.
 
 ## Related
 

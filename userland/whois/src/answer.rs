@@ -36,7 +36,12 @@ fn other(line: &str, refers: Refers, found: &mut Option<String>) {
         Refers::No => None,
         Refers::Iana | Refers::Perhaps => value("refer:"),
         Refers::Top => value("refer:").or_else(|| value("whois:")),
-        Refers::Registrar => value("   Registrar WHOIS Server:"),
+        // The answers of Verisign are indented.
+        Refers::Registrar => {
+            let own = line.trim_start_matches(' ');
+            own.strip_prefix("Registrar WHOIS Server:")
+                .map(str::trim_ascii)
+        }
         Refers::Registry => value("ReferralServer:").and_then(|value| {
             let rest = value.strip_prefix('r').unwrap_or(value);
             rest.strip_prefix("whois://")?.split('/').next()
@@ -70,6 +75,28 @@ fn text(line: &[u8], japanese: bool) -> Vec<u8> {
             .into_bytes(),
     }
 }
+/// A line for a terminal, which would do what control characters say: anybody can put
+/// them in the record of a name. Except for tabs, they appear as cat -v shows them, also
+/// those from 0x80 to 0x9f, as one byte or as two of UTF-8.
+fn visible(line: &[u8]) -> Vec<u8> {
+    let mut safe = Vec::with_capacity(line.len());
+    let mut show = |c: char, bytes: &[u8]| match u8::try_from(c) {
+        Ok(b) if c.is_control() && b != b'\t' => {
+            safe.extend_from_slice(if b.is_ascii() { b"^" } else { b"M-^" });
+            safe.push(b & 0x7f ^ 0x40);
+        }
+        _ => safe.extend_from_slice(bytes),
+    };
+    for part in line.utf8_chunks() {
+        for c in part.valid().chars() {
+            show(c, c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        for &b in part.invalid() {
+            show(b.into(), &[b]);
+        }
+    }
+    safe
+}
 fn decoded(mut line: &[u8], set: Charset) -> Option<String> {
     let mut decoder = Decoder::new(set);
     let mut text = String::new();
@@ -88,6 +115,8 @@ pub struct Shown {
     pub utf8: bool,
     /// The server writes Japanese in ISO-2022-JP.
     pub japanese: bool,
+    /// The answer goes to a terminal.
+    pub terminal: bool,
 }
 /// Copy the answer to `out`, and return the other server that it names.
 /// An error of `input` is the outer one.
@@ -127,10 +156,12 @@ pub fn copy(
             }
         }
         if shown.utf8 {
-            out.write_all(&text(&line, shown.japanese))?;
-        } else {
-            out.write_all(&line)?;
+            line = text(&line, shown.japanese);
         }
+        if shown.terminal {
+            line = visible(&line);
+        }
+        out.write_all(&line)?;
         if whole {
             out.write_all(b"\n")?;
         }

@@ -2,7 +2,12 @@ use super::{
     answer::{copy, Shown},
     configured, object,
     servers::{choose, question, refers, Choice, Refers},
-    split, Stop,
+    split, Limited, Stop,
+};
+use std::{
+    io::{self, Read, Write},
+    net::TcpStream,
+    time::{Duration, Instant},
 };
 
 fn ask(object: &str) -> String {
@@ -178,6 +183,7 @@ fn answer(input: &[u8], refers: Refers, hide: bool, utf8: bool) -> (Vec<u8>, Opt
         hide,
         utf8,
         japanese: true,
+        terminal: false,
     };
     let mut out = Vec::new();
     let found = copy(input, &shown, refers, &mut out).unwrap().unwrap();
@@ -192,6 +198,46 @@ fn lines_are_text_of_the_terminal() {
     assert_eq!(show("domínio\n".as_bytes(), true), "domínio\n".as_bytes());
     assert_eq!(show(b"dom\xednio\n", false), b"dom\xednio\n");
     assert_eq!(show(b"\x1b$B$\"\x1b(B!\n", true), "あ!\n".as_bytes());
+}
+
+#[test]
+fn an_answer_does_not_command_the_terminal() {
+    let show = |input: &[u8], utf8| {
+        let shown = Shown {
+            hide: false,
+            utf8,
+            japanese: false,
+            terminal: true,
+        };
+        let mut out = Vec::new();
+        copy(input, &shown, Refers::No, &mut out).unwrap().unwrap();
+        out
+    };
+    let text = "a\tb \x1b[2J \u{9b}31m \x7f é\n";
+    let want = "a\tb ^[[2J M-^[31m ^? é\n";
+    assert_eq!(show(text.as_bytes(), true), want.as_bytes());
+    assert_eq!(show(text.as_bytes(), false), want.as_bytes());
+    // One byte of ISO 8859-1, which some terminals obey too.
+    assert_eq!(show(b"\x9b31m \xe9\n", true), "M-^[31m é\n".as_bytes());
+    assert_eq!(show(b"\x9b31m \xe9\n", false), b"M-^[31m \xe9\n");
+}
+
+#[test]
+fn a_server_has_one_limit_for_its_whole_answer() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (mut server, _) = listener.accept().unwrap();
+    // Until the client has gone.
+    let worker = std::thread::spawn(move || {
+        while server.write_all(b"a\n").is_ok() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let end = Instant::now() + Duration::from_millis(200);
+    let why = Limited(stream, end).read_to_end(&mut Vec::new());
+    let late = [io::ErrorKind::TimedOut, io::ErrorKind::WouldBlock];
+    assert!(late.contains(&why.unwrap_err().kind()));
+    worker.join().unwrap();
 }
 
 #[test]
@@ -226,6 +272,19 @@ fn answers_name_other_servers() {
     assert_eq!(refers("whois.arin.net", "8.8.8.8", false), Refers::Registry);
     assert_eq!(refers("whois.verisign-grs.com", "a.com", false), Refers::No);
     assert_eq!(refers("whois.iana.org", "nl", false), Refers::Perhaps);
+    let text = "Domain Name: a.me\r\nRegistrar WHOIS Server: a.example\r\n";
+    assert_eq!(find(text, Refers::Registrar), some("a.example"));
+    for (server, object, chosen, want) in [
+        ("whois.nic.me", "a.me", true, Refers::Registrar),
+        ("whois.nic.me", "a.me", false, Refers::No),
+        ("whois.nixiregistry.in", "a.co.in", true, Refers::Registrar),
+        ("ccwhois.verisign-grs.com", "a.cc", true, Refers::Registrar),
+        ("whois.ripe.net", "a.me", true, Refers::No),
+        ("whois.iana.org", "me", true, Refers::Perhaps),
+        ("whois.nic.dev", "a.dev", true, Refers::No),
+    ] {
+        assert_eq!(refers(server, object, chosen), want, "{server} {object}");
+    }
 }
 
 #[test]

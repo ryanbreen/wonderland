@@ -9,7 +9,7 @@ Compared with **BIND 9 9.20.30**, the version in Debian 13, in 53 of its [54 tes
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Commands](#commands) · [International names](#international-names) · [Exit status](#exit-status) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [International names](#international-names) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -70,7 +70,7 @@ An option can also be given to the command set, without its dash. Short forms ar
   Ask the server to ask other servers, or do not. The default is to ask.
 
 - **`-vc`**, **`-novc`**\
-  Ask over TCP, or over UDP. The default is UDP.
+  Ask over TCP, or over UDP. The default is UDP, except for a transfer and for the type ANY.
 
 - **`-fail`**, **`-nofail`**\
   Take a server's failure (SERVFAIL) as the answer, or try the next server. The default is to try. As in the original, a failure from a server of `/etc/resolv.conf` that does not ask other servers for us is still passed over, unless `-norecurse` is set.
@@ -92,15 +92,6 @@ An option can also be given to the command set, without its dash. Short forms ar
 
 - **`--help`**\
   Show a summary of the options.
-
-## Limits
-
-With d2, the original shows what its own functions do, by their names, and here are the steps in plain words.\
-The commands finger, help, ls, root, view, and ? only say that they are missing, as in the original. There is no line editing and no history at the prompt.
-
-A reply over UDP that ends in the middle of a record is an error, even when it says that it is cut short, as in the original. [dig(1)](dig.md) asks again over TCP then, and so does `-vc` from the start.
-
-The original exits with 0 also when its output is lost, for example on a full disk. For both, a reader that closes the pipe early is no error.
 
 ## Commands
 
@@ -129,6 +120,17 @@ A wrong option is reported and left out. It does not change the status, as in th
 
 - **`/etc/resolv.conf`**\
   The servers, the search list, and the options ndots, timeout, and attempts. A link-local server has its interface after it, as in fe80::1%eth0, and nslookup shows it with the number of the interface, as in fe80::1%2. As in the original, nslookup stops when a line names a server that is no address, an interface that this host does not have, or a number that is not one. The search list is not for a name that ends in a dot.
+
+## Limits
+
+With d2, the original shows what its own functions do, by their names, and here are the steps in plain words.\
+The commands finger, help, ls, root, view, and ? only say that they are missing, as in the original. There is no line editing and no history at the prompt.
+
+A reply over UDP that ends in the middle of a record is an error, even when it says that it is cut short, as in the original. [dig(1)](dig.md) asks again over TCP then, and so does `-vc` from the start.
+
+An address record of the class CH is read as the four bytes of one of the class IN. The original reads another form there, so it shows other text for such a reply, or calls it a bad packet.
+
+The original exits with 0 also when its output is lost, for example on a full disk. For both, a reader that closes the pipe early is no error.
 
 ## Related
 

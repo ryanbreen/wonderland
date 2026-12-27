@@ -163,6 +163,7 @@ impl Session {
             SocketAddr::V6(_) => SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), 0),
         };
         let socket = UdpSocket::bind(self.source.unwrap_or(any))?;
+        bu_sys::udp::hear(&socket);
         socket.connect(to)?;
         Ok(socket)
     }

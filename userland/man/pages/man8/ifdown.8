@@ -23,6 +23,10 @@ The VLANs on an interface go down before it, except those that
 leaves out and, with
 .BR \-a ,
 those on "no-auto-down" lines.
+With
+.BR \-\-force ,
+as with the original, that goes for each VLAN on it that has a stanza in the file, and
+not only for the ones that are configured.
 Then ifdown deletes a VLAN; ifup(8) says which names are those of VLANs.
 .PP
 On SIGINT, SIGTERM, or SIGHUP, ifdown waits for the command that is running and
@@ -90,7 +94,8 @@ Do not run the programs in the directories
 Do not define the interface lo when no stanza has the loopback method.
 .TP
 .BR \-f ", " \-\-force
-Run the commands also when the interface is not configured.
+Run the commands also when the interface is not configured, and those of all VLANs on
+it that the file has.
 .TP
 .B \-\-ignore\-errors
 Accepted for the same command line as ifup; ifdown always goes on.

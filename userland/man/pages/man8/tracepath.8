@@ -138,6 +138,11 @@ The end of a path that is wrong is shown as
 .B iputils
 does: the exit status is 0 all the same.
 .PP
+A name server that says nothing costs up to 5 seconds for each row. When a router reports
+that it cannot be reached, the row has ??? at once. Routers limit how many reports they
+send, and one that is left out costs the same 5 seconds, as with
+.BR iputils .
+.PP
 The address of a link, as in fe80::1, is shown without the interface that iputils puts
 after it.
 .SH SEE ALSO

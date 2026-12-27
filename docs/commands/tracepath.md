@@ -48,18 +48,6 @@ It sends UDP datagrams that may not be split. Each goes one hop further than the
 - **`-V`**, **`--version`**\
   Show the version.
 
-## Limits
-
-macOS and FreeBSD do not say which size they allow when they refuse one. `tracepath` then tries sizes with a few datagrams to the discard port. FreeBSD lets only root receive the reports of routers.
-
-Ports are not counted past 65535. A walk that needs more of them ends with `send failed`, as that of `iputils` does.
-
-A host that answers only the datagram that found a smaller size is walked past, also as with `iputils`, and the last line still has its number of hops.
-
-The end of a path that is wrong is shown as `iputils` does: the exit status is 0 all the same.
-
-The address of a link, as in fe80::1, is shown without the interface that iputils puts after it.
-
 ## Output
 
 ```
@@ -90,6 +78,20 @@ The last line has the path MTU, the number of hops, and the guess about the way 
 ## Exit status
 
 0 when the walk ended, whether it reached the host or not. 1 for a bad argument, or a host without an address. 2 for both `-4` and `-6`. 255 for an unknown option, or without a host.
+
+## Limits
+
+macOS and FreeBSD do not say which size they allow when they refuse one. `tracepath` then tries sizes with a few datagrams to the discard port. FreeBSD lets only root receive the reports of routers.
+
+Ports are not counted past 65535. A walk that needs more of them ends with `send failed`, as that of `iputils` does.
+
+A host that answers only the datagram that found a smaller size is walked past, also as with `iputils`, and the last line still has its number of hops.
+
+The end of a path that is wrong is shown as `iputils` does: the exit status is 0 all the same.
+
+A name server that says nothing costs up to 5 seconds for each row. When a router reports that it cannot be reached, the row has ??? at once. Routers limit how many reports they send, and one that is left out costs the same 5 seconds, as with `iputils`.
+
+The address of a link, as in fe80::1, is shown without the interface that iputils puts after it.
 
 ## Related
 

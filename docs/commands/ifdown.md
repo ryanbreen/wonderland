@@ -4,7 +4,7 @@
 
 Deconfigure network interfaces.
 
-Compared with **ifupdown 0.8.44**, the version in Debian 13, in all of its [22 test cases](../../userland/ifdown/suite).
+Compared with **ifupdown 0.8.44**, the version in Debian 13, in 22 of its [23 test cases](../../userland/ifdown/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -18,7 +18,7 @@ ifdown [option]... -a
 ifdown [option]... interface[=logical]...
 ```
 
-Take down network interfaces that [ifup(8)](ifup.md) configured, with the stanzas of `/etc/network/interfaces` that it used for them. The recorded name of the stanzas counts, also when *logical* is another one. An interface that is not configured is left alone, with a message. The VLANs on an interface go down before it, except those that `-X` leaves out and, with `-a`, those on "no-auto-down" lines. Then ifdown deletes a VLAN; [ifup(8)](ifup.md) says which names are those of VLANs.
+Take down network interfaces that [ifup(8)](ifup.md) configured, with the stanzas of `/etc/network/interfaces` that it used for them. The recorded name of the stanzas counts, also when *logical* is another one. An interface that is not configured is left alone, with a message. The VLANs on an interface go down before it, except those that `-X` leaves out and, with `-a`, those on "no-auto-down" lines. With `--force`, as with the original, that goes for each VLAN on it that has a stanza in the file, and not only for the ones that are configured. Then ifdown deletes a VLAN; [ifup(8)](ifup.md) says which names are those of VLANs.
 
 On SIGINT, SIGTERM, or SIGHUP, ifdown waits for the command that is running and starts no other one. The interface is then recorded as not configured, as with the original, but the exit status is 1.
 
@@ -60,7 +60,7 @@ A command that fails has its message, and ifdown goes on with the next command. 
   Do not define the interface lo when no stanza has the loopback method.
 
 - **`-f`**, **`--force`**\
-  Run the commands also when the interface is not configured.
+  Run the commands also when the interface is not configured, and those of all VLANs on it that the file has.
 
 - **`--ignore-errors`**\
   Accepted for the same command line as ifup; ifdown always goes on.

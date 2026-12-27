@@ -12,7 +12,7 @@ hops, tunnel devices, and network namespaces
 OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf,
 netns, nexthop, ntable, route, rule, stats, tcp_metrics, token, tuntap, vrf, or xfrm.
 It and its command may be cut short, as in "ip a" and "ip r s". Without a
-command, ip shows the object, and with the command help, the arguments that the
+command, ip shows the object, but xfrm needs state, policy, or monitor, and with the command help, the arguments that the
 object takes, with exit status 255. The words that choose routes, rules, and
 neighbors may be cut short too, as in "ip r s t all", and so may many of the ones
 that describe a new one, and types such as blackhole. A device may be named with a label, as in

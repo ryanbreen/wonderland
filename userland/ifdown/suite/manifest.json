@@ -391,6 +391,25 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "vlan-forced",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "-n",
+        "--no-scripts",
+        "--force",
+        "-X",
+        "e0.7",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "vlans",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

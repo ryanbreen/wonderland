@@ -11,7 +11,7 @@ Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [187 
 > [!NOTE]
 > **What's missing:** MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. [Limits](#limits) and [Differences](#differences) have more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Links](#links) · [Kinds of link](#kinds-of-link) · [Routes](#routes) · [Encapsulation](#encapsulation) · [Next hops](#next-hops) · [Neighbours](#neighbours) · [Rules](#rules) · [Neighbour tables](#neighbour-tables) · [IPv6 tokens](#ipv6-tokens) · [TCP metrics](#tcp-metrics) · [Statistics of links](#statistics-of-links) · [Monitor](#monitor) · [Multicast addresses](#multicast-addresses) · [Multicast routes](#multicast-routes) · [Tunnel devices](#tunnel-devices) · [VRF devices](#vrf-devices) · [Ipsec](#ipsec) · [Settings of protocols](#settings-of-protocols) · [Network namespaces](#network-namespaces) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Differences](#differences) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Links](#links) · [Kinds of link](#kinds-of-link) · [Routes](#routes) · [Encapsulation](#encapsulation) · [Next hops](#next-hops) · [Neighbours](#neighbours) · [Rules](#rules) · [Neighbour tables](#neighbour-tables) · [IPv6 tokens](#ipv6-tokens) · [TCP metrics](#tcp-metrics) · [Statistics of links](#statistics-of-links) · [Monitor](#monitor) · [Multicast addresses](#multicast-addresses) · [Multicast routes](#multicast-routes) · [Tunnel devices](#tunnel-devices) · [VRF devices](#vrf-devices) · [IPsec](#ipsec) · [Settings of protocols](#settings-of-protocols) · [Network namespaces](#network-namespaces) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Differences](#differences) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -55,7 +55,7 @@ ip [OPTION]... OBJECT [COMMAND [ARGUMENT]...]
 ip [-force] -batch FILE
 ```
 
-OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf, netns, nexthop, ntable, route, rule, stats, `tcp_metrics`, token, tuntap, vrf, or xfrm. It and its command may be cut short, as in "ip a" and "ip r s". Without a command, ip shows the object, and with the command help, the arguments that the object takes, with exit status 255. The words that choose routes, rules, and neighbors may be cut short too, as in "ip r s t all", and so may many of the ones that describe a new one, and types such as blackhole. A device may be named with a label, as in eth0:1, which stands for eth0. link show alone refuses that.
+OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf, netns, nexthop, ntable, route, rule, stats, `tcp_metrics`, token, tuntap, vrf, or xfrm. It and its command may be cut short, as in "ip a" and "ip r s". Without a command, ip shows the object, but xfrm needs state, policy, or monitor, and with the command help, the arguments that the object takes, with exit status 255. The words that choose routes, rules, and neighbors may be cut short too, as in "ip r s t all", and so may many of the ones that describe a new one, and types such as blackhole. A device may be named with a label, as in eth0:1, which stands for eth0. link show alone refuses that.
 
 ## Options
 
@@ -441,7 +441,7 @@ A VRF is a link of its own, with a routing table. The links whose master it is u
 
 netns exec leaves the VRF first, because the other namespace doesn't have the link.
 
-## Ipsec
+## IPsec
 
 A state, or security association, holds the keys that protect the packets of one direction, and a policy says which packets must be protected, and how. Programs such as an IKE daemon set both, and `ip xfrm` shows them, or sets them by hand. `-s` adds the limits, the counters, and the times.
 

@@ -906,10 +906,18 @@ impl Runner<'_> {
             return self.save(marker.as_ref(), dev, None);
         }
         if !self.up {
-            // The VLANs on a device go down before it.
-            let Some(others) = self.listed() else {
+            // The VLANs on a device go down before it. As in the original, --force
+            // takes down all that have a stanza, in the order of the file.
+            let Some(recorded) = self.listed() else {
                 return false;
             };
+            let mut others = Vec::new();
+            if self.force {
+                others.extend(self.config.stanzas.iter().map(|s| s.0.clone()));
+            }
+            others.extend(recorded);
+            let mut seen = std::collections::HashSet::new();
+            others.retain(|child| seen.insert(child.clone()));
             for child in others {
                 let mut stays = self.config.no_auto_down.iter().filter(|_| self.all);
                 if self.excludes(&child)
@@ -921,7 +929,8 @@ impl Runner<'_> {
                 let Some(state) = self.recorded(self.marker(&child)) else {
                     return false;
                 };
-                if first(&state).is_some_and(|logical| self.defined(&logical)) {
+                let logical = first(&state).or_else(|| self.force.then(|| child.clone()));
+                if logical.is_some_and(|logical| self.defined(&logical)) {
                     self.interface(&child, None, false);
                 }
             }

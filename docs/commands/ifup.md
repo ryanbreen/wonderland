@@ -28,7 +28,7 @@ An interface that is already configured is left alone, with a message. A VLAN su
 
 On SIGINT, SIGTERM, or SIGHUP, ifup waits for the command that is running, starts no other one, and records an interface that is not complete as not configured. A second signal ends the wait too. When nobody reads what ifup prints, it goes on, so the record stays right.
 
-When a command fails, ifup stops with that interface, records that it is not configured, and goes on with the next one. What the commands before it did stays, as with the original. A stanza that gives an option of its method twice, or that gives a tunnel an address which cannot work, is refused before any of its commands runs. A setting for IPv6 that [sysctl(8)](sysctl.md) refuses, or an MTU for IPv6 that is too small, or too large for the device, has its message and does not stop the interface, as with the original.
+When a command fails, ifup stops with that interface, records that it is not configured, and goes on with the next one. What the commands before it did stays, as with the original. A stanza that gives twice an option which its interface cannot do without, such as mtu for the static method of inet, or that gives a tunnel an address which cannot work, is refused before any of its commands runs. For other options, such as gateway, the first value counts, with a message, and the interface comes up. [interfaces(5)](interfaces.5.md) lists them. A setting for IPv6 that [sysctl(8)](sysctl.md) refuses, or an MTU for IPv6 that is too small, or too large for the device, has its message and does not stop the interface, as with the original.
 
 ## Options
 
@@ -69,7 +69,7 @@ When a command fails, ifup stops with that interface, records that it is not con
   Configure the interface also when it is configured already. Such an interface stays configured when a command fails, and the status is 0. As in the original, it then counts as configured by the name that was given last, also when a command of pre-up failed, and [ifdown(8)](ifdown.md) runs the commands of that one.
 
 - **`--ignore-errors`**\
-  Go on after a command that fails.
+  Go on after a command that fails, and use the first value of any option that a stanza gives twice.
 
 - **`--read-environment`**\
   Take settings from the environment, as `/etc/default/networking` has them for the boot of Debian. `EXCLUDE_INTERFACES` is a list of patterns for `-X`, with blanks between them. `VERBOSE=yes` is the same as `-v`. With `CONFIGURE_INTERFACES=no`, the commands are shown and nothing is recorded, but they run all the same, as with the original. Give `-n` to run none.

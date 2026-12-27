@@ -303,6 +303,17 @@ impl Job<'_> {
         self.note(name, &self.repeated.other);
         self.stanza.option(name)
     }
+    /// Wait for an address of IPv6. The options for that are read during the wait.
+    fn waiting(&self, action: Action) -> Action {
+        let names = match action {
+            Settle => ["dad-attempts", "dad-interval"],
+            _ => ["ll-attempts", "ll-interval"],
+        };
+        for name in names {
+            self.setting(name);
+        }
+        action
+    }
     /// A word and an option's value, if the stanza has it.
     fn with(&self, word: &str, name: &'static str) -> Vec<u8> {
         self.option(name).filter(|v| !v.is_empty()).map_or_else(Vec::new, |value| {
@@ -741,7 +752,7 @@ impl Job<'_> {
                 });
                 list.push(self.gateway(" ip -6 route replace default via ", " onlink ", true));
                 if detect {
-                    list.push(Settle);
+                    list.push(self.waiting(Settle));
                 }
                 list
             }
@@ -771,7 +782,7 @@ impl Job<'_> {
                 list.extend(forget());
                 list.push(link_up(&[]));
                 if wants_dhcp() {
-                    list.extend([LinkLocal, self.dhcp6("-1 -v -S")]);
+                    list.extend([self.waiting(LinkLocal), self.dhcp6("-1 -v -S")]);
                 }
                 list
             }
@@ -793,7 +804,8 @@ impl Job<'_> {
                     self.sysctl("autoconf", "autoconf"),
                 ];
                 list.extend(forget());
-                list.extend([link_up(&[b" ", &hardware]), LinkLocal, self.dhcp6("-v")]);
+                let wait = self.waiting(LinkLocal);
+                list.extend([link_up(&[b" ", &hardware]), wait, self.dhcp6("-v")]);
                 list
             }
             (b"inet6", b"dhcp", false) => {
@@ -990,6 +1002,27 @@ mod tests {
         let once = &[("client", "no"), ("metric", "5")];
         let twice = [&once[..], &[("client", "no"), ("metric", "6")]].concat();
         assert_eq!(trace("inet", "dhcp", &twice, true), trace("inet", "dhcp", once, true));
+    }
+
+    #[test]
+    fn an_option_of_a_wait_that_is_given_twice_is_named() {
+        for (method, names) in [("static", ["dad-attempts", "dad-interval"]), ("dhcp", ["ll-attempts", "ll-interval"])] {
+            let mut stanza = Stanza {
+                family: b"inet6".to_vec(),
+                method: method.into(),
+                ..Stanza::default()
+            };
+            stanza.add(b"address", b"2001:db8::1/64");
+            for name in names {
+                stanza.add(name.as_bytes(), b"2");
+                stanza.add(name.as_bytes(), b"3");
+            }
+            let stanza = &complete(&stanza, b"e0", &[]);
+            let job = Job { dev: b"e0", stanza, client: Client::Dhclient, all: false, vlan: None, repeated: Default::default() };
+            job.commands(true).unwrap();
+            assert_eq!(job.repeated.other.take(), names);
+            assert!(job.repeated.needed.take().is_empty());
+        }
     }
 
     #[test]

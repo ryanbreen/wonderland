@@ -3,7 +3,7 @@ use crate::{
     ask::{self, Family, Name, Reply, Rules, Server, Wait},
     talk::{self, place, say},
     text::{self, Layout, Style},
-    wire::{self, Message, Record, AXFR, IXFR, NS, PTR, SOA},
+    wire::{self, Message, Record, ANY, AXFR, IXFR, NS, PTR, SOA},
 };
 use std::{
     ffi::OsString,
@@ -59,6 +59,8 @@ struct Nslookup {
     servers: Vec<Server>,
     answered: bool,
     failed: bool,
+    /// Whether vc or novc has chosen between TCP and UDP.
+    chosen: bool,
 }
 /// What an option's word stands for: one of a few spellings, or a word that
 /// may be cut short after some letters.
@@ -118,6 +120,7 @@ impl Nslookup {
             debug: false,
             answered: false,
             failed: false,
+            chosen: false,
         })
     }
     fn set(&mut self, option: &[u8]) {
@@ -182,7 +185,7 @@ impl Nslookup {
         let on = !word.starts_with("no");
         match meaning(&word) {
             Some("all") => self.show(),
-            Some("vc" | "novc") => self.rules.tcp = on,
+            Some("vc" | "novc") => (self.rules.tcp, self.chosen) = (on, true),
             Some("recurse" | "norecurse") => self.rules.recurse = on,
             Some("search" | "nosearch" | "defname" | "nodefname") => self.use_search = on,
             Some("debug" | "nodebug") => self.debug = on,
@@ -257,6 +260,8 @@ impl Nslookup {
         let first = ty.unwrap_or(1);
         let mut passed = Vec::new();
         let mut rules = self.rules.clone();
+        // The answer to ANY is long, so the original asks for it over TCP.
+        rules.tcp |= first == ANY && !self.chosen;
         let found = rules.search(&self.servers, &names, first, |reply, name| {
             if self.debug {
                 passed.push(

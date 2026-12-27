@@ -100,17 +100,17 @@ These options are in stanzas of every method, any number of times. The commands 
 
 The programs in `/etc/network/if-pre-up.d` run after the pre-up commands, and those in `if-up.d` after the up commands. The ones in `if-down.d` run before the down commands, and those in `if-post-down.d` before the post-down commands.
 
-The environment of all of them has only these variables: `IFACE`, the device; `LOGICAL`; `ADDRFAM`, the family; `METHOD`; `CLASS`, with `--allow` or `-a`; `MODE`, start or stop; `PHASE`, pre-up, post-up, pre-down, or post-down; `VERBOSITY`, 1 with `-v`; `PATH`; and, for each option of the stanza, a variable such as `IF_ADDRESS` or `IF_DNS_SEARCH`. Any other name can be an option for the use of these programs. When a stanza has an option more than once, its variable has all values, each on a line of its own.
+The environment of all of them has only these variables: `IFACE`, the device; `LOGICAL`; `ADDRFAM`, the family; `METHOD`; `CLASS`, with `--allow` or `-a`; `MODE`, start or stop; `PHASE`, pre-up, post-up, pre-down, or post-down; `VERBOSITY`, 1 with `-v`; `PATH`; and, for each option of the stanza, a variable such as `IF_ADDRESS` or `IF_DNS_SEARCH`. Any other name can be an option for the use of these programs. When a stanza has an option more than once, its variable has all values, each on a line of its own. As with the original, the address of a static method is an exception: its value ends at the first prefix length, so with 192.0.2.5/24 and 192.0.2.6, `IF_ADDRESS` is only 192.0.2.5.
 
 ### An option given more than once
 
 A stanza can have several lines with an option that only the programs above use, such as dns-nameservers. An option of its method has one value. An option that a stanza inherits and gives again has two, and the new one does not replace the old one.
 
-[ifup(8)](ifup.md) does nothing for a stanza that gives an option of its method more than once, and the interface fails with a message that names the option. The original fails too, but only when it reaches the command that the option belongs to, so it can leave half of the interface configured.
+[ifup(8)](ifup.md) does nothing for a stanza that gives an option of its method more than once, and the interface fails with a message that names the option. With `--ignore-errors`, the first value counts, with a message. The original fails too, but only when it reaches the command that the option belongs to, so it can leave half of the interface configured.
 
 In these cases the first value counts, there is a message, and the interface comes up:
 
-- An address of the static method of inet with a prefix length, and the options privext, `accept_ra`, autoconf, dhcp, `request_prefix`, and dad-attempts of inet6, and its mtu. It comes up with the original too.
+- An address of the static method of inet with a prefix length, and the options privext, `accept_ra`, autoconf, dhcp, `request_prefix`, dad-attempts, dad-interval, ll-attempts, and ll-interval of inet6, and its mtu. It comes up with the original too.
 - gateway, metric, preferred-lifetime, and dstaddr, and the options of dhcp, bootp, ppp, and wvdial, except hwaddress. The original uses the first value too, and then says that the interface failed, though it works. After preferred-lifetime or dstaddr it adds no gateway, and with "client no" twice, it still starts dhclient with `-i`.
 
 For [ifdown(8)](ifdown.md), the first value counts.

@@ -27,6 +27,13 @@ impl Registry {
 pub const IANA: &str = "whois.iana.org";
 /// The registry of .com and .net knows little more than the registrar of a name.
 const VERISIGN: &str = "whois.verisign-grs.com";
+/// Other domains whose registry names the registrar, which the original asks next, as runs
+/// of it under every top-level domain showed. The names from the second line on are those
+/// of India in its scripts.
+const REGISTRARS: &str = "bz in info lc me mobi pr tv vc \
+xn--2scrj9c xn--3hcrj9c xn--45br5cyl xn--45brj9c xn--fpcrj9c3d xn--gecrj9c xn--h2breg3eve \
+xn--h2brj9c xn--h2brj9c8c xn--mgbbh1a xn--mgbbh1a71e xn--mgbgu82a xn--rvc1e0am3e \
+xn--s9brj9c xn--xkc2dl3a5ee0h";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
@@ -184,12 +191,17 @@ pub enum Refers {
 /// Whether to look for another server in the answer to an object. `chosen` is
 /// false for a server that the user named.
 pub fn refers(server: &str, object: &str, chosen: bool) -> Refers {
+    let registrar = || {
+        let top = object.rsplit_once('.').map(|(_, top)| top);
+        server.ends_with(".verisign-grs.com")
+            || top.is_some_and(|top| listed(REGISTRARS, top)) && !takes_flags(server)
+    };
     if server == Registry::Arin.host() && !object.contains(' ') {
         Refers::Registry
-    } else if chosen && server.ends_with(".verisign-grs.com") {
-        Refers::Registrar
     } else if server == IANA {
         Refers::Perhaps
+    } else if chosen && registrar() {
+        Refers::Registrar
     } else {
         Refers::No
     }
@@ -248,7 +260,8 @@ pub fn question(
             };
             object + end
         }
-        _ if refers(server, object, chosen) == Refers::Registrar
+        _ if chosen
+            && server.ends_with(".verisign-grs.com")
             && !object.contains([' ', '='])
             && object.matches('.').count() == 1 =>
         {

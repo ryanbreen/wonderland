@@ -275,8 +275,7 @@ impl Rules {
         // A reply that cannot be read is told about as it is.
         let fits = |m: &Message| m.broken.is_some() || asked.answered(m);
         if !tcp {
-            let socket = bu_inet::udp(to, limit).map_err(Failure::Setup)?;
-            socket.connect(to).map_err(Failure::Setup)?;
+            let socket = bu_inet::udp_to(to, limit).map_err(Failure::Setup)?;
             socket.send(q).map_err(Failure::Talk)?;
             let id = u16::from_be_bytes([q[0], q[1]]);
             let fits = |m: &Message| talk::same_opcode(m, 0) && fits(m);

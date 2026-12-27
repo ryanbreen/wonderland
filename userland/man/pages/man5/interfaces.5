@@ -155,6 +155,8 @@ or
 Any other name can be an option for the use of these programs.
 When a stanza has an option more than once, its variable has all values, each on
 a line of its own.
+As with the original, the address of a static method is an exception: its value ends at
+the first prefix length, so with 192.0.2.5/24 and 192.0.2.6, IF_ADDRESS is only 192.0.2.5.
 .SS An option given more than once
 A stanza can have several lines with an option that only the programs above use,
 such as dns\-nameservers.
@@ -165,14 +167,17 @@ not replace the old one.
 .BR ifup (8)
 does nothing for a stanza that gives an option of its method more than once, and
 the interface fails with a message that names the option.
+With
+.BR \-\-ignore\-errors ,
+the first value counts, with a message.
 The original fails too, but only when it reaches the command that the option
 belongs to, so it can leave half of the interface configured.
 .PP
 In these cases the first value counts, there is a message, and the interface comes up:
 .IP \(bu 2
 An address of the static method of inet with a prefix length, and the options
-privext, accept_ra, autoconf, dhcp, request_prefix, and dad\-attempts of inet6, and
-its mtu. It comes up with the original too.
+privext, accept_ra, autoconf, dhcp, request_prefix, dad\-attempts, dad\-interval,
+ll\-attempts, and ll\-interval of inet6, and its mtu. It comes up with the original too.
 .IP \(bu 2
 gateway, metric, preferred\-lifetime, and dstaddr, and the options of dhcp, bootp,
 ppp, and wvdial, except hwaddress. The original uses the first value too, and then
