@@ -322,8 +322,8 @@ pub fn suites(list: &[u8]) -> Option<(Vec<u16>, bool)> {
     if list == b"DEFAULT" {
         return Some((Vec::new(), false));
     }
-    let (older, is_short) = names::older_suites(list)?;
-    Some(([names::usual(Version::Tls13), older].concat(), is_short))
+    let (older, level) = names::older_suites(list)?;
+    Some(([names::usual(Version::Tls13), older].concat(), level < 2))
 }
 
 #[test]

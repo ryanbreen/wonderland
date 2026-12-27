@@ -334,7 +334,7 @@ fn refusals() {
 fn secrets_for_an_rsa_key() {
     let own = rsa();
     let (n, e) = cert::rsa_key(&own.chain).unwrap();
-    let seal = |text: &[u8]| dh::power(n, text, &e.to_be_bytes());
+    let seal = |text: &[u8]| dh::power(n, text, e);
     let secret: Vec<u8> = [&[3, 3], &[9; 46][..]].concat();
     let whole = |edit: fn(&mut Vec<u8>)| {
         let mut text = [&[0, 2], &vec![8; n.len() - 51][..], &[0], &secret].concat();

@@ -245,8 +245,8 @@ their own right:
   connections of each client, and logs in formats of your own. It stands in front of other
   servers, plain or with TLS, with groups that share the load, buffers, WebSocket, and a cache,
   looks their names up while it runs, can ask one of them whether a request may in, and knows the
-  client behind a load balancer. No connection is refused while a new configuration or
-  certificate takes over, and a wrong one changes nothing.
+  client behind a load balancer, by a field or by the PROXY protocol. No connection is refused
+  while a new configuration or certificate takes over, and a wrong one changes nothing.
 - **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from
   another authority that speaks ACME, and renews them before they end. It answers through a
   running web server or with a small one of its own. It and the original can each renew what the
@@ -367,8 +367,8 @@ either, it isn't here.
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
 | [`awk`](docs/commands/awk.md) | Tracing with `-I`, and the debugger's commands for single inner instructions. |
 | **Network** | |
-| [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
-| [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
+| [`curl`](docs/commands/curl.md) | Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
+| [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
 | [`ssh`](docs/commands/ssh.md) | Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
@@ -639,12 +639,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,588 cases. bcapture records the 14,350 marked
+The suites' manifests hold 15,617 cases. bcapture records the 14,379 marked
 `"source":"gnu"`, and the 1,238 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,945 rows, for 592 commands: 14,803 name a pinned reference
+ORACLE files hold 14,974 rows, for 592 commands: 14,832 name a pinned reference
 program (508 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,588
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,617
 cases have no ORACLE row (681 of the 1,238 marked `manual`).
 <!-- goldens: end -->
 

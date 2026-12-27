@@ -535,6 +535,54 @@ fn an_early_refusal_ends_an_upload() {
     peer.join().unwrap();
 }
 
+/// The same through a tunnel whose proxy gives no more room than what a stream begins with. So the
+/// reply arrives while the body waits.
+#[test]
+fn an_early_refusal_comes_through_a_full_tunnel() {
+    const ROOM: usize = 65535;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let proxy = format!("https://{}", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        let mut site = bu_tls::fixture::Site::default();
+        site.protocols = &[b"h2"];
+        let mut stream = bu_tls::fixture::accept(listener.accept().unwrap().0, &site).unwrap();
+        stream.read_exact(&mut [0; h2::PREFACE.len()]).unwrap();
+        let (mut block, mut out) = (Vec::new(), Vec::new());
+        h2::frame(&mut out, h2::SETTINGS, 0, 0, &[]);
+        hpack::encode(&mut block, b":status", b"200");
+        h2::headers(&mut out, 1, &block, false);
+        stream.write_all(&out).unwrap();
+        let mut count = 0;
+        while count < ROOM {
+            let next = Frame::read(&mut stream).unwrap();
+            if next.kind == h2::DATA {
+                count += next.payload.len();
+            }
+        }
+        let mut out = Vec::new();
+        let reply = b"HTTP/1.1 413 Large\r\nContent-Length: 4\r\n\r\nbig\n";
+        h2::frame(&mut out, h2::DATA, 0, 1, reply);
+        stream.write_all(&out).unwrap();
+        let _ = stream.read_to_end(&mut Vec::new());
+        count
+    });
+    let path = std::env::temp_dir().join(format!("curl-full-{}", std::process::id()));
+    std::fs::write(&path, vec![b'x'; 4 * ROOM]).unwrap();
+    let head = ["--proxy-insecure", "--proxy-http2", "-p", "-x", &proxy];
+    let rest = [
+        "-H",
+        "Expect:",
+        "-T",
+        path.to_str().unwrap(),
+        "http://h.test/",
+    ];
+    let done = curl(&[&head[..], &rest].concat());
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(done.stdout, b"big\n", "{done:?}");
+    assert_eq!(done.status.code(), Some(0));
+    assert_eq!(peer.join().unwrap(), ROOM);
+}
+
 /// A reply without a length can only end with its stream. The reference takes
 /// what came for the whole reply, and has status 0.
 #[test]
@@ -903,6 +951,29 @@ fn the_secrets_of_a_connection_go_to_a_file() {
     peer.join().unwrap();
     let (url, args, peer, _first) = taker(3);
     assert_eq!(secrets(&url, args), modern);
+    peer.join().unwrap();
+}
+
+/// A connection to a proxy with an old version of TLS is only for transfers that ask for it.
+#[test]
+fn an_old_version_to_a_proxy_is_not_for_the_next_transfer() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let proxy = format!("https://{}", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        let mut site = bu_tls::fixture::Site::default();
+        site.newest = bu_tls::Version::Tls10;
+        let accept = || bu_tls::fixture::accept(listener.accept().unwrap().0, &site);
+        // It stays open, so the next transfer could use it.
+        let mut first = accept().unwrap();
+        answer(&mut first);
+        assert!(accept().is_err());
+    });
+    let own = ["--proxy-insecure", "-x", &proxy, "--proxy-ciphers"];
+    let own = [&own[..], &["DEFAULT:@SECLEVEL=0", "http://h.test/"]].concat();
+    let next = ["--next", "-sS", "-m", "10"];
+    let done = curl(&[&["--proxy-tlsv1"], &own[..], &next, &own].concat());
+    assert_eq!(done.stdout, b"ok\n", "{done:?}");
+    assert_eq!(done.status.code(), Some(35), "{done:?}");
     peer.join().unwrap();
 }
 

@@ -5,6 +5,7 @@ use crate::{
     cache::Entry,
     caching::{Caching, Kept, Step},
     conf::*,
+    conn::is_missing,
     content::weigh,
     inner::Inner,
     listen::Address,
@@ -75,7 +76,7 @@ impl Stage {
 
 /// The largest part that is read or written at once.
 const PART: usize = 1 << 16;
-/// How much of an answer goes to a file at once.
+/// How much of a request goes out at once, and how much of an answer goes to a file.
 const TURN: u64 = 1 << 20;
 /// What came of a look for more of an answer.
 pub enum Pulled {
@@ -125,6 +126,8 @@ pub struct Relay {
     gone: usize,
     /// Whether all of the request is in there, or out.
     is_all: bool,
+    /// Whether a body in a file goes out from there.
+    uses_sendfile: bool,
     /// Whether the server gets no more of it, or has all.
     is_cut: bool,
     /// What came and was not looked at.
@@ -206,6 +209,7 @@ impl Exchange {
             tries: 0,
             is_first: true,
             is_streamed: false,
+            uses_sendfile: false,
             method,
             is_idempotent: false,
             is_head: false,
@@ -692,6 +696,8 @@ impl Relay {
         };
         self.own_body = own;
         self.is_streamed = !x.is_uploaded;
+        self.uses_sendfile =
+            settings.sendfile && !self.is_streamed && matches!(self.framing, Framing::Length(_));
         self.first = Instant::now();
     }
     /// Take a connection to the server that was chosen, and put the request into the buffer.
@@ -781,12 +787,43 @@ impl Relay {
         Failure::new(next::ERROR, level, text)
     }
 
-    /// Send what there is of the request. True means that all of it is out.
+    /// Send what there is of the request, or so much of it that other connections have their turn.
+    /// True means that all of it is out.
     fn push(&mut self, x: &mut Exchange) -> io::Result<bool> {
-        let Some(socket) = &mut self.socket else {
-            return Ok(true);
+        let mut left = match (self.uses_sendfile, self.settings.sendfile_max_chunk) {
+            (false, _) | (_, 0) => TURN as usize,
+            (true, most) => most,
         };
         loop {
+            let is_filed = self.gone == self.out.len() && self.has_filed(x);
+            let Some(socket) = &mut self.socket else {
+                return Ok(true);
+            };
+            if is_filed {
+                if let Some((file, from, to)) = x.upload.filed_part() {
+                    if left == 0 {
+                        return Ok(false);
+                    }
+                    let size = usize::try_from(to - from).unwrap_or(usize::MAX);
+                    match socket.send_file(file, from, size.min(left)) {
+                        Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                        Ok(count) => {
+                            left -= count;
+                            x.upload.skip(count as u64);
+                            self.is_all = x.upload.len() == 0;
+                            self.until = Some(Instant::now() + self.settings.proxy_send_timeout);
+                            note(x, |attempt| attempt.sent += count as u64);
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                            return Ok(false)
+                        }
+                        Err(error) if is_missing(&error) => self.uses_sendfile = false,
+                        Err(error) => return Err(error),
+                    }
+                    continue;
+                }
+            }
             // A small body goes along with the head.
             if self.out.len() - self.gone < PART / 2 && !self.is_all && !self.is_cut {
                 // What is out of a long request needs no room any more.
@@ -818,8 +855,13 @@ impl Relay {
                 let is_out = socket.flush()? || self.is_cut;
                 return Ok(is_out && (self.is_all || self.is_cut));
             }
+            // Something waits here in any case, so that the server is watched for room.
+            if left == 0 {
+                return Ok(false);
+            }
             match socket.write(&self.out[self.gone..]) {
                 Ok(count) => {
+                    left = left.saturating_sub(count);
                     self.gone += count;
                     let now = Instant::now();
                     let since = now - self.began;
@@ -896,7 +938,7 @@ impl Relay {
         if self.socket.is_none() {
             return Ok(None);
         }
-        let is_waiting = !is_sent && self.is_out();
+        let is_waiting = !is_sent && self.is_out(x);
         // Time is up for a server that did nothing, and not for one whose client does nothing.
         if is_late(self) && !is_waiting {
             let doing = if is_sent {
@@ -919,10 +961,21 @@ impl Relay {
         });
         Ok(None)
     }
-    /// Whether all that was read of the request is out.
-    fn is_out(&self) -> bool {
+    /// Whether the next part of the body goes out from its file.
+    fn has_filed(&self, x: &Exchange) -> bool {
+        let is_plain = self.socket.as_ref().is_some_and(|own| !own.is_safe());
+        self.uses_sendfile
+            && is_plain
+            && !self.is_all
+            && !self.is_cut
+            && x.upload.filed_part().is_some()
+    }
+    /// Whether all that is here of the request is out.
+    fn is_out(&self, x: &Exchange) -> bool {
         let is_flushed = |socket: &Socket| socket.flush().unwrap_or(true);
-        self.gone == self.out.len() && self.socket.as_ref().is_none_or(is_flushed)
+        self.gone == self.out.len()
+            && !self.has_filed(x)
+            && self.socket.as_ref().is_none_or(is_flushed)
     }
     /// Go on with the handshake of TLS. False means that it is not over.
     fn greet(&mut self) -> Result<bool, Failure> {
@@ -1367,7 +1420,7 @@ impl Relay {
                     }
                     self.is_paused = false;
                     self.until = until.or(Some(now + self.settings.proxy_read_timeout));
-                    let is_out = self.is_cut || self.is_out();
+                    let is_out = self.is_cut || self.is_out(x);
                     self.watch(if is_out {
                         Interest::Read
                     } else {

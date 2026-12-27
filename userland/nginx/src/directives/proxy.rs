@@ -68,7 +68,7 @@ pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
         return Err("invalid URL prefix".into());
     };
     let location = location.unwrap_or_default();
-    reader.nodes[reader.at].has_tally = false;
+    reader.nodes[reader.at].maker = None;
     reader.nodes[reader.at].pass = Some(Rc::new(Pass {
         to,
         is_safe,

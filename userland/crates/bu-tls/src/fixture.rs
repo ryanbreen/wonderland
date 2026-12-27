@@ -224,6 +224,9 @@ impl Default for Site<'_> {
 
 #[derive(Default)]
 struct Offer {
+    /// The last byte of the version, and those of an extension, if there is one.
+    minor: u8,
+    minors: Vec<u8>,
     random: Vec<u8>,
     session: Vec<u8>,
     suites: Vec<u8>,
@@ -255,7 +258,7 @@ struct Offer {
 fn offer(mut body: &[u8]) -> io::Result<Offer> {
     let mut offer = Offer::default();
     let whole = body;
-    take(&mut body, 2)?;
+    offer.minor = take(&mut body, 2)?[1];
     offer.random = take(&mut body, 32)?.to_vec();
     offer.session = vector(&mut body, 1)?.to_vec();
     offer.suites = vector(&mut body, 2)?.to_vec();
@@ -292,8 +295,9 @@ fn offer(mut body: &[u8]) -> io::Result<Offer> {
             }
             42 => offer.early = true,
             43 => {
-                let mut versions = vector(&mut val, 1)?.chunks_exact(2);
-                offer.modern = versions.any(|v| v == [3, 4]);
+                let versions = vector(&mut val, 1)?.chunks_exact(2);
+                offer.minors = versions.map(|v| v[1]).collect();
+                offer.modern = offer.minors.contains(&4);
             }
             44 => offer.cookie = vector(&mut val, 2)?.to_vec(),
             0x39 => offer.parameters = val.to_vec(),
@@ -317,13 +321,20 @@ impl Offer {
         let suite = choices.into_iter().find(|s| offered(s.id) && wanted(s));
         suite.ok_or_else(|| invalid("no suite in common"))
     }
+    /// Whether it takes this version, which is one up to 1.2.
+    fn takes(&self, version: Version) -> bool {
+        match self.minors[..] {
+            [] => version.minor() <= self.minor,
+            _ => self.minors.contains(&version.minor()),
+        }
+    }
     fn protocol(&self, site: &Site) -> Option<Vec<u8>> {
         let mut own = site.protocols.iter().map(|p| p.to_vec());
         own.find(|p| self.protocols.contains(p))
     }
 }
 fn hello(random: &[u8], session: &[u8], suite: Suite, ext: &[u8]) -> Vec<u8> {
-    let mut hello = vec![3, 3];
+    let mut hello = vec![3, suite.version.minor()];
     hello.extend(random);
     hello.extend(sized(1, session));
     hello.extend(suite.id.to_be_bytes());
@@ -418,14 +429,20 @@ impl<S: Read + Write> Write for Server<S> {
 
 /// Read the client's proof that it has the key of its certificate. The issuers
 /// that it shows stand in the order of RFC 5246 section 7.4.2.
-fn known(chain: &[Vec<u8>], modern: bool, body: &[u8], message: &[u8]) -> io::Result<()> {
+fn known(chain: &[Vec<u8>], by: Version, body: &[u8], message: &[u8]) -> io::Result<()> {
     let mut line = chain.to_vec();
     cert::line_up(&mut line);
     ensure(line == chain)?;
     let mut body = body;
+    if by < Version::Tls12 {
+        let signature = vector(&mut body, 2)?;
+        ensure(body.is_empty())?;
+        let curved = cert::group(chain).is_some();
+        return cert::proven_of_old(chain, curved, message, signature);
+    }
     let scheme = number(&mut body, 2)? as u16;
     let proof = cert::Proof {
-        modern,
+        modern: by == Version::Tls13,
         scheme,
         message,
         signature: vector(&mut body, 2)?,
@@ -448,7 +465,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
     let own = Identity::read(&own, &key()).map_err(io::Error::other)?;
     let own = site.identity.unwrap_or(&own);
     ensure(client.cookie.is_empty())?;
-    if site.newest == Version::Tls12 || !client.modern {
+    if site.newest <= Version::Tls12 || !client.modern {
         return accept_older(stream, site, own, hs, client);
     }
     let suite = client.suite(site, [AES].into_iter().chain(MODERN))?;
@@ -466,7 +483,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
             ext.extend(extension(51, &group.to_be_bytes()));
         }
         let retry = hello(&RETRY, &client.session, suite, &ext);
-        plain(&mut stream, &retry)?;
+        plain(&mut stream, 3, &retry)?;
         stream.write_all(&[20, 3, 3, 0, 1, 1])?;
         // Early data comes before the answer, and no longer counts.
         while std::mem::take(&mut ahead) {
@@ -512,7 +529,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
         Traffic::new(suite, derive(suite.bits, &secret, b"c e traffic", &hs.log))
     });
     let reply = hello(&random::<32>()?, &client.session, suite, &ext);
-    plain(&mut stream, &reply)?;
+    plain(&mut stream, 3, &reply)?;
     hs.log.extend(reply);
     let secret = kept.as_ref().map(|kept| &kept.secret[..]);
     let mut keys = Schedule::new(suite, secret, &shared, &hs.log);
@@ -579,7 +596,7 @@ pub fn accept<S: Local>(mut stream: S, site: &Site) -> io::Result<Server<S>> {
         if !chain.is_empty() {
             let verify = now(hs.next(&mut stream, Some(&mut keys.client), 15))?;
             let text = signed("client", suite.bits, &hs.log);
-            known(&chain, true, &verify[4..], &text)?;
+            known(&chain, Version::Tls13, &verify[4..], &text)?;
             hs.log.extend(verify);
             proven = true;
         }
@@ -641,10 +658,17 @@ pub(crate) fn blank(version: Version, suite: Suite) -> Session {
 
 /// The suite for a certificate, and the scheme to sign with.
 fn older_suite(site: &Site, own: &Identity, client: &Offer) -> io::Result<(Suite, u16)> {
-    let scheme = own.scheme(&client.schemes, false);
-    let scheme = scheme.ok_or_else(|| invalid("no signature scheme in common"))?;
+    let version = site.newest.min(Version::Tls12);
+    let scheme = match version {
+        // These leave no choice, which this only tells the kind of the key by.
+        Version::Tls10 | Version::Tls11 => cert::group(&own.chain).map_or(0x401, |_| 0x403),
+        _ => {
+            let scheme = own.scheme(&client.schemes, false);
+            scheme.ok_or_else(|| invalid("no signature scheme in common"))?
+        }
+    };
     let curved = cert::curved(scheme);
-    let mut fits = OLDER.to_vec();
+    let mut fits: Vec<_> = OLDER.iter().filter_map(|own| own.under(version)).collect();
     fits.retain(|suite| {
         let login = matches!(suite.by, By::Password | By::PasswordRsa);
         (suite.by == By::Ecdsa) == curved && (client.name.is_some() || !login)
@@ -658,7 +682,14 @@ fn accept_older<S: Local>(
     mut hs: Handshake,
     client: Offer,
 ) -> io::Result<Server<S>> {
-    hs.older = true;
+    let version = site.newest.min(Version::Tls12);
+    if !client.takes(version) {
+        // protocol_version
+        stream.write_all(&[21, 3, 1, 0, 2, 2, 70])?;
+        return Err(invalid("no version in common"));
+    }
+    hs.version = version;
+    let (old, minor) = (version < Version::Tls12, version.minor());
     let spare = rsa()?;
     let mut own = own;
     let mut choice = older_suite(site, own, &client);
@@ -695,14 +726,14 @@ fn accept_older<S: Local>(
     ext.extend(alpn(&protocol));
     let start = hs.log.len();
     let kept = site.keep;
-    let kept = kept.and_then(|keep| keep.find(Version::Tls12, &client.session));
+    let kept = kept.and_then(|keep| keep.find(version, &client.session));
     if let Some(kept) = kept.filter(|kept| kept.suite == suite && kept.extended == extended) {
         hs.log.extend(hello(&random, &kept.name, suite, &ext));
-        plain(&mut stream, &hs.log[start..])?;
+        plain(&mut stream, minor, &hs.log[start..])?;
         let randoms = [&random[..], &client.random].concat();
         let (mut rx, mut tx) = Traffic::older(suite, &kept.secret, &randoms, outside);
         let own = older::finished(suite.bits, &kept.secret, "server", &hs.log);
-        stream.write_all(&[20, 3, 3, 0, 1, 1])?;
+        stream.write_all(&[20, 3, minor, 0, 1, 1])?;
         let own = message(20, &own);
         tx.send(&mut stream, 22, &own)?;
         hs.log.extend(own);
@@ -720,7 +751,7 @@ fn accept_older<S: Local>(
             resumed: true,
             ahead: 0,
             group: 0,
-            version: Version::Tls12,
+            version,
             protocol,
             known: false,
         });
@@ -729,7 +760,7 @@ fn accept_older<S: Local>(
     if let Some(keep) = site.keep {
         keep.add(|name| {
             session.clone_from(&name);
-            let base = blank(Version::Tls12, suite);
+            let base = blank(version, suite);
             Ok(Session {
                 name,
                 extended,
@@ -779,19 +810,24 @@ fn accept_older<S: Local>(
     if suite.by != By::Rsa {
         let text = [&client.random[..], &random, &exchange].concat();
         if suite.by != By::Password {
-            exchange.extend(extension(scheme, &own.sign(scheme, &text)?));
+            exchange.extend(match old {
+                true => sized(2, &own.sign_of_old(&text)?),
+                false => extension(scheme, &own.sign(scheme, &text)?),
+            });
         }
         hs.log.extend(message(12, &exchange));
     }
     let asks = site.asks && suite.by != By::Password;
     if asks {
         let mut ask = vec![2, 64, 1];
-        ask.extend(sized(2, &schemes()));
+        if !old {
+            ask.extend(sized(2, &schemes()));
+        }
         ask.extend([0, 0]);
         hs.log.extend(message(13, &ask));
     }
     hs.log.extend(message(14, &[]));
-    plain(&mut stream, &hs.log[start..])?;
+    plain(&mut stream, minor, &hs.log[start..])?;
 
     let mut chain = Vec::new();
     if asks {
@@ -809,7 +845,8 @@ fn accept_older<S: Local>(
     };
     let shared = shared.ok_or_else(|| invalid("no secret from the client"))?;
     ensure(
-        body.is_empty() && (suite.by != By::Rsa || shared.len() == 48 && shared[..2] == [3, 3]),
+        body.is_empty()
+            && (suite.by != By::Rsa || shared.len() == 48 && shared[..2] == [3, client.minor]),
     )?;
     if login || matches!(suite.by, By::Rsa | By::Field) {
         group = 0;
@@ -820,7 +857,7 @@ fn accept_older<S: Local>(
     let master = older::master(bits, &shared, log, &client.random, &random);
     if !chain.is_empty() {
         let verify = now(hs.next(&mut stream, None, 15))?;
-        known(&chain, false, &verify[4..], &hs.log)?;
+        known(&chain, version, &verify[4..], &hs.log)?;
         hs.log.extend(verify);
     }
     let randoms = [&random[..], &client.random].concat();
@@ -831,7 +868,7 @@ fn accept_older<S: Local>(
     let want = older::finished(bits, &master, "client", &hs.log);
     ensure(ct_eq(&finish[4..], &want))?;
     hs.log.extend(finish);
-    stream.write_all(&[20, 3, 3, 0, 1, 1])?;
+    stream.write_all(&[20, 3, minor, 0, 1, 1])?;
     if let Some(keep) = site.keep {
         let mut list = keep.0.lock().unwrap();
         let mut own = list.iter_mut().filter(|own| own.name == session);
@@ -848,7 +885,7 @@ fn accept_older<S: Local>(
         resumed: false,
         ahead: 0,
         group,
-        version: Version::Tls12,
+        version,
         protocol,
         known: !chain.is_empty(),
     })
@@ -943,33 +980,38 @@ mod tests {
     }
 
     #[test]
-    fn every_suite_in_both_versions() {
+    fn every_suite_in_each_version() {
         let rsa = cert::tests::rsa_identity();
         let modern = MODERN.map(|suite| (suite.id, Version::Tls13, false));
         let known = |by| !matches!(by, By::Ecdsa | By::Password);
-        let older = OLDER.map(|suite| (suite.id, Version::Tls12, known(suite.by)));
-        for (id, version, rsa_key) in modern.into_iter().chain(older) {
-            for extended in [true, false] {
-                let site = Site {
-                    newest: version,
-                    suite: Some(id),
-                    protocols: &[b"one", b"two"],
-                    asks: extended,
-                    extended,
-                    identity: rsa_key.then_some(&rsa),
-                    ..Site::default()
-                };
-                let settings = Settings {
-                    protocols: &[b"three", b"two"],
-                    identity: rsa_key.then_some(&rsa),
-                    login: Some(LOGIN),
-                    ccm: true,
-                    ..Settings::default()
-                };
-                let (got, protocol, _, known) = fetch(site, settings).unwrap();
-                assert_eq!((got, protocol), (version, Some(b"two".to_vec())), "{id:x}");
-                assert_eq!(known, extended && rsa_key, "{id:x}");
-            }
+        let older = [Version::Tls12, Version::Tls11, Version::Tls10].map(|version| {
+            let own = OLDER.iter().filter_map(move |suite| suite.under(version));
+            own.map(move |suite| (suite.id, version, known(suite.by)))
+        });
+        let all: Vec<_> = MODERN.iter().chain(&OLDER).map(|suite| suite.id).collect();
+        for (id, version, rsa_key) in modern.into_iter().chain(older.into_iter().flatten()) {
+            // Half of them go without the extensions of the hello.
+            let extended = (id ^ version as u16) & 1 == 0;
+            let site = Site {
+                newest: version,
+                suite: Some(id),
+                protocols: &[b"one", b"two"],
+                asks: extended,
+                extended,
+                identity: rsa_key.then_some(&rsa),
+                ..Site::default()
+            };
+            let settings = Settings {
+                protocols: &[b"three", b"two"],
+                identity: rsa_key.then_some(&rsa),
+                login: Some(LOGIN),
+                oldest: Version::Tls10,
+                suites: &all,
+                ..Settings::default()
+            };
+            let (got, protocol, _, known) = fetch(site, settings).unwrap();
+            assert_eq!((got, protocol), (version, Some(b"two".to_vec())), "{id:x}");
+            assert_eq!(known, extended && rsa_key, "{id:x}");
         }
     }
 
@@ -1061,7 +1103,7 @@ mod tests {
             now(hs.next(&mut stream, None, 1)).unwrap();
             let suite = *OLDER.iter().find(|suite| suite.id == 0xc020).unwrap();
             let own = hello(&[7; 32], &[], suite, &extension(0xff01, &[0]));
-            plain(&mut stream, &own).unwrap();
+            plain(&mut stream, 3, &own).unwrap();
             // The alert: illegal parameter.
             assert_eq!(now(frame(&mut stream, |_| ())).unwrap().1, [2, 47]);
         });
@@ -1093,7 +1135,7 @@ mod tests {
         for version in [Version::Tls13, Version::Tls12] {
             let (id, other) = match version {
                 Version::Tls13 => ([0x1302], 0x1301),
-                Version::Tls12 => ([0xc02c], 0xc02b),
+                _ => ([0xc02c], 0xc02b),
             };
             let curve = Identity::read(&identity(), &key()).unwrap();
             let site = |newest, suite, group| Site {
@@ -1293,6 +1335,27 @@ mod tests {
             };
             assert!(fetch(site, known).is_err());
             assert!(fetch(site, only_older).is_ok());
+        }
+        // Weaker versions have to be asked for, and one with TLS 1.2 marks them too.
+        for newest in [Version::Tls11, Version::Tls10] {
+            let site = Site { newest, ..older };
+            let weak = Settings {
+                oldest: newest,
+                ..known
+            };
+            for (own, why) in [(known, Fault::Alert(70)), (only_older, Fault::Version)] {
+                let found = fetch(site, own).err().unwrap();
+                assert_eq!(Fault::of(&found), Some(why), "{found}");
+            }
+            assert_eq!(fetch(site, weak).unwrap(), (newest, None, P384, true));
+            let site = Site {
+                ending: Some(*b"DOWNGRD\x00"),
+                ..site
+            };
+            for newest in [Version::Tls13, Version::Tls12] {
+                assert!(fetch(site, Settings { newest, ..weak }).is_err());
+            }
+            assert!(fetch(site, Settings { newest, ..weak }).is_ok());
         }
     }
 

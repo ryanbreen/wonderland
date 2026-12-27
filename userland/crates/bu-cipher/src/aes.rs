@@ -288,13 +288,18 @@ fn unsub_bytes(planes: &mut Planes) {
     unmap(planes);
 }
 
-/// Apply the S-box to each byte of a key-schedule word.
+/// Apply the S-box to each byte.
+pub fn substitute(bytes: &mut [u8; 64]) {
+    let mut planes = pack(bytes);
+    sub_bytes(&mut planes);
+    *bytes = unpack(&planes);
+}
+/// The same for a key-schedule word.
 pub fn sub_word(word: u32) -> u32 {
     let mut bytes = [0u8; 64];
     bytes[..4].copy_from_slice(&word.to_le_bytes());
-    let mut planes = pack(&bytes);
-    sub_bytes(&mut planes);
-    u32::from_le_bytes(unpack(&planes)[..4].try_into().unwrap())
+    substitute(&mut bytes);
+    u32::from_le_bytes(bytes[..4].try_into().unwrap())
 }
 
 /// FIPS 197 Section 5.2 for a key of 16, 24, or 32 bytes.

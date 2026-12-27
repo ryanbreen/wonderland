@@ -28,7 +28,7 @@ pub(super) struct Priority {
 /// The words that this program has a use for, in the order in which it prefers
 /// them, with their kinds. The names of suites are made of those of the first
 /// three kinds, and `names` has those of the last two.
-const WORDS: [(&str, &str, &str); 41] = [
+const WORDS: [(&str, &str, &str); 47] = [
     ("CIPHER", "AES-256-GCM", "AES256-GCM-SHA384"),
     ("CIPHER", "CHACHA20-POLY1305", "CHACHA20-POLY1305"),
     ("CIPHER", "AES-256-CCM", "AES256-CCM"),
@@ -68,12 +68,18 @@ const WORDS: [(&str, &str, &str); 41] = [
     ("SIGN", "SIGN-RSA-SHA256", "rsa_pkcs1_sha256"),
     ("SIGN", "SIGN-RSA-SHA384", "rsa_pkcs1_sha384"),
     ("SIGN", "SIGN-RSA-SHA512", "rsa_pkcs1_sha512"),
-    // Only a string that names them adds these two.
+    // Only a string that names them adds these. All but the hashes are weak.
     ("MAC", "SHA256", "-SHA256"),
     ("MAC", "SHA384", "-SHA384"),
+    ("CIPHER", "CAMELLIA-256-CBC", "CAMELLIA256"),
+    ("CIPHER", "CAMELLIA-128-CBC", "CAMELLIA128"),
+    ("CIPHER", "AES-256-CCM-8", "AES256-CCM8"),
+    ("CIPHER", "AES-128-CCM-8", "AES128-CCM8"),
+    ("VERS", "VERS-TLS1.1", ""),
+    ("VERS", "VERS-TLS1.0", ""),
 ];
 /// How many of the words belong to NORMAL and to the words for a whole kind.
-const USUAL: usize = WORDS.len() - 2;
+const USUAL: usize = WORDS.len() - 8;
 /// The words that stand for a whole kind, and the second names of some.
 const MORE: [(&str, &str); 13] = [
     ("CIPHER-ALL", "CIPHER"),
@@ -91,10 +97,9 @@ const MORE: [(&str, &str); 13] = [
     ("SIGN-ECDSA-SECP521R1-SHA512", "SIGN-ECDSA-SHA512"),
 ];
 /// Words for what this program does not have, so they change nothing.
-const FOREIGN: &str = "AES-128-CCM-8 AES-256-CCM-8 AES-192-CBC \
-    CAMELLIA-128-CBC CAMELLIA-256-CBC CAMELLIA-128-GCM CAMELLIA-256-GCM 3DES-CBC ARCFOUR-128 \
+const FOREIGN: &str = "AES-192-CBC CAMELLIA-128-GCM CAMELLIA-256-GCM 3DES-CBC ARCFOUR-128 \
     NULL RSA-PSK RSA-EXPORT DHE-DSS PSK DHE-PSK ECDHE-PSK ANON-ECDH ANON-DH MD5 SHA512 \
-    COMP-NULL COMP-DEFLATE COMP-ALL VERS-SSL3.0 VERS-TLS1.0 VERS-TLS1.1 VERS-DTLS1.0 \
+    COMP-NULL COMP-DEFLATE COMP-ALL VERS-SSL3.0 VERS-DTLS1.0 \
     VERS-DTLS1.2 VERS-DTLS-ALL SIGN-RSA-SHA1 SIGN-RSA-SHA224 SIGN-RSA-MD5 SIGN-ECDSA-SHA1 \
     SIGN-ECDSA-SHA224 SIGN-DSA-SHA1 SIGN-DSA-SHA256 GROUP-SECP192R1 GROUP-SECP224R1 CTYPE-X509 \
     CTYPE-X.509 CTYPE-OPENPGP CTYPE-RAWPK CTYPE-ALL CTYPE-SRV-ALL CTYPE-CLI-ALL CTYPE-SRV-X.509 \
@@ -205,12 +210,21 @@ pub(super) fn read(text: &[u8]) -> Result<Priority, Refusal> {
     let new = has("VERS-TLS1.3") && has("AEAD") && !groups.is_empty();
     for cipher in of("CIPHER").iter().filter(|_| new) {
         let name = cipher.replacen("AES", "AES_", 1).replace('-', "_");
+        let name = name.replace("CCM8", "CCM_8");
         if cipher.contains('-') {
             suites.extend(known(Version::Tls13, &format!("TLS_{name}")));
         }
     }
     let new = !suites.is_empty();
-    for key in of("KX").iter().filter(|_| has("VERS-TLS1.2")) {
+    // What is between two of these counts too, as TLS can hardly leave it out.
+    let old = [
+        ("VERS-TLS1.0", Version::Tls10),
+        ("VERS-TLS1.1", Version::Tls11),
+        ("VERS-TLS1.2", Version::Tls12),
+    ];
+    let mut old = old.iter().filter(|(name, _)| has(name)).map(|own| own.1);
+    let (least, most) = (old.next(), old.next_back());
+    for key in of("KX").iter().filter(|_| least.is_some()) {
         // These need a curve, and the server of the others brings its own field.
         if key.starts_with("ECDHE") && of("GROUP-EC").is_empty() {
             continue;
@@ -236,12 +250,13 @@ pub(super) fn read(text: &[u8]) -> Result<Priority, Refusal> {
         let mut own = names::SUITES.iter();
         own.any(|own| own.1 == Version::Tls12 && own.2 == *id)
     };
+    let least = least.filter(|_| suites.iter().any(old));
     Ok(Priority {
-        oldest: match suites.iter().any(old) {
-            true => Version::Tls12,
-            false => Version::Tls13,
+        oldest: least.unwrap_or(Version::Tls13),
+        newest: match new {
+            true => Version::Tls13,
+            false => most.or(least).unwrap_or(Version::Tls12),
         },
-        newest: if new { Version::Tls13 } else { Version::Tls12 },
         suites,
         groups,
         schemes,
@@ -294,6 +309,23 @@ fn priority_strings() {
         suites("PFS:-AES-256-CBC:-AES-128-CBC")
     );
     assert!(read(b"PFS:%FORCE_SESSION_HASH").unwrap().extended);
+    // Those before TLS 1.2, Camellia, and short tags take their names.
+    let range = |text: &str| read(text.as_bytes()).map(|found| (found.oldest, found.newest));
+    let (first, second, third) = (Version::Tls10, Version::Tls11, Version::Tls12);
+    assert_eq!(
+        range("NORMAL:-VERS-ALL:+VERS-ALL"),
+        Ok((third, Version::Tls13))
+    );
+    assert_eq!(range("NORMAL:+VERS-TLS1.0"), Ok((first, Version::Tls13)));
+    let own = "NORMAL:-VERS-ALL:+VERS-TLS1.1:+VERS-TLS1.0";
+    assert_eq!(range(own), Ok((first, second)));
+    assert_eq!(range(&format!("{own}:-VERS-TLS1.0")), Ok((second, second)));
+    assert_eq!(range(&format!("{own}:-VERS-ALL")), Err(Refusal::Empty));
+    let own = "NORMAL:-CIPHER-ALL:+CAMELLIA-256-CBC:+CAMELLIA-128-CBC";
+    assert_eq!(suites(own), Ok(vec![0x84, 0x41, 0x88, 0x45]));
+    let own = "NORMAL:-CIPHER-ALL:+AES-256-CCM-8:+AES-128-CCM-8";
+    let short = [0x1305, 0xc0af, 0xc0ae, 0xc0a1, 0xc0a0, 0xc0a3, 0xc0a2];
+    assert_eq!(suites(own), Ok(short.to_vec()));
     for text in [
         "",
         "NORMAL:",

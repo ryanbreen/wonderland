@@ -7,6 +7,7 @@ use std::io;
 // Safe, portable portions of Breenix's FIPS 197 and RFC 8439
 // implementations, kept self-contained for the portable core.
 pub mod aes;
+pub mod camellia;
 pub mod ccm;
 pub mod chacha;
 pub mod der;
@@ -46,8 +47,15 @@ pub fn random<const N: usize>() -> io::Result<[u8; N]> {
     }
     Ok(key)
 }
+/// The bits of an MD5 and a SHA-1 one after the other, which is the hash of TLS before 1.2.
+pub const PAIR: usize = 128 + 160;
+/// A hash of SHA-2, or an old one: MD5 with 128 bits, SHA-1 with 160, or both.
 pub fn hash(bits: usize, bytes: &[u8]) -> Vec<u8> {
+    if bits == PAIR {
+        return [hash(128, bytes), hash(160, bytes)].concat();
+    }
     let (name, length) = match bits {
+        128 => ("md5", None),
         160 => ("sha1", None),
         _ => ("sha2", Some(bits)),
     };

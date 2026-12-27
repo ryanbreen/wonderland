@@ -55,10 +55,7 @@ pub fn set_real_ip_from(reader: &mut Reader<'_>, source: &Source, words: Words<'
 pub fn real_ip_header(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let name = "real_ip_header";
     let header = match words[0].to_ascii_lowercase() {
-        word if word == b"proxy_protocol" => {
-            let text = format!("the \"proxy_protocol\" value of \"{name}\" is not supported");
-            return Err(text.into());
-        }
+        word if word == b"proxy_protocol" => RealHeader::Proxied,
         word if word == b"x-forwarded-for" => RealHeader::Forwarded,
         word => RealHeader::Named(word),
     };

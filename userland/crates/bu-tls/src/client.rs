@@ -108,10 +108,24 @@ pub struct Grounds {
     pub revoked: Option<Revocations>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Version {
+    /// The first two are weak, so they are only for a user who names them.
+    Tls10,
+    Tls11,
     Tls12,
+    #[default]
     Tls13,
+}
+impl Version {
+    /// The last byte of what stands for it on the wire. TLS 1.3 says that it is 1.2 there.
+    pub(super) fn minor(self) -> u8 {
+        match self {
+            Self::Tls10 => 1,
+            Self::Tls11 => 2,
+            Self::Tls12 | Self::Tls13 => 3,
+        }
+    }
 }
 
 /// What a connection asks for and accepts.
@@ -170,18 +184,20 @@ pub struct Settings<'a> {
 }
 pub type Login<'a> = (&'a [u8], &'a [u8]);
 impl Settings<'_> {
-    /// The suites of TLS 1.2 to offer.
+    /// The suites of TLS up to 1.2 to offer.
     pub(super) fn older(&self) -> impl Iterator<Item = &'static Suite> + '_ {
-        let older = OLDER.iter().filter(|_| self.oldest == Version::Tls12);
-        older.filter(|suite| {
+        let older = OLDER.iter().filter(|_| self.oldest <= Version::Tls12);
+        let newest = self.newest.min(Version::Tls12);
+        older.filter(move |suite| {
             let login = matches!(suite.by, By::Password | By::PasswordRsa);
-            self.takes(suite.id) && (self.login.is_some() || !login)
+            let fits = self.takes(suite.id) && (self.login.is_some() || !login);
+            fits && suite.under(newest).is_some()
         })
     }
     /// Whether a server can choose a suite with this number.
     pub(super) fn takes(&self, id: u16) -> bool {
         match self.suites.is_empty() {
-            true => self.ccm || names::common(id),
+            true => names::common(id, self.ccm),
             false => self.suites.contains(&id),
         }
     }
@@ -346,7 +362,7 @@ impl<S: Read + Write> Client<S> {
     /// goes out is written at once, so the stream has to take it even if it cannot send it yet.
     pub async fn begin(mut stream: S, host: &[u8], settings: &Settings<'_>) -> io::Result<Self> {
         let mut hs = Handshake {
-            older: settings.newest == Version::Tls12,
+            version: settings.newest,
             watch: settings.watch.cloned(),
             ..Handshake::default()
         };
@@ -374,18 +390,22 @@ impl<S: Read + Write> Client<S> {
         if groups.is_empty() && settings.newest == Version::Tls13 {
             return Err(Fault::NoGroup.into());
         }
-        if schemes.is_empty() {
+        // TLS before 1.2 has no names for them.
+        if schemes.is_empty() && settings.newest >= Version::Tls12 {
             return Err(Fault::NoScheme.into());
         }
         let modern = settings.newest == Version::Tls13;
-        let older = settings.oldest == Version::Tls12;
+        let older = settings.oldest <= Version::Tls12;
         let kept = settings.session.filter(|kept| {
             let same = |suite: &Suite| suite.bits == kept.suite.bits;
             let mut own = MODERN.iter().filter(|suite| settings.takes(suite.id));
             kept.fresh()
                 && match kept.version {
-                    Version::Tls12 => older && settings.takes(kept.suite.id),
                     Version::Tls13 => modern && own.any(same),
+                    own => {
+                        let fits = settings.oldest <= own && own <= settings.newest;
+                        fits && settings.takes(kept.suite.id)
+                    }
                 }
         });
         let ticket = kept.filter(|kept| kept.version == Version::Tls13);
@@ -425,7 +445,7 @@ impl<S: Read + Write> Client<S> {
             groups: &groups,
             schemes: &schemes,
             session: match kept {
-                Some(kept) if kept.version == Version::Tls12 => kept.name.clone(),
+                Some(kept) if kept.version < Version::Tls13 => kept.name.clone(),
                 _ if modern => random::<32>()?.to_vec(),
                 _ => Vec::new(),
             },
@@ -465,10 +485,17 @@ impl<S: Read + Write> Client<S> {
             if !offer.older {
                 return Err(invalid("the server has no TLS 1.3"));
             }
-            // RFC 8446 section 4.1.3: a server with TLS 1.3 says so here, so
-            // no one in between can take the newer version away.
+            if reply.version < settings.oldest {
+                return Err(Fault::Version.into());
+            }
+            ensure(reply.version <= settings.newest)?;
+            // RFC 8446 section 4.1.3: a server with TLS 1.3, or with 1.2, says so
+            // here, so no one in between can take the newer version away.
             let mark = &reply.random[24..];
-            if offer.modern && (mark == b"DOWNGRD\x01" || mark == b"DOWNGRD\x00") {
+            let newer = reply.version < Version::Tls12 && settings.newest >= Version::Tls12;
+            if offer.modern && mark == b"DOWNGRD\x01"
+                || (offer.modern || newer) && mark == b"DOWNGRD\x00"
+            {
                 return Err(invalid("someone lowered the TLS version"));
             }
             let raw = hello.clone();
@@ -662,14 +689,14 @@ impl<S: Read + Write> Client<S> {
         hs.log.extend(&ee);
         Ok((protocol, seen.contains(&42)))
     }
-    /// Tell the watch of the session of TLS 1.2 that began here, once the caller
+    /// Tell the watch of the session of TLS up to 1.2 that began here, once the caller
     /// accepts the server. Its next connection does not have the status of the
     /// certificate to look at, so a session that the caller refused must not go
     /// on. The tickets of TLS 1.3 only come as the caller reads.
     pub fn keep(&self) {
         let new = !self.resumed && !self.session.name.is_empty();
         if let Some(watch) = &self.watch {
-            if new && self.session.version == Version::Tls12 {
+            if new && self.session.version < Version::Tls13 {
                 watch.session(self.session.clone());
             }
         }
@@ -802,11 +829,6 @@ impl<S: Read + Write> Client<S> {
                     self.rx.tell(false, Piece::Message, &self.post[..n]);
                     let session = &self.met.session;
                     match (session.version, self.post[0]) {
-                        // HelloRequest. This client declines to renegotiate
-                        // (RFC 5246 section 7.2.2).
-                        (Version::Tls12, 0) if n == 4 => {
-                            self.tx.send(&mut self.stream, 21, &[1, 100])?;
-                        }
                         (Version::Tls13, 4) => {
                             let bits = session.suite.bits;
                             let secret = &session.secret;
@@ -826,6 +848,14 @@ impl<S: Read + Write> Client<S> {
                                 self.update()?;
                             }
                         }
+                        (Version::Tls13, _) => {
+                            return Err(invalid("unexpected post-handshake message"));
+                        }
+                        // HelloRequest. This client declines to renegotiate
+                        // (RFC 5246 section 7.2.2).
+                        (_, 0) if n == 4 => {
+                            self.tx.send(&mut self.stream, 21, &[1, 100])?;
+                        }
                         _ => return Err(invalid("unexpected post-handshake message")),
                     }
                     self.post.drain(..n);
@@ -834,10 +864,10 @@ impl<S: Read + Write> Client<S> {
             23 if self.post.is_empty() => self.plain = own,
             21 if self.post.is_empty() => match data[..] {
                 [1 | 2, 0] => self.closed = true,
-                // user_canceled, which a close follows, and in TLS 1.2 any
+                // user_canceled, which a close follows, and up to TLS 1.2 any
                 // other warning.
                 [1, 90] => {}
-                [1, _] if self.session.version == Version::Tls12 => {}
+                [1, _] if self.session.version < Version::Tls13 => {}
                 _ => return Err(alert(data)),
             },
             _ => return Err(invalid("unexpected TLS record")),

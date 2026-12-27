@@ -270,7 +270,7 @@ impl Authority {
         let signature = pem::decode_url(&signature).unwrap_or_default();
         let message = format!("{header}.{payload}");
         // The exponent of every key that the clients make.
-        if !Key::Rsa(&modulus, 65537).verifies(Algorithm::Pkcs1(256), message.as_bytes(), &signature) {
+        if !Key::Rsa(&modulus, &[1, 0, 1]).verifies(Algorithm::Pkcs1(256), message.as_bytes(), &signature) {
             return Err(bad("The signature is wrong"));
         }
         let content = if payload.is_empty() { Some(Json::Null) } else { open(&payload) };
