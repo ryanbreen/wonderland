@@ -50,7 +50,7 @@ numberofpasswordprompts 3
 serveralivecountmax 3
 serveraliveinterval 0
 requiredrsasize 1024
-obscurekeystroketiming no
+obscurekeystroketiming yes
 bindaddress 10.0.0.1
 bindinterface eth0
 ciphers aes128-ctr

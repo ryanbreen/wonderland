@@ -11,5 +11,6 @@ their goldens come from runs of the reference by hand. `ORACLE` says so in each 
 
 A case cannot reach a server. `side_by_side.py` runs whole sessions, by hand and in a
 container: it makes a server, accounts, and keys for the test, and prints what a user sees.
-Its transcripts with Debian's ssh and with ours are to be the same. The unit tests of
+Its transcripts with Debian's ssh and with ours are to be the same. The scene `passphrases` needs
+[bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) in `/usr/local/bin`, owned by root. The unit tests of
 `ssh` hold the rules of trust in hosts, the configuration file, and the escape keys.

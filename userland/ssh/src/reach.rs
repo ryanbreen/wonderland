@@ -39,7 +39,6 @@ pub struct Peer {
 }
 impl Peer {
     /// One that nothing is known about.
-    #[cfg(test)]
     pub fn unknown() -> Self {
         Self {
             address: None,

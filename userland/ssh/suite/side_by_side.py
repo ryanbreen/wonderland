@@ -64,11 +64,13 @@ class Lab:
         sh("ssh-keygen", "-q", "-t", "ecdsa", "-b", 521, "-N", "", "-C", "p521", "-f", KEYS / "p521")
         sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "other", "-f", KEYS / "other")
         sh("ssh-keygen", "-q", "-t", "rsa", "-b", 2048, "-m", "PEM", "-N", "open sesame", "-C", "locked", "-f", KEYS / "locked")
+        for kind, cipher in (("ed25519", "aes256-ctr"), ("rsa", "aes256-gcm@openssh.com")):
+            sh("ssh-keygen", "-q", "-t", kind, "-Z", cipher, "-N", "open sesame", "-C", "sealed", "-f", KEYS / f"sealed_{kind}")
         sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "ca", "-f", KEYS / "ca")
         sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "certified", "-f", KEYS / "certified")
         sh("ssh-keygen", "-q", "-s", KEYS / "ca", "-I", "una", "-n", "una", KEYS / "certified.pub")
         sh("ssh-keygen", "-q", "-s", KEYS / "ca", "-h", "-I", "host", "-n", "certhost", KEYS / "host_ed25519.pub")
-        lets = [(KEYS / f"{k}.pub").read_text() for k in ("ed25519", "ecdsa", "rsa", "p384", "p521", "locked")]
+        lets = [(KEYS / f"{k}.pub").read_text() for k in ("ed25519", "ecdsa", "rsa", "p384", "p521", "locked", "sealed_ed25519", "sealed_rsa")]
         for user in ("una", "ben"):
             home = Path("/home") / user / ".ssh"
             home.mkdir(mode=0o700)
@@ -135,6 +137,15 @@ class Lab:
             self.show(words, status, out, err)
         return status, out, err
 
+    def share(self, *words, **more):
+        """The same for an ssh that can leave another one in the background, which keeps what this
+        one writes to: that is a file."""
+        env = {"PATH": os.environ["PATH"], "HOME": "/root", "USER": "root", **more.pop("env", {})}
+        with open(HOME / "out", "w+b") as out, open(HOME / "err", "w+b") as err:
+            done = subprocess.run(self.words(words), stdout=out, stderr=err, env=env, start_new_session=True, **{"timeout": 30, "input": b"", **more})
+            texts = [(HOME / name).read_bytes() for name in ("out", "err")]
+        self.show(words, done.returncode, *texts)
+
     def type(self, *words, keys=(), size=(24, 80), env=None, limit=20, act=None, quiet=False):
         """Run it on a terminal of its own. `keys` has pairs: a text to wait for, and what to type
         then."""
@@ -191,6 +202,8 @@ def clean(text):
     text = re.sub(r"SHA256:[A-Za-z0-9+/]{43}", "SHA256:X", text)
     text = re.sub(r"MD5(:[0-9a-f]{2}){16}", "MD5:X", text)
     text = re.sub(r"Allocated port \d+", "Allocated port N", text)
+    text = re.sub(r"pid=\d+", "pid=N", text)
+    text = re.sub(r"Port=\d+", "Port=N", text)
     return text
 
 
@@ -374,6 +387,39 @@ def logins(lab):
 
 
 @scene
+def passphrases(lab):
+    """Keys in OpenSSH's own format. Ours needs the program bcrypt-pbkdf in PATH for them."""
+    base = ("-p", PORT, "-l", "una", "127.0.0.1", "echo in")
+    alone = HOME / "alone"
+    shutil.copy(KEYS / "sealed_ed25519", alone)
+    foreign = HOME / "foreign"
+    foreign.unlink(missing_ok=True)
+    sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "open sesame", "-C", "foreign", "-f", foreign)
+    for name in (KEYS / "sealed_ed25519", KEYS / "sealed_rsa", alone):
+        lab.type("-i", name, *base, keys=[("': ", "open sesame\r")])
+    for typed in (("x", "open sesame"), ("x", "y", "z"), ("",), ("x", "")):
+        keys = [*[("': ", one + "\r") for one in typed], ("password: ", "una-pw\r")]
+        lab.type("-i", KEYS / "sealed_ed25519", *base, keys=keys)
+    lab.type("-o", "NumberOfPasswordPrompts=1", "-i", alone, *base, keys=[("': ", "x\r"), ("password: ", "una-pw\r")])
+    lab.type("-i", KEYS / "sealed_ed25519", "-i", KEYS / "sealed_rsa", *base, keys=[("': ", "x\r"), ("': ", "x\r"), ("': ", "x\r"), ("': ", "open sesame\r")])
+    lab.type("-i", KEYS / "sealed_ed25519", *base, keys=[("': ", "\x04"), ("password: ", "una-pw\r")])
+    lab.type("-i", KEYS / "sealed_ed25519", *base, keys=[("': ", "\x03")])
+    # The server does not want this one, so that nobody has to open it.
+    lab.type("-i", foreign, *base, keys=[("password: ", "una-pw\r")])
+    lab.run("-o", "BatchMode=yes", "-i", KEYS / "sealed_ed25519", *base)
+    lab.run("-i", KEYS / "sealed_ed25519", *base)
+    ask = HOME / "askpass"
+    ask.write_text("#!/bin/sh\necho \"$1\" >&2\necho open sesame\n")
+    ask.chmod(0o755)
+    lab.run("-i", KEYS / "sealed_ed25519", *base, env={"SSH_ASKPASS": str(ask), "SSH_ASKPASS_REQUIRE": "force"})
+    lab.run("-i", KEYS / "sealed_ed25519", *base, env={"SSH_ASKPASS": "/bin/false", "SSH_ASKPASS_REQUIRE": "force"})
+    lines = alone.read_text().split("\n")
+    lines[4] = lines[4][:20] + ("B" if lines[4][20] == "A" else "A") + lines[4][21:]
+    alone.write_text("\n".join(lines))
+    lab.type("-o", "NumberOfPasswordPrompts=1", "-i", alone, *base, keys=[("': ", "open sesame\r"), ("password: ", "una-pw\r")])
+
+
+@scene
 def unreachable(lab):
     lab.run("-p", 9, "127.0.0.1", "true")
     lab.run("nowhere.invalid", "true")
@@ -439,7 +485,8 @@ def get(port, host="127.0.0.1", say=b"", family=socket.AF_INET, first=None):
 
 class Echo:
     """A place to reach: it says its name, and then what it got."""
-    def __init__(self, port):
+    def __init__(self, port, name=b"echo:"):
+        self.name = name
         self.ear = socket.create_server(("127.0.0.1", port))
         threading.Thread(target=self.go, daemon=True).start()
 
@@ -452,13 +499,14 @@ class Echo:
             got = b""
             while more := peer.recv(65536):
                 got += more
-            peer.sendall(b"echo:" + got)
+            peer.sendall(self.name + got)
             peer.close()
 
 
 @scene
 def forwards(lab):
     Echo(2400)
+    Echo(2401, bytes(3_900_000))
 
     def with_client(words, use):
         words = [*words, *TO]
@@ -483,6 +531,15 @@ def forwards(lab):
     with_client(["-N", "-L", f"{HOME}/s1:127.0.0.1:2400"], lambda: 0)
     with_client(["-N", "-R", "2411:127.0.0.1:2400"], lambda: get(2411, say=b"remote"))
     with_client(["-N", "-R", "2411:127.0.0.1:2400"], lambda: get(2411, say=big) == b"echo:" + big)
+    def late(port):
+        """Read once the other side has sent all, and has gone."""
+        with socket.create_connection(("127.0.0.1", port)) as peer:
+            peer.shutdown(socket.SHUT_WR)
+            time.sleep(1)
+            return sum(iter(lambda: len(peer.recv(65536)), 0))
+
+    with_client(["-N", "-R", "2411:127.0.0.1:2401"], lambda: late(2411))
+    with_client(["-N", "-L", "2410:127.0.0.1:2401"], lambda: late(2410))
     with_client(["-N", "-R", "2222:127.0.0.1:2400"], lambda: 0)
     with_client(["-N", "-o", "ExitOnForwardFailure=yes", "-R", "2222:127.0.0.1:2400"], lambda: 0)
     with_client(["-N", "-L", "2400:127.0.0.1:2400"], lambda: 0)
@@ -536,6 +593,143 @@ Host far
     words = lab.words(["-f", "-o", "ExitOnForwardFailure=yes", "-L", "2414:127.0.0.1:2400", *TO, "sleep 1"])
     print("  = ", subprocess.run(words, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode)
     print("  got", get(2414, say=b"fork"))
+
+
+@scene
+def shares(lab):
+    """Several sessions on one connection."""
+    Echo(2430)
+    path = HOME / "shared"
+    ask, asked = HOME / "confirm", HOME / "asked"
+    ask.write_text(f'#!/bin/sh\necho "$SSH_ASKPASS_PROMPT: $1" >> {asked}\necho $ANSWER\n')
+    ask.chmod(0o755)
+    use = ("-S", path)
+
+    def there():
+        print("  socket", oct(path.stat().st_mode) if path.exists() else None)
+
+    def order(what, *words):
+        lab.share(*use, "-O", what, *words, *TO)
+
+    def reach(port):
+        try:
+            print("  got", get(port, say=b"x"))
+        except OSError as why:
+            print("  got", type(why).__name__)
+
+    def start(*words):
+        return subprocess.Popen(lab.words(words), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+
+    order("check")
+    lab.share("-O", "check", *TO)
+    lab.share(*use, "-O", "nothing", *TO)
+    lab.share(*use, *TO, "echo alone")
+    lab.share("-M", *use, "-f", "-N", *TO)
+    there()
+    order("check")
+    lab.share(*use, *TO, "echo in; echo err >&2; exit 7")
+    lab.share(*use, *TO, "cat", input=b"through")
+    lab.share(*use, *TO, "kill -9 $$")
+    lab.share(*use, "-n", *TO, "cat; echo end", input=b"lost")
+    lab.share("-M", *use, *TO, "echo second")
+    lab.type(*use, "-t", *TO, "stty size; echo $TERM; exit 6", size=(33, 101))
+    prompt = ("-t", *TO, "PS1='> ' exec bash --norc --noprofile")
+    lab.type(*use, *prompt, keys=[("> ", "sleep 100\r"), ("100", "\x03"), ("> ", "exit 1\r")])
+    lab.type(*use, *prompt, keys=[("> ", "\r"), ("> ", "~."), ])
+    for escape in "?CR&v\x1a":
+        lab.type(*use, *prompt, keys=[("> ", "\r"), ("> ", "~" + escape), ("", "\r"), ("> ", "exit\r")])
+    data = os.urandom(20_000_000)
+    several = []
+    for _ in range(3):
+        one = threading.Thread(target=lambda: several.append(subprocess.run(lab.words([*use, *TO, "cat"]), input=data, stdout=subprocess.PIPE).stdout == data))
+        one.start()
+    gone = start(*use, *TO, "cat /dev/zero")
+    time.sleep(0.5)
+    gone.kill()
+    gone.communicate()
+    while threading.active_count() > 1 and len(several) < 3:
+        time.sleep(0.1)
+    print("  at once", several)
+    full = [start(*use, *TO, "sleep 1.5") for _ in range(10)]
+    time.sleep(0.8)
+    lab.share(*use, *TO, "echo one too many")
+    for one in full:
+        one.communicate()
+
+    local, remote = ("-L", "2431:127.0.0.1:2430"), ("-R", "2432:127.0.0.1:2430")
+    for one, port in ((local, 2431), (remote, 2432)):
+        for what in ("forward", "forward", "cancel", "cancel"):
+            order(what, *one)
+            reach(port)
+    order("forward", "-R", "2222:127.0.0.1:2430")
+    order("forward", "-D", "2433")
+    order("cancel", "-D", "2433")
+    lab.share(*use, *local, *TO, "echo with")
+    reach(2431)
+    lab.share(*use, *remote, "-N", *TO)
+    reach(2432)
+    lab.share(*use, "-W", "127.0.0.1:2430", *TO, input=b"straight")
+    lab.share(*use, "-W", "127.0.0.1:1", *TO)
+    order("stop")
+    there()
+    order("check")
+
+    lab.share("-M", *use, "-f", "-N", *TO)
+    one = start(*use, *TO, "echo go; sleep 5")
+    time.sleep(0.5)
+    order("exit")
+    print("  other", one.communicate(), one.returncode)
+    there()
+
+    # What the settings of the second one say counts too.
+    agent = sh("ssh-agent", "-s").decode()
+    sock, pid = re.search("SSH_AUTH_SOCK=([^;]+)", agent)[1], int(re.search(r"PID=(\d+)", agent)[1])
+    lab.share("-A", "-M", *use, "-f", "-N", *TO, env={"SSH_AUTH_SOCK": sock})
+    for more in (("-a",), (), ("-A",)):
+        lab.share(*use, *more, *TO, "echo agent${SSH_AUTH_SOCK:+ is there}")
+    for one in (("-R", "2222:127.0.0.1:1"), ("-L", "2222:127.0.0.1:1")):
+        for words in ((*TO, "echo ran"), ("-o", "ExitOnForwardFailure=yes", *TO, "echo ran"), ("-o", "ExitOnForwardFailure=yes", "-N", *TO)):
+            lab.share(*use, *one, *words)
+    order("exit")
+    os.kill(pid, signal.SIGTERM)
+    for signal_ in (None, signal.SIGTERM, signal.SIGKILL):
+        master = start("-M", *use, *TO, "sleep 1")
+        time.sleep(0.5)
+        one = start(*use, *TO, "sleep 1.5; echo longer; exit 2")
+        time.sleep(0.2)
+        if signal_:
+            master.send_signal(signal_)
+        print("  other", one.communicate(), one.returncode, "master", master.communicate(), master.returncode)
+        there()
+    for mode in ("no", "yes", "auto"):
+        lab.share("-o", f"ControlMaster={mode}", *use, *TO, "echo stale")
+        there()
+
+    auto = ("-o", "ControlMaster=auto", *use)
+    stays = (*auto, "-o", "ControlPersist=2")
+    lab.share(*stays, *TO, "echo one; exit 4")
+    there()
+    lab.share(*stays, *TO, "echo two")
+    time.sleep(1.2)
+    there()
+    time.sleep(2.5)
+    there()
+    lab.type(*stays, "-t", *TO, "echo tty; exit 3")
+    there()
+    order("exit")
+    for words in (("-N", "-f"), ("-N",), ("-f",)):
+        lab.share(*auto, "-o", "ControlPersist=yes", *words, *TO, *(["true"] if "-N" not in words else []))
+        order("check")
+        order("exit")
+    for answer in ("yes", "no", ""):
+        asked.write_text("")
+        lab.share("-M", "-M", *use, "-f", "-N", *TO, env={"SSH_ASKPASS": str(ask), "SSH_ASKPASS_REQUIRE": "force", "ANSWER": answer})
+        lab.share(*use, *TO, "echo may")
+        lab.share(*use, "-W", "127.0.0.1:2430", *TO, input=b"straight")
+        order("forward", *local)
+        order("exit")
+        print("  asked", asked.read_text())
+    lab.run("-S", HOME / ("x" * 120), *TO, "echo long")
 
 
 @scene
@@ -609,6 +803,44 @@ def mishaps(lab):
         client.terminate()
         print(" ", clean(client.communicate()[1].decode()))
 
+
+@scene
+def rhythm(lab):
+    """What someone on the way sees while one key is typed."""
+    ear = socket.create_server(("127.0.0.1", 0))
+    seen = []
+
+    def relay():
+        near = ear.accept()[0]
+        far = socket.create_connection(("127.0.0.1", PORT))
+        while True:
+            for one in select.select([near, far], [], [])[0]:
+                data = one.recv(65536)
+                if not data:
+                    near.close()
+                    far.close()
+                    return
+                seen.append((one is near, len(data)))
+                (far if one is near else near).sendall(data)
+
+    def press(pid, master):
+        time.sleep(0.5)
+        seen.clear()
+        os.write(master, b"a")
+        time.sleep(4)
+        for near, name in ((True, "to"), (False, "from")):
+            sizes = [size for side, size in seen if side == near]
+            many = len(sizes) if len(sizes) < 8 else "many"
+            print(f"  {many} {name} the server, lengths {sorted(set(sizes))}")
+        os.write(master, b"\x04\x04")
+
+    # The first cipher of the usual lists is not the same.
+    use = ("-t", "-c", "aes256-gcm@openssh.com", "-o", "HostKeyAlias=[127.0.0.1]:2222", "-l", "una", "-i", KEYS / "ed25519")
+    for value in ("yes", "interval:80", "no"):
+        there = threading.Thread(target=relay)
+        there.start()
+        lab.type("-o", f"ObscureKeystrokeTiming={value}", *use, "-o", f"Port={ear.getsockname()[1]}", "127.0.0.1", "echo ready; cat", keys=[("ready", press)], quiet=True)
+        there.join()
 
 @scene
 def algorithms(lab):
