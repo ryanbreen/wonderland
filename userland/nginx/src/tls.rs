@@ -461,9 +461,11 @@ pub fn longest<'a>(all: impl Iterator<Item = &'a Rc<Settings>>) -> Duration {
 pub fn guard() -> io::Result<()> {
     bu_sys::shell::set_limit(bu_sys::shell::Limit::Core, [Some(0); 2])?;
     match bu_sys::privilege::set_dumpable(false) {
-        // Only Linux has such a call. Breenix writes no core files, and has nothing that shows
-        // one process the memory of another.
-        Err(error) if !cfg!(target_os = "linux") && error.kind() == io::ErrorKind::Unsupported => {
+        // Only these have such a call.
+        Err(error)
+            if !cfg!(any(target_os = "linux", target_os = "breenix"))
+                && error.kind() == io::ErrorKind::Unsupported =>
+        {
             Ok(())
         }
         result => result,

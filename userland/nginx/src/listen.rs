@@ -344,8 +344,10 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
                 continue;
             }
             ("bind", None) => (),
-            // Only Linux has a call for either.
-            ("deferred", None) | ("fastopen", Some(_)) if !cfg!(target_os = "linux") => {
+            // Only these have a call for either.
+            ("deferred", None) | ("fastopen", Some(_))
+                if !cfg!(any(target_os = "linux", target_os = "breenix")) =>
+            {
                 return Err(format!(
                     "the \"{name}\" parameter of the \"listen\" directive is not supported on this platform"
                 ));
@@ -519,10 +521,12 @@ pub fn open(
 }
 
 fn backlog(options: &Options) -> i32 {
-    options.backlog.unwrap_or(match cfg!(target_os = "linux") {
-        true => 511,
-        false => -1,
-    })
+    options.backlog.unwrap_or(
+        match cfg!(any(target_os = "linux", target_os = "breenix")) {
+            true => 511,
+            false => -1,
+        },
+    )
 }
 fn bind(
     address: &Address,
@@ -588,7 +592,7 @@ fn prepare(fd: &OwnedFd, address: SocketAddr, options: &Options) -> io::Result<(
             }
         }
     }
-    if options.deferred && cfg!(target_os = "linux") {
+    if options.deferred {
         socket::set_bytes(fd.as_fd(), DEFER.0, DEFER.1, &1i32.to_ne_bytes())?;
     }
     if let Some(length) = options.fast_open {

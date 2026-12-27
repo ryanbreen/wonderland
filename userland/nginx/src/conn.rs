@@ -664,7 +664,7 @@ impl Connection {
     }
     /// Keep the end of the data back until there is more, or let it go: TCP_CORK of tcp(7).
     fn cork(&mut self, is_on: bool) {
-        if cfg!(target_os = "linux") {
+        if cfg!(any(target_os = "linux", target_os = "breenix")) {
             let on = i32::from(is_on).to_ne_bytes();
             let _ = socket::set_bytes(self.stream.fd(), 6, 3, &on);
             self.is_corked = is_on;
