@@ -18,7 +18,13 @@ fn merge(typed: &Options, lineage: &Lineage) -> Options {
     let mut options = typed.clone();
     for (key, item) in lineage.conf.all(OPTIONS) {
         let spec = crate::options::SPECS.iter().find(|spec| spec.key == key);
-        let Some(spec) = spec.filter(|spec| !typed.given(spec.key)) else {
+        // Of the two kinds of profile, only one counts.
+        let other = match key {
+            "preferred_profile" => "required_profile",
+            "required_profile" => "preferred_profile",
+            key => key,
+        };
+        let Some(spec) = spec.filter(|_| !typed.given(key) && !typed.given(other)) else {
             continue;
         };
         let text = item.list().join(",");
@@ -42,8 +48,11 @@ fn merge(typed: &Options, lineage: &Lineage) -> Options {
         };
         options.set(spec.key, value);
     }
-    if typed.webroots.is_empty() && typed.folders.is_empty() {
-        options.folders = lineage.folders();
+    if typed.webroots.is_empty() {
+        // A map that was given now has the last word on the names that it has.
+        let saved = lineage.folders().into_iter();
+        let saved = saved.filter(|(name, _)| typed.folder(name).is_none());
+        options.folders.extend(saved);
         let paths = lineage.conf.get(OPTIONS, "webroot_path");
         options.webroots = paths.map(|paths| paths.list()).unwrap_or_default();
     }
@@ -154,7 +163,7 @@ struct Tally {
 
 /// certbot renew
 pub fn renew(run: &Run) -> Result<(), Failure> {
-    if !run.typed.domains.is_empty() && run.typed.folders.is_empty() || run.typed.given("csr") {
+    if run.typed.named || run.typed.given("csr") {
         return Err(Failure::Plain(
             "Currently, the renew verb is capable of either renewing all installed certificates that \
              are due to be renewed or renewing a single certificate specified by its name. If you \
@@ -196,7 +205,14 @@ pub fn renew(run: &Run) -> Result<(), Failure> {
         stop::check()?;
         let path = shown(path);
         run.talk.framed(&format!("Processing {path}"));
-        let certificate = lineage.and_then(|own| own.certificate().map(|read| (own, read)));
+        let certificate = lineage.and_then(|own| {
+            // Before a look at the certificate, whose key can be another one after a run that
+            // was cut off.
+            if !run.typed.on("dry_run") {
+                own.heal(run.talk).map_err(|failure| failure.text())?;
+            }
+            own.certificate().map(|read| (own, read))
+        });
         let (lineage, certificate) = match certificate {
             Ok(own) => own,
             Err(reason) => {
@@ -210,18 +226,13 @@ pub fn renew(run: &Run) -> Result<(), Failure> {
         let mut turn = turn(run, options, lineage);
         match one(&mut turn, &certificate, &mut servers, &mut waits) {
             Ok(renewed) => {
-                let list = if renewed {
-                    &mut tally.done
-                } else {
-                    &mut tally.skipped
-                };
                 let whole = shown(&turn.lineage.link("fullchain"));
-                if renewed {
-                    run.hooks.count(true, &certificate.names);
-                    list.push(whole);
+                if let Some(names) = renewed {
+                    run.hooks.count(true, &names);
+                    tally.done.push(whole);
                 } else {
                     let end = clock::format(certificate.ends, "%Y-%m-%d");
-                    list.push(format!("{whole} expires on {end}"));
+                    tally.skipped.push(format!("{whole} expires on {end}"));
                 }
             }
             Err(Failure::Stopped) => return Err(Failure::Stopped),
@@ -239,13 +250,13 @@ pub fn renew(run: &Run) -> Result<(), Failure> {
     }
     tell(run, &tally)
 }
-/// Whether it was renewed.
+/// The names of the new certificate, if there is one.
 fn one<'a>(
     turn: &mut Turn<'a>,
     certificate: &Certificate,
     servers: &mut Servers<'a>,
     waits: &mut bool,
-) -> Result<bool, Failure> {
+) -> Result<Option<Vec<String>>, Failure> {
     let Turn { run, lineage } = turn;
     let options = run.options;
     // Many machines run this at the same minute.
@@ -271,19 +282,19 @@ fn one<'a>(
         }
         if !due {
             run.talk.notice("Certificate not yet due for renewal");
-            return Ok(false);
+            return Ok(None);
         }
     }
+    obtain::keep_real(run, lineage, certificate)?;
     spread()?;
     if !options.on("dry_run") {
-        lineage.heal(run.talk)?;
         if lineage.option("server") == Some(&run.server) {
             replaces = certificate.identifier();
         }
     }
     let acme = servers.get(run)?;
     let replaces = replaces.filter(|_| acme.directory.renews());
-    obtain::again(run, acme, lineage, replaces.as_deref()).map(|()| true)
+    obtain::again(run, acme, lineage, replaces.as_deref()).map(Some)
 }
 
 fn tell(run: &Run, tally: &Tally) -> Result<(), Failure> {
@@ -343,7 +354,7 @@ fn tell(run: &Run, tally: &Tally) -> Result<(), Failure> {
 
 /// certbot reconfigure
 pub fn reconfigure(run: &Run) -> Result<(), Failure> {
-    if !run.typed.domains.is_empty() && run.typed.folders.is_empty() {
+    if !run.typed.domains.is_empty() {
         return Err(Failure::Plain(
             "You have specified domains, but this function cannot be used to modify the domains in a \
              certificate. If you would like to do so, follow the instructions at \
@@ -398,10 +409,10 @@ pub fn reconfigure(run: &Run) -> Result<(), Failure> {
     turn.run.server = saved.unwrap_or_else(|| crate::SERVER.into());
     let account = account.unwrap_or_default();
     let names = turn.lineage.certificate().map_err(Failure::Plain)?.names;
+    let before = turn.lineage.conf.text();
+    obtain::note_kind(&mut turn.lineage);
     let conf = &mut turn.lineage.conf;
-    let before = conf.text();
-    let new =
-        typed.given("authenticator") || !typed.webroots.is_empty() || !typed.folders.is_empty();
+    let new = typed.given("authenticator") || !typed.webroots.is_empty();
     let answers = new.then_some((plugin, &names[..]));
     obtain::remember(conf, &turn.run, &account, answers);
     if conf.text() == before {

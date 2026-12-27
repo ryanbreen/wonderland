@@ -4,13 +4,13 @@
 
 Get, renew, and revoke certificates for web sites.
 
-Compared with **Certbot 4.0.0**, the version in Debian 13, in all of its [78 test cases](../../userland/certbot/suite).
+Compared with **Certbot 4.0.0**, the version in Debian 13, in all of its [81 test cases](../../userland/certbot/suite).
 
 > [!NOTE]
 > **What's missing:** Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). [Limits](#limits) and [Differences](#differences) have more.
 
 > [!WARNING]
-> This program has had no outside audit. It writes no key to a log. The names of the files that it puts below the webroot come from the server, and it takes only letters, digits, hyphens, and underscores in them.
+> This program has had no outside audit. It writes no key to a log. The names of the files that it puts below the webroot come from the server, and it takes only letters, digits, hyphens, and underscores in them. The owner of the webroot can change it while root runs certbot, so nothing that is there gets another owner or another mode. A certificate whose names are not those that were asked for is refused.
 >
 > What a hook does, it does with the rights of certbot. Only root should be able to write to `/etc/letsencrypt`.
 
@@ -89,7 +89,7 @@ certbot remembers how it got each certificate, so that "certbot renew" can do it
   Names for the certificate, with commas between them. The option can be there several times. The first name also names the certificate here.
 
 - **`--cert-name NAME`**\
-  The name of the certificate here, which is not a part of it.
+  The name of the certificate here, which is not a part of it. A new one cannot begin with a dot.
 
 - **`--key-type TYPE`**\
   ecdsa, which is the default, or rsa.
@@ -113,7 +113,7 @@ certbot remembers how it got each certificate, so that "certbot renew" can do it
   If the authority has several chains, take the one whose last certificate NAME signed.
 
 - **`--preferred-profile NAME`**, **`--required-profile NAME`**\
-  Ask for a kind of certificate that the authority offers. If it does not, the first goes on without, and the second fails.
+  Ask for a kind of certificate that the authority offers. If it does not list that kind, the first goes on without, and the second fails before anything is ordered.
 
 - **`--duplicate`**\
   Make another certificate for the same names.
@@ -147,7 +147,7 @@ certbot remembers how it got each certificate, so that "certbot renew" can do it
 ### How to answer the challenges
 
 - **`--webroot`**, **`-w FOLDER`**, **`--webroot-path FOLDER`**\
-  Put the answers in FOLDER, from which a running web server serves the names of the `-d` options that follow. Another `-w` begins a new folder. The files and their folders go away afterwards.
+  Put the answers in FOLDER, from which a running web server serves the names of the `-d` options that follow. Another `-w` begins a new folder. The files and their folders go away afterwards. Until then they belong to the user who runs certbot, and all can read them. If `.well-known` or acme-challenge is a link, certbot follows it only if it and the folder that it is in belong to root or to that user, and nobody else can write to that folder.
 
 - **`--webroot-map JSON`**\
   Names with their folders, as in {"a.example,b.example": "/srv/www"}.
@@ -182,7 +182,7 @@ certbot remembers how it got each certificate, so that "certbot renew" can do it
   Run COMMAND for each new certificate. `RENEWED_LINEAGE` has its folder, such as `/etc/letsencrypt/live/example.com`, and `RENEWED_DOMAINS` its names, with spaces between them. A web server needs this to take on the new certificate.
 
 - **`--run-deploy-hooks`**\
-  Run the deploy hooks also with `--dry-run` and reconfigure.
+  Run the deploy hooks also with `--dry-run` and reconfigure, for a certificate that is there already.
 
 - **`--no-directory-hooks`**\
   Leave out the hooks in the folder renewal-hooks.
@@ -227,7 +227,7 @@ The hooks go into the settings of the certificate. A hook that fails is reported
   Let a test server replace a real certificate.
 
 - **`--no-verify-ssl`**\
-  Do not check the certificate of the server.
+  Do not check the certificate of the server, or that of a proxy.
 
 - **`--issuance-timeout SECONDS`**\
   How long to wait for the certificate (default 90).
@@ -269,13 +269,13 @@ The hooks go into the settings of the certificate. A hook that fails is reported
   List the certificates, their names, and when they end.
 
 - **`delete`**\
-  Delete the certificate of `--cert-name` with its key and its settings. Without the option, ask which.
+  Delete the certificate of `--cert-name` with its key and its settings. Without the option, ask which. Files that certbot did not make stay with their folder, and so does a folder that another certificate uses.
 
 - **`revoke`**\
   Tell the authority that the certificate of `--cert-name` or `--cert-path` is not to be trusted any more, and offer to delete it.
 
 - **`reconfigure`**\
-  Change how the certificate of `--cert-name` is renewed: its plug-in, its folders, and its hooks. A renewal with the test server of the authority shows first whether the new settings work.
+  Change how the certificate of `--cert-name` is renewed: its plug-in, its folders, its hooks, and the kind of its key. A renewal with the test server of the authority shows first whether the new settings work.
 
 - **`register`**, **`update_account`**, **`show_account`**, **`unregister`**\
   Make an account with the authority, change its address for mail, show it, or end it. certonly makes an account by itself if there is none.
@@ -308,11 +308,11 @@ In `/etc/letsencrypt`:
 - **`accounts/`**\
   The accounts and their keys, for each server.
 
-Other users can go into none of accounts, archive, and live. The keys have mode 600. To let another user read a key, give a group the right to these folders and to the key. A renewal keeps the group and the mode of the key.
+Other users can go into none of accounts, archive, and live. The keys have mode 600. To let another user read a key, give a group the right to these folders and to the key. A renewal keeps the group and the mode of the key. If certbot has no right to give a file to that group, the new key has mode 600.
 
 The log is `/var/log/letsencrypt/letsencrypt.log`. It has what was sent and received, but no keys.
 
-A new certificate is complete on the disk before the links change, and they change together, so a run that is cut off at any moment leaves the old certificate in use. Only one run at a time works in the same folders. A second one ends with an error.
+A new certificate is complete on the disk before the links change, and they change together, so a run that is cut off at any moment leaves the old certificate in use, or the new one. Only one run at a time works in the same folders. A second one ends with an error.
 
 ## Environment
 
@@ -320,7 +320,7 @@ A new certificate is complete on the disk before the links change, and they chan
   A file or a folder with the certificates to trust, in place of the system's. An authority inside of a company may need it.
 
 - **`https_proxy`**, **`http_proxy`**, **`all_proxy`**, **`no_proxy`**\
-  The proxy for requests to the authority.
+  The proxy for requests to the authority, as `http://NAME:PASSWORD@HOST:PORT`. With https:// in front, certbot speaks TLS to the proxy too, and checks its certificate before it sends the password. Another kind of proxy is an error.
 
 ## Exit status
 
@@ -340,7 +340,13 @@ renew does not write the text %(NAME)s in a setting as the value of another one,
 
 certbot calls itself Wonderland-certbot in its requests. It asks whether to renew early, which the original 4.0.0 does not. If the server is busy and names a short wait, it tries again by itself, and at a limit it says when to come back.
 
-The links of a certificate change at once, by an exchange of folders. Where the system has none, or where the folder has other files, they change one after another, and the next renewal mends what a run that was cut off left. In the original, they always change one after another.
+The links of a certificate change at once, by an exchange of folders. Then the old folder gets the new links too and comes back, so that a container that has live/NAME mounted finds them there. Where the system has no such exchange, or where the folder has other files, they change one after another, and the next renewal mends what a run that was cut off left. In the original, they always change one after another.
+
+delete takes away only what certbot made. The original deletes the whole folder that `archive_dir` names in the settings, with whatever else is in it. Here, settings whose `archive_dir` is not the folder of the files in use are reported as broken.
+
+revoke `--cert-path` takes any certificate, and offers to delete only one that is in use here. The original refuses a file that is not part of a certificate that it has.
+
+The original gives the settings of a renewal a default size or curve if they name none. Here, the new key is like the last one.
 
 INT, TERM, and HUP end a run after it has taken its files away and run its post-hooks. The original dies of TERM and of HUP.
 

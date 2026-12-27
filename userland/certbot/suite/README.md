@@ -32,4 +32,6 @@ for donations.
 
 `cargo test -p certbot` covers what neither shows: the example of RFC 7638, certificate
 requests, settings files with quotes and comments, spans of time, the modes of all files,
-the answers below a webroot and that they go away again, and the advice at a limit.
+the answers below a webroot and that they go away again, links in a webroot, what deletion and
+revocation leave alone, settings that a renewal has to follow, a proxy that is reached over TLS,
+and the advice at a limit.

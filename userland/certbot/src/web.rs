@@ -59,7 +59,8 @@ impl Write for Wire {
 }
 enum Line {
     Plain(Wire),
-    Secure(Box<Client<Wire>>),
+    /// TLS over another one, which is itself TLS on the way to a proxy that speaks it.
+    Secure(Box<Client<Line>>),
 }
 impl Read for Line {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
@@ -166,7 +167,7 @@ impl<'a> Web<'a> {
     }
 
     /// The proxy for this server, from the environment, as other programs find it.
-    fn proxy(url: &Url) -> Option<Url> {
+    fn proxy(url: &Url) -> io::Result<Option<Url>> {
         let find = |names: [&str; 2]| {
             let value = names.iter().find_map(|name| std::env::var(name).ok());
             value.filter(|value| !value.trim().is_empty())
@@ -179,7 +180,7 @@ impl<'a> Web<'a> {
                     .strip_suffix(part)
                     .is_some_and(|rest| rest.ends_with('.'));
                 if part == "*" || !part.is_empty() && (host == part || below) {
-                    return None;
+                    return Ok(None);
                 }
             }
         }
@@ -188,8 +189,17 @@ impl<'a> Web<'a> {
             // HTTP_PROXY can be a field of a request that a server got (httpoxy).
             _ => std::env::var("http_proxy").ok(),
         };
-        let proxy = own.or_else(|| find(["all_proxy", "ALL_PROXY"]))?;
-        Url::parse(proxy.trim().as_bytes()).ok()
+        let Some(proxy) = own.or_else(|| find(["all_proxy", "ALL_PROXY"])) else {
+            return Ok(None);
+        };
+        // The address can have a password, so an error does not show it.
+        let read = Url::parse(proxy.trim().as_bytes()).ok();
+        let read = read.filter(|proxy| !proxy.scheme.is_ftp());
+        read.map(Some).ok_or_else(|| {
+            io::Error::other(
+                "the proxy in the environment has no address that begins with http:// or https://",
+            )
+        })
     }
 
     fn reach(&self, host: &[u8], port: u16) -> io::Result<Wire> {
@@ -209,34 +219,8 @@ impl<'a> Web<'a> {
             patience: self.patience,
         })
     }
-    fn open(&self, url: &Url) -> io::Result<BufReader<Line>> {
-        let wire = match Self::proxy(url) {
-            None => self.reach(&url.host, url.port)?,
-            Some(proxy) => {
-                let mut wire = self.reach(&proxy.host, proxy.port)?;
-                let place = [&url.host[..], b":", url.port.to_string().as_bytes()].concat();
-                let mut request = Request::new(b"CONNECT", &place, &place)?;
-                request.set(b"User-Agent", self.agent.as_bytes())?;
-                if let Some(login) = &proxy.login {
-                    let field = bu_http::auth::basic_field(login);
-                    request.set(b"Proxy-Authorization", &field)?;
-                }
-                request.send(&mut wire, None)?;
-                // A byte at a time, as TLS begins right after the answer.
-                let mut one = BufReader::with_capacity(1, &mut wire);
-                let answer = Response::read(&mut one, true, io::sink())?;
-                if answer.status / 100 != 2 {
-                    let status = answer.status;
-                    return Err(io::Error::other(format!(
-                        "the proxy answered with status {status}"
-                    )));
-                }
-                wire
-            }
-        };
-        if url.scheme == Scheme::Http {
-            return Ok(BufReader::new(Line::Plain(wire)));
-        }
+    /// Speak TLS on a line, and check who is at its other end.
+    fn secure(&self, line: Line, host: &[u8]) -> io::Result<Line> {
         let trust = match &self.trust {
             None => Trust::Anyone,
             Some(None) => Trust::System,
@@ -246,8 +230,44 @@ impl<'a> Web<'a> {
             trust,
             ..Settings::default()
         };
-        let client = Client::connect(wire, &url.host, &settings)?;
-        Ok(BufReader::new(Line::Secure(Box::new(client))))
+        let client = Client::connect(line, host, &settings)?;
+        Ok(Line::Secure(Box::new(client)))
+    }
+    fn open(&self, url: &Url) -> io::Result<BufReader<Line>> {
+        let line = match Self::proxy(url)? {
+            None => Line::Plain(self.reach(&url.host, url.port)?),
+            Some(proxy) => {
+                let mut line = Line::Plain(self.reach(&proxy.host, proxy.port)?);
+                // Before it gets the login.
+                if proxy.scheme == Scheme::Https {
+                    line = self.secure(line, &proxy.host).map_err(|error| {
+                        io::Error::other(format!("the proxy: {}", reason(&error)))
+                    })?;
+                }
+                let place = [&url.host[..], b":", url.port.to_string().as_bytes()].concat();
+                let mut request = Request::new(b"CONNECT", &place, &place)?;
+                request.set(b"User-Agent", self.agent.as_bytes())?;
+                if let Some(login) = &proxy.login {
+                    let field = bu_http::auth::basic_field(&bu_http::url::decode(login));
+                    request.set(b"Proxy-Authorization", &field)?;
+                }
+                request.send(&mut line, None)?;
+                // A byte at a time, as TLS begins right after the answer.
+                let mut one = BufReader::with_capacity(1, &mut line);
+                let answer = Response::read(&mut one, true, io::sink())?;
+                if answer.status / 100 != 2 {
+                    let status = answer.status;
+                    return Err(io::Error::other(format!(
+                        "the proxy answered with status {status}"
+                    )));
+                }
+                line
+            }
+        };
+        if url.scheme == Scheme::Http {
+            return Ok(BufReader::new(line));
+        }
+        self.secure(line, &url.host).map(BufReader::new)
     }
 
     fn once(

@@ -2,12 +2,15 @@
 //! that runs, or a server of our own while the authority asks.
 use crate::{stop, talk::shown, talk::Talk, Failure, Run};
 use bu_sys::socket::{self, Kind, Setting};
+use bu_sys::Entry;
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::AsFd;
-use std::os::unix::fs::{fchown, DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,20 +21,28 @@ const PATH: &str = ".well-known/acme-challenge";
 /// The answers of one order. They are gone once this is dropped.
 #[derive(Default)]
 pub struct Answers {
-    files: Vec<PathBuf>,
-    /// The folders that we made, the outer ones first.
-    folders: Vec<PathBuf>,
+    made: Vec<Made>,
     server: Option<Server>,
+}
+/// A file or a folder that we made, by the open folder that it is in.
+struct Made {
+    place: Rc<File>,
+    name: String,
+    folder: bool,
 }
 impl Drop for Answers {
     fn drop(&mut self) {
-        for file in &self.files {
-            let _ = std::fs::remove_file(file);
+        // What is inside of a folder came after it. A folder that somebody else has put
+        // something into stays.
+        for made in self.made.iter().rev() {
+            let _ = entry(&made.place, &made.name).remove(made.folder);
         }
-        // One that somebody else has put something into stays.
-        for folder in self.folders.iter().rev() {
-            let _ = std::fs::remove_dir(folder);
-        }
+    }
+}
+fn entry<'a>(place: &'a File, name: &'a str) -> Entry<'a> {
+    Entry {
+        parent: Some(place),
+        name: Path::new(name),
     }
 }
 
@@ -136,35 +147,69 @@ fn ask(talk: &Talk, name: &str, known: &[String]) -> Result<String, Failure> {
 }
 impl Answers {
     fn write(&mut self, root: &Path, one: &Wanted) -> io::Result<()> {
-        // The web server has to be able to read all of it, whatever our umask, so the
-        // owner is the one of the folder, and the modes are set.
-        let owner = std::fs::metadata(root)?;
-        let mut folder = root.to_path_buf();
+        // The web server has to be able to read all of it, whatever our umask.
+        let mask = bu_sys::replace_umask(0o022);
+        let written = self.place(root, one);
+        bu_sys::replace_umask(mask);
+        written
+    }
+    /// The webroot often belongs to another user, who can put links into it and change
+    /// names while this runs. So each step goes from an open folder, and what is made stays
+    /// ours: nothing that is there gets another owner or another mode.
+    fn place(&mut self, root: &Path, one: &Wanted) -> io::Result<()> {
+        let root = Entry {
+            parent: None,
+            name: root,
+        };
+        let mut place = Rc::new(root.open_read(true, true)?);
         for part in PATH.split('/') {
-            folder.push(part);
-            match std::fs::DirBuilder::new().mode(0o755).create(&folder) {
-                Ok(()) => {
-                    self.folders.push(folder.clone());
-                    let made = std::fs::File::open(&folder)?;
-                    made.set_permissions(std::fs::Permissions::from_mode(0o755))?;
-                    let _ = fchown(&made, Some(owner.uid()), Some(owner.gid()));
-                }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && folder.is_dir() => {}
+            let own = entry(&place, part);
+            match own.create_directory(0o755) {
+                Ok(()) => self.note(&place, part, true),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
+            let next = own.open_read(follows(&place, part)?, true)?;
+            place = Rc::new(next);
         }
-        let path = folder.join(&one.token);
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o644)
-            .open(&path)?;
-        self.files.push(path);
-        file.write_all(one.text.as_bytes())?;
-        file.set_permissions(std::fs::Permissions::from_mode(0o644))?;
-        let _ = fchown(&file, Some(owner.uid()), Some(owner.gid()));
-        Ok(())
+        let own = entry(&place, &one.token);
+        let mut file = match own.create_new(0o644) {
+            // A run that was cut off left it, and the authority still has the same token.
+            Err(error)
+                if error.kind() == io::ErrorKind::AlreadyExists
+                    && own.status().is_ok_and(|status| status.is_file()) =>
+            {
+                own.remove(false)?;
+                own.create_new(0o644)?
+            }
+            made => made?,
+        };
+        self.note(&place, &one.token, false);
+        file.write_all(one.text.as_bytes())
     }
+    fn note(&mut self, place: &Rc<File>, name: &str, folder: bool) {
+        self.made.push(Made {
+            place: place.clone(),
+            name: name.into(),
+            folder,
+        });
+    }
+}
+/// Whether a name is a link that can be followed. Only one that nobody can have made or
+/// moved there but root and this user.
+fn follows(place: &File, name: &str) -> io::Result<bool> {
+    let link = entry(place, name).status()?;
+    if !link.is_symlink() {
+        return Ok(false);
+    }
+    let folder = place.metadata()?;
+    let ours = |user: u32| user == 0 || user == bu_sys::user_ids().1;
+    if ours(link.st_uid) && ours(folder.uid()) && folder.mode() & 0o022 == 0 {
+        return Ok(true);
+    }
+    Err(io::Error::other(format!(
+        "{name} is a link that another user can change, and certbot does not follow it"
+    )))
 }
 
 /// How long a client can take for a request.

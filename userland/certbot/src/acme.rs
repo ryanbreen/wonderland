@@ -111,7 +111,7 @@ impl Problem {
     }
 }
 /// Text from a server without what a terminal would act on.
-fn clean(text: &str) -> String {
+pub fn clean(text: &str) -> String {
     let plain = |c: char| if c.is_control() { ' ' } else { c };
     text.chars().map(plain).collect()
 }

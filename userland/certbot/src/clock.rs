@@ -45,7 +45,12 @@ pub fn parse(text: &str) -> Option<i64> {
     }
     let (sign, rest) = (zone.chars().next()?, zone.get(1..)?);
     let (hours, minutes) = rest.split_once(':')?;
-    let east = hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60;
+    let part = |text: &str, end: i64| {
+        let digits = text.len() == 2 && text.bytes().all(|b| b.is_ascii_digit());
+        let number = text.parse::<i64>().ok().filter(|_| digits)?;
+        (number < end).then_some(number)
+    };
+    let east = part(hours, 24)? * 3600 + part(minutes, 60)? * 60;
     match sign {
         '+' => Some(time - east),
         '-' => Some(time + east),
@@ -128,6 +133,7 @@ mod tests {
             "2025-13-02T04:00:00Z",
             "2025-01-02T04:00:00",
             "2025-01-02T04:00:00é",
+            "2025-01-02T04:00:00+9999999999999999:00",
         ] {
             assert_eq!(parse(bad), None, "{bad}");
         }

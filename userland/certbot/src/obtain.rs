@@ -1,5 +1,5 @@
 //! Get a certificate: which one it is, the challenges, and what is kept of it.
-use crate::acme::{Acme, Order, Pace, Problem};
+use crate::acme::{self, Acme, Order, Pace, Problem};
 use crate::answer::{self, Wanted};
 use crate::cert::{self, Certificate};
 use crate::conf::{Conf, Item, FOLDERS, OPTIONS};
@@ -257,13 +257,22 @@ fn issue(
     replaces: Option<&str>,
 ) -> Result<Issued, Failure> {
     let options = run.options;
-    let profile = match (
-        options.text("required_profile"),
-        options.text("preferred_profile"),
-    ) {
-        (Some(own), _) => Some(own),
-        (None, own) => own.filter(|own| acme.directory.profiles.contains_key(*own)),
-    };
+    let there = |own: &&str| acme.directory.profiles.contains_key(*own);
+    let required = options.text("required_profile");
+    if let Some(own) = required.filter(|own| !there(own)) {
+        // A server that knows no profiles would leave the wish out of its answer.
+        let all: Vec<_> = acme.directory.profiles.keys().map(String::as_str).collect();
+        let all = if all.is_empty() {
+            "none".into()
+        } else {
+            all.join(", ")
+        };
+        return Err(Failure::Plain(format!(
+            "The server does not offer the required profile \"{own}\". It offers: {}",
+            acme::clean(&all)
+        )));
+    }
+    let profile = required.or_else(|| options.text("preferred_profile").filter(there));
     let (own, csr) = match key {
         Key::New(text) | Key::Old(text) => {
             let own = Private::read(text.as_bytes(), &mut || None).map_err(|_| Failure::Told)?;
@@ -357,6 +366,14 @@ fn issue(
             "The server's certificate is for another key".into(),
         ));
     }
+    // They go into the settings and to the hooks.
+    let has = |name: &String| leaf.names.iter().any(|own| own.eq_ignore_ascii_case(name));
+    let good = |name: &String| crate::options::domain(name).is_ok();
+    if !names.iter().all(has) || !leaf.names.iter().all(good) {
+        return Err(Failure::Unexpected(
+            "The server's certificate is for other names".into(),
+        ));
+    }
     let text = |own: &Certificate| pem::encode("CERTIFICATE", &own.raw);
     Ok(Issued {
         cert: text(&leaf),
@@ -376,55 +393,65 @@ fn split(text: &str) -> Result<Vec<Certificate>, Failure> {
     Ok(chain)
 }
 
-/// The kind of key that the options ask for, beside what a certificate has.
-fn kind(run: &Run, old: Option<(&Lineage, Kind)>) -> Result<Kind, Failure> {
-    let typed = run.typed;
-    let of = |kind: Kind| {
-        if matches!(kind, Kind::Rsa(_)) {
-            "rsa"
-        } else {
-            "ecdsa"
+fn kind_name(kind: Kind) -> &'static str {
+    if matches!(kind, Kind::Rsa(_)) {
+        "rsa"
+    } else {
+        "ecdsa"
+    }
+}
+/// Settings of an older original can lack the kind of the key. Put in what is there.
+pub fn note_kind(lineage: &mut Lineage) {
+    if lineage.option("key_type").is_none() {
+        let own = lineage.key().ok().and_then(|(_, key)| Kind::of(&key));
+        if let Some(own) = own {
+            lineage.conf.set(OPTIONS, "key_type", kind_name(own).into());
         }
-    };
-    let wish = typed.text("key_type");
-    let kind = match (wish, old) {
-        (Some(wish), _) => wish,
-        (None, Some((_, old))) => of(old),
-        (None, None) => "ecdsa",
-    };
-    if let Some((lineage, old)) = old {
+    }
+}
+/// The kind of key to make: what the options of this run say, then what the settings of the
+/// certificate say, and then what its key is.
+fn kind(run: &Run, lineage: Option<&Lineage>, now: Option<Kind>) -> Result<Kind, Failure> {
+    let typed = run.typed;
+    let saved = |key: &str| lineage.and_then(|lineage| lineage.option(key));
+    let known = |kind: &&str| matches!(*kind, "rsa" | "ecdsa");
+    let kind = typed
+        .text("key_type")
+        .or_else(|| saved("key_type").filter(known))
+        .or(now.map(kind_name))
+        .unwrap_or("ecdsa");
+    if let (Some(lineage), Some(old)) = (lineage, now.map(kind_name)) {
         let words = |kind: &str| kind.to_uppercase();
         // A renewal is about one certificate already.
-        if kind != of(old) && !typed.given("certname") && typed.verb != "renew" {
+        let asked = typed.given("key_type") && !typed.given("certname") && typed.verb != "renew";
+        if kind != old && asked {
             return Err(Failure::Plain(format!(
                 "Are you trying to change the key type of the certificate named {} from {} to {}? \
                  Please provide both --cert-name and --key-type on the command line to confirm the \
                  change you are trying to make.",
                 lineage.name,
-                words(of(old)),
+                words(old),
                 words(kind)
             )));
         }
     }
-    let saved = |key: &str| {
-        old.and_then(|(lineage, _)| lineage.option(key))
-            .map(String::from)
-    };
     if kind == "rsa" {
-        let bits = match (typed.number("rsa_key_size"), old) {
-            (Some(bits), _) => bits as usize,
-            (None, Some((_, Kind::Rsa(bits)))) => bits,
-            _ => saved("rsa_key_size")
-                .and_then(|bits| bits.parse().ok())
-                .unwrap_or(2048),
-        };
-        return Ok(Kind::Rsa(bits.clamp(2048, 8192)));
+        let typed = typed.number("rsa_key_size").map(|bits| bits as usize);
+        let bits = typed
+            .or_else(|| saved("rsa_key_size")?.parse().ok())
+            .or(match now {
+                Some(Kind::Rsa(bits)) => Some(bits),
+                _ => None,
+            });
+        // Makes keys in steps of 8 bits.
+        return Ok(Kind::Rsa(
+            bits.unwrap_or(2048).clamp(2048, 8192).next_multiple_of(8),
+        ));
     }
-    let curve = match (typed.text("elliptic_curve"), old) {
-        (Some(name), _) => Kind::curve(name),
-        (None, Some((_, old @ Kind::Curve(_)))) => Some(old),
-        _ => saved("elliptic_curve").and_then(|name| Kind::curve(&name)),
-    };
+    let curve = typed.text("elliptic_curve").or(saved("elliptic_curve"));
+    let curve = curve
+        .and_then(Kind::curve)
+        .or(now.filter(|now| matches!(now, Kind::Curve(_))));
     Ok(curve.unwrap_or(Kind::Curve(ec::Name::P256)))
 }
 fn key(run: &Run, old: Option<&Lineage>) -> Result<Key, Failure> {
@@ -435,30 +462,26 @@ fn key(run: &Run, old: Option<&Lineage>) -> Result<Key, Failure> {
         Ok(Key::New(made))
     };
     let Some(lineage) = old else {
-        return fresh(kind(run, None)?);
+        return fresh(kind(run, None, None)?);
     };
     let (text, own) = lineage.key()?;
     let kept = lineage.option("reuse_key") == Some("True");
     let reuse = (kept || run.typed.on("reuse_key")) && !run.typed.off("reuse_key");
     let now = Kind::of(&own);
-    let wish = match now {
-        Some(now) => kind(run, Some((lineage, now)))?,
-        None => kind(run, None)?,
-    };
+    let wish = kind(run, Some(lineage), now)?;
     if !reuse || run.typed.on("new_key") {
         return fresh(wish);
     }
-    if now.is_some_and(|now| now != wish) {
-        let option = [
-            ("key_type", "--key-type"),
-            ("elliptic_curve", "--elliptic-curve"),
-        ];
-        let option = option.iter().find(|(key, _)| run.typed.given(key));
+    if let Some(now) = now.filter(|now| *now != wish) {
+        let option = match wish {
+            wish if kind_name(wish) != kind_name(now) => "--key-type",
+            Kind::Curve(_) => "--elliptic-curve",
+            Kind::Rsa(_) => "--rsa-key-size",
+        };
         return Err(Failure::Plain(format!(
-            "Unable to change the {} of this certificate because --reuse-key is set. To stop reusing \
-             the private key, specify --no-reuse-key. To change the private key this one time and \
-             then reuse it in future, add --new-key.",
-            option.map_or("--rsa-key-size", |(_, option)| option)
+            "Unable to change the {option} of this certificate because --reuse-key is set. To stop \
+             reusing the private key, specify --no-reuse-key. To change the private key this one \
+             time and then reuse it in future, add --new-key.",
         )));
     }
     Ok(Key::Old(text))
@@ -620,7 +643,13 @@ pub fn certonly(run: &Run) -> Result<(), Failure> {
     let issued = issued.inspect_err(|_| run.hooks.count(false, &names))?;
     let names = &issued.leaf.names;
     run.hooks.count(true, names);
+    let folder = &run.folders.config;
     if run.options.on("dry_run") {
+        // A certificate that is not there yet has no folder that they could be told of.
+        if let (Ok(old), true) = (&old, run.options.on("run_deploy_hooks")) {
+            run.hooks
+                .deploy(run.talk, run.options, folder, (&old.live, names, false));
+        }
         run.hooks.after(run.talk);
         run.talk.notice("The dry run was successful.");
         return Ok(());
@@ -633,14 +662,14 @@ pub fn certonly(run: &Run) -> Result<(), Failure> {
             Key::None(_) => None,
         },
     };
-    let folder = &run.folders.config;
+    let mut saved = Ok(());
     let lineage = match old {
         Ok(mut old) => {
             old.add(&fresh)
                 .map_err(|error| Failure::io(&shown(&old.live), &error))?;
+            note_kind(&mut old);
             remember(&mut old.conf, run, &account.id, Some((plugin, names)));
-            old.save_conf()
-                .map_err(|error| Failure::io(&shown(&old.conf_path), &error))?;
+            saved = old.save_conf();
             *old
         }
         Err(name) => {
@@ -650,8 +679,10 @@ pub fn certonly(run: &Run) -> Result<(), Failure> {
                 .map_err(|error| Failure::io(&shown(folder), &error))?
         }
     };
+    // The certificate is in use now, whatever became of its settings.
     run.hooks
         .deploy(run.talk, run.options, folder, (&lineage.live, names, new));
+    saved.map_err(|error| Failure::io(&shown(&lineage.conf_path), &error))?;
     run.hooks.after(run.talk);
     let next = if run.options.on("preconfigured_renewal") {
         "Certbot has set up a scheduled task to automatically renew this certificate in the \
@@ -820,6 +851,9 @@ fn plan(run: &Run, names: &[String]) -> Result<Plan, Failure> {
 }
 fn due(run: &Run, old: Lineage, certificate: &Certificate) -> Result<Plan, Failure> {
     let (options, talk) = (run.options, run.talk);
+    if !options.on("dry_run") {
+        old.heal(talk)?;
+    }
     if options.on("force_renewal")
         || options.on("dry_run")
         || old.renews_itself() && old.due(certificate)
@@ -850,30 +884,34 @@ fn due(run: &Run, old: Lineage, certificate: &Certificate) -> Result<Plan, Failu
 fn is_test(server: &str) -> bool {
     server.contains("staging")
 }
-fn renew(run: &Run, old: Lineage, certificate: &Certificate) -> Result<Plan, Failure> {
-    let dry = run.options.on("dry_run");
-    let real = old.option("server").is_some_and(|server| !is_test(server));
-    if is_test(&run.server) && real && !dry && !run.options.on("break_my_certs") {
+/// Refuse to put a certificate of a test server in the place of a real one.
+pub fn keep_real(run: &Run, old: &Lineage, certificate: &Certificate) -> Result<(), Failure> {
+    let real = !old.option("server").is_some_and(is_test);
+    let allowed = run.options.on("dry_run") || run.options.on("break_my_certs");
+    if is_test(&run.server) && real && !allowed {
         return Err(Failure::Plain(format!(
             "You've asked to renew/replace a seemingly valid certificate with a test certificate \
              (domains: {}). We will not do that unless you use the --break-my-certs flag!",
             certificate.names.join(", ")
         )));
     }
-    if !dry {
+    Ok(())
+}
+fn renew(run: &Run, old: Lineage, certificate: &Certificate) -> Result<Plan, Failure> {
+    keep_real(run, &old, certificate)?;
+    if !run.options.on("dry_run") {
         old.heal(run.talk)?;
     }
     Ok(Plan::Renew(Box::new(old)))
 }
 
-/// Renew one certificate with the settings that it has. The new end of its time comes
-/// back.
+/// Renew one certificate with the settings that it has. The names of the new one come back.
 pub fn again(
     run: &Run,
     acme: &mut Acme,
     lineage: &mut Lineage,
     replaces: Option<&str>,
-) -> Result<(), Failure> {
+) -> Result<Vec<String>, Failure> {
     let plugin = plugin(run)?;
     let names = lineage.certificate().map_err(Failure::Plain)?.names;
     let account = accounts::enter(run, acme)?;
@@ -882,14 +920,14 @@ pub fn again(
         .before(run.talk, run.options, &run.folders.config)?;
     announce(run, &names, false);
     let issued = issue(run, acme, plugin, &names, &key, replaces)?;
-    let names = &issued.leaf.names;
+    let names = issued.leaf.names;
     let config = &run.folders.config;
     if run.options.on("dry_run") {
         if run.options.on("run_deploy_hooks") {
-            run.hooks
-                .deploy(run.talk, run.options, config, (&lineage.live, names, false));
+            let new = (&*lineage.live, &names[..], false);
+            run.hooks.deploy(run.talk, run.options, config, new);
         }
-        return Ok(());
+        return Ok(names);
     }
     let (Key::New(text) | Key::Old(text)) = &key else {
         return Err(Failure::Told);
@@ -902,13 +940,14 @@ pub fn again(
     lineage
         .add(&fresh)
         .map_err(|error| Failure::io(&shown(&lineage.live), &error))?;
-    remember(&mut lineage.conf, run, &account.id, Some((plugin, names)));
-    lineage
-        .save_conf()
-        .map_err(|error| Failure::io(&shown(&lineage.conf_path), &error))?;
-    run.hooks
-        .deploy(run.talk, run.options, config, (&lineage.live, names, false));
-    Ok(())
+    note_kind(lineage);
+    remember(&mut lineage.conf, run, &account.id, Some((plugin, &names)));
+    // The certificate is in use now, whatever becomes of its settings.
+    let saved = lineage.save_conf();
+    let new = (&*lineage.live, &names[..], false);
+    run.hooks.deploy(run.talk, run.options, config, new);
+    saved.map_err(|error| Failure::io(&shown(&lineage.conf_path), &error))?;
+    Ok(names)
 }
 
 /// Get a certificate for somebody's own request. Only the certificate is kept.

@@ -140,8 +140,11 @@ impl Lineage {
             live,
             archive,
         };
+        // What is done to the archive has to reach the files in use and no others.
+        let archive = own.archive.canonicalize().ok();
         for kind in KINDS {
-            if own.linked(kind).is_none() {
+            let folder = target(&own.link(kind)).and_then(|to| to.parent()?.canonicalize().ok());
+            if own.linked(kind).is_none() || folder.is_none() || folder != archive {
                 let link = shown(&own.link(kind));
                 return Err(format!(
                     "target of symlink {link} is not a file of its archive"
@@ -269,7 +272,8 @@ impl Lineage {
         let name = self.live.file_name().unwrap_or_default().to_string_lossy();
         self.live.with_file_name(format!(".{name}.new"))
     }
-    /// Lead all links to a version, in one step where the system can.
+    /// Lead all links to a version, in one step where the system can. The folder is the same
+    /// one afterwards, as a container or a service can have it mounted.
     fn lead(&self, number: u32) -> io::Result<()> {
         let own = std::fs::symlink_metadata(&self.live)?;
         // Another folder with the links takes the place of this one. Only if this one has
@@ -295,10 +299,19 @@ impl Lineage {
             let filled = self
                 .fill(&new, &from, &to, number, &own)
                 .and_then(|()| bu_sys::storage::exchange(&new, &self.live));
-            // Now it is the old folder, or one that nobody needs.
+            // The new folder stands in for the old one until that has the new links too.
+            if filled.is_ok() {
+                let above = self.live.parent().unwrap_or(&self.live);
+                files::sync(above)?;
+                let back = self.change(&new, &from, &to, number);
+                // If that fails, the new folder stays, as it is as good.
+                if back.is_ok() && bu_sys::storage::exchange(&new, &self.live).is_ok() {
+                    files::sync(above)?;
+                }
+            }
             let _ = std::fs::remove_dir_all(&new);
             match filled {
-                Ok(()) => return files::sync(self.live.parent().unwrap_or(&self.live)),
+                Ok(()) => return Ok(()),
                 Err(error)
                     if !matches!(
                         error.kind(),
@@ -310,16 +323,17 @@ impl Lineage {
                 Err(_) => {}
             }
         }
+        self.change(&self.live, &from, &to, number)
+    }
+    /// Change the links in a folder, one after another.
+    fn change(&self, folder: &Path, from: &Path, to: &Path, number: u32) -> io::Result<()> {
         for kind in KINDS {
-            let new = self.live.join(format!(".{kind}.pem.new"));
+            let new = folder.join(format!(".{kind}.pem.new"));
             let _ = std::fs::remove_file(&new);
-            link(
-                relative(&from, &to).join(format!("{kind}{number}.pem")),
-                &new,
-            )?;
-            std::fs::rename(&new, self.link(kind))?;
+            link(relative(from, to).join(format!("{kind}{number}.pem")), &new)?;
+            std::fs::rename(&new, folder.join(format!("{kind}.pem")))?;
         }
-        files::sync(&self.live)
+        files::sync(folder)
     }
     /// Put the links and the other file into a folder that is like the old one.
     fn fill(
@@ -383,10 +397,11 @@ impl Lineage {
                 if let Some(old) = old.filter(|_| kind == "privkey") {
                     // A group that could read the last key can read this one, but nobody
                     // who is not in a group.
-                    let _ = fchown(&file, None, Some(old.gid()));
-                    file.set_permissions(std::fs::Permissions::from_mode(
-                        0o600 | old.mode() & 0o070,
-                    ))?;
+                    if fchown(&file, None, Some(old.gid())).is_ok() {
+                        file.set_permissions(std::fs::Permissions::from_mode(
+                            0o600 | old.mode() & 0o070,
+                        ))?;
+                    }
                 }
             }
             files::sync(&self.archive)
@@ -479,28 +494,74 @@ impl Lineage {
         files::replace(&self.conf_path, self.conf.text().as_bytes(), 0o644)
     }
 
-    /// Delete all of its files. The settings go first, so that a run that is cut off
-    /// leaves no lineage that has lost a part.
-    pub fn delete(&self) -> io::Result<()> {
-        std::fs::remove_file(&self.conf_path)?;
-        for folder in [&self.live, &self.spare(), &self.archive] {
-            let gone = std::fs::remove_dir_all(folder);
-            gone.or_else(|error| {
-                let none = error.kind() == io::ErrorKind::NotFound;
-                if none {
-                    Ok(())
-                } else {
-                    Err(error)
-                }
-            })?;
-        }
-        Ok(())
-    }
     /// The names with their folders.
     pub fn folders(&self) -> Vec<(String, String)> {
         let own = self.conf.all(FOLDERS).into_iter();
         own.filter_map(|(name, item)| Some((name.to_string(), item.text()?.to_string())))
             .collect()
+    }
+}
+
+/// Delete a certificate with the files that certbot made for it. The settings go first, so
+/// that a run that is cut off leaves no lineage that has lost a part. The result are the
+/// folders that stay, because they have other files or because another certificate uses them.
+pub fn delete(folders: &Folders, name: &str) -> Result<Vec<PathBuf>, Failure> {
+    let path = conf_path(folders, name);
+    let trouble = |error: io::Error| Failure::io(&format!("the files of {name}"), &error);
+    let own = match Lineage::open(&path) {
+        Ok(own) => vec![own.spare(), own.live, own.archive],
+        // Settings that say nothing good about the rest go with the usual folders.
+        Err(_) => ["live", "archive"]
+            .map(|part| folders.config.join(part).join(name))
+            .into(),
+    };
+    let mut used = Vec::new();
+    for other in all(folders)?.iter().filter(|other| **other != path) {
+        if let Ok(other) = Lineage::open(other) {
+            used.extend([other.live, other.archive].map(|own| own.canonicalize().ok()));
+        }
+    }
+    std::fs::remove_file(&path).map_err(trouble)?;
+    let mut stay = Vec::new();
+    for folder in own {
+        let place = folder.canonicalize().ok();
+        if place.is_none() {
+            continue;
+        }
+        if used.contains(&place) || !clear(&folder).map_err(trouble)? {
+            stay.push(folder);
+        }
+    }
+    Ok(stay)
+}
+/// Delete what certbot made in a folder of a certificate, and the folder if nothing else is
+/// in it. Whether it is gone.
+fn clear(folder: &Path) -> io::Result<bool> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        // cert.pem, cert12.pem, or .cert.pem.new.
+        let ours = |kind: &&str| {
+            let rest = name
+                .strip_prefix(kind)
+                .and_then(|rest| rest.strip_suffix(".pem"));
+            rest.is_some_and(|rest| rest.bytes().all(|b| b.is_ascii_digit()))
+                || *name == format!(".{kind}.pem.new")
+        };
+        if (name == README || KINDS.iter().any(ours)) && !entry.file_type()?.is_dir() {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    let gone = if folder.is_symlink() {
+        std::fs::remove_file(folder)
+    } else {
+        std::fs::remove_dir(folder)
+    };
+    match gone {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(false),
+        Err(error) => Err(error),
     }
 }
 

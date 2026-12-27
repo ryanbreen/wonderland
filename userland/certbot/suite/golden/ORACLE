@@ -1,19 +1,36 @@
+bad-option	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
+bad-word	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
+bad-command	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
+bad-size	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
+small-key	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original goes to the server before it looks at the size
+bad-curve	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
+bad-key-type	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
+bad-plugin	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original says the same, and then names its log
+missing-value	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
+bad-names	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original says the same, and then names a log in a new folder of /tmp
+address-as-name	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original says the same, and then names a log in a new folder of /tmp
+url-as-name	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original says the same, and then names a log in a new folder of /tmp
+settings-missing	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
 certificates-none	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 certificates-old	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 certificates-by-name	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 certificates-other	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 certificates-broken	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
+certificates-half	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original shows the lines of the file in a notation of its own language, and lists the same files
 delete	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 delete-missing	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 delete-unnamed	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 reconfigure-unnamed	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
+delete-asked	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original asks the same, with a longer warning before it
 renew-none	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 renew-missing	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 renew-with-names	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
+renew-with-names-and-folder	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 renew-later	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 renew-broken	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 revoke-missing	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 revoke-unnamed	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
+refused-server	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original puts the name of an error class before the reason
 unregister-none	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-register	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-register-without-mail	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
@@ -26,11 +43,14 @@ acme-show-account-none	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4
 acme-update-account	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-update-account-none	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-unregister	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
+acme-unregister-asked	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original asks the same; only the terminal is recorded, which bcapture does with cases of its own
+acme-standalone	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original prints an appeal for donations after the same text
 acme-standalone-quietly	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-staple	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-unanswered	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-two-unanswered	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-dry-run	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
+acme-renew-hook-certonly	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-named	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-settings	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-expand	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
@@ -42,34 +62,17 @@ acme-renew	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71
 acme-renew-quietly	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-renew-dry-run	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-renew-hooks	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
+acme-renew-hook-words	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
+acme-renew-hook-folders	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the capture runs no programs from the folder of a case, so the original found no hooks there
 acme-renew-hook-fails	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-renew-broken	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-stale-nonce	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-slow	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
+acme-not-allowed	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original lacks the line of advice
 acme-cut-answer	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-revoke	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-revoke-kept	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
 acme-reconfigure	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1
-bad-option	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
-bad-word	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
-bad-command	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
-bad-size	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
-bad-curve	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
-bad-key-type	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
-missing-value	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
-settings-missing	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original ends the same way, with status 2, after a usage text of its own, which bcapture does not record
-bad-plugin	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original says the same, and then names its log
-bad-names	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original says the same, and then names a log in a new folder of /tmp
-address-as-name	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original says the same, and then names a log in a new folder of /tmp
-url-as-name	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original says the same, and then names a log in a new folder of /tmp
-small-key	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original goes to the server before it looks at the size
-certificates-half	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original shows the lines of the file in a notation of its own language, and lists the same files
-delete-asked	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original asks the same, with a longer warning before it
-acme-unregister-asked	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original asks the same; only the terminal is recorded, which bcapture does with cases of its own
-refused-server	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original puts the name of an error class before the reason
-acme-standalone	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original prints an appeal for donations after the same text
-acme-not-allowed	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original lacks the line of advice
-acme-renew-hook-folders	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the capture runs no programs from the folder of a case, so the original found no hooks there
 version	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the version of this program
 help	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the help of this program
 unsupported-command	sha256:458cd80604f67140c79e314f7ae96467e543f303531b6bfff4cd89c0013a71bd certbot	certbot 4.0.0-2+deb13u1; manual: the original takes back changes of a web server, for which there is no plug-in here

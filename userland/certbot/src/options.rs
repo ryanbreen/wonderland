@@ -219,6 +219,8 @@ pub struct Options {
     values: BTreeMap<&'static str, Value>,
     /// The names for the certificate, in order and once each.
     pub domains: Vec<String>,
+    /// Whether an option gave names, and not only a map with their folders.
+    pub named: bool,
     /// Every folder that was given.
     pub webroots: Vec<String>,
     /// The names with their folders.
@@ -327,13 +329,23 @@ fn wants(take: Take) -> bool {
         Text | Number | Choice(_) | Domains | Webroot | Map | Plugin("" | "?")
     )
 }
-/// Whether a word looks like an option, so that it is no value.
+/// Whether a word looks like an option, so that it is no value. One with a space is one
+/// only if it is an option that we have, with its value in the same word.
 fn is_option(word: &str) -> bool {
     let Some(rest) = word.strip_prefix('-') else {
         return false;
     };
     let number = rest.chars().all(|c| c.is_ascii_digit() || c == '.');
-    !rest.is_empty() && !number && !word.contains(' ')
+    let known = || match word.split_once('=') {
+        Some((name, _)) if name.starts_with("--") => {
+            !matches!(long(name), Err(Wrong::Usage(reason)) if reason.starts_with("unrecognized"))
+        }
+        _ => {
+            let spec = rest.chars().next().and_then(short);
+            spec.is_some_and(|spec| wants(spec.take))
+        }
+    };
+    !rest.is_empty() && !number && (!word.contains(' ') || known())
 }
 /// "argument -d/--domains/--domain" as in the original.
 fn argument(spec: &Spec, reason: String) -> Wrong {
@@ -611,6 +623,7 @@ fn gather(all: Vec<Found>, options: &mut Options) -> Result<(), Wrong> {
                 Value::Text(plugin.into())
             }
             Domains => {
+                options.named = true;
                 for part in text.split(',') {
                     let domain = domain(part)?;
                     if options.webroots.is_empty() {
@@ -783,6 +796,12 @@ fn check(options: &Options) -> Result<(), Wrong> {
                  illegal character (i.e. filepath separator)."
                     .into(),
             );
+        }
+        if name.starts_with('.') && verb == "certonly" {
+            return plain(format!(
+                "--cert-name {name}: files whose names begin with a dot are not looked at, so no \
+                 certificate can have this name"
+            ));
         }
     }
     if options.given("eab_kid") != options.given("eab_hmac_key") {

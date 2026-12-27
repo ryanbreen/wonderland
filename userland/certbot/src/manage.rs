@@ -142,24 +142,12 @@ pub fn delete(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 fn remove(run: &Run, name: &str) -> Result<(), Failure> {
-    let path = lineage::conf_path(run.folders, name);
-    // Settings that say nothing good about the rest go too, with the usual folders.
-    let done = match Lineage::open(&path) {
-        Ok(own) => own.delete(),
-        Err(_) => {
-            let config = &run.folders.config;
-            std::fs::remove_file(&path).and_then(|()| {
-                for part in ["live", "archive"] {
-                    let folder = config.join(part).join(name);
-                    if folder.is_dir() {
-                        std::fs::remove_dir_all(folder)?;
-                    }
-                }
-                Ok(())
-            })
-        }
-    };
-    done.map_err(|error| Failure::io(&format!("the files of {name}"), &error))?;
+    for folder in lineage::delete(run.folders, name)? {
+        run.talk.warning(&format!(
+            "{} stays, because another certificate uses it or it has files that certbot did not make.",
+            shown(&folder)
+        ));
+    }
     run.talk.notice(&format!(
         "Deleted all files relating to certificate {name}."
     ));
@@ -186,15 +174,13 @@ pub fn revoke(run: &Run) -> Result<(), Failure> {
     let certificate = Certificate::first(&bytes)
         .ok_or_else(|| Failure::Plain(format!("{place}: not a certificate")))?;
     if own.is_none() {
-        // The path can lead into a certificate of ours.
-        let folder = std::path::absolute(&path)
-            .ok()
-            .and_then(|path| Some(path.parent()?.to_path_buf()));
+        // It can be the one that a lineage has in use. A file beside that one says nothing,
+        // as anything can be there.
         for conf in lineage::all(run.folders)? {
             let known = Lineage::open(&conf).ok();
             let same = known.filter(|known| {
                 let raw = known.certificate().map(|known| known.raw);
-                Some(&known.live) == folder.as_ref() || raw.is_ok_and(|raw| raw == certificate.raw)
+                raw.is_ok_and(|raw| raw == certificate.raw)
             });
             own = own.or(same);
         }
