@@ -68,6 +68,7 @@
     {"id": "last-backslash", "argv": ["--printf", "%s\\", "data"], "source": "gnu", "fixture": "data"},
     {"id": "empty-mode", "argv": ["--cached=", "data"], "source": "gnu", "fixture": "data"},
     {"id": "locale-numbers", "argv": ["-c", "%'s %.2Y %'.3Y", "f", "g"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
-    {"id": "unknown-style", "argv": ["-c", "%N", "data"], "fixture": "data", "env": {"QUOTING_STYLE": "xx"}, "source": "gnu"}
+    {"id": "unknown-style", "argv": ["-c", "%N", "data"], "fixture": "data", "env": {"QUOTING_STYLE": "xx"}, "source": "gnu"},
+    {"id": "letter-q", "argv": ["-c", "%Qn|%5Qn|%N", "data"], "fixture": "data", "env": {"QUOTING_STYLE": "c"}, "source": "gnu"}
   ]
 }

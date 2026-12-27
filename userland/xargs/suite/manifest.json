@@ -199,6 +199,7 @@
     {"id": "empty-word-at-the-end", "argv": ["echo"], "source": "gnu"},
     {"id": "quote-after-a-failure", "argv": ["/bin/sh", "-c", "echo \"$0 $1\"; exit 7"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "escaped-blank-at-end-of-line", "argv": ["-L1", "echo"], "source": "gnu"},
-    {"id": "zero-in-line", "argv": ["-d", "\\n", "echo"], "source": "gnu"}
+    {"id": "zero-in-line", "argv": ["-d", "\\n", "echo"], "source": "gnu"},
+    {"id": "zero-and-size", "argv": ["-d", "\\n", "-s", "22", "echo"], "source": "gnu"}
   ]
 }

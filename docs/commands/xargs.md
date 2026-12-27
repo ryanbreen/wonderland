@@ -4,12 +4,10 @@
 
 Run a command with batches of input arguments.
 
-Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 47 of its [50 test cases](../../userland/xargs/suite).
+Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 48 of its [52 test cases](../../userland/xargs/suite).
 
 > [!NOTE]
-> **Limits:** With `-I` and no `-d`, a NUL in a line ends what takes the place of TEXT. The original ends the whole argument there.
->
-> Input that cannot be read, such as a directory after `-a`, is an error. The original runs COMMAND as if the input were empty.
+> See [Limits](#limits) for what is missing or different.
 
 ## Examples
 
@@ -36,7 +34,7 @@ Append words from standard input to COMMAND, which defaults to echo. Ordinary in
 ## Options
 
 - **`-0`**, **`-d BYTE`**, **`-a FILE`**, **`-E WORD`**\
-  Split on NUL or an explicit delimiter, read a file, or stop at a marker word. No argument can hold a NUL. Without `-0`, one ends its word, and the rest of the word is left out, with a warning unless `-d` is given.
+  Split on NUL or an explicit delimiter, read a file, or stop at a marker word. No argument can hold a NUL. Without `-0`, one ends its word, and the rest of the word is left out, with a warning unless `-d` is given. It still counts for the size that `-s` limits.
 
 - **`-I TEXT`**, **`-L N`**, **`-n N`**\
   Replace TEXT with an input line, group logical lines, or limit the number of appended arguments. The last of the three applies, with a warning. With `-L`, a blank at the end of a line, also one after a backslash, joins the next line to it.
@@ -52,6 +50,14 @@ Append words from standard input to COMMAND, which defaults to echo. Ordinary in
 
 - **`-e[WORD]`**, **`-i[TEXT]`**, **`-l[N]`**\
   These forms take attached optional values. Omission clears the end marker, selects {} as the replacement, or sets one logical line per invocation.
+
+## Limits
+
+With `-I` and no `-d`, a NUL in a line ends what takes the place of TEXT. The original ends the whole argument there.
+
+Without `-P`, xargs waits for COMMAND before it reads more input. So it ends at once when COMMAND exits with 255, and with `-o` and arguments from a terminal, what you type while COMMAND runs is for COMMAND. The original reads on, ends when more input comes, and can take what was typed for COMMAND as the next argument.
+
+Input that cannot be read, such as a directory after `-a`, is an error. The original runs COMMAND as if the input were empty.
 
 ## Related
 

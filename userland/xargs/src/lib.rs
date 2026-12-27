@@ -390,6 +390,14 @@ impl Jobs<'_> {
         self.status = self.status.max(code);
         Ok(true)
     }
+    /// Without -P, let the command end before more input is read, which may never come, or which
+    /// a terminal has for the command. False means that nothing more is to run.
+    fn settle(&mut self) -> io::Result<bool> {
+        if self.o.parallel.is_none() && !self.children.is_empty() {
+            self.reap(true, true)?;
+        }
+        Ok(self.status < 124)
+    }
     fn launch(&mut self, words: &[&OsStr]) -> io::Result<()> {
         let o = self.o;
         // Many words take a while, and the last command can still run then.
@@ -470,7 +478,7 @@ impl Jobs<'_> {
                 };
             }
         }
-        // The command runs on while the next one is read, which waits for it.
+        // The command runs on while the next one is prepared, which waits for it.
         Ok(())
     }
 }
@@ -532,13 +540,22 @@ impl Batch<'_, '_> {
         self.lines = 0;
         result
     }
-    fn item(&mut self, word: &[u8]) -> io::Result<bool> {
+    /// An argument as it was read. A NUL ends what the command gets of it, and the rest still
+    /// counts for the size.
+    fn item(&mut self, whole: &[u8]) -> io::Result<bool> {
         let o = self.jobs.o;
+        let word = match o.delim {
+            Some(0) => whole,
+            _ => &whole[..find(whole, 0).unwrap_or(whole.len())],
+        };
         if o.delim.is_none() && o.end.as_deref() == Some(word) {
             return Ok(false);
         }
         self.seen = true;
         if let Group::Replace(key) = &o.group {
+            if whole.len() >= o.size {
+                return Err(io::Error::other("argument line too long"));
+            }
             let mut words = vec![o.cmd[0].clone()];
             for w in &o.cmd[1..] {
                 words.push(replace(w, key, word, o.size)?);
@@ -549,23 +566,23 @@ impl Batch<'_, '_> {
             let words: Vec<_> = words.iter().map(OsString::as_os_str).collect();
             self.jobs.launch(&words)?;
         } else {
-            if self.bytes + word.len() + 1 > o.size {
+            if self.bytes + whole.len() + 1 > o.size {
                 if self.words.ends.is_empty()
                     || matches!(o.group, Group::Lines(_))
                     || o.strict && matches!(o.group, Group::Args(_))
                 {
                     // The word is too long for a command of its own, or it
                     // does not fit beside the others that -L or -x asks for.
-                    let alone = cost(&o.cmd) + word.len() + 1 > o.size;
+                    let alone = cost(&o.cmd) + whole.len() + 1 > o.size;
                     let what = if alone { "line" } else { "list" };
                     return Err(io::Error::other(format!("argument {what} too long")));
                 }
                 self.flush()?;
-                if self.bytes + word.len() + 1 > o.size {
+                if self.bytes + whole.len() + 1 > o.size {
                     return Err(io::Error::other("argument line too long"));
                 }
             }
-            self.bytes += word.len() + 1;
+            self.bytes += whole.len() + 1;
             self.words.push(word);
             if matches!(o.group, Group::Args(n) if self.words.ends.len() >= n) {
                 self.flush()?
@@ -595,6 +612,9 @@ impl Batch<'_, '_> {
         // of a line, it joins the next line to it.
         let mut joins = false;
         'input: loop {
+            if !self.jobs.settle()? {
+                return Ok(());
+            }
             let ready = match input.fill_buf() {
                 Ok(ready) => ready,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -612,10 +632,8 @@ impl Batch<'_, '_> {
                     let end = find(rest, d);
                     let (part, after) = rest.split_at(end.unwrap_or(rest.len()));
                     rest = after.get(1..).unwrap_or_default();
-                    // No argument can hold a zero byte, so it ends there.
-                    let whole = |word| if d == 0 { word } else { before_zero(word) };
                     if end.is_some() && word.is_empty() {
-                        if !self.item(whole(part))? {
+                        if !self.item(part)? {
                             break 'input;
                         }
                     } else {
@@ -623,7 +641,7 @@ impl Batch<'_, '_> {
                         if end.is_none() {
                             break;
                         }
-                        if !self.item(whole(&word))? {
+                        if !self.item(&word)? {
                             break 'input;
                         }
                         word.clear();
@@ -666,7 +684,7 @@ impl Batch<'_, '_> {
                     let complete = started && !joined;
                     if started {
                         started = false;
-                        if !self.item(before_zero(&word))? {
+                        if !self.item(&word)? {
                             break 'input;
                         }
                         word.clear();
@@ -697,17 +715,13 @@ impl Batch<'_, '_> {
             if let Some(q) = quote {
                 return Err(unmatched(q));
             }
-            self.item(before_zero(&word))?;
+            self.item(&word)?;
         }
         if !self.words.ends.is_empty() || (!self.seen && !o.skip && !replace) {
             self.flush()?
         }
         Ok(())
     }
-}
-/// What a command gets of a word: a zero byte ends it.
-fn before_zero(word: &[u8]) -> &[u8] {
-    &word[..find(word, 0).unwrap_or(word.len())]
 }
 fn unmatched(q: u8) -> io::Error {
     io::Error::other(format!(

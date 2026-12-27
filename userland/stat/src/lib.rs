@@ -29,7 +29,7 @@ Show metadata for each named file, or use - for standard input.
       --help             Display this text
       --version          Print the release
 
-File fields: %n name, %N link display, %Qn quoted name, %s bytes, %i inode,
+File fields: %n name, %N quoted name and link target, %s bytes, %i inode,
 %a octal mode, %A permissions, %f raw mode, %F type, %h links, %b blocks,
 %B bytes/block, %o I/O size, %u %g numeric owner/group, %U %G names,
 %d %D device, %r %R special device, %t %T major/minor, %m mount,
@@ -73,8 +73,8 @@ impl Record {
 
     fn layout(&self, terse: bool) -> &'static str {
         match (self,terse){
-            (Self::Volume(_),true)=>"%Qn %i %l %t %s %S %b %f %a %c %d",
-            (Self::File(_),true)=>"%Qn %s %b %f %u %g %D %i %h %t %T %X %Y %Z %W %o",
+            (Self::Volume(_),true)=>"%n %i %l %t %s %S %b %f %a %c %d",
+            (Self::File(_),true)=>"%n %s %b %f %u %g %D %i %h %t %T %X %Y %Z %W %o",
             (Self::Volume(_),false)=>"  File: \"%n\"\n    ID: %-8i Namelen: %-7l Type: %T\nBlock size: %-10s Fundamental block size: %S\nBlocks: Total: %-10b Free: %-10f Available: %a\nInodes: Total: %-10c Free: %d",
             (Self::File(m),false) if matches!(m.mode()&0o170000,0o020000|0o060000)=>
                 "  File: %N\n  Size: %-10s\tBlocks: %-10b IO Block: %-6o %F\nDevice: %Hd,%Ld\tInode: %-10i  Links: %-5h Device type: %Hr,%Lr\nAccess: (%04a/%A)  Uid: (%5u/%8U)   Gid: (%5g/%8G)\nAccess: %x\nModify: %y\nChange: %z\n Birth: %w",
@@ -569,7 +569,7 @@ impl Format<'_> {
                 return Ok(true);
             }
             let modifier = match input {
-                [c @ (b'H' | b'L'), b'd' | b'r', ..] | [c @ b'Q', b'n', ..] => {
+                [c @ (b'H' | b'L'), b'd' | b'r', ..] => {
                     input = &input[1..];
                     *c
                 }
@@ -615,13 +615,13 @@ impl Format<'_> {
                     continue;
                 }
                 b'%' => "%".into(),
-                b'n' if modifier == 0 => {
+                b'n' => {
                     field.write_name(out, name)?;
                     continue;
                 }
-                b'n' | b'N' if code == b'n' || matches!(record, Record::File(_)) => {
+                b'N' if matches!(record, Record::File(_)) => {
                     let quote = |bytes: &[u8]| {
-                        if self.custom.is_none() || (code == b'N' && !quote_names) {
+                        if !quote_names {
                             bytes.to_vec()
                         } else if let Some(style) = self.quote {
                             style.quote_bytes(bytes)
@@ -630,7 +630,7 @@ impl Format<'_> {
                         }
                     };
                     field.write_name(out, &quote(name))?;
-                    if code == b'N' && matches!(record,Record::File(m) if m.is_symlink()) {
+                    if matches!(record, Record::File(m) if m.is_symlink()) {
                         let target = fs::read_link(path)?;
                         out.write_all(b" -> ")?;
                         field.write_name(out, &quote(target.as_os_str().as_encoded_bytes()))?;

@@ -839,6 +839,8 @@ impl Engine {
             self.refuse_clone(src, dst, m, None)?;
         }
         let mut backup = None;
+        // Held until the backup of a move that fails has its first name again.
+        let mut caught = None;
         if let Some(target) = &old {
             let through = target.is_symlink()
                 && !opts.remove_destination
@@ -1001,6 +1003,9 @@ impl Engine {
                 }
                 self.check_backup(src, dst, m, target, &path, operand.is_none())?;
                 let free = moving && lookup(&path)?.is_none();
+                if moving && caught.is_none() {
+                    caught = Some(Rc::new(caught::Caught::new()?));
+                }
                 let saved = match free {
                     true => tree::rename_new(dst, &path),
                     false => self.at(dst).rename(&self.at(&path)),
@@ -1030,7 +1035,8 @@ impl Engine {
                 failed(e, || format!("cannot exchange {from} and {to}"))
             })
         } else if moving {
-            let moved = self.move_file(src, dst, m, cross, first.as_deref(), vacant);
+            let held = caught.clone();
+            let moved = self.move_file(src, dst, m, cross, first.as_deref(), vacant, held);
             let came = |e: &io::Error| {
                 e.kind() == io::ErrorKind::AlreadyExists && matches!(lookup(dst), Ok(Some(_)))
             };
@@ -1040,6 +1046,7 @@ impl Engine {
                 if let Some(path) = &backup {
                     self.backups.insert(entry(path)?);
                 }
+                drop(caught);
                 return self.replace(src, dst, m, confirm, cross, operand);
             }
             moved
@@ -1054,6 +1061,7 @@ impl Engine {
             }
             Err(e)
         })?;
+        drop(caught);
         if let Some(path) = &backup {
             self.backups.insert(entry(path)?);
         }

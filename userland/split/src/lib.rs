@@ -506,8 +506,9 @@ impl Chunks {
     }
 }
 
-/// What can be read without a wait, or nothing at the end.
-fn ready(input: &mut impl BufRead) -> io::Result<&[u8]> {
+/// What can be read without a wait, or nothing at the end. It asks twice, so only an input
+/// that remembers its end will do.
+fn ready<R: BufRead>(input: &mut bu_io::ToEnd<R>) -> io::Result<&[u8]> {
     loop {
         match input.fill_buf() {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -713,7 +714,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         .operands
         .first()
         .map_or("-".into(), |path| bu_diag::input_name(path));
-    let mut input = bu_diag::Labeled::new(name, input);
+    let mut input = bu_io::ToEnd::new(bu_diag::Labeled::new(name, input));
     if let Some(c) = chunks {
         c.write(&mut input, &mut names, sep, elide, flush)?;
     } else {

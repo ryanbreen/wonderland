@@ -23,12 +23,13 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
+/// An input that is over at its first end, also where a terminal would give more.
 fn open(name: &OsStr) -> io::Result<Box<dyn BufRead>> {
     if name == "-" {
-        return bu_io::stdin();
+        return Ok(Box::new(bu_io::ToEnd::new(bu_io::stdin()?)));
     }
-    let file = File::open(name)?;
-    Ok(Box::new(BufReader::with_capacity(bu_io::PIECE, file)))
+    let file = BufReader::with_capacity(bu_io::PIECE, File::open(name)?);
+    Ok(Box::new(bu_io::ToEnd::new(file)))
 }
 
 /// Give the next line to `each`, in parts and without its end, and tell whether there was one.

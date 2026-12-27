@@ -390,6 +390,8 @@ impl Engine {
     // `vacant` is whether a file that has come to `dst` meanwhile stays, which is an error.
     // A true result commits the destination and leaves source removal to the
     // caller. Never roll back a committed copy if source removal partly fails.
+    // `caught` is there when the caller has to clean up too before a signal ends the program.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn move_file(
         &mut self,
         src: &Path,
@@ -398,6 +400,7 @@ impl Engine {
         cross: bool,
         first: Option<&Path>,
         vacant: bool,
+        caught: Option<Rc<caught::Caught>>,
     ) -> io::Result<bool> {
         let rename = if vacant { rename_new } else { rename };
         if !cross {
@@ -419,7 +422,10 @@ impl Engine {
                 format!("inter-device move failed: {from} to {to}; unable to remove target")
             }));
         }
-        let caught = Rc::new(caught::Caught::new()?);
+        let caught = match caught {
+            Some(caught) => caught,
+            None => Rc::new(caught::Caught::new()?),
+        };
         // One that was killed outright can have left a name with the same number.
         let mut names = (0..).map(|n| match n {
             0 => format!(".bu-copy-{}", std::process::id()),
