@@ -507,6 +507,7 @@ Let error_page answer for a status of 300 or more from the server (default off).
 .BR proxy_next_upstream " CASE ..."
 When the next server of a group gets the request: error, timeout, invalid_header, http_500, http_502, http_503, http_504,
 http_403, http_404, http_429, or off (default error timeout). A POST, LOCK, or PATCH that a server has begun to get goes to no other without non_idempotent, and no request does once the client has a part of the answer.
+updating is taken here, and non_idempotent in proxy_cache_use_stale, but neither does anything there, as with the original.
 .TP
 .BR proxy_next_upstream_tries " NUMBER, " proxy_next_upstream_timeout " TIME"
 How many servers get a request, and for how long another one may (default 0 for no limit).
@@ -588,7 +589,7 @@ a proxy_pass in one location, the last one counts.
 .TP
 .BR fastcgi_param " NAME VALUE [if_not_empty]"
 Send this parameter. With if_not_empty, an empty VALUE leaves it out. Nothing is sent of itself but the fields of the request, each as HTTP_ and its name in capitals, with _ for \-. A parameter that you give the same name comes in place of the field.
-Which ones an application needs is in the first example for PHP below.
+Which ones an application needs is in the first example for PHP, under EXAMPLES.
 .TP
 .BR fastcgi_index " NAME"
 What comes behind a URI that ends with a slash in $fastcgi_script_name.
@@ -649,7 +650,7 @@ Keep turns, failures, and connections in memory that all workers share, so that 
 a NAME, of which one says the SIZE. When a worker is killed, its connections no longer count. With the original, they count until it starts again. A reload begins anew.
 .TP
 .BR keepalive " NUMBER"
-How many idle connections to the servers each worker keeps. It needs proxy_http_version 1.1 and an empty Connection field.
+How many idle connections to the servers each worker keeps. For proxy_pass, it needs proxy_http_version 1.1 and an empty Connection field, and for fastcgi_pass only fastcgi_keep_conn on.
 .TP
 .BR keepalive_requests " NUMBER, " keepalive_time " TIME, " keepalive_timeout " TIME"
 How many requests such a connection has (default 1000), for how long (default 1h), and how long it stays idle (default 60s).
@@ -1217,7 +1218,7 @@ $upstream_response_length counts what was read of the answer to a copy, or to th
 .PP
 An application behind fastcgi_pass gets no Proxy field as HTTP_PROXY, because many programs take that for the proxy of their own requests, and a client could then choose it. The original sends it, unless fastcgi_param HTTP_PROXY "" takes it away.
 A body whose length the client does not say goes to an application once it is whole, whatever fastcgi_request_buffering says. With off, the original sends it on as it comes, with $content_length empty, and PHP then takes it for an empty body: a PUT could empty a file.
-An answer whose connection closes before the application says that it is over is cut, even where it has all of its Content\-Length: the client learns that, and no cache keeps it. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends
+An answer whose connection closes before the application says that it is over is cut, even where it has all of its Content\-Length: no cache keeps it, and over HTTP/2 the client learns that. Over HTTP/1.1 it has all that the head promised, and cannot tell. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends
 100, 101, and longer ones on. Without fastcgi_cache_key, the original keeps one answer for all requests, and it keeps the answer to a HEAD, without its body, for a GET with the same key. Neither is kept here.
 The text of standard error is one line in error_log, with ? for the end of each of its lines.
 .PP
@@ -1225,7 +1226,7 @@ Where an answer goes to a cache, the request to the server goes on when its clie
 proxy_cache_use_stale.
 .PP
 Where the server block refuses a request with 403, and its body is above client_max_body_size, the page of the 403 comes without the body, where the original answers 413. The page for a range
-that a file does not have (416) has no ETag, where the original sends that of the file. Without /var/lib/nginx the original never starts, and this server does where no proxy_pass can write there.
+that a file does not have (416) has no ETag, where the original sends that of the file. Without /var/lib/nginx the original never starts, and this server does where no proxy_pass or fastcgi_pass can write there.
 .PP
 Two listen lines of one address can both have a word such as backlog=NUMBER or rcvbuf=SIZE, if they say the same. The original takes such words at one of them only.
 .PP

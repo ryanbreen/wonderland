@@ -1,6 +1,7 @@
 //! The directives of ngx_http_proxy_module and ngx_http_upstream_module.
 use super::*;
 use crate::{
+    caching::UPDATING,
     conf::Folder,
     limits::Use,
     outward,
@@ -570,9 +571,10 @@ pub(super) fn bits(
 }
 /// The bit of "off", which counts for more than all others.
 const OFF: u16 = 1 << 15;
-/// The words of proxy_next_upstream and of proxy_cache_use_stale, with those that only one has.
-/// An application is no gateway, so nobody asks for the codes of one.
-pub(super) fn kinds(protocol: Protocol, more: &[(&str, u16)]) -> Vec<(String, u16)> {
+/// The words of proxy_next_upstream and of proxy_cache_use_stale. Each takes all of them, as in
+/// the original, although "non_idempotent" says nothing to the second and "updating" nothing to
+/// the first. An application is no gateway, so nobody asks for the codes of one.
+pub(super) fn kinds(protocol: Protocol) -> Vec<(String, u16)> {
     let is_known = |code: u16| protocol == Protocol::Http || !matches!(code, 502 | 504);
     let codes = next::CODES.iter().filter(|(code, _)| is_known(*code));
     let mut known: Vec<(String, u16)> = codes
@@ -582,11 +584,12 @@ pub(super) fn kinds(protocol: Protocol, more: &[(&str, u16)]) -> Vec<(String, u1
         ("error", next::ERROR),
         ("timeout", next::TIMEOUT),
         ("invalid_header", next::INVALID),
+        ("non_idempotent", next::NOT_IDEMPOTENT),
+        ("updating", UPDATING),
         ("off", OFF),
     ] {
         known.push((name.into(), bit));
     }
-    known.extend(more.iter().map(|(name, bit)| ((*name).into(), *bit)));
     known
 }
 pub fn next_upstream(
@@ -595,8 +598,7 @@ pub fn next_upstream(
     words: Words<'_>,
     of: &Of<'_>,
 ) -> Outcome {
-    let known = kinds(of.protocol, &[("non_idempotent", next::NOT_IDEMPOTENT)]);
-    let set = bits(reader, source, words, &known)?;
+    let set = bits(reader, source, words, &kinds(of.protocol))?;
     add(&mut of.said(reader).next_upstream, set);
     Ok(())
 }

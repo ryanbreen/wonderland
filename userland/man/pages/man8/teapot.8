@@ -77,7 +77,8 @@ Check the configuration, open the files and addresses that it names, and exit. A
 its file and line. Nothing listens, and a server that runs is left alone, and keeps all of its clients.
 .TP
 .B \-V
-Display the version, and what the program was built with.
+Display the version, and name the modules that are here by the parameters that build them into nginx, such as \-\-with\-http_realip_module.
+Those that nginx has without such a parameter, such as the one for FastCGI, are not in the list, and teapot.conf(5) says which of them are missing.
 .TP
 .BR \-v ", " \-\-version
 Display the version. \-v also names the version of nginx that this one is compatible with, on standard error as nginx does.

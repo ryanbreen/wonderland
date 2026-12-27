@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     cache::{Pace, Plan},
-    caching::{ALL, UPDATING, USUAL},
+    caching::{ALL, USUAL},
     limits::Use,
 };
 
@@ -147,12 +147,7 @@ pub fn use_stale(
     words: Words<'_>,
     of: &Of<'_>,
 ) -> Outcome {
-    let set = proxy::bits(
-        reader,
-        source,
-        words,
-        &proxy::kinds(of.protocol, &[("updating", UPDATING)]),
-    )?;
+    let set = proxy::bits(reader, source, words, &proxy::kinds(of.protocol))?;
     proxy::add(&mut of.said(reader).cache_use_stale, set);
     Ok(())
 }

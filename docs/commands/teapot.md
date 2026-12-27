@@ -7,7 +7,7 @@ Web server compatible with nginx: serve files over HTTP, and give requests to ot
 Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [87 test cases](../../userland/teapot/suite).
 
 > [!NOTE]
-> **What's missing:** HTTP/3, gRPC, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
+> **What's missing:** HTTP/3, gRPC, SCGI, uwsgi, WebDAV, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. The workers have few rights, no path leads out of a root with .., and what clients send cannot begin a line in a log or a header.
@@ -132,7 +132,7 @@ Once the server is in the background, its messages go to the error log only.
   Check the configuration, open the files and addresses that it names, and exit. An error names its file and line. Nothing listens, and a server that runs is left alone, and keeps all of its clients.
 
 - **`-V`**\
-  Display the version, and what the program was built with.
+  Display the version, and name the modules that are here by the parameters that build them into nginx, such as `--with-http_realip_module`. Those that nginx has without such a parameter, such as the one for FastCGI, are not in the list, and [teapot.conf(5)](teapot.conf.5.md) says which of them are missing.
 
 - **`-v`**, **`--version`**\
   Display the version. `-v` also names the version of nginx that this one is compatible with, on standard error as nginx does. Called nginx, it begins with "nginx version: ".

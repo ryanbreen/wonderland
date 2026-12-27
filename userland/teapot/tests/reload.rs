@@ -1427,8 +1427,15 @@ fn application() -> u16 {
                 stream.write_all(&out).unwrap();
                 continue;
             }
-            if has(b"/sized") {
-                let text = format!("Cache-Control: max-age=60\nContent-Length: 1\n\n{count}");
+            if has(b"/sized") || has(b"/bare") || has(b"/old") {
+                let text = match () {
+                    () if has(b"/bare") => "Status: 204 No\n\n".into(),
+                    () if has(b"IF_NONE_MATCH") => "Status: 304 No\n\n".into(),
+                    () if has(b"/old") => {
+                        format!("Cache-Control: max-age=1\nETag: \"a\"\n\n{count}")
+                    }
+                    () => format!("Cache-Control: max-age=60\nContent-Length: 1\n\n{count}"),
+                };
                 record(&mut out, 6, text.as_bytes());
                 record(&mut out, 7, b"a warning\n");
                 stream.write_all(&out).unwrap();
@@ -1538,7 +1545,8 @@ fn an_application_gets_requests_in_records() {
 
 /// An application says itself when a request is over, whatever size its answer has: only then is
 /// its connection free, and its answer good for a cache. What it warns of behind the head is too
-/// late for another answer.
+/// late for another answer. An answer without a body does not wait for that end, and its connection
+/// is kept all the same.
 #[test]
 fn an_application_says_when_a_request_is_over() {
     let _turn = TURN.lock();
@@ -1553,21 +1561,32 @@ fn an_application_says_when_a_request_is_over() {
         server {{ listen 127.0.0.1:{port};
         location /up {{ return 200 up; }}
         location /sized {{ fastcgi_pass app; }}
+        location /bare {{ fastcgi_pass app; }}
+        location /old {{ fastcgi_pass app; fastcgi_cache c; fastcgi_cache_key $uri;
+            fastcgi_cache_revalidate on; add_header X-Cache $upstream_cache_status; }}
         location /sized/cut {{ fastcgi_pass app; fastcgi_cache c; fastcgi_cache_key $uri;
             add_header X-Cache $upstream_cache_status; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
     let server = Server::new(&folder);
     wait_for("the start", || ask_for(port, "/up", "").is_some());
-    for count in ["1", "2"] {
-        assert_eq!(
-            ask_for(port, "/sized", "")
-                .unwrap()
-                .split("\r\n\r\n")
-                .nth(1),
-            Some(count)
-        );
-    }
+    // How many requests its connection had.
+    let count = || {
+        let answer = ask_for(port, "/sized", "").unwrap();
+        answer.split("\r\n\r\n").nth(1).unwrap().to_owned()
+    };
+    let rest = |millis| std::thread::sleep(Duration::from_millis(millis));
+    assert_eq!([count(), count()], ["1", "2"]);
+    assert!(ask_for(port, "/bare", "").unwrap().contains(" 204 "));
+    rest(400);
+    assert_eq!(count(), "4");
+    assert!(ask_for(port, "/old", "").unwrap().ends_with("\r\n\r\n5"));
+    rest(2100);
+    let answer = ask_for(port, "/old", "").unwrap();
+    let is_right = answer.contains("X-Cache: REVALIDATED") && answer.ends_with("\r\n\r\n5");
+    assert!(is_right, "{answer}");
+    rest(400);
+    assert_eq!(count(), "7");
     for _ in 0..2 {
         let answer = ask_for(port, "/sized/cut", "").unwrap();
         assert!(answer.contains("X-Cache: MISS"), "{answer}");
@@ -1577,7 +1596,8 @@ fn an_application_says_when_a_request_is_over() {
 }
 
 /// The location that has the request when its client leaves says whether it goes on, and while
-/// auth_request has its say, that is the one of the question.
+/// auth_request has its say, that is the one of the question. A body that is here as a whole goes on
+/// with its request.
 #[test]
 fn a_client_that_leaves_while_another_server_is_asked() {
     let _turn = TURN.lock();
@@ -1609,6 +1629,19 @@ fn a_client_that_leaves_while_another_server_is_asked() {
         write!(stream, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
         std::thread::sleep(Duration::from_millis(200));
     }
+    for (path, body) in [
+        ("/goes/whole", "Content-Length: 5\r\n\r\nhello"),
+        ("/goes/part", "Content-Length: 6\r\n\r\nhello"),
+        (
+            "/goes/chunks",
+            "Transfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\n\r\n",
+        ),
+        ("/ends/whole", "Content-Length: 5\r\n\r\nhello"),
+    ] {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(stream, "POST {path} HTTP/1.1\r\nHost: x\r\n{body}").unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+    }
     // The question of a page for an error has the method of that page.
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     write!(stream, "POST /lost HTTP/1.0\r\n\r\n").unwrap();
@@ -1618,6 +1651,10 @@ fn a_client_that_leaves_while_another_server_is_asked() {
         "/goes GET 201\n",
         "/leave/goes GET 204\n/ends GET 499\n",
         "/stops GET 499\n",
+        "/goes/whole POST 201\n",
+        "/goes/part POST 400\n",
+        "/goes/chunks POST 201\n",
+        "/ends/whole POST 499\n",
         "/leave/page GET 204\n",
     ];
     wait_for("the log", || lines.iter().all(|line| log().contains(line)));

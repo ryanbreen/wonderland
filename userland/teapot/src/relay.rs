@@ -150,6 +150,8 @@ pub struct Relay {
     rate: u64,
     /// Whether the server ended a conversation.
     pub has_ended: bool,
+    /// The turn that this one had last, and how many bytes came in it.
+    turn: (u64, usize),
 }
 
 /// Why an attempt fails.
@@ -194,55 +196,7 @@ impl Exchange {
         };
         self.has_upload = true;
         self.upload.rewind();
-        let onward = Rc::clone(settings.onward(pass.protocol));
-        let now = Instant::now();
-        self.upstream = Some(Box::new(Relay {
-            net: None,
-            choice: Choice::default(),
-            pass: Rc::clone(pass),
-            target,
-            lookup: None,
-            number: None,
-            socket: None,
-            use_: Use {
-                since: now,
-                requests: 0,
-            },
-            is_kept: false,
-            stage: Stage::Body,
-            first: now,
-            began: now,
-            until: None,
-            is_paused: false,
-            tries: 0,
-            is_first: true,
-            is_streamed: false,
-            uses_sendfile: false,
-            method,
-            is_idempotent: false,
-            is_head: false,
-            upgrades: false,
-            framing: Framing::None,
-            own_body: None,
-            out: Vec::new(),
-            gone: 0,
-            is_all: false,
-            is_cut: false,
-            input: Vec::new(),
-            records: None,
-            head: 0,
-            frames: Intake::default(),
-            ends_with_it: false,
-            has_surplus: false,
-            may_keep: false,
-            spool: Spool::default(),
-            cache: None,
-            is_buffered: onward.buffering,
-            rate: onward.limit_rate,
-            has_ended: false,
-            settings,
-            onward,
-        }));
+        self.upstream = Some(Box::new(Relay::new(pass, target, settings, method)));
         // What came while limit_req let the request wait can be more than has room.
         match self.make_room() {
             Ok(()) => Outcome::Upstream,
@@ -402,7 +356,7 @@ impl Exchange {
     /// Give up the connection to the server.
     pub fn end_upstream(&mut self) {
         match self.upstream.take() {
-            Some(upstream) if upstream.is_storing() || upstream.may_store(self) => {
+            Some(upstream) if upstream.goes_on() || upstream.may_store(self) => {
                 upstream.go_alone(self);
             }
             Some(mut upstream) => upstream.leave(self),
@@ -420,6 +374,10 @@ impl Exchange {
         let part = upstream.kept_part(self);
         self.upstream = Some(upstream);
         part
+    }
+    /// Whether the server has more to say that somebody needs, with or without the client.
+    pub fn has_rest(&self) -> bool {
+        self.upstream.as_deref().is_some_and(Relay::goes_on)
     }
     /// Whether the answer goes to a cache, with or without the client.
     pub fn is_storing(&self) -> bool {
@@ -465,8 +423,72 @@ fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
 }
 
 impl Relay {
+    fn new(pass: &Rc<Pass>, target: Target, settings: Rc<Settings>, method: Vec<u8>) -> Self {
+        let onward = Rc::clone(settings.onward(pass.protocol));
+        let now = Instant::now();
+        Self {
+            net: None,
+            choice: Choice::default(),
+            pass: Rc::clone(pass),
+            target,
+            lookup: None,
+            number: None,
+            socket: None,
+            use_: Use {
+                since: now,
+                requests: 0,
+            },
+            is_kept: false,
+            stage: Stage::Body,
+            first: now,
+            began: now,
+            until: None,
+            is_paused: false,
+            tries: 0,
+            is_first: true,
+            is_streamed: false,
+            uses_sendfile: false,
+            method,
+            is_idempotent: false,
+            is_head: false,
+            upgrades: false,
+            framing: Framing::None,
+            own_body: None,
+            out: Vec::new(),
+            gone: 0,
+            is_all: false,
+            is_cut: false,
+            input: Vec::new(),
+            records: None,
+            head: 0,
+            frames: Intake::default(),
+            ends_with_it: false,
+            has_surplus: false,
+            may_keep: false,
+            spool: Spool::default(),
+            cache: None,
+            is_buffered: onward.buffering,
+            rate: onward.limit_rate,
+            has_ended: false,
+            turn: (0, 0),
+            settings,
+            onward,
+        }
+    }
     fn is_storing(&self) -> bool {
         self.stage == Stage::Relay && self.cache.as_ref().is_some_and(Caching::is_storing)
+    }
+    /// Whether an application only has to say that the request is over, so that another one can
+    /// have the connection.
+    fn is_ending(&self) -> bool {
+        self.stage == Stage::Relay
+            && self.records.is_some()
+            && self.frames.is_done()
+            && self.may_keep
+            && self.is_all
+    }
+    fn goes_on(&self) -> bool {
+        self.is_storing() || self.is_ending()
     }
     /// Whether a server has the request, and its answer may be one for a cache.
     fn may_store(&self, x: &Exchange) -> bool {
@@ -475,7 +497,7 @@ impl Relay {
             && self.is_buffered
             && x.request.body == Length::Nothing
     }
-    /// Go on beside the client, or without it, for the cache.
+    /// Go on beside the client, or without it, for the cache or for the end of the request.
     fn go_alone(mut self: Box<Self>, x: &mut Exchange) {
         let Some(net) = self.net.clone() else {
             return self.leave(x);
@@ -1058,9 +1080,8 @@ impl Relay {
             Failure::new(next::INVALID, Level::Error, text)
         };
         let caught = "FastCGI sent what fastcgi_catch_stderr names in stderr";
-        // Where in the answer the application said such a thing, and how much came in this turn.
+        // Where in the answer the application said such a thing.
         let mut caught_at = None;
-        let mut taken = 0;
         loop {
             if !self.input.is_empty() {
                 let head = match self.records {
@@ -1096,7 +1117,7 @@ impl Relay {
             if let Some(text) = self.records.as_ref().and_then(Records::no_head) {
                 return Err(wrong(text));
             }
-            if self.has_turn_over(taken) {
+            if self.has_turn_over() {
                 self.until = Some(Instant::now() + self.onward.read_timeout);
                 return Ok(None);
             }
@@ -1124,7 +1145,7 @@ impl Relay {
                     return Err(Failure::new(next::ERROR, Level::Error, text));
                 }
                 Ok(_) => {
-                    taken += count;
+                    self.turn.1 += count;
                     let errors = self.take_records(x, READS_HEAD);
                     let list = &self.settings.fastcgi_catch_stderr;
                     let is_caught = |(_, text): &&(usize, Vec<u8>)| {
@@ -1135,7 +1156,7 @@ impl Relay {
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    if taken > 0 {
+                    if self.turn.1 > 0 {
                         self.until = Some(Instant::now() + self.onward.read_timeout);
                     }
                     return Ok(None);
@@ -1148,10 +1169,14 @@ impl Relay {
             }
         }
     }
-    /// Whether others have their turn after so many bytes. Of what an application sends, much can
-    /// be for nobody, so that no buffer fills up.
-    fn has_turn_over(&self, taken: usize) -> bool {
-        self.records.is_some() && taken as u64 >= TURN
+    /// Whether others have their turn. Of what an application sends, much can be for nobody, so
+    /// that no buffer fills up, and small parts for the client can be in between.
+    fn has_turn_over(&mut self) -> bool {
+        let turn = self.net.as_ref().map_or(0, |net| net.turn.get());
+        if self.turn.0 != turn {
+            self.turn = (turn, 0);
+        }
+        self.records.is_some() && self.turn.1 as u64 >= TURN
     }
     /// Take what came of the records of an application apart, and log what it says of errors.
     fn take_records(&mut self, x: &Exchange, doing: &str) -> Vec<(usize, Vec<u8>)> {
@@ -1264,7 +1289,19 @@ impl Relay {
                     Some(_) => settings.fastcgi_keep_conn,
                     None => !head.closes,
                 };
+                (self.stage, self.cache) = (Stage::Relay, None);
                 self.unframe(x);
+                if self.is_ending() {
+                    let method = self.method.clone();
+                    let target = Target {
+                        group: Rc::clone(&self.target.group),
+                        uri: self.target.uri.clone(),
+                        unknown: None,
+                        ..self.target
+                    };
+                    let own = Self::new(&self.pass, target, settings, method);
+                    Box::new(std::mem::replace(self, own)).go_alone(x);
+                }
                 self.settle_server();
                 self.socket = None;
                 return Some(self.give_kept(x, Kept::Revalidated, *entry));
@@ -1492,9 +1529,8 @@ impl Relay {
         if !(self.is_all && self.out.is_empty() || self.is_cut) && self.push(x).is_err() {
             (self.is_cut, self.may_keep) = (true, false);
         }
-        let mut taken = 0;
         while self.stage == Stage::Relay && self.spool.held() < most {
-            if self.has_turn_over(taken) {
+            if self.has_turn_over() {
                 return self.wait_for_more(x);
             }
             let mut part = (most - self.spool.held()).min(PART);
@@ -1539,7 +1575,7 @@ impl Relay {
                 Ok(0) if has_all => self.finish(x, Stage::Over),
                 Ok(0) => self.break_off(x, "upstream prematurely closed connection"),
                 Ok(count) => {
-                    taken += count;
+                    self.turn.1 += count;
                     self.until = None;
                     if let Some(left) = left {
                         let own = (count as u64).min(left);

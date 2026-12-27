@@ -390,6 +390,7 @@ impl Worker {
         }
     }
     fn serve(&mut self, event: &Event) {
+        self.shared.net.begin_turn();
         if event.token & LOOKUP == LOOKUP {
             let clients = self.shared.net.hear(event);
             self.say_lookups();
@@ -430,6 +431,7 @@ impl Worker {
     }
     /// There is news of the server that has a request of this connection.
     fn go_on(&mut self, token: u64) {
+        self.shared.net.begin_turn();
         if token & ALONE != 0 {
             if let Entry::Occupied(mut own) = self.alone.entry(token) {
                 if own.get_mut().go_alone(&self.shared.net, token) {
@@ -631,6 +633,7 @@ impl Worker {
                 continue;
             }
             connection.alarm = None;
+            self.shared.net.begin_turn();
             let next = match connection.deadline <= now {
                 true => connection.expire(&mut self.shared),
                 false => Some(connection.interest),

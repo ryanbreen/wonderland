@@ -729,14 +729,6 @@ impl Connection {
                 self.state = State::Held(x);
                 return Some(());
             }
-            // The client left while auth_request had its say, or before an error, and nobody goes
-            // on without it here.
-            Err(Pending::Upstream) if self.is_gone && (x.needs_body() || !x.goes_on_alone()) => {
-                x.log(Level::Info, "client prematurely closed connection");
-                self.state = State::Fetch(x);
-                self.break_exchange(499);
-                return None;
-            }
             Err(Pending::Upstream) => {
                 if must_ask {
                     let _ = self.stream.write(b"HTTP/1.1 100 Continue\r\n\r\n");
@@ -1100,6 +1092,15 @@ impl Connection {
             let State::Fetch(x) = &mut self.state else {
                 return None;
             };
+            // The client left while auth_request had its say, or before an error. What it sent
+            // until then is here, and may be all of the request.
+            let lacks_body = x.needs_body() && self.input.is_empty();
+            let ends = lacks_body || x.is_relaying() && !x.goes_on_alone();
+            if self.is_gone && collected.is_ok() && !x.is_asking() && ends {
+                x.log(Level::Info, "client prematurely closed connection");
+                self.break_exchange(if lacks_body { 400 } else { 499 });
+                return None;
+            }
             let outcome = match collected {
                 Ok(()) => x.fetch(&shared.net, self.token),
                 Err(code) => {
