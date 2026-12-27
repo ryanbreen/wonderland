@@ -36,6 +36,13 @@ pub struct Session {
     pub tells: bool,
     pub owners: Owners,
 }
+/// What a user can type.
+pub const COMMANDS: [&str; 37] = [
+    "bye", "cd", "chdir", "chgrp", "chmod", "chown", "copy", "cp", "df", "dir", "exit", "get",
+    "help", "lcd", "lchdir", "lls", "lmkdir", "ln", "lpwd", "ls", "lumask", "mget", "mkdir",
+    "mput", "progress", "put", "pwd", "quit", "reget", "rename", "reput", "rm", "rmdir", "symlink",
+    "version", "!", "?",
+];
 /// The letters of each command, and how many paths it needs and can have.
 fn shape(name: &str) -> Option<(&'static [u8], usize, usize)> {
     Some(match name {
@@ -271,7 +278,7 @@ impl Session {
         pattern: &Text,
         mut act: impl FnMut(&mut Self, &[u8]) -> Result<bool>,
     ) -> Result<bool> {
-        let (mut found, mut fine) = paths::find(&mut self.server, &self.here, pattern)?;
+        let (mut found, mut fine) = paths::chosen(&mut self.server, &self.here, pattern)?;
         if fine && found.is_empty() {
             found.push(self.at(pattern));
         }
@@ -405,7 +412,7 @@ impl Session {
 
     /// Copy what a pattern names to this computer.
     pub fn get(&mut self, from: &Text, to: Option<&[u8]>, how: How) -> Result<bool> {
-        let (found, mut fine) = paths::find(&mut self.server, &self.here, from)?;
+        let (found, mut fine) = paths::chosen(&mut self.server, &self.here, from)?;
         if found.is_empty() {
             if fine {
                 say(&format!("File \"{}\" not found.", shown(&self.at(from))));

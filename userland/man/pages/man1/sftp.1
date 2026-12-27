@@ -28,7 +28,7 @@ passwords and new host keys as it always does.
 DESTINATION is [USER@]HOST[:PATH] or sftp://[USER@]HOST[:PORT][/PATH]. An IPv6 address stands in [ ]. A PATH begins in the user's home folder, unless it begins with a slash.
 In an sftp:// address, that takes two slashes, and % with two digits stands for a byte.
 .IP \(bu 2
-Without a PATH, sftp reads commands. At a terminal it shows a prompt for each one.
+Without a PATH, sftp reads commands. At a terminal it shows a prompt for each one. There the keys of Emacs edit the line, the arrow keys and ^R bring earlier lines of the session back, and Tab completes commands and the names of files, on the server or here, whichever the command takes.
 .IP \(bu 2
 With the PATH of a folder, it does the same, and begins there.
 .IP \(bu 2
@@ -117,7 +117,7 @@ Show a summary of the options.
 Show the version.
 .SH COMMANDS
 Blanks separate the words of a command. A word with blanks in it needs quotes, or a \e in front of each. In the paths of chgrp, chmod, chown, get, ls, put, and rm, a *, a ?, and [ ] are
-a pattern, unless they are quoted. A # begins a comment. Remote paths begin in the folder that cd chose, and local ones in that of lcd.
+a pattern, unless they are quoted, and {a,b} means a and b. A # begins a comment. Remote paths begin in the folder that cd chose, and local ones in that of lcd.
 .TP
 .BR ls " [" \-1afhlnrSt "] [PATH]"
 List a folder, or the files that a pattern names. \-l shows rights, owners, sizes, and times. \-n shows the numbers of owners, \-h short sizes, \-a hidden files too, and \-1 one name on a line.
@@ -203,14 +203,14 @@ Go on with a large file after the connection broke.
 sftp \-a web.example.com:disk.img
 .EE
 .SH LIMITS
-The prompt has no history, and no names are completed with the Tab key: the terminal's own keys edit the line.
+The file .editrc is not read, so the keys cannot be changed.
 A folder with more than about two million files is an error, so that a server without an end does not fill the memory.
 .PP
 It differs from the original here:
 .IP \(bu 2
 A command with more paths than it takes is an error, and does nothing. The original ignores the rest: get and put write over the second path, and chmod, rm, mkdir, and cd act on the first. ls lists only its first path, as in the original.
 .IP \(bu 2
-ls {a,b} finds nothing. The original lists both files.
+Tab shows the names in columns, and with ln, copy, rename, chmod, chown, and chgrp it completes each path of the server. A pattern in braces that fits nothing is left out. The original can wait forever then.
 .IP \(bu 2
 put refuses a pipe with a name at once. The original waits until someone writes to it.
 .IP \(bu 2

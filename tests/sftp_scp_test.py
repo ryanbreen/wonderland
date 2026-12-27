@@ -5,6 +5,8 @@ Run with a word behind it, this file is that bad server.
 """
 import os
 from pathlib import Path
+import pty
+import select
 import shlex
 import signal
 import struct
@@ -463,6 +465,38 @@ class Copies(unittest.TestCase):
             self.assertIn("\nafter\n", out)
             self.assertEqual(child.returncode, 0)
         self.assertNotIn(b"o", Path("there/large").read_bytes())
+
+    def test_tab_completes_a_name_that_needs_quotes_and_up_brings_a_line_back(self):
+        Path("there/it's # 1").write_text("data\n")
+        Path("there/other").touch()
+        ours, theirs = pty.openpty()
+        self.addCleanup(os.close, ours)
+        words = [binary / "sftp", "-q", "-D", f"{SERVER} -d {self.here}/there"]
+        env = {**os.environ, "TERM": "xterm"}
+        with subprocess.Popen(words, stdin=theirs, stdout=theirs, stderr=theirs, env=env, start_new_session=True) as child:
+            os.close(theirs)
+            seen = b""
+
+            def until(text):
+                nonlocal seen
+                while text not in seen:
+                    self.assertTrue(select.select([ours], [], [], 20)[0], seen)
+                    seen += os.read(ours, 4096)
+                seen = seen.partition(text)[2]
+
+            try:
+                for keys, copy in ((b"get i\t1st\r", "1st"), (b"\x1b[A\x7f\x7f\x7f2nd\r", "2nd")):
+                    until(b"sftp> ")
+                    os.write(ours, keys)
+                    until(b"\n")
+                    until(b"\x1b[?2004h")
+                    self.assertEqual(Path(copy).read_text(), "data\n")
+                until(b"sftp> ")
+                os.write(ours, b"\x04")
+                until(b"\x1b[?2004l")
+                self.assertEqual(child.wait(20), 0)
+            finally:
+                child.kill()
 
     def test_the_interrupt_key_ends_a_folder_without_an_end(self):
         words = [binary / "sftp", "-D", self.bad("names")]
