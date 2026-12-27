@@ -19,7 +19,7 @@ pub(super) struct Sweep {
     files: Vec<Item>,
     /// Only what this user owns goes.
     owner: Option<u32>,
-    /// Whether an archive has the files, so that only what it has may go.
+    /// Whether an archive has the files.
     saved: bool,
     /// How many stay because nobody can tell whether they may go.
     unknown: usize,
@@ -224,7 +224,8 @@ impl Kept {
             return answer.clone();
         }
         let names = self.names(dir);
-        let all = names.iter().flat_map(|name| name.ancestors()).filter(|name| !name.as_os_str().is_empty());
+        // The last of them is the root directory, which has everything in it.
+        let all = names.iter().flat_map(|name| name.ancestors());
         let answer = first(all.collect::<BTreeSet<_>>().into_iter().map(|dir| {
             let because = |why| format!("because of `/{}': {why}", printed(dir));
             self.matches(dir).map(|why| why.map(because))
@@ -476,7 +477,7 @@ impl Sweep {
     }
 
     /// Remove the files, and the directories that are empty by then. A file that is new,
-    /// or that changed after the backup, stays, and so does one that is protected by now.
+    /// or that changed after it was found, stays, and so does one that is protected by now.
     pub(super) fn remove(mut self, tool: &str, root: &Path, kept: &mut Kept, policy: &Policy) -> Result<()> {
         let mut failed = 0;
         let mut open: Option<(PathBuf, File)> = None;
@@ -499,8 +500,11 @@ impl Sweep {
                     return Err(io::Error::other("it is another file by now"));
                 }
                 let now = Seen::new(&m);
-                if self.saved && (now.file != seen.file || !is_dir && now.text != seen.text) {
-                    return Err(io::Error::other("it changed after the backup"));
+                // A program can save a file as a new one with the old name, and that can
+                // even have the old number.
+                if now.file != seen.file || !is_dir && now.text != seen.text {
+                    let when = if self.saved { "the backup" } else { "it was found" };
+                    return Err(io::Error::other(format!("it changed after {when}")));
                 }
                 match kept.rule(root, &name, &m) {
                     Ok(None) => entry.remove(is_dir).map(|()| Ok(None)),
@@ -555,4 +559,26 @@ fn way(root: &Path, name: &Path) -> io::Result<(File, OsString)> {
 }
 fn printed(name: &Path) -> impl std::fmt::Display + '_ {
     shown(name.as_os_str().as_bytes())
+}
+
+#[test]
+fn a_file_in_the_place_of_an_old_one_stays() {
+    let root = std::env::temp_dir().join(format!("bu-shadow-sweep-{}", std::process::id()));
+    let home = root.join("home/tom");
+    fs::create_dir_all(&home).unwrap();
+    for name in ["old", "saved", "grown"] {
+        fs::write(home.join(name), "text").unwrap();
+    }
+    let none = Args(bu_opt::Parsed::default());
+    let policy = Policy::load("deluser", &none, &root, false).unwrap();
+    let mut kept = Kept::load(&policy, &root, &[]).unwrap();
+    let sweep = Sweep::new(&root, None, &[home.clone()], &mut kept, &policy).unwrap();
+    // One program saves a file as a new one, and another adds to the old one.
+    fs::write(home.join("new"), "text").unwrap();
+    fs::rename(home.join("new"), home.join("saved")).unwrap();
+    fs::write(home.join("grown"), "text and more").unwrap();
+    assert!(sweep.remove("deluser", &root, &mut kept, &policy).is_err());
+    let left = ["old", "saved", "grown"].map(|name| home.join(name).exists());
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(left, [false, true, true]);
 }

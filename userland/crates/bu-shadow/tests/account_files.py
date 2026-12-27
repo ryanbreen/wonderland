@@ -389,12 +389,16 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             for path in (home, beyond) if shared else (home,):
                 subprocess.run(["umount", path], check=True)
     beyond.rmdir()
-    # A file system of the home alone is emptied, and stays, as in the original.
+    # A file system of the home alone is emptied, and stays, as in the original. In a
+    # container with processes of its own nobody knows whether it has a place outside.
+    known = os.readlink("/proc/self/ns/pid") == "pid:[4026531836]"
     subprocess.run(["mount", "-t", "tmpfs", "-o", "uid=1303", "none", home], check=True)
     try:
         (home / "file").touch()
-        run("userdel", "-r", "l", status=12, says=b"error removing directory")
-        assert not list(home.iterdir()) and b"\nl:" not in (root / "etc/passwd").read_bytes()
+        run("userdel", "-r", "l", status=12 if known else 1,
+            says=b"error removing directory" if known else b"%s is a mount point" % bytes(home))
+        left = (home / "file").exists(), b"\nl:" in (root / "etc/passwd").read_bytes()
+        assert left == (not known, not known), left
     finally:
         subprocess.run(["umount", home], check=True)
 
@@ -668,6 +672,7 @@ ADD_EXTRA_GROUPS=1
         ("^/srv/.*/keep$", "h", {"srv/homes": "/data"}, "data/tom", "", ["data/tom/keep/x"], ["data/tom/x"]),
         ("^/home$", "ha", {"home": "data"}, "home/tom", "", ["data/tom/keep/x", "data/tom/x"], []),
         ("^/var$", "ha", {}, "home/tom", "", ["var/mail/tom", table], ["home/tom/x"]),
+        ("^/$", "ha", {}, "home/tom", "", ["home/tom/x", "var/mail/tom", table], []),
         (r"^/home/tom/(a+)+\1[bc]$", "ha", {}, "home/tom", "", [f"home/tom/{slow}"], ["home/tom/x"]),
         ("^/etc$", "a", {}, "home/tom", "home/tom/box", ["home/tom/box/x"], ["home/tom/x"]),
         ("^/etc$", "a", {"home": "data"}, "home/tom", "data/tom/box", ["data/tom/box/x"], ["data/tom/x"]),

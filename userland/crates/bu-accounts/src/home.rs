@@ -139,7 +139,9 @@ impl Made {
                 self.copied = Some(Copied::new(&from, &to)?);
             }
             renamed => {
-                io(renamed)?;
+                io(renamed).map_err(|why| {
+                    format!("cannot rename directory {} to {}: {why}", from.display(), to.display())
+                })?;
                 self.moved = Some((from, to));
             }
         }

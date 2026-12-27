@@ -40,7 +40,7 @@ mounted in several places has all of these paths. They start below the DIR of \-
 .IP
 With a directory, all that is in it stays, and so does each directory above it. If the file has the
 setting, that includes the home, the mail, and the crontab of the user: with ^/var$ there, the mail and the
-crontab stay. deluser says what stays, and the exit status is 0. If a pattern takes too long, so that
+crontab stay. With ^/$, everything stays. deluser says what stays, and the exit status is 0. If a pattern takes too long, so that
 nobody can tell whether it matches, the file stays with the exit status 82.
 .IP
 Debian's file shows patterns such as ^/etc\e$, which would protect only a name that

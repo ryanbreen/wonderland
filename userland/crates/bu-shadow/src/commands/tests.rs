@@ -822,6 +822,21 @@ fn a_lost_edit_gives_a_home_its_old_place_again() {
     }
 }
 
+/// As for a home that is a mount point, the reason alone would not say what it is about.
+#[test]
+fn a_home_that_cannot_move_is_named_with_its_new_place() {
+    let root = tree("unmoved", true);
+    let (from, to) = (root.join("home/ann"), root.join("srv/ann"));
+    for dir in [&from, &to.join("inner")] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    ac::journal::open(&root, &mut ac::journal::no_hook).unwrap();
+    let why = ac::Made::default().move_home(&root, from.clone(), to.clone()).unwrap_err();
+    let named = format!("cannot rename directory {} to {}: ", from.display(), to.display());
+    assert!(why.starts_with(&named), "{why}");
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// The locks of subuid and subgid are for an edit of those files alone, and their
 /// staged files belong to whoever has the lock.
 #[test]

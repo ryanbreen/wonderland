@@ -169,13 +169,13 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
   Start commands with a fresh environment. On by default. Off, sudo removes only the variables that are known to be dangerous.
 
 - **`env_keep`**\
-  The variables that a fresh environment keeps from the caller. An asterisk matches any characters. The default is COLORS, COLORTERM, DISPLAY, `DPKG_COLORS`, HOSTNAME, KRB5CCNAME, LANG, LANGUAGE, `LC_*`, `LS_COLORS`, PATH, PS1, PS2, TERM, TZ, XAUTHORITY, XAUTHORIZATION, and `XDG_CURRENT_DESKTOP`. A value that could direct a program to a file of the caller's choice is dropped from the language, terminal, and time zone variables.
+  The variables that a fresh environment keeps from the caller. An asterisk matches any characters. The default is COLORS, DISPLAY, `DPKG_COLORS`, HOSTNAME, KRB5CCNAME, `LS_COLORS`, PATH, PS1, PS2, XAUTHORITY, XAUTHORIZATION, and `XDG_CURRENT_DESKTOP`. It keeps those of `env_check` as well. A value that could direct a program to a file of the caller's choice is dropped from the language, terminal, and time zone variables.
 
 - **`env_file`**, **`restricted_env_file`**\
-  A file of variables, one `NAME=VALUE` on each line, with export in front or without, and with one pair of quotation marks around the value or without. A number sign starts a comment. The command gets each one that it does not have yet. Those of `restricted_env_file` have to pass `env_keep` and `env_check` as the caller's do. The file has to belong to root and must not be writable by others, or sudo says so and goes on without it. The original takes any file. None by default.
+  A file of variables, one `NAME=VALUE` on each line, with export in front or without, and with one pair of quotation marks around the value or without. A number sign starts a comment. The command gets each one that it does not have yet. It always has a TERM: the caller's, or unknown. Those of `restricted_env_file` have to pass `env_keep` or `env_check` as the caller's do. The file has to belong to root and must not be writable by others, or sudo says so and goes on without it. The original takes any file. None by default.
 
 - **`env_check`**\
-  Variables that sudo removes when their value has a percent sign or a slash. The default is COLORTERM, LANG, LANGUAGE, `LC_*`, LINGUAS, and TERM. TZ has checks of its own.
+  Variables that sudo removes when their value has a percent sign or a slash. Otherwise a fresh environment keeps them, as those of `env_keep`. The default is COLORTERM, LANG, LANGUAGE, `LC_*`, LINGUAS, TERM, and TZ. TZ has checks of its own. A function that a shell has put into the environment stays out, where the original lets one through that `env_check` names.
 
 - **`env_delete`**\
   Variables that sudo removes from an environment that is not fresh. The default has those that change what a program loads or runs, such as `LD_*` and PYTHON\*.
@@ -214,7 +214,7 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
   Refuse a target whose login shell is not in `/etc/shells`. Off by default.
 
 - **`fqdn`**\
-  Use the full name of this machine, which is the first name on its line in `/etc/hosts`. On by default. Off, or without such a line, the name is the one that [hostname(1)](hostname.md) shows. The original asks the name servers too. HOSTS says what becomes of a rule that needs a full name that is not known. With this setting off, the short name is all there is, and names with a period then match nothing, as in the original.
+  Use the full name of this machine, which is the first name on its line in `/etc/hosts`. On by default. Off, or without such a line, the name is the one that [hostname(1)](hostname.md) shows. The original asks the name servers too. If `/etc/hosts` does not have the machine, sudo asks them only whether they know its name, says when they do not, to [syslogd(8)](syslogd.md) and by mail too, and goes on. HOSTS says what becomes of a rule that needs a full name that is not known. With this setting off, the short name is all there is, and names with a period then match nothing, as in the original.
 
 - **`case_insensitive_user`**, **`case_insensitive_group`**\
   Take no account of the case of ASCII letters in the names of users, and of groups. On by default.
@@ -244,7 +244,7 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
   Look for netgroups. On by default. Off, nobody is in one. This setting and `netgroup_tuple` count for the rules and for the Defaults entries behind them. An entry for a target or for a command cannot have them, and refuses the policy.
 
 - **`runcwd`**\
-  Where commands run, in the form of the option CWD. By default that is the directory of the caller, and with `-i` the target's home. If the directory cannot be entered, the command does not run.
+  Where commands run, in the form of the option CWD. By default that is the directory of the caller, and with `-i` the target's home. If a directory that is set cannot be entered, the command does not run. A home that `-i` cannot enter only gets a message, and the command runs in the caller's directory.
 
 - **`admin_flag`**\
   The empty file that sudo makes, with the caller's rights, when it first does something for a member of the group sudo or admin. Debian's bash explains sudo to those who have no such file. It is an absolute path, or one that starts with \~/ for the caller's home, and the default is `~/.sudo_as_admin_successful`. Turned off, sudo makes none.
@@ -259,7 +259,7 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
   Resource limits for commands, as in setrlimit(2): one number, or a soft and a hard one with a comma between them, all in quotation marks. infinity is no limit, and user, default, or an exclamation mark before the setting leaves the caller's limit. `rlimit_core` is 0 by default, and the others are the caller's.
 
 - **`listpw`**, **`verifypw`**\
-  When `-l`, or `-v`, asks for a password: always, never, any (not if one of the caller's commands needs none), or all (not if none of them needs one). The defaults are any for `-l`, and all for `-v`.
+  When `-l`, or `-v`, asks for a password: always, never, any (not if one of the caller's commands needs none), or all (not if none of them needs one, nor if the caller has no command). The defaults are any for `-l`, and all for `-v`.
 
 - **`passprompt`**\
   The question for the password, with the escapes of sudo `-p`. That option and `SUDO_PROMPT` come first.
@@ -322,7 +322,7 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
   Put the process ID in these messages. Off by default.
 
 - **`log_allowed`**, **`log_denied`**\
-  Send a message to syslogd, and write a record to the log file, about calls that are allowed, and about those that are refused. On by default. The authentication log has all of them in any case.
+  Send a message to syslogd, and write a record to the log file, about calls that are allowed, and about those that are refused. On by default. RECORDS in [sudo(8)](sudo.md) has the exceptions. The authentication log has all of them in any case.
 
 - **`log_exit_status`**\
   Record how a command ended too, to syslogd and in the log file, as SIGNAL and EXIT. Off by default.
@@ -358,7 +358,7 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
   The subject. %h is the first part of the host name, %u is the caller, and %% is a percent sign. The default is \*\*\* SECURITY information for %h \*\*\*.
 
 - **`logfile`**\
-  A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command. sudo creates it with mode 0600. If it cannot be written, sudo says so, and `ignore_logfile_errors` says whether it goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, as a semicolon does in the reason of a refusal, so nothing that a caller types looks like another field or record. None by default.
+  A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command as the caller or the rule names it, as RECORDS in [sudo(8)](sudo.md) says. sudo creates it with mode 0600. If it cannot be written, sudo says so, and `ignore_logfile_errors` says whether it goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, as a semicolon does in the reason of a refusal, so nothing that a caller types looks like another field or record. None by default.
 
 - **`ignore_logfile_errors`**\
   Run commands although the log file cannot be written. On by default.
@@ -450,7 +450,7 @@ These things are safer here than in the original. sudo refuses to put a log wher
 
 ## Mistakes
 
-sudo names each mistake with its file, line, and column at every call, until it is repaired, and goes on without the line that has it. In a Defaults entry whose form is right, only the setting with a wrong name or value is left out. For visudo every mistake is an error.
+sudo names each mistake with its file, line, and column at every call but one with only `-k`, `-K`, or `-V`, until it is repaired, and goes on without the line that has it. In a Defaults entry whose form is right, only the setting with a wrong name or value is left out. For visudo every mistake is an error.
 
 A line that is left out must not let anybody do more than its author meant. So sudo refuses everyone, root too, when a mistake is one of these:
 

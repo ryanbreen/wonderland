@@ -71,7 +71,7 @@ When you leave a copy empty, sudoedit asks before it empties the file. A new fil
   Ask with PROMPT, as [sudo(8)](sudo.md) describes.
 
 - **`-S`**, **`--stdin`**\
-  Read the password from standard input.
+  Read the password from standard input. If that is a terminal, the password does not show.
 
 - **`-A`**, **`--askpass`**\
   Let the program that `SUDO_ASKPASS` or `/etc/sudo.conf` names ask for the password, as [sudo(8)](sudo.md) describes.

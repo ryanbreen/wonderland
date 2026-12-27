@@ -38,6 +38,8 @@ pub struct Input<'a> {
     pub deadline: Option<Instant>,
     /// Signals with a counting handler that end a wait.
     pub signals: &'a [i32],
+    /// A signal that ends a wait each time that it is caught, and how often it was before.
+    again: Option<(i32, u32)>,
 }
 
 /// Puts the terminal's modes back when dropped.
@@ -125,7 +127,12 @@ impl<'a> Input<'a> {
             output: None,
             deadline,
             signals,
+            again: None,
         }
+    }
+    /// A signal with a counting handler that ends a wait too, but only if it comes from now on.
+    pub fn stopped_by(self, sig: i32) -> Self {
+        Self { again: Some((sig, caught(sig))), ..self }
     }
     /// The same with prompts to another descriptor. The input need not be a terminal.
     pub fn with_output(
@@ -169,6 +176,9 @@ impl<'a> Input<'a> {
             if let Some(&sig) = self.signals.iter().find(|&&sig| caught(sig) != 0) {
                 return Err(Stop::Signal(sig));
             }
+            if let Some((sig, _)) = self.again.filter(|&(sig, before)| caught(sig) != before) {
+                return Err(Stop::Signal(sig));
+            }
             let mut left = None;
             if let Some(deadline) = self.deadline {
                 left = Some(deadline.saturating_duration_since(Instant::now()));
@@ -176,7 +186,7 @@ impl<'a> Input<'a> {
                     return Err(Stop::Timeout);
                 }
             }
-            if !self.signals.is_empty() {
+            if !self.signals.is_empty() || self.again.is_some() {
                 left = Some(left.map_or(SLICE, |left| left.min(SLICE)));
             }
             if let Some(left) = left {

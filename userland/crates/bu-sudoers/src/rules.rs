@@ -469,6 +469,8 @@ pub struct Grant<'a> {
     /// those of each other rule. They are kept from the match, because the file
     /// can change behind it.
     pub digests: Vec<&'a Rc<Vec<Digest>>>,
+    /// The file by the name that the rule has for its directory, if it has one.
+    pub path: Option<Vec<u8>>,
     /// Whether the rule is for every command, which gives SETENV too.
     whole: bool,
     chroot: Option<&'a [u8]>,
@@ -508,6 +510,7 @@ impl<'a> Grant<'a> {
             command,
             tags,
             digests: digests.into_iter().collect(),
+            path: None,
             whole: command.what == What::All,
             chroot: command.options.chroot.as_deref(),
             cwd: command.options.cwd.as_deref(),
@@ -790,6 +793,21 @@ impl What {
             }
             Self::Alias(alias) => say(&alias.members, task, typed),
             _ => Ok(self.covers(task, typed)?.then_some((true, None))),
+        }
+    }
+    /// The path of the file in the words of the pattern for it, so /bin/ls for /usr/bin/ls
+    /// where /bin is a link. A pattern whose directory has wildcards has no such words.
+    fn path(&self, task: Task) -> Option<Vec<u8>> {
+        match self {
+            Self::Digest(_, what) => what.path(task),
+            Self::Alias(alias) => alias.members.iter().rev().find_map(|item| item.value.path(task)),
+            Self::Path(pattern, _) if self.covers(task, false).is_ok_and(|yes| yes) => {
+                let dir = &pattern[..=pattern.iter().rposition(|&b| b == b'/')?];
+                let name = task.site()?.0.real.file_name()?;
+                let plain = !dir.iter().any(|b| b"*?[\\".contains(b));
+                plain.then(|| [dir, name.as_bytes()].concat())
+            }
+            _ => None,
         }
     }
     /// The same for a member that is neither an alias nor has a digest.
@@ -1293,7 +1311,8 @@ impl Policy {
                 .map_or(task, |(roots, args)| Task::RunIn(roots, args));
             if let Some((yes, digests)) = command.what.matched(task, typed)? {
                 let tags = self.tags(spec, command, wish.caller);
-                let grant = Grant::new(spec, command, tags, digests);
+                let mut grant = Grant::new(spec, command, tags, digests);
+                grant.path = command.what.path(task);
                 return Ok(Some((grant, yes != command.negated)));
             }
         }

@@ -22,8 +22,9 @@ fn safe(defaults: &Defaults, name: &[u8], value: &[u8]) -> bool {
             && value.iter().all(u8::is_ascii_graphic)
             && value.len() < 4096;
     }
-    let named = listed(defaults.env_check.iter().map(Vec::as_slice), name, b"");
-    !named
+    // A pattern with `=` is for the name and the value.
+    let named = |value| listed(defaults.env_check.iter().map(Vec::as_slice), name, value);
+    !(named(b"") || named(value))
         || !value
             .iter()
             .any(|b| b"%/".contains(b) || b.is_ascii_control())
@@ -211,7 +212,8 @@ pub fn build(
     if let Some(path) = defaults.secure_path.as_ref().filter(|_| !own_path) {
         env.insert("PATH".into(), OsStr::from_bytes(path).to_owned());
     }
-    // The files add what is not there yet.
+    // The files add what is not there yet. As in the original, a TERM is.
+    env.entry("TERM".into()).or_insert_with(|| "unknown".into());
     let named = |path: &Option<Vec<u8>>| path.as_deref().map(file).unwrap_or_default();
     let restricted = named(&defaults.restricted_env_file).into_iter();
     let restricted = restricted.filter(|(name, value)| passes(name, value));
@@ -220,7 +222,6 @@ pub fn build(
         env.entry(name).or_insert_with(|| OsString::from_vec(value));
     }
     env.entry("PATH".into()).or_insert_with(|| PATH.into());
-    env.entry("TERM".into()).or_insert_with(|| "unknown".into());
 
     let mut command = scene.path.as_bytes().to_vec();
     for arg in scene.args {
@@ -323,7 +324,17 @@ mod tests {
         let kept = run(&["x"], false, |d| {
             d.env_keep = vec![b"HOME".to_vec(), b"USER".to_vec(), b"LD_*".to_vec()]
         });
-        assert_eq!(kept.unwrap(), "HOME=/home/ua LOGNAME=ua MAIL=/var/mail/ub PATH=/secure SHELL=/bin/sh TERM=unknown USER=ua");
+        assert_eq!(kept.unwrap(), "HOME=/home/ua LC_ALL=C LOGNAME=ua MAIL=/var/mail/ub PATH=/secure SHELL=/bin/sh TERM=xterm USER=ua");
+        // What env_check names stays as well, if its value is harmless.
+        let checked = |names: &[&str]| {
+            let names = names.iter().map(|name| name.as_bytes().to_vec()).collect();
+            run(&["x"], false, |d| d.env_check = names).unwrap()
+        };
+        assert!(checked(&["EDITOR", "LANG", "FN"]).starts_with("EDITOR=ed HOME="));
+        assert!(checked(&[]).contains("TERM=unknown"));
+        // A pattern for a value holds that to the same.
+        let odd = checked(&["LANG=a*", "EDITOR=e*"]);
+        assert!(odd.contains("EDITOR=ed") && !odd.contains("LANG="), "{odd}");
         // Without a reset only dangerous variables go.
         let all = run(&["x"], false, |d| d.env_reset = false).unwrap();
         assert_eq!(

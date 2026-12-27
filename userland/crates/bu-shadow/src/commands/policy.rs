@@ -98,6 +98,8 @@ pub(super) struct Policy {
     levels: [Level; 3],
     /// Whether the accounts are those of the running system.
     pub(super) live: bool,
+    /// Whether -R names their tree.
+    rooted: bool,
 }
 impl Policy {
     /// Read the file of --conf, or the usual ones as far as they are there.
@@ -107,6 +109,7 @@ impl Policy {
             set: BTreeMap::new(),
             levels: [Level::Warn, Level::Warn, Level::Info],
             live,
+            rooted: a.has("root"),
         };
         // As in the original, only the last --conf counts.
         if let Some(file) = a.get("conf") {
@@ -443,6 +446,8 @@ impl Pool {
             return Ok(pool);
         }
         let place = path(place);
+        // With -R, the caller's directory has no part in it, also with that of this system.
+        let place = &if policy.rooted { Path::new("/").join(place) } else { place.to_owned() };
         // In another tree, every path and every link leads below its root.
         let at = |place: &Path| match policy.live {
             true => Ok(place.to_owned()),

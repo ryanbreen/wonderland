@@ -179,6 +179,18 @@ def test_stdin_and_prompts():
     assert status == 1 and b"a terminal is required" in err, err
     status, out, err = plain("-S", "-k", "true", uid=2002, groups=(2002, 10), input=b"")
     assert status == 1 and b"no password was provided" in err, err
+    # What is typed at a terminal does not show with -S either.
+    editing("ua ALL=(root) ALL\n")
+    ask = b"for ua: "
+    for argv in ((SUDO, "-S", "id"), (SUDO, "-v", "-S"), ("/usr/bin/sudoedit", "-S", "/srv/edit/a")):
+        Terminal(SUDO, "-K", uid=2001).end(0)
+        t = Terminal(*argv, uid=2001, env=editor("true\n")).password(b"bad", ask).expect(ask)
+        assert not t.echo(), argv
+        seen = t.send(GOOD + b"\n").end(0)
+        assert GOOD not in seen and b"bad" not in seen, seen
+    # What is there before the question counts, as in Debian.
+    script = "sleep 1; sudo -k -S id -u"
+    assert Terminal("/bin/sh", "-c", script, uid=2001).send(GOOD + b"\n").end(0).endswith(b"\r\n0\r\n")
 
 
 def test_who_may_not():
@@ -369,7 +381,7 @@ def test_root_directories():
     status, out, err = plain("-R", "/srv/two", "cat", "/mark")
     assert (status, out) == (1, b"") and b"not permitted to use the -R option with /bin/cat" in err, err
     lines = [line.split(" : ", 2)[2] for line in log.read_text().splitlines()]
-    assert lines[0] == "CHROOT=/srv/one ; PWD=/ ; USER=root ; COMMAND=/usr/bin/cat /mark", lines
+    assert lines[0] == "CHROOT=/srv/one ; PWD=/ ; USER=root ; COMMAND=/bin/cat /mark", lines
     assert lines[-1].startswith("user not allowed to change root directory to /srv/two ; CHROOT=/srv/one ; "), lines
     # An exclusion below a root directory holds for the command there, and only there.
     policy("ua ALL=(root) NOPASSWD: ALL, CHROOT=/srv/one !/usr/bin/only\n")
@@ -525,6 +537,10 @@ def test_environment_files():
     seen = plain("-n", "env")[1].splitlines()
     assert {b"ONE=1", b"TWO=a b", b"THREE=3", b"HOME=/root", b"USER=ua", b"LOGNAME=ua"} <= set(seen), seen
     assert b"EDITOR=x" not in seen and not any(line.startswith(b"BAD") for line in seen), seen
+    # A TERM is there before the files are read.
+    put("/srv/env2", "TERM=mine\nLANG=de\n")
+    seen = plain("-n", "env")[1]
+    assert b"TERM=unknown\n" in seen and b"LANG=de\n" in seen, seen
     # Someone else's file has no say in what root's commands get.
     os.chown("/srv/env", 2001, 2001)
     status, out, err = plain("-n", "env")
@@ -575,7 +591,7 @@ def test_more_settings():
         assert done[:2] == (status, b"" if status else b"ub\n" if argv else b"root\n"), (scope, argv, done)
     assert plain("-u", "nobody-here")[2] == b"sudo: unknown user nobody-here\n"
     # The full name of the host comes from /etc/hosts.
-    hosts = Path("/etc/hosts").read_text()
+    hosts, services = (Path(path).read_text() for path in ("/etc/hosts", "/etc/nsswitch.conf"))
     try:
         Path("/etc/hosts").write_text(f"192.0.2.7 box.example {socket.gethostname()}\n")
         policy("ua box.example=(root) NOPASSWD: ALL\n")
@@ -595,8 +611,21 @@ def test_more_settings():
         assert plain("-n", "id")[0] == 1 and plain("-n", "true")[0] == 0
         policy(f"ua ALL, !x{name}=(root) NOPASSWD: ALL\n")
         assert plain("-n", "id")[::2] == (0, b"")
+        # A machine that cannot look up its own name is told so, and goes on.
+        Path("/etc/hosts").write_text("127.0.0.1 localhost\n")
+        lost = f"sudo: unable to resolve host {socket.gethostname()}: Name or service not known\n".encode()
+        for source, err in (("files", lost), ("files myhostname", b"")):
+            put("/etc/nsswitch.conf", f"hosts: {source}\n")
+            assert plain("-n", "true") == (0, b"", err), source
+            for option in ("-k", "-K", "-V"):
+                status, _, said = plain(option)
+                assert (status, said) == (0, err), (source, option)
+        policy("Defaults !fqdn\nua ALL=(root) NOPASSWD: ALL\n")
+        put("/etc/nsswitch.conf", "hosts: files\n")
+        assert plain("-n", "true") == plain("-k") == (0, b"", b"")
     finally:
         Path("/etc/hosts").write_text(hosts)
+        Path("/etc/nsswitch.conf").write_text(services)
 
 
 def test_the_path_as_typed():
@@ -633,8 +662,42 @@ def test_what_is_logged():
         file.unlink(missing_ok=True)
         policy(f"Defaults logfile={file}, {setting}\n" + rule)
         plain("-n", "id")
+        plain("env")
+        # As in the original, a question that -n forbids is no refusal of a command.
         plain("-n", "env")
         assert file.read_text().count("COMMAND=") == count, (setting, file.read_text())
+    assert "ua : command not allowed ; PWD=/" in file.read_text(), file.read_text()
+    # The command as the caller named it, though the auth log has the file, and a login at home.
+    file.unlink()
+    policy(f"Defaults logfile={file}, loglinelen=0\nua ALL=(ub) NOPASSWD: ALL\n")
+    os.symlink("/usr/bin/id", "/usr/local/bin/me")
+    put("/etc/passwd", Path("/etc/passwd").read_text().replace("/home/ub:/bin/sh", "/home/ub:/bin/bash"))
+    assert plain("-u", "ub", "/usr/local/bin/me", "-u")[1] == b"2002\n"
+    os.unlink("/usr/local/bin/me")
+    assert plain("-i", "-u", "ub", "shopt", "-q", "login_shell")[0] == 0
+    first, second = file.read_text().splitlines()
+    assert first.endswith("PWD=/ ; USER=ub ; COMMAND=/usr/local/bin/me -u"), first
+    assert second.endswith("PWD=/home/ub ; USER=ub ; COMMAND=/bin/bash --login -c 'shopt -q login_shell'"), second
+    # A rule for the same file by another name of its directory gives the record that name.
+    policy(f"Defaults logfile={file}, loglinelen=0, secure_path=/usr/bin\n"
+           "Cmnd_Alias LIST = /bin/l[s]\nua ALL=(root) NOPASSWD: /bin/id, CWD=/usr LIST, !/bin/env\n")
+    file.unlink()
+    for argv in (("id", "-u"), ("ls", "-d", "."), ("/usr/bin/env",)):
+        plain("-n", *argv)
+    assert [line.split(" : ", 2)[2] for line in file.read_text().splitlines()] == [
+        "PWD=/ ; USER=root ; COMMAND=/bin/id -u", "PWD=/usr ; USER=root ; COMMAND=/bin/ls -d .",
+        "command not allowed ; PWD=/ ; USER=root ; COMMAND=/bin/env"], file.read_text()
+    assert "cmd=/usr/bin/ls -d ." in log(), log()
+    # A relative path is not one from the directory where the command runs.
+    policy(f"Defaults logfile={file}, loglinelen=0\nua ALL=(root) CWD=/usr NOPASSWD: ALL\n")
+    assert plain("-n", "./usr/bin/id", "-u")[1] == b"0\n"
+    assert file.read_text().splitlines()[-1].endswith("PWD=/usr ; USER=root ; COMMAND=/usr/bin/id -u"), file.read_text()
+    policy(f"Defaults logfile={file}, loglinelen=0\nua ALL=(ub) NOPASSWD: ALL\n")
+    # As in Debian, that is the home even if sudo has just said that it could not go there.
+    put("/etc/passwd", Path("/etc/passwd").read_text().replace("/home/ub:", "/home/absent:"))
+    lost = b"sudo: unable to change directory to /home/absent: No such file or directory\n"
+    assert plain("-i", "-u", "ub", "pwd") == (0, b"/\n", lost)
+    assert " : PWD=/home/absent ; USER=ub ; " in file.read_text().splitlines()[-1], file.read_text()
     policy("Defaults logfile=/absent/log\n" + rule)
     assert plain("-n", "id", "-u")[:2] == (0, b"0\n")
     policy("Defaults logfile=/absent/log, !ignore_logfile_errors\n" + rule)
@@ -856,6 +919,10 @@ def test_validate_remembers_only_a_password():
     assert b"asks" in Terminal("/bin/sh", "-c", script, uid=2001).end(0)
     policy(rule)
     assert b"asks" not in Terminal("/bin/sh", "-c", script, uid=2001).password(GOOD, b"for ua: ").end(0)
+    # Who may run nothing hears that at once.
+    policy("ub ALL=(ALL) ALL\n")
+    status, _, err = plain("-v")
+    assert status == 1 and b"password" not in err and b"ua may not run sudo on " in err, err
 
 
 def test_default_targets():
@@ -969,8 +1036,13 @@ def test_commands_get_their_own_terminal():
 
 
 def test_a_stopped_command_is_a_job():
-    policy("ua ALL=(root) NOPASSWD: ALL\n")
+    policy("ua ALL=(root) NOPASSWD: ALL, PASSWD: /bin/sh\n")
     t = Terminal("/bin/bash", "--norc", "-i", uid=2001, env={"PS1": "> "})
+    # At the question sudo itself stops, with the echo back on, and asks again later. The command
+    # does not hear of that.
+    t.send(b"sudo -k sh -c 'sleep 1; id -u'\n").expect(b"for ua: ").send(b"half\x1a").expect(b"Stopped")
+    t.send(b"stty -a | grep -o ' echo '\n").expect(b"\r echo \r").send(b"fg\n").expect(b"for ua: ")
+    t.send(GOOD + b"\n").expect(b"\n0\r\n").expect(b"> ")
     t.send(b"sudo cat\n").send(b"one\n").expect(b"one\r\none\r\n").send(b"\x1a").expect(b"Stopped")
     t.send(b"stty -a | grep -o .icanon\n").expect(b" icanon").send(b"fg\n").expect(b"sudo cat\r\n")
     t.send(b"two\n").expect(b"two\r\ntwo\r\n").send(b"\x04").expect(b"> ")
@@ -1350,7 +1422,7 @@ def test_syslog_and_mail():
         # authpriv.info, and then authpriv.alert. The PATH has no other command.
         assert plain("true", uid=2002)[0] == 0
         first, second = heard.recv(4096), heard.recv(4096)
-        assert first.startswith(b"<86>") and first.endswith(b"      ub : PWD=/ ; USER=root ; COMMAND=/usr/bin/true"), first
+        assert first.startswith(b"<86>") and first.endswith(b"      ub : PWD=/ ; USER=root ; COMMAND=/bin/true"), first
         assert b" sudo[" in first and second == first + b" ; EXIT=0", second
         plain("sh", "-c", "kill -TERM $$", uid=2002)
         assert heard.recv(4096) and heard.recv(4096).endswith(b" ; SIGNAL=TERM ; EXIT=143")
@@ -1368,12 +1440,26 @@ def test_syslog_and_mail():
         # Tags decide for the calls of their rule. !syslog is silence.
         policy("Defaults !syslog, mailerpath=/srv/mailer\nua ALL=(root) NOPASSWD: ALL, MAIL: /bin/id, !/bin/ls\n")
         assert plain("true")[0] == 0 and plain("id")[0] == 0
-        assert "COMMAND=/usr/bin/id\n" in mail()
+        assert "COMMAND=/bin/id\n" in mail()
         assert b"reported to the administrator" in plain("-n", "ls")[2] and "command not allowed" in mail()
         # The host of -l -h is the caller's to choose, but not the lines of the mail.
         policy("Defaults !syslog, mailerpath=/srv/mailer, mail_no_perms, !authenticate\nua box = ALL\n")
         assert plain("-l", "-h", "x\nBcc: ub", input=b"")[0] == 1
         assert "\nSubject: *** SECURITY information for xBcc: ub ***\n\nxBcc: ub : " in mail()
+        # A host without an address is news for the administrator, whatever the mail is for.
+        hosts, services = (Path(path).read_text() for path in ("/etc/hosts", "/etc/nsswitch.conf"))
+        try:
+            put("/etc/hosts", "127.0.0.1 localhost\n")
+            put("/etc/nsswitch.conf", "hosts: files\n")
+            policy("Defaults mailerpath=/srv/mailer, !mail_no_user, !log_denied\n")
+            lost = f"unable to resolve host {socket.gethostname()}: Name or service not known"
+            assert plain("-k")[0] == 0
+            first = heard.recv(4096)
+            assert first.startswith(b"<81>") and first.endswith(f"      ua : {lost}".encode()), first
+            assert mail().endswith(f" : ua : problem parsing sudoers\n{lost}\n\n")
+        finally:
+            Path("/etc/hosts").write_text(hosts)
+            Path("/etc/nsswitch.conf").write_text(services)
         # Nobody waits for the mailer, not even for the end of what sudo prints.
         put("/srv/mailer", "#!/bin/sh\nsleep 30; exec cat > /srv/mail/late\n", 0o755)
         policy("Defaults !syslog, mailerpath=/srv/mailer, mail_always\nua ALL=(root) NOPASSWD: ALL\n")
