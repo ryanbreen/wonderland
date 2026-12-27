@@ -848,9 +848,9 @@ the suites out, a minus takes them out for now, and a plus moves them to the end
 DEFAULT can come first, for what curl offers without the option, and then no word adds more. @STRENGTH puts
 the longest keys first, and @SECLEVEL=1 allows RSA keys and Diffie-Hellman fields
 from 1024 bits on, which are weak, where 2048 is the least otherwise. @SECLEVEL=0
-also allows TLS 1.0 and 1.1 for who asks for them, as
-.B \-\-tlsv1.0
-says, and suites with a short tag. 3 to 5 are not there.
+also allows suites with a short tag, and TLS 1.0 and 1.1 if you ask for them with
+.BR \-\-tlsv1.0 .
+The levels 3 to 5 are not there.
 .IP
 The suites with AES-CCM, such as AES128-CCM and TLS_AES_128_CCM_SHA256, go out only when a list
 has them, as with the original. Two kinds are weak, or little examined, and go out only when a word names just them.
@@ -1834,7 +1834,7 @@ A server with TLS 1.1 or older needs both
 .B \-\-tlsv1.0
 and
 .BR "\-\-ciphers DEFAULT:@SECLEVEL=0" .
-The original takes the second alone for a wish for the old versions. Certificates with a signature that rests on SHA\-1 count for nothing here, whatever
+The original needs only the second. Certificates with a signature that rests on SHA\-1 count for nothing here, whatever
 the level is, so such a server can need
 .B \-k
 too, or its own certificate in
@@ -1842,6 +1842,11 @@ too, or its own certificate in
 .IP \(bu 2
 The original has more protocols: rtmpt, rtmpts, rtmpe, and rtmpte, which hide RTMP in HTTP or in a cipher that no one has published. A URL
 with one of them ends with status 1.
+.IP \(bu 2
+For a file:// URL,
+.B \-r \-N
+with an N above the size of the file gives all of it, as a server does, where the original ends with status 36. A directory
+gives its names in order, where the original leaves them as the system has them.
 .TP
 .B \-\-dns\-interface, \-\-dns\-ipv4\-addr, \-\-dns\-ipv6\-addr, \-\-dns\-servers, \-\-ech, \-\-ssl\-sessions
 Unsupported, as in Debian's build of the original, which ends with status 2 as well. To choose

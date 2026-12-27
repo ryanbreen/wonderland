@@ -4,10 +4,10 @@
 
 Retrieve files over HTTP, HTTPS, FTP, and FTPS.
 
-Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 233 of its [242 test cases](../../userland/wget/suite).
+Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 233 of its [248 test cases](../../userland/wget/suite).
 
 > [!NOTE]
-> **What's missing:** Servers with TLS 1.1 or older. [Limits](#limits) has more.
+> **What's missing:** Servers with TLS 1.1 or older, unless you ask for that version by name. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Logins](#logins) · [Exit status](#exit-status) · [Limits](#limits) · [References](#references) · [Related](#related)
 
@@ -388,10 +388,14 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Accept only a server with this public key. KEY is a file with the key, in PEM or DER, or sha256// and the hash of the key in base64. Several hashes have semicolons between them. With another key the run sends no request and ends with status 5. The certificate still has to pass its checks, unless `--no-check-certificate` is given.
 
 - **`--ciphers=STRING`**\
-  Limit the ciphers, the versions of TLS, and the groups with a priority string of GnuTLS, such as `SECURE128:-VERS-TLS1.3`. It wins over `--secure-protocol`. Names of what this program does not have take nothing in, and a string that leaves nothing ends the download with status 4. NORMAL has the ciphers and key exchanges under [Limits](#limits) and all fields of RFC 7919, but no key exchange with ML-KEM, which GnuTLS has no name for here. PFS takes the RSA key exchange away. +SHA256 and +SHA384 add the CBC suites with those hashes. With TLS 1.2, %FORCE\_SESSION\_HASH ends the download with status 4 if the server has no extended master secret (RFC 7627), and %FORCE\_ETM does if it picks a CBC suite without encrypt-then-MAC (RFC 7366). With %NO\_ETM beside it no CBC suite is left. The marks that are only there for old servers, or that make a check weaker, change nothing.
+  Limit the ciphers, the versions of TLS, and the groups with a priority string of GnuTLS, such as `SECURE128:-VERS-TLS1.3`. It wins over `--secure-protocol`. Names of what this program does not have take nothing in, and a string that leaves nothing ends the download with status 4. NORMAL has the ciphers and key exchanges under [Limits](#limits) and all fields of RFC 7919, but no key exchange with ML-KEM, which GnuTLS has no name for here. PFS takes the RSA key exchange away. +SHA256 and +SHA384 add the CBC suites with those hashes.
+
+  What is weak or little examined is not in NORMAL or in a word for a whole kind, and needs its own name: +VERS-TLS1.1 and +VERS-TLS1.0, which also allow the versions in between, +CAMELLIA-256-CBC and +CAMELLIA-128-CBC, and with a short tag +AES-256-CCM-8 and +AES-128-CCM-8.
+
+  With TLS 1.2, %FORCE\_SESSION\_HASH ends the download with status 4 if the server has no extended master secret (RFC 7627), and %FORCE\_ETM does if it picks a CBC suite without encrypt-then-MAC (RFC 7366). With %NO\_ETM beside it no CBC suite is left. The marks that are only there for old servers, or that make a check weaker, change nothing.
 
 - **`--secure-protocol=NAME`**\
-  With `TLSv1_3`, use nothing older. The names auto, PFS, TLSv1, `TLSv1_1`, and `TLSv1_2` all allow TLS 1.2 and 1.3, and SSLv2 and SSLv3 are refused. PFS does without the RSA key exchange, where whoever learns the key of the server later can read what was recorded.
+  With `TLSv1_3`, use nothing older. The names auto, PFS, and `TLSv1_2` allow TLS 1.2 and 1.3, and SSLv2 and SSLv3 are refused. `TLSv1_1` also allows TLS 1.1, and TLSv1 allows 1.0 too. Both versions are weak: their signatures rest on MD5 and SHA-1, and RFC 8996 forbids them. Use them only for a server that no one can update, on a network that you trust. PFS does without the RSA key exchange, where whoever learns the key of the server later can read what was recorded.
 
   The variable SSLKEYLOGFILE can name a file that gets the secrets of each connection, in the lines of RFC 9850, for a program that shows what someone recorded on the network. The lines go to the end of the file. Whoever reads it can read those connections, so a new one is for its owner alone, where GNU wget leaves that to umask(1). Nothing tells that it cannot be written.
 
@@ -469,11 +473,11 @@ File data streams to the destination. Each URL and request target can hold 8192 
 
 Recursion has no limit on URLs, links, or the size of a page or FTP listing. It keeps every URL it has found in memory. Use `--quota` and `--level` to bound a download from a site that generates endless pages. A listing line can hold 16 KiB, and a robots.txt file 512 KiB.
 
-HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305, or AES-128-CCM, and in TLS 1.2 also AES-256-CCM and AES in CBC mode. GNU wget speaks TLS 1.1 and 1.0 too, whose signatures rest on MD5 and SHA-1. A server that has nothing newer ends the download with status 4 here. Its key exchange is X25519MLKEM768, X25519, P-256, X448, P-384, P-521, ffdhe2048, or ffdhe3072, without the first and the last two in TLS 1.2. There a server can also choose a finite field of 2048 bits or more, or take a secret that its RSA key opens. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie.
+HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305, or AES-128-CCM, and in TLS 1.2 also AES-256-CCM and AES in CBC mode. GNU wget speaks TLS 1.1 and 1.0 without being asked. Here a server that has nothing newer ends the download with status 4, unless `--secure-protocol` or `--ciphers` names its version. The key exchange is X25519MLKEM768, X25519, P-256, X448, P-384, P-521, ffdhe2048, or ffdhe3072, without the first and the last two in TLS 1.2. There a server can also choose a finite field of 2048 bits or more, or take a secret that its RSA key opens. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie.
 
-The handshake accepts up to 1 MiB and twelve certificates. The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots. Names must match a DNS or IP subject alternative name. RSA keys need 2048 bits and an odd exponent from 3 up to 64 bits, and signatures in the chain SHA-256 or better. A certificate that limits the use of its key has to allow signatures. For the RSA key exchange, key encipherment or key agreement is enough too. Unsupported critical extensions and unsupported constraints prevent trust. There is no online revocation check.
+The handshake accepts up to 1 MiB and twelve certificates. The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots. Names must match a DNS or IP subject alternative name. RSA keys need 2048 to 16384 bits and an odd exponent from 3 on, which has at most 64 bits in a key of more than 4096 bits. Signatures in the chain need SHA-256 or better. A certificate that limits the use of its key has to allow signatures. For the RSA key exchange, key encipherment or key agreement is enough too. Unsupported critical extensions and unsupported constraints prevent trust. There is no online revocation check.
 
-A string of `--ciphers` that wants stricter checks of certificates, as SECURE192, SECURE256, and SUITEB128 do, ends one with TLS too. Its words for ciphers in CCM mode with a short tag, Camellia, SHA-1 and SHA-224 signatures, and versions before TLS 1.2 take nothing in. `--dns-servers` and `--bind-dns-address` are unknown, as in builds of GNU wget without them.
+A string of `--ciphers` that wants stricter checks of certificates, as SECURE192, SECURE256, and SUITEB128 do, ends one with TLS too. Its words for Camellia in GCM mode and for SHA-1 and SHA-224 signatures take nothing in. `--dns-servers` and `--bind-dns-address` are unknown, as in builds of GNU wget without them.
 
 The options for FTP over TLS are only about ftps:// URLs. An ftp:// URL goes over plain FTP with them too, the login included, as in GNU wget.
 

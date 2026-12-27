@@ -3975,7 +3975,7 @@
       "source": "gnu"
     },
     {
-      "id": "web-old-named",
+      "id": "web-weak-named",
       "argv": [
         "-q",
         "-O",
@@ -3990,7 +3990,7 @@
       }
     },
     {
-      "id": "web-old-later",
+      "id": "web-weak-later",
       "argv": [
         "-q",
         "-O",
@@ -4006,7 +4006,7 @@
       }
     },
     {
-      "id": "web-old-ciphers",
+      "id": "web-weak-ciphers",
       "argv": [
         "-q",
         "-O",
@@ -4021,7 +4021,7 @@
       }
     },
     {
-      "id": "web-old-too-new",
+      "id": "web-weak-too-new",
       "argv": [
         "-nv",
         "-O",

@@ -18733,7 +18733,7 @@
       "source": "gnu"
     },
     {
-      "id": "web-old-named",
+      "id": "web-weak-named",
       "argv": [
         "-sSk",
         "-A",
@@ -18752,7 +18752,7 @@
       }
     },
     {
-      "id": "web-old-most",
+      "id": "web-weak-most",
       "argv": [
         "-sSk",
         "-A",
@@ -18770,7 +18770,7 @@
       }
     },
     {
-      "id": "web-old-later",
+      "id": "web-weak-later",
       "argv": [
         "-sSk",
         "-A",
@@ -18788,7 +18788,7 @@
       }
     },
     {
-      "id": "web-old-later-most",
+      "id": "web-weak-later-most",
       "argv": [
         "-sSk",
         "-A",
@@ -18806,7 +18806,7 @@
       }
     },
     {
-      "id": "web-old-usual",
+      "id": "web-weak-usual",
       "argv": [
         "-sSk",
         "-A",
@@ -18820,7 +18820,7 @@
       }
     },
     {
-      "id": "web-old-level",
+      "id": "web-weak-level",
       "argv": [
         "-sSk",
         "-A",
@@ -18837,7 +18837,7 @@
       }
     },
     {
-      "id": "web-old-no-level",
+      "id": "web-weak-no-level",
       "argv": [
         "-sSk",
         "-A",
@@ -18853,7 +18853,7 @@
       }
     },
     {
-      "id": "web-old-too-new",
+      "id": "web-weak-too-new",
       "argv": [
         "-sSk",
         "-A",

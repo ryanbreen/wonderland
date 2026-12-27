@@ -190,8 +190,8 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         // This one has TLS 1.2 without the extensions that make it safer.
         ("wget", id) if id.starts_with("web-bare") => 29441,
         // These have nothing newer than TLS 1.1 and 1.0.
-        ("curl" | "wget", id) if id.starts_with("web-old-later") => 29442,
-        ("curl" | "wget", id) if id.starts_with("web-old-") => 29443,
+        ("curl" | "wget", id) if id.starts_with("web-weak-later") => 29442,
+        ("curl" | "wget", id) if id.starts_with("web-weak-") => 29443,
         ("curl" | "wget", id) if id.starts_with("web-") => 29433,
         ("curl" | "wget", id) if id.starts_with("ftp-over-") => COVERED,
         ("curl" | "wget", id) if id.starts_with("ftp-implicit-") => SECURE,
