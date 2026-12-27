@@ -43,9 +43,8 @@ address after the prefix must be 0. An address in full can have any of its forms
 2001:0DB8:0:0::1 is 2001:db8::1. With * or ?, an entry has to match the shortest one,
 in which sshd writes addresses.
 .PP
-A client is known by its address. sshd does not look up its name, so a pattern
-with a host name never matches a client. With UseDNS yes, for which OpenSSH
-does look it up, such a pattern stops the start.
+A client is known by its address, and a pattern with a name never matches it, unless
+UseDNS is yes.
 .SS Tokens
 In AuthorizedKeysFile, AuthorizedPrincipalsFile, and ChrootDirectory, %h is the home
 directory, %u the name, and %U the user ID of the account, and %% is a percent sign.
@@ -90,9 +89,13 @@ Let only these users in, or keep these out. USER and ADDRESS are lists.
 The same for the groups of a user. sshd looks at DenyUsers, AllowUsers,
 DenyGroups, and AllowGroups, in this order.
 .TP
-.B AuthenticationMethods publickey *
-A login takes one public key. The value any says the same, and so does a line
-with publickey as one of its lists.
+.B AuthenticationMethods LIST ... | any *
+What a login takes (default any, which is any one method). A LIST has methods with commas
+between them, and the client must do all of one LIST, in its order. The methods are publickey,
+password, keyboard\-interactive, and none. publickey,publickey asks for two different keys.
+Certificates count as publickey, and options of all the keys hold. keyboard\-interactive:pam is
+the same as keyboard\-interactive, and with another word after the colon nobody gets past the step. A LIST with a method that
+is turned off is named in the log and left out, and with no LIST left sshd does not start.
 .TP
 .BR AuthorizedKeysCommand " COMMAND *, " AuthorizedKeysCommandUser " USER *"
 A program that prints lines like those of an authorized_keys file, and the user who
@@ -178,6 +181,11 @@ belongs to none of the host keys is named in the log and left out. sshd shows a
 certificate whatever its names, times, and type are, and leaves the judgment to the
 client.
 .TP
+.B HostKeyAgent PATH|SSH_AUTH_SOCK
+The socket of an ssh\-agent(1) that holds the private host keys (default none). SSH_AUTH_SOCK
+takes the path from this variable of the server. A HostKey file is then a public key, or has
+its public key in FILE.pub. When the agent does not sign, the connection ends and the log says so.
+.TP
 .B HostKey FILE
 A host key file, as for \-h of sshd. With no HostKey line and no \-h, sshd
 uses ssh_host_rsa_key, ssh_host_ecdsa_key, and ssh_host_ed25519_key in /etc/ssh,
@@ -190,6 +198,10 @@ wildcards name several files, in the order of their names. A file that is not
 there is left out. A Match line in FILE ends with it, and in a Match block it
 adds to the conditions of the block.
 .TP
+.B KbdInteractiveAuthentication yes|no *
+Whether sshd asks for the password by the method keyboard\-interactive (default yes). Its
+questions are for the password, and for a new one when the old one is too old.
+.TP
 .B ListenAddress ADDRESS[:PORT]
 An address to listen on, or a name for one or several (default every address). An
 IPv6 address with a port has brackets, as in [::1]:22. Without a port of its own,
@@ -199,6 +211,14 @@ sshd listens there on every port that \-p or Port gives.
 How long a connection may take to log in (default 2m): seconds, or numbers
 with s, m, h, d, and w after them, as in 1h30m. 0 sets no limit.
 .TP
+.B LogLevel LEVEL *
+How much the log has: QUIET, FATAL, ERROR, INFO, VERBOSE, DEBUG, DEBUG2, or DEBUG3 (default
+INFO). VERBOSE is the same as INFO here. DEBUG1 is DEBUG. \-q and \-d count for more.
+.TP
+.B LogVerbose PATTERN ... *
+Log every message from these places in the source of sshd, whatever LogLevel says, with the place in front.
+A PATTERN is for FILE::LINE, as in login.rs:* (default none).
+.TP
 .B Match CONDITION LIST ...
 The lines up to the next Match line count for connections that meet all
 conditions, in place of the lines outside. When several blocks do, the first one
@@ -207,7 +227,8 @@ LocalAddress, LocalPort, and Invalid\-User, which has no list.
 Match all is for every connection.
 .TP
 .B MaxAuthTries N *
-End a connection once N keys have been refused (default 6).
+End a connection once N logins have been refused, with keys and passwords counted together
+(default 6).
 .TP
 .B MaxSessions N *
 How many shells, commands, and subsystems a connection may have at a time (default
@@ -218,6 +239,10 @@ How many connections may be waiting to log in (default 10:30:100).
 Once START are, sshd turns away RATE percent of the new ones, more as their
 number grows, and all of them from FULL on. START alone turns away every
 one from there on.
+.TP
+.B PasswordAuthentication yes|no *
+Whether a client can send a password (default yes). sshd(8) says how it is checked. no alone does
+not keep passwords out: KbdInteractiveAuthentication no is needed too.
 .TP
 .BR PidFile " FILE|none"
 The file that has the process ID of the server while it runs (default
@@ -246,11 +271,16 @@ max\-sources4 and max\-sources6 (65536) are how many addresses can have penaltie
 at a time. With more, overflow:permissive forgets the penalty that is over first, and
 overflow:deny\-all refuses everyone who is not exempt. overflow6 is the same for IPv6,
 and follows overflow. PerSourceNetBlockSize makes one address of a network.
-A user who mistypes nothing but shares an address with one who does waits too:
-name the networks that are to be spared in PerSourcePenaltyExemptList.
+A wrong password counts for authfail, once for a connection. A user who mistypes nothing but
+shares an address with one who does waits too: name the networks that are to be spared in
+PerSourcePenaltyExemptList.
 .TP
 .B PerSourcePenaltyExemptList LIST
 The addresses and networks that get no penalties (default none).
+.TP
+.B PermitEmptyPasswords yes|no *
+With yes, an account without a password lets everyone in without a question, when
+PasswordAuthentication is on, too (default no).
 .TP
 .B PermitListen [HOST:]PORT ... *
 The ports on which sshd may listen for the client (default any). HOST is a
@@ -261,8 +291,22 @@ allows none. A list leaves Unix sockets out, which OpenSSH goes on to allow.
 The places that a forwarding may lead to (default any), as the client names
 them. HOST or PORT can be *, and none allows none.
 .TP
+.B PermitRootLogin yes|prohibit\-password|forced\-commands\-only|no *
+How root logs in, which here is every account with the user ID 0: with everything that others
+can, with a key only (prohibit\-password, the default, and its old name without\-password), with a key only that has a command in
+authorized_keys or its certificate, or not at all. A refusal looks like that of a wrong
+password or key.
+.TP
 .B PermitTTY yes|no *
 With no, a session gets no terminal.
+.TP
+.B PermitUserEnvironment yes|no|LIST
+Whether environment= in authorized_keys and the file ~/.ssh/environment set variables of a
+session (default no). A LIST of patterns allows only those names. A variable such as
+LD_PRELOAD gets a user around ForceCommand and the command of a key.
+.TP
+.B PermitUserRC yes|no *
+Whether ~/.ssh/rc runs before a session (default yes). sshd(8) says more.
 .TP
 .B Port N
 A port to listen on (default 22).
@@ -283,7 +327,7 @@ ssh\-rsa\-cert\-v01@openssh.com, whose hash SHA-1 is broken. \-T prints none whe
 key can log in.
 .TP
 .B PubkeyAuthentication yes|no *
-With no, no login can succeed.
+Whether keys and certificates log in (default yes).
 .TP
 .B RefuseConnection yes|no *
 End the connection once it is known who logs in.
@@ -324,6 +368,10 @@ goes nowhere. Subsystem lines in a Match block take
 the place of all others. With no Subsystem line, sshd offers sftp, which OpenSSH
 does not.
 .TP
+.B SyslogFacility FACILITY
+The facility of the lines that go to syslogd(8): AUTH, AUTHPRIV, DAEMON, USER, or
+LOCAL0 to LOCAL7 (default AUTH).
+.TP
 .B TCPKeepAlive yes|no
 Let the system find out that a client is gone (default yes).
 .TP
@@ -341,6 +389,15 @@ authorized_keys, as sshd(8) says.
 .TP
 .B UnusedConnectionTimeout TIME *
 End a connection that has had no session for this long (default none).
+.TP
+.B UseDNS yes|no
+Whether sshd looks up the name of a client (default no). The name counts only when its own
+addresses have that of the client. AllowUsers, DenyUsers, Match Host, and from= then
+match it as well as the address, and utmp(5) and "Last login" have it, as far as \-u of sshd allows.
+The log keeps the address. A name service that does not answer makes logins slow.
+.TP
+.B VersionAddendum TEXT|none
+Text after the version that sshd tells each client (default none).
 .TP
 .BR Ciphers ", " MACs ", " KexAlgorithms ", " HostKeyAlgorithms " LIST"
 What a client can choose from, written like PubkeyAcceptedAlgorithms. The defaults
@@ -367,31 +424,23 @@ always hold: there are no logins by host, and none with the keys of security dev
 as keys or as authorities.
 .SH LINES THAT GET A WARNING
 .TP
-.B PermitRootLogin
-Every value but no. Root never logs in.
-.TP
-.BR PasswordAuthentication ", " KbdInteractiveAuthentication ", " PermitEmptyPasswords " yes"
-Logins use public keys only.
-.TP
 .BR UsePAM " yes, " PAMServiceName
-There is no PAM. sshd makes its own checks of an account.
+There is no PAM. sshd makes its own checks of an account and its password, as login(1) does,
+and so has what pam_unix, pam_limits, pam_env, and pam_nologin do.
 .TP
 .BR X11Forwarding " yes, " X11DisplayOffset ", " X11UseLocalhost ", " XAuthLocation
 .TP
 .BR PermitTunnel " yes"
 sshd makes no tunnels.
 .TP
-.BR PermitUserEnvironment ", " PermitUserRC " yes, " ExposeAuthInfo " yes"
-Sessions do not get variables from the account's files, and ~/.ssh/rc is not run.
+.BR ExposeAuthInfo " yes"
+Sessions are not told how the user logged in.
 .TP
-.BR VersionAddendum ", " DebianBanner " yes"
+.BR DebianBanner " yes"
+The version of the server does not name Debian.
 .TP
-.BR LogLevel ", " LogVerbose ", " SyslogFacility ", " FingerprintHash
-The log goes to standard error or to the file of \-E, and has one level of detail and
-SHA\-256 fingerprints.
-.TP
-.B HostKeyAgent
-Host keys come from files only.
+.BR FingerprintHash " MD5"
+The log has SHA\-256 fingerprints.
 .TP
 .BR HostbasedAuthentication " yes, " HostbasedUsesNameFromPacketOnly ", " IgnoreRhosts ", " IgnoreUserKnownHosts
 .TP
@@ -401,8 +450,6 @@ Host keys come from files only.
 .TP
 .BR StrictModes " no"
 sshd always checks the modes and owners of key files.
-.TP
-.BR UseDNS " yes"
 .PP
 sshd also warns about the keywords that OpenSSH calls deprecated or unsupported,
 such as UsePrivilegeSeparation, and leaves Protocol out without a word.
@@ -412,19 +459,33 @@ such as UsePrivilegeSeparation, and leaves Protocol out without a word.
 A list without any algorithm that sshd has. The message names those.
 .TP
 .B AuthenticationMethods
-Lists that all ask for more than one public key.
+Lists that all ask for a method that is turned off or that sshd does not have.
 .TP
 .B Match Version, Match RDomain
 .TP
 .B Subsystem sftp, ForceCommand internal\-sftp
 Options that sftp\-server(8) refuses.
-.TP
-.BR UseDNS " yes with a host name in Match Host, AllowUsers, or DenyUsers"
 .PP
 An unknown keyword, a value that is not one, and a Match block with a keyword
 that is for the whole server stop the start too, as in OpenSSH.
+.SH EXAMPLES
+Keys only, and no login of root:
+.IP
+.nf
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+.fi
+.PP
+Passwords only from the network at home, and a key and a password from elsewhere:
+.IP
+.nf
+AuthenticationMethods publickey,password publickey,keyboard\-interactive
+Match Address 192.168.1.0/24
+    AuthenticationMethods any
+.fi
 .SH FILES
-/etc/ssh/sshd_config, /etc/ssh/ssh_host_*_key, ~/.ssh/authorized_keys,
-~/.hushlogin, /etc/motd
+/etc/ssh/sshd_config, /etc/ssh/ssh_host_*_key, ~/.ssh/authorized_keys, ~/.ssh/environment,
+~/.ssh/rc, /etc/ssh/sshrc, ~/.hushlogin, /etc/motd
 .SH SEE ALSO
-sshd(8), sftp\-server(8)
+sshd(8), sftp\-server(8), shadow(5), ssh\-agent(1), syslogd(8)

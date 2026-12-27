@@ -52,6 +52,7 @@ mod terminal;
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
 mod visit;
 
+use bu_ssh::{log::Level, system};
 use config::{Settings, Task};
 use std::{
     ffi::OsString,
@@ -61,8 +62,8 @@ use std::{
 };
 
 const HELP: &str = "\
-Usage: sshd [-46DeGqTtV] [-C CONNECTION] [-c CERTIFICATE] [-E LOG] [-f CONFIG]
-            [-g TIME] [-h HOST_KEY] [-o LINE] [-p PORT]
+Usage: sshd [-46DdeGiqTtV] [-C CONNECTION] [-c CERTIFICATE] [-E LOG] [-f CONFIG]
+            [-g TIME] [-h HOST_KEY] [-o LINE] [-p PORT] [-u COLUMNS]
 Serve SSH logins, commands, SFTP, and forwarding for the accounts on this system.
 A login needs the password of the account, or a public key or a certificate that
 the account's ~/.ssh/authorized_keys lists. PasswordAuthentication no and
@@ -73,17 +74,22 @@ KbdInteractiveAuthentication no in the configuration leave only the keys.
                  user=NAME,addr=ADDRESS
   -c CERTIFICATE show clients this certificate of a host key
   -D             stay in the foreground instead of detaching
+  -d             serve one connection in the foreground, and write to standard
+                 error what happens; -dd and -ddd write more
   -E LOG         add the log to the end of this file
   -e             write the log to standard error instead of the log of the system
   -f CONFIG      read CONFIG instead of /etc/ssh/sshd_config
   -G             show the configuration without a look at the host keys
   -g TIME        give a login this long instead of LoginGraceTime
   -h HOST_KEY    read a host key from HOST_KEY (Ed25519, ECDSA, or RSA)
+  -i             serve the one connection on standard input and output
   -o LINE        use LINE before those of the configuration file
   -p PORT        listen on PORT instead of the configured ports (22)
   -q             say nothing, in the log or about the configuration
   -T             check the configuration and host keys, and show the settings
   -t             check the configuration and host keys, then exit
+  -u COLUMNS     record names of clients up to this length, and addresses
+                 instead of longer ones; 0 records addresses only
   -V             show the version and exit
       --help     show this help and exit
       --version  show the version and exit
@@ -93,6 +99,8 @@ Linux and Breenix can serve connections. Elsewhere, use -t, -T, or -G.
 
 /// -q: the log says nothing.
 pub(crate) static QUIET: AtomicBool = AtomicBool::new(false);
+/// -i without -d, -E, or -e: nothing goes to standard error.
+pub(crate) static AWAY: AtomicBool = AtomicBool::new(false);
 
 /// How a run ends: the status, after any diagnostic went to standard error.
 pub(crate) struct Exit(pub u8);
@@ -104,10 +112,23 @@ pub(crate) fn report(lines: &[&[u8]], status: u8) -> Exit {
 
 /// Log lines, which end in CR LF on standard error as the reference's do
 /// (its log keeps a terminal in raw mode readable). Other diagnostics end
-/// in LF.
+/// in LF. With -i standard error may lead to the client, and they go to the
+/// log of the system.
 pub(crate) fn log(lines: &[&[u8]], status: u8) -> Exit {
-    if !QUIET.load(Ordering::Relaxed) {
+    if QUIET.load(Ordering::Relaxed) {
+        return Exit(status);
+    }
+    if !AWAY.load(Ordering::Relaxed) {
         write_lines(lines, b"\r\n");
+        return Exit(status);
+    }
+    let level = if status == 0 {
+        Level::Info
+    } else {
+        Level::Error
+    };
+    for line in lines {
+        system::send(level, &String::from_utf8_lossy(line));
     }
     Exit(status)
 }

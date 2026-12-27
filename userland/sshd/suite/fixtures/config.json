@@ -133,6 +133,18 @@
       "text": "AuthorizedKeysCommand /usr/bin/true\n"
     },
     {
+      "path": "logins",
+      "kind": "file",
+      "mode": "0644",
+      "text": "# How users log in, and what their sessions begin with.\nPermitRootLogin prohibit-password\nPasswordAuthentication yes\nKbdInteractiveAuthentication yes\nPermitEmptyPasswords yes\nAuthenticationMethods publickey,password publickey,keyboard-interactive:pam\nPermitUserEnvironment LANG,LC_*,!LC_ALL\nPermitUserRC no\nVersionAddendum of the \"house\"\nUseDNS yes\nAllowUsers al@*.example.org root@10.0.0.0/8\nHostKeyAgent /run/agent\nLogLevel VERBOSE\nSyslogFacility LOCAL3\nMatch Host *.example.org\nPermitRootLogin forced-commands-only\nAuthenticationMethods any\nPermitEmptyPasswords no\nLogLevel DEBUG1\n"
+    },
+    {
+      "path": "steps",
+      "kind": "file",
+      "mode": "0644",
+      "text": "PasswordAuthentication no\nAuthenticationMethods publickey,password\n"
+    },
+    {
       "path": "old",
       "kind": "file",
       "mode": "0644",

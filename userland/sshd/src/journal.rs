@@ -34,6 +34,8 @@ static SYSTEM: AtomicBool = AtomicBool::new(false);
 /// The level of the command line, which counts for more than that of the configuration.
 static ASKED: OnceLock<Level> = OnceLock::new();
 
+/// Whether the server leaves the foreground, as a service does.
+static LEAVES: AtomicBool = AtomicBool::new(false);
 /// Whether -d asks for all there is to know.
 static DEBUGS: AtomicBool = AtomicBool::new(false);
 pub fn debugs() -> bool {
@@ -48,6 +50,7 @@ pub fn open(settings: &Settings) {
     let shown = settings.shown || cfg!(target_os = "breenix") && settings.foreground;
     SYSTEM.store(!shown, Relaxed);
     DEBUGS.store(settings.debugs > 0, Relaxed);
+    LEAVES.store(!settings.foreground, Relaxed);
     if let Some(asked) = settings.level {
         let _ = ASKED.set(asked);
     }
@@ -70,10 +73,14 @@ pub fn also(text: &str) {
     }
 }
 
-/// One line, in one write, so that two connections do not write into each other's.
+/// One line, in one write, so that two connections do not write into each other's. Without a
+/// log of the system it goes to standard error, where a service shows only what is wrong.
 fn line(level: Level, text: &str) {
-    if SYSTEM.load(Relaxed) && system::send(level, text.strip_prefix("sshd: ").unwrap_or(text)) {
-        return;
+    if SYSTEM.load(Relaxed) {
+        let sent = system::send(level, text.strip_prefix("sshd: ").unwrap_or(text));
+        if sent || level > Level::Error && LEAVES.load(Relaxed) {
+            return;
+        }
     }
     let line = log::shown(text) + "\n";
     let _ = std::io::stderr().lock().write_all(line.as_bytes());

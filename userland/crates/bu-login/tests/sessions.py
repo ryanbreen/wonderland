@@ -493,7 +493,7 @@ def test_limits_of_sshd():
 
     def serve(*before):
         with open(work / "log", "w") as text:
-            return subprocess.Popen([*before, work / "sshd", "-D", "-f", work / "config"], stdout=subprocess.DEVNULL, stderr=text)
+            return subprocess.Popen([*before, work / "sshd", "-De", "-f", work / "config"], stderr=text)
 
     server = serve()
 
@@ -590,6 +590,79 @@ def test_limits_of_sshd():
         assert kept() == before
         assert ask("-tt", "ua@127.0.0.1", "true")[0] == 0
     finally:
+        server.terminate()
+        server.wait(20)
+
+
+def test_logins_of_sshd():
+    """Passwords, steps, and root, as with Debian's sshd, and a log that never has a password."""
+    work = Path("/srv/logins")
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    for name in ("host", "key"):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", work / name], check=True)
+    put(work / "keys", (work / "key.pub").read_bytes())
+    put(work / "ask", f'#!/bin/sh\necho "$1" >> {work}/asked\nhead -n 1 {work}/answers\nsed -i 1d {work}/answers\n', 0o755)
+    put(work / "config", f"""Port 2224\nListenAddress 127.0.0.1\nHostKey {work}/host\nPidFile none
+AuthorizedKeysFile {work}/keys\nPerSourcePenalties no\nMaxAuthTries 2
+Match User ub\nAuthenticationMethods publickey,password\nMatch User svc\nPermitEmptyPasswords yes\n""")
+    with open(work / "log", "w") as text:
+        server = subprocess.Popen([BINS / "sshd", "-De", "-f", work / "config"], stderr=text)
+    env = dict(os.environ, SSH_ASKPASS=str(work / "ask"), SSH_ASKPASS_REQUIRE="force")
+    options = ("StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "LogLevel=ERROR", "ConnectionAttempts=20", "Port=2224")
+
+    def ask(user, ways, *answers, key="/dev/null"):
+        put(work / "answers", b"".join(answer + b"\n" for answer in answers))
+        put(work / "asked", "")
+        done = subprocess.run(["ssh", "-F", "none", "-i", key, "-oPreferredAuthentications=" + ways, *(f"-o{o}" for o in options),
+                               f"{user}@127.0.0.1", "id -u"], capture_output=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+        return done.returncode, done.stdout.decode(), done.stderr.decode().replace("\r", "").splitlines()
+
+    def said(line):
+        return line in (work / "log").read_text()
+
+    denied = "Permission denied (publickey,password,keyboard-interactive)."
+    key = work / "key"
+    try:
+        for way in ("password", "keyboard-interactive"):
+            assert ask("ua", way, GOOD) == (0, "2001\n", [])
+        assert said("Accepted password for ua from 127.0.0.1 port ")
+        # The answer to a wrong password, for an account that is there, one that is not, and root.
+        times = []
+        for user, password in (("ua", b"wr0ng"), ("nobody-here", b"wr0ng"), ("root", ROOT_PW)):
+            start = time.monotonic()
+            status, out, err = ask(user, "password", password, password)
+            times.append(time.monotonic() - start)
+            assert (status, out, err[0]) == (255, "", "Permission denied, please try again."), err
+            assert "Too many authentication failures" in err[1] or denied in err[1], err
+        assert min(times) > 2 and max(times) - min(times) < 0.5, times
+        assert said("Failed password for ua from ") and said("Failed password for invalid user nobody-here from ")
+        assert ask("root", "publickey", key=key)[:2] == (0, "0\n")
+        # An account whose password is locked still has its key.
+        locked = Path("/etc/shadow").read_text()
+        shadow("ua", 1, "!")
+        assert ask("ua", "password", GOOD, GOOD)[0] == 255 and ask("ua", "publickey", key=key)[:2] == (0, "2001\n")
+        put("/etc/shadow", locked, 0o600)
+        # Both steps, in their order.
+        assert ask("ub", "publickey,password", GOOD, key=key) == (0, "2002\n", [])
+        assert ask("ub", "password", GOOD)[2] == ["ub@127.0.0.1: Permission denied (publickey)."]
+        # A password that is too old is changed on the way in.
+        shadow("ua", 2, "0")
+        assert ask("ua", "keyboard-interactive", GOOD, GOOD, NEW, NEW) == (0, "2001\n", [])
+        assert "Changing password for ua." in (work / "asked").read_text()
+        assert ask("ua", "password", NEW) == (0, "2001\n", [])
+        # An account without a password, where the configuration allows it.
+        for user, status in (("svc", 0), ("ua", 255)):
+            shadow(user, 1, "")
+            put("/etc/passwd", Path("/etc/passwd").read_text().replace("/sbin/nologin", "/bin/sh"))
+            assert ask(user, "password", b"", b"")[0] == status
+        # sshrc(8) of the system runs before the command.
+        put("/etc/ssh/sshrc", "echo begins\n")
+        assert ask("ua", "publickey", key=key)[:2] == (0, "begins\n2001\n")
+        text = (work / "log").read_text()
+        assert not any(word in text for word in ("wr0ng", *(word.decode() for word in (GOOD, NEW, ROOT_PW)))), text
+    finally:
+        Path("/etc/ssh/sshrc").unlink(missing_ok=True)
         server.terminate()
         server.wait(20)
 

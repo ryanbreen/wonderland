@@ -410,6 +410,10 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         let line = b"Config test connection parameter (-C) provided without test mode (-T)";
         return Err(log(&[line], 255));
     }
+    if settings.handed && !settings.shown {
+        bu_ssh::system::prepare(b"AUTH", "sshd".into());
+        crate::AWAY.store(true, Ordering::Relaxed);
+    }
     let first = [grace, family].into_iter().flatten();
     settings.options.splice(..0, first.map(String::into_bytes));
     Ok(Request::Serve(Box::new(settings)))
