@@ -1,8 +1,8 @@
 //! The name that a program was started by, whatever its first argument says.
 use std::{ffi::OsStr, io, os::unix::process::CommandExt, path::PathBuf, process::Command};
 
-/// The path that was executed, before links are followed. Breenix does not tell it, and
-/// without /proc Linux does not say whether it is a script.
+/// The path that was executed, before links are followed. Nothing, when another file has that
+/// path by now, or when there is no /proc to say whether it is a script.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub fn started_by() -> Option<PathBuf> {
     use std::{
@@ -69,7 +69,8 @@ pub fn again(name: impl AsRef<OsStr>) -> io::Result<Command> {
         Some(path) => std::path::absolute(path)?,
         None => std::env::current_exe()?,
     };
-    #[cfg(target_os = "linux")]
+    // The path of a file that was replaced ends in " (deleted)" here, and nothing has it.
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
     let path = if path.exists() { path } else { "/proc/self/exe".into() };
     let mut command = Command::new(path);
     command.arg0(name);

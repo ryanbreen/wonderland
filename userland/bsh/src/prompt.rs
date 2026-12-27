@@ -191,7 +191,7 @@ impl Shell {
         };
         let written = file::append(&name, &for_file(line)).and_then(|()| {
             match self.history.borrow().len() + 1 >= MOST {
-                true => file::shorten(&name, MOST),
+                true => file::shorten(&name, MOST).map(drop),
                 false => Ok(()),
             }
         });

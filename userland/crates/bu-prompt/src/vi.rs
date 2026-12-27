@@ -436,18 +436,23 @@ impl Editor {
     }
 
     fn replace_characters(&mut self, text: &[u8]) -> Done {
-        let count = self.times().max(1) as usize;
-        let start = self.point;
-        let mut end = start;
-        for _ in 0..count {
-            let step = self.after(end);
-            if step == 0 {
-                return Alert;
-            }
-            end += step;
+        if self.point >= self.line.len() {
+            return Alert;
         }
-        self.replace(start..end, &text.repeat(count));
-        self.point = start + text.len() * (count - 1);
+        self.remember(Change::Begin);
+        let mut last = self.point;
+        // Near the end of the line, there may be fewer than it asks for.
+        for _ in 0..self.times().max(1) {
+            let step = self.after(self.point);
+            if step == 0 {
+                break;
+            }
+            last = self.point;
+            self.delete(last..last + step);
+            self.insert_text(text);
+        }
+        self.remember(Change::End);
+        self.point = last;
         self.end_change();
         Fine
     }
@@ -540,7 +545,10 @@ impl Editor {
         if let Pending::Vi(Wait::Replace) = std::mem::take(&mut self.pending) {
             done = self.replace_characters(&repeat.text);
         }
-        if let (Some(text), Mode::Insert) = (&repeat.inserted, self.mode) {
+        // `_` again is a new start, without what was typed after it.
+        let inserted = repeat.inserted.as_ref();
+        let inserted = inserted.filter(|_| function != ViYankArg);
+        if let (Some(text), Mode::Insert) = (inserted, self.mode) {
             if self.overwrites {
                 let end = (self.point + text.len()).min(self.line.len());
                 self.delete(self.point..end);
@@ -795,13 +803,15 @@ impl Editor {
                 })
             }
             ViYankArg => {
+                self.begin_change(function, key);
+                self.end_change();
                 let place = self.place.checked_sub(1);
                 let words = place.and_then(|place| history.text(place));
                 let words = words
                     .map(|line| expansion::words(line, history.comment))
                     .unwrap_or_default();
                 let index = match self.count {
-                    Some(count) => usize::try_from(count).ok(),
+                    Some(count) => usize::try_from(count).ok().and_then(|n| n.checked_sub(1)),
                     None => words.len().checked_sub(1),
                 };
                 let Some(word) = index.and_then(|i| words.get(i)) else {

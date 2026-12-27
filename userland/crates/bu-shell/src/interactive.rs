@@ -241,9 +241,13 @@ impl Shell {
             self.check_mail();
         }
         if !self.edits_keys() {
-            let line = self.read_plain(first)?;
-            if let Some(line) = line.as_ref().filter(|_| self.keeps_keys()) {
-                if !bu_sys::isatty_fd(0) {
+            let mut line = self.read_plain(first)?;
+            if self.bash && self.keeps_keys() && !bu_sys::isatty_fd(0) {
+                if let Some(line) = &mut line {
+                    // The end of the input ends its last line too.
+                    if !line.ends_with(b"\n") {
+                        line.push(b'\n');
+                    }
                     self.error_text(line);
                 }
             }
@@ -314,9 +318,17 @@ impl Shell {
                 self.set_option(option as usize, true);
             }
         }
+    }
+
+    /// Give `HISTFILE` its own value if it has none.
+    pub fn name_history(&mut self) {
         if self.value(b"HISTFILE").is_none() {
             let home = self.home().unwrap_or_default();
-            self.set_default("HISTFILE", &[&home[..], b"/.bash_history"].concat());
+            let name: &[u8] = match self.option(Opt::Posix) {
+                true => b"/.sh_history",
+                false => b"/.bash_history",
+            };
+            self.set_default("HISTFILE", &[&home[..], name].concat());
         }
     }
 
