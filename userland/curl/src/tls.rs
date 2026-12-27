@@ -647,15 +647,16 @@ impl Terms {
             _ => least.max(Version::Tls12),
         };
         let versions = (least, Some(most).filter(|most| *most >= least));
-        if limits.bare && most == Version::Tls13 {
-            // The original does without a connection, even with other versions.
-            limits.suites = vec![0];
-        }
         let identity = match peer.own {
             true => identity(opts, peer.side, limits.level < 2)?,
             false => None,
         };
         limits.finish(opts, peer)?;
+        if limits.bare && (most == Version::Tls13 || limits.suites.is_empty()) {
+            // The original does without a connection, even with other versions. An empty list
+            // would mean the usual suites, which the user did not ask for.
+            limits.suites = vec![0];
+        }
         Ok(Self {
             versions,
             limits,

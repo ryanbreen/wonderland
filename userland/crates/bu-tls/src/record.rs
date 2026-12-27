@@ -477,9 +477,13 @@ impl Traffic {
         // byte before the others makes that vector one that nobody can know.
         if kind == 23 && plain.len() > 1 && self.suite.version == Version::Tls10 {
             let (first, rest) = plain.split_at(1);
-            self.put(out, kind, first)?;
-            return self.put(out, kind, rest);
+            self.one(out, kind, first)?;
+            return self.one(out, kind, rest);
         }
+        self.one(out, kind, plain)
+    }
+    /// The same for what goes into a single record.
+    fn one(&mut self, out: &mut Vec<u8>, kind: u8, plain: &[u8]) -> io::Result<()> {
         let (nonce, count) = self.nonce()?;
         let minor = self.suite.version.minor();
         let tag = self.suite.kind.tag();
@@ -586,4 +590,26 @@ pub(super) fn associated(count: [u8; 8], head: [u8; 3], size: usize) -> Vec<u8> 
     out.extend(head);
     out.extend((size as u16).to_be_bytes());
     out
+}
+
+/// One byte goes ahead of the rest in TLS 1.0, and all of the rest is one record.
+#[test]
+fn a_full_record_becomes_two() {
+    let suite = OLDER.into_iter().find(|suite| suite.id == 0xc00a).unwrap();
+    for (version, count) in [(Version::Tls10, 2), (Version::Tls11, 1)] {
+        let suite = suite.under(version).unwrap();
+        let new = || Traffic::older(suite, &[1; 48], &[2; 64], false).0;
+        let (mut tx, mut rx) = (new(), new());
+        let plain: Vec<u8> = (0..16384).map(|i| i as u8).collect();
+        let mut out = Vec::new();
+        tx.put(&mut out, 23, &plain).unwrap();
+        let (mut raw, mut got) = (&out[..], Vec::new());
+        while !raw.is_empty() {
+            let (kind, part) = super::wait::now(rx.recv(&mut raw, false)).unwrap();
+            assert_eq!(kind, 23);
+            got.extend(part);
+        }
+        assert_eq!((tx.seq, rx.seq), (count, count), "{version:?}");
+        assert!(got == plain);
+    }
 }

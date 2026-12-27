@@ -444,4 +444,22 @@ fn a_file_of_options_can_name_another() {
         let out = site.curl(&["-K", "bad", &site.url("/")]);
         assert_eq!(out.status.code(), Some(26), "{text}");
     }
+    // Help takes a subject, which only the last letter of a word shows.
+    for (text, status, shown) in [
+        ("help tls\n", 0, true),
+        ("-h tls\n", 0, true),
+        ("-sh tls\n", 0, true),
+        ("-h\n", 0, true),
+        ("-hs\n", 0, false),
+        ("-hs tls\n", 26, false),
+        ("version x\n", 0, false),
+        ("-sM x\n", 0, false),
+        ("no-manual x\n", 26, false),
+    ] {
+        write("help", text);
+        let out = site.curl(&["-K", "help", &site.url("/")]);
+        assert_eq!(out.status.code(), Some(status), "{text}");
+        assert_eq!(out.stdout.ends_with(b"ok"), status == 0, "{text}");
+        assert_eq!(out.stdout.len() > 2, shown, "{text}");
+    }
 }

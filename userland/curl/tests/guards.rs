@@ -1446,7 +1446,7 @@ fn standard_input_survives_its_own_url() {
 /// What the pinned curl gives of a file with 13 bytes.
 #[test]
 fn a_range_of_a_file() {
-    let dir = Dir::new("range");
+    let dir = Dir::new("file-range");
     dir.write("f", "abcdefghijklm");
     let url = format!("file://{}/f", dir.0.display());
     for (args, status, want) in [

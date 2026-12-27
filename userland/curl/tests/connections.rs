@@ -954,6 +954,29 @@ fn the_secrets_of_a_connection_go_to_a_file() {
     peer.join().unwrap();
 }
 
+/// A connection to a proxy with an old version of TLS is only for transfers that ask for it.
+#[test]
+fn an_old_version_to_a_proxy_is_not_for_the_next_transfer() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let proxy = format!("https://{}", listener.local_addr().unwrap());
+    let peer = thread::spawn(move || {
+        let mut site = bu_tls::fixture::Site::default();
+        site.newest = bu_tls::Version::Tls10;
+        let accept = || bu_tls::fixture::accept(listener.accept().unwrap().0, &site);
+        // It stays open, so the next transfer could use it.
+        let mut first = accept().unwrap();
+        answer(&mut first);
+        assert!(accept().is_err());
+    });
+    let own = ["--proxy-insecure", "-x", &proxy, "--proxy-ciphers"];
+    let own = [&own[..], &["DEFAULT:@SECLEVEL=0", "http://h.test/"]].concat();
+    let next = ["--next", "-sS", "-m", "10"];
+    let done = curl(&[&["--proxy-tlsv1"], &own[..], &next, &own].concat());
+    assert_eq!(done.stdout, b"ok\n", "{done:?}");
+    assert_eq!(done.status.code(), Some(35), "{done:?}");
+    peer.join().unwrap();
+}
+
 /// A mail server that tells of the first part of a mail, and gives all of it.
 fn mailbox() -> (String, JoinHandle<Vec<u8>>, Receiver<()>) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

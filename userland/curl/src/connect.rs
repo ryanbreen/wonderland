@@ -2007,6 +2007,7 @@ const SHAPE: &[&str] = &[
     "proxy-tls13-ciphers",
     "proxy-tlspassword",
     "proxy-tlsuser",
+    "proxy-tlsv1",
     "resolve",
     "sigalgs",
     "socks5-basic",

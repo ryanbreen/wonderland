@@ -18924,6 +18924,26 @@
       }
     },
     {
+      "id": "web-ciphers-short-neither",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "AESCCM8",
+        "--tls13-ciphers",
+        "TLS_AES_128_CCM_8_SHA256",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "web-ciphers-short-new",
       "argv": [
         "-sSk",

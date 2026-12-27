@@ -318,8 +318,8 @@ impl Parser {
                         "--{name} is an insecure option, consider --ssl-reqd instead"
                     ));
                 }
-                // The subject of a help that is over, in a file.
-                let taken = rule.name == "help" && next.is_some();
+                // In a file, the subject of a help that is over, and whatever follows these two.
+                let taken = self.depth > 0 && on && (idle || rule.name == "help");
                 return self.switch(rule, on, next).map(|()| taken);
             }
             let mut value = next.ok_or(Fault::Bare)?;
@@ -353,7 +353,16 @@ impl Parser {
                 if rest.is_empty() && self.no {
                     return Err(Fault::Misused);
                 }
+                // As above. The original shows help only for the last letter.
+                match letter {
+                    b'V' | b'M' if self.depth > 0 => return Ok(true),
+                    b'h' if self.depth > 0 && !rest.is_empty() => continue,
+                    _ => {}
+                }
                 self.switch(rule, !table::negative(letter), next)?;
+                if letter == b'h' {
+                    return Ok(true);
+                }
             } else if rest.is_empty() {
                 let value = next.ok_or(Fault::Bare)?;
                 self.hide(rule, value, 1);
