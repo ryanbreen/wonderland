@@ -4,7 +4,7 @@
 //! that takes a while to read. And a worker that is killed. And two requests to another server
 //! that no shell sends: one that becomes a conversation, and one whose body stops for a moment
 //! when exactly the buffer is full. And requests that could reach such a server as two, or
-//! without their body.
+//! without their body. And a name server that does not answer.
 use bu_tls::{
     server::{self, Site, Sites},
     Client, Identity, Settings, Trust,
@@ -13,7 +13,7 @@ use std::{
     cell::RefCell,
     fs,
     io::{Read, Write},
-    net::{TcpListener, TcpStream},
+    net::{TcpListener, TcpStream, UdpSocket},
     path::Path,
     process::{Child, Command, Stdio},
     rc::Rc,
@@ -773,6 +773,62 @@ fn a_server_that_ends_tls_behind_its_answer_gets_no_other_request_there() {
         client.read_to_string(&mut answer).unwrap();
         assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
     }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_name_that_nobody_answers_holds_up_no_other_client() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-names-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let names = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let ([port], names_at) = (ports(), names.local_addr().unwrap());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        resolver {names_at} ipv6=off; resolver_timeout 2s;
+        client_body_temp_path bodies; proxy_temp_path answers;
+        server {{ listen 127.0.0.1:{port}; location = /page {{ return 200 page; }}
+        location / {{ proxy_pass http://$arg_name:{port}/page; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let asked = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let heard = std::sync::Arc::clone(&asked);
+    // It knows good.test alone, and says nothing of any other name. The thread ends with the test.
+    std::thread::spawn(move || {
+        let mut message = [0; 512];
+        while let Ok((size, client)) = names.recv_from(&mut message) {
+            let question = &message[12..size];
+            let is_good = question.starts_with(b"\x04good\x04test\0");
+            heard.lock().unwrap().push(is_good);
+            if is_good {
+                let head = [&message[..2], &[0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]].concat();
+                let record = [0xc0, 12, 0, 1, 0, 1, 0, 0, 1, 0, 0, 4, 127, 0, 0, 1];
+                // Behind the name are the type and the class: 4 bytes.
+                let answer = [&head, &question[..15], &record[..]].concat();
+                names.send_to(&answer, client).unwrap();
+            }
+        }
+    });
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/page", "").is_some());
+    let begun = Instant::now();
+    let mut first = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    first
+        .write_all(b"GET /?name=lost.test HTTP/1.0\r\n\r\n")
+        .unwrap();
+    wait_for("the question", || !asked.lock().unwrap().is_empty());
+    for _ in 0..3 {
+        let answer = ask_for(port, "/?name=good.test", "").unwrap();
+        assert!(answer.ends_with("page"), "{answer}");
+    }
+    assert!(begun.elapsed() < Duration::from_secs(2));
+    // The answer is kept, so there is one question.
+    let is_good = |is_good: &&bool| **is_good;
+    assert_eq!(asked.lock().unwrap().iter().filter(is_good).count(), 1);
+    let mut answer = String::new();
+    first.read_to_string(&mut answer).unwrap();
+    assert!(answer.contains(" 502 "), "{answer}");
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

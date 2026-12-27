@@ -412,6 +412,30 @@
       "kind": "file",
       "mode": "0644",
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    upstream a { ip_hash; server 127.0.0.1:1; server 127.0.0.1:2 backup; }\n    server {\n        listen 127.0.0.1:18099;\n        location / { proxy_pass http://a; }\n    }\n}\n"
+    },
+    {
+      "path": "geo-warnings",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    geo $place {\n        default none;\n        10.1.2.3/8 ten;\n        10.0.0.0/8 again;\n        delete 192.0.2.0/24;\n        proxy 127.0.0.1;\n        2001:db8::/32 six;\n    }\n    server {\n        listen 127.0.0.1:18099;\n        location / { return 200 $place; }\n    }\n}\n"
+    },
+    {
+      "path": "geo-ranges-overlap",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    geo $arg_a $place {\n        ranges;\n        10.0.0.0-10.0.0.9 a;\n        10.0.0.0-10.0.0.9 b;\n        10.0.0.5-10.0.0.20 c;\n    }\n    server {\n        listen 127.0.0.1:18099;\n        location / { return 200 $place; }\n    }\n}\n"
+    },
+    {
+      "path": "referers-none-alone",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { valid_referers none blocked; }\n    }\n}\n"
+    },
+    {
+      "path": "upstream-resolve",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    upstream a { zone a 64k; server 127.0.0.1:1 resolve; }\n    server {\n        listen 127.0.0.1:18099;\n        location / { proxy_pass http://a; }\n    }\n}\n"
     }
   ]
 }

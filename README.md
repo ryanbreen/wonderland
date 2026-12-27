@@ -239,7 +239,8 @@ their own right:
   original: servers by name, locations with regular expressions, rewrites, variables and maps,
   ranges, compression, listings, passwords, rules by address, limits on the requests and
   connections of each client, and logs in formats of your own. It stands in front of other
-  servers, plain or with TLS, with groups that share the load, buffers, and WebSocket. No
+  servers, plain or with TLS, with groups that share the load, buffers, and WebSocket, looks
+  their names up while it runs, and knows the client behind a load balancer. No
   connection is refused while a new configuration or certificate takes over, and a wrong one
   changes nothing.
 - **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from

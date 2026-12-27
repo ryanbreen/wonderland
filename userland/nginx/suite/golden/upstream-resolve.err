@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid parameter "resolve" in ./upstream-resolve:5
+{prog}: configuration file ./upstream-resolve test failed
