@@ -572,6 +572,9 @@ Different from bash:
 - `LINENO` in the action of a trap for RETURN is the line of the call, also for a function whose body is ( ) or an `if`. The original has other numbers there.
 - `hash -l` lists the commands by name. In the original, the order has no meaning.
 - In a prompt, \\" keeps its backslash.
+- The last command of ( ), \$( ), or `bash -c` takes the place of the shell around it also when it has a redirection of its own. If a signal such as SEGV ends it, the line that tells of that names the whole ( ) or `bash -c`, and in \$( ) there can be none. The original names the command.
+- At a prompt, `kill` of a stopped job does not show the line with Stopped once more.
+- With `-i` and commands from a pipe, `jobs` lists a background job that has ended. The original lists nothing.
 
 ## Exit status
 

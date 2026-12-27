@@ -21,7 +21,7 @@ use std::{
     path::PathBuf,
     process::{Child, ChildStdout, Command, Stdio},
     rc::Rc,
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
 };
 
 /// What ends a record, by RS.
@@ -555,6 +555,20 @@ pub(super) struct Streams {
     pub(super) glass: bool,
     /// Whether a file that is opened now gets its output turned around.
     pub(super) turns: bool,
+    /// How often something open was used.
+    uses: u64,
+    pub(super) room: Room,
+}
+/// Whether there is room for more open files.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Room {
+    #[default]
+    Enough,
+    /// Something could not be opened, and no output file gave up its place yet. The program can
+    /// be told, and then try again.
+    Short,
+    /// Output files give up their places for others.
+    Shared,
 }
 #[derive(Clone, Copy, PartialEq, PartialOrd, Eq, Ord)]
 pub(super) enum Kind {
@@ -774,6 +788,20 @@ impl Stream {
 pub(super) fn standard(path: &[u8]) -> bool {
     matches!(path, b"" | b"-" | b"/dev/stdout") || numbered(path) == Some(1)
 }
+/// What a file writes to that gave up its place. Everything was written before.
+struct Away;
+impl Write for Away {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::ErrorKind::NotConnected.into())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+/// The words for as many open files as a process may have, which is EMFILE.
+pub(super) fn full() -> String {
+    bu_diag::file_error(&io::Error::from_raw_os_error(24)).to_string()
+}
 struct Channel {
     kind: Kind,
     /// It was opened with >>.
@@ -789,6 +817,14 @@ struct Channel {
     link: Option<Link>,
     /// Another process may go on with the connection, so its end is not for this one to tell.
     lent: bool,
+    /// Where the file is, if it is one that can be closed and opened again.
+    place: Option<PathBuf>,
+    /// It is a FIFO or a device. Whoever reads a FIFO sees an end when it is closed.
+    special: bool,
+    /// That file, unless it is closed for now, which the program does not know.
+    file: Option<Arc<File>>,
+    /// The number of its last use.
+    used: u64,
 }
 /// The error of a redirection with no name behind OPERATOR.
 pub(super) fn nameless(operator: &str) -> Flow {
@@ -829,7 +865,44 @@ impl Channel {
             child: None,
             link: None,
             lent: false,
+            place: None,
+            special: false,
+            file: None,
+            used: 0,
         }
+    }
+    /// Give up the place among the open files, until the next print.
+    fn leave(&mut self) {
+        let (Some(out), Some(file)) = (&mut self.output, self.file.take()) else {
+            return;
+        };
+        // After a fork the other process has the same open file. Its position there does not move
+        // any more with what is printed here, so it goes on at the end of the file too.
+        let end = bu_sys::shell::O_APPEND as i32;
+        if !self.special
+            && !bu_sys::change_status(file.as_fd(), end, 0).is_ok_and(|now| now & end != 0)
+        {
+            self.place = None;
+            return;
+        }
+        out.flush();
+        out.sink = Box::new(Away);
+        out.held = Vec::new();
+    }
+    /// Whether it gave up its place.
+    fn away(&self) -> bool {
+        self.place.is_some() && self.file.is_none()
+    }
+    /// Go on at the end of the file, or in a new one if it is not there any more. A FIFO waits
+    /// for somebody who reads it.
+    fn come_back(&mut self) -> Res<()> {
+        if let (Some(out), Some(place)) = (&mut self.output, &self.place) {
+            let mut how = OpenOptions::new();
+            let file = how.create(!self.special).append(true).open(place)?;
+            let file = self.file.insert(file.into());
+            out.sink = Box::new(file.clone());
+        }
+        Ok(())
     }
     fn open(
         kind: Kind,
@@ -856,15 +929,22 @@ impl Channel {
                     _ if path == b"/dev/stderr" || numbered(path) == Some(2) => {
                         Stream::new(Box::new(io::stderr()), 0)
                     }
-                    _ => Stream::file(match descriptor(path) {
-                        Some(file) => file,
-                        None => OpenOptions::new()
-                            .create(true)
-                            .write(true)
-                            .append(append)
-                            .truncate(!append)
-                            .open(OsStr::from_bytes(path))?,
-                    }),
+                    _ => match descriptor(path) {
+                        Some(file) => Stream::file(file),
+                        None => {
+                            let place = OsStr::from_bytes(path);
+                            let file = OpenOptions::new()
+                                .create(true)
+                                .write(true)
+                                .append(append)
+                                .truncate(!append)
+                                .open(place)?;
+                            channel.special = !file.metadata()?.is_file();
+                            channel.place = Some(place.into());
+                            let file = channel.file.insert(file.into());
+                            Stream::new(Box::new(file.clone()), Stream::ROOM)
+                        }
+                    },
                 });
             }
             _ => {
@@ -942,12 +1022,55 @@ impl Streams {
         open.find(|c| c.kind == Kind::Output && c.path == path)
             .map_or(self.turns, |c| c.turned)
     }
+    /// Open something. While there are as many open files as this process may have, the output
+    /// file that was not used for the longest time gives up its place. FIFOs and devices do so
+    /// only for OUTPUT to another file, and when no other file is left. The first time, this fails
+    /// and leaves `room` as Short.
+    pub(super) fn with_room<T>(
+        &mut self,
+        output: bool,
+        mut open: impl FnMut(&mut Self) -> Res<T>,
+    ) -> Res<T> {
+        loop {
+            let opened = open(self);
+            let full = matches!(&opened, Err(Flow::Fail(e)) if e.text() == full());
+            let files = self.open.iter_mut();
+            let files = files.filter(|c| c.file.is_some() && (output || !c.special));
+            match files.min_by_key(|c| (c.special, c.used)).filter(|_| full) {
+                Some(file) if self.room == Room::Shared => file.leave(),
+                Some(_) => {
+                    self.room = Room::Short;
+                    return opened;
+                }
+                None => return opened,
+            }
+        }
+    }
+    /// The working directory is about to change, which must not change where files are.
+    pub(super) fn anchor(&mut self) {
+        for place in self.open.iter_mut().filter_map(|c| c.place.as_mut()) {
+            if let Ok(path) = std::path::absolute(&*place) {
+                *place = path;
+            }
+        }
+    }
     fn channel(&mut self, kind: Kind, path: &[u8], append: bool) -> Res<&mut Channel> {
-        if let Some(i) = self
-            .open
-            .iter()
-            .position(|c| c.kind == kind && c.path == path)
-        {
+        self.uses += 1;
+        let used = self.uses;
+        let refused = |e| match e {
+            Flow::Fail(e) if kind == Kind::Output => {
+                format!("cannot redirect to `{}': {}", path.diagnostic(), e.text()).into()
+            }
+            e => e,
+        };
+        // Mostly it is the last one, also where there are thousands.
+        let mut open = self.open.iter();
+        if let Some(i) = open.rposition(|c| c.kind == kind && c.path == path) {
+            self.open[i].used = used;
+            if self.open[i].away() {
+                self.with_room(true, |streams| streams.open[i].come_back())
+                    .map_err(refused)?;
+            }
             return Ok(&mut self.open[i]);
         }
         if !matches!(kind, Kind::Input | Kind::Output) {
@@ -962,14 +1085,11 @@ impl Streams {
             self.open.push(channel);
             return Ok(self.open.last_mut().unwrap());
         }
-        let mut channel =
-            Channel::open(kind, path, append, &self.environ, self.links).map_err(|e| match e {
-                Flow::Fail(e) if kind == Kind::Output => {
-                    format!("cannot redirect to `{}': {}", path.diagnostic(), e.text()).into()
-                }
-
-                e => e,
-            })?;
+        let opened = self.with_room(kind == Kind::Output, |streams| {
+            Channel::open(kind, path, append, &streams.environ, streams.links)
+        });
+        let mut channel = opened.map_err(refused)?;
+        channel.used = used;
         channel.turned = kind == Kind::Output && self.turns;
         self.open.push(channel);
         Ok(self.open.last_mut().unwrap())
@@ -999,9 +1119,16 @@ impl Streams {
                     "cannot open two way pipe `{}' for input/output: {why}",
                     path.diagnostic()
                 ),
+                Kind::PipeOutput => {
+                    format!("cannot open pipe `{}' for output: {why}", path.diagnostic())
+                }
                 _ => why,
             };
-            Lost::refused(path, text)
+            let mut lost = Lost::refused(path, text);
+            if kind == Kind::Output && lost.why == full() {
+                lost.text = "too many pipes or input files open".into();
+            }
+            lost
         })?;
         if let (Some(link), Some(_)) = (&c.link, &c.output) {
             // Also printing nothing waits for the other side.
@@ -1142,7 +1269,9 @@ impl Streams {
         if cmd.is_empty() {
             return Ok(0);
         }
-        Ok(ended(shell(cmd, &self.environ).status()?))
+        self.with_room(false, |streams| {
+            Ok(ended(shell(cmd, &streams.environ).status()?))
+        })
     }
     /// Write out the rest of standard output, and tell of all that was lost and not told yet.
     pub(super) fn finish(&mut self) -> Res<()> {

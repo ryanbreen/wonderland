@@ -214,6 +214,7 @@ TO = (*ME, "127.0.0.1")
 @scene
 def commands(lab):
     lab.run(*TO, "echo out; echo err >&2; exit 7")
+    lab.run(*TO, "echo out > /dev/stdout; tee /dev/stderr", input=b"both\n")
     lab.run(*TO, "cat", input=b"in\0put\n")
     lab.run(*TO, "echo", "a  b", "c")
     lab.run(*TO, input=b"echo shell; exit 3\n")
