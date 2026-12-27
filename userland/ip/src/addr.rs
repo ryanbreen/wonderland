@@ -532,7 +532,7 @@ impl Ip<'_> {
         let (mut valid, mut preferred) = (None, None);
         let mut bits = 0;
         while let Some(key) = words.next() {
-            match key {
+            match whole(key, &["broadcast", "metric", "priority", "preference"]) {
                 b"peer" | b"remote" => peer = Some(Prefix::parse(words.value()?, family)?),
                 b"broadcast" | b"brd" => broadcast = Some(words.value()?),
                 b"anycast" => anycast = Some(Prefix::address(words.value()?, family)?.bytes),

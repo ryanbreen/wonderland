@@ -141,7 +141,7 @@ impl<'n> Ip<'n> {
     fn nexthop_filter(&mut self, mut words: Words, bucket: bool) -> Result<Wanted> {
         let mut wanted = Wanted::default();
         while let Some(key) = words.next() {
-            match key {
+            match whole(key, &["protocol"]) {
                 b"id" => wanted.id = Some(words.number("invalid id value")?),
                 b"dev" => wanted.device = Some(self.master(&mut words)?),
                 b"nhid" if bucket => wanted.hop = Some(words.number("invalid id value")?),
@@ -150,7 +150,7 @@ impl<'n> Ip<'n> {
                 b"vrf" => wanted.master = Some(self.vrf(&mut words, "Invalid VRF\n")?),
                 b"group" | b"groups" => wanted.groups = true,
                 b"fdb" => wanted.fdb = true,
-                b"proto" | b"protocol" => {
+                b"protocol" => {
                     let word = words.value()?;
                     let why = "invalid protocol value";
                     wanted.protocol = Some(self.numbered(Set::Protocol, word, why)?)
@@ -272,7 +272,7 @@ impl<'n> Ip<'n> {
         let (mut bits, mut protocol) = (0, 0);
         let mut r = Request::new(NEW, flags, &[0; HEADER]);
         while let Some(key) = words.next() {
-            match key {
+            match whole(key, &["protocol"]) {
                 b"id" => {
                     r.u32(ID, words.number("invalid id value")?);
                 }
@@ -314,7 +314,7 @@ impl<'n> Ip<'n> {
                     let on = words.off_on("hw_stats")?;
                     r.u32(HARDWARE_STATS, on.into());
                 }
-                b"proto" | b"protocol" => {
+                b"protocol" => {
                     let (word, why) = (words.value()?, "\"protocol\" value is invalid\n");
                     protocol = self.byte(Set::Protocol, word, why)?
                 }

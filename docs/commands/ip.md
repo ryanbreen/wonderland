@@ -4,7 +4,7 @@
 
 Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnel devices, and network namespaces.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [176 test cases](../../userland/ip/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [177 test cases](../../userland/ip/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
@@ -47,7 +47,7 @@ ip [OPTION]... OBJECT [COMMAND [ARGUMENT]...]
 ip [-force] -batch FILE
 ```
 
-OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf, netns, nexthop, ntable, route, rule, stats, `tcp_metrics`, token, tuntap, or vrf. It and its command may be cut short, as in "ip a" and "ip r s". Without a command, ip shows the object, and with the command help, the arguments that the object takes, with exit status 255. The words that choose routes, rules, and neighbors may be cut short too, as in "ip r s t all", and so may many of the ones that describe a new one. A device may be named with a label, as in eth0:1, which stands for eth0. link show alone refuses that.
+OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf, netns, nexthop, ntable, route, rule, stats, `tcp_metrics`, token, tuntap, or vrf. It and its command may be cut short, as in "ip a" and "ip r s". Without a command, ip shows the object, and with the command help, the arguments that the object takes, with exit status 255. The words that choose routes, rules, and neighbors may be cut short too, as in "ip r s t all", and so may many of the ones that describe a new one, and types such as blackhole. A device may be named with a label, as in eth0:1, which stands for eth0. link show alone refuses that.
 
 ## Options
 
@@ -96,7 +96,7 @@ Each option may start with one dash or two.
   Print numbers in place of the names of protocols, scopes, and tables.
 
 - **`-echo`**\
-  Print what the kernel recorded for a change. For link set, that is nothing, or with `-j` an empty object.
+  Print what the kernel recorded for a change: links that are added or deleted, and changes of addresses, routes, rules, and next hops. Other changes print nothing, and link set with `-j` an empty object.
 
 - **`-l`**, **`-loops COUNT`**\
   Flush in at most COUNT rounds. 0 sets no limit. The default is 10.
@@ -227,8 +227,8 @@ A switch is on or off, or 0 or 1. The kernel checks the numbers, and refuses the
 
 ## Routes
 
-- **`route show [[to] [root | match | exact] PREFIX] [dev IFACE] [via [FAMILY] PREFIX] [src PREFIX] [from [root | match | exact] PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS] [vrf VRF]`**\
-  List routes. nhid N says that a route uses the next hop with this number.  root PREFIX selects the routes within PREFIX, match the ones that hold it, and exact only its own, which is the default. TABLE is a name, a number, all, or cache, which selects the routes that the kernel cached. via compares the gateway of the route itself, not the gateways of its next hops. FAMILY is inet or inet6. A PREFIX selects only routes of its own IP version, even ::/0. For via, that is the version of the gateway when the route has one, and otherwise that of the route. `-6` limits the destinations to IPv6, and the IPv6 routes of one table need it. REALMS is FROM/TO, FROM/ for any TO, or TO alone. vrf selects the table of a VRF, without the local and broadcast routes that the kernel keeps there. A later type or table takes its place.
+- **`route show [[to] [root | match | exact] PREFIX] [dev IFACE] [via [FAMILY] PREFIX] [src PREFIX] [from [root | match | exact] PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS] [mark N] [vrf VRF]`**\
+  List routes. nhid N says that a route uses the next hop with this number.  root PREFIX selects the routes within PREFIX, match the ones that hold it, and exact only its own, which is the default. TABLE is a name, a number, all, or cache, which selects the routes that the kernel cached. via compares the gateway of the route itself, not the gateways of its next hops. FAMILY is inet or inet6. A PREFIX selects only routes of its own IP version, even ::/0. For via, that is the version of the gateway when the route has one, and otherwise that of the route. `-6` limits the destinations to IPv6, and the IPv6 routes of one table need it. REALMS is FROM/TO, FROM/ for any TO, or TO alone. vrf selects the table of a VRF, without the local and broadcast routes that the kernel keeps there. A later type or table takes its place. mark N lists nothing unless N is 0, because no route has a mark.
 
 - **`route get [to] ADDRESS [from ADDRESS] [iif IFACE] [oif IFACE | vrf VRF] [mark N] [tos TOS] [uid N] [ipproto PROTO] [sport N] [dport N] [flowlabel N] [fibmatch] [connected] [notify]`**\
   Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from, and connected asks again from the source address found. flowlabel is the label of an IPv6 packet, and notify asks the kernel to tell of a change of the route. The length of a prefix is left out, with a warning. An ADDRESS of default is of the IP version of the other one, or else IPv4. With `-M`, as \[to] LABEL\[/LABEL]... says which labels the packet leaves with.
@@ -322,8 +322,8 @@ A next hop is a way out that many routes can share. A route names it by its numb
 - **`rule show [SELECTOR]... [table TABLE]`**\
   List the rules that choose a routing table. A PREFIX without a word before it stands for to PREFIX. from all, to all, and 0 for a table, a mark, a tunnel, or an ipproto select every rule. TOS is hexadecimal, here and for routes. An action, such as goto, or realms is an error here and in flush. protocol PROTO selects by who added the rule, and only in flush.
 
-- **`rule add|del [SELECTOR]... [priority N] [table TABLE | goto N | nop | blackhole | unreachable | prohibit] [realms REALMS] [protocol PROTO] [suppress_prefixlength N] [suppress_ifgroup GROUP]`**\
-  SELECTOR is not, from PREFIX, to PREFIX, iif IFACE, oif IFACE, fwmark N\[/MASK], tos TOS, dscp N\[/MASK], ipproto PROTO, sport and dport `N[-N]` or N\[/MASK], uidrange N-N, `tun_id` N, or l3mdev.
+- **`rule add|del [SELECTOR]... [priority N] [table TABLE | goto N | nop | nat ADDRESS | blackhole | unreachable | prohibit] [realms REALMS] [protocol PROTO] [suppress_prefixlength N] [suppress_ifgroup GROUP]`**\
+  SELECTOR is not, from PREFIX, to PREFIX, iif IFACE, oif IFACE, fwmark N\[/MASK], tos TOS, dscp N\[/MASK], ipproto PROTO, sport and dport `N[-N]` or N\[/MASK], uidrange N-N, `tun_id` N, or l3mdev. The kernel takes a rule with nat, but does not change addresses any more, and ip warns of that.
 
 - **`rule flush [SELECTOR]...`**\
   Delete the rules that rule show would list, except the one of priority 0.

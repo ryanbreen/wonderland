@@ -83,7 +83,7 @@ const CACHED: [(u32, &str); 5] = [
     (0x0100_0000, "redirect"),
     (0x1_0000, "notify"),
 ];
-const TYPES: [&str; 11] = [
+const TYPES: [&str; 12] = [
     "none",
     "unicast",
     "local",
@@ -95,6 +95,7 @@ const TYPES: [&str; 11] = [
     "prohibit",
     "throw",
     "nat",
+    "xresolve",
 ];
 pub fn kind_name(kind: u8, numeric: bool) -> String {
     match TYPES.get(kind as usize).filter(|_| !numeric) {
@@ -102,7 +103,13 @@ pub fn kind_name(kind: u8, numeric: bool) -> String {
         None => kind.to_string(),
     }
 }
+/// The number of a type. The words in SHORT may be cut short, in this order.
 pub fn kind_number(word: &[u8]) -> Option<u8> {
+    const SHORT: [&str; 8] = [
+        "broadcast", "anycast", "multicast", "prohibit", "unreachable", "blackhole", "unicast",
+        "xresolve",
+    ];
+    let word = if word == b"brd" { b"broadcast" } else { whole(word, &SHORT) };
     let i = TYPES.iter().position(|t| t.as_bytes() == word);
     i.filter(|&i| i > 0).map(|i| i as u8)
 }
@@ -262,6 +269,8 @@ struct Wanted {
     scope: Option<u8>,
     tos: Option<u8>,
     metric: Option<u32>,
+    /// No route has a mark, so every number but 0 leaves all of them out.
+    mark: u32,
     via: Option<Prefix>,
     source: Option<Prefix>,
     device: Option<u32>,
@@ -291,7 +300,7 @@ const GETTING: [&str; 12] = [
     "dport",
     "connected",
 ];
-const ADDING: [&str; 14] = [
+const ADDING: [&str; 18] = [
     "table",
     "metric",
     "priority",
@@ -306,6 +315,10 @@ const ADDING: [&str; 14] = [
     "features",
     "ssthresh",
     "fastopen_no_cookie",
+    "reordering",
+    "realms",
+    "rttvar",
+    "help",
 ];
 /// How a route's prefix must lie to the one given.
 const HOW: [&str; 3] = ["root", "match", "exact"];
@@ -349,6 +362,7 @@ impl Wanted {
         Ok(matches!(r.family, INET | INET6 | MPLS)
             && (self.family == 0 || self.family == r.family)
             && self.cached == (r.flags & CLONED != 0)
+            && self.mark == 0
             && self.table.is_none_or(|t| t == r.table)
             && inside(&self.root, r.family, r.to_len, to)
             && around(&self.within, r.family, r.to_len, to)
@@ -506,6 +520,7 @@ impl Ip<'_> {
                 b"metric" | b"priority" | b"preference" => {
                     wanted.metric = Some(words.number("\"metric\" value is invalid\n")?)
                 }
+                b"mark" => wanted.mark = words.number("invalid mark value")?,
                 b"dev" | b"oif" => wanted.device = Some(self.index(words.value()?)?),
                 b"iif" => wanted.input = Some(self.index(words.value()?)?),
                 b"via" => {
@@ -1350,7 +1365,7 @@ impl<'a> Change<'a> {
         self.family = ip.route_family();
         while let Some(key) = words.next() {
             let family = self.family;
-            let key = whole(key, &ADDING);
+            let key = if key == b"rtt" { key } else { whole(key, &ADDING) };
             if let Some(&(attr, name, _, unit)) =
                 METRIC_NAMES.iter().find(|m| m.1.as_bytes() == key)
             {
@@ -1397,7 +1412,7 @@ impl<'a> Change<'a> {
                 }
                 b"realms" | b"realm" => self.realms = Some(ip.realms(words.value()?, REALM)?.0),
                 b"expires" => self.expires = Some(words.number("\"expires\" value is invalid\n")?),
-                b"pref" => {
+                b"pre" | b"pref" => {
                     let word = words.value()?;
                     self.preference = Some(match word {
                         b"low" => 3,
@@ -1407,6 +1422,7 @@ impl<'a> Change<'a> {
                     })
                 }
                 b"onlink" => self.flags |= ONLINK,
+                b"help" => return Err(help::of(help::Object::Route)),
                 b"encap" => self.encap = Some(crate::encap::read(ip, words)?),
                 b"as" if family == MPLS => self.labels = Some(Self::labels(words)?),
                 b"ttl-propagate" => {
@@ -1426,7 +1442,7 @@ impl<'a> Change<'a> {
                             return Err(say(&[why], 255));
                         }
                         while let Some(key) = words.next() {
-                            match key {
+                            match whole(key, &["realms"]) {
                                 b"via" => {
                                     let gateway = Self::gateway(words, self.family)?;
                                     h.via = Some(settled(gateway, &mut self.family))
@@ -1463,9 +1479,6 @@ impl<'a> Change<'a> {
                     let mut word = if key == b"to" { words.value()? } else { key };
                     if let Some(kind) = kind_number(word).filter(|_| self.kind.is_none()) {
                         self.kind = Some(kind);
-                        if key != b"to" {
-                            continue;
-                        }
                         word = words.value()?
                     }
                     if self.to.is_some() {

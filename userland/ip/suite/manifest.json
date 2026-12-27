@@ -2630,6 +2630,19 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "short-forms",
+      "argv": [
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "short-forms",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

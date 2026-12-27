@@ -41,6 +41,8 @@ const CODE_POINT_MASK: u16 = 30;
 const LOOKUP: u8 = 1;
 const JUMP: u8 = 2;
 const NOP: u8 = 3;
+/// Rewriting an address. The kernel does no such thing now, but takes the rule.
+const NAT: u8 = 10;
 const INVERT: u32 = 2;
 /// Named devices that do not exist now: fib_rule_hdr's flags.
 const INPUT_DETACHED: u32 = 8;
@@ -110,6 +112,8 @@ struct Spec<'a> {
     suppress_group: Option<u32>,
     l3mdev: bool,
     action: Option<u8>,
+    /// Whether `nat` came before any other action, so that the rule has a table too.
+    nat: bool,
     jump: Option<u32>,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -163,6 +167,7 @@ const ADDING: &[&str] = &[
     "suppress_ifgroup",
     "goto",
     "nop",
+    "map-to",
 ];
 impl<'a> Spec<'a> {
     fn read(&mut self, ip: &mut Ip, words: &mut Words<'a>, filter: bool) -> Result<()> {
@@ -276,18 +281,35 @@ impl<'a> Spec<'a> {
                     let why = "Invalid \"suppress_ifgroup\" value\n";
                     self.suppress_group = Some(ip.numbered(Set::Group, word, why)?)
                 }
-                b"goto" => {
-                    self.jump = Some(words.number("invalid target\n")?);
-                    self.action = Some(JUMP)
+                b"nat" | b"map-to" if !filter => {
+                    let word = words.value()?;
+                    bu_sys::eprintln!("Warning: route NAT is deprecated");
+                    // The kernel ignores the address.
+                    Prefix::address(word, INET).map_err(|_| {
+                        say(&[b"Error: an IP address", EXPECTED, word, b"\""], 1)
+                    })?;
+                    self.nat |= self.action.is_none();
+                    self.action = Some(NAT)
                 }
-                b"nop" => self.action = Some(NOP),
                 b"help" => return Err(help::of(help::Object::Rule)),
                 _ if filter => self.to = Some(Prefix::parse(key, family)?),
-                _ => {
-                    let word = if key == b"type" { words.value()? } else { key };
-                    let kind = crate::route::kind_number(word);
-                    let why = "Failed to parse rule type";
-                    self.action = Some(kind.ok_or_else(|| wrong(word, why))?)
+                key => {
+                    let word = match key {
+                        b"type" => whole(words.value()?, &["goto", "nop"]),
+                        _ => key,
+                    };
+                    self.action = Some(match word {
+                        b"goto" => {
+                            self.jump = Some(words.number("invalid target\n")?);
+                            JUMP
+                        }
+                        b"nop" => NOP,
+                        _ => {
+                            let kind = crate::route::kind_number(word)
+                                .or_else(|| u8::try_from(number(word)?).ok());
+                            kind.ok_or_else(|| wrong(word, "Failed to parse rule type"))?
+                        }
+                    })
                 }
             }
         }
@@ -346,7 +368,8 @@ impl<'a> Spec<'a> {
     fn request(&self, kind: u16, flags: u16, family: u8) -> Request {
         // A new rule looks a table up: the main one when none is named, and
         // one that the kernel finds empty for number 0.
-        let main = kind == NEW && !self.l3mdev && self.action.is_none();
+        let looks = self.action.is_none() || self.nat && self.action == Some(NAT);
+        let main = kind == NEW && !self.l3mdev && looks;
         let table = self.table.unwrap_or(if main { 254 } else { 0 });
         let action = match self.action {
             Some(1) | None if self.table.is_some() || kind == NEW => LOOKUP,
@@ -685,7 +708,7 @@ impl Ip<'_> {
         if r.attrs.u8(L3MDEV).unwrap_or(0) != 0 {
             row.text(" lookup [l3mdev-table]");
             row.put("l3mdev", Json::Null)
-        } else if r.action == LOOKUP {
+        } else if r.action == LOOKUP || r.table != 0 {
             let name = self.name(Set::Table, r.table)?;
             row.text([b" lookup ", &name[..]].concat());
             row.put("table", name)
@@ -725,6 +748,10 @@ impl Ip<'_> {
             NOP => {
                 row.text(" nop");
                 row.put("nop", Json::Null)
+            }
+            NAT => {
+                row.text(" masquerade");
+                row.put("masquerade", Json::Null)
             }
             other => {
                 let name = kind_name(other, self.opt.numeric);

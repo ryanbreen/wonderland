@@ -145,22 +145,17 @@ impl Settings {
                             BlockSize::Human(_) => "Size".into(),
                             BlockSize::Fixed(n, _) if self.portable => format!("{n}-blocks"),
                             BlockSize::Fixed(n, _) => {
-                                let mut count = n.get();
-                                if count == 1 {
-                                    return "1B-blocks".into();
-                                }
-                                if count == 1000 {
-                                    return "1kB-blocks".into();
-                                }
-                                let mut suffix = "";
-                                for label in ["K", "M", "G", "T", "P", "E", "Z", "Y", "R", "Q"] {
-                                    if !count.is_multiple_of(1024) {
-                                        break;
-                                    }
-                                    count /= 1024;
-                                    suffix = label;
-                                }
-                                format!("{count}{suffix}-blocks")
+                                // The units that divide the size more often name it.
+                                let times = |base: u128| {
+                                    let rest = |n: &u128| Some(n / base).filter(|_| n % base == 0);
+                                    std::iter::successors(Some(n.get()), rest).count()
+                                };
+                                let (scale, byte) = match times(1024) > times(1000) {
+                                    true => (Scale::Iec, ""),
+                                    false => (Scale::Si, "B"),
+                                };
+                                let size = scale.format(n.get()).replace(".0", "");
+                                format!("{size}{byte}-blocks")
                             }
                         }
                     }
@@ -573,6 +568,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     let mut row = Counts::default().row(&settings, &unit, &numbers, mount, file);
                     blank(&settings.fields, &mut row);
                     rows.push(row);
+                } else if covered {
+                    // What the path leads to takes this place among the rows.
+                    if let Ok(there) = std::fs::metadata(&mount.target) {
+                        use std::os::unix::fs::MetadataExt;
+                        if let Entry::Vacant(place) = seen.entry(Ok(there.dev())) {
+                            place.insert((rows.len(), usize::MAX));
+                            rows.push(vec![])
+                        }
+                    }
                 }
                 continue;
             }
@@ -598,6 +602,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 Entry::Occupied(mut place) => {
                     let (at, shortest) = *place.get();
                     if length < shortest {
+                        if rows[at].is_empty() {
+                            total.add(&stat)
+                        }
                         place.insert((at, length));
                         rows[at] = row;
                     }
@@ -608,6 +615,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         rows.push(row);
         total.add(&stat);
     }
+    rows.retain(|row| !row.is_empty());
     if rows.len() == 1 {
         if status == 0 {
             return DIAG.error("no file systems processed", 1);

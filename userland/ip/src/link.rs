@@ -1258,7 +1258,8 @@ impl<'a> Changes<'a> {
                             .push((NAMESPACE_FD, file.as_raw_fd().to_ne_bytes().into()));
                         self.namespace = Some(file)
                     } else {
-                        let pid = number(word).filter(|&pid| netns::runs(ip.net, pid));
+                        let digits = word.strip_prefix(b"+").unwrap_or(word);
+                        let pid = number(digits).filter(|&pid| netns::runs(ip.net, pid));
                         let pid = pid.ok_or_else(|| wrong(word, "Invalid \"netns\" value\n"))?;
                         self.attrs.push((NAMESPACE_PID, pid.to_ne_bytes().into()))
                     }
