@@ -1,0 +1,95 @@
+.TH SFTP-SERVER 8 "December 2026" "Wonderland"
+.SH NAME
+sftp\-server \- serve files over SFTP
+.SH SYNOPSIS
+.B sftp\-server
+.RB [ \-eR ]
+.RB [ \-d " FOLDER" ]
+.RB [ \-f " FACILITY" ]
+.RB [ \-l " LEVEL" ]
+.br
+.RB "            [" \-P " REQUESTS]"
+.RB [ \-p " REQUESTS" ]
+.RB [ \-u " MASK" ]
+.br
+.B sftp\-server \-Q requests
+.SH DESCRIPTION
+sftp\-server lets a client list, read, write, and remove files with the SFTP protocol, version 3, on its standard input and output. It has the
+rights of the user who runs it, and begins in the current folder. sshd(8) starts it for sftp(1), scp(1), and other clients, once a user has
+logged in. Nobody needs to start it by hand.
+.PP
+The sshd of Wonderland has the same server built in. It starts that one, with the same options, for a Subsystem line in sshd_config(5) that names
+internal\-sftp or a program called sftp\-server. This program is for other SSH servers, and for
+.B sftp \-D
+, which talks to it without a network.
+.SH OPTIONS
+.TP
+.BI \-d " FOLDER"
+Begin in FOLDER, and not in the home folder. %u in it stands for the name of the user, %d for the home folder, and %% for a percent sign. If the folder
+is not there, the session begins in the current one.
+.TP
+.B \-R
+Change nothing: refuse to open files for writing, and refuse each request that would change a file, a name, or an attribute.
+.TP
+.BI \-P " REQUESTS"
+Refuse these requests, with commas between them. \-Q requests lists the names.
+.TP
+.BI \-p " REQUESTS"
+Refuse all requests but these. \-P counts first. Clients make requests that nobody typed: sftp, for one, needs realpath to begin at all.
+.TP
+.B \-Q requests
+List the names of the requests, and end.
+.TP
+.BI \-u " MASK"
+The rights that new files and folders do not get, in octal, in place of the user's own mask.
+.TP
+.BI \-l " LEVEL"
+What goes into the log. ERROR is usual. QUIET and FATAL are less. INFO adds a line for each session, for each file and folder that is opened, closed, changed, or removed,
+and for each request that failed. VERBOSE adds those that only look, and those that \-P, \-p, and \-R refuse. DEBUG, DEBUG1, DEBUG2, and DEBUG3 mean the same as VERBOSE.
+.TP
+.BI \-f " FACILITY"
+What the system's log files the lines under: AUTH, which is usual, DAEMON, USER, or LOCAL0 to LOCAL7.
+.TP
+.B \-e
+Write the log to standard error, and not to the system's log. sshd throws away what a subsystem writes there.
+.TP
+.B \-\-help
+Show a summary of the options.
+.TP
+.B \-\-version
+Show the version.
+.SH FILES
+.TP
+.B /dev/log
+The socket of the system's log. With ChrootDirectory in sshd_config(5), the log needs this socket in the folder of the session.
+.SH EXIT STATUS
+0 when the client ended the session, 1 for a wrong option, and 255 when what came was not SFTP, and for a wrong \-u or \-d.
+.SH EXAMPLES
+A line for /etc/ssh/sshd_config that lets clients read, but not write, and logs what they read:
+.PP
+.EX
+Subsystem sftp internal\-sftp \-R \-l INFO
+.EE
+.PP
+Look at a folder of this computer with sftp, and see each request:
+.PP
+.EX
+sftp \-D "/usr/lib/openssh/sftp\-server \-e \-l VERBOSE"
+.EE
+.SH LIMITS
+It differs from the original here:
+.IP \(bu 2
+An unknown name after \-P or \-p is an error. The original ignores it, and a request that was misspelled stays allowed.
+.IP \(bu 2
+DEBUG shows no more than VERBOSE. The original shows the numbers of requests and handles too.
+.IP \(bu 2
+A request that this server does not know gets an answer that says so. The original ends the session for some.
+.IP \(bu 2
+Control characters in the names of the log are shown as octal numbers, so that a name adds no line to it.
+.SH SECURITY
+This program has had no outside audit. \-R, \-P, and \-p limit SFTP alone: someone who can also run commands over SSH is not held by them. ForceCommand
+internal\-sftp in sshd_config(5) keeps users to SFTP.
+.SH SEE ALSO
+sftp(1), scp(1), ssh(1), sshd(8), sshd_config(5)
+.PP
+The protocol is that of draft\-ietf\-secsh\-filexfer\-02.

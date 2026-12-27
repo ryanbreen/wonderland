@@ -449,6 +449,7 @@ const COMMANDS: &[Command] = &[
     ("setterm", "setterm", setterm::main),
     ("setvtrgb", "setvtrgb", setvtrgb::main),
     ("sfdisk", "sfdisk", sfdisk::main),
+    ("sftp-server", "sftp-server", sftp_server::main),
     ("sg", "newgrp", sg::main),
     ("sha1sum", "cksum", sha1sum::main),
     ("sha224sum", "cksum", sha224sum::main),

@@ -8,6 +8,7 @@ e2undo	-n -v -o	-n -v -o: -f -h -z:
 badblocks	-b -c -s -v -n -w -t -o -e -i -p -d	-b: -c: -s -v -n -w -t: -o: -e: -i: -p: -B -d: -S: -f -X
 logsave	-a -s	-a -s -v
 cfdisk	-r -z	-r,--read-only -z,--zero -L?,--color? --lock? -b:,--sector-size: -h,--help -V,--version
+sftp-server	-Q	-d: -e -f: -h -l: -P: -p: -Q: -R -u:
 # The question-mark aliases for help collide with the optional argument suffix.
 socat	-u -U -b -t -T -4	-u -U -b: -t: -T: -4 -6 -0 -V -h -hh -hhh -d,-d1 -d0 -dd,-d2 -ddd,-d3 -dddd,-d4 -D --experimental -ly? -lf: -ls -lp: -lu -lm? -lh -v -x -r: -R: -s -S: -g -L: -W: --statistics
 ping	-c -i -W -s -q -4 -n -w -f --ttl	-c:,--count: -i:,--interval: -W:,--linger: -s:,--size: -q,--quiet -4 -6 --address --mask --echo --timestamp -t:,--type: -d,--debug -f,--flood -l:,--preload: -n,--numeric -p:,--pattern: -R,--route -r,--ignore-routing -v,--verbose --ttl: -T:,--tos: -w:,--timeout: --ip-timestamp: --help -V,--version

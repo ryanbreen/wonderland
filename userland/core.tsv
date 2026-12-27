@@ -427,6 +427,7 @@ setsid
 setterm
 setvtrgb
 sfdisk
+sftp-server
 sg
 sha1sum
 sha224sum

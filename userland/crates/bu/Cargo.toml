@@ -46,6 +46,7 @@ objdump = { path = "../../objdump" }
 ranlib = { path = "../../ranlib" }
 readelf = { path = "../../readelf" }
 setpriv = { path = "../../setpriv" }
+sftp-server = { path = "../../sftp-server" }
 size = { path = "../../size" }
 strip = { path = "../../strip" }
 debugfs = { path = "../../debugfs" }

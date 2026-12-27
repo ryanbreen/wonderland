@@ -450,6 +450,7 @@ const COMMANDS: &[Row] = &[
     ("setterm", "setterm", portable!(::setterm::main)),
     ("setvtrgb", "setvtrgb", portable!(::setvtrgb::main)),
     ("sfdisk", "sfdisk", portable!(::sfdisk::main)),
+    ("sftp-server", "sftp-server", portable!(::sftp_server::main)),
     ("sg", "sg", portable!(::sg::main)),
     ("sha1sum", "sha1sum", portable!(::sha1sum::main)),
     ("sha224sum", "sha224sum", portable!(::sha224sum::main)),

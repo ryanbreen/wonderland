@@ -340,8 +340,8 @@ impl<'a> Plan<'a> {
                 let words = vec![b"sh".to_vec(), b"-c".to_vec(), command.to_vec()];
                 (b"/bin/sh".to_vec(), words, "exec request")
             }
-            Program::Sftp(_) => {
-                let words = match &confinement {
+            Program::Sftp(command) => {
+                let mut words = match &confinement {
                     Some(dir) => vec![
                         b"sshd".to_vec(),
                         b"--confined-sftp-server".to_vec(),
@@ -350,6 +350,8 @@ impl<'a> Plan<'a> {
                     ],
                     None => vec![b"sshd".to_vec(), b"--sftp-server".to_vec()],
                 };
+                let options = bu_ssh::config::words(&command).unwrap_or_default();
+                words.extend(options.into_iter().skip(1));
                 let later = confinement.is_some();
                 return Ok(Self {
                     visit,
@@ -502,20 +504,22 @@ pub fn enter(account: &Account, confinement: Option<&Path>) -> Result<(), String
 }
 
 /// The SFTP worker of a session with a ChrootDirectory: the arguments after
-/// the first are the directory and the account. The server starts it as root,
+/// the first are the directory, the account, and the options. The server starts it as root,
 /// because the program is not in the directory, and it gives root up before it
 /// reads a request.
 pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
-    let [_, dir, user] = args else {
+    let [_, dir, user, options @ ..] = args else {
         return ExitCode::FAILURE;
     };
     let dir = Path::new(OsStr::from_bytes(dir));
     let user = String::from_utf8_lossy(user);
+    // The names of -d come from the files outside of the directory.
+    let task = sftp_server::read(options, &user);
     let entered = access::check_path(dir, [0, 0], true)
         .and_then(|()| session::validate(Path::new("/"), &user))
         .and_then(|entry| enter(&entry.account, Some(dir)));
     match entered {
-        Ok(()) => crate::sftp_worker(),
+        Ok(()) => crate::sftp_worker(task),
         Err(why) => {
             bu_sys::eprintln!("sshd: session for {user:?} refused: {why}");
             ExitCode::FAILURE

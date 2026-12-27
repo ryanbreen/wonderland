@@ -1,0 +1,18 @@
+Usage: sftp-server [OPTION...]
+Serve files over SFTP, on standard input and output, with the rights of the user.
+sshd starts this for sftp and scp. Nobody needs to start it by hand.
+
+  -d FOLDER     begin in FOLDER, and not in the home folder; %u in it is the user,
+                and %d the home folder
+  -R            change nothing
+  -P REQUESTS   refuse these requests, with commas between them
+  -p REQUESTS   refuse all requests but these
+  -Q requests   list the names of the requests
+  -u MASK       take these rights from new files and folders
+  -l LEVEL      what to log: QUIET, FATAL, ERROR, which is usual, INFO, VERBOSE,
+                or DEBUG
+  -f FACILITY   what the system's log files that under: AUTH, which is usual,
+                DAEMON, USER, or LOCAL0 to LOCAL7
+  -e            log to standard error, and not to the system's log
+      --help     display this help and exit
+      --version  output version information and exit

@@ -82,6 +82,7 @@ package	Certbot	certbot	4.0.0-2+deb13u1	certbot
 package	NTPsec	ntpsec	1.2.3+dfsg1-8	ntpd
 package	OpenSSH	openssh-client	1:10.0p1-7+deb13u4	ssh ssh-add ssh-agent ssh-keygen
 package	OpenSSH	openssh-server	1:10.0p1-7+deb13u4	sshd
+package	OpenSSH	openssh-sftp-server	1:10.0p1-7+deb13u4	sftp-server
 package	GNU Parted	parted	3.6-5+deb13u1	partprobe
 package	shadow-utils	passwd	1:4.17.5-0+deb13u1	chage chfn chgpasswd chpasswd chsh expiry gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw
 package	GNU patch	patch	2.8-2+deb13u1	patch

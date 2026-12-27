@@ -441,6 +441,7 @@ setsid = { path = "../../setsid" }
 setterm = { path = "../../setterm" }
 setvtrgb = { path = "../../setvtrgb" }
 sfdisk = { path = "../../sfdisk" }
+sftp-server = { path = "../../sftp-server" }
 sg = { path = "../../sg" }
 sha1sum = { path = "../../sha1sum" }
 sha224sum = { path = "../../sha224sum" }

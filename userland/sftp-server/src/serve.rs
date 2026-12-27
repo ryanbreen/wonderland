@@ -3,14 +3,14 @@
 //! The caller enters the authenticated account before reading SFTP data.
 //! File operations run under the worker's process credentials.
 
-mod codec;
-#[cfg(test)]
-mod host_tests;
-
-use self::codec::{
-    Attrs, Extension, Name, Reply, Request, Status, APPEND, CREATE, EXCLUSIVE, READ, TRUNCATE,
-    WRITE,
+use crate::{
+    codec::{
+        self, Attrs, Extension, Name, Reply, Request, Status, APPEND, CREATE, EXCLUSIVE, READ,
+        TRUNCATE, WRITE,
+    },
+    Log, Terms,
 };
+use bu_ssh::{config::shown, log::Level};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, FileTimes, Metadata, OpenOptions, ReadDir};
@@ -26,58 +26,69 @@ use std::time::{Duration, UNIX_EPOCH};
 const MAX_HANDLES: usize = 1000;
 const READDIR_BATCH: usize = 100;
 
-/// The worker's channel: standard input, and a file on standard output so
-/// each binary frame goes out in one write, not split at a newline.
-pub struct Stdio<'a> {
-    pub input: io::StdinLock<'a>,
-    pub output: File,
-}
-
-impl Read for Stdio<'_> {
-    fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
-        self.input.read(data)
-    }
-}
-
-impl Write for Stdio<'_> {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        self.output.write(data)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.output.flush()
-    }
-}
-
-/// Serve sequential requests over the single SSH channel byte stream.
-pub fn serve(stream: &mut (impl Read + Write)) -> io::Result<()> {
+/// Serve sequential requests over the single byte stream.
+pub fn serve(stream: &mut (impl Read + Write), terms: &Terms) -> io::Result<()> {
     let Some(init) = codec::read_frame(stream)? else {
         return Ok(());
     };
-    codec::negotiate(stream, &init)?;
+    let version = codec::version(&init)?;
+    terms.log.at(Level::Verbose, || {
+        format!("received client version {version}")
+    });
+    let refuses = |name: &str, writes| {
+        let why = terms.refuses(name, writes);
+        if let Some(why) = &why {
+            terms.log.at(Level::Verbose, || why.clone());
+        }
+        why.is_some()
+    };
+    codec::negotiate(stream, |name, writes| !refuses(name, writes))?;
 
     let mut session = Session {
+        log: &terms.log,
         owners: Owners::default(),
         handles: BTreeMap::new(),
         next_handle: 1,
     };
     while let Some(frame) = codec::read_frame(stream)? {
         let (kind, id, fields) = codec::request_header(&frame)?;
-        let reply = if let Some(request) = codec::decode(kind, fields) {
-            session
+        let request = codec::decode(kind, fields);
+        let name = request.as_ref().and_then(Request::name);
+        let reply = match request {
+            Some(_) if name.is_some_and(|(name, writes)| refuses(name, writes)) => {
+                Reply::Status(Status::PermissionDenied)
+            }
+            Some(request) => session
                 .handle(request)
-                .unwrap_or_else(|error| Reply::Status(fs_status(&error)))
-        } else {
-            Reply::Status(Status::BadMessage)
+                .unwrap_or_else(|error| Reply::Status(fs_status(&error))),
+            None => Reply::Status(Status::BadMessage),
         };
+        if let Reply::Status(status) = reply {
+            if !matches!(status, Status::Ok | Status::Eof) {
+                terms
+                    .log
+                    .at(Level::Info, || format!("sent status {}", status.text()));
+            }
+        }
         reply.send(stream, id)?;
+    }
+    for handle in session.handles.values() {
+        session.tell_close("forced ", handle);
     }
     Ok(())
 }
 
 enum Handle {
-    File { file: File, append: bool },
+    File(Opened),
     Directory(Directory),
+}
+/// A file, and how much went through it.
+struct Opened {
+    file: File,
+    append: bool,
+    path: PathBuf,
+    read: u64,
+    written: u64,
 }
 /// A directory that is read, and which of its own two names are still to come.
 struct Directory {
@@ -87,7 +98,7 @@ struct Directory {
 }
 /// The names of the users and groups that were looked up.
 #[derive(Default)]
-struct Owners([BTreeMap<u32, Vec<u8>>; 2]);
+pub(crate) struct Owners(pub(crate) [BTreeMap<u32, Vec<u8>>; 2]);
 impl Owners {
     /// The name of a user (0) or of a group (1), and nothing for one without a name.
     fn name(&mut self, kind: usize, id: u32) -> &[u8] {
@@ -101,48 +112,123 @@ impl Owners {
     }
 }
 
-struct Session {
+struct Session<'a> {
+    log: &'a Log,
     handles: BTreeMap<u64, Handle>,
     next_handle: u64,
     owners: Owners,
 }
 
-impl Session {
+/// A path as the log has it.
+fn name(path: &Path) -> String {
+    shown(path.as_os_str().as_bytes())
+}
+
+impl Session<'_> {
+    fn tell(&self, line: impl FnOnce() -> String) {
+        self.log.at(Level::Info, line);
+    }
+    fn tell_close(&self, how: &str, handle: &Handle) {
+        self.tell(|| match handle {
+            Handle::File(own) => format!(
+                "{how}close \"{}\" bytes read {} written {}",
+                name(&own.path),
+                own.read,
+                own.written
+            ),
+            Handle::Directory(own) => format!("{how}closedir \"{}\"", name(&own.path)),
+        });
+    }
+    /// Each of the attributes that are set has a line.
+    fn tell_set(&self, path: &Path, attrs: &Attrs) {
+        let path = name(path);
+        if let Some(size) = attrs.size {
+            self.tell(|| format!("set \"{path}\" size {size}"));
+        }
+        if let Some(mode) = attrs.mode {
+            self.tell(|| format!("set \"{path}\" mode {:04o}", mode & 0o7777));
+        }
+        if let Some((_, modified)) = attrs.times {
+            self.tell(|| {
+                let time = bu_utmp::date(&bu_utmp::zone(), modified.into(), "%Y%m%d-%H:%M:%S");
+                format!("set \"{path}\" modtime {time}")
+            });
+        }
+        if let Some((user, group)) = attrs.owner {
+            self.tell(|| format!("set \"{path}\" owner {user} group {group}"));
+        }
+    }
+    /// A line for a request with two paths.
+    fn tell_two(&self, what: &str, old: &[u8], new: &[u8]) {
+        self.tell(|| format!("{what} old \"{}\" new \"{}\"", shown(old), shown(new)));
+    }
+    /// A line for one that only looks at a path.
+    fn tell_look(&self, what: &str, path: &[u8]) {
+        self.log
+            .at(Level::Verbose, || format!("{what} \"{}\"", shown(path)));
+    }
     fn handle(&mut self, request: Request<'_>) -> io::Result<Reply> {
         match request {
-            Request::Open(name, flags, attrs) => self.allocate(|| {
-                let file = open(path(name), flags, attrs)?;
-                Ok(Handle::File {
-                    file,
-                    append: flags & APPEND != 0,
+            Request::Open(name, flags, attrs) => {
+                self.tell(|| {
+                    let kinds = [
+                        (READ, "READ"),
+                        (WRITE, "WRITE"),
+                        (APPEND, "APPEND"),
+                        (CREATE, "CREATE"),
+                        (TRUNCATE, "TRUNCATE"),
+                        (EXCLUSIVE, "EXCL"),
+                    ];
+                    let kinds = kinds.into_iter().filter(|(flag, _)| flags & flag != 0);
+                    let kinds: Vec<_> = kinds.map(|(_, kind)| kind).collect();
+                    let mode = attrs.mode.unwrap_or(0o666) & 0o7777;
+                    let kinds = kinds.join(",");
+                    format!("open \"{}\" flags {kinds} mode {mode:04o}", shown(name))
+                });
+                self.allocate(|| {
+                    Ok(Handle::File(Opened {
+                        file: open(path(name), flags, attrs)?,
+                        append: flags & APPEND != 0,
+                        path: path(name).to_owned(),
+                        read: 0,
+                        written: 0,
+                    }))
                 })
-            }),
+            }
             Request::Close(id) => {
                 let handle = self
                     .handles
                     .remove(&handle_id(id)?)
                     .ok_or_else(invalid_handle)?;
-                if let Handle::File { file, .. } = handle {
-                    bu_sys::server::close_checked(file)?;
+                self.tell_close("", &handle);
+                if let Handle::File(own) = handle {
+                    bu_sys::server::close_checked(own.file)?;
                 }
                 Ok(Reply::Status(Status::Ok))
             }
             Request::Read(id, offset, length) => {
-                let (file, _) = self.file(id)?;
-                read_file(file, offset, length)
+                let own = self.file(id)?;
+                let reply = read_file(&own.file, offset, length)?;
+                if let Reply::Data(data) = &reply {
+                    own.read += data.len() as u64;
+                }
+                Ok(reply)
             }
             Request::Write(id, offset, data) => {
-                let (file, append) = self.file(id)?;
-                if append {
+                let own = self.file(id)?;
+                if own.append {
                     // Use the open file's O_APPEND semantics for each write.
-                    (&*file).write_all(data)?;
+                    own.file.write_all(data)?;
                 } else {
                     check_range(offset, data.len())?;
-                    file.write_all_at(data, offset)?;
+                    own.file.write_all_at(data, offset)?;
                 }
+                own.written += data.len() as u64;
                 Ok(Reply::Status(Status::Ok))
             }
             Request::Stat(name, follow) => {
+                let what = if follow { "stat name" } else { "lstat name" };
+                self.tell_look(what, name);
                 let metadata = if follow {
                     fs::metadata(path(name))?
                 } else {
@@ -150,27 +236,29 @@ impl Session {
                 };
                 Ok(Reply::Attrs(attributes(&metadata)))
             }
-            Request::Fstat(id) => {
-                let (file, _) = self.file(id)?;
-                Ok(Reply::Attrs(attributes(&file.metadata()?)))
-            }
+            Request::Fstat(id) => Ok(Reply::Attrs(attributes(&self.file(id)?.file.metadata()?))),
             Request::Setstat(name, attrs) => {
+                self.tell_set(path(name), &attrs);
                 set_path_attributes(path(name), attrs)?;
                 Ok(Reply::Status(Status::Ok))
             }
             Request::Fsetstat(id, attrs) => {
-                let (file, _) = self.file(id)?;
-                set_file_attributes(file, attrs)?;
+                let path = self.file(id)?.path.clone();
+                self.tell_set(&path, &attrs);
+                set_file_attributes(&self.file(id)?.file, attrs)?;
                 Ok(Reply::Status(Status::Ok))
             }
-            Request::Opendir(name) => self.allocate(|| {
-                let path = path(name).to_owned();
-                Ok(Handle::Directory(Directory {
-                    entries: fs::read_dir(&path)?,
-                    path,
-                    own: [".", ".."].into_iter(),
-                }))
-            }),
+            Request::Opendir(name) => {
+                self.tell(|| format!("opendir \"{}\"", shown(name)));
+                self.allocate(|| {
+                    let path = path(name).to_owned();
+                    Ok(Handle::Directory(Directory {
+                        entries: fs::read_dir(&path)?,
+                        path,
+                        own: [".", ".."].into_iter(),
+                    }))
+                })
+            }
             Request::Readdir(id) => {
                 let Some(Handle::Directory(directory)) = self.handles.get_mut(&handle_id(id)?)
                 else {
@@ -179,6 +267,7 @@ impl Session {
                 read_directory(directory, &mut self.owners)
             }
             Request::Remove(name) => {
+                self.tell(|| format!("remove name \"{}\"", shown(name)));
                 fs::remove_file(path(name))?;
                 Ok(Reply::Status(Status::Ok))
             }
@@ -187,22 +276,31 @@ impl Session {
                     return Err(ErrorKind::InvalidInput.into());
                 }
                 let mode = attrs.mode.take().unwrap_or(0o777) & 0o7777;
+                self.tell(|| format!("mkdir name \"{}\" mode {mode:04o}", shown(name)));
                 let name = path(name);
                 fs::DirBuilder::new().mode(mode).create(name)?;
                 set_path_attributes(name, attrs)?;
                 Ok(Reply::Status(Status::Ok))
             }
             Request::Rmdir(name) => {
+                self.tell(|| format!("rmdir name \"{}\"", shown(name)));
                 fs::remove_dir(path(name))?;
                 Ok(Reply::Status(Status::Ok))
             }
-            Request::Realpath(name) => Ok(path_reply(&resolve(path(name))?)),
+            Request::Realpath(name) => {
+                self.tell_look("realpath", name);
+                Ok(path_reply(&resolve(path(name))?))
+            }
             Request::More(more) => self.more(more),
             Request::Rename(old, new) => {
+                self.tell_two("rename", old, new);
                 bu_sys::server::rename_exclusive(path(old), path(new))?;
                 Ok(Reply::Status(Status::Ok))
             }
-            Request::Readlink(name) => Ok(path_reply(&fs::read_link(path(name))?)),
+            Request::Readlink(name) => {
+                self.tell_look("readlink", name);
+                Ok(path_reply(&fs::read_link(path(name))?))
+            }
             // The draft has the link first. OpenSSH has the target first. We found that with
             // Debian 13's sftp and sftp-server (10.0p1), run as black boxes: for `ln -s TARGET
             // NAME`, sftp sent 20, the request's number, and the strings `TARGET` and
@@ -210,6 +308,7 @@ impl Session {
             // with the strings `first` and `second`. Clients go by the name of the server,
             // which begins like theirs here.
             Request::Symlink(target, link) => {
+                self.tell_two("symlink", target, link);
                 unix::symlink(OsStr::from_bytes(target), path(link))?;
                 Ok(Reply::Status(Status::Ok))
             }
@@ -219,15 +318,31 @@ impl Session {
 
     fn more(&mut self, request: Extension<'_>) -> io::Result<Reply> {
         match request {
-            Extension::Replace(old, new) => fs::rename(path(old), path(new))?,
-            Extension::Space(name) => return Ok(space(&bu_sys::statfs(path(name))?)),
-            Extension::SpaceOf(id) => {
-                let (file, _) = self.file(id)?;
-                return Ok(space(&bu_sys::fstatfs(file.as_fd())?));
+            Extension::Replace(old, new) => {
+                self.tell_two("posix-rename", old, new);
+                fs::rename(path(old), path(new))?;
             }
-            Extension::Hardlink(old, new) => fs::hard_link(path(old), path(new))?,
-            Extension::Sync(id) => self.file(id)?.0.sync_all()?,
-            Extension::Setlink(name, attrs) => set_link_attributes(path(name), &attrs)?,
+            Extension::Space(name) => {
+                self.tell(|| format!("statvfs \"{}\"", shown(name)));
+                return Ok(space(&bu_sys::statfs(path(name))?));
+            }
+            Extension::SpaceOf(id) => {
+                return Ok(space(&bu_sys::fstatfs(self.file(id)?.file.as_fd())?));
+            }
+            Extension::Hardlink(old, new) => {
+                self.tell_two("hardlink", old, new);
+                fs::hard_link(path(old), path(new))?;
+            }
+            Extension::Sync(id) => {
+                let own = self.file(id)?;
+                let (path, done) = (name(&own.path), own.file.sync_all());
+                self.tell(|| format!("fsync \"{path}\""));
+                done?;
+            }
+            Extension::Setlink(name, attrs) => {
+                self.tell_set(path(name), &attrs);
+                set_link_attributes(path(name), &attrs)?;
+            }
             Extension::Limits => {
                 let limits = [
                     codec::MAX_BODY,
@@ -241,11 +356,16 @@ impl Session {
                 let Some(path) = expand(name) else {
                     return Ok(Reply::Missing("no such user"));
                 };
-                return Ok(path_reply(&resolve(&path)?));
+                let path = resolve(&path)?;
+                self.tell_look("expand", path.as_os_str().as_bytes());
+                return Ok(path_reply(&path));
             }
             Extension::Copy(from, offset, length, to, start) => {
-                let ((from, _), (to, append)) = (self.file(from)?, self.file(to)?);
-                copy(from, offset, length, to, start, append)?;
+                let source = self.file(from)?.file.try_clone()?;
+                let to = self.file(to)?;
+                let done = copy(&source, offset, length, &to.file, start, to.append)?;
+                to.written += done;
+                self.file(from)?.read += done;
             }
             Extension::Home(name) => {
                 let own = match name {
@@ -253,11 +373,18 @@ impl Session {
                     name => Some(OsStr::from_bytes(name).into()),
                 };
                 let home = own.and_then(|name| home(name.as_bytes()));
+                if let Some(home) = &home {
+                    self.tell_look("home-directory", home.as_os_str().as_bytes());
+                }
                 return home
                     .map(|home| path_reply(&home))
                     .ok_or_else(|| ErrorKind::Other.into());
             }
             Extension::Names(users, groups) => {
+                self.log.at(Level::Verbose, || {
+                    let (users, groups) = (users.len() / 4, groups.len() / 4);
+                    format!("users-groups-by-id: {users} users, {groups} groups")
+                });
                 let mut names = |kind, list: &[u8]| {
                     let ids = list.as_chunks().0.iter().map(|id| u32::from_be_bytes(*id));
                     ids.map(|id| self.owners.name(kind, id).to_vec()).collect()
@@ -279,9 +406,9 @@ impl Session {
         Ok(Reply::Handle(id))
     }
 
-    fn file(&self, id: &[u8]) -> io::Result<(&File, bool)> {
-        match self.handles.get(&handle_id(id)?) {
-            Some(Handle::File { file, append }) => Ok((file, *append)),
+    fn file(&mut self, id: &[u8]) -> io::Result<&mut Opened> {
+        match self.handles.get_mut(&handle_id(id)?) {
+            Some(Handle::File(own)) => Ok(own),
             _ => Err(invalid_handle()),
         }
     }
@@ -350,7 +477,7 @@ fn space(status: &bu_sys::FsStatus) -> Reply {
     ])
 }
 /// Copy a part of one file, or all that follows with a length of 0, into another one.
-fn copy(from: &File, at: u64, length: u64, to: &File, start: u64, append: bool) -> io::Result<()> {
+fn copy(from: &File, at: u64, length: u64, to: &File, start: u64, append: bool) -> io::Result<u64> {
     let facts = |file: &File| file.metadata().map(|m| (m.dev(), m.ino()));
     if facts(from)? == facts(to)? {
         return Err(ErrorKind::Other.into());
@@ -385,7 +512,7 @@ fn copy(from: &File, at: u64, length: u64, to: &File, start: u64, append: bool) 
         }
         done += size as u64;
     }
-    Ok(())
+    Ok(done)
 }
 
 fn path_reply(path: &Path) -> Reply {
@@ -599,7 +726,7 @@ fn read_directory(directory: &mut Directory, owners: &mut Owners) -> io::Result<
 /// bytes show as ? (as ls shows them on a terminal): a name cannot send
 /// escape sequences to the terminal of whoever lists its directory. The
 /// reply's file name field keeps the name's bytes unchanged.
-fn long_name(
+pub(crate) fn long_name(
     name: &[u8],
     metadata: &Metadata,
     owners: &mut Owners,

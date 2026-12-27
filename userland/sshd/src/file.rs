@@ -291,10 +291,10 @@ impl Config {
     ) {
         let lacking = |why: &str| place.says(&format!("Unsupported option {typed}: {why}"));
         let verdict = keyword.verdict(&values);
-        let able = matches!(verdict, Verdict::Done | Verdict::Partly(_));
+        let able = verdict == Verdict::Done;
         let (warning, stop) = match verdict {
             Verdict::Done => (None, None),
-            Verdict::Partly(why) | Verdict::Lacking(why) => {
+            Verdict::Lacking(why) => {
                 self.said.push(lacking(why));
                 (Some(self.said.len() - 1), None)
             }

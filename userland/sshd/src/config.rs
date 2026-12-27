@@ -186,7 +186,7 @@ pub enum Request {
     Serve(Box<Settings>),
     Help,
     Version,
-    Sftp,
+    Sftp(Vec<Vec<u8>>),
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     ConfinedSftp(Vec<Vec<u8>>),
 }
@@ -234,7 +234,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
     match args.first().map(Vec::as_slice) {
         Some(b"--help") if args.len() == 1 => return Ok(Request::Help),
         Some(b"--version") if args.len() == 1 => return Ok(Request::Version),
-        Some(b"--sftp-server") if args.len() == 1 => return Ok(Request::Sftp),
+        Some(b"--sftp-server") => return Ok(Request::Sftp(args[1..].to_vec())),
         #[cfg(any(target_os = "linux", target_os = "breenix"))]
         Some(b"--confined-sftp-server") => return Ok(Request::ConfinedSftp(args)),
         _ => {}
@@ -491,52 +491,52 @@ pub mod tests {
             (&[], "MACs hmac-md5\nMACs hmac-sha2-256", Some(1)),
             (
                 &[],
-                "ForceCommand internal-sftp -R\nMatch all\nForceCommand x",
+                "ForceCommand internal-sftp -x\nMatch all\nForceCommand x",
                 None,
             ),
             (
                 &[],
-                "ForceCommand x\nMatch all\nForceCommand internal-sftp -R",
+                "ForceCommand x\nMatch all\nForceCommand internal-sftp -x",
                 Some(3),
             ),
             (
                 &["-oForceCommand=x"],
-                "Match User bob\nForceCommand internal-sftp -R",
+                "Match User bob\nForceCommand internal-sftp -x",
                 Some(2),
             ),
             (
                 &[],
-                "ForceCommand internal-sftp -R\nMatch User bob\nForceCommand x",
+                "ForceCommand internal-sftp -x\nMatch User bob\nForceCommand x",
                 Some(1),
             ),
             (
                 &[],
-                "Match User bob\nForceCommand x\nForceCommand internal-sftp -R\n\
-                 Match User al\nForceCommand internal-sftp -R",
+                "Match User bob\nForceCommand x\nForceCommand internal-sftp -x\n\
+                 Match User al\nForceCommand internal-sftp -x",
                 Some(5),
             ),
             // A second block with the conditions of one before it.
             (
                 &[],
                 "Match User bob\nForceCommand x\nMatch User al\nForceCommand x\n\
-                 Match User bob\nForceCommand internal-sftp -R\n\
-                 Match User al Address 10.0.0.0/8\nForceCommand internal-sftp -R",
+                 Match User bob\nForceCommand internal-sftp -x\n\
+                 Match User al Address 10.0.0.0/8\nForceCommand internal-sftp -x",
                 None,
             ),
             (&["-4"], "AddressFamily inet6", None),
             (
                 &["-oSubsystem=sftp internal-sftp"],
-                "Subsystem sftp internal-sftp -R",
+                "Subsystem sftp internal-sftp -x",
                 None,
             ),
             (
                 &["-oSubsystem=foo x"],
-                "Subsystem sftp internal-sftp -R",
+                "Subsystem sftp internal-sftp -x",
                 Some(1),
             ),
-            (&[], "Subsystem sftp \"/a b/sftp-server\" -R", Some(1)),
+            (&[], "Subsystem sftp \"/a b/sftp-server\" -x", Some(1)),
             // The quotes make this the name of a program, which a shell does not find.
-            (&[], "Subsystem sftp \"internal-sftp -R\"", None),
+            (&[], "Subsystem sftp \"internal-sftp -x\"", None),
             (&["-oUseDNS=no"], "UseDNS yes\nAllowUsers a@h", None),
             (&["-oUseDNS=yes"], "UseDNS no\nAllowUsers a@h", Some(2)),
         ] {

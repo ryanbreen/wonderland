@@ -747,6 +747,7 @@ dependencies = [
  "setterm",
  "setvtrgb",
  "sfdisk",
+ "sftp-server",
  "sg",
  "sha1sum",
  "sha224sum",
@@ -2335,6 +2336,7 @@ dependencies = [
  "setterm",
  "setvtrgb",
  "sfdisk",
+ "sftp-server",
  "sg",
  "sha1sum",
  "sha224sum",
@@ -6465,6 +6467,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sftp-server"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-ssh",
+ "bu-sys",
+ "bu-syslog",
+ "bu-time",
+ "bu-utmp",
+]
+
+[[package]]
 name = "sg"
 version = "0.1.1"
 dependencies = [
@@ -6739,6 +6753,7 @@ dependencies = [
  "bu-time",
  "bu-utmp",
  "libbreenix",
+ "sftp-server",
 ]
 
 [[package]]
