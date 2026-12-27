@@ -4,7 +4,7 @@ use crate::{
     listen::Address,
     log::{escape, since_epoch, Format},
     serve::Exchange,
-    value::{Part, Source, Value, Var},
+    value::{Part, Source, Tell, Value, Var},
 };
 use std::{fmt::Write as _, net::SocketAddr, rc::Rc};
 
@@ -53,6 +53,11 @@ fn sent(head: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
     })
 }
 
+/// The fields of the answer of another server, for `join`.
+fn upstream_fields(fields: &[(Vec<u8>, Vec<u8>)]) -> impl Iterator<Item = (&[u8], &[u8])> {
+    fields.iter().map(|(name, value)| (&name[..], &value[..]))
+}
+
 impl Exchange {
     /// The text of a value with its variables filled in.
     pub fn expand(&mut self, value: &Value) -> Vec<u8> {
@@ -91,7 +96,14 @@ impl Exchange {
             Var::Connection => text(self.link.number.to_string()),
             Var::ConnectionRequests => text(self.number.to_string()),
             Var::ConnectionTime => text(seconds(self.link.started.elapsed())),
-            Var::ContentLength => request.field("content-length").map(<[u8]>::to_vec),
+            Var::ContentLength => match request.field("content-length") {
+                Some(length) => Some(length.into()),
+                // The size of chunks is known once all of them are here.
+                None if self.has_upload && self.is_uploaded && self.uploaded > 0 => {
+                    text(self.uploaded.to_string())
+                }
+                None => None,
+            },
             Var::ContentType => request.field("content-type").map(<[u8]>::to_vec),
             Var::DocumentRoot => Some(self.root()),
             Var::ForwardedFor => {
@@ -224,8 +236,49 @@ impl Exchange {
             }
             Var::SentField(name) => join(sent(&self.head), name, b", "),
             Var::SentTrailer(name) => join(sent(&self.trailer), name, b", "),
+            Var::Body => {
+                let body = self.upload.whole().filter(|body| !body.is_empty());
+                body.filter(|_| self.has_upload).map(<[u8]>::to_vec)
+            }
+            Var::ProxyHost => self.proxy_host.clone(),
+            Var::ProxyPort => self.proxy_port.clone(),
+            Var::Upstream(tell) => self.attempted(*tell),
+            Var::UpstreamField(name) => join(upstream_fields(&self.upstream_fields), name, b", "),
+            Var::UpstreamCookie(name) => {
+                let is_cookie = |(known, _): &(&[u8], _)| known.eq_ignore_ascii_case(b"set-cookie");
+                let mut cookies = upstream_fields(&self.upstream_fields).filter(is_cookie);
+                cookies.find_map(|(_, cookie)| {
+                    let pair = cookie.split(|byte| *byte == b';').next()?;
+                    let end = pair.iter().position(|byte| *byte == b'=')?;
+                    let fits = pair[..end].eq_ignore_ascii_case(name);
+                    fits.then(|| pair[end + 1..].into())
+                })
+            }
             Var::Own(number) => self.own_value(*number),
         }
+    }
+    /// One value of each server that had the request, with a colon behind each URI.
+    fn attempted(&self, tell: Tell) -> Option<Vec<u8>> {
+        let mut out = String::new();
+        for (number, attempt) in self.attempts.iter().enumerate() {
+            if number > 0 {
+                out += if attempt.is_first { " : " } else { ", " };
+            }
+            let time = |time: Option<_>| time.map_or("-".into(), seconds);
+            out += &match tell {
+                Tell::Address => attempt.address.clone(),
+                Tell::Status => attempt
+                    .status
+                    .map_or("-".into(), |code| format!("{code:03}")),
+                Tell::Sent => attempt.sent.to_string(),
+                Tell::Received => attempt.received.to_string(),
+                Tell::Length => attempt.length.to_string(),
+                Tell::Connected => time(attempt.connected),
+                Tell::Answered => time(attempt.answered),
+                Tell::Ended => time(attempt.ended),
+            };
+        }
+        (!out.is_empty()).then(|| out.into())
     }
     fn own_value(&mut self, number: usize) -> Option<Vec<u8>> {
         if let Some(Some(value)) = self.own.get(number) {

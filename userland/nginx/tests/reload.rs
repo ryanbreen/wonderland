@@ -1,7 +1,9 @@
 //! Reloads: one to fewer sockets, and one that fails. A socket that stays open in any process
 //! still takes clients, and they then wait for an answer that nobody gives. And clients that no
 //! shell has: one that sends on over TLS though the server refuses its upload, and one of HTTP/2
-//! that takes a while to read. And a worker that is killed.
+//! that takes a while to read. And a worker that is killed. And two requests to another server
+//! that no shell sends: one that becomes a conversation, and one whose body stops for a moment
+//! when exactly the buffer is full.
 use bu_tls::{Client, Settings, Trust};
 use std::{
     fs,
@@ -280,6 +282,86 @@ fn limits_of_a_worker_that_is_killed_and_of_a_page() {
     let killed = Command::new("kill").args(["-KILL", pid]).status();
     assert!(killed.unwrap().success());
     wait_for("another worker", || get("/big", start).contains(" 206 "));
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_server_behind_gets_a_conversation_and_a_body_that_fills_the_buffer() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-proxy-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let behind = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = behind.local_addr().unwrap();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers; client_body_buffer_size 8k;
+        server {{ listen 127.0.0.1:{port}; location / {{ proxy_pass http://{to};
+        proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $http_upgrade; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    let connect = || TcpStream::connect(("127.0.0.1", port));
+    wait_for("the start", || connect().is_ok());
+    let limit = Some(Duration::from_secs(10));
+    let head = |stream: &mut TcpStream| {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        String::from_utf8(head).unwrap()
+    };
+
+    let mut client = connect().unwrap();
+    client.set_read_timeout(limit).unwrap();
+    let fields = "Host: x\r\nConnection: Upgrade\r\nUpgrade: echo\r\n";
+    // What follows the request at once belongs to the conversation too.
+    write!(client, "GET /talk HTTP/1.1\r\n{fields}\r\nfirst").unwrap();
+    let (mut other, _) = behind.accept().unwrap();
+    other.set_read_timeout(limit).unwrap();
+    assert!(head(&mut other).contains("\r\nUpgrade: echo\r\n"));
+    let fields = "Connection: Upgrade\r\nUpgrade: echo\r\n";
+    write!(
+        other,
+        "HTTP/1.1 101 Switching Protocols\r\n{fields}\r\nhello"
+    )
+    .unwrap();
+    let answer = head(&mut client);
+    assert!(answer.starts_with("HTTP/1.1 101 "), "{answer}");
+    let mut five = [0; 5];
+    client.read_exact(&mut five).unwrap();
+    assert_eq!(&five, b"hello");
+    other.read_exact(&mut five).unwrap();
+    assert_eq!(&five, b"first");
+    client.write_all(b"later").unwrap();
+    other.read_exact(&mut five).unwrap();
+    assert_eq!(&five, b"later");
+    drop(other);
+    assert_eq!(client.read(&mut five).unwrap(), 0);
+
+    let mut client = connect().unwrap();
+    client.set_read_timeout(limit).unwrap();
+    let body = [b'x'; 8192];
+    write!(
+        client,
+        "POST /up HTTP/1.1\r\nHost: x\r\nContent-Length: 16384\r\n\r\n"
+    )
+    .unwrap();
+    client.write_all(&body).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    client.write_all(&body).unwrap();
+    let (mut other, _) = behind.accept().unwrap();
+    other.set_read_timeout(limit).unwrap();
+    assert!(head(&mut other).starts_with("POST /up HTTP/1.1\r\n"));
+    let mut whole = vec![0; 16384];
+    other.read_exact(&mut whole).unwrap();
+    assert!(whole.iter().all(|&byte| byte == b'x'));
+    write!(other, "HTTP/1.1 204 No Content\r\n\r\n").unwrap();
+    assert!(head(&mut client).starts_with("HTTP/1.1 204 "));
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

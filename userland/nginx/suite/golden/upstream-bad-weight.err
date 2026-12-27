@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid parameter "weight=0" in ./upstream-bad-weight:5
+{prog}: configuration file ./upstream-bad-weight test failed

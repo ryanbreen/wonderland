@@ -1,0 +1,2 @@
+{prog}: [emerg] no servers are inside upstream in ./upstream-empty:5
+{prog}: configuration file ./upstream-empty test failed

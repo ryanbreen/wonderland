@@ -1,0 +1,2 @@
+{prog}: [emerg] balancing method does not support parameter "backup" in ./upstream-method-and-spare:5
+{prog}: configuration file ./upstream-method-and-spare test failed

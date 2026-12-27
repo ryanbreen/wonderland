@@ -1,0 +1,2 @@
+{prog}: [emerg] no servers in upstream "a" in ./upstream-all-spare:5
+{prog}: configuration file ./upstream-all-spare test failed

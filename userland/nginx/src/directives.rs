@@ -1,4 +1,6 @@
 //! Each directive: where it may stand, how many words it takes, and what it does.
+pub mod proxy;
+
 use crate::{
     conf::{place::*, *},
     lex::{End, Source},
@@ -10,12 +12,14 @@ use crate::{
     sessions::Declared,
     tls::Cache,
     units,
+    upstream::Way,
     value::{self, target, variable_name, Pattern, Value},
 };
 use bu_sys::accounts;
 use bu_tls::Version;
 use std::{net::IpAddr, rc::Rc, time::Duration};
 
+pub use proxy::local_address;
 type Words<'a> = &'a [Vec<u8>];
 /// Where a value of the settings goes.
 type Slot<T> = fn(&mut Said) -> &mut Option<T>;
@@ -111,7 +115,7 @@ table! {
     "port_in_redirect" ALL_PLACES, 1..1, Flag(|s| &mut s.port_in_redirect);
     "server_name_in_redirect" ALL_PLACES, 1..1, Flag(|s| &mut s.server_name_in_redirect);
     "chunked_transfer_encoding" ALL_PLACES, 1..1, Flag(|s| &mut s.chunked_transfer_encoding);
-    "client_body_timeout" ALL_PLACES, 1..1, Simple(body_timeout);
+    "client_body_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.client_body_timeout);
     "client_header_timeout" TOP, 1..1, Time(|s| &mut s.client_header_timeout);
     "client_header_buffer_size" TOP, 1..1, Bytes(|s| &mut s.client_header_buffer_size);
     "large_client_header_buffers" TOP, 2..2, Simple(|r, _, w| {
@@ -122,11 +126,12 @@ table! {
         let size = units::size(&w[0]).ok_or(invalid("client_max_body_size"))?;
         put(&mut r.said().client_max_body_size, "client_max_body_size", size)
     });
-    // A body goes nowhere here but away, so it needs no buffer and no file.
-    "client_body_buffer_size" ALL_PLACES, 1..1, Simple(|_, _, w| {
-        units::size(&w[0]).map(drop).ok_or(invalid("client_body_buffer_size").into())
+    "client_body_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.client_body_buffer_size);
+    "client_body_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
+        proxy::folder(r, "client_body_temp_path", w, |s| &mut s.client_body_temp_path)
     });
-    "client_body_temp_path" ALL_PLACES, 1..4, Nothing;
+    "client_body_in_file_only" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("client_body_in_file_only", w));
+    // Memory here has a body in one piece in any case.
     "client_body_in_single_buffer" ALL_PLACES, 1..1, Simple(|_, _, w| {
         flag("client_body_in_single_buffer", &w[0]).map(drop).map_err(Into::into)
     });
@@ -274,6 +279,94 @@ table! {
     "gzip_disable" ALL_PLACES, 1..ANY, Simple(gzip_disable);
     "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, "gzip_types", w, "text/html", |s| &mut s.gzip_types));
 
+    // Other servers.
+    "upstream" HTTP, 1..1, Block(proxy::upstream);
+    "server" UPSTREAM, 1..ANY, Simple(proxy::server);
+    "least_conn" UPSTREAM, 0..0, Simple(|r, s, _| proxy::way(r, s, Way::Least));
+    "ip_hash" UPSTREAM, 0..0, Simple(|r, s, _| proxy::way(r, s, Way::Address));
+    "hash" UPSTREAM, 1..2, Simple(proxy::hash);
+    "keepalive" UPSTREAM, 1..1, Simple(proxy::keepalive);
+    "keepalive_requests" UPSTREAM, 1..1, Simple(proxy::keepalive_requests);
+    "keepalive_time" UPSTREAM, 1..1, Simple(proxy::keepalive_time);
+    "keepalive_timeout" UPSTREAM, 1..1, Simple(proxy::keepalive_timeout);
+    "proxy_pass" LOCATION | IF | LIMIT, 1..1, Simple(proxy::pass);
+    "proxy_set_header" ALL_PLACES, 2..2, Simple(proxy::set_header);
+    "proxy_http_version" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let version = choice(&w[0], &[("1.0", 10), ("1.1", 11)])?;
+        put(&mut r.said().proxy_http_version, "proxy_http_version", version)
+    });
+    "proxy_method" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let method = Value::parse(&w[0], &mut r.names)?;
+        put(&mut r.said().proxy_method, "proxy_method", Some(method))
+    });
+    "proxy_set_body" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let body = Value::parse(&w[0], &mut r.names)?;
+        put(&mut r.said().proxy_set_body, "proxy_set_body", Some(body))
+    });
+    "proxy_pass_request_headers" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_pass_request_headers);
+    "proxy_pass_request_body" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_pass_request_body);
+    "proxy_redirect" ALL_PLACES, 1..2, Simple(proxy::redirect);
+    "proxy_cookie_domain" ALL_PLACES, 1..2, Simple(|r, _, w| {
+        proxy::cookie(r, "proxy_cookie_domain", w, |s| &mut s.proxy_cookie_domain)
+    });
+    "proxy_cookie_path" ALL_PLACES, 1..2, Simple(|r, _, w| {
+        proxy::cookie(r, "proxy_cookie_path", w, |s| &mut s.proxy_cookie_path)
+    });
+    "proxy_cookie_flags" ALL_PLACES, 1..4, Simple(proxy::cookie_flags);
+    "proxy_hide_header" ALL_PLACES, 1..1, Simple(proxy::hide_header);
+    "proxy_pass_header" ALL_PLACES, 1..1, Simple(proxy::pass_header);
+    "proxy_ignore_headers" ALL_PLACES, 1..ANY, Simple(proxy::ignore_headers);
+    "proxy_connect_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_connect_timeout);
+    "proxy_send_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_send_timeout);
+    "proxy_read_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_read_timeout);
+    "proxy_buffering" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_buffering);
+    "proxy_request_buffering" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_request_buffering);
+    "proxy_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.proxy_buffer_size);
+    "proxy_buffers" ALL_PLACES, 2..2, Simple(|r, _, w| {
+        let buffers = buffers("proxy_buffers", w)?;
+        put(&mut r.said().proxy_buffers, "proxy_buffers", buffers)
+    });
+    "proxy_busy_buffers_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("proxy_busy_buffers_size"))?;
+        put(&mut r.said().proxy_busy_buffers_size, "proxy_busy_buffers_size", Some(size as usize))
+    });
+    "proxy_max_temp_file_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("proxy_max_temp_file_size"))?;
+        put(&mut r.said().proxy_max_temp_file_size, "proxy_max_temp_file_size", size)
+    });
+    "proxy_temp_file_write_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("proxy_temp_file_write_size"))?;
+        let slot = &mut r.said().proxy_temp_file_write_size;
+        put(slot, "proxy_temp_file_write_size", Some(size as usize))
+    });
+    "proxy_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
+        proxy::folder(r, "proxy_temp_path", w, |s| &mut s.proxy_temp_path)
+    });
+    "proxy_intercept_errors" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_intercept_errors);
+    "proxy_ignore_client_abort" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ignore_client_abort);
+    "proxy_limit_rate" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let rate = units::size(&w[0]).ok_or(invalid("proxy_limit_rate"))?;
+        put(&mut r.said().proxy_limit_rate, "proxy_limit_rate", rate)
+    });
+    "proxy_bind" ALL_PLACES, 1..2, Simple(proxy::bind);
+    "proxy_socket_keepalive" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_socket_keepalive);
+    "proxy_force_ranges" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_force_ranges);
+    "proxy_next_upstream" ALL_PLACES, 1..ANY, Simple(proxy::next_upstream);
+    "proxy_next_upstream_tries" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let name = "proxy_next_upstream_tries";
+        put(&mut r.said().proxy_next_upstream_tries, name, proxy::number(name, &w[0])?)
+    });
+    "proxy_next_upstream_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_next_upstream_timeout);
+    "proxy_send_lowat" ALL_PLACES, 1..1, Simple(|r, s, w| {
+        units::size(&w[0]).ok_or(invalid("proxy_send_lowat"))?;
+        r.warn(s, "\"proxy_send_lowat\" is not supported, ignored");
+        Ok(())
+    });
+    "proxy_headers_hash_max_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_max_size", w));
+    "proxy_headers_hash_bucket_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_bucket_size", w));
+    "proxy_cache" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("proxy_cache", w));
+    "proxy_store" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("proxy_store", w));
+
     // TLS.
     "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
     "ssl_certificate_key" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate_key", w, |s| &mut s.ssl_certificate_key));
@@ -398,13 +491,6 @@ fn only_off(name: &str, words: Words<'_>) -> Outcome {
     match words {
         [word] if word == b"off" => Ok(()),
         _ => Err(format!("\"{name}\" directive is not supported, except as \"off\"").into()),
-    }
-}
-/// How long the rest of a body may take counts only where something reads the body.
-fn body_timeout(_: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    match units::time(&words[0]) {
-        Some(_) => Ok(()),
-        None => Err(invalid("client_body_timeout").into()),
     }
 }
 /// One more of a list.

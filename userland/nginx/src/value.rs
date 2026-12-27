@@ -54,9 +54,15 @@ pub enum Var {
     Https,
     /// One that has a value only with TLS.
     Tls(Fact),
-    /// One that has a value only with a certificate of the client, with HTTP/2 or HTTP/3, with a
-    /// proxy, or with a body that somebody reads, and no request here has any of them.
+    /// One that has a value only with a certificate of the client, with the PROXY protocol, with a
+    /// cache, or with a file that keeps its name, and no request here has any of them.
     Absent,
+    /// The body of the request, where another server gets it and it is in memory.
+    Body,
+    ProxyHost,
+    ProxyPort,
+    /// What there is to say of the servers that had the request.
+    Upstream(Tell),
     /// One that is empty without HTTP/2 and HTTP/3.
     Empty,
     /// The first argument of this name.
@@ -65,9 +71,24 @@ pub enum Var {
     /// A header field, with underscores for its dashes.
     Field(Vec<u8>),
     SentField(Vec<u8>),
+    /// A field, or a cookie, of the answer of another server.
+    UpstreamField(Vec<u8>),
+    UpstreamCookie(Vec<u8>),
     SentTrailer(Vec<u8>),
     /// One that the configuration makes, by its number.
     Own(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tell {
+    Address,
+    Status,
+    Sent,
+    Received,
+    Length,
+    Connected,
+    Answered,
+    Ended,
 }
 
 const FIXED: &[(&str, Var)] = &[
@@ -97,6 +118,8 @@ const FIXED: &[(&str, Var)] = &[
     ("pid", Var::Pid),
     ("pipe", Var::Pipe),
     ("proxy_add_x_forwarded_for", Var::ForwardedFor),
+    ("proxy_host", Var::ProxyHost),
+    ("proxy_port", Var::ProxyPort),
     ("proxy_protocol_addr", Var::Absent),
     ("proxy_protocol_port", Var::Absent),
     ("proxy_protocol_server_addr", Var::Absent),
@@ -107,7 +130,7 @@ const FIXED: &[(&str, Var)] = &[
     ("remote_port", Var::RemotePort),
     ("remote_user", Var::RemoteUser),
     ("request", Var::Request),
-    ("request_body", Var::Absent),
+    ("request_body", Var::Body),
     ("request_body_file", Var::Absent),
     ("request_completion", Var::RequestCompletion),
     ("request_filename", Var::RequestFilename),
@@ -148,25 +171,27 @@ const FIXED: &[(&str, Var)] = &[
     ("ssl_server_name", Var::Tls(Fact::ServerName)),
     ("ssl_session_id", Var::Tls(Fact::Session)),
     ("ssl_session_reused", Var::Tls(Fact::Reused)),
-    ("upstream_addr", Var::Absent),
-    ("upstream_bytes_received", Var::Absent),
-    ("upstream_bytes_sent", Var::Absent),
+    ("upstream_addr", Var::Upstream(Tell::Address)),
+    ("upstream_bytes_received", Var::Upstream(Tell::Received)),
+    ("upstream_bytes_sent", Var::Upstream(Tell::Sent)),
     ("upstream_cache_status", Var::Absent),
-    ("upstream_connect_time", Var::Absent),
-    ("upstream_header_time", Var::Absent),
-    ("upstream_response_length", Var::Absent),
-    ("upstream_response_time", Var::Absent),
-    ("upstream_status", Var::Absent),
+    ("upstream_connect_time", Var::Upstream(Tell::Connected)),
+    ("upstream_header_time", Var::Upstream(Tell::Answered)),
+    ("upstream_response_length", Var::Upstream(Tell::Length)),
+    ("upstream_response_time", Var::Upstream(Tell::Ended)),
+    ("upstream_status", Var::Upstream(Tell::Status)),
 ];
 
 fn by_prefix(name: &str) -> Option<Var> {
-    let kinds: [(&str, fn(Vec<u8>) -> Var); 6] = [
+    let kinds: [(&str, fn(Vec<u8>) -> Var); 8] = [
         ("arg_", Var::Argument),
         ("cookie_", Var::Cookie),
         ("http_", Var::Field),
         ("sent_http_", Var::SentField),
         ("sent_trailer_", Var::SentTrailer),
-        ("upstream_http_", |_| Var::Absent),
+        ("upstream_http_", Var::UpstreamField),
+        ("upstream_cookie_", Var::UpstreamCookie),
+        ("upstream_trailer_", |_| Var::Absent),
     ];
     kinds.iter().find_map(|(prefix, make)| {
         let rest = name.strip_prefix(prefix).filter(|rest| !rest.is_empty())?;

@@ -2,12 +2,12 @@
 
 # nginx
 
-Serve files over HTTP.
+Serve files over HTTP, and give requests to other servers.
 
-Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [65 test cases](../../userland/nginx/suite).
+Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [73 test cases](../../userland/nginx/suite).
 
 > [!NOTE]
-> **What's missing:** HTTP/3, proxying, FastCGI, and caches. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
+> **What's missing:** HTTP/3, HTTPS to the servers behind it, FastCGI, and caches. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. The workers have few rights, no path leads out of a root with .., and what clients send cannot begin a line in a log or a header.
@@ -48,13 +48,26 @@ Take on a changed configuration, but only if it is good:
 nginx -t && nginx -s reload
 ```
 
+Give all requests to an application on port 3000 of this machine:
+
+```
+server {
+    listen 80;
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+```
+
 ## Usage
 
 ```
 nginx [-?hqTtVv] [-c FILE] [-e FILE] [-g DIRECTIVES] [-p DIRECTORY] [-s SIGNAL]
 ```
 
-nginx is a web server. It reads its settings from `/etc/nginx/nginx.conf`, which [nginx.conf(5)](nginx.conf.5.md) describes, opens the addresses and log files that they name, and goes into the background. There it runs as a master, which reads the configuration and minds the workers, and as many workers as `worker_processes` asks for, which serve the connections. The workers give up the rights of root for those of the account that user names, or nobody.
+nginx is a web server, and stands in front of others. It reads its settings from `/etc/nginx/nginx.conf`, which [nginx.conf(5)](nginx.conf.5.md) describes, opens the addresses and log files that they name, and goes into the background. There it runs as a master, which reads the configuration and minds the workers, and as many workers as `worker_processes` asks for, which serve the connections. The workers give up the rights of root for those of the account that user names, or nobody.
 
 The addresses are open when the command returns, so a client can connect at once. An address that is in use is tried five times in two seconds and a half, and then nothing starts.
 
@@ -134,7 +147,7 @@ Wonderland brings no nginx.conf, no html directory, and no mime.types, which man
 
 ## Limits
 
-nginx serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). HTTP/3, proxying, FastCGI, caches, mail, and other streams are missing. [nginx.conf(5)](nginx.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
+nginx serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to other servers over plain HTTP/1.1 and 1.0. HTTP/3, HTTPS to other servers, FastCGI, caches, mail, and other streams are missing. [nginx.conf(5)](nginx.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
 
 The Server field and the pages for errors name this program and its own version, as in nginx/0.1.0 (Wonderland), and `$nginx_version` has that version, too. None of them says 1.26.3, the version whose behavior it follows.
 

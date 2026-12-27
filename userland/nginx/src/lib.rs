@@ -15,15 +15,19 @@ mod master;
 mod names;
 mod owned;
 mod pages;
+mod proxy;
 mod read;
 mod refused;
+mod relay;
 mod reply;
 mod request;
 mod serve;
 mod sessions;
 mod signals;
+mod spool;
 mod tls;
 mod units;
+mod upstream;
 mod value;
 mod vars;
 mod worker;
@@ -48,6 +52,9 @@ const PREFIX: &str = "/usr/share/nginx/";
 const CONFIGURATION: &str = "/etc/nginx/nginx.conf";
 pub const ACCESS_LOG: &str = "/var/log/nginx/access.log";
 pub const PID: &str = "/run/nginx.pid";
+/// Where parts of the bodies of requests go, and of the answers of other servers.
+pub const BODIES: &str = "/var/lib/nginx/body";
+pub const ANSWERS: &str = "/var/lib/nginx/proxy";
 
 const USAGE: &str = "\
 Usage: nginx [-?hvVtTq] [-s signal] [-p prefix]

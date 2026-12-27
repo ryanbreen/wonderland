@@ -1,7 +1,11 @@
 //! Read a configuration: its blocks, its included files, and what comes of them at the end.
 use crate::{
     conf::*,
-    directives::{self, Does},
+    directives::{
+        self,
+        proxy::{Draft, Wanted},
+        Does,
+    },
     lex::{End, Source},
     listen::{self, Address, Listen, Options, Site},
     log::{self, failure, Files, Format, STDERR},
@@ -9,15 +13,19 @@ use crate::{
     refused,
     sessions::{Declared, Memory},
     tls,
+    upstream::Group,
     value::{Names, Pattern, Value},
 };
 use bu_time::Zone;
 use std::{
     cell::RefCell,
     ffi::{OsStr, OsString},
-    fs,
+    fs, io,
     net::Ipv4Addr,
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::DirBuilderExt,
+    },
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -40,6 +48,8 @@ impl From<&str> for Fault {
     }
 }
 pub type Outcome = Result<(), Fault>;
+/// What the servers share, whether there are keys, and the groups of other servers.
+type Finished = (Memory, bool, Vec<Rc<Group>>);
 
 /// What there is to tell once every line of a configuration was read, and none is wrong.
 pub const HOLDS: &str = "syntax is ok";
@@ -95,8 +105,13 @@ pub struct Reader<'a> {
     pub ways: &'a Ways,
     /// The files that were read, for -T.
     pub dump: Vec<(String, Vec<u8>)>,
+    /// The servers that proxy_pass asks for, and the block of some of them.
+    pub groups: Vec<Wanted>,
+    pub draft: Option<Draft>,
     has_events: bool,
     has_http: bool,
+    /// The end of its block, for messages.
+    http_end: String,
     depth: usize,
     tell: &'a dyn Fn(Level, &str),
 }
@@ -208,6 +223,7 @@ impl Reader<'_> {
         let before = (self.at, self.place);
         (self.at, self.place) = (node, place);
         self.directives(source, true)?;
+        self.nodes[node].is_place = place & (place::LOCATION | place::SERVER) != 0;
         (self.at, self.place) = before;
         Ok(())
     }
@@ -222,7 +238,9 @@ impl Reader<'_> {
         if std::mem::replace(&mut self.has_http, true) {
             return Err(duplicate("http").into());
         }
-        self.enter(source, 0, place::HTTP)
+        self.enter(source, 0, place::HTTP)?;
+        self.http_end = source.place();
+        Ok(())
     }
     pub fn server(&mut self, source: &mut Source) -> Outcome {
         let (number, node) = (self.servers.len(), self.nodes.len());
@@ -314,12 +332,16 @@ impl Reader<'_> {
         Ok((memory, has_keys))
     }
 
-    fn finish(&mut self, before: Option<&Memory>) -> Result<(Memory, bool), Fault> {
+    fn finish(&mut self, before: Option<&Memory>) -> Result<Finished, Fault> {
         let fail = |text: &str| Err(Fault::Placed(Level::Emerg, text.into()));
         if let Some(name) = self.names.unknown() {
             return fail(&format!("unknown \"{name}\" variable"));
         }
         self.settle();
+        let groups = self.gather_groups()?;
+        for node in self.nodes.iter().filter(|node| node.is_place) {
+            self.check_buffers(&node.settings, &self.http_end)?;
+        }
         self.name_sites();
         let furnished = self.furnish(before)?;
         (self.tell)(Level::Notice, HOLDS);
@@ -336,7 +358,40 @@ impl Reader<'_> {
             let name = crate::log::shown(&zone.name);
             return fail(&format!("zero size shared memory zone \"{name}\""));
         }
-        Ok(furnished)
+        self.make_folders()?;
+        let (memory, has_keys) = furnished;
+        Ok((memory, has_keys, groups))
+    }
+    /// Make the folders for the bodies that are too large for memory. Without those of the
+    /// package only such a body fails.
+    fn make_folders(&self) -> Outcome {
+        let mut done: Vec<Rc<Vec<u8>>> = Vec::new();
+        for node in self.nodes.iter() {
+            let (bodies, answers) = (
+                &node.settings.client_body_temp_path,
+                &node.settings.proxy_temp_path,
+            );
+            for Folder(path, is_asked) in [bodies, answers] {
+                if done.contains(path) || !is_asked && node.pass.is_none() {
+                    continue;
+                }
+                done.push(Rc::clone(path));
+                let place = Path::new(OsStr::from_bytes(path));
+                let made = fs::DirBuilder::new().mode(0o700).create(place);
+                let result = made.and_then(|()| match &self.main.user {
+                    Some(user) => std::os::unix::fs::chown(place, Some(user.uid), Some(user.gid)),
+                    None => Ok(()),
+                });
+                match result {
+                    Err(error) if *is_asked && error.kind() != io::ErrorKind::AlreadyExists => {
+                        let text = failure("mkdir()", path, &error);
+                        return Err(Fault::Placed(Level::Emerg, text));
+                    }
+                    _ => (),
+                }
+            }
+        }
+        Ok(())
     }
     /// Give each block what it takes from the one around it.
     fn settle(&mut self) {
@@ -376,7 +431,12 @@ impl Reader<'_> {
                 });
                 settings.access_log = Some(log.clone());
             }
+            // An if block and limit_except go where their location goes.
+            let node = &self.nodes[number];
+            let around = node.outer.filter(|_| matches!(node.kind, Kind::Block));
+            let pass = around.and_then(|outer| self.nodes[outer].pass.clone());
             let node = &mut self.nodes[number];
+            node.pass = node.pass.take().or(pass);
             node.said = said;
             node.settings = Rc::new(settings.settle());
             node.prefixes
@@ -439,16 +499,17 @@ pub fn invalid(name: &str) -> String {
 fn directive(reader: &mut Reader<'_>, source: &mut Source, words: &[Vec<u8>], end: End) -> Outcome {
     let name = String::from_utf8_lossy(&words[0]).into_owned();
     let mut known = directives::ALL.iter().filter(|known| known.name == name);
-    let Some(first) = known.clone().next() else {
+    if known.clone().next().is_none() {
         return Err(match refused::DIRECTIVES.binary_search(&&*name) {
             Ok(_) => format!("\"{name}\" directive is not supported"),
             Err(_) => format!("unknown directive \"{name}\""),
         }
         .into());
-    };
-    if !known.any(|known| known.places & reader.place != 0) {
-        return Err(format!("\"{name}\" directive is not allowed here").into());
     }
+    // The same name can mean something else in another place.
+    let Some(first) = known.find(|known| known.places & reader.place != 0) else {
+        return Err(format!("\"{name}\" directive is not allowed here").into());
+    };
     let is_block = matches!(first.does, Does::Block(_));
     if is_block && end != End::Open {
         return Err(format!("directive \"{name}\" has no opening \"{{\"").into());
@@ -568,8 +629,11 @@ pub fn configuration(
         place: place::MAIN,
         ways,
         dump: Vec::new(),
+        groups: Vec::new(),
+        draft: None,
         has_events: false,
         has_http: false,
+        http_end: String::new(),
         depth: 0,
         tell,
     };
@@ -580,7 +644,7 @@ pub fn configuration(
         Fault::Here(text) => Fault::Placed(Level::Emerg, text),
         placed => placed,
     })?;
-    let (memory, has_keys) = reader.finish(before)?;
+    let (memory, has_keys, groups) = reader.finish(before)?;
     let config = Config {
         main: reader.main,
         nodes: reader.nodes,
@@ -589,6 +653,7 @@ pub fn configuration(
         stands: reader.names.stands(),
         names: reader.names,
         listeners: listen::gather(reader.sites),
+        groups,
         memory,
         has_keys,
         pid: RefCell::default(),

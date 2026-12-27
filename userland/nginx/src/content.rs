@@ -98,13 +98,7 @@ pub fn find(x: &mut Exchange) -> Outcome {
         Err(error) => return give_up(x, "open()", &file, &error),
     };
     if found.is_dir() {
-        let mut to = encode(&x.path, Escaped::Path);
-        to.push(b'/');
-        if let Some(args) = x.args.as_deref().filter(|args| !args.is_empty()) {
-            to.push(b'?');
-            to.extend(args);
-        }
-        x.location = Some(Location::new(to));
+        x.location = Some(Location::new(x.with_slash()));
         return Outcome::Status(301);
     }
     if !found.is_file() {
@@ -135,7 +129,9 @@ fn give(x: &mut Exchange, file: File, found: &fs::Metadata, is_packed: bool) -> 
         body: Body {
             file: Some(file),
             pieces: [Piece::File(0, size)].into(),
+            ..Body::default()
         },
+        theirs: None,
     };
     if x.final_status(200) == 200 {
         match condition(x, &settings, modified, reply.etag.as_deref()) {
