@@ -53,7 +53,9 @@ that made them.
   `/usr/lib/wonderland/bin`.
 - `nginx` and `certbot` run `teapot` and `waxseal`, our programs that are compatible with them.
   Both names work, for the manual pages too, and Debian's are `debian-nginx` and
-  `debian-certbot`.
+  `debian-certbot`. Start the server as `nginx` or with `service nginx start`:
+  `service nginx reload` and `stop` do nothing to one that was started as `teapot`, and do not
+  say so.
 - `/usr/lib/debian/bin` has Debian's programs under their own names. `dpkg-divert` moved
   them, so `apt` puts new versions there, and ours stay in place. To run a whole script with
   Debian's: `PATH=/usr/lib/debian/bin:$PATH debian-bash script.sh`

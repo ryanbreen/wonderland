@@ -23,7 +23,7 @@ Try it with the test server, and then get a certificate for a site whose files a
 ```sh
 waxseal certonly --dry-run --webroot -w /srv/www -d example.com -d www.example.com
 waxseal certonly --webroot -w /srv/www -d example.com -d www.example.com \
-    --deploy-hook 'teapot -s reload'
+    --deploy-hook '/usr/sbin/teapot -s reload'
 ```
 
 Renew what is due, twice a day, with a line in the crontab(5) of root:
@@ -54,7 +54,7 @@ A web server that already runs can give the answer with `--webroot`, and where n
 
 waxseal remembers how it got each certificate, so that "waxseal renew" can do it again. Its folders and settings are those of the original, and either program can go on with what the other made.
 
-Where scripts call it certbot, make a link of that name: ln `-s` waxseal certbot, or `--original-names` of [bu(1)](bu.md). The messages that begin with the name of the program, and the commands in its advice, then say certbot.
+Where scripts call it certbot, make a link of that name: ln `-s` waxseal certbot, or `--original-names` of [bu(1)](bu.md). The messages that begin with the name of the program, and the commands in its advice, then say certbot. What `--version` prints, and a name inside of a message, as in the error for a second run at the same time, stay waxseal.
 
 ## Options
 
@@ -183,7 +183,7 @@ Where scripts call it certbot, make a link of that name: ln `-s` waxseal certbot
   Run COMMAND after the last one, also if that failed or a signal ended the run.
 
 - **`--deploy-hook COMMAND`**\
-  Run COMMAND for each new certificate. `RENEWED_LINEAGE` has its folder, such as `/etc/letsencrypt/live/example.com`, and `RENEWED_DOMAINS` its names, with spaces between them. A web server needs this to take on the new certificate.
+  Run COMMAND for each new certificate. `RENEWED_LINEAGE` has its folder, such as `/etc/letsencrypt/live/example.com`, and `RENEWED_DOMAINS` its names, with spaces between them. A web server needs this to take on the new certificate. Name a program by its whole path: a renewal from [cron(8)](cron.md) looks for it only in the folders of cron's PATH, which often lacks `/usr/sbin`, and with `-q` only the log says that it was not found.
 
 - **`--renew-hook COMMAND`**\
   The same, but a certificate that is new here does not run COMMAND. Only its renewals do. Both options set the same hook, so they cannot name two commands.
