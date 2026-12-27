@@ -1,6 +1,7 @@
 //! The process that reads the configuration, holds the sockets and logs, and keeps the workers.
 use crate::{
     conf::*,
+    limits::Journal,
     listen::{self, Listener, When},
     log::{cause, failure, report, Clock, MODE},
     owned::{self, Owned},
@@ -47,6 +48,7 @@ struct Child {
     is_stopped: bool,
     /// When it is killed.
     until: Option<Instant>,
+    journal: Journal,
 }
 impl Child {
     /// Tell it to end. One that does not serve yet may be stuck, and has no clients to lose.
@@ -461,6 +463,14 @@ impl Master<'_> {
     }
     /// Start a worker. False means that there can be no more processes.
     fn start(&mut self, number: usize, signals: &mut Signals) -> bool {
+        let journal = match Journal::new(&self.config.memory.limits) {
+            Ok(journal) => journal,
+            Err(error) => {
+                let text = format!("mmap() failed ({})", cause(&error));
+                self.say(Level::Alert, &text);
+                return false;
+            }
+        };
         match shell::fork() {
             Ok(Fork::Parent(pid)) => {
                 self.say(Level::Notice, &format!("start worker process {pid}"));
@@ -472,10 +482,16 @@ impl Master<'_> {
                     is_leaving: false,
                     is_stopped: false,
                     until: None,
+                    journal,
                 });
                 true
             }
-            Ok(Fork::Child) => std::process::exit(self.work(number, signals)),
+            Ok(Fork::Child) => {
+                // Those of the other workers are the master's.
+                self.children.clear();
+                journal.begin();
+                std::process::exit(self.work(number, signals))
+            }
             Err(error) => {
                 let text = format!(
                     "fork() failed while spawning \"worker process\" ({})",
@@ -596,6 +612,7 @@ impl Master<'_> {
                 continue;
             };
             let child = self.children.remove(place);
+            child.journal.take_back();
             let (level, how) = match (status.signal(), status.code()) {
                 (Some(signal), _) => (Level::Alert, format!("exited on signal {signal}")),
                 (_, code) => (

@@ -229,11 +229,11 @@ their own right:
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
   refuses an address for a while after repeated failed logins.
-- **`nginx`** serves files over HTTP and HTTPS by a configuration written for the original:
-  servers by name, locations with regular expressions, rewrites, variables and maps, ranges,
-  compression, listings, passwords, rules by address, and logs in formats of your own. No
-  connection is refused while a new configuration or certificate takes over, and a wrong one
-  changes nothing.
+- **`nginx`** serves files over HTTP, HTTPS, and HTTP/2 by a configuration written for the
+  original: servers by name, locations with regular expressions, rewrites, variables and maps,
+  ranges, compression, listings, passwords, rules by address, limits on the requests and
+  connections of each client, and logs in formats of your own. No connection is refused while
+  a new configuration or certificate takes over, and a wrong one changes nothing.
 - **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from
   another authority that speaks ACME, and renews them before they end. It answers through a
   running web server or with a small one of its own. It and the original can each renew what the
@@ -361,7 +361,7 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Making certificates, lists of revoked keys, signatures of files, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
-| [`nginx`](docs/commands/nginx.md) | HTTP/2, proxying, FastCGI, caches, and limits on the rate of requests. It refuses a directive that it lacks, and names its line. |
+| [`nginx`](docs/commands/nginx.md) | HTTP/3, proxying, FastCGI, and caches. It refuses a directive that it lacks, and names its line. |
 | [`certbot`](docs/commands/certbot.md) | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
@@ -625,12 +625,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,428 cases. bcapture records the 14,219 marked
+The suites' manifests hold 15,430 cases. bcapture records the 14,221 marked
 `"source":"gnu"`, and the 1,209 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,814 rows, for 587 commands: 14,672 name a pinned reference
+ORACLE files hold 14,816 rows, for 587 commands: 14,674 name a pinned reference
 program (506 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 652 of 15,428
+no reference (`none`): Breenix-only cases with no reference golden. 652 of 15,430
 cases have no ORACLE row (652 of the 1,209 marked `manual`).
 <!-- goldens: end -->
 

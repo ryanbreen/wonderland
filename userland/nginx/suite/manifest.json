@@ -816,6 +816,34 @@
       "fixture": "config"
     },
     {
+      "id": "limit-zone-unknown",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "limit-zone-unknown"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "http2-old",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "http2-old"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "unsupported-directive",
       "argv": [
         "-t",

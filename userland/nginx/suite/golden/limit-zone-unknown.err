@@ -1,0 +1,3 @@
+{prog}: the configuration file ./limit-zone-unknown syntax is ok
+{prog}: [emerg] zero size shared memory zone "clients"
+{prog}: configuration file ./limit-zone-unknown test failed

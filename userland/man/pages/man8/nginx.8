@@ -156,9 +156,8 @@ nginx \-t && nginx \-s reload
 .fi
 .RE
 .SH LIMITS
-nginx serves files and fixed answers over HTTP/1.1 and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). HTTP/2, HTTP/3,
-proxying, FastCGI, caches, limits on the rate of requests and the number of connections,
-mail, and other streams are missing. nginx.conf(5) lists every directive that is
+nginx serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). HTTP/3,
+proxying, FastCGI, caches, mail, and other streams are missing. nginx.conf(5) lists every directive that is
 there. The others stop the start with a message that names the file and the line,
 and so do parameters and values that are missing.
 .PP

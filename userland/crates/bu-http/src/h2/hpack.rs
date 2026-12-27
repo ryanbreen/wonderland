@@ -2,7 +2,7 @@
 use super::Fault;
 use crate::fields::OVERHEAD;
 pub use crate::fields::{Field, LIST};
-use std::collections::VecDeque;
+use std::{collections::VecDeque, sync::OnceLock};
 
 /// Appendix A. The index of the first entry is 1.
 const NAMES: [(&str, &str); 61] = [
@@ -81,6 +81,9 @@ const WIDTHS: [u8; 256] = [
     22, 25, 25, 24, 24, 26, 23, 26, 27, 26, 26, 27, 27, 27, 27, 27, 28, 27, 27, 27, 27, 27, 26,
 ];
 
+/// What is wrong with fields that are more than the limit.
+pub const TOO_LARGE: Fault = broken("header fields too large");
+
 const fn broken(reason: &'static str) -> Fault {
     Fault::Protocol(reason)
 }
@@ -92,6 +95,8 @@ pub struct Huffman {
     symbols: Vec<u8>,
     /// For each width, the first code and how many symbols come before it.
     starts: [(u32, usize); 32],
+    /// The code of each symbol.
+    codes: [u32; 256],
 }
 impl Default for Huffman {
     fn default() -> Self {
@@ -106,10 +111,47 @@ impl Default for Huffman {
             code += count as u32;
             before += count;
         }
-        Self { symbols, starts }
+        let mut codes = [0; 256];
+        for (place, &symbol) in symbols.iter().enumerate() {
+            let (first, before) = starts[usize::from(WIDTHS[usize::from(symbol)])];
+            codes[usize::from(symbol)] = first + (place - before) as u32;
+        }
+        Self {
+            symbols,
+            starts,
+            codes,
+        }
     }
 }
 impl Huffman {
+    /// The one that all connections share.
+    fn shared() -> &'static Self {
+        static SHARED: OnceLock<Huffman> = OnceLock::new();
+        SHARED.get_or_init(Self::default)
+    }
+    /// How many bytes a text takes.
+    fn size(text: &[u8]) -> usize {
+        let bits: usize = text
+            .iter()
+            .map(|b| usize::from(WIDTHS[usize::from(*b)]))
+            .sum();
+        bits.div_ceil(8)
+    }
+    fn encode(&self, text: &[u8], out: &mut Vec<u8>) {
+        let (mut bits, mut count) = (0u64, 0);
+        for byte in text.iter().map(|b| usize::from(*b)) {
+            bits = bits << WIDTHS[byte] | u64::from(self.codes[byte]);
+            count += WIDTHS[byte];
+            while count >= 8 {
+                count -= 8;
+                out.push((bits >> count) as u8);
+            }
+        }
+        if count > 0 {
+            // The start of EOS fills the last byte.
+            out.push((bits << (8 - count)) as u8 | 0xff >> count);
+        }
+    }
     pub fn decode(&self, text: &[u8]) -> Result<Vec<u8>, Fault> {
         let mut out = Vec::new();
         let (mut code, mut width) = (0u32, 0usize);
@@ -138,7 +180,6 @@ impl Huffman {
 
 /// The state of one direction of a connection.
 pub struct Decoder {
-    huffman: Huffman,
     table: VecDeque<Field>,
     size: usize,
     /// What the encoder promises to keep to, and the most it may choose.
@@ -154,7 +195,6 @@ impl Decoder {
     /// `most` is this side's SETTINGS_HEADER_TABLE_SIZE.
     pub fn new(most: usize) -> Self {
         Self {
-            huffman: Huffman::default(),
             table: VecDeque::new(),
             size: 0,
             limit: most,
@@ -207,13 +247,17 @@ impl Decoder {
         let (text, rest) = input.split_at_checked(size).ok_or(cut)?;
         *input = rest;
         if packed {
-            self.huffman.decode(text)
+            Huffman::shared().decode(text)
         } else {
             Ok(text.to_vec())
         }
     }
     /// The fields of a whole header block.
-    pub fn decode(&mut self, mut input: &[u8]) -> Result<Vec<Field>, Fault> {
+    pub fn decode(&mut self, input: &[u8]) -> Result<Vec<Field>, Fault> {
+        self.decode_within(input, LIST)
+    }
+    /// The same with another limit for all of them, counted as LIST is.
+    pub fn decode_within(&mut self, mut input: &[u8], most: usize) -> Result<Vec<Field>, Fault> {
         let mut fields: Vec<Field> = Vec::new();
         let mut total = 0;
         while let Some(&first) = input.first() {
@@ -245,8 +289,8 @@ impl Decoder {
                 field
             };
             total += field.0.len() + field.1.len() + OVERHEAD;
-            if total > LIST {
-                return Err(broken("header fields too large"));
+            if total > most {
+                return Err(TOO_LARGE);
             }
             fields.push(field);
         }
@@ -271,6 +315,13 @@ fn number(out: &mut Vec<u8>, kind: u8, bits: u32, mut value: usize) {
 /// encoder has no state. A secret is marked for others to do the same with
 /// (section 7.1.3).
 pub fn encode(out: &mut Vec<u8>, name: &[u8], value: &[u8]) {
+    put(out, name, value, false);
+}
+/// The same with the Huffman code wherever that makes a text shorter.
+pub fn encode_short(out: &mut Vec<u8>, name: &[u8], value: &[u8]) {
+    put(out, name, value, true);
+}
+fn put(out: &mut Vec<u8>, name: &[u8], value: &[u8], packs: bool) {
     let mut fixed = (1..).zip(NAMES.iter().map(|(n, v)| (n.as_bytes(), v.as_bytes())));
     if let Some((index, _)) = fixed.clone().find(|(_, entry)| *entry == (name, value)) {
         return number(out, 128, 7, index);
@@ -284,8 +335,14 @@ pub fn encode(out: &mut Vec<u8>, name: &[u8], value: &[u8]) {
         &[name, value]
     };
     for text in named {
-        number(out, 0, 7, text.len());
-        out.extend(*text);
+        let size = Huffman::size(text);
+        if packs && size < text.len() {
+            number(out, 128, 7, size);
+            Huffman::shared().encode(text, out);
+        } else {
+            number(out, 0, 7, text.len());
+            out.extend(*text);
+        }
     }
 }
 
@@ -425,5 +482,15 @@ mod tests {
         let fields = Decoder::default().decode(&block).unwrap();
         assert_eq!(fields[2], (b"cookie".to_vec(), b"a=b".to_vec()));
         assert_eq!(fields[3], (b"x-own".to_vec(), long.to_vec()));
+
+        // Appendix C.4.1, and every byte.
+        let mut block = Vec::new();
+        encode_short(&mut block, b":authority", b"www.example.com");
+        assert_eq!(block[1..], hex("8cf1e3c2e5f23a6ba0ab90f4ff"));
+        let all: Vec<u8> = (0..=255).collect();
+        let mut packed = Vec::new();
+        Huffman::shared().encode(&all, &mut packed);
+        assert_eq!(packed.len(), Huffman::size(&all));
+        assert_eq!(Huffman::shared().decode(&packed).unwrap(), all);
     }
 }
