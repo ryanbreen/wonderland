@@ -308,6 +308,8 @@ impl Editor {
             let data = self.buffer.line(row).unwrap_or_default();
             if let Some(text) = sub.apply_ed(&re, data)? {
                 changes.push((row, row, text));
+                // Measured: a line that g changed gets no turn of its own any more.
+                self.pass(row, row);
             }
         }
         if changes.is_empty() && !self.in_global {

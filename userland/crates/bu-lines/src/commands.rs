@@ -863,11 +863,15 @@ impl Editor {
     /// Put lines in the place of others as a whole. A mark stays on its row, but for :g the
     /// old lines are gone.
     pub(crate) fn rework(&mut self, lo: usize, hi: usize, lines: Vec<Text>) {
+        self.pass(lo, hi);
+        self.buffer.replace_each(lo - 1, hi + 1 - lo, lines);
+    }
+    /// Take the turn of :g from some lines.
+    pub(crate) fn pass(&mut self, lo: usize, hi: usize) {
         if self.in_global {
             let old = self.buffer.lines.range(lo - 1..hi);
             self.passed.extend(old.map(|line| line.id));
         }
-        self.buffer.replace_each(lo - 1, hi + 1 - lo, lines);
     }
     /// Run the commands of :g on some lines. The kind can come with how G shows them.
     fn over_lines(
@@ -1473,7 +1477,7 @@ impl Editor {
                 self.quiet = !self.in_global;
             }
             b'k' => {
-                self.buffer.check(lo, hi)?;
+                self.buffer.check(if ex { lo } else { hi }, hi)?;
                 if ex {
                     s = s.trim_ascii_start();
                 }
@@ -1490,7 +1494,11 @@ impl Editor {
             }
             b'm' | b't' => {
                 self.buffer.check(lo, hi)?;
-                let mut dest = self.address(&mut s)?.unwrap_or(dot);
+                let mut dest = match ex {
+                    true => self.address(&mut s)?,
+                    false => self.addresses(&mut s)?.map(|(_, last)| last),
+                }
+                .unwrap_or(dot);
                 if cmd == b'm' && (lo..hi).contains(&dest) {
                     return Err("Invalid destination");
                 }
@@ -1501,6 +1509,9 @@ impl Editor {
                 } else if cmd == b'm' {
                     if dest >= hi {
                         dest -= hi - lo + 1
+                    }
+                    if !ex {
+                        self.pass(lo, hi);
                     }
                     self.buffer.relocate(lo - 1, hi - lo + 1, dest);
                     self.note(hi - lo + 1, "moved");

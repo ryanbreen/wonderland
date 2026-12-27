@@ -264,6 +264,10 @@
     {"id": "read-only-file", "argv": ["f"], "fixture": "read-only", "source": "gnu"},
     {"id": "slash-at-the-end", "argv": ["-v", "f"], "fixture": "read-only", "source": "gnu"},
     {"id": "global-undo", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
-    {"id": "global-edit", "argv": ["-s"], "source": "gnu"}
+    {"id": "global-edit", "argv": ["-s"], "source": "gnu"},
+    {"id": "last-address-of-many", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "comma-in-an-empty-text", "argv": ["-s"], "source": "gnu"},
+    {"id": "global-over-ranges", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "loose-end-with-changes", "argv": ["-s", "-l", "doc"], "fixture": "lines", "source": "gnu"}
   ]
 }
