@@ -77,8 +77,8 @@ These have the meaning that they have in sh:
 Quotes, and a backslash before one character.
 .TP
 .BR $NAME ", " ${NAME} ", " $?
-A variable of the environment, and the status of the last command. The value stays one word, also
-if it has blanks.
+A variable of the environment, and the status of the last command, also in a line that goes to sh.
+The value stays one word, also if it has blanks.
 .TP
 .BR * ", " ? ", " [...] ", " ~
 Names of files, and the home directory of you or, with a name after it, of someone else. ~+ is the
@@ -100,11 +100,19 @@ Pipelines, lists, and commands in the background.
 .BR < ", " > ", " >> ", " 2> ", " 2>&1 ", " &>
 Redirections. A number before the sign is the descriptor.
 .PP
+.B $name
+and
+.B ${name}
+give the variable of JavaScript with that name, or that of the environment if there is none.
+VALUES ON COMMAND LINES below says what each value gives.
+.PP
 A line with more of the language of sh, such as
 .B $(date)
 or a
 .B NAME=value
-before a command, goes to another shell as it is, and changes nothing in bsh. That shell is
+before a command, as in
+.BR "n=7 env" ,
+goes to another shell as it is, and changes nothing in bsh. That shell is
 .BR bash (1)
 if it is in
 .BR PATH ,
@@ -122,7 +130,8 @@ ${...} stays here if one of its commands is one of the shell that can change it,
 Then sh gives only the text of these parts. Without quotes it is taken apart at blanks, except in a
 value for
 .BR export ,
-and it is no pattern. If a line for sh is not finished, as with
+and it is no pattern. A part that gives a variable a value, as ${NAME:=text} does, is an error in such a line,
+because each part has an sh of its own, and the rest of the line would not see the value. If a line for sh is not finished, as with
 a here-document
 .RB ( << ),
 an open quote, or a
@@ -148,9 +157,19 @@ command, as in
 .B "(cd src && ls)"
 or
 .BR "{ date; who; } > log" .
+In parentheses this is so too if JavaScript can read the line, but could do nothing with it, because
+it has no variable of the name of the command, or would divide or subtract from a function of the shell, as in
+.BR "(cd /tmp && ls)" .
+.B "(head / 2) * 3"
+is JavaScript once
+.B head
+is a variable, and so is a line with an arrow (=>). A command in a second pair of parentheses at the
+start, as in ((, is JavaScript if that can read it.
 The line
 .B "[[ \-f notes ]] && cat notes"
-does so too, and so do lines that start with $(...), with an array, or with
+does so too, and so does one with ! before a command, as in
+.BR "! grep \-q x notes && echo none" ,
+if JavaScript cannot read it, and so do lines that start with $(...), with an array, or with
 .B .\&
 and a file, such as
 .BR "$(echo ls) \-d /" ,
@@ -224,6 +243,7 @@ changes nothing.
 Read a line from standard input into variables of the environment: a word into each, and what is left
 into the last. Without a name, all of it goes to
 .BR REPLY .
+A name that is a variable of JavaScript gets its words there, as text.
 .B \-r
 keeps backslashes,
 .B \-s
@@ -301,6 +321,110 @@ the size of files.
 .BR "trap \fIaction signal\fP..." ", " "trap \- \fIsignal\fP..." ", " "trap \-p" ", " "trap \-l"
 Run a command line when a signal comes, let the signal do its usual again, show the traps, and list
 the signals. TRAPS says more.
+.SH VALUES ON COMMAND LINES
+After
+.BR "const pkg = { name: \(dqbsh\(dq, files: [\(dqa b\(dq, \(dqc\(dq] }, n = 3" ,
+the line
+.B "echo $n ${pkg.name}"
+writes 3 and bsh, and
+.B "ls ${pkg.files}"
+gets the two names of files.
+.PP
+A variable of JavaScript is one that a line, a script, or a startup file made, or
+.BR args .
+It comes before one of the environment with the same name, and commands such as
+.B export
+change only the latter. What the language and the shell have themselves, such as
+.B Map
+and
+.BR history ,
+is none for $name.
+.PP
+.B ${...}
+is an expression of JavaScript if it starts with a name that JavaScript knows and then has a dot, ?., [,
+(, or a blank, as in
+.BR ${args[0]} ,
+.BR ${Math.max(1,2)} ,
+and
+.BR "${n + 1}" .
+It can start with
+.BR await ", " new ", or " typeof
+too. An operator of sh right after the name stays one of sh, as in
+.BR ${file%.txt} ,
+.BR ${file/a/b} ,
+.BR ${n:-none} ,
+.BR ${n+1} ,
+and
+.BR "$((n * 2))" .
+These get the value of the variable, and sh does with the result what it always does: without
+quotes it is taken apart at blanks, and can be a pattern.
+.TP
+Text, a number, true, or false
+One word, whatever is in it. An empty text is an empty word.
+.TP
+An array
+One word for each element, and none if it is empty. In double quotes, or as a part of a word, as in
+.BR \-\-only=$list ,
+it is one text, with a blank between two elements. The elements cannot be arrays.
+.TP
+An object
+Its text, if it has one, as a Date does.
+.TP
+undefined, null, a function, a promise, bytes, or an object without a text
+An error, and nothing more of the line runs. The same is true if the expression throws.
+.PP
+A value is data. No blank, quote, sign, or $(...) in it means anything, and no * or ~ is a pattern
+or a directory. Single quotes and a backslash keep the $ as it is. A value can be the first word, and
+is then the name of a program or of a command of the shell. An array there has the arguments too.
+.PP
+A line for sh gets its values in the same way, also in a here-document whose mark has no quotes.
+They are in variables of that sh, whose names start with _bsh, and the programs that the line starts do not get
+them. That sh reads them from a pipe, with /bin/cat, so
+.BR ps (1)
+does not show them. Only a program that gets one as an argument knows it, and shows it there, as in
+.BR "sh \-c 'echo $1' sh $n" .
+To give a variable to programs, use
+.B env
+or
+.BR export .
+Where sh would compute a value, as in $((...)), in ${name:$n}, in an index, for
+.BR let ,
+in a line with
+.BR "declare \-i" ,
+and next to
+.B \-eq
+and the like in [[, it has to be a whole number, because sh would run a command that it finds there. This is
+so for the variable itself too if an operator follows, as in [[ ${size%K} \-gt 9 ]]. Where sh takes a
+value for the name of a variable, as in ${!name},
+.BR "unset $name" ,
+and
+.BR "[[ \-v $name ]]" ,
+it cannot have a [, (, $, or `.
+.PP
+All values of a line for sh are taken before it starts. So an expression that calls a function, waits, or changes a
+variable can be only in the first command of the line, and not in the body of a loop or after &&, where it is an
+error. If a line has no more of sh than parts such as $(date), the shell runs its commands itself, one after
+the other, and each expression has its turn, as in
+.BR "test \-f f && echo $(date) ${readFile(\(dqf\(dq)}" .
+.PP
+A name that the line for sh gives a value itself, as
+.BR "for f in *; do echo $f; done" ,
+.BR f=1 ,
+.BR "read f" ,
+and
+.B ${f:=a}
+do, is a variable of sh in all of that line, which sh takes apart at blanks without quotes. It starts with
+the text, the number, or the array that JavaScript has, and JavaScript does not see it change. If that is a
+value that sh cannot have there, such as an object, or a text that is no number where sh computes the
+variable, the line is an error, and needs another name. An argument such as f=1 in
+.B "echo f=1"
+gives nothing a value, and neither does f=1 before a command.
+If the environment has a variable of a name that an operator of sh or such a line uses, the programs of
+that line get the value of JavaScript.
+.PP
+In exec`...`, run`...`, and
+.BR pipe ,
+$name is only the environment, because ${name} has its meaning in JavaScript there.
 .SH COMMAND LINES FOR SH
 With
 .BR \-c ,
@@ -769,6 +893,13 @@ const done = await Promise.all(["a", "b", "c"].map(name => exec("make", name)));
 print(done.map(result => result.exitCode));
 .EE
 .PP
+Use values of JavaScript in commands.
+.EX
+const old = glob("*.log").filter(name => name < "2026"), pkg = JSON.parse(readFile("package.json"))
+ls -l $old
+tar -cf ${pkg.name}-${pkg.version}.tar $old && rm $old
+.EE
+.PP
 Copy files whose names have blanks. Nothing has to be quoted.
 .EX
 for (const name of glob("*.txt")) run("cp", name, `/backup/${name}`);
@@ -813,10 +944,20 @@ A file and
 .B \-e
 have JavaScript only, and no command lines. Write exec, run, or pipe there.
 .PP
-A name of JavaScript is no $NAME of a command line. Write
-.BR exec`echo\ ${name}` ,
-or give the value to a variable with
-.BR env .
+.B \-c
+gives a line with a $ to another shell, which knows no variable of JavaScript.
+.PP
+In a line for sh, what
+.BR eval ", " . ", and " source
+do there is not seen before it runs. A variable that they set is still the one of JavaScript for $name, if there
+is one, and a value in the text for
+.BR eval " or " trap
+is read by sh again. If the environment has a variable of the same name, and a text for
+.B eval
+has a command that would set it but does not run, the variable gets the value of JavaScript.
+.PP
+In a line for sh, a getter or a Proxy of your own runs before the line starts, also after &&: bsh does not
+see that reading a property calls a function.
 .PP
 The commands of the shell cannot run in the background. In a pipeline, only
 .BR alias ", " export ", " history ", " jobs ", " pwd ", and " type
@@ -838,11 +979,11 @@ that the option
 .B stderr
 names for a whole pipeline is an exception: the shell empties it first.
 .PP
-JavaScript comes first, also where nobody means it:
-.B "(cd /tmp && ls)"
-is a division, and gives an error. Write
-.B "(cd \(dq/tmp\(dq && ls)"
-for sh. $(date) alone is a call of a function, and an error.
+JavaScript comes first, also where nobody means it: $(date) alone is a call of a function, and an error,
+.B n=7
+gives the variable of JavaScript a value if there is one, and
+.B "! false"
+is a value, which sets no status.
 .PP
 .B command
 has no

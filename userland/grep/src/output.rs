@@ -165,15 +165,15 @@ impl<W: Write> Output<'_, W> {
         }
         Ok(())
     }
-    /// A selected LINE with its end, in a run without colors or context.
-    pub fn line(&mut self, number: usize, line: &[u8]) -> io::Result<()> {
+    /// A LINE with its end, in a run without colors. MARK says if it is selected.
+    pub fn line(&mut self, number: usize, line: &[u8], mark: char) -> io::Result<()> {
         if self.show {
-            let end = if self.opts.null { b"\0" } else { b":" };
             self.out.write_all(self.name.as_bytes())?;
-            self.out.write_all(end)?;
+            let end = if self.opts.null { '\0' } else { mark };
+            self.out.write_all(&[end as u8])?;
         }
         if self.opts.number {
-            write!(self.out, "{number}:")?;
+            write!(self.out, "{number}{mark}")?;
         }
         self.out.write_all(line)
     }
@@ -185,23 +185,28 @@ impl<W: Write> Output<'_, W> {
         Ok(())
     }
 
+    /// What stands between lines that are not side by side.
+    pub fn separate(&mut self) -> io::Result<()> {
+        if let Some(s) = &self.opts.separator {
+            self.palette.paint(self.out, "se", s.as_bytes())?;
+            self.out.write_all(b"\n")?;
+        }
+        Ok(())
+    }
+
     pub fn row(&mut self, row: &Row, selected: bool) -> io::Result<()> {
         let o = self.opts;
         // For -o only the emitted spans need to be valid text.
         let check = o.binary != Binary::Text && o.charset == Charset::Utf8;
-        if !o.only && check && std::str::from_utf8(&row.bytes).is_err() {
-            self.suppressed = true;
-            self.previous = row.line;
-            return Ok(());
-        }
         if o.context && *self.printed && (self.previous == 0 || self.previous + 1 < row.line) {
-            if let Some(s) = &o.separator {
-                self.palette.paint(self.out, "se", s.as_bytes())?;
-                self.out.write_all(b"\n")?;
-            }
+            self.separate()?;
         }
         *self.printed = true;
         self.previous = row.line;
+        if !o.only && check && std::str::from_utf8(&row.bytes).is_err() {
+            self.suppressed = true;
+            return Ok(());
+        }
         let kind = if selected { "ms" } else { "mc" };
         if o.only {
             // Under -v, the lines with a match are the context.

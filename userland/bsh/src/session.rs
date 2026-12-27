@@ -191,6 +191,8 @@ pub struct Shell {
     /// What the shell itself gave JavaScript, by its names, to tell them from
     /// those of a script.
     pub given: RefCell<BTreeMap<String, Handle>>,
+    /// The same for what the language has itself.
+    pub language: RefCell<BTreeMap<String, Handle>>,
     seen: Cell<u32>,
     begun: Instant,
     zone: RefCell<Option<(Option<Bytes>, Zone)>>,
@@ -241,6 +243,7 @@ impl Shell {
             room: RefCell::default(),
             traps: Traps::default(),
             given: RefCell::default(),
+            language: RefCell::default(),
             seen: Cell::new(caught(SIGINT)),
             begun: Instant::now(),
             zone: RefCell::new(None),

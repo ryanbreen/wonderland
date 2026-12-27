@@ -232,6 +232,7 @@ dependencies = [
  "bu-io",
  "bu-num",
  "bu-opt",
+ "bu-prompt",
  "bu-sys",
 ]
 

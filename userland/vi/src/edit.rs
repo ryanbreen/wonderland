@@ -717,8 +717,10 @@ impl Visual {
             Key::Modified(key, 4) if *key == Key::PageUp && self.prefix.is_none() => {
                 return self.command((b'g', b'T'), out);
             }
-            Key::Function(_) | Key::Modified(..) if self.prefix.is_none() => return Ok(()),
-            Key::Function(_) | Key::Modified(..) => return Err(NO_CHARACTER),
+            Key::Function(_) | Key::Modified(..) | Key::Unknown if self.prefix.is_none() => {
+                return Ok(())
+            }
+            Key::Function(_) | Key::Modified(..) | Key::Unknown => return Err(NO_CHARACTER),
             Key::Paste(data) => return self.paste(&data),
             Key::Escape => unreachable!(),
         };

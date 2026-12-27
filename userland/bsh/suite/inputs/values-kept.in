@@ -1,0 +1,33 @@
+let dir = "", pkg = { file: "report.txt" }
+printf 'b\na\n' > report.txt
+mkdir -p "${dir:=build}" && sort "${pkg.file}" > "${dir:-.}/${pkg.file}"
+cat report.txt build/report.txt
+cd "${dir:=build}" && echo never > "${dir:-.}/report.txt"
+export next=$((n += 1)); echo never
+cat report.txt
+let count = "1+2", object = {}, unset, list = ["a", "b"]
+echo $((count += 1))
+echo x; for object in 1 2; do echo $object; done
+echo x; for unset in 1 2; do echo $unset; done
+echo x; list+=(c); echo ${list[2]} ${#list[@]}
+let opts = { "--output": "report.txt" }
+[[ -d . ]] && echo ${opts["--output"]}
+[[ -d . ]] && echo ${opts["--output"].at(0)}
+let n = 5
+n=7 sh -c 'echo "n=$n"'
+n=7; echo $n
+echo $n
+n = 6
+! false && echo denied
+! [[ -f gone ]] && echo denied
+sh -c 'exit 3'
+if [ $? = 3 ]; then echo seen; fi
+sh -c 'exit 4'
+echo $? $(echo sub)
+sh -c 'exit 5'
+cd "$(echo .)$(echo $? >&2)"
+sh -c 'exit 6'
+eval 'echo ${?}; echo $?'
+let block = {
+  a: 1 b: 2
+}

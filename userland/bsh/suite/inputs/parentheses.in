@@ -1,0 +1,10 @@
+cd /
+(cd /bin && pwd)
+(echo && echo two)
+(sleep) 2> /dev/null; echo $?
+(pwd)
+(cat => print("an arrow", cat))(3)
+let head = 8, value = (head / 2) * (head - 1)
+(head / 2) * print(value)
+(print("a call"))
+(wait || print("never"))

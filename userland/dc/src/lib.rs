@@ -88,6 +88,8 @@ struct Machine {
     limit: usize,
     /// How many times Ctrl-C had come before this line from a terminal began.
     interrupts: Option<u32>,
+    /// Whether a terminal had no line for ?, which ends that input after this line.
+    ended: bool,
 }
 // Unlike bc, dc accumulates even digits larger than the current radix.
 fn number(token: &str, base: u32) -> std::result::Result<N, bu_num::Error> {
@@ -131,6 +133,17 @@ fn output(bytes: &[u8]) -> Result<()> {
             io::stdout().flush()
         })
         .map_err(|e| write_error(&e))
+}
+
+/// Wait for a line at a terminal. True means that its input ended.
+fn wait(input: &mut dyn BufRead) -> io::Result<bool> {
+    loop {
+        match input.fill_buf() {
+            // Ctrl-C drops what was typed so far.
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+            line => return line.map(<[u8]>::is_empty),
+        }
+    }
 }
 
 fn read_error(error: &io::Error) -> String {
@@ -334,8 +347,8 @@ impl Machine {
                 sigaction(SIGINT, Some(&was), None).map_err(|e| file_error(&e))?;
                 self.interrupts = None;
             }
-            if quit {
-                return Ok(true);
+            if quit || std::mem::take(&mut self.ended) {
+                return Ok(quit);
             }
         }
     }
@@ -646,8 +659,13 @@ impl Machine {
                         let mut line = Vec::new();
                         if let Some(program) = program.as_deref_mut() {
                             // The program and its answers share one stream:
-                            // the rest of the line that is running comes first.
+                            // the rest of the line that is running comes first. As in
+                            // the original, a terminal is asked for a line before that.
                             if depth == base {
+                                if self.interrupts.is_some() {
+                                    self.ended = wait(program).map_err(|e| read_error(&e))?;
+                                    self.interrupts = Some(caught(SIGINT));
+                                }
                                 for c in it.by_ref() {
                                     line.push(c as u8);
                                     if c == '\n' {
@@ -761,6 +779,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
             .unwrap_or(70),
         limit: usize::MAX,
         interrupts: None,
+        ended: false,
     };
     let mut used = false;
     for o in opts.options {

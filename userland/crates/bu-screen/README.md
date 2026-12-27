@@ -30,7 +30,9 @@ compiled entries.
 * `Terminal::wait(duration)` reports one `Event`. Key carries a raw byte.
   For decoded keys keep a `Decoder` and call `read(&mut tty, duration)`.
   It waits up to 50 ms for an Escape prefix, distinguishes CSI and SS3,
-  and delivers bracketed paste as one byte vector. A shorter caller
+  and delivers bracketed paste as one byte vector. `Decoder::whole()` gives a
+  sequence that is not in the table as `Key::Unknown`. `Decoder::default()`
+  gives it as Escape and text, for programs that read such sequences themselves. A shorter caller
   deadline leaves the prefix pending. Timeout
   uses a monotonic deadline. Eof is reported once, then the descriptor is
   excluded. Indefinite key waits still return Eof after closure. Resize means SIGWINCH arrived. Query size again before drawing.

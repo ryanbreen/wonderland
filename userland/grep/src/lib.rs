@@ -17,6 +17,7 @@ use std::{
     ffi::OsStr,
     fs::{self, File},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
+    ops::Range,
     os::{fd::AsFd, unix::ffi::OsStrExt},
     path::{Path, PathBuf},
     process::ExitCode,
@@ -187,7 +188,7 @@ fn scan_matches(
                 printer.suppressed = true;
                 break;
             }
-            printer.line(*number, &line[span])?;
+            printer.line(*number, &line[span], ':')?;
             printer.out.write_all(b"\n")?;
         }
         count += usize::from(hit);
@@ -196,6 +197,10 @@ fn scan_matches(
         *number += newlines(&block[counted..]);
     }
     Ok(count)
+}
+
+fn newlines(text: &[u8]) -> usize {
+    bu_regex::count_byte(text, b'\n')
 }
 
 /// Where the last COUNT lines of TEXT start, which is empty or ends at LF.
@@ -209,15 +214,6 @@ fn step_back(text: &[u8], count: usize) -> usize {
         start = line.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
     }
     start
-}
-
-fn newlines(part: &[u8]) -> usize {
-    // A sum of 255 at most in each byte lets many be added at a time.
-    let short = |part: &[u8]| {
-        part.iter()
-            .fold(0u8, |n, &b| n.wrapping_add(u8::from(b == b'\n')))
-    };
-    part.chunks(255).map(|part| usize::from(short(part))).sum()
 }
 
 /// Write whole LINES. With CHECK, leave out those that are not UTF-8.
@@ -246,6 +242,14 @@ fn scan_lines(
     printer: &mut Output<impl Write>,
 ) -> io::Result<usize> {
     let o = printer.opts;
+    if o.count && !printer.first {
+        let count = re.count(block)?;
+        return Ok(if o.invert {
+            newlines(block) - count
+        } else {
+            count
+        });
+    }
     let plain = !o.number && !printer.show;
     let mut count = 0;
     let mut pos = 0;
@@ -268,13 +272,7 @@ fn scan_lines(
             if printer.first {
                 return Ok(1);
             }
-            if o.count {
-                count += if o.invert {
-                    newlines(&block[selected])
-                } else {
-                    1
-                };
-            } else if plain {
+            if plain {
                 if selected.start != ready.end {
                     write_lines(&block[std::mem::take(&mut ready)], check, printer)?;
                     ready.start = selected.start;
@@ -288,7 +286,7 @@ fn scan_lines(
                         printer.suppressed = true;
                         continue;
                     }
-                    printer.line(*number, line)?;
+                    printer.line(*number, line, ':')?;
                 }
                 count += 1;
             }
@@ -299,6 +297,148 @@ fn scan_lines(
         pos = end;
     }
     write_lines(&block[ready], check, printer)?;
+    Ok(count)
+}
+
+/// The lines near those selected in a block, which are printed with them.
+struct Nearby<'a, 'b, W> {
+    block: &'a [u8],
+    printer: &'a mut Output<'b, W>,
+    /// Leave out lines that are not UTF-8.
+    check: bool,
+    /// The number of lines before the block.
+    before: usize,
+    /// How far the lines are printed or counted, and the number of lines before that.
+    counted: (usize, usize),
+    /// Where the last line that was printed ends.
+    end: Option<usize>,
+}
+
+impl<W: Write> Nearby<'_, '_, W> {
+    /// Print whole LINES.
+    fn print(&mut self, lines: Range<usize>, mark: char) -> io::Result<()> {
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let text = &self.block[lines.clone()];
+        let clean = !self.check || valid(text);
+        if clean && !self.printer.opts.number && !self.printer.show {
+            self.gap(lines.start)?;
+            self.end = Some(lines.end);
+            return self.printer.out.write_all(text);
+        }
+        let mut start = lines.start;
+        if self.printer.opts.number {
+            let (at, number) = self.counted;
+            self.counted = (start, number + newlines(&self.block[at..start]));
+        }
+        for line in text.split_inclusive(|&b| b == b'\n') {
+            self.gap(start)?;
+            if clean || valid(line) {
+                self.printer.line(self.counted.1 + 1, line, mark)?;
+            } else {
+                self.printer.suppressed = true;
+            }
+            start += line.len();
+            self.counted = (start, self.counted.1 + 1);
+            self.end = Some(start);
+        }
+        Ok(())
+    }
+    /// The next line that is printed starts at START.
+    fn gap(&mut self, start: usize) -> io::Result<()> {
+        let previous = self.printer.previous;
+        let apart = match self.end {
+            Some(end) => end != start,
+            None => previous == 0 || previous < self.before || start > 0,
+        };
+        if std::mem::replace(self.printer.printed, true) && apart {
+            self.printer.separate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Scan BLOCK, which ends at LF, and print the lines near those that are selected too.
+/// HISTORY has lines before it that may still be printed, and TRAILING is how many of its
+/// own lines are due.
+fn scan_nearby(
+    re: search::Lines,
+    block: &[u8],
+    check: bool,
+    number: &mut usize,
+    printer: &mut Output<impl Write>,
+    history: &mut VecDeque<Row>,
+    trailing: &mut usize,
+) -> io::Result<usize> {
+    let o = printer.opts;
+    let mut out = Nearby {
+        block,
+        printer,
+        check,
+        before: *number,
+        counted: (0, *number),
+        end: None,
+    };
+    let (mut count, mut pos, mut done) = (0, 0, 0);
+    // The first COUNT lines of the block from START on, up to END.
+    let forward = |start: usize, end: usize, count: &mut usize| {
+        let mut at = start;
+        while at < end && *count > 0 {
+            at += bu_regex::find_byte(&block[at..end], b'\n').map_or(end - at, |i| i + 1);
+            *count -= 1;
+        }
+        at
+    };
+    while pos < block.len() {
+        let hit = re.line(block, pos)?;
+        let (start, end) = hit.map_or((block.len(), block.len()), |r| (r.start, r.end + 1));
+        let selected = if o.invert { pos..start } else { start..end };
+        pos = end;
+        if selected.is_empty() {
+            continue;
+        }
+        let after = forward(done, selected.start, trailing);
+        out.print(done..after, '-')?;
+        let near = after + step_back(&block[after..selected.start], o.before);
+        // All that is left of the lines before this one may not be enough.
+        let short = near == 0 && !history.is_empty();
+        if short {
+            let here = newlines(&block[..selected.start]);
+            let spare = (history.len() + here).saturating_sub(o.before);
+            for row in history.drain(..).skip(spare) {
+                out.printer.row(&row, false)?;
+            }
+        }
+        history.clear();
+        out.print(near..selected.start, '-')?;
+        out.print(selected.clone(), ':')?;
+        done = selected.end;
+        *trailing = o.after;
+        count += 1;
+    }
+    let after = forward(done, block.len(), trailing);
+    out.print(done..after, '-')?;
+    let end = out.end;
+    *number += newlines(block);
+    if let Some(end) = end {
+        printer.previous = *number - newlines(&block[end..]);
+    }
+    let rest = &block[after..];
+    let rest = &rest[step_back(rest, o.before)..];
+    let mut line = *number - newlines(rest);
+    for text in rest.split_inclusive(|&b| b == b'\n') {
+        line += 1;
+        if history.len() == o.before {
+            history.pop_front();
+        }
+        history.push_back(Row {
+            bytes: text[..text.len() - 1].to_vec(),
+            line,
+            offset: 0,
+            hits: Vec::new(),
+        });
+    }
     Ok(count)
 }
 
@@ -481,7 +621,7 @@ impl<W: Write> Run<'_, W> {
         let lines = if o.delim == b'\n'
             && !o.byte
             && !o.tab
-            && !o.context
+            && !(o.context && o.only)
             && !(o.only && o.invert)
             && !o.color
             && !o.flush
@@ -540,13 +680,18 @@ impl<W: Write> Run<'_, W> {
                     if let Some(re) = lines {
                         let block = &buf[..buf.len() - partial];
                         if !block.is_empty() {
-                            let scan = if o.only && ordinary {
-                                scan_matches
-                            } else {
-                                scan_lines
-                            };
                             let check = detect && !ascii && o.charset == Charset::Utf8;
-                            let hits = scan(re, block, check, &mut number, &mut printer)?;
+                            let (number, printer) = (&mut number, &mut printer);
+                            let hits = if !ordinary || printer.first {
+                                scan_lines(re, block, check, number, printer)?
+                            } else if o.only {
+                                scan_matches(re, block, check, number, printer)?
+                            } else if o.context {
+                                let (history, trailing) = (&mut history, &mut trailing);
+                                scan_nearby(re, block, check, number, printer, history, trailing)?
+                            } else {
+                                scan_lines(re, block, check, number, printer)?
+                            };
                             self.matched |= hits != 0;
                             count += hits;
                             if hits != 0 && printer.first {
@@ -630,6 +775,7 @@ impl<W: Write> Run<'_, W> {
                 }
                 if binary {
                     printer.suppressed = true;
+                    *printer.printed = true;
                     break;
                 }
                 for prior in history.drain(..) {
