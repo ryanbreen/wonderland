@@ -8,21 +8,15 @@ use std::{
     os::unix::fs::{MetadataExt, OpenOptionsExt},
 };
 
-/// What an archive that grows holds already.
 #[derive(Default)]
-pub(crate) struct Times {
-    names: BTreeMap<Vec<u8>, (i64, i64)>,
-    /// It starts with its end marker, and more can follow that. A header without a member
-    /// must not go there.
-    pub(crate) hollow: bool,
-}
+pub(crate) struct Times(BTreeMap<Vec<u8>, (i64, i64)>);
 impl Times {
     pub(crate) fn holds(&self, name: &[u8]) -> bool {
-        self.names.contains_key(name)
+        self.0.contains_key(name)
     }
 
     pub(crate) fn older(&self, name: &[u8], file: &Metadata) -> bool {
-        self.names
+        self.0
             .get(name)
             .is_none_or(|&t| t < (file.mtime(), file.mtime_nsec()))
     }
@@ -35,14 +29,14 @@ impl Times {
         } else {
             (e.mtime.0, 999_999_999)
         };
-        if let Some(t) = self.names.get_mut(&e.name) {
+        if let Some(t) = self.0.get_mut(&e.name) {
             *t = time.max(*t);
         } else {
             // Include ordered-map storage in the extraction metadata budget.
             *budget = budget
                 .checked_sub(128 + e.name.len())
                 .ok_or_else(|| bad("update metadata limit exceeded"))?;
-            self.names.insert(e.name, time);
+            self.0.insert(e.name, time);
         }
         Ok(())
     }
@@ -107,7 +101,6 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
             if start < size && size - start < 512 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
-            times.hollow = start == 0;
             return Ok((start, times));
         };
         e.validate()?;
@@ -373,6 +366,10 @@ pub(crate) fn run(
 ) -> Result<()> {
     if o.compression.is_some() {
         return Err(metadata::usage("Cannot update compressed archives"));
+    }
+    // Such a header goes first, and an archive that grows has its beginning already.
+    if o.op != DELETE && !o.metadata.pax.global.is_empty() {
+        return Err(metadata::usage("can't update global extended header record"));
     }
     if o.archive == b"-" {
         if o.op != DELETE {
