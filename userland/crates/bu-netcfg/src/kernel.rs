@@ -530,12 +530,16 @@ fn group(at: &Path, id: u64) -> Option<PathBuf> {
 }
 
 impl Net {
-    /// Whether this kernel, or the fixture in its place, answers netlink(7).
-    /// Breenix does not: the commands use its proc(5) tables and ioctls.
+    /// Whether this kernel, or the fixture in its place, answers rtnetlink(7). An older Breenix
+    /// does not: the commands use its proc(5) tables and ioctls.
     pub fn netlink(&self) -> bool {
+        self.answers(Netlink::Route)
+    }
+    /// The same for any protocol of netlink(7).
+    pub fn answers(&self, protocol: Netlink) -> bool {
         match &self.replay {
             Some(r) => r.kernel.is_some(),
-            None => cfg!(target_os = "linux"),
+            None => bu_sys::netcfg::answers(protocol),
         }
     }
     /// The path of a control group, whose number is its directory's inode in

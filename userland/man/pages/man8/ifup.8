@@ -184,7 +184,8 @@ On Linux, the commands of the methods run in
 and need ip(8), sysctl(8), and, for some methods, others that interfaces(5)
 names.
 On Breenix, the addresses, routes, and leases of IPv4 are set with the
-kernel's own requests, and DHCP is a service of the kernel.
+kernel's own requests, and DHCP is a service of the kernel. The addresses and
+routes of IPv6 are set with ip(8), and need a Breenix with rtnetlink(7).
 Other systems can only use
 .BR \-n .
 .SH SEE ALSO

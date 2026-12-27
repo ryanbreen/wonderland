@@ -1,5 +1,5 @@
 //! Sockets, as ss(8) lists them: from sock_diag(7), or from the
-//! proc_pid_net(5) tables of a kernel without it, as Breenix is.
+//! proc_pid_net(5) tables of a kernel without it, as Breenix's is.
 #![forbid(unsafe_code)]
 mod detail;
 mod filter;
@@ -366,7 +366,7 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     if events && (has("kill") || wanted.automatic) {
         return Err(misuse(&[b"-E takes neither -K nor autobound"]));
     }
-    if !net.netlink() {
+    if !net.answers(Netlink::SockDiag) {
         // Without sock_diag(7), nothing below can be done or known.
         let why = [
             (events, "tell of sockets that close"),
@@ -525,7 +525,7 @@ fn raw(
         let why = "ss: tcpdiag dump requested and no tcp in filter.\n";
         return Err(refuse(why, 0));
     }
-    if wanted.automatic || !net.netlink() {
+    if wanted.automatic || !net.answers(Netlink::SockDiag) {
         let why = "ss: this dump of the kernel's messages is not supported\n";
         return Err(refuse(why, 1));
     }
