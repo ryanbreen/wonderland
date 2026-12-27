@@ -3,7 +3,7 @@
 scp \- copy files between computers
 .SH SYNOPSIS
 .B scp
-.RB [ \-346ABCpqrsTv ]
+.RB [ \-346ABCOpqRrsTv ]
 .RB [ \-c " CIPHER" ]
 .RB [ \-D " COMMAND" ]
 .RB [ \-F " FILE" ]
@@ -18,7 +18,7 @@ scp \- copy files between computers
 .RB "    [" \-X " NAME=VALUE] SOURCE... TARGET"
 .SH DESCRIPTION
 scp copies files to and from other computers over SSH. It starts ssh(1), which reads its configuration, logs in, and asks for passwords and new host keys as it always does. The files go
-through the SFTP server of the other computer.
+through the SFTP server of the other computer. For one that has none, there is the older protocol of \-O.
 .PP
 Each SOURCE, and TARGET, is one of these:
 .IP \(bu 2
@@ -49,7 +49,19 @@ Show no progress, and no messages of ssh.
 Copy no faster than LIMIT kilobits a second.
 .TP
 .B \-3
-Copy between two other computers by way of this one. That is what scp does without it, too.
+Copy between two other computers by way of this one. That is what scp does without it, too. The last one of \-3 and \-R counts.
+.TP
+.B \-R
+Have the server of a SOURCE run scp to copy it to TARGET, when both are on other computers. The files do not come here, and \-l does not count. The server has to know TARGET by that name, with port 22 or what its own ssh_config says, and has to log in there without a question: with a key of its own, or with your agent, which \-A lends it. The shell there reads both paths, as with \-O. \-P is the port of the SOURCE.
+.TP
+.B \-O
+Use the older protocol, in which scp runs on the other computer too. It is for servers without SFTP, such as some routers and older systems. The shell of the server reads each PATH there: blanks and other special letters need quotes for that shell too, as in h:'"a day.jpg"', and a pattern is one of its own. \-D and \-X do not count.
+.TP
+.B \-s
+Use SFTP, as scp does without it. The last one of \-O and \-s counts.
+.TP
+.B \-T
+With \-O, take files of any name from a server. Without it, a name has to be one that PATH stands for. A server could write over other files of yours with this, so use it only for one that you trust, and where scp says that a name does not match though it should, as with a variable in PATH.
 .TP
 .BI \-P " PORT"
 The port of each server whose address has none.
@@ -93,8 +105,8 @@ Run PROGRAM in place of ssh, with the same options.
 .BI \-D " COMMAND"
 Talk to a server that COMMAND starts on this computer, such as sftp\-server(8), whatever HOST says.
 .TP
-.BR \-s ", " \-T
-These change nothing: \-s asks for SFTP, which is all that scp speaks, and \-T is about names from the older protocol.
+.BR \-f ", " \-t ", " \-d
+scp starts scp with these at the other end of a copy with \-O: to send files, to receive them, and to take only a folder as TARGET. They are not for people.
 .TP
 .B \-\-help
 Show a summary of the options.
@@ -102,7 +114,7 @@ Show a summary of the options.
 .B \-\-version
 Show the version.
 .SH EXIT STATUS
-0 when all was copied. 1 when something was not, or for an unknown option or a wrong \-l. 255 when a server could not be reached, the connection broke, or a file of this computer that has to go there does not exist, and for a wrong value of another option.
+0 when all was copied. 1 when something was not, or for an unknown option or a wrong \-l. 255 when a server could not be reached, the connection broke, or a file of this computer that has to go there does not exist, and for a wrong value of another option. With \-O and \-R, it is 1 in all of these cases but the last.
 .SH EXAMPLES
 Send a file to the home folder of una, and fetch one.
 .EX
@@ -124,13 +136,16 @@ Copy a file from one server to another.
 .EX
 scp web.example.com:site.tar backup.example.com:sites/
 .EE
-.SH LIMITS
-This is missing. Each of these options ends scp with an error that says so.
-.IP \(bu 2
-The older protocol of scp (\-O, and also \-f and \-t, with which such a program starts scp on a server). A server has to have SFTP.
-.IP \(bu 2
-\-R, which has one server copy to the other without this computer.
+Fetch a folder from a router that has no SFTP.
+.EX
+scp \-O \-r admin@router.example.com:/etc/config .
+.EE
 .PP
+Have one server send a large file straight to another, with the keys of your agent.
+.EX
+scp \-A \-R web.example.com:site.tar una@backup.example.com:sites/
+.EE
+.SH LIMITS
 A folder with more than about two million files is an error, so that a server without an end does not fill the memory.
 .PP
 It differs from the original here:
@@ -155,12 +170,20 @@ A folder that a pattern has to go through and that cannot be read is an error, a
 .IP \(bu 2
 A pipe with a name is refused at once. The original waits until someone writes to it.
 .IP \(bu 2
+With \-O, the name of a folder has to be one that was asked for too, and * stands for no hidden file. The original takes a folder of any name from a server, and with * a hidden file. Quotes in a PATH count, where the original says that no name matches. After ~USER, a server can name any folder, so a copy of a home folder needs a TARGET that does not exist yet, or \-T.
+.IP \(bu 2
+With \-O, a copy that is not whole never makes a file shorter. The original cuts it when the other side says that it could not read the rest. Two files for a TARGET that is no folder are an error, and the original keeps the last one. A folder that ends too early is an error at both ends.
+.IP \(bu 2
+\-p never keeps the rights with which a program runs as its owner or group. The original keeps them with \-O.
+.IP \(bu 2
+\-R puts ./ before a SOURCE that begins with a \-, which the original gives the server as an option, and uses \-P for the SOURCE, which the original leaves out.
+.IP \(bu 2
 Some errors have other words.
 .PP
 What ssh(1) lacks is missing here too.
 .SH SECURITY
-This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. If the connection to the server breaks, or a signal ends scp, a file there can keep the rest of the old one behind that part. An error says so.
+This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. With \-O it keeps its length, and has the rest of the old one behind that part. If the connection to the server breaks, or a signal ends scp, a file there can keep the rest of the old one behind that part. An error says so.
 .SH SEE ALSO
 sftp(1), ssh(1), ssh_config(5), cp(1), sftp\-server(8), sshd(8)
 .PP
-The protocol is that of draft\-ietf\-secsh\-filexfer\-02.
+The protocol is that of draft\-ietf\-secsh\-filexfer\-02. The older one is known from what Debian's scp says to a program that writes it down.

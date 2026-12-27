@@ -1,6 +1,7 @@
 //! scp(1): copy files between this computer and others.
 #![forbid(unsafe_code)]
 
+mod old;
 mod options;
 
 use bu_diag::file_error;
@@ -10,13 +11,16 @@ use bu_sftp::{
     copy::{Copy, How},
     did, local,
     meter::Meter,
-    paths, pipe, say, shown, stop, Lost, Server, Told,
+    paths,
+    pipe::{self, Pipe},
+    say, shown, stop, Lost, Server, Told,
 };
 use bu_ssh::{
     log,
-    sftp::{Error, Extra, MISSING},
+    sftp::{Carrier, Error, Extra, MISSING},
 };
-use options::{Place, Plan};
+use old::{End, Names, Over};
+use options::{Far, Place, Plan};
 use std::{
     ffi::OsString,
     fs,
@@ -48,7 +52,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         };
     }
     let plan = match options::read(&words) {
-        Ok(plan) => plan,
+        Ok(options::Work::Copy(plan)) => plan,
+        Ok(options::Work::Far(far)) => return ExitCode::from(u8::from(!serve(&far))),
         Err(status) => return ExitCode::from(status),
     };
     let mut work = Work {
@@ -99,23 +104,27 @@ impl Work<'_> {
     /// Copy all sources. False says that something of them is missing.
     fn all(&mut self) -> Result<bool> {
         let plan = self.plan;
-        let several = plan.sources.len() > 1;
+        let several = plan.sources.len() > 1 || plan.folder;
         if let (true, Place::Here(to)) = (several, &plan.target) {
             let to = Path::new(bu_sys::os_str(to));
-            let error = match fs::metadata(to) {
-                Ok(status) if status.is_dir() => None,
-                Ok(_) => Some("Not a directory".to_owned()),
-                Err(error) => Some(file_error(&error).to_string()),
-            };
-            if let Some(error) = error {
-                say(&format!("{}: {error}", local(to)));
+            if let Some(error) = no_folder(to) {
+                say(&error);
                 return Ok(false);
             }
+        }
+        if plan.old {
+            return Ok(self.old().unwrap_or(false));
         }
         // The path of the target at its server, and whether a folder is there.
         let mut there = None;
         let mut fine = true;
         for source in &plan.sources {
+            if let (true, Place::There(from), Place::There(to)) =
+                (plan.across, source, &plan.target)
+            {
+                fine &= self.across(from, to)?;
+                continue;
+            }
             if let Place::Here(own) = source {
                 let own = Path::new(bu_sys::os_str(own));
                 if let (Place::There(_), Err(error)) = (&plan.target, fs::metadata(own)) {
@@ -243,6 +252,208 @@ impl Work<'_> {
         }
         Ok(fine)
     }
+}
+impl Work<'_> {
+    /// Copy all sources with the older protocol.
+    fn old(&mut self) -> std::result::Result<bool, Over> {
+        let plan = self.plan;
+        // One scp at the target takes all that this computer has for it.
+        let mut to = None;
+        let mut fine = true;
+        for source in &plan.sources {
+            fine &= match (source, &plan.target) {
+                (Place::Here(from), Place::Here(to)) => {
+                    here(from, to, plan.how).map_err(|_| Over)?
+                }
+                (Place::There(from), Place::There(to)) if plan.across => {
+                    self.across(from, to).map_err(|_| Over)?
+                }
+                (Place::Here(from), Place::There(address)) => {
+                    let peer = match &mut to {
+                        Some(peer) => peer,
+                        none => none.insert(self.sink(address)?),
+                    };
+                    let mut end = self.end(peer);
+                    end.give(Path::new(bu_sys::os_str(from)), 0)?;
+                    end.fine
+                }
+                (Place::There(from), _) => self.fetch(from)?,
+            };
+        }
+        Ok(to.is_none_or(|mut to| ended(&mut to)) && fine)
+    }
+    fn end<'e, C>(&'e mut self, peer: &'e mut C) -> End<'e, C> {
+        End {
+            peer,
+            far: false,
+            how: self.plan.how,
+            meter: &mut self.meter,
+            fine: true,
+        }
+    }
+    /// Start a scp at a server, as the other end of this one.
+    fn far(&self, to: &Address, role: &[u8]) -> std::result::Result<Pipe, Over> {
+        let path = to.path.as_deref().filter(|path| !path.is_empty());
+        let path = path.unwrap_or(b".");
+        let end = if path.starts_with(b"-") { "-- " } else { "" };
+        let line = [&self.command()[..], role, end.as_bytes(), path].concat();
+        self.plan.reach.run(to, &line).map_err(|Told| Over)
+    }
+    /// The command for a server, with the options that it needs too.
+    fn command(&self) -> Vec<u8> {
+        let mut line = b"scp".to_vec();
+        for (letter, given) in [
+            (b'v', self.plan.talks),
+            (b'r', self.plan.how.recurses),
+            (b'p', self.plan.how.keeps),
+            (b'd', self.plan.folder || self.plan.sources.len() > 1),
+        ] {
+            if given {
+                line.extend([b' ', b'-', letter]);
+            }
+        }
+        line
+    }
+    /// The same for a target, once it is ready.
+    fn sink(&mut self, to: &Address) -> std::result::Result<Pipe, Over> {
+        let mut peer = self.far(to, b" -t ")?;
+        match self.end(&mut peer).agreed()? {
+            true => Ok(peer),
+            false => Err(Over),
+        }
+    }
+    /// Copy what a path of a server names, to this computer or by way of it.
+    fn fetch(&mut self, from: &Address) -> std::result::Result<bool, Over> {
+        let plan = self.plan;
+        let names = match plan.checks {
+            true => {
+                let names = Names::new(from.path.as_deref().unwrap_or_default());
+                Some(names.ok_or_else(|| {
+                    say("the braces stand for too many names");
+                    Over
+                })?)
+            }
+            false => None,
+        };
+        // Each asks for its password alone.
+        let mut two = match &plan.target {
+            Place::There(to) => Some(self.sink(to)?),
+            Place::Here(_) => None,
+        };
+        let mut one = self.far(from, b" -f ")?;
+        one.write(&[0]).map_err(|_| Over)?;
+        let (mut idle, mut came) = (Meter::default(), true);
+        let mut end = self.end(&mut one);
+        match (&plan.target, &mut two) {
+            (Place::Here(to), _) => {
+                came = end.take(Path::new(bu_sys::os_str(to)), names.as_ref())? || !end.fine;
+            }
+            (_, Some(two)) => {
+                let mut other = End {
+                    peer: two,
+                    far: false,
+                    how: plan.how,
+                    meter: &mut idle,
+                    fine: true,
+                };
+                end.pass(&mut other, names.as_ref())?;
+                end.fine &= other.fine;
+            }
+            _ => {}
+        }
+        let fine = end.fine;
+        let mut fine = ended(&mut one) && fine;
+        if fine && !came {
+            say("the server sent nothing");
+            fine = false;
+        }
+        Ok(two.is_none_or(|mut two| ended(&mut two)) && fine)
+    }
+    /// Have the server of the source copy to the target.
+    fn across(&self, from: &Address, to: &Address) -> Result<bool> {
+        if to.port.is_some_and(|port| port != 22) {
+            say("target port not supported with two remote hosts and the -R option");
+            return Err(Stop::Told);
+        }
+        let own = |address: &Address| match address.path.as_deref() {
+            None | Some(b"") => b".".to_vec(),
+            Some(path) => path.to_vec(),
+        };
+        let mut source = own(from);
+        if source.starts_with(b"-") {
+            source.splice(..0, *b"./");
+        }
+        let mut target = Vec::new();
+        if let Some(user) = &to.user {
+            target.extend([&user[..], b"@"].concat());
+        }
+        match to.host.contains(&b':') {
+            // The shell there could take [ ] for a pattern.
+            true => target.extend([b"\\[", &to.host[..], b"\\]"].concat()),
+            false => target.extend(&to.host),
+        }
+        target.push(b':');
+        target.extend(own(to));
+        let words = [&self.command()[..], &source, &target];
+        let mut command = self.plan.reach.alone(from, &words);
+        match command.status() {
+            Ok(status) => Ok(status.success()),
+            Err(error) => {
+                let program = local(command.get_program().as_ref());
+                say(&format!("{program}: {}", file_error(&error)));
+                Err(Stop::Told)
+            }
+        }
+    }
+}
+/// Why files cannot go into a folder of this computer.
+fn no_folder(path: &Path) -> Option<String> {
+    let why = match fs::metadata(path) {
+        Ok(status) if status.is_dir() => return None,
+        Ok(_) => "Not a directory".to_owned(),
+        Err(error) => file_error(&error).to_string(),
+    };
+    Some(format!("{}: {why}", local(path)))
+}
+/// Whether a scp at a server, and the ssh that leads to it, end without an error.
+fn ended(peer: &mut Pipe) -> bool {
+    peer.end().is_some_and(|status| status.success())
+}
+/// Be the other end of a scp that started this one, and say whether all went well.
+fn serve(far: &Far) -> bool {
+    let Ok(mut peer) = Pipe::standard() else {
+        return false;
+    };
+    let mut end = End {
+        peer: &mut peer,
+        far: true,
+        how: far.how,
+        meter: &mut Meter::default(),
+        fine: true,
+    };
+    let done = match far.takes {
+        true => receive(&mut end, far),
+        // The other end says when to begin.
+        false => end.agreed().and_then(|begins| {
+            let mut paths = far.paths.iter().filter(|_| begins);
+            paths.try_for_each(|path| end.give(Path::new(bu_sys::os_str(path)), 0))
+        }),
+    };
+    let fine = done.is_ok() && end.fine;
+    peer.flush().is_ok() && fine
+}
+fn receive(end: &mut End<'_, Pipe>, far: &Far) -> std::result::Result<(), Over> {
+    let [to] = &far.paths[..] else {
+        return end.trouble("ambiguous target");
+    };
+    let to = Path::new(bu_sys::os_str(to));
+    if far.folder {
+        if let Some(error) = no_folder(to) {
+            return end.trouble(&error);
+        }
+    }
+    end.peer.write(&[0]).map_err(|_| Over)?;
+    end.take(to, None).map(drop)
 }
 /// Whether two addresses lead to the same user of the same server.
 fn same(one: &Address, two: &Address) -> bool {

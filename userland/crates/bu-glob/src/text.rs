@@ -72,5 +72,88 @@ impl Text {
             flags: self.flags[range].to_vec(),
         }
     }
+    /// The texts that `{a,b}` stands for, as csh(1) has them: `{a}` is `a`, and `{}` and a brace
+    /// without an end stay as they are. None if there are more than `most`.
+    pub fn braces(&self, most: usize) -> Option<Vec<Self>> {
+        let mut open = vec![(self.clone(), 0)];
+        let mut found = Vec::new();
+        while let Some((text, from)) = open.pop() {
+            let Some((start, cuts)) = text.brace(from) else {
+                found.push(text);
+                continue;
+            };
+            let end = cuts.last().map_or(start, |end| end + 1);
+            let starts = [start].into_iter().chain(cuts.iter().copied());
+            let parts: Vec<_> = starts.zip(cuts.iter().copied()).collect();
+            for (from, to) in parts.into_iter().rev() {
+                let mut one = text.range(0..start);
+                for part in [from + 1..to, end..text.bytes.len()] {
+                    one.bytes.extend_from_slice(&text.bytes[part.clone()]);
+                    one.flags.extend_from_slice(&text.flags[part]);
+                }
+                open.push((one, start));
+            }
+            if open.len() + found.len() > most {
+                return None;
+            }
+        }
+        Some(found)
+    }
+    /// The first brace that has an end, and where its commas and that end are.
+    fn brace(&self, from: usize) -> Option<(usize, Vec<usize>)> {
+        let mut open: Vec<(usize, Vec<usize>)> = Vec::new();
+        let mut first: Option<(usize, Vec<usize>)> = None;
+        for at in from..self.bytes.len() {
+            if self.is_quoted(at) {
+                continue;
+            }
+            match self.bytes[at] {
+                b'{' => open.push((at, Vec::new())),
+                b',' => {
+                    if let Some((_, cuts)) = open.last_mut() {
+                        cuts.push(at);
+                    }
+                }
+                b'}' => {
+                    let Some((start, mut cuts)) = open.pop() else {
+                        continue;
+                    };
+                    cuts.push(at);
+                    if at > start + 1 && first.as_ref().is_none_or(|(first, _)| start < *first) {
+                        first = Some((start, cuts));
+                    }
+                    if open.is_empty() && first.is_some() {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        first
+    }
 }
 
+#[test]
+fn braces_stand_for_several_texts() {
+    let made = |text: &str| {
+        let found = Text::pattern(text.as_bytes()).braces(9)?;
+        let found = found
+            .iter()
+            .map(|text| String::from_utf8(text.bytes.clone()).unwrap());
+        Some(found.collect::<Vec<_>>().join(" "))
+    };
+    for (text, want) in [
+        ("a{b,c}d", "abd acd"),
+        ("{a,b}/{c,d*}", "a/c a/d* b/c b/d*"),
+        ("a{b{c,d},e,}", "abc abd ae a"),
+        ("{a}{}", "a{}"),
+        ("{a,b", "{a,b"),
+        ("{x{a,b}", "{xa {xb"),
+        ("a\\{b,c}", "a{b,c}"),
+        ("{a\\,b,c}", "a,b c"),
+        ("", ""),
+    ] {
+        assert_eq!(made(text).as_deref(), Some(want), "{text}");
+    }
+    assert_eq!(made("{a,b}{a,b}{a,b}{a,b}"), None);
+}

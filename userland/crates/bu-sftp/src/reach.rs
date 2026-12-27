@@ -48,18 +48,40 @@ impl Reach {
             command.args(words.iter().map(|word| os_str(word)));
             return Pipe::start(command, survives);
         }
-        let mut command = self.command();
-        if let Some(port) = to.port.or(self.port) {
-            command.arg("-p").arg(port.to_string());
-        }
-        if let Some(user) = &to.user {
-            command.arg("-l").arg(os_str(user));
-        }
         let server = self.server.as_deref().unwrap_or(b"sftp");
-        if !server.contains(&b'/') {
-            command.arg("-s");
-        }
-        command.arg("--").arg(os_str(&to.host)).arg(os_str(server));
-        Pipe::start(command, survives)
+        let more: &[&str] = if server.contains(&b'/') { &[] } else { &["-s"] };
+        Pipe::start(
+            place(self.command(), to, self.port, more, &[server]),
+            survives,
+        )
     }
+    /// Run a command at an address, with pipes to it. Errors have been told.
+    pub fn run(&self, to: &Address, line: &[u8]) -> Result<Pipe, Told> {
+        Pipe::open(place(self.command(), to, self.port, &[], &[line]), false)
+    }
+    /// The same with nothing to read, for a command that reaches yet another computer: it can use what
+    /// the configuration lends it for that.
+    pub fn alone(&self, to: &Address, words: &[&[u8]]) -> Command {
+        let mut command = Command::new(self.program.as_deref().unwrap_or("ssh".as_ref()));
+        command.args(ALWAYS).args(&self.words);
+        place(command, to, self.port, &["-n"], words)
+    }
+}
+/// Have ssh lead to an address, and to a command there.
+fn place(
+    mut command: Command,
+    to: &Address,
+    port: Option<u16>,
+    more: &[&str],
+    words: &[&[u8]],
+) -> Command {
+    if let Some(port) = to.port.or(port) {
+        command.arg("-p").arg(port.to_string());
+    }
+    if let Some(user) = &to.user {
+        command.arg("-l").arg(os_str(user));
+    }
+    command.args(more).arg("--").arg(os_str(&to.host));
+    command.args(words.iter().map(|word| os_str(word)));
+    command
 }

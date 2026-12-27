@@ -42,6 +42,10 @@ fn rules() -> Rules {
 fn collation() -> Rc<Collation> {
     Rc::new(Collation::default())
 }
+/// A pattern for one name.
+pub fn one(text: &Text) -> Pattern {
+    Pattern::new(text, rules(), &collation)
+}
 /// The files of this computer that a pattern names.
 pub fn here(pattern: &Text) -> Vec<PathBuf> {
     let how = Paths {
@@ -163,7 +167,7 @@ pub fn find(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<(Vec<V
             0 => join(&path, &bytes[..magic.start]),
             _ => [&path[..], &bytes[at..magic.start]].concat(),
         };
-        let own = Pattern::new(&pattern.range(magic.clone()), rules(), &collation);
+        let own = one(&pattern.range(magic.clone()));
         let hidden = bytes[magic.start] == b'.';
         let entries = match entries(server, &path)? {
             Ok(entries) => entries,

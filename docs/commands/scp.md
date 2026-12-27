@@ -7,10 +7,10 @@ Copy files between computers.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 test case](../../userland/scp/suite).
 
 > [!NOTE]
-> **What's missing:** The older protocol (`-O`), and copies that one server sends straight to another (`-R`). [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
-> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. If the connection to the server breaks, or a signal ends scp, a file there can keep the rest of the old one behind that part. An error says so.
+> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. With `-O` it keeps its length, and has the rest of the old one behind that part. If the connection to the server breaks, or a signal ends scp, a file there can keep the rest of the old one behind that part. An error says so.
 
 ## Examples
 
@@ -39,15 +39,27 @@ Copy a file from one server to another.
 scp web.example.com:site.tar backup.example.com:sites/
 ```
 
+Fetch a folder from a router that has no SFTP.
+
+```sh
+scp -O -r admin@router.example.com:/etc/config .
+```
+
+Have one server send a large file straight to another, with the keys of your agent.
+
+```sh
+scp -A -R web.example.com:site.tar una@backup.example.com:sites/
+```
+
 ## Usage
 
 ```
-scp [-346ABCpqrsTv] [-c CIPHER] [-D COMMAND] [-F FILE] [-i FILE]
+scp [-346ABCOpqRrsTv] [-c CIPHER] [-D COMMAND] [-F FILE] [-i FILE]
 [-J HOST] [-l LIMIT] [-o OPTION] [-P PORT] [-S PROGRAM]
 [-X NAME=VALUE] SOURCE... TARGET
 ```
 
-scp copies files to and from other computers over SSH. It starts [ssh(1)](ssh.md), which reads its configuration, logs in, and asks for passwords and new host keys as it always does. The files go through the SFTP server of the other computer.
+scp copies files to and from other computers over SSH. It starts [ssh(1)](ssh.md), which reads its configuration, logs in, and asks for passwords and new host keys as it always does. The files go through the SFTP server of the other computer. For one that has none, there is the older protocol of `-O`.
 
 Each SOURCE, and TARGET, is one of these:
 
@@ -76,7 +88,19 @@ A copy writes over a file of the same name, and keeps the file's own rights then
   Copy no faster than LIMIT kilobits a second.
 
 - **`-3`**\
-  Copy between two other computers by way of this one. That is what scp does without it, too.
+  Copy between two other computers by way of this one. That is what scp does without it, too. The last one of `-3` and `-R` counts.
+
+- **`-R`**\
+  Have the server of a SOURCE run scp to copy it to TARGET, when both are on other computers. The files do not come here, and `-l` does not count. The server has to know TARGET by that name, with port 22 or what its own `ssh_config` says, and has to log in there without a question: with a key of its own, or with your agent, which `-A` lends it. The shell there reads both paths, as with `-O`. `-P` is the port of the SOURCE.
+
+- **`-O`**\
+  Use the older protocol, in which scp runs on the other computer too. It is for servers without SFTP, such as some routers and older systems. The shell of the server reads each PATH there: blanks and other special letters need quotes for that shell too, as in h:'"a day.jpg"', and a pattern is one of its own. `-D` and `-X` do not count.
+
+- **`-s`**\
+  Use SFTP, as scp does without it. The last one of `-O` and `-s` counts.
+
+- **`-T`**\
+  With `-O`, take files of any name from a server. Without it, a name has to be one that PATH stands for. A server could write over other files of yours with this, so use it only for one that you trust, and where scp says that a name does not match though it should, as with a variable in PATH.
 
 - **`-P PORT`**\
   The port of each server whose address has none.
@@ -120,8 +144,8 @@ A copy writes over a file of the same name, and keeps the file's own rights then
 - **`-D COMMAND`**\
   Talk to a server that COMMAND starts on this computer, such as [sftp-server(8)](sftp-server.md), whatever HOST says.
 
-- **`-s`**, **`-T`**\
-  These change nothing: `-s` asks for SFTP, which is all that scp speaks, and `-T` is about names from the older protocol.
+- **`-f`**, **`-t`**, **`-d`**\
+  scp starts scp with these at the other end of a copy with `-O`: to send files, to receive them, and to take only a folder as TARGET. They are not for people.
 
 - **`--help`**\
   Show a summary of the options.
@@ -131,14 +155,9 @@ A copy writes over a file of the same name, and keeps the file's own rights then
 
 ## Exit status
 
-0 when all was copied. 1 when something was not, or for an unknown option or a wrong `-l`. 255 when a server could not be reached, the connection broke, or a file of this computer that has to go there does not exist, and for a wrong value of another option.
+0 when all was copied. 1 when something was not, or for an unknown option or a wrong `-l`. 255 when a server could not be reached, the connection broke, or a file of this computer that has to go there does not exist, and for a wrong value of another option. With `-O` and `-R`, it is 1 in all of these cases but the last.
 
 ## Limits
-
-This is missing. Each of these options ends scp with an error that says so.
-
-- The older protocol of scp (`-O`, and also `-f` and `-t`, with which such a program starts scp on a server). A server has to have SFTP.
-- `-R`, which has one server copy to the other without this computer.
 
 A folder with more than about two million files is an error, so that a server without an end does not fill the memory.
 
@@ -154,6 +173,10 @@ It differs from the original here:
 - A folder that a pattern has to go through and that cannot be read is an error, and what other folders have is copied all the same. The original shows it, and goes on as if nothing was missing.
 - `-r` h:\~una copies the home folder of una with the name una. The original takes the name that the folder has at the server.
 - A pipe with a name is refused at once. The original waits until someone writes to it.
+- With `-O`, the name of a folder has to be one that was asked for too, and \* stands for no hidden file. The original takes a folder of any name from a server, and with \* a hidden file. Quotes in a PATH count, where the original says that no name matches. After \~USER, a server can name any folder, so a copy of a home folder needs a TARGET that does not exist yet, or `-T`.
+- With `-O`, a copy that is not whole never makes a file shorter. The original cuts it when the other side says that it could not read the rest. Two files for a TARGET that is no folder are an error, and the original keeps the last one. A folder that ends too early is an error at both ends.
+- `-p` never keeps the rights with which a program runs as its owner or group. The original keeps them with `-O`.
+- `-R` puts ./ before a SOURCE that begins with a `-`, which the original gives the server as an option, and uses `-P` for the SOURCE, which the original leaves out.
 - Some errors have other words.
 
 What [ssh(1)](ssh.md) lacks is missing here too.
@@ -162,6 +185,6 @@ What [ssh(1)](ssh.md) lacks is missing here too.
 
 [sftp(1)](sftp.md), [ssh(1)](ssh.md), [ssh\_config(5)](ssh_config.5.md), [cp(1)](cp.md), [sftp-server(8)](sftp-server.md), [sshd(8)](sshd.md)
 
-The protocol is that of draft-ietf-secsh-filexfer-02.
+The protocol is that of draft-ietf-secsh-filexfer-02. The older one is known from what Debian's scp says to a program that writes it down.
 
 [Manual page](../../userland/man/pages/man1/scp.1) · [All commands](README.md)

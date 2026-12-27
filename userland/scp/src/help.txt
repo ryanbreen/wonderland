@@ -9,6 +9,7 @@ such a meaning away. A path of this computer with a : in it needs a / in front, 
   -q            show no progress and no messages of ssh
   -l LIMIT      copy no faster than LIMIT kilobits a second
   -3            copy between two other computers by way of this one, which is the default
+  -R            have the one server copy to the other
   -P PORT       the port of the server
   -i FILE       log in with the private key in FILE
   -J HOST       go by way of HOST, or of several with commas between them
@@ -23,6 +24,8 @@ such a meaning away. A path of this computer with a : in it needs a / in front, 
   -S PROGRAM    run PROGRAM in place of ssh
   -D COMMAND    talk to a server that COMMAND starts on this computer
   -X NAME=VALUE buffer=SIZE bytes of a request, or nrequests=NUMBER of them on their way
-  -s, -T        accepted: SFTP is all that scp speaks, and names are always checked
+  -O            use the older protocol, for a server without SFTP. Its shell reads each PATH
+  -s            use SFTP, which is the default
+  -T            with -O, take files of any name from the server
       --help     display this help and exit
       --version  output version information and exit

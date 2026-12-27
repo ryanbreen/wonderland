@@ -23,7 +23,7 @@ HOME = Path("/home/una")
 PORT = 2298
 CLIENTS = ("sftp", "scp", "ssh", "ssh-copy-id", "ssh-keyscan")
 THEIRS = {name: f"/usr/bin/{name}" for name in CLIENTS}
-THEIRS |= {"sshd": "/usr/sbin/sshd", "sftp-server": "/usr/lib/openssh/sftp-server"}
+THEIRS |= {"sshd": "/usr/sbin/sshd", "sftp-server": "/usr/lib/openssh/sftp-server", "scp at the server": "/usr/bin/scp"}
 OLD = "2001-02-03 04:05:06"
 
 BATCH = """\
@@ -94,6 +94,11 @@ class Lab:
         (WORK / "bin").mkdir()
         for name in CLIENTS:
             (WORK / "bin" / name).symlink_to(programs[name])
+        # What a login finds.
+        shutil.rmtree(WORK / "there", ignore_errors=True)
+        (WORK / "there").mkdir()
+        (WORK / "there/scp").symlink_to(programs["scp at the server"])
+        (WORK / "there/ssh").symlink_to(programs["ssh"])
         self.server = subprocess.Popen(
             [programs["sshd"], "-D", "-f", WORK / "sshd_config", "-o", f"Subsystem sftp {programs['sftp-server']}"],
             stdout=subprocess.DEVNULL,
@@ -167,6 +172,28 @@ def copies(lab):
     lab.files()
 
 
+def older_copies(lab):
+    lab.fresh()
+    (HOME / "o").mkdir()
+    sh("chown", "una:", HOME / "o")
+    for words in (
+        ["h:t/a", "."], ["-p", "h:t/a", "h:t/big", "."], ["h:t/b\\ c", "one"], ["h:t/[ab]*", "."], ["h:t/{a,no,b*}", "."],
+        ["-r", "h:t/d", "."], ["-rp", "h:t/d", "exact"], ["-r", "h:t/d", "exact"], ["-r", "h:t/d/.", "exact"],
+        ["h:t/none", "h:t/a", "."], ["h:t/d", "."], ["h:~/t/a", "two"], ["h:~una/t/a", "x"], ["h:t/a", "h:t/big", "none"],
+        ["x", "h:o"], ["-p", "y z", "h:o/named"], ["x", "y z", "h:o"], ["x", "y z", "h:o/none"], ["-r", "here", "h:o"],
+        ["-rp", "here", "h:o/exact"], ["-r", "here/.", "h:o"], ["here", "h:o"], ["none", "h:o"], ["none", "x", "h:o"],
+        ["x", "h:o/none/x"], ["-d", "x", "h:o/x"], ["h:t/a", "h:o/copy"], ["-3", "-r", "h:t/d", "h:o/tree"], ["h:t/none", "h:o/copy"],
+        ["-q", "-l", "100000", "-C", "large", "h:o"], ["x", "h:o/large"], ["scp://una@h:2298/t/b%5C%20c", "four"],
+    ):  # fmt: skip
+        lab.run("scp", "-O", *words)
+    for words in (
+        ["h:t/a", "h:o/across"], ["-rp", "h:t/d", "h:t/b", "h:o"], ["-r", "h:t/d", "h:t/a", "h:o"], ["h:t/none", "h:o"],
+        ["h:t/a", "h:"], ["-O", "h:t/a", "h:o/old"], ["h:t/a", "scp://h:22/o"], ["h:t/a", "five"], ["x", "h:o/six"],
+    ):  # fmt: skip
+        lab.run("scp", "-R", *words)
+    lab.files()
+
+
 def commands(lab):
     lab.fresh()
     lab.run("sftp", "-b", "-", "h", text=BATCH)
@@ -232,6 +259,7 @@ def transcript(programs):
     lab = Lab(programs)
     try:
         copies(lab)
+        older_copies(lab)
         commands(lab)
         copied_keys(lab)
         host_keys(lab)
@@ -244,7 +272,7 @@ def transcript(programs):
 
 def main():
     ours = Path(sys.argv[1]).resolve()
-    ours = {name: str(ours / name) for name in THEIRS}
+    ours = {name: str(ours / name.split()[0]) for name in THEIRS}
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
     Path("/run/sshd").mkdir(exist_ok=True)
@@ -261,7 +289,11 @@ def main():
     (WORK / "config").write_text(
         f"Host h\n HostName 127.0.0.1\n Port {PORT}\n User una\n IdentityFile {WORK}/key\n IdentitiesOnly yes\n UserKnownHostsFile {WORK}/known\n"
     )
-    (WORK / "sshd_config").write_text(f"Port {PORT}\nListenAddress 127.0.0.1\nHostKey {WORK}/host\nPidFile none\nPasswordAuthentication no\nPerSourcePenalties no\n")
+    # The account reaches its own computer too, for -R.
+    shutil.copy(WORK / "key", HOME / ".ssh/key")
+    (HOME / ".ssh/config").write_text((WORK / "config").read_text().replace(f"{WORK}/key", str(HOME / ".ssh/key")))
+    sh("chown", "-R", "una:", HOME / ".ssh")
+    (WORK / "sshd_config").write_text(f"Port {PORT}\nListenAddress 127.0.0.1\nHostKey {WORK}/host\nPidFile none\nPasswordAuthentication no\nPerSourcePenalties no\nSetEnv PATH={WORK}/there:/usr/bin:/bin\n")
     first = transcript(THEIRS)
     print(f"Debian's: {len(first)} lines")
     different = False

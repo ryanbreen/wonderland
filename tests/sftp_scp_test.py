@@ -265,6 +265,57 @@ class Copies(unittest.TestCase):
         self.assertEqual(subprocess.run(words, capture_output=True, timeout=60).returncode, 1)
         begun("there/old", "new")
 
+    def old(self, script):
+        """A program in the place of ssh, that finds our scp as the server's."""
+        program = self.here / "in-place-of-ssh"
+        program.write_text(f"#!/bin/sh\nPATH={binary}:$PATH\nwhile [ \"$1\" != -- ]; do shift; done\nshift 2\n{script}\n")
+        program.chmod(0o755)
+        return [binary / "scp", "-O", "-S", program]
+
+    def test_the_older_protocol_keeps_folders_times_and_rights(self):
+        for path, mode in (("tree/sub", 0o500), ("tree/a b", 0o640), ("tree", 0o750)):
+            place = self.here / path
+            (self.here / "tree").mkdir(exist_ok=True)
+            place.write_text("text") if path.endswith("b") else place.mkdir(exist_ok=True)
+            os.utime(place, (5, 981173106))
+            place.chmod(mode)
+        os.utime("tree", (5, 981173106))
+        scp = self.old('sh -c "$1"')
+        for words in (("tree", self.there("up")), (self.there("up"), "down"), (self.there("up"), self.there("over"))):
+            subprocess.run([*scp, "-rp", *words], check=True, timeout=60)
+        for place in ("there/up", "down", "there/over"):
+            for path in ("", "/sub", "/a b"):
+                want, have = Path("tree" + path).stat(), Path(place + path).stat()
+                self.assertEqual((have.st_mode, have.st_mtime), (want.st_mode, want.st_mtime), place + path)
+
+    def test_the_older_protocol_never_cuts_a_file_that_is_there(self):
+        new, old = b"n" * 1_000_000, b"o" * 2_000_000
+        Path("new").write_bytes(new)
+        for script, words, path in (
+            # The one that sends goes away, or says that it could not read all.
+            ("printf 'C0644 1000000 new\\n'; head -c 300000 new", ("h:new", "old"), "old"),
+            ("printf 'C0644 1000000 new\\n'; cat new; printf '\\001no\\n'; head -c 3 >/dev/null", ("h:new", "old"), "old"),
+            (self.bad("cut") + ' | sh -c "$1"', ("new", self.there("old")), "there/old"),
+        ):
+            Path(path).write_bytes(old)
+            done = subprocess.run([*self.old(script), *words], capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 1, done.stderr)
+            self.assertEqual(Path(path).stat().st_size, len(old), script)
+
+    def test_a_server_of_the_older_protocol_gives_only_what_was_asked_for(self):
+        for script, words in (
+            ("printf 'C0644 1 .profile\\nx\\0'", ("h:*", "there")),
+            ("printf 'C0644 1 b\\nx\\0'", ("h:a", "there")),
+            ("printf 'D0755 0 b\\nC0644 1 a\\nx\\0E\\n'", ("-r", "h:a", "there")),
+            ("printf 'D0755 0 a\\nC0644 1 ../b\\nx\\0E\\n'", ("-r", "h:a", "there")),
+            ("printf 'D0755 0 a\\nC0644 1 b\\nx\\0E\\n'", ("h:a", "there")),
+            ("printf 'C0644 1 b\\nx\\0'", ("h:a", self.there(""))),
+        ):
+            done = subprocess.run([*self.old(f'case "$1" in *-t*) sh -c "$1";; *) {script}; cat >/dev/null;; esac'), *words], capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 1, done.stderr)
+            found = [path.name for path in Path("there").rglob("*")]
+            self.assertIn(found, ([], ["a"]), script)
+
     def test_a_signal_that_ends_scp_leaves_nothing_of_an_older_file(self):
         Path("there/new").write_bytes(bytes(1 << 20))
         Path("old").write_bytes(b"o" * (2 << 20))
@@ -509,5 +560,9 @@ if __name__ == "__main__":
         Bad(sys.argv[1]).serve()
     elif len(sys.argv) == 2 and sys.argv[1].partition("-")[0] in ("read", "write", "device"):
         Between(sys.argv[1]).serve()
+    elif sys.argv[1:] == ["cut"]:
+        left = 300_000
+        while left > 0:
+            left -= os.write(1, os.read(0, left))
     else:
         unittest.main()
