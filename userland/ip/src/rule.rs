@@ -137,6 +137,33 @@ fn ports(word: &[u8]) -> Result<Ports> {
     };
     Ok(Ports { first, last, mask })
 }
+/// The words that choose rules and may be cut short, in the order in which a shorter one is
+/// looked for, and those of a rule to add.
+const CHOOSING: &[&str] = &[
+    "preference",
+    "priority",
+    "protocol",
+    "from",
+    "tun_id",
+    "table",
+    "lookup",
+    "order",
+    "dsfield",
+];
+const ADDING: &[&str] = &[
+    "preference",
+    "priority",
+    "protocol",
+    "tun_id",
+    "table",
+    "order",
+    "dsfield",
+    "realms",
+    "suppress_prefixlength",
+    "suppress_ifgroup",
+    "goto",
+    "nop",
+];
 impl<'a> Spec<'a> {
     fn read(&mut self, ip: &mut Ip, words: &mut Words<'a>, filter: bool) -> Result<()> {
         let family = match ip.opt.family {
@@ -161,7 +188,7 @@ impl<'a> Spec<'a> {
             )
         };
         while let Some(key) = words.next() {
-            match key {
+            match whole(key, if filter { &CHOOSING } else { &ADDING }) {
                 _ if filter && action(key) => self.to = Some(Prefix::parse(key, family)?),
                 b"not" => self.not = true,
                 b"from" => self.from = Some(Prefix::parse(words.value()?, family)?),

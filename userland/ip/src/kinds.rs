@@ -1272,7 +1272,10 @@ pub fn details(
         (b"macvlan" | b"macvtap", false) => macvlan_shown(row, &a)?,
         (b"ipvlan" | b"ipvtap", false) => ipvlan_shown(row, &a),
         (b"tun", false) => crate::tuntap::shown(row, &a),
-        (_, false) => return extra::details(ip, row, kind, &a),
+        (_, false) => match crate::tunnel::shown(ip, row, kind, &a)? {
+            Some(json) => json,
+            None => return extra::details(ip, row, kind, &a),
+        },
         _ => return Ok(None),
     };
     Ok(Some(Json::Object(json)))
@@ -1490,10 +1493,10 @@ fn ipvlan_shown(row: &mut Row, a: &Attrs) -> Fields {
     json
 }
 
-fn port_number(b: &[u8]) -> u32 {
+pub fn port_number(b: &[u8]) -> u32 {
     b.try_into().map_or(0, u16::from_be_bytes).into()
 }
-fn tos_shown(row: &mut Row, json: &mut Fields, n: Option<u8>) {
+pub fn tos_shown(row: &mut Row, json: &mut Fields, n: Option<u8>) {
     if let Some(n) = n.filter(|&n| n != 0) {
         let text = match n {
             1 => "tos inherit".into(),

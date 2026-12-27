@@ -141,7 +141,7 @@ impl Ip<'_> {
         let family = self.neighbour_family();
         let mut wanted = Wanted::default();
         while let Some(key) = words.next() {
-            match key {
+            match whole(key, &["protocol"]) {
                 b"dev" => wanted.device = Some(self.index(words.value()?)?),
                 b"master" => wanted.master = Some(self.master(words)?),
                 b"vrf" => wanted.master = Some(self.vrf(words, NOT_VRF)?),
@@ -368,7 +368,7 @@ impl Ip<'_> {
         let (mut to, mut dev, mut hardware, mut protocol) = (None, None, None, None);
         let (mut chosen, mut bits, mut more) = (None, 0u8, 0u32);
         while let Some(key) = words.next() {
-            match key {
+            match whole(key, &["lladdr", "protocol", "extern_learn"]) {
                 b"lladdr" => hardware = Some(crate::args::hardware(words.value()?)?),
                 b"nud" => chosen = Some(state(words.value()?)?),
                 b"proxy" => {
@@ -435,6 +435,6 @@ impl Ip<'_> {
         if more != 0 {
             r.u32(MORE_FLAGS, more);
         }
-        self.change(r, |_, _| Ok(()))
+        self.ask(r).map(drop)
     }
 }

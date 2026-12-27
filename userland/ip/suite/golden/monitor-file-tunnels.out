@@ -1,0 +1,51 @@
+101: t101: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    gre remote any local any ttl inherit nopmtudisc 
+102: t102: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    gre remote 10.0.0.2 local 10.0.0.1 ttl 64 tos 0x10 ikey 0.0.0.9 okey 0.0.0.10 iseq oseq icsum ocsum fwmark 0x10 
+103: t103: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    gretap remote 10.0.0.2 local 10.0.0.1 ttl 64 tos 0x10 ikey 0.0.0.9 okey 0.0.0.10 iseq oseq icsum ocsum fwmark 0x10 encap fou encap-sport auto encap-dport 5555 encap-csum encap-csum6 noencap-remcsum 
+104: t104: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    gretap external remote any local any ttl inherit nopmtudisc 
+105: t105: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    erspan remote 10.0.0.2 local 10.0.0.1 ttl 64 tos 0x10 ikey 0.0.0.9 okey 0.0.0.10 iseq oseq icsum ocsum fwmark 0x10 erspan_index 123 erspan_ver 1 
+106: t106: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    erspan remote 10.0.0.2 local 10.0.0.1 ttl 64 tos 0x10 ikey 0.0.0.9 okey 0.0.0.10 iseq oseq icsum ocsum fwmark 0x10 erspan_ver 2 erspan_dir egress erspan_hwid 0x7 
+107: t107: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    ip6gre remote 2001:db8::2 local 2001:db8::1 hoplimit 64 encaplimit 4 tclass 0xff flowlabel 0x12345 dscp inherit 
+108: t108: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    ip6gretap remote 2001:db8::2 local 2001:db8::1 hoplimit 64 encaplimit none tclass inherit flowlabel 0x12345 
+109: t109: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    ip6erspan remote 2001:db8::2 local 2001:db8::1 hoplimit 64 encaplimit 4 tclass 0xff flowlabel 0x12345 dscp inherit erspan_ver 2 erspan_dir egress erspan_hwid 0x7 
+110: t110: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    ipip ipip remote 10.0.0.2 local 10.0.0.1 ttl 9 tos inherit pmtudisc 
+111: t111: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    ipip any remote 10.0.0.2 local 10.0.0.1 ttl 9 nopmtudisc 
+112: t112: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    sit ipip remote 10.0.0.2 local 10.0.0.1 ttl 9 tos inherit pmtudisc 6rd-prefix 2001:db8::/32 6rd-relay_prefix 10.0.0.0/8 
+113: t113: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    sit ip6ip remote 10.0.0.2 local 10.0.0.1 ttl 9 tos inherit pmtudisc 6rd-prefix 2002::/16 
+114: t114: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    ip6tnl any remote 2001:db8::2 local 2001:db8::1 hoplimit 9 encaplimit 0 tclass inherit flowlabel 0x12345 mip6 allow-localremote 
+115: t115: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    ip6tnl external ip6ip6 remote 2001:db8::2 local 2001:db8::1 hoplimit 9 encaplimit 0 tclass inherit flowlabel 0x12345 mip6 allow-localremote 
+116: t116: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    vti remote 10.0.0.2 local 10.0.0.1 ikey 0.0.0.5 okey 0.0.0.6 fwmark 0x10 
+117: t117: <BROADCAST,MULTICAST,UP> 
+    link/ether 
+    vti6 remote 2001:db8::2 local 2001:db8::1 ikey 0.0.0.5 okey 0.0.0.6 fwmark 0x10 

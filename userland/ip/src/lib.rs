@@ -29,6 +29,7 @@ mod save;
 mod stats;
 mod tcpmetrics;
 mod token;
+mod tunnel;
 mod tuntap;
 mod vf;
 mod vrf;

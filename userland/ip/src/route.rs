@@ -37,6 +37,7 @@ const ENCAP: u16 = 22;
 const USER: u16 = 25;
 /// The labels that take the place of a packet's label, and whether the TTL goes on.
 const LABELS: u16 = 19;
+const FLOW_LABEL: u16 = 31;
 const PROPAGATE: u16 = 26;
 const NEXT_HOP: u16 = 30;
 
@@ -270,6 +271,44 @@ struct Wanted {
     /// The cached routes, in place of the ones they came from.
     cached: bool,
 }
+/// The words that choose routes and may be cut short, in the order in which a shorter one is
+/// looked for. The same for `ip route get`, and for a route to add.
+const CHOOSING: [&str; 13] = [
+    "table", "protocol", "scope", "type", "dsfield", "vrf", "realms", "root", "metric", "priority",
+    "from", "cloned", "cached",
+];
+const GETTING: [&str; 12] = [
+    "from",
+    "fibmatch",
+    "iif",
+    "ipproto",
+    "oif",
+    "mark",
+    "uid",
+    "vrf",
+    "notify",
+    "sport",
+    "dport",
+    "connected",
+];
+const ADDING: [&str; 14] = [
+    "table",
+    "metric",
+    "priority",
+    "protocol",
+    "dsfield",
+    "window",
+    "initcwnd",
+    "initrwnd",
+    "quickack",
+    "cwnd",
+    "congctl",
+    "features",
+    "ssthresh",
+    "fastopen_no_cookie",
+];
+/// How a route's prefix must lie to the one given.
+const HOW: [&str; 3] = ["root", "match", "exact"];
 /// The length of an address alone, for `inside`: longer than any prefix.
 const WHOLE: u8 = u8::MAX;
 /// Whether a route's prefix, of a family and a length, lies within a filter's.
@@ -349,6 +388,9 @@ impl Ip<'_> {
             self.route_change(NEW, REPLACE, words)
         } else if is("replace") {
             self.route_change(NEW, CREATE | REPLACE, words)
+        } else if is("test") {
+            // Not in ip-route(8): whether the kernel has the route.
+            self.route_change(NEW, EXCLUSIVE, words)
         } else if is("delete") {
             self.route_change(DELETE, 0, words)
         } else if is("list") || is("show") || matches!(command, b"lst" | b"ls") {
@@ -416,7 +458,7 @@ impl Ip<'_> {
             ..Wanted::default()
         };
         while let Some(key) = words.next() {
-            match key {
+            match whole(key, &CHOOSING) {
                 b"table" => {
                     let word = words.value()?;
                     if word == b"cache" {
@@ -480,7 +522,8 @@ impl Ip<'_> {
                 }
                 b"from" => {
                     let mut word = words.value()?;
-                    let how = matches!(word, b"root" | b"match" | b"exact").then_some(word);
+                    let how =
+                        Some(whole(word, &HOW)).filter(|w| HOW.iter().any(|h| h.as_bytes() == *w));
                     if how.is_some() {
                         word = words.value()?
                     }
@@ -495,7 +538,8 @@ impl Ip<'_> {
                 b"help" => return Err(help::of(help::Object::Route)),
                 _ => {
                     let mut word = if key == b"to" { words.value()? } else { key };
-                    let how = matches!(word, b"root" | b"match" | b"exact").then_some(word);
+                    let how =
+                        Some(whole(word, &HOW)).filter(|w| HOW.iter().any(|h| h.as_bytes() == *w));
                     if how.is_some() {
                         word = words.value()?
                     }
@@ -843,17 +887,16 @@ impl Ip<'_> {
         let (mut input, mut output) = (None, None);
         let (mut mark, mut uid, mut protocol) = (None, None, None);
         let (mut sport, mut dport) = (None, None);
+        let (mut label, mut out) = (None, None);
         let (mut tos, mut flags, mut connected) = (0, LOOKUP_TABLE, false);
         let port = |words: &mut Words, name: &str| -> Result<[u8; 2]> {
             let word = words.value()?;
             let n = number(word).and_then(|n| u16::try_from(n).ok());
-            Ok(
-                n.ok_or_else(|| wrong(word, &format!("invalid \"{name}\"\n")))?
-                    .to_be_bytes(),
-            )
+            Ok(n.ok_or_else(|| wrong(word, &format!("invalid {name}\n")))?
+                .to_be_bytes())
         };
         while let Some(key) = words.next() {
-            match key {
+            match whole(key, &GETTING) {
                 b"from" => from = Some(Prefix::parse(words.value()?, family)?),
                 b"iif" => input = Some(self.index(words.value()?)?),
                 b"oif" | b"dev" => output = Some(self.index(words.value()?)?),
@@ -871,6 +914,8 @@ impl Ip<'_> {
                     protocol = Some(n?)
                 }
                 b"sport" => sport = Some(port(&mut words, "sport")?),
+                b"flowlabel" => label = Some(words.number("invalid flowlabel\n")?),
+                b"as" if family == MPLS => out = Some(Change::labels(&mut words)?),
                 b"dport" => dport = Some(port(&mut words, "dport")?),
                 b"fibmatch" => flags |= FIB_MATCH,
                 b"connected" => connected = true,
@@ -883,7 +928,21 @@ impl Ip<'_> {
                 }
             }
         }
-        let to = to.ok_or_else(|| say(&[b"need at least a destination address"], 1))?;
+        let mut to = to.ok_or_else(|| say(&[b"need at least a destination address"], 1))?;
+        if to.family == 0 {
+            // Every destination, which stands for one that is not known.
+            to.family = INET;
+            to.bytes.clear()
+        } else if to.family != MPLS {
+            let most = to.bytes.len() as u8 * 8;
+            if to.len != most {
+                bu_sys::eprintln!(
+                    "Warning: /{} as prefix is invalid, only /{most} (or none) is supported.",
+                    to.len
+                );
+                to.len = most
+            }
+        }
         if !self.net.netlink() {
             return Err(unsupported());
         }
@@ -896,7 +955,15 @@ impl Ip<'_> {
         let mut header = vec![to.family, to.len, from_len, tos, 0, 0, 0, 0];
         header.extend(flags.to_ne_bytes());
         let mut r = Request::new(GET, 0, &header);
-        r.attr(TO, &to.bytes);
+        if !to.bytes.is_empty() {
+            r.attr(TO, &to.bytes);
+        }
+        if let Some(label) = label {
+            r.attr(FLOW_LABEL, &label.to_be_bytes());
+        }
+        if let Some(out) = out {
+            r.attr(LABELS, &out.bytes);
+        }
         if let Some(f) = &from {
             r.attr(FROM, &f.bytes);
         }
@@ -1279,6 +1346,7 @@ impl<'a> Change<'a> {
     fn read(&mut self, ip: &mut Ip, words: &mut Words<'a>) -> Result<()> {
         let family = ip.route_family();
         while let Some(key) = words.next() {
+            let key = whole(key, &ADDING);
             if let Some(&(attr, name, _, unit)) =
                 METRIC_NAMES.iter().find(|m| m.1.as_bytes() == key)
             {

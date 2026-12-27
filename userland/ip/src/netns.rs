@@ -11,7 +11,7 @@ use crate::{vrf, Ip};
 use bu_diag::file_error;
 use bu_netcfg::kernel::{Attrs, Message, Request, DUMP};
 use bu_netcfg::netns::{self, DIRECTORY};
-pub use bu_netcfg::netns::{file, under};
+use bu_netcfg::netns::{file, under};
 use bu_netcfg::{invalid, refuse, Net, Refusal, Result};
 use bu_sys::watch::{Change, Watch};
 use bu_sys::{disk, namespace, process::flock, unmount};
@@ -83,6 +83,18 @@ fn name<'a>(words: &mut Words<'a>) -> Result<&'a [u8]> {
             .next()
             .ok_or_else(|| say(&[b"No netns name specified"], 1))?,
     )
+}
+/// The file that a setting of a link names: that of a name, or a path of any
+/// other place.
+pub fn named(net: &Net, word: &[u8]) -> PathBuf {
+    match word.contains(&b'/') && !net.fixture() {
+        true => std::ffi::OsString::from_vec(word.into()).into(),
+        false => under(net, &file(word)),
+    }
+}
+/// Whether there is a process with this number.
+pub fn runs(net: &Net, id: u32) -> bool {
+    net.fixture() || Path::new(&format!("/proc/{id}")).exists()
 }
 /// Move this thread to a named network namespace.
 pub fn enter(net: &Net, name: &[u8]) -> Result<()> {
@@ -435,7 +447,7 @@ impl Ip<'_> {
 
     /// The number that this namespace knows another one by.
     fn namespace_number(&mut self, name: &[u8]) -> Result<Option<u32>> {
-        let Ok(file) = File::open(under(self.net, &file(name))) else {
+        let Ok(file) = File::open(named(self.net, name)) else {
             return Ok(None);
         };
         let mut r = Request::new(GET, 0, &ANY);
@@ -450,7 +462,7 @@ impl Ip<'_> {
     /// The same, with a number of the kernel's choice for one that has none.
     /// None when no namespace has this name.
     pub fn numbered_namespace(&mut self, name: &[u8]) -> Result<Option<u32>> {
-        if !under(self.net, &file(name)).exists() {
+        if !named(self.net, name).exists() {
             return Ok(None);
         }
         if self.namespace_number(name)?.is_none() {
@@ -585,7 +597,7 @@ impl Ip<'_> {
         self.number_namespace(name, number)
     }
     fn number_namespace(&mut self, name: &[u8], number: u32) -> Result<()> {
-        let file = File::open(under(self.net, &file(name))).map_err(|e| unopened(&e))?;
+        let file = File::open(named(self.net, name)).map_err(|e| unopened(&e))?;
         if !self.net.netlink() {
             return Err(unsupported());
         }

@@ -13,7 +13,9 @@ OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, net
 netns, nexthop, ntable, route, rule, stats, tcp_metrics, token, tuntap, or vrf.
 It and its command may be cut short, as in "ip a" and "ip r s". Without a
 command, ip shows the object, and with the command help, the arguments that the
-object takes, with exit status 255. A device may be named with a label, as in
+object takes, with exit status 255. The words that choose routes, rules, and
+neighbors may be cut short too, as in "ip r s t all", and so may many of the ones
+that describe a new one. A device may be named with a label, as in
 eth0:1, which stands for eth0. link show alone refuses that.
 .SH OPTIONS
 Each option may start with one dash or two.
@@ -63,7 +65,8 @@ Print the names that hosts(5) gives to addresses.
 Print numbers in place of the names of protocols, scopes, and tables.
 .TP
 .B \-echo
-Print what the kernel recorded for a change.
+Print what the kernel recorded for a change. For link set, that is nothing, or
+with \-j an empty object.
 .TP
 .BI "\-l, \-loops " COUNT
 Flush in at most COUNT rounds. 0 sets no limit. The default is 10.
@@ -301,9 +304,12 @@ routes of one table need it. REALMS is FROM/TO, FROM/ for any TO, or TO alone.
 vrf selects the table of a VRF, without the local and broadcast routes that the
 kernel keeps there. A later type or table takes its place.
 .TP
-.B route get \fR[to] ADDRESS [from ADDRESS] [iif IFACE] [oif IFACE | vrf VRF] [mark N] [tos TOS] [uid N] [ipproto PROTO] [sport N] [dport N] [fibmatch] [connected]
+.B route get \fR[to] ADDRESS [from ADDRESS] [iif IFACE] [oif IFACE | vrf VRF] [mark N] [tos TOS] [uid N] [ipproto PROTO] [sport N] [dport N] [flowlabel N] [fibmatch] [connected] [notify]
 Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from,
-and connected asks again from the source address found.
+and connected asks again from the source address found. flowlabel is the label of
+an IPv6 packet, and notify asks the kernel to tell of a change of the route. The
+length of a prefix is left out, with a warning. With \-M, as [to]
+LABEL[/LABEL]... says which labels the packet leaves with.
 .TP
 .B route add\fR|\fBchange\fR|\fBappend\fR|\fBreplace\fR|\fBdel \fR[TYPE] PREFIX [via ADDRESS] [dev IFACE] [src ADDRESS] [from PREFIX] [table TABLE | vrf VRF] [metric N] [proto PROTO] [scope SCOPE] [tos TOS] [realms REALMS] [pref low|medium|high] [expires SECONDS] [onlink] [METRIC]... [encap ENCAP] [ttl\-propagate enabled|disabled] [nexthop HOP]... [nhid N]
 PREFIX may be default. Without a table, a route goes to main, and a local,
@@ -319,6 +325,10 @@ With \-M, PREFIX is an MPLS label, and as [to] LABEL[/LABEL]... in the route or 
 HOP puts these labels in its place. via link LLADDR names a neighbour by its
 hardware address. ttl\-propagate says whether the time to live of the label goes on
 to the packet inside.
+.TP
+.B route test \fR[the words of add]
+Ask for a route that is there already: the kernel answers that the file exists. It
+answers that there is no such file when it has no such route.
 .TP
 .B route flush \fR[the words of show]
 Delete every route that show would list. It needs at least one word. With table
@@ -654,12 +664,20 @@ an error.
 Of the tunnels, ip makes geneve and vxlan alone: amt, bareudp, erspan, gre, gretap, gtp, ip6erspan,
 ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 are refused before the kernel
 is asked. can, dsa, ipoib, macsec, netdevsim, pfcp, rmnet, team, virt_wifi, and
-wwan links take no arguments here, and one is refused by name. \-d shows only the name of these kinds, and not their settings.
+wwan links take no arguments here, and one is refused by name. \-d shows the
+settings of a link of the kinds erspan, gre, gretap, ip6erspan, ip6gre, ip6gretap,
+ip6tnl, ipip, sit, vti, and vti6 that is there, and only the name of the others.
 .SH DIFFERENCES
 Where the original program does something else, ip is stricter or says more:
 .IP \(bu 2
 More than 16 addresses for a bond are an error. The original leaves out the
 rest and says nothing.
+.IP \(bu 2
+\-echo with \-j prints a list of objects for a route, a rule, and a next hop. The
+JSON of the original has two braces for one there, and cannot be parsed.
+.IP \(bu 2
+A batch with \-echo prints a link when a line makes it, and again when a later
+line deletes it. The original leaves out the second.
 .IP \(bu 2
 A setting after the name in link delete is an error, and the original ignores it.
 .IP \(bu 2

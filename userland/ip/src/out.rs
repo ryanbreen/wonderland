@@ -87,6 +87,7 @@ impl Json {
                 }
                 write!(w, "{}]", if pretty { " " } else { "" })
             }
+            Self::Object(fields) if fields.is_empty() => write!(w, "{{}}"),
             Self::Object(fields) => {
                 write!(w, "{{")?;
                 let line = |w: &mut dyn Write, level: usize| {
