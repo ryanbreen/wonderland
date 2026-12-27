@@ -48,6 +48,10 @@ impl Shell {
         true
     }
 
+    pub fn has_terminal(&self) -> bool {
+        self.terminal.file.is_some()
+    }
+
     pub fn stop_control(&mut self) {
         if self.control {
             self.release_terminal();
@@ -649,12 +653,7 @@ impl Shell {
 
     fn changes(&mut self) -> Bytes {
         let mut text = Vec::new();
-        for job in self
-            .jobs
-            .list
-            .iter()
-            .filter(|job| !job.hidden)
-        {
+        for job in self.jobs.list.iter().filter(|job| !job.hidden) {
             if let Some(again) = job.again.as_ref().filter(|_| !job.ended()) {
                 text.push(b'\n');
                 text.extend(again);
@@ -1388,14 +1387,6 @@ fn wait_next(shell: &mut Shell, ids: &[Bytes], last: &mut Option<i32>) -> Flow<i
 fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>) -> Flow<i32> {
     if ids.is_empty() {
         shell.jobs.disown();
-        if shell.bash && shell.interactive {
-            // Nothing is said about jobs that had ended before.
-            shell.poll_jobs();
-            for job in shell.jobs.list.iter_mut().filter(|job| job.ended()) {
-                job.changed = false;
-                job.told = true;
-            }
-        }
         let last = shell.background;
         // The last job stays for a later `wait` of bash if it ended before its
         // turn came.
@@ -1422,11 +1413,25 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
             if let Some((id, _)) = shell.held_job(number).filter(|_| !ends) {
                 let text = format!("wait: warning: job {number}[{id}] stopped");
                 shell.error(text.as_bytes());
-            } else if let Err(signal) = shell.wait_job(number, None, ends) {
+                continue;
+            }
+            let running = |job: &Job| job.number == number && !job.ended();
+            let waits = shell.jobs.list.iter().any(running);
+            if let Err(signal) = shell.wait_job(number, None, ends) {
                 return Ok(128 + signal);
             }
+            // The end of each wait brings the news of all jobs. One that ends
+            // before its own turn and after that is not told of.
+            if waits {
+                shell.tell_changes();
+            }
         }
-        shell.tell_changes();
+        if shell.bash && shell.interactive {
+            for job in shell.jobs.list.iter_mut().filter(|job| job.ended()) {
+                job.changed = false;
+                job.told = true;
+            }
+        }
         shell.drop_ended(|job| Some(job.number) != kept);
         shell.jobs.past.clear();
         return Ok(0);

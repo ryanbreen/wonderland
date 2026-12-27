@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 269 of its [276 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 274 of its [279 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -58,7 +58,7 @@ Long options come before the others.
   List each string of the form \$"..." in double quotes, except those in arithmetic, and run nothing. `--dump-po-strings` writes them as a catalog for [gettext(1)](gettext.md).
 
 - **`--debugger`**\
-  Before the first command, run `/usr/share/bashdb/bashdb-main.inc`, the debugger that the Debian package bashdb installs, with `extdebug` on. `-O extdebug` does the same. Without the file there is a warning.
+  Before the first command, run `/usr/share/bashdb/bashdb-main.inc`, the debugger that the Debian package bashdb installs, with `extdebug` on. `-O extdebug` does the same. Without the file there is a warning. A shell that takes its commands from a prompt only has `extdebug` on.
 
 - **`-O NAME`**\
   Turn on an option of `shopt`. `+O` turns it off. Without a name, list the options.
@@ -93,9 +93,11 @@ Long options come before the others.
 - **`--version`**\
   Show the version of this program, and the version of bash whose language it has. The variables `BASH_VERSION` and `BASH_VERSINFO` have the second one, for scripts that ask.
 
-The letters of `set` work here too. Besides those of [psh(1)](psh.md), they are `-B` for brace expansion, which is on from the start, `-E` (`errtrace`) and `-T` (`functrace`) to give functions and subshells the traps for ERR, and for DEBUG and RETURN, `-P` (`physical`) to resolve symbolic links in `cd` and `pwd`, `-t` (`onecmd`) to end after one command, `-k` (`keyword`) to take every `NAME=VALUE` among the arguments of a command as an assignment in front of it, and `-p` (`privileged`).
+The letters of `set` work here too. Besides those of [psh(1)](psh.md), they are `-B` for brace expansion, which is on from the start, `-E` (`errtrace`) and `-T` (`functrace`) to give functions and subshells the traps for ERR, and for DEBUG and RETURN, `-P` (`physical`) to resolve symbolic links in `cd` and `pwd`, `-t` (`onecmd`) to end after one command, and an empty line is one, `-k` (`keyword`) to take every `NAME=VALUE` among the arguments of a command as an assignment in front of it, and `-p` (`privileged`).
 
 With `-p`, the shell takes no functions, no `SHELLOPTS`, and no `BASHOPTS` from its environment, runs no file that `BASH_ENV` or `ENV` names, and does not use `CDPATH` or a new value of `GLOBIGNORE`. A shell whose effective user is not its real one does the same, runs none of its startup files, and goes on as the real user. With `-p` it stays the other user, until `set +p`, and a login shell that is still the other user when it ends runs no logout files. The original runs those with the rights of the other user.
+
+With `-m` but no terminal, the shell says so and starts without job control. There, `set -m` still turns it on. At a prompt, `+m` has no effect as an option of the shell.
 
 ## Variables
 
@@ -448,7 +450,7 @@ The editor reads the file that `INPUTRC` names, or `.inputrc` in the home direct
 
 ## History
 
-A shell at a prompt keeps its commands, and reads and writes them in the file `HISTFILE`, which is `.bash_history` in the home directory unless the variable is set or unset. `set -o history` does the same for a script.
+A shell at a prompt keeps its commands, and reads and writes them in the file `HISTFILE`, which is `.bash_history` in the home directory unless the variable is set or unset. `set -o history` does the same for a script, and for a shell that starts with `+o history`, if the variable is set.
 
 - **`HISTSIZE`**, **`HISTFILESIZE`**\
   How many commands to keep, and how many lines in the file: 500 and the same number. A negative number is no limit.

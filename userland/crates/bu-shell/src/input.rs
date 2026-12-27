@@ -9,6 +9,8 @@ use std::{
 /// What the parser needs from the shell.
 pub trait Host {
     fn dialect(&self) -> Dialect;
+    /// Whether there are aliases at all.
+    fn has_aliases(&self) -> bool;
     fn alias(&self, name: &[u8]) -> Option<Bytes>;
     /// Read the next line of standard input. `first` is false inside a
     /// command, for the secondary prompt, and `starts` is whether no line of
@@ -411,7 +413,12 @@ impl Input {
         if line.contains(&0) {
             line.retain(|&b| b != 0);
         }
-        self.entry.extend_from_slice(&line);
+        if !matches!(self.source, Source::Script) {
+            self.entry.extend_from_slice(&line);
+        } else if self.entry.is_empty() {
+            // The history has the lines of a script already, so this only says that there are some.
+            self.entry.push(b'\n');
+        }
         self.buf.extend_from_slice(&line);
         self.taken += line.len();
         true

@@ -94,8 +94,9 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `jobs -x` finds the jobs of the shell inside `$( )`, and without job control it gives the
   number of the last process. The reference gives the group of the shell itself.
 - `%?text` is not ambiguous when two processes of one job have the text.
-- After `set -m` without a terminal, jobs still have their own process groups. The
-  reference turns job control off when it starts so.
+- At a prompt, a backslash at the very end of input from a pipe goes on with an empty line, and
+  the shell then says `exit`. The reference leaves without a word. When `HISTFILE` is set and
+  the history starts later than the shell, the file is read once, and in the reference twice.
 - A trap for CHLD runs once for each child of the shell, also for one that ends while the action
   runs, but not for the children of the action. The reference can lose the first, and the
   second count there too, when the next command ends. The case `child-in-trap` shows it.

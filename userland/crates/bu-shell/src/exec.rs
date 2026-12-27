@@ -173,13 +173,18 @@ impl Shell {
             match command {
                 Ok(None) => break,
                 Ok(Some(list)) => {
+                    let outer = self.levels == 0 && !self.starting && label.is_empty();
                     if self.skips() || list.0.is_empty() {
+                        // An empty line is that one command too.
+                        if outer && self.option(Opt::OneCommand) {
+                            return Err(Unwind::Exit);
+                        }
                         continue;
                     }
                     input.ran = true;
                     // The commands of a script count too, but not those of
                     // a file that it runs.
-                    let own = self.bash && !self.session && self.levels == 0 && label.is_empty();
+                    let own = self.bash && !self.session && outer;
                     self.entries += usize::from(typed || own);
                     if typed && self.bash {
                         self.runs_typed = true;
@@ -202,7 +207,7 @@ impl Shell {
                         Err(Unwind::Discard) if self.subshells == 0 => {}
                         result => result?,
                     }
-                    if self.option(Opt::OneCommand) && label.is_empty() {
+                    if outer && self.option(Opt::OneCommand) {
                         return Err(Unwind::Exit);
                     }
                 }
@@ -1067,12 +1072,10 @@ impl Shell {
             Kind::Simple(_) => unreachable!("the caller ran it"),
             Kind::Brace(list) => self.list(list, tail),
             Kind::Subshell(list) => self.subshell(command, list, tail, starts),
-            Kind::For {
-                name,
-                words,
-                body,
-                menu,
-            } => self.for_each(command, name, words.as_deref(), body, *menu),
+            Kind::For(each) => {
+                let words = each.words.as_deref();
+                self.for_each(command, &each.name, words, &each.body, each.menu)
+            }
             Kind::Count { parts, body } => self.count(command, parts, body),
             Kind::Arith(parts) => {
                 if !self.before(command)? {
@@ -2787,11 +2790,13 @@ fn without_braces(parts: Vec<Part>) -> Vec<Part> {
     let mut plain = Vec::new();
     for part in parts {
         let list = match part {
-            Part::Brace(Brace::List(list)) => list,
-            Part::Brace(Brace::Numbers { source, .. } | Brace::Letters { source, .. }) => {
-                plain.push(Part::Lit(source));
-                continue;
-            }
+            Part::Brace(brace) => match *brace {
+                Brace::List(list) => list,
+                Brace::Numbers { source, .. } | Brace::Letters { source, .. } => {
+                    plain.push(Part::Lit(source));
+                    continue;
+                }
+            },
             part => {
                 plain.push(part);
                 continue;

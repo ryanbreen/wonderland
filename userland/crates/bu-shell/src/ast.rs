@@ -20,22 +20,16 @@ pub enum Part {
     Param(Box<Param>),
     Command(Rc<List>),
     /// Commands in backquotes that have an error, and their line.
-    Unparsed {
-        text: Bytes,
-        line: usize,
-    },
+    Unparsed(Box<Source>),
     /// The commands of a `$(...)` that is an error unless `extglob` is on when
     /// it runs, and their line. Nothing after it in the same line runs then.
-    Late {
-        text: Bytes,
-        line: usize,
-    },
+    Late(Box<Source>),
     Arith(Vec<Part>),
     Double(Vec<Part>),
     /// The same where the mode or the compatibility level can change it.
     Varying(Rc<Varying>),
     /// `{a,b}` or `{1..5}`, which makes several words of its word.
-    Brace(Brace),
+    Brace(Box<Brace>),
     /// `<(...)` or `>(...)`, whose value is the name of a file.
     Process {
         list: Rc<List>,
@@ -44,6 +38,13 @@ pub enum Part {
     },
     /// The source of a word. Only a parser that prints commands makes it.
     Raw(Bytes),
+}
+
+/// Commands as text, and their line.
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub text: Bytes,
+    pub line: usize,
 }
 
 /// Text in double quotes, or a here-document, whose single quotes or
@@ -101,7 +102,7 @@ pub enum Name {
     Special(u8),
     /// An element of an array. The subscript is an arithmetic expression, or
     /// the key of an associative array.
-    Element(Bytes, Vec<Part>),
+    Element(Bytes, Box<Vec<Part>>),
     /// An array with `@` or `*` as its subscript.
     Elements(Bytes, u8),
 }
@@ -124,13 +125,13 @@ pub enum Op {
     /// `${x:offset:length}`.
     Slice {
         offset: Vec<Part>,
-        length: Option<Vec<Part>>,
+        length: Option<Box<Vec<Part>>>,
     },
     /// `${x/pattern/text}`.
     Replace {
         place: Place,
-        pattern: Word,
-        text: Word,
+        pattern: Box<Word>,
+        text: Box<Word>,
     },
     /// `${x^}`, `${x^^}`, `${x,}`, `${x,,}`, `${x~}`, and `${x~~}`.
     Case {
@@ -295,17 +296,10 @@ pub enum Kind {
     Simple(Simple),
     Brace(List),
     Subshell(List),
-    For {
-        name: Bytes,
-        /// Without words it runs over the positional parameters.
-        words: Option<Vec<Word>>,
-        body: List,
-        /// `select`, which asks for each word.
-        menu: bool,
-    },
+    For(Box<For>),
     /// `for ((first; condition; step))`.
     Count {
-        parts: [Vec<Part>; 3],
+        parts: Box<[Vec<Part>; 3]>,
         body: List,
     },
     /// `((expression))`.
@@ -334,7 +328,17 @@ pub enum Kind {
         /// here-documents can follow it.
         source: Rc<RefCell<Bytes>>,
     },
-    Test(Condition),
+    Test(Box<Condition>),
+}
+
+#[derive(Debug)]
+pub struct For {
+    pub name: Bytes,
+    /// Without words it runs over the positional parameters.
+    pub words: Option<Vec<Word>>,
+    pub body: List,
+    /// `select`, which asks for each word.
+    pub menu: bool,
 }
 
 /// What `[[ ... ]]` decides.
@@ -438,10 +442,8 @@ impl Redirect {
                 Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => true,
                 Part::Double(parts) => plain(parts),
                 Part::Varying(_) => false,
-                Part::Param(_) | Part::Command(_) | Part::Late { .. } | Part::Arith(_) => false,
-                Part::Brace(_) | Part::Process { .. } | Part::Raw(_) | Part::Unparsed { .. } => {
-                    false
-                }
+                Part::Param(_) | Part::Command(_) | Part::Late(_) | Part::Arith(_) => false,
+                Part::Brace(_) | Part::Process { .. } | Part::Raw(_) | Part::Unparsed(_) => false,
             })
         }
         if self.variable.is_some() {

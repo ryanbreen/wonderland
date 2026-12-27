@@ -59,7 +59,10 @@ Debian package bashdb installs, with
 .B extdebug
 on.
 .B "\-O extdebug"
-does the same. Without the file there is a warning.
+does the same. Without the file there is a warning. A shell that takes its commands from a
+prompt only has
+.B extdebug
+on.
 .TP
 .BI \-O " NAME"
 Turn on an option of
@@ -133,7 +136,7 @@ and
 .BR pwd ,
 .B \-t
 .RB ( onecmd )
-to end after one command,
+to end after one command, and an empty line is one,
 .B \-k
 .RB ( keyword )
 to take every NAME=VALUE among the arguments of a command as an assignment in front of
@@ -162,6 +165,14 @@ it stays the other user, until
 .BR "set +p" ,
 and a login shell that is still the other user when it ends runs no logout files. The
 original runs those with the rights of the other user.
+.PP
+With
+.B \-m
+but no terminal, the shell says so and starts without job control. There,
+.B "set \-m"
+still turns it on. At a prompt,
+.B +m
+has no effect as an option of the shell.
 .SH VARIABLES
 .TP
 .BR NAME=(...) ", " NAME[SUBSCRIPT]=VALUE
@@ -1008,7 +1019,9 @@ A shell at a prompt keeps its commands, and reads and writes them in the file
 .BR HISTFILE ,
 which is .bash_history in the home directory unless the variable is set or unset.
 .B "set \-o history"
-does the same for a script.
+does the same for a script, and for a shell that starts with
+.BR "+o history" ,
+if the variable is set.
 .TP
 .BR HISTSIZE ", " HISTFILESIZE
 How many commands to keep, and how many lines in the file: 500 and the same number. A

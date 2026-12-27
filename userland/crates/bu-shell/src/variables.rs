@@ -284,7 +284,7 @@ pub struct Item {
 /// value.
 fn runs(parts: &[Part]) -> bool {
     parts.iter().any(|part| match part {
-        Part::Command(_) | Part::Unparsed { .. } | Part::Late { .. } => true,
+        Part::Command(_) | Part::Unparsed(_) | Part::Late(_) => true,
         Part::Process { .. } | Part::Raw(_) => true,
         Part::Double(parts) | Part::Arith(parts) => runs(parts),
         Part::Varying(text) => runs(&text.parts),
@@ -292,8 +292,10 @@ fn runs(parts: &[Part]) -> bool {
             let hides = matches!(&param.name, Name::Element(_, subscript) if runs(subscript));
             hides || !matches!(param.op, Op::Value)
         }
-        Part::Brace(Brace::List(words)) => words.iter().any(|parts| runs(parts)),
-        Part::Brace(Brace::Numbers { .. } | Brace::Letters { .. }) => false,
+        Part::Brace(brace) => match &**brace {
+            Brace::List(words) => words.iter().any(|parts| runs(parts)),
+            Brace::Numbers { .. } | Brace::Letters { .. } => false,
+        },
         Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => false,
     })
 }

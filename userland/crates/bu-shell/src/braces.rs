@@ -88,7 +88,7 @@ fn range(
     while start < end {
         if let Some(pair) = pairs[start].as_ref().filter(|_| depth < MOST_LEVELS) {
             if let Some(brace) = sequence(&pieces[start + 1..pair.end]) {
-                parts.push(Part::Brace(brace));
+                parts.push(Part::Brace(brace.into()));
                 start = pair.end + 1;
                 continue;
             }
@@ -99,7 +99,7 @@ fn range(
                     list.push(range(pieces, pairs, from, to, depth + 1));
                     from = to + 1;
                 }
-                parts.push(Part::Brace(Brace::List(list)));
+                parts.push(Part::Brace(Brace::List(list).into()));
                 start = pair.end + 1;
                 continue;
             }
@@ -255,8 +255,10 @@ fn lengthen(made: Vec<Made<'_>>) -> Vec<Made<'_>> {
 /// Call `each` with every word that the braces of a word make, in order.
 pub fn expand<E>(word: &Word, mut each: impl FnMut(&[&Part]) -> Result<(), E>) -> Result<(), E> {
     // The usual loop over numbers needs no list of them all.
-    if let [Part::Brace(brace @ (Brace::Numbers { .. } | Brace::Letters { .. }))] = &word.0[..] {
-        return texts(brace, |text| each(&[&Part::Lit(text)]));
+    if let [Part::Brace(brace)] = &word.0[..] {
+        if !matches!(**brace, Brace::List(_)) {
+            return texts(brace, |text| each(&[&Part::Lit(text)]));
+        }
     }
     for made in words(&word.0) {
         let made = lengthen(made);
@@ -312,7 +314,7 @@ fn words(parts: &[Part]) -> Vec<Vec<Made<'_>>> {
             continue;
         };
         let mut choices = Vec::new();
-        if let Brace::List(list) = brace {
+        if let Brace::List(list) = &**brace {
             choices.extend(list.iter().flat_map(|parts| self::words(parts)));
         } else {
             let _ = texts(brace, |text| {

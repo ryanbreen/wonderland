@@ -290,9 +290,17 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         control: false,
         own: shell.bash,
     });
-    if monitor.unwrap_or(shell.interactive) {
-        let on = shell.start_control();
-        if !on && shell.bash && shell.interactive {
+    // bash controls jobs at a prompt whatever `+m` says before it.
+    let always = shell.bash && shell.interactive;
+    shell.jobs.quiet &= !always;
+    if always || monitor.unwrap_or(shell.interactive) {
+        let mut on = shell.start_control();
+        if on && shell.bash && !shell.has_terminal() {
+            // Only `set -m` controls jobs without one.
+            shell.stop_control();
+            on = false;
+        }
+        if !on && shell.bash {
             let group = match bu_sys::shell::own_group() {
                 0 => -1,
                 own if own.unsigned_abs() == std::process::id() => -1,
@@ -317,7 +325,12 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     let mut ready = shell.run_startup_files(startup, login, named_sh);
     shell.starting = false;
     if ready.is_continue() && (startup.debugger || shell.toggles.is(Toggle::ExtDebug)) {
-        ready = shell.run_debugger();
+        // A debugger is there for a script, not for a prompt.
+        if shell.interactive && input.is_stdin() {
+            shell.toggles.set(Toggle::ExtDebug, true);
+        } else {
+            ready = shell.run_debugger();
+        }
     }
     if shell.toggles.is(Toggle::Restricted) {
         shell.restrict();
@@ -330,6 +343,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     }
     if shell.bash && shell.option(Opt::History) {
         shell.load_history();
+        shell.name_history();
     }
     let pretty = startup.pretty && !has(b'c');
     if pretty && shell.interactive {
@@ -394,7 +408,7 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
             1
         };
         entries = shell.entries;
-        if shell.ignored_ends() >= ends && bu_sys::isatty_fd(0) {
+        if shell.ignored_ends() >= ends && (shell.bash || bu_sys::isatty_fd(0)) {
             let login = shell.bash && shell.toggles.is(Toggle::LoginShell);
             let word = if login { "logout" } else { "exit" };
             shell.error_text(format!("Use \"{word}\" to leave the shell.\n").as_bytes());
