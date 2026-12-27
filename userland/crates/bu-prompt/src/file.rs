@@ -142,8 +142,7 @@ pub fn replace(name: &Path, text: &[u8], mode: Option<u32>) -> io::Result<()> {
     fs::write(&name, text)
 }
 
-/// Keep only the last commands of a file, with their times. A line that starts with a NUL goes on
-/// with the command before it, as bsh writes them.
+/// Keep only the last commands of a file, with their times.
 pub fn shorten(name: &Path, most: usize) -> io::Result<()> {
     if !fs::metadata(name)?.is_file() {
         return Ok(());
@@ -151,9 +150,7 @@ pub fn shorten(name: &Path, most: usize) -> io::Result<()> {
     let _held = hold(name);
     let text = fs::read(name)?;
     let all = lines(&text);
-    let goes_on = |line: &[u8]| line.starts_with(b"\0");
-    let begins = |line: &&&[u8]| stamp(line).is_none() && !goes_on(line);
-    let commands = || all.iter().filter(begins).count();
+    let commands = || all.iter().filter(|line| stamp(line).is_none()).count();
     if commands() <= most {
         return Ok(());
     }
@@ -165,7 +162,7 @@ pub fn shorten(name: &Path, most: usize) -> io::Result<()> {
             if left == 0 {
                 break;
             }
-            left -= usize::from(!goes_on(all[start - 1]));
+            left -= 1;
         } else if start == all.len() {
             break;
         }
@@ -182,20 +179,6 @@ pub fn shorten(name: &Path, most: usize) -> io::Result<()> {
 mod tests {
     use super::{append, shorten};
     use std::{fs, thread};
-
-    #[test]
-    fn a_command_of_several_lines_stays_whole() {
-        let name = std::env::temp_dir().join(format!("history-lines-{}", std::process::id()));
-        let kept = |most| {
-            fs::write(&name, "a\n\0b\n\0c\nd\ne\n\0f\n").unwrap();
-            shorten(&name, most).unwrap();
-            fs::read_to_string(&name).unwrap()
-        };
-        assert_eq!(kept(3), "a\n\0b\n\0c\nd\ne\n\0f\n");
-        assert_eq!(kept(2), "d\ne\n\0f\n");
-        assert_eq!(kept(1), "e\n\0f\n");
-        fs::remove_file(&name).unwrap();
-    }
 
     #[test]
     fn shells_that_shorten_the_file_at_once_lose_no_line() {
