@@ -250,6 +250,7 @@ impl Reader {
                 let rest = after_signal(None, pastes, || std::mem::replace(&mut seen, true))?;
                 signals.clear();
                 drawing.editor.drop_paste();
+                paste.clear();
                 self.ahead = rest.into();
                 match signals.answer() {
                     // The line goes on below.

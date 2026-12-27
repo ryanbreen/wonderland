@@ -827,6 +827,10 @@ impl Session {
                     _ => (),
                 }
                 Next::Go
+            } else if key == Key::Byte(12) {
+                self.meta = false;
+                screen.screen.invalidate();
+                Next::Go
             } else {
                 self.press(key, &sizes)
             };

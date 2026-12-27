@@ -38,6 +38,9 @@ Go to a position, which is hexadecimal. With \-s, Enter goes to a sector by its 
 .B Esc L
 Show the page that starts at the cursor.
 .TP
+.B Ctrl\-L
+Draw the screen again.
+.TP
 .B /, Ctrl\-S, Ctrl\-R
 Search forward, or backward with Ctrl\-R, which goes to the last byte of a match. The prompt
 holds what was sought before, for Enter to take again. Hexadecimal digits can have blanks
@@ -55,7 +58,8 @@ Write the copied bytes over those from the cursor on. They can go past the end o
 and into another file that F3 opened.
 .TP
 .B Esc Y, F11
-Write the copied bytes to a file of their own.
+Write the copied bytes to a file of their own. A file that exists keeps its owner and its
+permissions, and after an error it is as it was.
 .TP
 .B Esc I, F12
 Fill the region with hexadecimal digits, or with text in the text, again and again up to its

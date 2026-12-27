@@ -21,6 +21,9 @@ impl Changes {
     pub(super) fn is_empty(&self) -> bool {
         self.count == 0
     }
+    pub(super) fn len(&self) -> usize {
+        self.count
+    }
     pub(super) fn contains(&self, at: u64) -> bool {
         let (page, i) = place(at);
         let page = self.pages.get(&page);

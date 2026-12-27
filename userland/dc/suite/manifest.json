@@ -182,7 +182,8 @@
     {"id": "negative-zero", "argv": ["-e", "2k _.001 3^p 0+p _.001 3^d*p [[less]p]sl 0 _.001 3^<l _.001 3^0<l 1 _1000/p"], "source": "gnu"},
     {"id": "interrupt", "argv": [], "source": "gnu", "steps": [{"send": "[go]n[lax]dsax [on]p\n"}, {"wait": "go", "row": 2, "any_col": true}, {"send": "\u0003"}, {"wait": "on", "row": 2, "any_col": true}, {"send": "q\n"}, {"exit": true}], "env": {"TERM": "linux"}},
     {"id": "register-only-read", "argv": ["-e", "la La f c 1Sb Lb lb Lb f c 1 0:d Ld 0;d f"], "source": "gnu"},
-    {"id": "ask-in-a-line", "argv": [], "source": "gnu", "steps": [{"send": "2?3+p\r"}, {"wait": "2?3+p", "row": 1, "any_col": true}, {"send": "7\r"}, {"wait": "5", "row": 3, "col": 1}, {"send": "p q\r"}, {"exit": true}], "env": {"TERM": "linux"}}
+    {"id": "ask-in-a-line", "argv": [], "source": "gnu", "steps": [{"send": "2?3+p\r"}, {"wait": "2?3+p", "row": 1, "any_col": true}, {"send": "7\r"}, {"wait": "5", "row": 3, "col": 1}, {"send": "p q\r"}, {"exit": true}], "env": {"TERM": "linux"}},
+    {"id": "ask-at-the-end", "argv": ["-", "f"], "source": "gnu", "fixture": "two-lines", "steps": [{"send": "?\r"}, {"wait": "?", "row": 1, "any_col": true}, {"send": "\u0004"}, {"exit": true}], "env": {"TERM": "linux"}}
   ],
   "provenance": "GNU via bcapture. Corpus uses Python Random(417), 32 triples from [1,999], [1,39], [1,9], in order. Each evaluates (x*y+z)/z at scale 4."
 }

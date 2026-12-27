@@ -1,6 +1,6 @@
 use super::{
     editor::{self, Editor, Progress},
-    view,
+    region, view,
 };
 use std::{
     fs::File,
@@ -121,6 +121,33 @@ fn edits_and_searches_past_four_gibibytes() {
     let mut saved = [0; 8];
     std::os::unix::fs::FileExt::read_exact_at(&f, &mut saved, at - 1).unwrap();
     assert_eq!(&saved, b"\0needle\0");
+}
+
+#[test]
+fn every_other_byte_is_saved() {
+    let f = file(&[0; 300_000]);
+    let mut editor = Editor::new(f.try_clone().unwrap()).unwrap();
+    editor.seek(1);
+    let new = [0xff, 0].repeat(150_000);
+    assert!(editor.put_all(&new).unwrap());
+    editor.save().unwrap();
+    assert_eq!(contents(&f), [&[0], &new[..]].concat());
+}
+
+#[test]
+fn a_file_that_is_written_over_keeps_its_permissions() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let folder = std::env::temp_dir().join(format!("hexedit-region-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let path = folder.join("private");
+    std::fs::write(&path, b"a long secret").unwrap();
+    std::fs::set_permissions(&path, PermissionsExt::from_mode(0o600)).unwrap();
+    let before = path.metadata().unwrap();
+    region::write(&path, b"new", &file(b"")).unwrap();
+    let after = path.metadata().unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    assert_eq!((before.ino(), before.mode()), (after.ino(), after.mode()));
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]

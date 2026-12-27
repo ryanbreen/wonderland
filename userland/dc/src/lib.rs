@@ -88,7 +88,7 @@ struct Machine {
     limit: usize,
     /// How many times Ctrl-C had come before this line from a terminal began.
     interrupts: Option<u32>,
-    /// Whether a terminal had no line for ?, which ends the program after this one.
+    /// Whether a terminal had no line for ?, which ends that input after this line.
     ended: bool,
 }
 // Unlike bc, dc accumulates even digits larger than the current radix.
@@ -347,7 +347,7 @@ impl Machine {
                 sigaction(SIGINT, Some(&was), None).map_err(|e| file_error(&e))?;
                 self.interrupts = None;
             }
-            if quit || self.ended {
+            if quit || std::mem::take(&mut self.ended) {
                 return Ok(quit);
             }
         }

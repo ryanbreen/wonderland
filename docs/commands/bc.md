@@ -27,7 +27,7 @@ bc [OPTION]... [FILE]...
 
 Read the files in order, then standard input. Enter an expression to print its value. Set scale for fractional division and ibase and obase for input and output bases. Use define for functions and quit to end the session.
 
-`read()` takes one number from standard input, and the character that ends it. What is on the rest of the line is for the next `read()`. At the end of the input it gives 0.
+`read()` takes one number from standard input, and the character that ends it. What is on the rest of the line is for the next `read()`. At the end of the input it gives 0. All lines of a paste are the program, as in the original, so a `read()` in one waits for a number that is typed.
 
 At a terminal, a line that is typed can be edited, with the keys of bash and the settings of the user's `.inputrc`: the arrows move in it and bring back the lines of this session, and `Ctrl-R` searches them. Tab completes nothing.
 

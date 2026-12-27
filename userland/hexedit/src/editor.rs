@@ -273,10 +273,26 @@ impl Editor {
             }
         }
         self.wanted = 0;
-        write(&self.file, &self.changes, self.saved, self.len)?;
+        let changes = std::mem::take(&mut self.changes);
+        let old = self.replaced(&changes);
+        self.changes = changes;
+        let old = old?;
+        self.wanted = 0;
+        write(&self.file, &self.changes, &old, self.saved, self.len)?;
         self.saved = self.len;
         self.changes.clear();
         Ok(())
+    }
+    /// The bytes of the file that the changes replace, one for each. All of them are in memory
+    /// before anything is written, so that a lack of memory cannot stop a save halfway.
+    fn replaced(&mut self, changes: &Changes) -> io::Result<Vec<u8>> {
+        let mut old = Vec::new();
+        old.try_reserve_exact(changes.len())?;
+        for (at, _) in changes.range(0, self.saved) {
+            let byte = self.original(at, 1)?.first();
+            old.push(*byte.ok_or(io::ErrorKind::UnexpectedEof)?);
+        }
+        Ok(old)
     }
     pub(super) fn search(&self, needle: Vec<u8>, reverse: bool) -> Search {
         // A search backward goes to the last byte of a match, so that the next one
@@ -338,45 +354,63 @@ impl Editor {
     }
 }
 /// Write the changes to a file. What makes it longer comes first, since a full disk shows
-/// there. An error puts back the bytes that were replaced, and the length.
-fn write(file: &File, changes: &Changes, saved: u64, len: u64) -> io::Result<()> {
-    let mut old = Vec::new();
+/// there. An error puts back the `old` bytes that were replaced, and the length.
+fn write(file: &File, changes: &Changes, old: &[u8], saved: u64, len: u64) -> io::Result<()> {
+    let mut tried = 0;
     let mut result = runs(changes.range(saved, len), |at, new| {
         file.write_all_at(new, at)
     });
     if result.is_ok() {
         result = runs(changes.range(0, saved), |at, new| {
-            let mut bytes = vec![0; new.len()];
-            file.read_exact_at(&mut bytes, at)?;
-            old.push((at, bytes));
+            tried += new.len();
             file.write_all_at(new, at)
         });
     }
     let Err(error) = result else {
         return Ok(());
     };
+    // The same runs again, up to the one that failed.
+    let mut rest = &old[..tried];
     let mut back = Ok(());
-    for (at, bytes) in old {
-        back = back.and(file.write_all_at(&bytes, at));
-    }
+    let _ = runs(changes.range(0, saved), |at, new| {
+        let (bytes, later) = rest.split_at(new.len().min(rest.len()));
+        rest = later;
+        let result = put_back(file, at, bytes);
+        back = std::mem::replace(&mut back, Ok(())).and(result);
+        Ok(())
+    });
     if len > saved {
         back = back.and(file.set_len(saved));
     }
-    match back {
-        Ok(()) => Err(error),
-        Err(_) => {
-            let error = bu_diag::file_error(&error);
-            let text = format!("{error}, and the old bytes could not be put back");
-            Err(io::Error::other(text))
-        }
+    Err(failure(error, back))
+}
+/// The error of a write, and whether what it left could be put right.
+pub(super) fn failure(error: io::Error, back: io::Result<()>) -> io::Error {
+    if back.is_ok() {
+        return error;
     }
+    let error = bu_diag::file_error(&error);
+    io::Error::other(format!("{error}, and the old bytes could not be put back"))
+}
+/// Write old bytes again. Where that is no more possible than the new ones were, they may still
+/// be there.
+pub(super) fn put_back(file: &File, at: u64, old: &[u8]) -> io::Result<()> {
+    file.write_all_at(old, at).or_else(|error| {
+        let mut now = vec![0; old.len()];
+        file.read_exact_at(&mut now, at)?;
+        if now == old {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    })
 }
 /// Call `each` with the bytes that follow one another, at most a piece at a time.
 fn runs(
     changes: impl Iterator<Item = (u64, u8)>,
     mut each: impl FnMut(u64, &[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut run = Vec::new();
+    let mut run = Vec::with_capacity(PIECE);
     let mut next = 0;
     for (at, b) in changes {
         if !run.is_empty() && (at != next || run.len() == PIECE) {

@@ -49,6 +49,9 @@ A key after Esc can also be typed with Alt.
 - **`Esc L`**\
   Show the page that starts at the cursor.
 
+- **`Ctrl-L`**\
+  Draw the screen again.
+
 - **`/`**, **`Ctrl-S`**, **`Ctrl-R`**\
   Search forward, or backward with `Ctrl-R`, which goes to the last byte of a match. The prompt holds what was sought before, for Enter to take again. Hexadecimal digits can have blanks between them. In the prompt, Tab changes the format. Any key stops a long search.
 
@@ -62,7 +65,7 @@ A key after Esc can also be typed with Alt.
   Write the copied bytes over those from the cursor on. They can go past the end of the file, and into another file that F3 opened.
 
 - **`Esc Y`**, **`F11`**\
-  Write the copied bytes to a file of their own.
+  Write the copied bytes to a file of their own. A file that exists keeps its owner and its permissions, and after an error it is as it was.
 
 - **`Esc I`**, **`F12`**\
   Fill the region with hexadecimal digits, or with text in the text, again and again up to its end. One digit alone is a byte.
