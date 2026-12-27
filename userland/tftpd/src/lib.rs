@@ -19,7 +19,7 @@ use std::{
     path::{Path, PathBuf},
     process::{ExitCode, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU8, Ordering},
         Arc, Mutex,
     },
     thread::JoinHandle,
@@ -260,11 +260,16 @@ fn inherited() -> io::Result<UdpSocket> {
         .map(UdpSocket::from)
 }
 
+/// How many transfers there can be, and how many of them for one address. The rest is for the
+/// others, whatever that address does.
+const PLACES: usize = 64;
+const SAME: usize = 48;
+
 // RFC 1350 §4. The peer confirms receipt of our chosen TID with
 // its first valid response. That response competes with eviction.
 struct Worker {
     peer: std::net::IpAddr,
-    claimed: Arc<AtomicBool>,
+    state: Arc<AtomicU8>,
     wake: io::PipeWriter,
     thread: JoinHandle<()>,
 }
@@ -272,14 +277,19 @@ struct Worker {
 fn admit(workers: &mut Vec<Worker>, peer: SocketAddr) -> bool {
     workers.retain(|w| !w.thread.is_finished());
     // Leave room for another address even if this one completes handshakes.
-    let same = workers.iter().filter(|w| w.peer == peer.ip()).count() >= 7;
-    if workers.len() < 8 && !same {
+    let same = workers.iter().filter(|w| w.peer == peer.ip()).count() >= SAME;
+    if workers.len() < PLACES && !same {
         return true;
     }
-    let Some(index) = workers
-        .iter()
-        .position(|w| (!same || w.peer == peer.ip()) && !w.claimed.swap(true, Ordering::AcqRel))
-    else {
+    let take = |from| {
+        workers.iter().position(|w| {
+            (!same || w.peer == peer.ip())
+                && w.state
+                    .compare_exchange(from, wire::TAKEN, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+        })
+    };
+    let Some(index) = take(wire::OPEN).or_else(|| take(wire::QUIET)) else {
         return false;
     };
     let old = workers.remove(index);
@@ -472,11 +482,12 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         }
     }
     let local = listener.local_addr()?;
-    let directories = open_exports(&parsed.operands, value("user"), secure)?;
+    let directories = open_exports(&parsed.operands, value("user"), secure);
     // A message can change the working directory, from which a folder can have its name.
     if let Some(text) = unwritten {
         log.write(ERROR, text.as_bytes());
     }
+    let directories = directories?;
     let (create, permissive) = (has("create"), has("permissive"));
     // New files are for everybody, unless the options say otherwise.
     if let Some(mask) = umask.or((create && !permissive).then_some(0)) {
@@ -507,16 +518,16 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         if wire::asks(&packet[..n]) && admit(&mut workers, peer) {
             let service = Arc::clone(&service);
             let (cancel, wake) = io::pipe()?;
-            let claimed = Arc::new(AtomicBool::new(false));
-            let claim = claimed.clone();
+            let state = Arc::new(AtomicU8::new(wire::OPEN));
+            let own = state.clone();
             let thread = std::thread::Builder::new().spawn(move || {
-                if let Err(e) = wire::serve(&service, local, peer, &packet[..n], cancel, &claim) {
+                if let Err(e) = wire::serve(&service, local, peer, &packet[..n], cancel, &own) {
                     service.log.write(ERROR, bu_diag::file_error(&e).as_bytes());
                 }
             })?;
             workers.push(Worker {
                 peer: peer.ip(),
-                claimed,
+                state,
                 wake,
                 thread,
             });

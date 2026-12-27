@@ -490,3 +490,16 @@ new tick = 10000  freq = 5860679
     let call = "modes 0x4002 offset 0 frequency 5860679 status 0 tick 10000";
     assert_eq!(fake.calls, [call]);
 }
+
+#[test]
+fn a_line_that_was_cut_short_costs_only_itself() {
+    let path = std::env::temp_dir().join(format!("adjtimex-log-{}", std::process::id()));
+    std::fs::write(&path, "whole\ncut sh").unwrap();
+    let mut machine = Machine::default();
+    for line in ["", "one\n", "two\n"] {
+        Host::append(&mut machine, &path, line).unwrap();
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(text, "whole\ncut sh\none\ntwo\n");
+}

@@ -305,6 +305,17 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
         files.pop_front()
     } {
         explain(&[b"processing: ", path.as_os_str().as_bytes(), b"\n"])?;
+        // A job can remove one that comes after it.
+        if let Err(e) = fs::metadata(&path) {
+            let mut err = bu_sys::messages().lock();
+            let name = path.as_os_str().as_bytes();
+            err.write_all(&[b"run-parts: failed to stat component ", name].concat())?;
+            writeln!(err, ": {}", bu_diag::file_error(&e))?;
+            if has("exit-on-error") {
+                return Ok(1);
+            }
+            continue;
+        }
         let runs = || bu_sys::check_access(path.as_os_str().as_bytes(), 1).is_ok();
         if !path.is_file() || !has("list") && !runs() {
             continue;

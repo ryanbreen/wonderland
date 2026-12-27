@@ -206,19 +206,24 @@ impl<'t> Text<'t> {
         self.at += n;
         &tail[..n]
     }
-    /// The lines up to endscript, after a newline, as the shell gets them.
+    /// The lines up to endscript, as the shell gets them. The first one can stand beside the
+    /// directive, and what follows endscript on its line belongs to the block.
     fn script(&mut self) -> Option<Vec<u8>> {
-        self.rest();
-        let mut out = b"\n".to_vec();
-        while self.step().is_some() {
+        const END: &[u8] = b"endscript";
+        let mut out = Vec::new();
+        loop {
+            let at = self.at;
             let line = self.rest();
-            if line.trim_ascii() == b"endscript" {
+            let blanks = line.len() - line.trim_ascii_start().len();
+            let after = line[blanks..].strip_prefix(END);
+            if after.is_some_and(|rest| !rest.first().is_some_and(u8::is_ascii_alphanumeric)) {
+                self.at = at + blanks + END.len();
                 return Some(out);
             }
             out.extend(line);
             out.push(b'\n');
+            self.step()?;
         }
-        None
     }
     /// Go to the end of a block whose rules do not count.
     fn leave(&mut self) {
@@ -727,11 +732,15 @@ impl<'a> Reader<'a> {
                 // So it does for each folder on the way that is not there.
                 let mut way: Vec<_> = dir.ancestors().collect();
                 way.reverse();
+                // Whoever gets one of them could put a link in the place of the next, so none
+                // is given away before the last is there.
                 let made = way
                     .into_iter()
                     .filter(|d| !d.as_os_str().is_empty())
                     .filter(|d| fs::metadata(d).is_err_and(|e| e.kind() == io::ErrorKind::NotFound))
-                    .try_for_each(|d| make(d, mode, o));
+                    .map(|d| make(d).map(|f| (d, f)))
+                    .collect::<Outcome<Vec<_>>>()
+                    .and_then(|made| made.iter().rev().try_for_each(|(d, f)| give(d, f, mode, o)));
                 leave(before).map_err(|e| format!("error switching back: {}", why(&e)))?;
                 made?;
                 fs::metadata(&dir).map_err(wrong)?
@@ -1004,7 +1013,8 @@ fn home(path: Vec<u8>) -> Vec<u8> {
         _ => path,
     }
 }
-fn make(dir: &Path, mode: u32, o: Owner) -> Outcome<()> {
+/// Make a folder for this process alone.
+fn make(dir: &Path) -> Outcome<File> {
     let open = || {
         fs::DirBuilder::new().mode(0o700).create(dir)?;
         File::options()
@@ -1012,13 +1022,15 @@ fn make(dir: &Path, mode: u32, o: Owner) -> Outcome<()> {
             .custom_flags((bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::DIRECTORY) as i32)
             .open(dir)
     };
+    open().map_err(|e: io::Error| format!("error creating {}: {}", dir.display(), why(&e)))
+}
+fn give(dir: &Path, f: &File, mode: u32, o: Owner) -> Outcome<()> {
     let name = dir.display();
     let wrong = |what: String| move |e: io::Error| format!("error {what}: {}", why(&e));
-    let f = open().map_err(wrong(format!("creating {name}")))?;
     if o.uid.is_some() || o.gid.is_some() {
         let id = |n: Option<u32>| n.map_or("-1".to_owned(), |n| n.to_string());
         let owner = format!("uid {} and gid {}", id(o.uid), id(o.gid));
-        std::os::unix::fs::fchown(&f, o.uid, o.gid)
+        std::os::unix::fs::fchown(f, o.uid, o.gid)
             .map_err(wrong(format!("setting owner of {name} to {owner}")))?;
     }
     f.set_permissions(fs::Permissions::from_mode(mode))

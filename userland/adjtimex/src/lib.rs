@@ -83,11 +83,25 @@ impl Host for Machine {
         Ok((sample.offset as f64 / 1e9, delay as f64 / 2e9))
     }
     fn append(&mut self, path: &Path, text: &str) -> io::Result<()> {
-        let mut file = std::fs::File::options()
-            .append(true)
-            .create(true)
-            .open(path)?;
-        file.write_all(text.as_bytes())
+        use std::os::unix::fs::FileExt;
+        let mut options = std::fs::File::options();
+        options.append(true).create(true);
+        let mut file = options.open(path)?;
+        let known = file.metadata()?;
+        if text.is_empty() || !known.is_file() {
+            return file.write_all(text.as_bytes());
+        }
+        // A line that a crash cut short would take this one with it.
+        let end = known.len();
+        let mut last = [b'\n'];
+        if let Some(at) = end.checked_sub(1) {
+            std::fs::File::open(path)?.read_exact_at(&mut last, at)?;
+        }
+        let start = if last == [b'\n'] { "" } else { "\n" };
+        file.write_all(format!("{start}{text}").as_bytes())
+            .inspect_err(|_| {
+                let _ = file.set_len(end);
+            })
     }
 }
 
@@ -351,12 +365,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let (mut host, stdin) = (Machine::default(), io::stdin());
-    let done = start(
-        &args,
-        &mut host,
-        &mut stdin.lock(),
-        &mut bu_sys::stdout(),
-    );
+    let done = start(&args, &mut host, &mut stdin.lock(), &mut bu_sys::stdout());
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
