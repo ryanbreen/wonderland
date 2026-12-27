@@ -104,6 +104,9 @@ impl Progress {
     /// The records that an archive that grows was read for count up to here. The end marker
     /// can go on in one more, which GNU tar does not read.
     pub(super) fn found_end(&self, size: u64) {
+        if self.before.get().is_some() {
+            return;
+        }
         self.before.set(Some(self.bytes.get().div_ceil(size)));
         self.next.set(u64::MAX);
     }
@@ -111,9 +114,7 @@ impl Progress {
     /// The totals count what is written from `end`, in whole records, from the one that holds
     /// it. The checkpoints count on.
     pub(super) fn append(&self, end: u64, size: u64) {
-        if self.before.get().is_none() {
-            self.found_end(size);
-        }
+        self.found_end(size);
         self.bytes.set(end % size);
         self.skipped.set(0);
         self.next.set(0);

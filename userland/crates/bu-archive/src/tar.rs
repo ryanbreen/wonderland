@@ -596,6 +596,11 @@ fn scan(
     // POSIX pax extended header precedence. A later global record
     // changes defaults. Apply this member's local keys last.
     let rules = &o.metadata.pax;
+    let ended = || {
+        if matches!(o.op, b'r' | b'u' | b'A') {
+            o.progress.found_end(o.blocking.size as u64);
+        }
+    };
     if r.pos == 0 && !rules.global.is_empty() {
         global.parse(&rules.global, None, None)?;
     }
@@ -611,6 +616,7 @@ fn scan(
                     && r.pos == start
                     && budget == EXT_LIMIT =>
             {
+                ended();
                 o.marker(start / 512, "End of File")?;
                 // GNU tar 1.35, eof capture. EOF at a member boundary
                 // differs from a short header, payload, or extension.
@@ -633,6 +639,7 @@ fn scan(
             if o.blocking.ignore_zeros {
                 continue;
             }
+            ended();
             match block(r) {
                 Ok(next) if next == [0; 512] => {}
                 Ok(_) => o.lone_zero(position / 512),

@@ -37,6 +37,16 @@ Each input keeps its own end marker, so a normal listing stops at the end
 of the first appended archive. Append one archive per invocation to keep
 all members visible to a normal reader. Skip sources without a complete
 first header or zero block, report their names, and exit with status 2.
+.IP
+What
+.BR \-A ,
+.BR \-r ,
+or
+.B \-u
+adds replaces the end marker, and what follows it. When there is nothing to add, as when no
+source can be read, the archive stays as it is, also what follows its end marker, such as a
+second archive. GNU tar then writes a new end marker over that. The totals and checkpoints
+count that record all the same, as in GNU tar.
 .TP
 .B \-\-delete
 Remove the named members, including earlier copies and descendants.

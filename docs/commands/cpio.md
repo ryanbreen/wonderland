@@ -242,7 +242,7 @@ Copy-in stops behind the last block of an archive on standard input, so that ano
 
 Copy-out leaves out a file that it cannot read, whatever the format. GNU cpio can store such a file with several links as an empty one.
 
-A time stamp before 1970 does not fit the formats, nor does one after February 2106 in newc, crc, bin, and hpbin, or after March 2242 in odc and hpodc. Copy-out says so, and stores the nearest time that fits. GNU cpio stores a wrong one without a word, such as 2106 for a file from 1969.
+A time stamp before 1970 does not fit any format, nor does one after February 2106 in newc, crc, bin, and hpbin, or after March 2242 in the others. In newc, crc, odc, bin, hpbin, and hpodc, copy-out says so, and stores the nearest time that fits. GNU cpio stores a wrong one without a word, such as 2106 for a file from 1969. In tar and ustar, copy-out leaves the file out and says so, and the exit status stays 0, as with GNU cpio.
 
 Copy-pass refuses to copy a file onto itself and leaves it alone. GNU cpio removes the file.
 

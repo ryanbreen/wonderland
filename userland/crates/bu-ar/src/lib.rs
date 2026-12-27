@@ -76,7 +76,7 @@ fn shown(name: &[u8]) -> std::borrow::Cow<'_, [u8]> {
 }
 /// A message in a line of its own. The names in it can have control characters, which would act
 /// on a terminal.
-fn tell(text: &[u8]) -> io::Result<()> {
+pub fn tell(text: &[u8]) -> io::Result<()> {
     let text = bu_quote::shown(text, io::stderr().is_terminal());
     let mut out = bu_sys::messages().lock();
     out.write_all(&[&text[..], b"\n"].concat())

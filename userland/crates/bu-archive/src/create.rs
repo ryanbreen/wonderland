@@ -63,6 +63,8 @@ pub(super) struct Writer<'a, W> {
     record: Vec<u8>,
     /// Room for the headers of a member.
     head: Vec<u8>,
+    /// The headers of the archive, which go in with the first member.
+    opening: Vec<u8>,
 }
 impl<W: Write> Writer<'_, W> {
     pub(super) fn reject(&mut self, err: io::Error) -> Result<()> {
@@ -228,12 +230,15 @@ impl<W: Write> Writer<'_, W> {
                     original
                 };
                 // The file goes into the archive, whether or not its name can be shown.
-                match display::listing(self.o, &e, self.out.pos / 512, name) {
+                let pos = self.out.pos + self.opening.len() as u64;
+                match display::listing(self.o, &e, pos / 512, name) {
                     Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return Err(err),
                     Err(err) => self.remember(err),
                     Ok(()) => {}
                 }
             }
+            let opening = std::mem::take(&mut self.opening);
+            self.out.write_all(&opening)?;
             self.out.write_all(&head)?;
             self.head = head;
             let inventory = e.dumpdir.as_ref().filter(|_| self.format == Format::Gnu);
@@ -863,12 +868,13 @@ pub(super) fn archive(
         waited: 0,
         record: Vec::new(),
         head: Vec::new(),
+        opening: Vec::new(),
     };
     if o.tar {
         writer.record = vec![0; o.blocking.buffer()];
     }
     if o.tar && pos == 0 && (o.volume.label.is_some() || format == Format::Pax) {
-        tar::volume::header(&mut writer.out, o, 1, None)?;
+        tar::volume::header(&mut writer.opening, o, 1, None)?;
     }
     if let Some(backup) = backup {
         backup.scan(o, dest, &mut writer)?;
@@ -910,6 +916,9 @@ pub(super) fn archive(
     }
     let w = &mut writer.out;
     if o.tar {
+        if !previous.hollow {
+            w.write_all(&writer.opening)?;
+        }
         tar::edit::finish(w, o)?
     } else {
         cpio::finish(w, format)?;
@@ -962,6 +971,7 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
         waited: 0,
         record: Vec::new(),
         head: Vec::new(),
+        opening: Vec::new(),
     };
     let mut stack = Vec::new();
     writer.member(&root, root.name(), Some(dev ^ 1), &mut stack, None)?;

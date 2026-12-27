@@ -4,20 +4,25 @@ use super::*;
 use std::{
     collections::BTreeMap,
     fs::{self, File, Metadata, OpenOptions},
-    io::{BufRead, BufReader, Seek, SeekFrom},
+    io::{BufReader, Seek, SeekFrom},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
 };
 
+/// What an archive that grows holds already.
 #[derive(Default)]
-pub(crate) struct Times(BTreeMap<Vec<u8>, (i64, i64)>);
+pub(crate) struct Times {
+    names: BTreeMap<Vec<u8>, (i64, i64)>,
+    /// It starts with its end marker, and more can follow that. A header without a member
+    /// must not go there.
+    pub(crate) hollow: bool,
+}
 impl Times {
     pub(crate) fn holds(&self, name: &[u8]) -> bool {
-        self.0.contains_key(name)
+        self.names.contains_key(name)
     }
 
-
     pub(crate) fn older(&self, name: &[u8], file: &Metadata) -> bool {
-        self.0
+        self.names
             .get(name)
             .is_none_or(|&t| t < (file.mtime(), file.mtime_nsec()))
     }
@@ -30,14 +35,14 @@ impl Times {
         } else {
             (e.mtime.0, 999_999_999)
         };
-        if let Some(t) = self.0.get_mut(&e.name) {
+        if let Some(t) = self.names.get_mut(&e.name) {
             *t = time.max(*t);
         } else {
             // Include ordered-map storage in the extraction metadata budget.
             *budget = budget
                 .checked_sub(128 + e.name.len())
                 .ok_or_else(|| bad("update metadata limit exceeded"))?;
-            self.0.insert(e.name, time);
+            self.names.insert(e.name, time);
         }
         Ok(())
     }
@@ -91,10 +96,6 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
     let mut failure = None;
     loop {
         let mut start = r.pos;
-        let ahead = r.inner.fill_buf()?;
-        if ahead.is_empty() || !o.blocking.ignore_zeros && ahead.starts_with(&[0; 512]) {
-            o.progress.found_end(o.blocking.size as u64);
-        }
         let entry = scan(&mut r, &mut global, &mut failure, o, |range| {
             start = range.end
         })?;
@@ -106,6 +107,7 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
             if start < size && size - start < 512 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
+            times.hollow = start == 0;
             return Ok((start, times));
         };
         e.validate()?;
@@ -113,6 +115,31 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
         if o.op == b'u' {
             times.record(e, &mut budget)?;
         }
+    }
+}
+
+/// The end of an archive that grows. What is written there replaces the end marker, and what
+/// follows it, which can be another archive. So zeros wait for the first other byte. If none
+/// comes, nothing was added, and the file stays as it is.
+struct Tail<'a> {
+    file: &'a mut File,
+    zeros: u64,
+    begun: bool,
+}
+impl Write for Tail<'_> {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        if !self.begun {
+            if data.iter().all(|&b| b == 0) {
+                self.zeros += data.len() as u64;
+                return Ok(data.len());
+            }
+            self.begun = true;
+            zeros(self.file, self.zeros)?;
+        }
+        self.file.write(data)
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.file.flush()
     }
 }
 
@@ -143,10 +170,10 @@ pub(crate) fn operand_error(name: &[u8], message: impl std::fmt::Display) -> Res
     Ok(bad(FAILED))
 }
 
-fn concatenate(o: &Options, dest: Identity, file: &mut File, pos: u64) -> Result<()> {
+fn concatenate(o: &Options, dest: Identity, tail: Tail, pos: u64) -> Result<()> {
     let mut w = Output {
         inner: progress::Records {
-            inner: standard::Sink::new(o, file),
+            inner: standard::Sink::new(o, tail),
             options: o,
         },
         pos,
@@ -390,13 +417,23 @@ pub(crate) fn run(
         return Ok(());
     }
     let dest = (meta.dev(), meta.ino());
-    let (pos, previous) = end(&mut file, o)?;
+    let (pos, previous) = end(&mut file, o).inspect_err(|_| {
+        // The totals are of what was written.
+        o.progress.bytes.set(0);
+        o.progress.skipped.set(0);
+    })?;
     file.seek(SeekFrom::Start(pos))?;
     o.progress.append(pos, o.blocking.size as u64);
+    let tail = Tail {
+        file: &mut file,
+        zeros: 0,
+        // An empty file has nothing to lose, and becomes an archive.
+        begun: meta.len() == 0,
+    };
     if o.op == b'A' {
-        concatenate(o, dest, &mut file, pos)
+        concatenate(o, dest, tail, pos)
     } else {
-        let mut sink = standard::Sink::new(o, &mut file);
+        let mut sink = standard::Sink::new(o, tail);
         create::archive(o, Some(dest), &mut sink, pos, &previous, None, rejected)
     }?;
     if o.verify {

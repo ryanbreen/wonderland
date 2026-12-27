@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 409 of its [429 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 414 of its [430 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -148,6 +148,8 @@ Choose one operation. Creation walks directories recursively. Listing and extrac
 
 - **`-A`**, **`--catenate`**, **`--concatenate`**\
   Append archives in operand order. The destination loses its end marker. Each input keeps its own end marker, so a normal listing stops at the end of the first appended archive. Append one archive per invocation to keep all members visible to a normal reader. Skip sources without a complete first header or zero block, report their names, and exit with status 2.
+
+  What `-A`, `-r`, or `-u` adds replaces the end marker, and what follows it. When there is nothing to add, as when no source can be read, the archive stays as it is, also what follows its end marker, such as a second archive. GNU tar then writes a new end marker over that. The totals and checkpoints count that record all the same, as in GNU tar.
 
 - **`--delete`**\
   Remove the named members, including earlier copies and descendants. With `-f` `-`, read from standard input and write the edited archive to standard output. Editing a named archive needs space for a temporary copy. Try the archive directory first. If permission is denied, use the temporary directory selected by TMPDIR or the system default. Archive edits require uncompressed data.

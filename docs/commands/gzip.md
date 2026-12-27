@@ -41,7 +41,7 @@ For file output, refuse an existing destination unless forced. When standard inp
   Process directory contents, including subdirectories. A file that has the suffix already, or none when decoding, testing, or listing, is passed over without a message, unless `-v` is given. A symbolic link is an error. With `-f`, follow symbolic links to files. Never descend through directory links.
 
 - **`-l`**, **`--list`**\
-  Show sizes, savings, and output names. For a sequence of gzip members, the expanded size describes the last member. With several operands, a line with the totals follows. As in gzip 1.13, a file with other bytes after its last member, zeros too, has no line, and does not count in the totals.
+  Show sizes, savings, and output names. For a sequence of gzip members, the expanded size describes the last member. With several operands, a line with the totals follows, unless all of the files are empty. As in gzip 1.13, a file with other bytes after its last member, zeros too, has no line, and does not count in the totals.
 
 - **`-t`**, **`--test`**\
   Decode without writing the contents. Check stored checksums where present.

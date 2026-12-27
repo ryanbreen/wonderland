@@ -15,7 +15,7 @@ Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [10
 ranlib [-D|-U] [-t] [@FILE] ARCHIVE ...
 ```
 
-Rebuild each archive index with the same writer as ar s. The index associates defined external names with the archive members that supply them.
+Rebuild each archive index with the same writer as ar s. The index associates defined external names with the archive members that supply them. In messages on a terminal, control characters in names appear as backslash escapes.
 
 ## Options
 
