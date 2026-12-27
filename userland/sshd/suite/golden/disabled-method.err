@@ -1,0 +1,2 @@
+Disabled method "password" in AuthenticationMethods list "publickey,password"
+AuthenticationMethods cannot be satisfied by enabled authentication methods

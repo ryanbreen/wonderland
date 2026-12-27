@@ -86,13 +86,10 @@ that made them.
   `--start` says that it is already running when any other one runs, and **`--stop` ends all of
   them**. Use `--pidfile` or `--name` for them. The service scripts are not affected, because
   the servers have their own programs.
-- Our `sshd` has no logins for root, no logins with a password, no PAM, and no X11 forwarding.
-  In this container you are root, so `ssh localhost` needs an account and a key first. It
-  warns about lines in `sshd_config` that ask for one of these, such as `PermitRootLogin yes`.
-  `debian-sshd` has them.
-- `service ssh start` ends without a word and without a server, because Debian's script looks
-  for the name OpenSSH in what `sshd -?` prints. This starts ours:
-  `ssh-keygen -A; mkdir -p /run/sshd; /usr/sbin/sshd`
+- Our `sshd` has no PAM and no X11 forwarding, and warns about the lines in `sshd_config` that
+  ask for them. `debian-sshd` has both. `ssh-keygen -A; service ssh start` starts ours. In this
+  container you are root, who has no password and needs a key to log in: `ssh localhost` works
+  once a public key of yours is in `~/.ssh/authorized_keys`.
 - Our `bash` does not collect the processes that it inherits as the first process of a
   container, and they stay as zombies. Without a command, the image starts Debian's `sh`
   first, which collects them. With one, as in `docker run wonderland-debian bash SCRIPT`,

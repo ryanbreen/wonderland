@@ -9,10 +9,12 @@
 //!   Ed25519 key from the kernel's random pool on the first start that finds none. On a persistent
 //!   install a new key is also kept in the machine state store, from which init restores it into
 //!   each later generation's `/etc/ssh` (`libbreenix::ssh::machine_state`).
-//! - Logins are publickey only, against the files of AuthorizedKeysFile (`access.rs`). There is no
-//!   password login, unknown users are refused, and root does not log in.
-//! - A PTY session is in utmp, wtmp, and lastlog while it runs, and a connection that ends without
-//!   a key the account authorizes is in btmp.
+//! - Logins are held against the files of AuthorizedKeysFile (`access.rs`) and against the
+//!   passwords of the accounts (`password.rs`), in the steps of AuthenticationMethods.
+//! - A PTY session is in utmp, wtmp, and lastlog while it runs. Each wrong password is in btmp, and
+//!   so is a connection that ends without a key the account authorizes.
+//! - The log goes to syslog(3), or to standard error with -e, -E, or no log of the system
+//!   (`journal.rs`).
 //! - A connection has LoginGraceTime to log in, and MaxStartups limits how many can be waiting to
 //!   (`door.rs`), and PerSourcePenalties how soon one can come again after a bad one
 //!   (`penalty.rs`).
@@ -25,11 +27,11 @@ use crate::{
     config::Settings,
     connection::Connection,
     door::{Door, Event, Limits, ENDS},
-    file::Config,
+    file::{address, Config},
+    journal::{self, fault, note},
     keys::{self, Loaded},
     log,
     login::{Ends, Failed, Gate, Login},
-    note,
     penalty::{Cause, Penalties},
     pid::PidFile,
     report,
@@ -39,11 +41,13 @@ use crate::{
 use bu_ssh::{
     algorithms::Family,
     certificate,
-    serve::{self, Server, Terms},
-    Error, Key, Line,
+    log::debug,
+    serve::{self, Server, Signer, Terms},
+    Error, Line,
 };
 use bu_sys::{
     handlers::caught,
+    socket::{self, Setting},
     shell::{self, fork, Fork},
     signal::{self, Sigaction},
     Signal, SignalSet,
@@ -52,28 +56,45 @@ use bu_utmp::session::Store;
 use std::{
     ffi::{CString, OsStr},
     fs::File,
-    io::{self, ErrorKind, PipeWriter, Write},
-    net::{SocketAddr, TcpStream},
+    io::{self, ErrorKind, PipeWriter, Read, Write},
+    net::{Shutdown, SocketAddr, TcpStream},
     os::{
-        fd::AsFd,
-        unix::{ffi::OsStrExt, process::ExitStatusExt},
+        fd::{AsFd, OwnedFd},
+        unix::{ffi::OsStrExt, net::UnixStream, process::ExitStatusExt},
     },
     path::{Path, PathBuf},
     process::{exit, ExitStatus},
-    sync::Arc,
     time::{Duration, Instant},
 };
 
-/// Record a refused connection, which has no terminal.
-fn record_refusal(peer: SocketAddr, user: &str) {
+/// Record a refused connection, which has no terminal. With a reason it is in the log of the
+/// logins too.
+pub fn record_refusal(peer: SocketAddr, user: &str, why: Option<&str>) {
     if bu_sys::user_ids().1 != 0 {
         return;
     }
-    let host = peer.ip().to_string();
+    let host = address(peer.ip());
     let origin = origin("ssh:notty", peer.ip(), &host);
     let records = Store(Path::new("/"));
     if let Err(error) = records.refused(&origin, std::process::id(), user.as_bytes()) {
-        bu_sys::eprintln!("sshd: btmp: {}", bu_diag::file_error(&error));
+        fault!("sshd: btmp: {}", bu_diag::file_error(&error));
+    }
+    if let Some(why) = why {
+        record_login(user, Some(&why.replace(' ', "-")));
+    }
+}
+/// Leave a line in the log of the logins, as su(1) and login(1) do.
+fn record_login(user: &str, refused: Option<&str>) {
+    let record = bu_accounts::session::Record {
+        program: "sshd",
+        user,
+        target: user,
+        tty: "-",
+        refused,
+        cmd: "",
+    };
+    if let Err(why) = bu_accounts::log(Path::new("/"), &record) {
+        fault!("sshd: auth log: {why}");
     }
 }
 
@@ -91,7 +112,7 @@ fn cause(status: ExitStatus) -> Option<Cause> {
 }
 
 /// The host keys, each with a line about it.
-fn prepare(loaded: Loaded) -> Result<Vec<Arc<Key>>, Exit> {
+fn prepare(loaded: Loaded) -> Result<Vec<Signer>, Exit> {
     let mut found = Vec::new();
     let mut names = Vec::new();
     for keys::Key { path, key } in loaded.keys {
@@ -102,7 +123,11 @@ fn prepare(loaded: Loaded) -> Result<Vec<Arc<Key>>, Exit> {
             continue;
         }
         names.push(kind);
-        tell(&key, "loaded");
+        let how = match &key {
+            Signer::Own(_) => "loaded",
+            Signer::Agent(..) => "in the agent",
+        };
+        tell(&key, how);
         found.push(key);
     }
     #[cfg(target_os = "breenix")]
@@ -111,21 +136,21 @@ fn prepare(loaded: Loaded) -> Result<Vec<Arc<Key>>, Exit> {
     }
     Ok(found)
 }
-fn tell(key: &Key, how: &str) {
+fn tell(key: &Signer, how: &str) {
     let public = key.public();
     let (kind, print) = (keys::kind(public), keys::fingerprint(public));
     note!("sshd: host key {kind} {print} ({how})");
 }
 
 /// What this server has for its clients, as the configuration says.
-fn terms(config: &Config, keys: &[(Arc<Key>, Option<Vec<u8>>)]) -> Terms {
+fn terms(config: &Config, keys: &[(Signer, Option<Vec<u8>>)]) -> Terms {
     let list = |name| String::from_utf8_lossy(config.word(name, None)).into_owned();
     let of = |name, ours: &[&'static str]| -> Vec<&'static str> {
         let list = list(name);
         let has = |own: &&str| list.split(',').any(|name| name == *own);
         ours.iter().copied().filter(has).collect()
     };
-    let named = |(key, certificate): &(Arc<Key>, Option<Vec<u8>>)| {
+    let named = |(key, certificate): &(Signer, Option<Vec<u8>>)| {
         let own = (
             key.clone(),
             key.public().to_vec(),
@@ -150,6 +175,10 @@ fn terms(config: &Config, keys: &[(Arc<Key>, Option<Vec<u8>>)]) -> Terms {
         packed: config.says_yes("compression", None),
         limit: (limit > 0).then_some(limit),
         signatures: signatures(config.word("pubkeyacceptedalgorithms", None)),
+        addendum: match config.word("versionaddendum", None) {
+            text if text.eq_ignore_ascii_case(b"none") => Vec::new(),
+            text => text.to_vec(),
+        },
     }
 }
 
@@ -253,12 +282,108 @@ impl Origin {
     }
 }
 
+/// What each connection is served with.
+struct House<'a> {
+    keys: &'a [(Signer, Option<Vec<u8>>)],
+    config: &'a Config,
+    /// This program, which is the SFTP server of a session too.
+    own: &'a Path,
+    /// As in `Settings`.
+    width: usize,
+    /// Whether -d has a person look at the connection, who can take a long time over it.
+    slow: bool,
+}
+/// The host keys with their certificates.
+fn all_keys(config: &Config, loaded: Loaded) -> Result<Vec<(Signer, Option<Vec<u8>>)>, Exit> {
+    let keys = prepare(loaded)?;
+    let certificates = keys::certificates(config, &keys);
+    Ok(keys.into_iter().zip(certificates).collect())
+}
+
+/// Serve the connection that is standard input, as inetd(8) hands it over.
+fn serve_input(settings: &Settings, loaded: Loaded) -> Result<(), Exit> {
+    let said = |error: io::Error| {
+        fault!("sshd: standard input: {}", bu_diag::file_error(&error));
+        Exit(255)
+    };
+    let keys = all_keys(&settings.config, loaded)?;
+    let own = std::env::current_exe();
+    let input = shell::duplicate_owned(io::stdin().as_fd()).map_err(said)?;
+    let socket = TcpStream::from(input);
+    let ends = socket
+        .peer_addr()
+        .and_then(|peer| Ok(Ends { peer, local: socket.local_addr()? }));
+    let (socket, ends) = match ends {
+        Ok(ends) => (socket.into(), ends),
+        Err(_) => (carry(socket.into()).map_err(said)?.into(), Ends::UNKNOWN),
+    };
+    // Nothing may get between what the client reads.
+    let null = File::options().read(true).write(true).open("/dev/null").map_err(said)?;
+    for stdio in 0..if settings.shown { 2 } else { 3 } {
+        bu_sys::launch::redirect(&null.as_fd(), stdio).map_err(said)?;
+    }
+    let house = House {
+        keys: &keys,
+        config: &settings.config,
+        own: own.as_deref().unwrap_or(Path::new("/usr/sbin/sshd")),
+        width: settings.width,
+        slow: settings.debugs > 0,
+    };
+    match serve_client(socket, ends, &house, None) {
+        0 => Ok(()),
+        // The other numbers are for a server that has more than one.
+        _ => Err(Exit(255)),
+    }
+}
+/// The end of a socket for a process that serves what comes from `input` and goes to standard
+/// output. The process that was here carries the bytes, and ends like the other one.
+fn carry(input: OwnedFd) -> io::Result<UnixStream> {
+    let output = shell::duplicate_owned(io::stdout().as_fd())?;
+    let (own, other) = UnixStream::pair()?;
+    let pid = match fork()? {
+        Fork::Child => return Ok(own),
+        Fork::Parent(pid) => pid,
+    };
+    drop(own);
+    let up = other.try_clone()?;
+    std::thread::spawn(move || {
+        pour(File::from(input), &up);
+        let _ = up.shutdown(Shutdown::Write);
+    });
+    pour(&other, File::from(output));
+    // The client can be the first to go.
+    let _ = other.shutdown(Shutdown::Both);
+    let status = loop {
+        match shell::wait(pid, true, false) {
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            ended => break ended?,
+        }
+    };
+    exit(status.and_then(|(_, status)| status.code()).unwrap_or(255))
+}
+
+/// Copy until one end is over. `io::copy` moves bytes from a socket to a pipe in the kernel, where
+/// they waited for more.
+fn pour(mut from: impl Read, mut to: impl Write) {
+    let mut room = vec![0; 64 << 10];
+    loop {
+        match from.read(&mut room) {
+            Ok(0) => return,
+            Ok(size) if to.write_all(&room[..size]).is_err() => return,
+            Err(error) if error.kind() != ErrorKind::Interrupted => return,
+            _ => {}
+        }
+    }
+}
+
 pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     let logged = settings.log.is_some();
-    if logged {
-        // The notes are a part of the log.
-        let _ = bu_sys::launch::redirect(&std::io::stderr(), 1);
+    journal::open(&settings);
+    if settings.handed {
+        return serve_input(&settings, loaded);
     }
+    let debugs = settings.debugs > 0;
+    let width = settings.width;
     let addresses = settings.listen();
     let anywhere = settings.listens_anywhere();
     #[cfg(target_os = "breenix")]
@@ -285,10 +410,8 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     // can wait for the random pool: early clients queue in the backlog
     // rather than being refused. A detaching server prepares the key first,
     // so a refused key fails the command that started it.
-    let keys = prepare(loaded)?;
-    let certificates = keys::certificates(&config, &keys);
-    let keys: Vec<_> = keys.into_iter().zip(certificates).collect();
-    let detaches = !settings.foreground && !leased;
+    let keys = all_keys(&config, loaded)?;
+    let detaches = !settings.foreground && !leased && !debugs;
     let origin = Origin {
         program: std::env::current_exe(),
         folder: detaches.then(std::env::current_dir),
@@ -301,6 +424,16 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     }
     if detaches {
         detach(logged, again.is_some())?;
+    }
+    let house = House {
+        keys: &keys,
+        config: &config,
+        own: &own,
+        width,
+        slow: debugs,
+    };
+    if debugs {
+        debug("Server will not fork when running in debugging mode.");
     }
 
     // The end of a connection interrupts the wait for the next one.
@@ -319,7 +452,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         let path = OsStr::from_bytes(config.word("pidfile", None));
         PidFile::new(path.into())
     };
-    let mut pid_file = write_pid();
+    let mut pid_file = if debugs { None } else { write_pid() };
     #[cfg(target_os = "breenix")]
     if let Some(lease) = &mut lease {
         lease.start();
@@ -336,20 +469,20 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
             Ok(Event::Stop(signal::SIGHUP)) => {
-                bu_sys::eprintln!("Received SIGHUP; restarting.");
+                note!("Received SIGHUP; restarting.");
                 let hangups = caught(signal::SIGHUP);
                 // The new configuration can have another one.
                 drop(pid_file.take());
                 let why = origin.start(&door.hand_over());
                 door.stay(hangups);
-                bu_sys::eprintln!(
+                fault!(
                     "sshd: cannot start again, and goes on with the old settings: {why}"
                 );
                 pid_file = write_pid();
                 continue;
             }
             Ok(Event::Stop(signal)) => {
-                bu_sys::eprintln!("Received signal {signal}; terminating.");
+                note!("Received signal {signal}; terminating.");
                 return match signal {
                     signal::SIGTERM => Ok(()),
                     _ => Err(Exit(255)),
@@ -363,7 +496,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
                 let cause = end.status.and_then(cause);
                 if let (Some(cause), Some(all)) = (cause, &mut door.penalties) {
                     if let Some(time) = all.add(from.ip(), cause, Instant::now()) {
-                        bu_sys::eprintln!(
+                        note!(
                             "sshd: connections from {} are refused for {} seconds: {}",
                             from.ip(),
                             time.as_secs(),
@@ -374,7 +507,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
                 continue;
             }
             Err(error) => {
-                bu_sys::eprintln!("sshd: accept: {}", bu_diag::file_error(&error));
+                fault!("sshd: accept: {}", bu_diag::file_error(&error));
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -388,11 +521,25 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
             None => client,
         };
         note!("sshd: connection from {from}");
+        let ends = |client: &TcpStream| Ok(Ends { peer: from, local: client.local_addr()? });
+        let ends = match ends(&client) {
+            Ok(ends) => ends,
+            Err(error) => {
+                fault!("sshd: connection setup failed: {}", bu_diag::file_error(&error));
+                continue;
+            }
+        };
+        if debugs {
+            drop(door);
+            serve_client(client.into(), ends, &house, None);
+            // As in the original, whatever became of the connection.
+            return Err(Exit(255));
+        }
         // The connection writes to the pipe at its login, and holds it until it ends.
         let (waiting, login) = match std::io::pipe() {
             Ok(ends) => ends,
             Err(error) => {
-                bu_sys::eprintln!("sshd: pipe: {}", bu_diag::file_error(&error));
+                fault!("sshd: pipe: {}", bu_diag::file_error(&error));
                 continue;
             }
         };
@@ -401,57 +548,52 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
                 // The file is the server's to remove.
                 std::mem::forget(pid_file);
                 drop((door, waiting));
-                let status = serve_client(client, from, &keys, &config, login, &own);
-                exit(status);
+                exit(serve_client(client.into(), ends, &house, Some(login)));
             }
             Ok(Fork::Parent(pid)) => {
                 drop((client, login));
                 door.count(waiting, from, pid);
             }
-            Err(error) => bu_sys::eprintln!("sshd: fork: {}", bu_diag::file_error(&error)),
+            Err(error) => fault!("sshd: fork: {}", bu_diag::file_error(&error)),
         }
     }
 }
 
-/// Serve one connection. The answer is the status of its process.
-fn serve_client(
-    client: TcpStream,
-    peer: SocketAddr,
-    keys: &[(Arc<Key>, Option<Vec<u8>>)],
-    config: &Config,
-    mut login: PipeWriter,
-    own: &Path,
-) -> i32 {
+/// Serve one connection. The answer is the status of its process. A byte in the pipe says that the
+/// user is logged in.
+fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWriter>) -> i32 {
+    let (peer, config) = (ends.peer, house.config);
     // What the listener does at the end of a child is its own.
     let usual = Sigaction::default_action();
     for signal in ENDS.into_iter().chain([signal::SIGCHLD]) {
         let _ = signal::sigaction(signal, Some(&usual), None);
     }
     let end = match config.number("logingracetime", None) {
+        _ if house.slow => None,
         0 => None,
         seconds => Some(Instant::now() + Duration::from_secs(seconds.into())),
     };
     let set = || {
-        if config.says_yes("tcpkeepalive", None) {
-            bu_sys::socket::set(client.as_fd(), bu_sys::socket::Setting::KeepAlive, 1)?;
+        if peer == Ends::UNKNOWN.peer {
+            return Ok(());
         }
-        client.set_nodelay(true)?;
-        client.local_addr()
+        if config.says_yes("tcpkeepalive", None) {
+            socket::set(client.as_fd(), Setting::KeepAlive, 1)?;
+        }
+        socket::set(client.as_fd(), Setting::NoDelay, 1)
     };
-    let ends = set().map(|local| Ends { peer, local });
-    let line = ends.and_then(|ends| Ok((ends, Line::new(client.into(), end)?)));
-    let (ends, line) = match line {
+    let line = match set().and_then(|()| Line::new(client, end)) {
         Ok(ready) => ready,
         Err(error) => {
             let why = bu_diag::file_error(&error);
-            bu_sys::eprintln!("sshd: connection setup failed: {why}");
+            fault!("sshd: connection setup failed: {why}");
             return 255;
         }
     };
-    let mut line = match Server::open(line, terms(config, keys)) {
+    let mut line = match Server::open(line, terms(config, house.keys)) {
         Ok(line) => line,
         Err(error) => {
-            bu_sys::eprintln!("sshd: no session with {peer}: {}", reason(&error));
+            over(&error, &format!("sshd: no session with {peer}"));
             return if late(&error) {
                 Cause::Late
             } else {
@@ -461,14 +603,20 @@ fn serve_client(
         }
     };
     let mut gate = Gate::new(config, ends, end);
-    let Login { account, to, grant } = match gate.run(&mut line) {
+    let Login {
+        account,
+        to,
+        grant,
+        stale,
+    } = match gate.run(&mut line) {
         Ok(login) => login,
         Err(failed) => {
             if let Failed::Line(error) = &failed {
-                bu_sys::eprintln!("sshd: no login from {peer}: {}", reason(error));
+                let who = gate.name.as_ref().map(|name| format!(" of {name:?}"));
+                over(error, &format!("sshd: no login{} from {peer}", who.unwrap_or_default()));
             }
             if let Some(user) = &gate.user {
-                record_refusal(peer, user);
+                record_refusal(peer, user, None);
             }
             let cause = match failed {
                 Failed::Closed => return 255,
@@ -482,19 +630,13 @@ fn serve_client(
         }
     };
     note!("sshd: authenticated user '{}'", account.name);
-    let _ = login.write_all(&[1]);
+    // It is held until the connection ends.
+    let _login = login.map(|mut login| {
+        let _ = login.write_all(&[1]);
+        login
+    });
     if bu_sys::user_ids().1 == 0 {
-        let record = bu_accounts::session::Record {
-            program: "sshd",
-            user: &account.name,
-            target: &account.name,
-            tty: "-",
-            refused: None,
-            cmd: "",
-        };
-        if let Err(why) = bu_accounts::log(Path::new("/"), &record) {
-            bu_sys::eprintln!("sshd: auth log: {why}");
-        }
+        record_login(&account.name, None);
     }
     let limit = config.renewal(Some(&to)).0;
     if limit > 0 {
@@ -507,9 +649,11 @@ fn serve_client(
         ends,
         account,
         grant,
-        own,
+        own: house.own,
         rules,
         barred,
+        stale,
+        width: house.width,
     };
     let mut connection = Connection::new(line, &visit);
     match connection.run() {
@@ -525,15 +669,23 @@ fn serve_client(
         }
         Err(error) => {
             let user = &visit.account.name;
-            bu_sys::eprintln!(
-                "sshd: connection of '{user}' from {peer}: {}",
-                reason(&error)
-            );
+            over(&error, &format!("sshd: connection of '{user}' from {peer}"));
             255
         }
     }
 }
 
+/// Say how a connection ended. As in the original, what a client does is no error of the server,
+/// but an agent that does not sign is one.
+fn over(error: &Error, what: &str) {
+    use ErrorKind::{BrokenPipe, ConnectionReset, HostUnreachable, TimedOut, UnexpectedEof};
+    let why = reason(error);
+    let away = [BrokenPipe, ConnectionReset, HostUnreachable, TimedOut, UnexpectedEof];
+    match error {
+        Error::Io(error) if !away.contains(&error.kind()) => fault!("{what}: {why}"),
+        _ => note!("{what}: {why}"),
+    }
+}
 /// Whether the time was over.
 pub fn late(error: &Error) -> bool {
     matches!(error, Error::Io(error) if error.kind() == ErrorKind::TimedOut)
@@ -563,9 +715,13 @@ fn reason(error: &Error) -> String {
 /// What only Breenix has.
 #[cfg(target_os = "breenix")]
 mod breenix {
-    use super::{log, report, tell, Arc, Door, Duration, Exit, Instant, Key, Path};
-    use super::{PathBuf, SocketAddr, TcpStream};
-    use crate::{config, note, peer};
+    use super::{log, report, tell, Door, Duration, Exit, Instant, Path, PathBuf, Signer};
+    use super::{SocketAddr, TcpStream};
+    use crate::{
+        config,
+        journal::{fault, note},
+        peer,
+    };
     use bu_sys::signal::{self, SIGTERM};
     use libbreenix::ssh::{host_keys, machine_state};
 
@@ -637,21 +793,21 @@ mod breenix {
     }
 
     /// The Ed25519 key, which is made on the first start and kept in the machine state store.
-    pub fn own_key() -> Result<Arc<Key>, Exit> {
+    pub fn own_key() -> Result<Signer, Exit> {
         let root = Path::new("/");
         let made = host_keys::load_or_generate(root, credited_random);
         let (_, generated) =
             made.map_err(|why| report(&[format!("sshd: no host key: {why}").as_bytes()], 1))?;
         let text = std::fs::read(crate::keys::DEFAULT_HOST_KEYS[2]).unwrap_or_default();
-        let key = Key::read(&text, None);
+        let key = bu_ssh::Key::read(&text, None);
         let missing = |_| log(&[b"sshd: no hostkeys available -- exiting."], 1);
-        let key = Arc::new(key.map_err(missing)?);
+        let key = Signer::Own(std::sync::Arc::new(key.map_err(missing)?));
         tell(&key, if generated { "generated" } else { "loaded" });
         match machine_state::keep_host_key(root) {
             Ok(true) => note!("sshd: host key kept in the machine state store"),
             Ok(false) => {}
             Err(why) => {
-                bu_sys::eprintln!("sshd: host key not kept in the machine state store: {why}");
+                fault!("sshd: host key not kept in the machine state store: {why}");
             }
         }
         Ok(key)

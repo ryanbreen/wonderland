@@ -16,6 +16,7 @@ bu-hash = { path = "../bu-hash" }
 bu-inet = { path = "../bu-inet" }
 bu-netcfg = { path = "../bu-netcfg" }
 bu-sys = { path = "../bu-sys" }
+bu-syslog = { path = "../bu-syslog" }
 
 [dev-dependencies]
 bu-damage = { path = "../bu-damage" }
