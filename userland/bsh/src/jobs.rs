@@ -108,6 +108,18 @@ impl Shell {
         Ok(status)
     }
 
+    /// The status of programs that ended, or of the signal that stopped them.
+    pub fn status_now(&self, run: &Run) -> i32 {
+        let ended = run.ended.borrow().as_ref().map(|ended| ended.status);
+        ended.unwrap_or_else(|| self.state(run).status())
+    }
+    /// How a program ended that ran in the background and that the shell let go.
+    pub fn past_status(&self, pid: i32) -> Option<i32> {
+        let jobs = self.jobs.borrow();
+        let mut past = jobs.past.iter();
+        past.find(|(own, _)| *own == pid).map(|(_, status)| *status)
+    }
+
     /// Wait for programs that stay in the background.
     pub fn wait_quietly(&self, run: &Run) -> Result<(), Broken> {
         self.flush();

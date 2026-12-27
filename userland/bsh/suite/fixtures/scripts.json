@@ -45,6 +45,24 @@
       "kind": "file",
       "mode": "0644",
       "text": "print(\"never\");\nlet a = ;\n"
+    },
+    {
+      "path": "lib/self.mjs",
+      "kind": "file",
+      "mode": "0644",
+      "text": "import \"./back.mjs\";\nprint(\"self\");\nexport const own = 1;\n"
+    },
+    {
+      "path": "lib/back.mjs",
+      "kind": "file",
+      "mode": "0644",
+      "text": "import * as self from \"./self.mjs\";\nprint(\"back\", typeof self);\n"
+    },
+    {
+      "path": "lib/tool",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho \"the tool\"\n"
     }
   ]
 }

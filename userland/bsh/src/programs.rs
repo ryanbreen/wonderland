@@ -1,12 +1,13 @@
 //! Programs: how they start, where their input and output go, and how the shell waits for them.
 use crate::{
-    session::{path, Shell},
+    session::{path, Shell, PATH},
     text::{shown, Bytes},
 };
 use bu_diag::{file_error, CANNOT_EXECUTE, NOT_FOUND};
 use bu_jobs::{exit_status, path::Found, Job, State};
 use bu_js::{Handle, Value, Vm};
 use bu_sys::{
+    errno::EBADF,
     screen::poll_input,
     shell::{self as sys, Fork},
     signal::{
@@ -148,6 +149,10 @@ impl Run {
     pub fn is_done(&self) -> bool {
         self.ended.borrow().is_some()
     }
+    /// Whether some of its input has not gone to it.
+    pub fn has_feed(&self) -> bool {
+        self.feed.borrow().is_some()
+    }
     fn has_pipes(&self) -> bool {
         self.pipes.borrow().iter().any(Option::is_some)
     }
@@ -182,10 +187,14 @@ fn status_of(code: u8) -> ExitStatus {
 impl Shell {
     // Starting.
 
+    /// The directories in `PATH`. Without the variable they are the usual ones, because an empty
+    /// list would be the current directory.
+    pub fn search_list(&self) -> Bytes {
+        self.variable(b"PATH").unwrap_or_else(|| PATH.to_vec())
+    }
     /// Where a program is, by the directories in `PATH`.
     pub fn find_program(&self, name: &[u8]) -> Found {
-        let list = self.variable(b"PATH").unwrap_or_default();
-        bu_jobs::path::search(name, &list)
+        bu_jobs::path::search(name, &self.search_list())
     }
 
     /// Start programs. An error is one of the files, or of the system.
@@ -300,6 +309,8 @@ impl Shell {
             feed: RefCell::new(feed),
         });
         self.runs.borrow_mut().push(run.clone());
+        // Most input fits into the pipe at once.
+        self.move_feed(&run);
         Ok(run)
     }
 
@@ -313,7 +324,10 @@ impl Shell {
         job: &mut Job,
     ) -> Result<i32, (String, u8)> {
         let name = shown(&words[0]);
-        let own = match self.find_program(&words[0]) {
+        // The variables can be others than those of the shell, and `PATH` one of them.
+        let mut list = variables.iter().map(|own| own.to_bytes());
+        let list = list.find_map(|own| own.strip_prefix(b"PATH="));
+        let own = match bu_jobs::path::search(&words[0], list.unwrap_or(PATH)) {
             Found::Path(own) => own,
             Found::Denied(own) => {
                 let own = shown(&own);
@@ -325,9 +339,13 @@ impl Shell {
         let (Ok(words), Ok(own)) = (strings, CString::new(own)) else {
             return Err((format!("{name}: an argument has a NUL"), CANNOT_EXECUTE));
         };
-        let direct = sys::STARTS && !self.control.get() && files.iter().all(|(fd, _)| *fd <= 2);
+        // Only a copy of the shell can go to another directory: the way back could be closed.
+        let direct = sys::STARTS
+            && !self.control.get()
+            && place.is_none()
+            && files.iter().all(|(fd, _)| *fd <= 2);
         let result = if direct {
-            self.start_here(&own, &words, files, place, variables)
+            self.start_here(&own, &words, files, variables)
         } else {
             self.start_copy(&own, &words, files, place, variables, job)
         };
@@ -340,29 +358,13 @@ impl Shell {
         own: &CStr,
         words: &[CString],
         files: &[(i32, Opened)],
-        place: Option<&[u8]>,
         variables: &[CString],
     ) -> io::Result<i32> {
-        let standard = self.standard.get_or_init(|| {
-            let own = |fd: i32| sys::duplicate_number(fd).ok();
-            Some([own(0)?, own(1)?, own(2)?])
-        });
-        let Some(standard) = standard else {
+        let Ok(standard) = self.copies() else {
             // One of them is closed, and only a copy of the shell can start with it closed.
-            return self.start_copy(
-                own,
-                words,
-                files,
-                place,
-                variables,
-                &mut Job::new([].into()),
-            );
+            let mut job = Job::new([].into());
+            return self.start_copy(own, words, files, None, variables, &mut job);
         };
-        let back = place.map(|place| {
-            let now = std::env::current_dir();
-            std::env::set_current_dir(path(place)).map(|()| now)
-        });
-        let back = back.transpose()?;
         let mut set = SignalSet::default();
         if !self.ignores_pipe.get() {
             set.insert(Signal::PIPE);
@@ -380,10 +382,56 @@ impl Shell {
             // The shell had it, so it can have it again.
             let _ = sys::replace(standard[*fd as usize].as_raw_fd(), *fd);
         }
-        if let Some(Ok(back)) = back {
-            // Whoever removed that directory meanwhile left the shell without one before.
-            let _ = std::env::set_current_dir(back);
+        result
+    }
+    /// Copies of the standard descriptors, for the way back.
+    fn copies(&self) -> io::Result<Rc<[OwnedFd; 3]>> {
+        if let Some(own) = &*self.standard.borrow() {
+            return Ok(own.clone());
         }
+        let own = sys::duplicate_number;
+        let made = Rc::new([own(0)?, own(1)?, own(2)?]);
+        *self.standard.borrow_mut() = Some(made.clone());
+        Ok(made)
+    }
+    /// Do something in the shell itself while its standard descriptors are these files.
+    pub fn with_files<T>(&self, files: &[(i32, Opened)], f: impl FnOnce() -> T) -> io::Result<T> {
+        if files.is_empty() {
+            return Ok(f());
+        }
+        self.flush();
+        let old = self.copies()?;
+        // A higher number can be one that the shell uses, so none of them changes.
+        let mut places: Vec<(i32, i32)> = Vec::new();
+        for (fd, file) in files {
+            let from = match file {
+                Opened::File(file) => file.as_raw_fd(),
+                Opened::Same(of) => {
+                    let known = places.iter().rev().find(|(own, _)| own == of);
+                    let first = || old.get(*of as usize).map(|own| own.as_raw_fd());
+                    let from = known.map(|(_, from)| *from).or_else(first);
+                    from.ok_or_else(|| io::Error::from_raw_os_error(EBADF))?
+                }
+            };
+            places.push((*fd, from));
+        }
+        let mut moved = Ok(());
+        for fd in 0..=2 {
+            if let Some((_, from)) = places.iter().rev().find(|(own, _)| *own == fd) {
+                moved = moved.and_then(|()| sys::replace(*from, fd));
+            }
+        }
+        // A program that starts meanwhile comes back to these, and not to the old ones.
+        self.standard.take();
+        let failed = self.out.set_failed(false);
+        let result = moved.map(|()| f());
+        self.flush();
+        self.out.set_failed(failed);
+        for (own, fd) in old.iter().zip(0..) {
+            // The shell had it, so it can have it again.
+            let _ = sys::replace(own.as_raw_fd(), fd);
+        }
+        self.standard.replace(Some(old));
         result
     }
 
@@ -439,8 +487,14 @@ impl Shell {
             let _ = sigaction(SIGPIPE, Some(&Sigaction::default_action()), None);
         }
         let _ = old.restore();
-        let moved = place.map_or(Ok(()), |place| std::env::set_current_dir(path(place)));
-        let error = match moved.and_then(|()| put(files)) {
+        if let Some(Err(error)) = place.map(|place| std::env::set_current_dir(path(place))) {
+            let place = shown(place.unwrap_or_default());
+            let message = format!("bsh: {place}: {}\n", file_error(&error));
+            let _ = put(files);
+            let _ = crate::session::write_all(2, message.as_bytes());
+            std::process::exit(CANNOT_EXECUTE.into());
+        }
+        let error = match put(files) {
             Ok(()) => sys::execute(child, words, variables),
             Err(error) => error,
         };
@@ -577,6 +631,10 @@ impl Shell {
                 moved = true;
             }
         }
+        moved | self.move_feed(run)
+    }
+    fn move_feed(&self, run: &Run) -> bool {
+        let mut moved = false;
         let mut feed = run.feed.borrow_mut();
         while let Some(own) = feed.as_mut() {
             if own.at == own.text.len() {
@@ -610,7 +668,9 @@ impl Shell {
             self.reap(run);
             self.finish(run);
             news |= run.is_done() || self.state(run) != state;
-            quick |= self.control.get() || !run.has_pipes();
+            // What somebody else holds open says nothing when a key comes.
+            let over = matches!(self.state(run), State::Ended(_));
+            quick |= self.control.get() || !run.has_pipes() || over;
         }
         let mut live = runs.iter().filter(|run| !run.is_done());
         if let (false, None, None, Some(run), None) = (news, limit, keys, live.next(), live.next())
@@ -668,11 +728,13 @@ impl Shell {
     /// Give the terminal to a job that the user waits for, and let it go on if it asked for the
     /// terminal before.
     pub fn bring_forward(&self, run: &Run) {
-        if !self.control.get() || run.is_done() {
+        if !self.control.get() {
             return;
         }
         self.with_job(run, |job| {
-            let Some(group) = job.group else { return };
+            let Some(group) = job.group.filter(|_| !job.ended()) else {
+                return;
+            };
             if !job.terminal {
                 let terminal = self.terminal.borrow();
                 job.terminal = terminal.has_group(sys::own_group());
@@ -749,11 +811,25 @@ impl Shell {
             return self.check_keys(run);
         }
         self.bring_forward(run);
+        let mut over = false;
         loop {
             self.move_pipes(run);
             self.reap(run);
             self.finish(run);
             self.check_keys(run)?;
+            if !run.is_done() && matches!(self.state(run), State::Ended(_)) {
+                // A program that it left behind still has the pipe, and keys are for the shell.
+                let interrupted = self.state(run).is_interrupted();
+                if !std::mem::replace(&mut over, true) {
+                    self.take_back(run);
+                    if !interrupted && !self.control.get() {
+                        self.forget_interrupt();
+                    }
+                }
+                if self.is_interrupted() || interrupted && self.control.get() {
+                    return Err(Broken::Interrupted);
+                }
+            }
             if run.is_done() {
                 // Without job control, Ctrl-C was for the program if that did not end by it.
                 if !self.control.get() {
@@ -775,7 +851,13 @@ impl Shell {
     pub fn forget(&self, run: &Rc<Run>) {
         self.runs.borrow_mut().retain(|own| !Rc::ptr_eq(own, run));
         let number = run.number.get();
+        let state = self.state(run);
         let mut jobs = self.jobs.borrow_mut();
+        if run.background && run.is_done() {
+            // The script has its number, and can ask later.
+            jobs.past.retain(|(pid, _)| *pid != run.pid);
+            jobs.keep(run.pid, state);
+        }
         if let Some(index) = jobs.index(number).filter(|_| number != 0) {
             jobs.take(index);
         }
@@ -787,7 +869,12 @@ impl Shell {
             let old = before.iter().any(|own| Rc::ptr_eq(own, run));
             if !old && !run.background && run.number.get() == 0 && !run.is_done() {
                 // One that ended meanwhile needs no signal.
-                let _ = self.with_job(run, |job| job.signal(SIGINT));
+                let _ = self.signal(run, SIGINT);
+                if let State::Ended(_) = self.state(run) {
+                    // Nobody waits for what others still write.
+                    run.pipes.take();
+                    self.finish(run);
+                }
             }
         }
     }

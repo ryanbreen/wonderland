@@ -177,6 +177,8 @@ struct Lexer {
     word: Option<Word>,
     start: usize,
     quote: Option<u8>,
+    /// Whether a comment has begun, which goes on to the end of its line, also over values.
+    comment: bool,
 }
 
 impl Lexer {
@@ -201,6 +203,11 @@ impl Lexer {
         let shell = |sign: &[u8]| Stop::Shell(String::from_utf8_lossy(sign).into_owned());
         let mut i = 0;
         while let Some(&b) = s.get(i) {
+            if self.comment {
+                self.comment = b != b'\n';
+                i += 1;
+                continue;
+            }
             let next = s.get(i + 1).copied();
             match self.quote {
                 Some(b'\'') => {
@@ -253,8 +260,8 @@ impl Lexer {
                     }
                 },
                 b'#' if self.word.is_none() => {
-                    let end = s[i..].iter().position(|&b| b == b'\n');
-                    end.map_or(s.len(), |end| i + end)
+                    self.comment = true;
+                    i + 1
                 }
                 b';' if next == Some(b';') => return Err(shell(b";;")),
                 b';' => self.sign(";", i),
@@ -410,28 +417,30 @@ pub fn parse(
                 lexer.text(text)?;
                 end = text.len();
             }
+            Piece::Values(_) if lexer.comment => {}
             Piece::Values(values) => lexer.word(0).parts.push(Part::Values(values)),
         }
     }
-    let mut tokens = lexer.finish(end)?;
+    // Each token has the names of the aliases that it came from.
+    let tokens = lexer.finish(end)?.into_iter();
+    let mut tokens: VecDeque<_> = tokens.map(|(token, at)| (token, at, Vec::new())).collect();
     let mut out: Vec<Pipeline> = Vec::new();
     let mut now = Pipeline::default();
     let mut command = Command::default();
-    let mut used: Vec<Bytes> = Vec::new();
     // What the last sign asks for: another command, or nothing.
     let mut open = false;
-    while let Some((token, place)) = tokens.pop_front() {
+    while let Some((token, place, used)) = tokens.pop_front() {
         match token {
             Token::Word(word) => {
                 if command.words.is_empty() {
                     let plain = word.plain().unwrap_or_default();
-                    let text = alias(plain).filter(|_| !used.iter().any(|name| name == plain));
-                    if let Some(text) = text.filter(|_| !plain.is_empty()) {
-                        used.push(plain.to_vec());
+                    let known = plain.is_empty() || used.iter().any(|name: &Bytes| name == plain);
+                    if let Some(text) = alias(plain).filter(|_| !known) {
+                        let used = [&used[..], &[plain.to_vec()]].concat();
                         let mut lexer = Lexer::default();
                         lexer.text(&text)?;
                         for (token, _) in lexer.finish(text.len())?.into_iter().rev() {
-                            tokens.push_front((token, place.clone()));
+                            tokens.push_front((token, place.clone(), used.clone()));
                         }
                         continue;
                     }
@@ -453,7 +462,7 @@ pub fn parse(
                 open = false;
             }
             Token::Redirect(fd, how) => {
-                let Some((Token::Word(to), end)) = tokens.pop_front() else {
+                let Some((Token::Word(to), end, _)) = tokens.pop_front() else {
                     return Err(Stop::Wrong("a redirection names no file".into()));
                 };
                 if now.commands.is_empty() && command == Command::default() {
@@ -471,7 +480,6 @@ pub fn parse(
                     return Err(Stop::Shell("<".into()));
                 }
                 now.commands.push(std::mem::take(&mut command));
-                used.clear();
                 open = sign != ";" && sign != "&";
                 if sign == "|" {
                     continue;
@@ -534,13 +542,383 @@ pub fn stays_behind(line: &[u8]) -> Option<&[u8]> {
 }
 
 /// Whether a line of `bsh -c` calls a function of JavaScript, as `print(1)` does. For sh that is
-/// never right: there only `)` can follow, and then a function is defined.
+/// never right: there only `)` can follow, and then the body of a function that this defines.
 pub fn is_call(line: &[u8]) -> bool {
     let line = line.trim_ascii();
     let known = |b: &u8| b.is_ascii_alphanumeric() || b"_.".contains(b);
     let len = line.iter().position(|b| !known(b)).unwrap_or(line.len());
-    let args = line[len..].strip_prefix(b"(").map(<[u8]>::trim_ascii);
-    name_length(line) > 0 && args.is_some_and(|args| !args.is_empty() && !args.starts_with(b")"))
+    let Some(args) = line[len..].strip_prefix(b"(").map(<[u8]>::trim_ascii) else {
+        return false;
+    };
+    let calls = match args.strip_prefix(b")").map(<[u8]>::trim_ascii_start) {
+        None => !args.is_empty(),
+        // A body is a compound command, which begins with a word, a brace, or a parenthesis.
+        Some(after) => match after.first() {
+            None => true,
+            Some(b'[') => !after.starts_with(b"[["),
+            Some(b) => !b.is_ascii_alphabetic() && !b"{(#".contains(b),
+        },
+    };
+    calls && name_length(line) > 0
+}
+
+/// The utilities that a shell has itself (POSIX.1-2024 XCU 2.15 and 1.7), with some that others
+/// than POSIX name. No program could do the same, and often there is none.
+const OF_SH: [&[u8]; 34] = [
+    b":",
+    b".",
+    b"alias",
+    b"bg",
+    b"break",
+    b"cd",
+    b"command",
+    b"continue",
+    b"eval",
+    b"exec",
+    b"export",
+    b"fc",
+    b"fg",
+    b"getopts",
+    b"hash",
+    b"jobs",
+    b"kill",
+    b"local",
+    b"read",
+    b"readonly",
+    b"return",
+    b"set",
+    b"shift",
+    b"times",
+    b"trap",
+    b"type",
+    b"ulimit",
+    b"umask",
+    b"unalias",
+    b"unset",
+    b"wait",
+    b"declare",
+    b"typeset",
+    b"let",
+];
+/// Whether a line of `bsh -c` with this first word is one for sh.
+pub fn is_of_shell(name: &[u8]) -> bool {
+    OF_SH.contains(&name)
+}
+
+/// What an open part of a text of sh waits for.
+#[derive(Clone, Copy, PartialEq)]
+enum Open {
+    /// `)`, and whether the parenthesis is one of `$(`.
+    Paren(bool),
+    /// So many `)` of an arithmetic expression.
+    Sum(u32),
+    Brace,
+    Quote,
+    Back,
+    Fi,
+    Done,
+    Esac,
+    /// `}` of a list of commands.
+    Group,
+}
+
+/// What a text of sh looks like from outside.
+#[derive(Debug, Default, PartialEq)]
+pub struct Shape {
+    /// More has to come: the end of a quote, of a here-document, or of a command such as `for`.
+    pub open: bool,
+    /// It has a here-document, whose delimiter starts like a name or with a quote.
+    pub document: bool,
+}
+
+/// See whether a text of sh is whole. Whoever gives sh only its first line must not take the
+/// lines after it, such as those of a here-document, for commands.
+pub fn shape(s: &[u8]) -> Shape {
+    let mut document = false;
+    let mut open: Vec<Open> = Vec::new();
+    let mut awaited: Vec<(Bytes, bool)> = Vec::new();
+    // Whether a word such as `do` means something here, and whether a word begins here.
+    let (mut starts, mut fresh) = (true, true);
+    // Whether a sign such as `|` asks for a command.
+    let mut asks = false;
+    let mut i = 0;
+    while let Some(&b) = s.get(i) {
+        let rest = &s[i..];
+        let last = open.last().copied();
+        // These mean the same in all places.
+        match b {
+            b'\\' => {
+                match s.get(i + 1) {
+                    None => {
+                        return Shape {
+                            open: true,
+                            document,
+                        }
+                    }
+                    Some(b'\n') => {}
+                    Some(_) => (starts, fresh, asks) = (false, false, false),
+                }
+                i += 2;
+                continue;
+            }
+            b'`' => {
+                let ends = last == Some(Open::Back);
+                if ends {
+                    open.pop();
+                } else {
+                    open.push(Open::Back);
+                }
+                (starts, fresh, asks) = (!ends, !ends, false);
+                i += 1;
+                continue;
+            }
+            b'$' => {
+                let (kind, len) = if rest.starts_with(b"$((") {
+                    (Some(Open::Sum(2)), 3)
+                } else if rest.starts_with(b"$(") {
+                    (Some(Open::Paren(true)), 2)
+                } else if rest.starts_with(b"${") {
+                    (Some(Open::Brace), 2)
+                } else {
+                    (None, 1)
+                };
+                let begins = kind == Some(Open::Paren(true));
+                (starts, fresh, asks) = (begins, begins, false);
+                open.extend(kind);
+                i += len;
+                continue;
+            }
+            b'"' => {
+                if last == Some(Open::Quote) {
+                    open.pop();
+                } else {
+                    open.push(Open::Quote);
+                }
+                (starts, fresh, asks) = (false, false, false);
+                i += 1;
+                continue;
+            }
+            _ if last == Some(Open::Quote) => {
+                i += 1;
+                continue;
+            }
+            b'\'' => {
+                let Some(len) = rest[1..].iter().position(|b| *b == b'\'') else {
+                    return Shape {
+                        open: true,
+                        document,
+                    };
+                };
+                (starts, fresh, asks) = (false, false, false);
+                i += len + 2;
+                continue;
+            }
+            _ => {}
+        }
+        match last {
+            Some(Open::Brace) => {
+                if b == b'}' {
+                    open.pop();
+                }
+                i += 1;
+                continue;
+            }
+            Some(Open::Sum(depth)) => {
+                let depth = match b {
+                    b'(' => depth + 1,
+                    b')' => depth - 1,
+                    _ => depth,
+                };
+                open.pop();
+                if depth > 0 {
+                    open.push(Open::Sum(depth));
+                }
+                i += 1;
+                continue;
+            }
+            _ => {}
+        }
+        match b {
+            b' ' | b'\t' => {
+                fresh = true;
+                i += 1;
+            }
+            b'\n' => {
+                i += 1;
+                for (mark, tabs) in awaited.drain(..) {
+                    loop {
+                        if i > s.len() {
+                            return Shape {
+                                open: true,
+                                document,
+                            };
+                        }
+                        let len = s[i..].iter().position(|b| *b == b'\n');
+                        let mut line = &s[i..len.map_or(s.len(), |len| i + len)];
+                        i += line.len() + 1;
+                        while let (true, Some(own)) = (tabs, line.strip_prefix(b"\t")) {
+                            line = own;
+                        }
+                        if line == mark {
+                            break;
+                        }
+                    }
+                }
+                (starts, fresh) = (true, true);
+            }
+            b'#' if fresh => {
+                i += rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
+            }
+            b'&' if rest.starts_with(b"&>") => {
+                (starts, fresh) = (false, true);
+                i += 2;
+            }
+            b';' | b'&' | b'|' => {
+                let twice = rest.get(1) == Some(&b);
+                asks = b == b'|' || b == b'&' && twice;
+                (starts, fresh) = (true, true);
+                i += 1 + usize::from(twice || rest.starts_with(b"|&"));
+            }
+            b'(' if rest.starts_with(b"((") => {
+                open.push(Open::Sum(2));
+                asks = false;
+                i += 2;
+            }
+            b'(' => {
+                open.push(Open::Paren(false));
+                (starts, fresh, asks) = (true, true, false);
+                i += 1;
+            }
+            b')' => {
+                starts = match last {
+                    Some(Open::Paren(value)) => {
+                        open.pop();
+                        !value
+                    }
+                    // The end of a pattern.
+                    Some(Open::Esac) => true,
+                    // It is wrong, and sh says so.
+                    _ => {
+                        return Shape {
+                            open: false,
+                            document,
+                        }
+                    }
+                };
+                (fresh, asks) = (starts, false);
+                i += 1;
+            }
+            b'<' if rest.starts_with(b"<<") && !rest.starts_with(b"<<<") => {
+                let tabs = rest.get(2) == Some(&b'-');
+                i += 2 + usize::from(tabs);
+                while s.get(i).is_some_and(|b| b" \t".contains(b)) {
+                    i += 1;
+                }
+                let from = i;
+                let mut mark = Bytes::new();
+                let mut quote = None;
+                while let Some(&b) = s.get(i) {
+                    match quote {
+                        Some(own) if own == b => quote = None,
+                        Some(_) => mark.push(b),
+                        None if SIGNS.contains(&b) => break,
+                        None if b == b'\'' || b == b'"' => quote = Some(b),
+                        None if b == b'\\' => {
+                            i += 1;
+                            mark.extend(s.get(i));
+                        }
+                        None => mark.push(b),
+                    }
+                    i += 1;
+                }
+                let begin = s.get(from).filter(|_| i > from);
+                let named = |b: &u8| b.is_ascii_alphabetic() || b"_'\"\\".contains(b);
+                document |= begin.is_some_and(named);
+                if begin.is_some() {
+                    awaited.push((mark, tabs));
+                }
+                (starts, fresh) = (false, true);
+            }
+            b'<' | b'>' => {
+                let more = |b: &&u8| b"<>&|".contains(b);
+                i += rest.iter().take_while(more).count();
+                (starts, fresh) = (false, true);
+            }
+            _ => {
+                let ends = |b: &u8| SIGNS.contains(b) || b"'\"`$\\".contains(b);
+                let len = rest.iter().position(ends).unwrap_or(rest.len());
+                let whole = rest.get(len).is_none_or(|b| SIGNS.contains(b));
+                let word = &rest[..len];
+                i += len;
+                asks = false;
+                if !(starts && fresh && whole) {
+                    (starts, fresh) = (false, false);
+                    continue;
+                }
+                fresh = false;
+                let closes = match word {
+                    b"if" => {
+                        open.push(Open::Fi);
+                        None
+                    }
+                    b"while" | b"until" => {
+                        open.push(Open::Done);
+                        None
+                    }
+                    b"{" => {
+                        open.push(Open::Group);
+                        None
+                    }
+                    b"!" | b"then" | b"elif" | b"else" | b"do" => None,
+                    b"fi" => Some(Open::Fi),
+                    b"done" => Some(Open::Done),
+                    b"esac" => Some(Open::Esac),
+                    b"}" => Some(Open::Group),
+                    b"for" | b"select" | b"case" => {
+                        open.push(match word {
+                            b"case" => Open::Esac,
+                            _ => Open::Done,
+                        });
+                        starts = false;
+                        None
+                    }
+                    b"function" => {
+                        // The name is none of these words, and the body follows it.
+                        i += s[i..].iter().take_while(|b| b" \t".contains(b)).count();
+                        i += s[i..].iter().take_while(|b| !SIGNS.contains(b)).count();
+                        None
+                    }
+                    _ => {
+                        starts = false;
+                        None
+                    }
+                };
+                if closes.is_some() && open.pop() != closes {
+                    return Shape {
+                        open: false,
+                        document,
+                    };
+                }
+            }
+        }
+    }
+    Shape {
+        open: asks || !open.is_empty() || !awaited.is_empty(),
+        document,
+    }
+}
+
+/// Whether a line that JavaScript cannot read begins a command of sh that has more lines, such as
+/// `for f in *; do` or `f() {`.
+pub fn begins_sh(line: &[u8]) -> bool {
+    let line = line.trim_ascii();
+    let len = name_length(line);
+    let rest = line[len..].trim_ascii_start();
+    match &line[..len] {
+        b"if" | b"while" | b"until" | b"for" | b"select" | b"case" => !rest.starts_with(b"("),
+        b"function" => true,
+        _ => len > 0 && rest.starts_with(b"()"),
+    }
 }
 
 /// The same as `needs_shell` for a line that starts with `exit`, whose argument is JavaScript.
@@ -727,6 +1105,92 @@ mod tests {
         assert_eq!(run("\\ls | ls"), ["ls", "ls", "-F"]);
     }
     #[test]
+    fn an_alias_that_names_itself_after_a_sign_ends() {
+        let alias = |name: &[u8]| match name {
+            b"ls" => Some(b"clear; ls".to_vec()),
+            b"a" => Some(b"b | a".to_vec()),
+            b"b" => Some(b"a && b".to_vec()),
+            _ => None,
+        };
+        let run = |line: &str| {
+            let list = parse(vec![Piece::Text(line.as_bytes())], &alias).unwrap();
+            let commands = list.iter().flat_map(|p| &p.commands);
+            let words = commands.flat_map(|c| c.words.iter().flat_map(|w| w.expand(&Fixed)));
+            let words: Vec<_> = words.map(|w| String::from_utf8(w).unwrap()).collect();
+            words.join(" ")
+        };
+        assert_eq!(run("ls; ls"), "clear ls clear ls");
+        assert_eq!(run("a"), "a b a");
+    }
+    #[test]
+    fn a_text_of_sh_is_whole_or_not() {
+        for text in [
+            "cat > f <<EOF",
+            "cat <<EOF\nrm -rf x",
+            "cat <<EOF\nEOF ",
+            "cat <<'E F'\nE",
+            "cat <<A <<B\nA",
+            "cat <<-E\n\tx",
+            "cat <<''\nx",
+            "ssh $(host) '",
+            "ssh $(host) \"",
+            "echo $(cat <<E\nx\nE",
+            "echo \"$(date)",
+            "echo ${a:-",
+            "echo `date",
+            "echo $((1 + (2",
+            "echo $(a) |",
+            "echo $(a) &&\n",
+            "echo $(a) \\",
+            "ls | while read f; do",
+            "ls | while read f; do\nrm \"$f\"; done | { cat",
+            "for f in a; do if b; then c; fi",
+            "for f in $(ls); do echo done",
+            "case x in\na) b ;;",
+            "f() {",
+            "f()\n{ rm x",
+            "function f {",
+            "(a; b",
+        ] {
+            assert!(shape(text.as_bytes()).open, "{text}");
+        }
+        for text in [
+            "cat > f <<EOF\nrm -rf 'x\nEOF",
+            "cat <<E\\OF; b\nx\nEOF\nc",
+            "cat <<A <<B\nA\nB",
+            "cat <<-E\n\tx\n\t\tE\n",
+            "cat <<''\nx\n",
+            "cat <<< x",
+            "echo $((1 << 2)) $(date)",
+            "echo '<<E' \"<<E\" \\< x # <<E",
+            "echo $(cat <<E\nx)\nE\n) y",
+            "echo ${a:-'}'} `date` \"${b}\"",
+            "ls | while read f; do echo $(date) done; done",
+            "for f in a; do if b; then c; fi; done > f",
+            "case x in\na) b ;;\n(c) if d; then e; fi ;;\nesac",
+            "f() { a; }",
+            "function f { a; }",
+            "a & b &",
+            "a 2>&1 &> f >| g",
+            "done",
+            "a )",
+            "echo if while {",
+        ] {
+            assert!(!shape(text.as_bytes()).open, "{text}");
+        }
+        assert!(shape(b"cat <<'E'").document);
+        assert!(!shape(b"1 << 2").document);
+        for (line, begins) in [
+            ("for f in *; do", true),
+            ("for (const f of a b) {", false),
+            ("if test -d x; then", true),
+            ("f() {", true),
+            ("f(1) {", false),
+        ] {
+            assert_eq!(begins_sh(line.as_bytes()), begins, "{line}");
+        }
+    }
+    #[test]
     fn values_of_a_template_are_never_taken_apart() {
         let values =
             |list: &[&str]| Piece::Values(list.iter().map(|s| s.as_bytes().to_vec()).collect());
@@ -745,6 +1209,9 @@ mod tests {
             .flat_map(|word| word.expand(&Fixed));
         let words: Vec<_> = words.map(|w| String::from_utf8(w).unwrap()).collect();
         assert_eq!(words, ["cp", "--to=a b; rm *", "x", "", "$Vy"]);
+        let pieces = vec![Piece::Text(b"a # "), values(&["v"]), Piece::Text(b" b\nc")];
+        let list = parse(pieces, &none).unwrap();
+        assert_eq!(list[0].commands[0].words.len(), 2);
     }
     #[test]
     fn lines_of_an_option_go_to_sh() {
@@ -772,6 +1239,12 @@ mod tests {
         }
         for (line, call) in [
             ("print(1)", true),
+            ("print()", true),
+            ("pwd().length", true),
+            ("console.log(); f()", true),
+            ("f()\n{ a; }", false),
+            ("f() (a)", false),
+            ("f() if a; then b; fi", false),
             ("console.log('a'); print(2)", true),
             ("f() { a; }", false),
             ("(a)", false),

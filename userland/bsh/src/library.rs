@@ -9,7 +9,10 @@ use crate::{
 use bu_diag::file_error;
 use bu_jobs::path::Found;
 use bu_js::{Call, ErrorKind, JsStr, Key, ObjId, Res, Value, Vm};
-use bu_sys::signal::{self, signame, SIGCONT, SIGHUP, SIGTERM};
+use bu_sys::{
+    errno::ESRCH,
+    signal::{self, signame, SIGCONT, SIGHUP, SIGTERM},
+};
 use std::{fs, io, rc::Rc};
 
 /// The most values that a script can give a program.
@@ -154,6 +157,9 @@ fn options(shell: &Shell, vm: &mut Vm, v: Value, order: &mut Order) -> Res<bool>
                 for name in vm.property_names(v) {
                     if usual.contains(&name) {
                         continue;
+                    }
+                    if name.is_empty() || name.contains(['=', '\0']) {
+                        return vm.type_error(format!("'{name}' is no name of a variable"));
                     }
                     let value = vm.get_name(env, &name)?;
                     let value = if value.is_nullish() {
@@ -359,6 +365,9 @@ pub fn wait(shell: &Shell, vm: &mut Vm, run: &Run) -> Res<()> {
 /// Tell the script how programs ended, once they did. The result is what the promise gives.
 pub fn settle(shell: &Shell, vm: &mut Vm, run: &Rc<Run>) -> ObjId {
     let own = vm.new_object();
+    if !run.is_done() {
+        return own;
+    }
     let Some(handle) = run.promise.take() else {
         // Someone still has the function of a property, and the object has them all.
         return describe(vm, run, own);
@@ -420,22 +429,43 @@ pub fn signal_number(name: &str) -> Option<i32> {
     })
 }
 
+/// What a value names for `kill` and `wait`.
+enum Target {
+    Run(Rc<Run>),
+    /// Programs that are over, with their status. The system can have given their number to
+    /// somebody else.
+    Ended(i32),
+    /// A process that this shell did not start.
+    Process(i32),
+}
+
 /// The programs that a value names: a promise of `exec`, a job, or a process.
-fn target(shell: &Shell, vm: &mut Vm, v: Value) -> Res<Result<Rc<Run>, i32>> {
+fn target(shell: &Shell, vm: &mut Vm, v: Value) -> Res<Target> {
     if let Some(run) = shell.run_of(vm, v) {
-        return Ok(Ok(run));
+        return Ok(Target::Run(run));
     }
+    let find = |pid: i32| {
+        let has = |run: &&Rc<Run>| shell.with_job(run, |job| job.has(pid)) == Some(true);
+        let runs = shell.runs.borrow();
+        let own = runs.iter().find(|run| run.pid == pid || has(run)).cloned();
+        own.map(Target::Run)
+            .or_else(|| shell.past_status(pid).map(Target::Ended))
+    };
     if v.is_object() {
-        // One that ended has its number still.
-        let Some(pid) = vm.peek(v, "pid") else {
-            return vm.type_error("this is no program");
+        if let Some(Value::Num(status)) = vm.peek(v, "exitCode") {
+            return Ok(Target::Ended(status as i32));
+        }
+        // One of `jobs()` has the number of a program of this shell.
+        let found = match vm.peek(v, "pid") {
+            Some(Value::Num(pid)) => find(pid as i32),
+            _ => None,
         };
-        return Ok(Err(vm.to_number(pid)? as i32));
+        return found.map_or_else(|| vm.type_error("this is no program"), Ok);
     }
     let name = system_text(vm, v, "the program")?;
     if name.starts_with(b"%") {
         return match shell.find_job(&name) {
-            Ok(run) => Ok(Ok(run)),
+            Ok(run) => Ok(Target::Run(run)),
             Err(message) => fault(vm, message),
         };
     }
@@ -443,11 +473,7 @@ fn target(shell: &Shell, vm: &mut Vm, v: Value) -> Res<Result<Rc<Run>, i32>> {
     let Ok(pid) = number else {
         return vm.type_error(format!("{} is no process and no job", shown(&name)));
     };
-    let runs = shell.runs.borrow();
-    let own = runs
-        .iter()
-        .find(|run| run.pid == pid || shell.with_job(run, |job| job.has(pid)) == Some(true));
-    Ok(own.cloned().ok_or(pid))
+    Ok(find(pid).unwrap_or(Target::Process(pid)))
 }
 
 // Showing values.
@@ -596,8 +622,13 @@ fn programs(shell: &Rc<Shell>, vm: &mut Vm) {
         let (v, name) = (c.arg(vm, 0), c.arg(vm, 1));
         let number = signal_of(vm, name)?;
         let sent = match target(shell, vm, v)? {
-            Ok(run) => shell.signal(&run, number),
-            Err(pid) => signal::kill(pid, number),
+            // A script cannot always know that it is over.
+            Target::Run(run) if shell.with_job(&run, |job| job.ended()) != Some(false) => Ok(()),
+            Target::Run(run) => shell.signal(&run, number),
+            Target::Ended(_) if v.is_object() => Ok(()),
+            // The number 0 would stand for this shell, and for whoever started it.
+            Target::Ended(_) | Target::Process(0) => Err(io::Error::from_raw_os_error(ESRCH)),
+            Target::Process(pid) => signal::kill(pid, number),
         };
         match sent {
             Ok(()) => Ok(Value::Undefined),
@@ -614,8 +645,11 @@ fn programs(shell: &Rc<Shell>, vm: &mut Vm) {
             runs.iter().filter(|run| run.background).cloned().collect()
         } else {
             match target(shell, vm, v)? {
-                Ok(run) => vec![run],
-                Err(_) => return fault(vm, "wait: this is no program of this shell"),
+                Target::Run(run) => vec![run],
+                Target::Ended(status) => return Ok(status.into()),
+                Target::Process(_) => {
+                    return fault(vm, "wait: this is no program of this shell");
+                }
             }
         };
         let mut status = 0;
@@ -624,7 +658,11 @@ fn programs(shell: &Rc<Shell>, vm: &mut Vm) {
                 shell.broken.set(Some(broken));
                 vm.end()
             })?;
-            status = run.ended.borrow().as_ref().map_or(0, |ended| ended.status);
+            status = shell.status_now(&run);
+            if !run.is_done() {
+                // It is stopped, and stays a job.
+                continue;
+            }
             if run.promise.borrow().is_some() {
                 settle(shell, vm, &run);
             }
@@ -1062,6 +1100,10 @@ impl Shell {
     /// Send a signal to programs, and let stopped ones have it.
     pub fn signal(&self, run: &Run, number: i32) -> io::Result<()> {
         let sent = self.with_job(run, |job| {
+            if job.ended() {
+                // Its number, and that of its group, can be somebody else's.
+                return Err(io::Error::from_raw_os_error(ESRCH));
+            }
             job.signal(number)?;
             if number == SIGCONT {
                 job.resumed(None);

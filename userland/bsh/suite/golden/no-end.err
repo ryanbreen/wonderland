@@ -1,0 +1,1 @@
+{prog}: nothing runs, because the end of a quote, of a here-document, or of a command is missing

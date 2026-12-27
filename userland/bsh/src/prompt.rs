@@ -15,7 +15,7 @@ use bu_prompt::{
     init::{self, Surroundings, Target},
     screen::Screen,
     settings::Switch,
-    terminal::{after_signal, ready, window, Drawing, Output, Raw},
+    terminal::{after_signal, change_modes, ready, window, Drawing, Output, Raw},
 };
 use bu_sys::{
     screen::DISABLED,
@@ -126,6 +126,16 @@ impl Shell {
         }
         self.typed.set(false);
         let mut value = self.conclude(vm, result);
+        if self.leaving.get().is_none() && !self.interrupted.get() {
+            // What a promise that settled asks for runs before the next line.
+            let held = value.map(|v| vm.keep(v));
+            let turned = self.turn(vm);
+            held.into_iter().for_each(|v| vm.release(v));
+            if let Err(error) = turned {
+                self.conclude(vm, Err(error));
+                value = None;
+            }
+        }
         if let Some(v) = value.filter(|v| v.is_object()) {
             let done = library::finished(self, vm, v);
             value = self.conclude(vm, done.map(Some));
@@ -150,7 +160,7 @@ impl Shell {
 
     fn load_history(&self) {
         self.history.borrow_mut().set_limit(Some(MOST));
-        let Some(home) = self.home(b"") else {
+        let Some(home) = self.own_home() else {
             return;
         };
         let name = path(&home).join(".bsh_history");
@@ -307,7 +317,13 @@ impl Typing {
                     }
                 }
             };
-            if line.contains(&b'\n') && whole.is_empty() && vm.check(to_js(&line)).is_err() {
+            shell.typed.set(true);
+            // A command ends with its line, also if JavaScript could read the lines as its own.
+            let several = line.contains(&b'\n')
+                && whole.is_empty()
+                && (vm.check(to_js(&line)).is_err() || shell.is_command(vm, &line));
+            shell.typed.set(false);
+            if several {
                 // Several commands were pasted.
                 let lines = line.split(|b| *b == b'\n').map(<[u8]>::to_vec);
                 let lines: Vec<_> = lines.collect();
@@ -323,7 +339,14 @@ impl Typing {
             shell.typed.set(true);
             let kind = shell.read_line(vm, &whole);
             shell.typed.set(false);
-            if kind != Line::Unfinished {
+            if !matches!(kind, Line::Unfinished | Line::Open) {
+                if kind == Line::Script && !self.ahead.is_empty() {
+                    if vm.check(to_js(&whole)).is_err() {
+                        // The next lines could belong to this one, and not be commands.
+                        self.ahead.clear();
+                        shell.complain("the rest of the paste does not run, after this error:");
+                    }
+                }
                 return Ok(Some(whole));
             }
         }
@@ -366,7 +389,7 @@ impl Typing {
         self.editor.start(b"", list);
         let terminal = shell.variable(b"TERM").unwrap_or_default();
         let plain = matches!(&terminal[..], b"" | b"dumb");
-        let raw = Raw::new(normal, false, false)?;
+        let mut raw = Raw::new(normal, false, false)?;
         let mut drawing = Drawing {
             paste: !plain && self.editor.settings.is(Switch::EnableBracketedPaste),
             editor: &mut self.editor,
@@ -437,7 +460,7 @@ impl Typing {
                 drawing.draw();
                 drawing.write(shell);
             }
-            match wait_for_key(shell, vm, list, &mut drawing)? {
+            match wait_for_key(shell, vm, list, &mut drawing, &mut raw)? {
                 Waited::Key(byte) => drawing.editor.push(byte),
                 Waited::Again => {}
                 Waited::End => break Typed::End,
@@ -464,15 +487,19 @@ fn wait_for_key(
     vm: &mut Vm,
     list: &mut History,
     drawing: &mut Drawing,
+    raw: &mut Raw,
 ) -> io::Result<Waited> {
-    if shell.is_interrupted() {
-        // What was typed after the key waits, and what was pasted with it is gone.
+    // What was typed after the key waits, and what was pasted with it is gone.
+    let after_key = |drawing: &mut Drawing, first: Option<u8>| {
         let mut seen = false;
         let pastes = drawing.editor.is_pasting();
-        let rest = after_signal(None, pastes, || std::mem::replace(&mut seen, true))?;
+        let rest = after_signal(first, pastes, || std::mem::replace(&mut seen, true))?;
         drawing.editor.drop_paste();
         drawing.editor.queue_all(&rest);
-        return Ok(Waited::Signal);
+        Ok(Waited::Signal)
+    };
+    if shell.is_interrupted() {
+        return after_key(drawing, None);
     }
     let pastes = drawing.editor.is_pasting();
     if !pastes && window() != drawing.editor.size {
@@ -496,11 +523,21 @@ fn wait_for_key(
             if done || shell.next_timer().is_some_and(|time| time.is_zero()) {
                 drawing.erase();
                 drawing.write(shell);
+                // A program that starts here finds the terminal as one that a line starts does,
+                // and what the shell takes for the usual modes are not those of the editor.
+                let terminal = io::stdin();
+                change_modes(terminal.as_fd(), &raw.normal)?;
+                std::mem::swap(list, &mut *shell.history.borrow_mut());
                 // Errors are shown, and `exit` ends the session.
+                let turned = shell.turn(vm);
                 std::mem::swap(list, &mut *shell.history.borrow_mut());
-                let _ = shell.turn(vm);
-                std::mem::swap(list, &mut *shell.history.borrow_mut());
+                if turned.is_err() && shell.broken.take().is_some() {
+                    // The line that the key left is over.
+                    shell.error_text(b"\n");
+                }
                 shell.flush();
+                raw.normal = terminal_attributes(terminal.as_fd())?;
+                raw.set()?;
                 if shell.leaving.get().is_some() {
                     return Ok(Waited::Signal);
                 }
@@ -519,6 +556,8 @@ fn wait_for_key(
     let mut byte = [0];
     match sys::read(0, &mut byte) {
         Ok(0) => Ok(Waited::End),
+        // It came after the key, and belongs to the next line.
+        Ok(_) if shell.is_interrupted() => after_key(drawing, Some(byte[0])),
         // A line that is typed ahead can be for a command, so the terminal still makes a newline
         // of a carriage return. Both are Enter.
         Ok(_) if byte[0] == b'\n' && !pastes => Ok(Waited::Key(b'\r')),

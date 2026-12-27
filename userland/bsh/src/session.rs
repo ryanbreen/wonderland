@@ -19,7 +19,7 @@ use bu_sys::{
 };
 use bu_time::{Timestamp, Zone};
 use std::{
-    cell::{Cell, OnceCell, RefCell},
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     ffi::{CString, OsStr, OsString},
     fs, io,
@@ -30,7 +30,7 @@ use std::{
 };
 
 /// Where programs are when nobody says.
-const PATH: &[u8] = b"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+pub const PATH: &[u8] = b"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// How much output gathers before it is written.
 const ROOM: usize = 1 << 13;
 
@@ -99,6 +99,13 @@ pub struct Output {
     failed: Cell<bool>,
 }
 
+impl Output {
+    /// Say whether writing failed, which counts for one file. The result is what was before.
+    pub fn set_failed(&self, failed: bool) -> bool {
+        self.failed.replace(failed)
+    }
+}
+
 /// Write all of a text to a descriptor, or give up without a word when nobody can read it.
 pub fn write_all(fd: i32, mut text: &[u8]) -> io::Result<()> {
     while !text.is_empty() {
@@ -159,7 +166,7 @@ pub struct Shell {
     pub counts: RefCell<BTreeMap<String, u32>>,
     pub clocks: RefCell<BTreeMap<String, Instant>>,
     /// Copies of the standard descriptors, for a program that starts with others.
-    pub standard: OnceCell<Option<[std::os::fd::OwnedFd; 3]>>,
+    pub standard: RefCell<Option<Rc<[std::os::fd::OwnedFd; 3]>>>,
     /// How many lines of the input are before the one that runs.
     pub above: Cell<usize>,
     /// What programs write goes through here.
@@ -201,7 +208,7 @@ impl Shell {
             indent: Cell::new(0),
             counts: RefCell::default(),
             clocks: RefCell::default(),
-            standard: OnceCell::new(),
+            standard: RefCell::default(),
             above: Cell::new(0),
             room: RefCell::default(),
             seen: Cell::new(caught(SIGINT)),
@@ -229,6 +236,15 @@ impl Shell {
         }
         let own = self.variable(b"HOME").filter(|home| !home.is_empty());
         own.or_else(|| Some(bu_sys::accounts::database::user_by_id(bu_sys::user_ids().0)?.home))
+    }
+    /// `HOME` if it is ours, or else the home directory of the account. A shell of root can still
+    /// have that of another user, whose programs and whose files are not for it.
+    pub fn own_home(&self) -> Option<Bytes> {
+        use std::os::unix::fs::MetadataExt;
+        let user = bu_sys::user_ids().0;
+        let own = |home: &Bytes| fs::metadata(path(home)).is_ok_and(|m| m.uid() == user);
+        let account = || bu_sys::accounts::database::user_by_id(user).map(|user| user.home);
+        self.home(b"").filter(own).or_else(account)
     }
     /// Learn where the shell is. `PWD` tells the names that led there, if it is right.
     pub fn find_directory(&self) {

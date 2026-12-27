@@ -92,8 +92,8 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,281 cases. bcapture records the 14,124 marked
-`"source":"gnu"`, and the 1,157 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 15,293 cases. bcapture records the 14,124 marked
+`"source":"gnu"`, and the 1,169 marked `"source":"manual"` are written by hand.
 
 The ORACLE files hold 14,684 rows, for 583 commands.
 
@@ -110,7 +110,7 @@ The ORACLE files hold 14,684 rows, for 583 commands.
   Breenix-only cases with no reference golden, so their goldens are not a reference's
   output. 26 of 26 say why after `manual:`.
 
-635 of 15,281 cases have no ORACLE row (635 of the 1,157 marked `manual`).
+647 of 15,293 cases have no ORACLE row (647 of the 1,169 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

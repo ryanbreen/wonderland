@@ -4,7 +4,7 @@
 
 A shell whose language is JavaScript.
 
-A command of our own, with no original. It has [47 test cases](../../userland/bsh/suite).
+A command of our own, with no original. It has [59 test cases](../../userland/bsh/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -106,15 +106,15 @@ These have the meaning that they have in sh:
 - **`<`**, **`>`**, **`>>`**, **`2>`**, **`2>&1`**, **`&>`**\
   Redirections. A number before the sign is the descriptor.
 
-A line with more of the language of sh, such as `$(date)` or a `NAME=value` before a command, goes to `/bin/sh` as it is, and changes nothing in bsh.
+A line with more of the language of sh, such as `$(date)` or a `NAME=value` before a command, goes to `/bin/sh` as it is, and changes nothing in bsh. If it is not finished, as with a here-document (`<<`), an open quote, or a `for` without its `done`, the next lines belong to it, and all of it goes to sh as one text. Nothing runs if its end never comes. A line that starts with // is a comment, also if it goes on with a command.
 
 The commands of the shell are `alias`, `bg`, `cd`, `exit`, `export`, `fg`, `history`, `jobs`, `kill`, `logout`, `pwd`, `source`, `unalias`, `unset`, and `wait`.
 
 ## Command lines for sh
 
-With `-c`, which is how [sshd(8)](sshd.md) and [su(1)](su.md) run a command, bsh keeps to what callers expect of a shell. It runs a plain command itself. The line goes to `/bin/sh`, unchanged, if it has any of these outside of quotes: a semicolon, a newline, &, |, \<, >, a parenthesis, \$, a backquote, \*, ?, or \[. It also goes there if it starts with #, \~, or NAME=, or has a \$ or a backquote in double quotes.
+With `-c`, which is how [sshd(8)](sshd.md) and [su(1)](su.md) run a command, bsh keeps to what callers expect of a shell. It runs a plain command itself. The line goes to `/bin/sh`, unchanged, if it has any of these outside of quotes: a semicolon, a newline, &, |, \<, >, a parenthesis, \$, a backquote, \*, ?, or \[. It also goes there if it starts with #, \~, or NAME=, has a \$ or a backquote in double quotes, or has a command of sh itself as its first word, such as `exec`, `cd`, or `umask`.
 
-Two kinds of line are JavaScript although they have parentheses: a call that starts the line, such as print(1), and the argument of `exit`.
+Two kinds of line are JavaScript although they have parentheses: a call that starts the line, such as print(1) or `print()`, and the argument of `exit`.
 
 ## Programs
 
@@ -123,7 +123,7 @@ In JavaScript, a program gets its words as they are. No text of a value is ever 
 - **`exec(program, argument..., options)`**\
   Start a program, and take its output. The result is a promise, which gives an object with `exitCode`, `stdout`, `stderr`, and `pid`, and `signal` if one ended the program. An array stands for its elements.
 
-  You need no `await` to use the result: `exec("date").stdout` waits for the program and gives its output. Without a use of the result the program runs on beside the script, except that a line that is only a call of exec waits for it. Every script waits for its programs before it ends.
+  You need no `await` to use the result: `exec("date").stdout` waits for the program and gives its output. Without a use of the result the program runs on beside the script, except that a line that is only a call of exec waits for it. A script waits for its programs before it ends, unless an error or `exit` ends it.
 
   A program that does not exist gives the exitCode 127, and no error.
 
@@ -137,13 +137,13 @@ In JavaScript, a program gets its words as they are. No text of a value is ever 
   Run a program with the terminal, and give its exit status. Its output is not taken.
 
 - **`spawn(program, argument..., options)`**\
-  Start a program in the background, and give its process ID.
+  Start a program in the background, and give its process ID, or 0 if it could not start. The script does not end before the program has read all of its `input` or closed it.
 
 - **`kill(program, signal)`**\
-  Send a signal, such as "INT", or TERM without one, to a promise of exec, a process ID, or a job such as "%1". A promise of exec also has `kill(`signal`)`, which says whether it still ran.
+  Send a signal, such as "INT", or TERM without one, to a promise of exec, a process ID, or a job such as "%1". A promise of exec also has `kill(`signal`)`, which says whether it still ran. A program that ended gets no signal, and the process ID 0 is an error.
 
 - **`wait(program)`**\
-  Wait for it, or without one for all in the background, and give the exit status.
+  Wait for it, or without one for all in the background, and give the exit status, also if the program ended before. For a job that is stopped, that is 128 and the number of the signal, and the job stays.
 
 - **`which(name)`**\
   The path of a program, or null.
@@ -163,7 +163,7 @@ The last argument can be an object with these options. Any other name in it is a
   The directory to start in.
 
 - **`env`**\
-  An object with variables to change for this program. null takes one away.
+  An object with variables to change for this program. null takes one away. A `PATH` in it also says where the program is looked for.
 
 - **`encoding`**\
   "bytes" to get the output as a Uint8Array. Without it, output is text in UTF-8, and bytes that are none come back unchanged when you write the text or pass it on.
@@ -220,7 +220,7 @@ The last argument can be an object with these options. Any other name in it is a
 
 The prompt is `bsh` and the last name of the directory. A global variable `prompt` replaces it, with a text or with a function that gives one.
 
-A line that is not finished goes on in the next one. `Ctrl-C` drops it. The value of a line is shown, unless it is undefined. A promise is waited for, and its result shown. An iterator shows what it would give, and keeps it. You can declare a name again with `let`, `const`, or `class` in a later line.
+A line that is not finished goes on in the next one. `Ctrl-C` drops it. The value of a line is shown, unless it is undefined. A promise is waited for, and its result shown. If you paste lines and one has an error, those after it do not run. An iterator shows what it would give, and keeps it. You can declare a name again with `let`, `const`, or `class` in a later line.
 
 The keys are those of Emacs that [bash(1)](bash.md) has under EDITING THE LINE, or those of vi, and `/etc/inputrc` and the file that `INPUTRC` names, or `~/.inputrc`, can change them. The most useful are:
 
@@ -245,7 +245,7 @@ The newest 1000 lines are kept in `~/.bsh_history`. Each is added when you enter
 
 Each command at the prompt is a job. `Ctrl-C` ends the one in front, and `Ctrl-Z` stops it. `fg` goes on with it, and `bg` does so in the background. Name a job by %1, by %+ for the newest, or by %text for how its command starts. The next prompt tells what became of one. If a job is stopped, `exit` says so, and works the second time.
 
-A program that exec started and that you wait for is a job too.
+A program that exec started and that you wait for is a job too. If it ended and left one behind that still holds its output, `Ctrl-C` ends the wait.
 
 ## Aliases
 
@@ -259,7 +259,7 @@ Aliases work in command lines that you type at the prompt, and in the stages of 
   JavaScript that runs first in a session at the prompt, and before the lines of standard input.
 
 - **`~/.bshrc`**\
-  Your own, for sessions at the prompt. The home directory is that of your account. If the file belongs to someone else than you or root, or if its group or others can write it, bsh says so and does not run it. The same is true if bsh runs with the rights of another user.
+  Your own, for sessions at the prompt. The home directory is that of your account, also for `~/bin` and for the history, if `HOME` names a directory of another user. If the file belongs to someone else than you or root, or if its group or others can write it, bsh says so and does not run it. The same is true if bsh runs with the rights of another user.
 
 An error in one of them shows its file and line, and the session still starts. After them, `~/bin` comes at the end of `PATH` if you have that directory.
 
@@ -299,6 +299,10 @@ With `-c` and for lines of standard input it is the status of the last command.
 A file and `-e` have JavaScript only, and no command lines. Write exec, run, or pipe there.
 
 There is no umask, ulimit, or trap. Run those in sh, or start bsh from it. A script cannot catch SIGINT.
+
+The commands of the shell cannot run in the background. In a pipeline, only `alias`, `export`, `history`, `jobs`, and `pwd` can be the first command. Any other gives an error, and nothing of the pipeline runs.
+
+A redirection to or from a FIFO makes the shell itself wait until another program opens it.
 
 The commands `bind` and `complete` of bash are not there, and neither is the key that opens the line in an editor. Tab completes no options and no arguments that only one command knows.
 

@@ -1,0 +1,9 @@
+pwd > place | wc -c
+wc -l < place
+cd /no-such-directory 2> why
+cat why
+source set.js > said
+cd / > gone &
+cd / | cat
+wc -l < place
+source script.js > said

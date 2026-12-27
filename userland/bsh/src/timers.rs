@@ -163,7 +163,12 @@ impl Shell {
                 own.filter(|run| run.number.get() == 0).cloned().collect()
             };
             let next = self.next_timer();
-            if waited.is_empty() && next.is_none() {
+            // A program in the background still has to get its input.
+            let feeds = self.runs.borrow().iter().any(|run| {
+                let running = self.state(run) == State::Running;
+                running && run.has_feed() && run.number.get() == 0
+            });
+            if waited.is_empty() && next.is_none() && !feeds {
                 return Ok(());
             }
             self.look_after(&waited)?;
@@ -187,20 +192,28 @@ impl Shell {
                 self.broken.set(Some(broken));
                 return Err(Value::Empty);
             }
+            if self.has_ended(run) {
+                // Something else holds its output, and a key has to reach the shell.
+                self.take_back(run);
+            }
         }
         // Ctrl-C and Ctrl-Z are for the first of them.
         let holds = |run: &&Rc<Run>| self.with_job(run, |job| job.terminal) == Some(true);
         if !waited.iter().any(|run| holds(&run)) {
-            if let Some(run) = waited.iter().find(|run| !run.is_done()) {
+            if let Some(run) = waited.iter().find(|run| !self.has_ended(run)) {
                 self.bring_forward(run);
             }
         }
         Ok(())
     }
+    fn has_ended(&self, run: &Run) -> bool {
+        matches!(self.state(run), State::Ended(_))
+    }
     /// Whether something could happen while the user types.
     pub fn is_busy(&self) -> bool {
         let runs = self.runs.borrow();
-        !self.timers.borrow().is_empty() || runs.iter().any(|run| run.promise.borrow().is_some())
+        let waits = |run: &Rc<Run>| run.promise.borrow().is_some() || run.has_feed();
+        !self.timers.borrow().is_empty() || runs.iter().any(waits)
     }
 }
 

@@ -36,8 +36,10 @@ pub enum Line {
     Sh(Bytes),
     /// `exit`, whose argument is JavaScript.
     Exit(Bytes),
-    /// More has to come.
+    /// JavaScript of which more has to come.
     Unfinished,
+    /// The same for a command, such as one with a here-document.
+    Open,
     Wrong(String),
 }
 
@@ -124,12 +126,17 @@ impl Shell {
         let next = line.get(word.len()).copied();
         let rest = trim(&line[word.len()..]);
         if line.starts_with(b"/") {
-            return !word.contains(&b'*') && crate::session::path(word).exists();
+            // Two of them start a comment, although they name a directory too.
+            let place = crate::session::path(word);
+            let comment = line.starts_with(b"//") || word.contains(&b'*');
+            return !comment && place.exists() && !(place.is_dir() && self.reads(vm, line));
         }
+        // With a here-document it is no expression, and the next lines are not for this shell.
+        let document = line.windows(2).any(|two| two == b"<<") && words::shape(line).document;
         if let Some(own) = line.strip_prefix(b"$") {
             let name = &own[..name_length(own)];
             let known = vm.variable(&String::from_utf8_lossy(&line[..name.len() + 1]));
-            return known.is_none() && Shell::variable(self, name).is_some();
+            return known.is_none() && (document || Shell::variable(self, name).is_some());
         }
         if let Some(quote @ (b'\'' | b'"')) = line.first() {
             // A text with an operator after it is JavaScript.
@@ -138,7 +145,7 @@ impl Shell {
             };
             let after = line.get(end + 2);
             let more = after.is_some_and(|b| b" \t".contains(b));
-            return more && !self.reads(vm, line) && self.is_program(&line[1..=end]);
+            return more && (document || !self.reads(vm, line) && self.is_program(&line[1..=end]));
         }
         if word.is_empty() || assigns(rest) {
             return false;
@@ -177,7 +184,9 @@ impl Shell {
             || !calls && word.contains(&b'=') && !self.reads(vm, line)
             || whole
                 && !name.is_empty()
-                && (rest.is_empty() && next.is_none() || !self.reads(vm, line))
+                && (rest.is_empty() && next.is_none()
+                    || !calls && document
+                    || !self.reads(vm, line))
             || !whole && !name.is_empty() && !rest.is_empty() && !self.reads(vm, line)
     }
     /// Whether a text is a script, or the start of one.
@@ -206,6 +215,8 @@ impl Shell {
         if !self.is_command(vm, line) {
             return match vm.check(to_js(line)) {
                 Err(fault) if fault.unfinished => Line::Unfinished,
+                // None of the lines that belong to a command of sh is one of its own.
+                Err(_) if self.is_open_sh(own) => Line::Open,
                 // The error comes from the run, with its place.
                 _ => Line::Script,
             };
@@ -217,17 +228,27 @@ impl Shell {
         match words::parse(vec![Piece::Text(own)], &alias) {
             Ok(list) if list.is_empty() => Line::Nothing,
             Ok(list) => Line::Commands(list),
-            Err(Stop::Unfinished) => Line::Unfinished,
+            Err(Stop::Unfinished) => Line::Open,
             Err(Stop::Shell(_)) => {
                 let end = |b: &u8| b.is_ascii_whitespace() || b";&|<>()'\"`$\\".contains(b);
                 let len = own.iter().position(end).unwrap_or(own.len());
-                Line::Sh(match alias(&own[..len]) {
+                let text = match alias(&own[..len]) {
                     Some(value) => [&value, &own[len..]].concat(),
                     None => own.to_vec(),
-                })
+                };
+                match words::shape(&text).open {
+                    true => Line::Open,
+                    false => Line::Sh(text),
+                }
             }
             Err(Stop::Wrong(message)) => Line::Wrong(message),
         }
+    }
+
+    /// Whether a line that JavaScript cannot read is one for sh, and goes on.
+    fn is_open_sh(&self, line: &[u8]) -> bool {
+        let shape = words::shape(line);
+        shape.open && (shape.document || words::begins_sh(line))
     }
 
     /// Run a line. The value is that of JavaScript, if it was that.
@@ -279,6 +300,12 @@ impl Shell {
             }
             Line::Wrong(message) => {
                 self.complain(&message);
+                self.status.set(2);
+                Ok(None)
+            }
+            Line::Open => {
+                let end = "the end of a quote, of a here-document, or of a command";
+                self.complain(&format!("nothing runs, because {end} is missing"));
                 self.status.set(2);
                 Ok(None)
             }
@@ -334,6 +361,21 @@ impl Shell {
             self.complain(&message);
             self.status.set(1);
         };
+        // Before any file is opened, because that can empty it.
+        let first = own.commands.first();
+        let here = first.and_then(|command| self.runs_here(command));
+        if let Some(name) = &here {
+            // It would change this shell, and not one beside it as in sh.
+            if background {
+                let why = "a command of the shell cannot run in the background";
+                return Ok(failed(format!("{name}: {why}")));
+            }
+            let tells = ["alias", "export", "history", "jobs", "pwd"];
+            if own.commands.len() > 1 && !tells.contains(&&**name) {
+                let why = "this command of the shell cannot be in a pipeline";
+                return Ok(failed(format!("{name}: {why}")));
+            }
+        }
         let mut stages = match stages(self, own.commands) {
             Ok(stages) => stages,
             Err(message) => return Ok(failed(message)),
@@ -344,11 +386,29 @@ impl Shell {
             return Ok(());
         }
         let mut input = From::Same;
-        if let Some((out, status)) = self.builtin(vm, &stages[0].words)? {
+        if here.is_some() {
             let stage = stages.remove(0);
+            // Without a file of its own, what it says is for the next program.
+            let passes = !stages.is_empty() && !stage.files.iter().any(|(fd, _)| *fd == 1);
+            let result = self.with_files(&stage.files, || -> Res<_> {
+                let (out, mut status) = self.builtin(vm, &stage.words)?;
+                if passes {
+                    return Ok((out, status));
+                }
+                if stage.files.is_empty() {
+                    self.write(&out);
+                } else if let Err(error) = crate::session::write_all(1, &out) {
+                    self.complain(&format!("write error: {}", file_error(&error)));
+                    status = 1;
+                }
+                Ok((Bytes::new(), status))
+            });
+            let (out, status) = match result {
+                Ok(result) => result?,
+                Err(error) => return Ok(failed(file_error(&error))),
+            };
             if stages.is_empty() {
                 self.status.set(status);
-                self.write_builtin(&stage, &out);
                 return Ok(());
             }
             input = From::Text(out);
@@ -409,33 +469,28 @@ impl Shell {
         self.forget(&run);
         Ok(())
     }
-    fn write_builtin(&self, stage: &Stage, out: &[u8]) {
-        let place = stage.files.iter().rev().find(|(fd, _)| *fd == 1);
-        let result = match place {
-            None => {
-                self.write(out);
-                return;
-            }
-            Some((_, Opened::Same(fd))) => crate::session::write_all(*fd, out),
-            Some((_, Opened::File(file))) => {
-                use std::os::fd::AsRawFd;
-                crate::session::write_all(file.as_raw_fd(), out)
-            }
+    /// The name of a command that the shell runs itself, if this is one.
+    fn runs_here(&self, command: &Command) -> Option<String> {
+        let mut words = command.words.iter().flat_map(|word| word.expand(self));
+        let first = words.next()?;
+        let name = BUILTINS.iter().find(|name| name.as_bytes() == first)?;
+        let own = match *name {
+            // Without a job, the program does it.
+            "kill" => words.any(|word| word.starts_with(b"%")),
+            "pwd" => words.next().is_none(),
+            _ => true,
         };
-        if let Err(error) = result {
-            self.complain(&format!("write error: {}", file_error(&error)));
-            self.status.set(1);
-        }
+        own.then(|| (*name).to_owned())
     }
 
-    /// Run a command of the shell itself, if it is one. The result is its output and its status.
-    fn builtin(&self, vm: &mut Vm, words: &[Bytes]) -> Res<Option<(Bytes, i32)>> {
+    /// Run a command of the shell itself. The result is its output and its status.
+    fn builtin(&self, vm: &mut Vm, words: &[Bytes]) -> Res<(Bytes, i32)> {
         let name = String::from_utf8_lossy(&words[0]).into_owned();
         let args = words[1..].to_vec();
         let first = args.first().map(|own| &own[..]);
         let wrong = |message: String| {
             self.complain(&format!("{name}: {message}"));
-            Ok(Some((Bytes::new(), 1)))
+            Ok((Bytes::new(), 1))
         };
         let mut out = Bytes::new();
         let mut status = 0;
@@ -453,7 +508,7 @@ impl Shell {
                     Err(message) => return wrong(message),
                 }
             }
-            "pwd" if args.is_empty() => out = [&self.directory.borrow()[..], b"\n"].concat(),
+            "pwd" => out = [&self.directory.borrow()[..], b"\n"].concat(),
             "alias" => {
                 if args.is_empty() {
                     for (name, value) in &*self.aliases.borrow() {
@@ -590,6 +645,11 @@ impl Shell {
                 let mut runs = Vec::new();
                 for arg in &args {
                     let pid = String::from_utf8_lossy(arg).parse::<i32>();
+                    let past = pid.as_ref().ok().and_then(|pid| self.past_status(*pid));
+                    if let Some(past) = past {
+                        status = past;
+                        continue;
+                    }
                     let own = self
                         .runs
                         .borrow()
@@ -613,9 +673,9 @@ impl Shell {
                         self.broken.set(Some(broken));
                         return Err(Value::Empty);
                     }
-                    let ended = run.ended.borrow().as_ref().map(|ended| ended.status);
-                    status = ended.unwrap_or(0);
-                    if ended.is_some() && run.promise.borrow().is_none() {
+                    // One that is stopped stays in the list.
+                    status = self.status_now(&run);
+                    if run.is_done() && run.promise.borrow().is_none() {
                         self.forget(&run);
                     }
                 }
@@ -629,8 +689,7 @@ impl Shell {
                 self.leaving.set(Some(own));
                 return Err(Value::Empty);
             }
-            // Without a job, the program does it.
-            "kill" if args.iter().any(|arg| arg.starts_with(b"%")) => {
+            "kill" => {
                 let mut args = &args[..];
                 let mut signal = bu_sys::signal::SIGTERM;
                 let chosen = match args {
@@ -666,9 +725,9 @@ impl Shell {
                     }
                 }
             }
-            _ => return Ok(None),
+            _ => {}
         }
-        Ok(Some((out, status)))
+        Ok((out, status))
     }
 
     /// What is left to say after a line: errors, and the status that goes with keys. The value

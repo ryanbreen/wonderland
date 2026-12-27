@@ -146,7 +146,7 @@ impl Words<'_> {
     }
     fn commands(&mut self, line: &[u8], place: &Place, settings: &Settings) -> Matches {
         let typed = unquoted(&line[place.start..]);
-        let path = self.shell.variable(b"PATH").unwrap_or_default();
+        let path = self.shell.search_list();
         let mut names = program_names(&typed, &path, settings);
         names.extend(BUILTINS.map(|name| name.as_bytes().to_vec()));
         names.extend(self.shell.aliases.borrow().keys().cloned());
@@ -192,7 +192,9 @@ impl Words<'_> {
         }
     }
     fn users(&self, line: &[u8], start: usize) -> Matches {
-        let typed = &line[start + 1..];
+        // The key for users also completes a name without the sign.
+        let word = &line[start..];
+        let typed = word.strip_prefix(b"~").unwrap_or(word);
         let users = bu_sys::accounts::database::users().into_iter();
         let users = users.filter(|user| user.name.starts_with(typed));
         let mut names: Vec<_> = users.map(|user| [b"~", &user.name[..]].concat()).collect();
@@ -200,7 +202,7 @@ impl Words<'_> {
         names.dedup();
         Matches {
             start,
-            typed: typed.len() + 1,
+            typed: word.len(),
             names,
             ready: true,
             suffix: b"/".to_vec(),

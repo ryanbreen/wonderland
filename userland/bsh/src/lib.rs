@@ -122,6 +122,8 @@ fn read_arguments(args: impl Iterator<Item = OsString>) -> Result<Asked, ExitCod
 }
 
 pub fn main(mut args: impl Iterator<Item = OsString>) -> ExitCode {
+    // The runtime ignores this one, and a program that takes the place of the shell would too.
+    bu_sys::restore_sigpipe();
     bu_sys::shell::close_missing_stdio();
     // The name of the shell, which starts with a hyphen at a login.
     args.next();
@@ -209,14 +211,15 @@ impl Shell {
         match words {
             Ok(words) if words.is_empty() => Some(0),
             Ok(words)
-                if lines::BUILTINS
-                    .iter()
-                    .any(|name| name.as_bytes() == words[0]) =>
+                if !words::is_of_shell(&words[0])
+                    && lines::BUILTINS
+                        .iter()
+                        .any(|name| name.as_bytes() == words[0]) =>
             {
                 None
             }
-            Ok(words) => Some(self.become_program(words)),
-            Err(_) => {
+            Ok(words) if !words::is_of_shell(&words[0]) => Some(self.become_program(words)),
+            _ => {
                 let start = [&b"/bin/sh"[..], b"-c", line].map(<[u8]>::to_vec);
                 Some(self.become_program([&start[..], rest].concat()))
             }
@@ -240,11 +243,17 @@ impl Shell {
         };
         let text = library::script(&bytes);
         self.remember_place(name);
-        let title = shown(name);
+        let mut title = shown(name);
         // `import` and `export` make a text a module, in which it can be no script.
         let has = |word: &str| text.find(&word.into(), 0).is_some();
         let module = name.ends_with(b".mjs")
             || (has("import") || has("export")) && vm.check(text.clone()).is_err();
+        if module {
+            // One file is one module, also if another one imports it.
+            if let Ok(place) = fs::canonicalize(path(name)) {
+                title = place.to_string_lossy().into_owned();
+            }
+        }
         let result = match module {
             true => vm
                 .run_module(&title, text)
@@ -302,7 +311,7 @@ impl Shell {
                 ahead = Some(lines.collect::<Vec<_>>().into_iter());
             }
             first &= kind == lines::Line::Nothing;
-            if kind == lines::Line::Unfinished && !ends {
+            if matches!(kind, lines::Line::Unfinished | lines::Line::Open) && !ends {
                 continue;
             }
             self.above.set(lines);

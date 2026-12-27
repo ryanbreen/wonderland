@@ -41,7 +41,8 @@ impl Shell {
             return told(&bu_diag::file_error(&error));
         }
         let result = self.evaluate(vm, &shown(name), library::script(&text), true);
-        self.conclude(vm, result.map(Some));
+        let result = result.and_then(|_| self.turn(vm));
+        self.conclude(vm, result.map(|_| None));
         self.status.set(0);
         self.forget_interrupt();
     }
@@ -63,9 +64,9 @@ impl Shell {
         if let Some(home) = home.or_else(|| self.home(b"")) {
             self.start_with(vm, &[&home[..], b"/.bshrc"].concat(), true);
         }
-        let programs = self.home(b"").map(|home| [&home[..], b"/bin"].concat());
+        let programs = self.own_home().map(|home| [&home[..], b"/bin"].concat());
         if let Some(own) = programs.filter(|own| path(own).is_dir()) {
-            let list = self.variable(b"PATH").unwrap_or_default();
+            let list = self.search_list();
             if !list.split(|b| *b == b':').any(|name| name == own) {
                 let sign: &[u8] = if list.is_empty() { b"" } else { b":" };
                 let list = [&list[..], sign, &own].concat();

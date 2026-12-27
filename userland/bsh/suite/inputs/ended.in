@@ -1,0 +1,9 @@
+const missing = spawn("no-such-program");
+await exec("true");
+try { kill(missing); } catch (error) { print(`${error}`); }
+const p = exec("no-such-program");
+const result = await p;
+print(kill(p), kill(result), wait(p));
+const pid = spawn("false");
+await exec("sleep", "0.1");
+print(wait(pid), wait(pid));
