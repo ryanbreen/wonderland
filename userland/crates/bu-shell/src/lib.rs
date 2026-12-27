@@ -189,7 +189,8 @@ fn complain(shell: &Shell, message: &[u8]) {
 fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     // login, su, and sshd mark the shell that begins a session this way.
     let hyphen = shell.name.starts_with(b"-");
-    let last = shell.name.rsplit(|&b| b == b'/').next();
+    let short = shell.short_name().to_vec();
+    let last = Some(&short[..]);
     let named_sh = shell.bash && matches!(last, Some(b"sh" | b"-sh"));
     if shell.bash && matches!(last, Some(b"rbash" | b"-rbash")) {
         shell.toggles.set(Toggle::Restricted, true);
@@ -221,6 +222,10 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         }
         // Without a name, -o and -O list the settings.
         if let Some(table) = list {
+            // The editor is off only once the shell knows that it has no prompt.
+            let (vi, emacs) = (Opt::Vi as usize, Opt::Emacs as usize);
+            let edits = !startup.no_editing && !shell.is_set(vi) && !off.contains(&emacs);
+            shell.set_option(emacs, edits || shell.is_set(emacs));
             let _ = options::list(shell, table);
         }
         if let Some(table) = toggles {
@@ -289,11 +294,14 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     if monitor.unwrap_or(shell.interactive) {
         let on = shell.start_control();
         if !on && shell.bash && shell.interactive {
-            let group = bu_sys::shell::own_group();
+            let group = match bu_sys::shell::own_group() {
+                0 => -1,
+                own if own.unsigned_abs() == std::process::id() => -1,
+                group => group,
+            };
             let start = format!("cannot set terminal process group ({group}): ");
             let reason = file_error(&io::Error::from_raw_os_error(bu_sys::errno::ENOTTY));
-            // These two name the shell without its folder.
-            let short = shell.short_name().to_vec();
+            // These two name the shell without its folder, whatever $0 is.
             let name = std::mem::replace(&mut shell.name, short);
             complain(shell, (start + &reason).as_bytes());
             complain(shell, b"no job control in this shell");

@@ -377,6 +377,9 @@ impl Shell {
                 ..Variable::default()
             };
             self.put_back(name.to_vec(), Some(unset));
+            if name == b"BASH_XTRACEFD" && self.bash {
+                self.move_trace(None);
+            }
         } else {
             self.uncover(at);
         }
@@ -472,7 +475,10 @@ impl Shell {
         }
         if name == b"BASH_XTRACEFD" && self.bash {
             let text = variable.as_ref().and_then(Variable::text);
-            self.move_trace(text.map(Vec::as_slice));
+            // A new local variable can get its value next, which leaves the old file open.
+            if text.is_some() || variable.is_none() {
+                self.move_trace(text.map(Vec::as_slice));
+            }
         }
         if name == b"POSIXLY_CORRECT" && self.bash {
             let on = variable.as_ref().and_then(Variable::text).is_some();

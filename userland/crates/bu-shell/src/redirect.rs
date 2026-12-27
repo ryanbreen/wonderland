@@ -515,6 +515,7 @@ impl Shell {
             let saved = self.save(fd);
             if saved.is_ok() {
                 sys::close(fd);
+                self.lose_trace(fd);
             }
             return self.report(fd, saved);
         }

@@ -2471,14 +2471,21 @@ impl Shell {
                 // The process of a program is no subshell.
                 shell.subshells -= usize::from(stays) + usize::from(outside);
                 let (ends, scope) = (shell.ends.len(), shell.saved.len());
-                let opened = shell.redirect(redirects);
+                let mut opened = Ok(true);
+                for redirect in redirects {
+                    opened = shell.redirect(std::slice::from_ref(redirect));
+                    // The next one could open a copy of what this one replaced.
+                    shell.keep(scope);
+                    if !matches!(opened, Ok(true)) {
+                        break;
+                    }
+                }
                 // The redirections have opened the names of theirs.
                 shell.ends.truncate(ends);
                 if !opened? {
                     shell.status = FAILURE.into();
                     return Ok(());
                 }
-                shell.keep(scope);
                 shell.give_back(given);
             }
             let handler = shell.functions.get(&b"command_not_found_handle"[..]);

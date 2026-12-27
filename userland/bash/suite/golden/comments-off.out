@@ -1,0 +1,22 @@
+rc
+echo typed # one
+typed # one
+# two
+bash: #: command not found
+. ./file
+file
+eval
+inner
+eval "echo eval # three"
+eval # three
+trap 'echo trap # four' USR1
+kill -USR1 $$
+trap
+PROMPT_COMMAND='echo prompt # five'
+prompt
+exit
+exit
+emacs          	on
+emacs          	off
+emacs          	off
+emacs          	off

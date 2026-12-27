@@ -25,3 +25,37 @@ bash: line 1: BASH_XTRACEFD: 8: cannot open as FILE
 s: line 1: BASH_XTRACEFD: 255: cannot open as FILE
 on
 = 0
++ set +x
+bash: line 1: 8: Bad file descriptor
++ : one
++ BASH_XTRACEFD=8
+on
++ : two
++ echo on
++ unset BASH_XTRACEFD
+= 0
+c
+= 0
++ f
++ local BASH_XTRACEFD=8
++ : out
++ set +x
+
++ : in
+= 0
++ : two
++ exec
++ : three
++ unset BASH_XTRACEFD
++ set +x
++ : one
++ exec
+
+on
+= 0
++ : closed
++ : after
++ set +x
+
++ : in
+= 0

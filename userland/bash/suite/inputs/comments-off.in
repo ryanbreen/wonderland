@@ -1,0 +1,16 @@
+# Without interactive_comments, a comment at a prompt is a command. In a file it stays a comment,
+# and so it does in the action of a trap and in PROMPT_COMMAND.
+mkdir home; export HOME=$PWD/home
+printf '%s\n' '# one' 'PS1=; PS2=' 'shopt -u interactive_comments' '# two' 'echo rc # three' > home/.bashrc
+printf '%s\n' 'echo file # one' '# two' 'eval "echo eval # three"' 'echo $(echo inner # four' ')' > file
+bash --rcfile home/.bashrc -i 2>&1 << 'E' | grep -v -e 'process group' -e 'job control'
+echo typed # one
+# two
+. ./file
+eval "echo eval # three"
+trap 'echo trap # four' USR1
+kill -USR1 $$
+PROMPT_COMMAND='echo prompt # five'
+exit
+E
+bash -o | grep emacs; bash --noediting -o | grep emacs; bash -o vi -o | grep emacs; bash -c 'set -o' | grep emacs

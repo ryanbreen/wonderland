@@ -1102,8 +1102,9 @@ impl Shell {
 
     /// The name of the shell without its folder.
     pub fn short_name(&self) -> &[u8] {
-        let start = self.name.iter().rposition(|&b| b == b'/');
-        &self.name[start.map_or(0, |slash| slash + 1)..]
+        let name = self.invoked.as_ref().unwrap_or(&self.name);
+        let start = name.iter().rposition(|&b| b == b'/');
+        &name[start.map_or(0, |slash| slash + 1)..]
     }
 
     pub fn error_text(&self, text: &[u8]) {
@@ -1163,7 +1164,8 @@ impl Shell {
     /// Follow a new value of `BASH_XTRACEFD`, or its end.
     pub fn move_trace(&mut self, value: Option<&[u8]>) {
         let value = value.filter(|value| !value.is_empty());
-        let file = value.and_then(|value| std::str::from_utf8(value).ok()?.parse().ok());
+        let number = value.map(<[u8]>::trim_ascii_start);
+        let file = number.and_then(|number| std::str::from_utf8(number).ok()?.parse().ok());
         if file.is_some() && file == self.trace_file {
             return;
         }
@@ -1181,12 +1183,20 @@ impl Shell {
         }
         // Standard error has a way of its own.
         let new = file.filter(|file| *file != 2);
-        // bash(1): the old one is closed. The script may have done that, and the number is then
-        // free, or by now one of the shell's own.
+        // The end of the variable closes the old one, and another number leaves it open. By
+        // now the number can be one of the shell's own.
         if let Some(old) = std::mem::replace(&mut self.trace_file, new) {
-            if self.unusable(old).is_ok() {
+            if value.is_none() && self.unusable(old).is_ok() {
                 bu_sys::shell::close(old);
             }
+        }
+    }
+
+    /// Trace to standard error again when a redirection closed the descriptor of the trace,
+    /// also after that redirection has ended.
+    pub fn lose_trace(&mut self, closed: i32) {
+        if self.trace_file == Some(closed) {
+            self.trace_file = None;
         }
     }
 
@@ -1448,7 +1458,12 @@ impl Host for Shell {
             inner_quotes: self.lenient() && self.toggles.is(Toggle::ExtQuote),
             literal: self.toggles.is(Toggle::NoExpandTranslation),
             lists: self.strings.is_some(),
-            no_comments: self.bash && self.interactive && !self.option(Opt::Comments),
+            no_comments: self.bash
+                && self.interactive
+                && !self.option(Opt::Comments)
+                && self.scripts.is_empty()
+                && self.trapped.is_none()
+                && !self.prompts,
             time_command: !self.lenient() && !self.acts_as(41),
             // At 42 these two count only when the text is expanded.
             hiding: self.lenient() || self.acts_as(41),
