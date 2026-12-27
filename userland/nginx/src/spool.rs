@@ -15,6 +15,10 @@ pub struct Spool {
     /// How much is in the file, and how much of all was read.
     filed: u64,
     at: u64,
+    /// Where that begins in the file.
+    base: u64,
+    /// Whether the file is that of a cache, which has all of the body anyway.
+    is_theirs: bool,
 }
 
 /// Gives each file a name of its own for the moment that it has one.
@@ -47,6 +51,10 @@ impl Spool {
     /// bytes. The answer is the name that a new file had.
     pub fn spill(&mut self, folder: &[u8], most: u64) -> io::Result<Option<Vec<u8>>> {
         let mut name = None;
+        if self.is_theirs && self.filed == 0 {
+            // The cache gave the file up, and parts of it may still be on their way to the client.
+            (self.file, self.base, self.is_theirs) = (None, 0, false);
+        }
         if self.file.is_none() {
             let (file, path) = create(folder)?;
             (self.file, name) = (Some(file), Some(path));
@@ -54,11 +62,27 @@ impl Spool {
         if let Some(file) = &self.file {
             let room = usize::try_from(most.saturating_sub(self.filed)).unwrap_or(usize::MAX);
             let count = room.min(self.memory.len());
-            file.write_all_at(&self.memory[..count], self.filed)?;
+            file.write_all_at(&self.memory[..count], self.base + self.filed)?;
             self.filed += count as u64;
             self.memory.drain(..count);
         }
         Ok(name)
+    }
+    /// Give up what is in memory, since it is the end of the first so many bytes of a file. This
+    /// fails where another file has the part before that.
+    pub fn leave_to(&mut self, file: &File, end: u64) -> io::Result<()> {
+        if !self.is_theirs {
+            if self.filed > 0 {
+                return Err(io::ErrorKind::AlreadyExists.into());
+            }
+            (self.file, self.is_theirs) = (Some(file.try_clone()?), true);
+        }
+        if self.filed == 0 {
+            self.base = end - self.memory.len() as u64;
+        }
+        self.filed += self.memory.len() as u64;
+        self.memory.clear();
+        Ok(())
     }
     /// Append at most so many bytes to `out`.
     pub fn read(&mut self, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
@@ -67,7 +91,7 @@ impl Spool {
             let count = usize::try_from(left).unwrap_or(usize::MAX).min(most);
             out.resize(start + count, 0);
             if let Some(file) = &self.file {
-                file.read_exact_at(&mut out[start..], self.at)?;
+                file.read_exact_at(&mut out[start..], self.base + self.at)?;
             }
             self.at += count as u64;
             return Ok(count);
@@ -93,6 +117,21 @@ impl Spool {
             self.memory.clear();
             (self.filed, self.at) = (0, 0);
         }
+    }
+    pub fn clear(&mut self) {
+        self.at += self.len();
+        self.forget();
+    }
+    /// Another one with the same bytes, which reads them on its own.
+    pub fn copy(&self) -> io::Result<Self> {
+        Ok(Self {
+            memory: self.memory.clone(),
+            file: self.file.as_ref().map(File::try_clone).transpose()?,
+            filed: self.filed,
+            at: 0,
+            base: self.base,
+            is_theirs: self.is_theirs,
+        })
     }
     /// Read it from its beginning again.
     pub fn rewind(&mut self) {
@@ -143,4 +182,23 @@ fn a_body_in_two_places() {
     spool.put(b"h");
     assert!(spool.swap(&mut out));
     assert_eq!((out, spool.len()), (b"h".to_vec(), 0));
+}
+/// A cache that gives its file up leaves what the client still needs in memory.
+#[test]
+fn a_body_in_the_file_of_a_cache() {
+    let folder = std::env::temp_dir();
+    let folder = std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str());
+    let (theirs, _) = create(folder).unwrap();
+    theirs.write_all_at(b"headabcd", 0).unwrap();
+    let (mut spool, mut out) = (Spool::default(), Vec::new());
+    spool.put(b"abcd");
+    spool.leave_to(&theirs, 8).unwrap();
+    spool.read(&mut out, 9).unwrap();
+    spool.forget();
+    spool.put(b"efg");
+    assert!(spool.spill(folder, 2).unwrap().is_some());
+    assert!(spool.leave_to(&theirs, 11).is_err());
+    while spool.read(&mut out, 9).unwrap() > 0 {}
+    assert_eq!(out, b"abcdefg");
+    assert_eq!(theirs.metadata().unwrap().len(), 8);
 }

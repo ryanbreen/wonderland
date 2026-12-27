@@ -1,0 +1,2 @@
+{prog}: [emerg] "proxy_cache_path" must have "keys_zone" parameter in ./cache-without-a-zone:5
+{prog}: configuration file ./cache-without-a-zone test failed

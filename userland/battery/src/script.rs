@@ -53,7 +53,8 @@ pub struct Script {
     pub masks: BTreeSet<String>,
     /// Name suffixes from `# mask: encoded SUFFIX,... REASON`. A file whose
     /// name ends in one is recorded by mode and path, not by digest, because
-    /// its format allows more than one encoding of the same contents.
+    /// its format allows more than one encoding of the same contents. `FOLDER/`
+    /// stands for every file below that folder of the work directory.
     pub encoded: Vec<String>,
     pub commands: BTreeSet<String>,
     /// Each step's line number in the file and its text.
@@ -901,14 +902,17 @@ impl Script {
                     script.fixture = Some(value.into());
                 } else if let Some(value) = line.strip_prefix("# mask: ") {
                     let (kind, rest) = value.split_once(' ').unwrap_or((value, ""));
-                    let usage = "masks are '# mask: loopback REASON' and '# mask: encoded .SUFFIX,... REASON'";
+                    let usage = "masks are '# mask: loopback REASON' and '# mask: encoded .SUFFIX|FOLDER/,... REASON'";
                     match kind {
                         "loopback" if !rest.trim().is_empty() => {}
                         "encoded" => {
                             let (list, reason) = rest.split_once(' ').unwrap_or((rest, ""));
                             let suffixes: Vec<String> = list.split(',').map(str::to_owned).collect();
                             if reason.trim().is_empty()
-                                || suffixes.iter().any(|s| s.len() < 2 || !s.starts_with('.') || s.contains('/'))
+                                || suffixes.iter().any(|s| {
+                                    let name = s.strip_suffix('/').or(s.strip_prefix('.')).unwrap_or("");
+                                    name.is_empty() || name.contains('/')
+                                })
                             {
                                 return Err(at(usage.into()));
                             }
@@ -1219,11 +1223,11 @@ mod tests {
     #[test]
     fn masks_need_a_reason() {
         let parse = |mask: &str| Script::parse(format!("# battery: m\n{mask}\n# commands:\n# end\n").as_bytes());
-        let script = parse("# mask: encoded .gz,.zip deflate output varies").unwrap();
-        assert_eq!(script.encoded, [".gz", ".zip"]);
+        let script = parse("# mask: encoded .gz,.zip,kept/ deflate output varies").unwrap();
+        assert_eq!(script.encoded, [".gz", ".zip", "kept/"]);
         assert!(script.masks.contains("encoded"));
         assert!(parse("# mask: loopback the address varies").unwrap().masks.contains("loopback"));
-        for bad in ["# mask: loopback", "# mask: encoded .gz", "# mask: encoded gz why", "# mask: encoded .a/b why", "# mask: other why"] {
+        for bad in ["# mask: loopback", "# mask: encoded .gz", "# mask: encoded gz why", "# mask: encoded .a/b why", "# mask: encoded a/b/ why", "# mask: other why"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

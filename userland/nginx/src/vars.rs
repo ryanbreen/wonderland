@@ -1,5 +1,6 @@
 //! The values of variables for one request.
 use crate::{
+    caching::Kept,
     conf::{Level, Lookup},
     listen::Address,
     log::{escape, since_epoch, Format},
@@ -190,6 +191,7 @@ impl Exchange {
                 text(format!("{id:032x}"))
             }
             Var::RequestLength => text(self.length.to_string()),
+            Var::RequestMethod if self.is_inner => Some(request.method().into()),
             Var::RequestMethod => Some(&self.method)
                 .filter(|method| !method.is_empty())
                 .cloned(),
@@ -226,6 +228,10 @@ impl Exchange {
             Var::Uri => Some(&self.path).filter(|path| !path.is_empty()).cloned(),
             Var::Empty => Some(Vec::new()),
             Var::Absent => None,
+            Var::CacheModified if self.kept == Some(Kept::Expired) => self.known[0].clone(),
+            Var::CacheEtag if self.kept == Some(Kept::Expired) => self.known[1].clone(),
+            Var::CacheModified | Var::CacheEtag => None,
+            Var::CacheStatus => self.kept.map(|kept| kept.name().into()),
             Var::Argument(name) => argument(self.args.as_deref()?, name).map(<[u8]>::to_vec),
             Var::Cookie(name) => {
                 let cookies = join(request.fields(), b"cookie", b"; ")?;

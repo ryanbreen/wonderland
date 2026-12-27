@@ -1,9 +1,13 @@
 //! From a request to an answer: the steps of ngx_http_rewrite_module, the choice of a
 //! location, who may have the answer, and which file it is.
 use crate::{
-    access, client,
+    access,
+    cache::Claim,
+    caching::Kept,
+    client,
     conf::*,
     content,
+    inner::Beside,
     limits::{Hold, Verdict},
     listen::Address,
     log::{failure, report, shown, Clock},
@@ -40,6 +44,8 @@ pub struct Link {
     pub pipelined: Cell<bool>,
     /// What the worker counts the connection as.
     pub doing: Cell<Doing>,
+    /// How many of its requests go on without the client.
+    pub left: Cell<usize>,
     /// What came of the handshake, with TLS.
     pub agreed: OnceCell<Agreed>,
 }
@@ -72,6 +78,8 @@ pub enum Piece {
 pub struct Body {
     pub file: Option<File>,
     pub pieces: VecDeque<Piece>,
+    /// Where the body begins in the file.
+    pub base: u64,
     /// Whether more of it comes from another server.
     pub is_open: bool,
     /// The only part of that which the client gets: how much is ahead of it, and its size.
@@ -141,6 +149,14 @@ enum Flow {
     Leave(Outcome),
 }
 
+/// What a location says of a client.
+enum Entry {
+    Open,
+    /// auth_request has the last word: its URI, and the code that it can lift.
+    Ask(Rc<Vec<u8>>, Option<u16>),
+    Closed(u16),
+}
+
 /// Where a client is sent.
 pub struct Location {
     pub to: Vec<u8>,
@@ -176,6 +192,14 @@ pub struct Exchange {
     pub is_rewritten: bool,
     /// Whether the URI is no longer the one of the client.
     is_internal: bool,
+    /// Whether this server made the request, beside the one of a client.
+    pub is_inner: bool,
+    /// Whether it goes on for a cache only.
+    pub is_alone: bool,
+    /// Whether it gets a new answer for a cache while a client has the old one.
+    pub is_update: bool,
+    /// The requests beside this one.
+    pub beside: Option<Box<Beside>>,
     /// Whether a rewrite asks for another location.
     is_moved: bool,
     turns: usize,
@@ -208,10 +232,16 @@ pub struct Exchange {
     pub request_limit: Option<(Verdict, bool)>,
     pub connection_limit: Option<(Verdict, bool)>,
     /// The connections that this request counts for.
-    pub holds: Vec<Hold>,
+    pub holds: Vec<Rc<Hold>>,
     /// The present work of another server, and each one that had the request.
     pub upstream: Option<Box<Relay>>,
     pub attempts: Vec<Attempt>,
+    /// What came of the cache, and the right to get a new answer for it.
+    pub kept: Option<Kept>,
+    /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it
+    /// is still good.
+    pub known: [Option<Vec<u8>>; 2],
+    pub update: Option<Claim>,
     /// The fields of the last answer of one.
     pub upstream_fields: Vec<(Vec<u8>, Vec<u8>)>,
     /// The address there, for messages.
@@ -269,6 +299,10 @@ impl Exchange {
             over: None,
             has_failed: false,
             is_internal: false,
+            is_inner: false,
+            is_alone: false,
+            is_update: false,
+            beside: None,
             is_moved: false,
             turns: TURNS,
             location: None,
@@ -290,6 +324,9 @@ impl Exchange {
             holds: Vec::new(),
             upstream: None,
             attempts: Vec::new(),
+            kept: None,
+            known: [None, None],
+            update: None,
             upstream_fields: Vec::new(),
             toward: Vec::new(),
             proxy_host: None,
@@ -337,6 +374,7 @@ impl Exchange {
                 "request",
                 Some(self.request.line()).filter(|line| !line.is_empty()),
             ),
+            ("subrequest", Some(&self.path[..]).filter(|_| self.is_inner)),
             (
                 "upstream",
                 Some(&self.toward[..]).filter(|toward| !toward.is_empty()),
@@ -377,6 +415,15 @@ impl Exchange {
         self.is_lost |= !matches!(self.request.body, Length::Nothing | Length::Bytes(0));
         (self.request.body, self.is_uploaded) = (Length::Nothing, true);
         (self.upload, self.uploaded, self.is_spent) = (Spool::default(), 0, false);
+    }
+    /// Be a request of this server.
+    pub fn begin_inner(&mut self) {
+        (self.is_inner, self.is_internal, self.is_lost) = (true, true, false);
+    }
+    /// Have a body that is here already.
+    pub fn have_upload(&mut self, body: Length, upload: Spool, size: u64) {
+        self.request.body = body;
+        (self.upload, self.uploaded, self.is_uploaded) = (upload, size, true);
     }
     /// Whether the head names a body above client_max_body_size.
     fn is_too_large(&self) -> bool {
@@ -604,13 +651,32 @@ impl Exchange {
     }
     /// What is left once limit_req lets a request go on.
     fn behind_limits(&mut self) -> Outcome {
-        let is_in = self.limit_connections().and_then(|()| self.admit());
-        if let Err(code) = is_in {
+        if let Err(code) = self.limit_connections() {
             return Outcome::Status(code);
         }
+        // Nobody asks a request of this server who it is.
+        if self.is_inner {
+            return self.behind_access();
+        }
+        match self.admit() {
+            Entry::Open => self.behind_access(),
+            Entry::Ask(path, denied) => self.ask_leave(&path, denied),
+            Entry::Closed(code) => Outcome::Status(code),
+        }
+    }
+    /// What is left for a request that may have an answer.
+    pub fn behind_access(&mut self) -> Outcome {
         if let Some(outcome) = self.try_files() {
             return outcome;
         }
+        let has_mirrors = !self.is_inner && !self.settings().mirror.is_empty();
+        match has_mirrors.then(|| self.mirror()) {
+            Some(Ok(false)) => Outcome::Upstream,
+            Some(Err(code)) => self.lose_body(code),
+            _ => self.behind_mirrors(),
+        }
+    }
+    pub fn behind_mirrors(&mut self) -> Outcome {
         match self.config.nodes[self.node].pass.clone() {
             _ if self.config.nodes[self.node].has_tally => self.tally(),
             Some(pass) => self.proxy(&pass),
@@ -626,16 +692,9 @@ impl Exchange {
                     self.is_moved = false;
                     return Flow::Stop;
                 }
-                Step::Set(Var::Own(number), value) => {
-                    let value = self.expand(value);
-                    self.set_own(*number, value);
-                }
                 Step::Set(var, value) => {
                     let value = self.expand(value);
-                    match var {
-                        Var::Args => self.args = Some(value),
-                        _ => self.rate = crate::units::size(&value),
-                    }
+                    self.set(var, value);
                 }
                 Step::Return(code, value) => {
                     self.status = self.final_status(*code);
@@ -658,6 +717,14 @@ impl Exchange {
             }
         }
         Flow::On
+    }
+    /// Give a variable a value that the configuration sets.
+    pub fn set(&mut self, var: &Var, value: Vec<u8>) {
+        match var {
+            Var::Own(number) => self.set_own(*number, value),
+            Var::Args => self.args = Some(value),
+            _ => self.rate = crate::units::size(&value),
+        }
     }
     fn give(&mut self, code: u16, value: Option<Vec<u8>>) -> Outcome {
         match (code, value) {
@@ -793,25 +860,32 @@ impl Exchange {
         out
     }
 
-    /// The access rules and the password.
-    fn admit(&mut self) -> Result<(), u16> {
+    /// The access rules, the password, and whether auth_request has a say.
+    fn admit(&mut self) -> Entry {
         let settings = self.settings();
         let verdict = access::verdict(&settings.access, self.address());
         if verdict == Some(true) && settings.satisfy_any {
-            return Ok(());
+            return Entry::Open;
         }
         if verdict == Some(false) && !settings.satisfy_any {
             self.log(Level::Error, "access forbidden by rule");
-            return Err(403);
+            return Entry::Closed(403);
         }
-        match self.password(&settings) {
-            Some(result) => result,
-            None if verdict == Some(false) => {
-                self.log(Level::Error, "access forbidden by rule");
-                Err(403)
+        let result = self.password(&settings);
+        let denied = match result {
+            Some(Err(code)) => Some(code),
+            Some(Ok(())) if settings.satisfy_any => return Entry::Open,
+            _ => verdict.filter(|allows| !allows).map(|_| 403),
+        };
+        if let Some(path) = &settings.auth_request {
+            if denied.is_none() || settings.satisfy_any {
+                return Entry::Ask(Rc::clone(path), denied);
             }
-            None => Ok(()),
         }
+        if result.is_none() && denied.is_some() {
+            self.log(Level::Error, "access forbidden by rule");
+        }
+        denied.map_or(Entry::Open, Entry::Closed)
     }
     /// Whether the password is right, or nothing where none is asked for.
     fn password(&mut self, settings: &Settings) -> Option<Result<(), u16>> {

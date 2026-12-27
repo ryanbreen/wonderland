@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 mod access;
 mod body;
+mod cache;
+mod caching;
 mod channel;
 mod client;
 mod conf;
@@ -9,6 +11,7 @@ mod conn;
 mod content;
 mod directives;
 mod geo;
+mod inner;
 mod lex;
 mod limits;
 mod listen;

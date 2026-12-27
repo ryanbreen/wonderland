@@ -1,0 +1,2 @@
+{prog}: [emerg] "proxy_cache" zone "kept" is unknown in ./cache-unknown:6
+{prog}: configuration file ./cache-unknown test failed

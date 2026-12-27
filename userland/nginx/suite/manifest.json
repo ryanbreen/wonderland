@@ -914,6 +914,62 @@
       "fixture": "config"
     },
     {
+      "id": "cache-unknown",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "cache-unknown"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "cache-levels",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "cache-levels"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "cache-without-a-zone",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "cache-without-a-zone"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "cache-folder-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "cache-folder-twice"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "upstream-empty",
       "argv": [
         "-t",

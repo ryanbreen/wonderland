@@ -163,6 +163,42 @@ location /api/ {
 }
 ```
 
+A location that another server decides about, which also says who the client is:
+
+```
+location /private/ {
+    auth_request /auth;
+    auth_request_set $user $upstream_http_x_user;
+    proxy_set_header X-User $user;
+    proxy_pass http://127.0.0.1:3000;
+}
+location = /auth {
+    internal;
+    proxy_pass http://127.0.0.1:4000/check;
+    proxy_set_header X-Original-URI $request_uri;
+}
+```
+
+A location that keeps the answers of its server, and still has them for a day while the server is gone:
+
+```
+proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=pages:10m inactive=1d max_size=1g;
+server {
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_cache pages;
+        proxy_cache_valid 200 10m;
+        proxy_cache_valid 404 1m;
+        proxy_cache_use_stale error timeout updating http_502 http_503;
+        proxy_cache_background_update on;
+        proxy_cache_lock on;
+        proxy_cache_bypass $cookie_session;
+        proxy_no_cache $cookie_session;
+        add_header X-Cache $upstream_cache_status;
+    }
+}
+```
+
 ## Description
 
 [nginx(8)](nginx.md) reads `/etc/nginx/nginx.conf`, or the file that `-c` names. A simple directive is a name and its words, and ends with a semicolon. A block directive has other directives between braces in place of the semicolon. Spaces, tabs, and ends of lines separate words, and # begins a comment where a word could begin.
@@ -288,7 +324,7 @@ These stand in events.
   In a server and a location: the first of the files that exists answers. A slash at the end asks for a directory. If none exists, the request goes on with URI, or ends with STATUS.
 
 - **`internal`**\
-  In a location: only for the requests that `error_page`, index, rewrite, and `try_files` send there.
+  In a location: only for the requests that `error_page`, index, rewrite, `try_files`, `auth_request`, mirror, and the X-Accel-Redirect of another server send there. A client that asks for it gets 404.
 
 - **`autoindex on|off`**\
   List a directory without an index file (default off).
@@ -473,7 +509,13 @@ These limits count by a KEY, a text with variables in it, such as `$binary_remot
   Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one for crypt(3), `$apr1$`, {SHA}, {SSHA}, or {PLAIN}. [mkpasswd(1)](mkpasswd.md) makes some of them. A path that is not absolute starts at the directory of the configuration. Without [Https](#https), everyone on the way can read the password.
 
 - **`satisfy all|any`**\
-  Whether both the address and the password have to be right (the default), or one of them.
+  Whether all of these have to be right (the default), or one of them: the address, the password, and what `auth_request` says.
+
+- **`auth_request URI|off`**\
+  Ask URI, a path of this server, whether the client may have the answer (default off). Its location mostly asks another server, with `proxy_pass`. A status from 200 to 299 lets the request go on. 401 and 403 are the answer to the client, the first with the WWW-Authenticate of the other server, and any other status gives the client 500. The question is a GET with the head of the request, without its arguments and its body. `$request_uri` still is that of the client.
+
+- **`auth_request_set $VARIABLE VALUE`**\
+  Set a variable once URI has answered. VALUE sees what came of it, such as `$upstream_http_NAME`.
 
 - **`valid_referers none|blocked|server_names|HOST[URI]|~PATTERN ...`**\
   In server and location: the pages whose links are welcome. `$invalid_referer` is empty when the Referer of a request is one of these, and 1 if not. HOST can have a star at one end, and URI is the beginning of the page's. none is a request without the field, blocked one whose field has no http:// or https://, and `server_names` stands for the names of the server. A client can send any Referer it likes, so this keeps out no one who means it.
@@ -536,19 +578,19 @@ nginx can give the requests of a location to another server that speaks HTTP, su
   Keep a field of the answer from the client, and let one through that is kept back otherwise: Date, Server, X-Pad, and those that begin with X-Accel-.
 
 - **`proxy_ignore_headers NAME ...`**\
-  Do not act on X-Accel-Redirect (answer with another URI of this server), X-Accel-Limit-Rate, X-Accel-Buffering, or X-Accel-Charset. X-Accel-Expires, Expires, Cache-Control, Set-Cookie, and Vary can stand here too, and have no effect without a cache.
+  Do not act on X-Accel-Redirect (answer with another URI of this server), X-Accel-Limit-Rate, X-Accel-Buffering, or X-Accel-Charset. X-Accel-Expires, Expires, Cache-Control, Set-Cookie, and Vary are about a cache (see below).
 
 - **`proxy_connect_timeout TIME`**, **`proxy_send_timeout TIME`**, **`proxy_read_timeout TIME`**\
   How long the server may take for the connection, and between two steps of taking the request and of giving the answer (default 60s each). Then the client gets 504.
 
 - **`proxy_buffering on|off`**\
-  Take the answer as fast as the server gives it, and keep what the client has not read yet (default on), so that the server is done sooner. With off, each part goes on at once.
+  Take the answer as fast as the server gives it, and keep what the client has not read yet (default on), so that the server is done sooner. With off, each part goes on at once, and no cache keeps the answer. The server can say the same for one answer, with X-Accel-Buffering: no.
 
 - **`proxy_buffer_size SIZE`**, **`proxy_buffers NUMBER SIZE`**, **`proxy_busy_buffers_size SIZE`**\
   The room for the head of an answer (default 4k), and for the rest of it (default 8 4k). A longer head gets 502. The last one has to fit the others.
 
 - **`proxy_max_temp_file_size SIZE`**, **`proxy_temp_file_write_size SIZE`**, **`proxy_temp_path DIRECTORY [LEVEL ...]`**\
-  How much of an answer that does not fit goes to a file (default 1g, and 0 for none), and in which directory (default `/var/lib/nginx/proxy`). The files have no names, so that nothing stays there after a crash, and no LEVEL is needed. `client_body_temp_path` says which directories have to be there.
+  How much of an answer that does not fit goes to a file (default 1g, and 0 for none), and in which directory (default `/var/lib/nginx/proxy`). The files have no names, so that nothing stays there after a crash, and no LEVEL is needed. An answer on its way to a cache is different: it is of any size, and its file has a name there, KEY.PID-NUMBER, unless `use_temp_path=off` is given. After a crash, such a file stays until someone removes it. `client_body_temp_path` says which directories have to be there.
 
 - **`proxy_request_buffering on|off`**\
   Take the whole body of a request before the server hears of it (default on). With off, it goes on as it comes, and what went on is gone: no other server gets the request then, and where `error_page` leads to one, that is for GET and HEAD alone, without the body.
@@ -576,6 +618,61 @@ nginx can give the requests of a location to another server that speaks HTTP, su
 
 - **`proxy_socket_keepalive on|off`**, **`proxy_force_ranges on|off`**\
   Have the system look whether the server is still there (default off), and give parts of an answer whatever the server says of them (default off).
+
+### Caches
+
+The answers of other servers can stay in files, so that the next client who asks for the same gets them from here.
+
+- **`proxy_cache_path DIRECTORY [levels=LEVELS] [use_temp_path=on|off] keys_zone=NAME:SIZE [WORD ...]`**\
+  In http: a cache in DIRECTORY, which is made at the start if it is missing, but none above it. The workers know its answers together in SIZE of memory, where 1m has room for some 20000 of them. Without room there, the one that nobody has asked for longest is given up. The name of a file is the MD5 digest of its key. `levels=1:2` puts it into a directory for the last digit, and in there into one for the two digits before it, with up to three levels of one or two digits. A new file is written in `proxy_temp_path` first, or with `use_temp_path=off` beside its place, which spares a copy where the two are on different file systems.
+
+  `inactive=TIME` gives up what nobody has asked for in that time (default 10m), however good it still is. `max_size=SIZE` gives up the answers that nobody has asked for longest when all of them have more, and `min_free=SIZE` when the file system has less left. A worker looks after these every 10 seconds, so there can be more in between. `manager_files=NUMBER` (default 100), `manager_threshold=TIME` (default 200ms), and `manager_sleep=TIME` (default 50ms) say how many files it gives up in one go, how long that may take, and how long the pause after it is. `loader_files`, `loader_threshold`, and `loader_sleep` say the same of reading what is there at the start.
+
+  The format of the files is this program's own, since that of the original is described nowhere. A file of another format counts as none, so a directory that the original filled starts as an empty cache, and its files stay until an answer with the same key comes, or until they are given up. The two should not share a directory.
+
+- **`proxy_cache NAME|off`**\
+  Which cache the answers of this place go into and come from (default off). NAME can have variables, and off or nothing as its value is none. A HEAD goes to the server as GET, and Range and the fields of conditions (If-\*) do not go there, because the whole answer is kept. Nothing is kept with `proxy_buffering` off, or where the server sends X-Accel-Buffering: no.
+
+- **`proxy_cache_key TEXT`**\
+  What tells two answers apart (default: the address that the server gets, with http or https, its host, or unix:PATH: for a Unix socket, and the URI). Put everything into it that changes the answer, such as a cookie.
+
+- **`proxy_cache_valid [STATUS ...] TIME`**\
+  How long an answer with one of these is good, with any for every status, and 200, 301, and 302 without one. The first line that has the status counts. What the server says comes first: X-Accel-Expires with seconds, or with @ and a time since 1970, then Cache-Control, and then Expires. An answer about which none of these says a time is not kept, nor is one with Set-Cookie, with Vary: \*, or with no-cache, no-store, or private in Cache-Control. For each of these fields that `proxy_ignore_headers` names, the server has no say. With any other Vary, there is an answer for each group of clients that send the same in the fields that it names.
+
+- **`proxy_cache_methods GET|HEAD|POST ...`**\
+  The methods whose answers are kept. GET and HEAD always are.
+
+- **`proxy_cache_bypass TEXT ...`**, **`proxy_no_cache TEXT ...`**\
+  Do not answer from the cache, and do not keep the answer, where one of the texts is neither empty nor 0. After the first alone, the new answer takes the place of the old one.
+
+- **`proxy_cache_min_uses NUMBER`**\
+  Keep an answer only when it has been asked for so many times (default 1).
+
+- **`proxy_cache_use_stale off|error|timeout|invalid_header|updating|http_500|http_502|http_503|http_504|http_403|http_404|http_429 ...`**\
+  When an answer that is no longer good may go out all the same (default off): where the server fails in one of these ways, or with updating, while another request already fetches a new one. `stale-if-error=SECONDS` in the Cache-Control of the answer says the same for error and timeout, and `stale-while-revalidate=SECONDS` for updating, each for so long. Without the first, the second counts for error and timeout too.
+
+- **`proxy_cache_background_update on|off`**\
+  Give the client the old answer at once, where updating allows that, and fetch the new one after it (default off).
+
+- **`proxy_cache_revalidate on|off`**\
+  Ask with If-Modified-Since and If-None-Match for an answer that is no longer good, so that a 304 makes the old one good again (default off). `$upstream_cache_last_modified` and `$upstream_cache_etag` are what it asks with.
+
+- **`proxy_cache_lock on|off`**, **`proxy_cache_lock_age TIME`**, **`proxy_cache_lock_timeout TIME`**\
+  Let one request alone fetch an answer that is not there yet, while the others for it wait (default off). If it takes longer than the first time (default 5s), one more may go, and who has waited for the second (default 5s) goes as well, but its answer is not kept.
+
+- **`proxy_cache_convert_head on|off`**\
+  Send HEAD as GET (default on). With off, the key should have `$request_method` in it.
+
+- **`proxy_cache_max_range_offset SIZE`**\
+  A client whose Range begins behind SIZE gets its part from the server, and nothing of it is kept (default: any part comes out of the whole answer).
+
+### Copies of requests
+
+- **`mirror URI|off`**\
+  Send a copy of each request to URI, a path of this server, whose location can hand it to another server (default off). There can be several. Nobody gets the answers, so a copy is over once its answer has begun, and the rest of that is not read, unless a cache keeps it. The client does not wait for the copies, but over HTTP/1.1 its connection takes the next request, or ends, only when they are over. Over [Http/2](#http2), other requests go on meanwhile.
+
+- **`mirror_request_body on|off`**\
+  Whether the copies have the body too (the default). It then is here in whole before any server gets it, also with `proxy_request_buffering` off.
 
 ### Groups of servers
 
@@ -712,6 +809,9 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 - **`access_log FILE [FORMAT] [buffer=SIZE] [flush=TIME] [if=CONDITION]`**\
   Write a line for each request (default `/var/log/nginx/access.log`), or none with off. FILE can have variables, and is then opened for each line. buffer keeps lines back until there are so many bytes, or for the time of flush. With if, only requests for which CONDITION is not empty or 0 have a line.
 
+- **`log_subrequest on|off`**\
+  Give the requests of `auth_request` and mirror lines of their own, by the `access_log` of their locations (default off).
+
 - **`log_format NAME [escape=default|json|none] TEXT ...`**\
   In http: what a line has. combined is there without it. escape says how a value that a client sent is made safe: \\xXX, as in JSON, or not at all.
 
@@ -731,9 +831,9 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 
 `$http2` is h2 for [Http/2](#http2) over TLS, h2c for [Http/2](#http2) without it, and empty for older versions.
 
-`$proxy_host` is the name in `proxy_pass`, with the port if it has one there, and `$proxy_port` is the port alone. `$upstream_addr`, `$upstream_status`, `$upstream_connect_time`, `$upstream_header_time`, `$upstream_response_time`, `$upstream_response_length`, `$upstream_bytes_received`, and `$upstream_bytes_sent` are about the other server, and have a value for each one that was asked, with a comma between them, and a colon where the request went on to another URI, such as that of `error_page`. `$upstream_http_NAME` and `$upstream_cookie_NAME` are a field and a cookie of the last answer. `$request_body` is a body that is in memory.
+`$proxy_host` is the name in `proxy_pass`, with the port if it has one there, and `$proxy_port` is the port alone. `$upstream_addr`, `$upstream_status`, `$upstream_connect_time`, `$upstream_header_time`, `$upstream_response_time`, `$upstream_response_length`, `$upstream_bytes_received`, and `$upstream_bytes_sent` are about the other server, and have a value for each one that was asked, with a comma between them, and a colon where the request went on to another URI, such as that of `error_page`. `$upstream_http_NAME` and `$upstream_cookie_NAME` are a field and a cookie of the last answer. `$request_body` is a body that is in memory. `$upstream_cache_status` says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one. `$upstream_cache_last_modified` and `$upstream_cache_etag` are the time and the ETag of the kept answer, and have a value only with `proxy_cache_revalidate`, and where `$upstream_cache_status` is EXPIRED.
 
-The variables of certificates of clients, of the PROXY protocol, of caches, and of files and trailers (`$ssl_client_*`, `$ssl_early_data`, `$proxy_protocol_*`, `$upstream_cache_status`, `$upstream_trailer_NAME`, and `$request_body_file`) are known and have no value, so that a `log_format` can have them.
+The variables of certificates of clients, of the PROXY protocol, and of files and trailers (`$ssl_client_*`, `$ssl_early_data`, `$proxy_protocol_*`, `$upstream_trailer_NAME`, and `$request_body_file`) are known and have no value, so that a `log_format` can have them.
 
 ## Limits
 
@@ -741,10 +841,10 @@ These are missing, and stop the start:
 
 - HTTP/3, and some of [Http/2](#http2): http3, `http3_*`, `quic_*`, `http2_pool_size`, `http2_streams_index_size`, and the words quic and `proxy_protocol` of listen
 - certificates of clients, and more of TLS: `ssl_verify_client` except as off, `ssl_verify_depth`, `ssl_client_certificate`, `ssl_trusted_certificate`, `ssl_crl`, `ssl_ocsp`, `ssl_ocsp_cache`, `ssl_ocsp_responder`, `ssl_stapling_responder`, `ssl_early_data` except as off, `ssl_conf_command`, and variables, data:, engine:, and store: in `ssl_certificate` and `ssl_certificate_key`
-- of proxying: `proxy_ssl_certificate_cache`, `proxy_ssl_conf_command`, `proxy_ssl_key_log`, data:, engine:, and store: in `proxy_ssl_certificate` and `proxy_ssl_certificate_key`, `proxy_cache` and `proxy_store` except as off, `proxy_cache_*`, `proxy_no_cache`, `proxy_store_access`, `proxy_pass_trailers`, `proxy_allow_upstream`, `proxy_bind_dynamic`, `proxy_request_dynamic`, `proxy_socket_rcvbuf`, `proxy_socket_sndbuf`, and transparent in `proxy_bind`
+- of proxying: `proxy_ssl_certificate_cache`, `proxy_ssl_conf_command`, `proxy_ssl_key_log`, data:, engine:, and store: in `proxy_ssl_certificate` and `proxy_ssl_certificate_key`, `proxy_store` except as off, `proxy_store_access`, `proxy_cache_purge`, with purger= in `proxy_cache_path`, `proxy_pass_trailers`, `proxy_allow_upstream`, `proxy_bind_dynamic`, `proxy_request_dynamic`, `proxy_socket_rcvbuf`, `proxy_socket_sndbuf`, and transparent in `proxy_bind`
 - of upstream: sticky, state, queue, ntlm, `least_time`, and the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
 - the word `proxy_protocol` of `real_ip_header`
-- other kinds of servers: `fastcgi_*`, `uwsgi_*`, `scgi_*`, `grpc_*`, and `memcached_*`; and mirror and `auth_request`
+- other kinds of servers: `fastcgi_*`, `uwsgi_*`, `scgi_*`, `grpc_*`, and `memcached_*`
 - ssi, addition, dav, flv, mp4, slice, `secure_link`, `split_clients`, userid, `random_index`, `image_filter`, xslt, and perl
 - gunzip and `gunzip_buffers`, `empty_gif`, and `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
 - the blocks mail and stream, and `load_module`
@@ -762,9 +862,11 @@ The original keeps connections and sessions for a server, whoever asked for them
 
 [Http/2](#http2) is stricter than the original's where a client breaks its rules: a frame for a stream that never began, `PUSH_PROMISE`, or a field of the request line behind the others is an error. Each field counts with 32 bytes more than it has against `large_client_header_buffers`. A client that sends more than about a thousand frames that ask for nothing, such as PING, SETTINGS, and empty DATA, or that cancels some 250 requests, ahead of any answers that make up for them, loses the connection. The ranks that a client gives its requests do not count, since the protocol has given them up (RFC 9113). An answer to [Http/2](#http2) goes through the memory of the worker, also with sendfile.
 
-A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_in_single_buffer`, because a body in memory is always in one piece; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
+A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_in_single_buffer`, because a body in memory is always in one piece; and `lock_file`, because nothing needs the lock.
 
-Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that, and a body of which one server got a part goes to no other. A request that lost its body goes to a server only with GET or HEAD. With any other method, such as a PUT with `error_page` 413 = `@NAME`, the client gets the error in place of the page. The original sends that PUT on with an empty body, which can take the place of a file there. A kept connection serves only locations with the same `proxy_bind` and the same settings for TLS. Where `proxy_method` makes HEAD of a request, the client gets an empty body, and no length of one that never comes. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or with a bare carriage return in its reason phrase, gets 502, and so does a 101 for a protocol that the client did not ask for. The original passes the last two on. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type.
+Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that, and a body of which one server got a part goes to no other. A request that lost its body goes to a server only with GET or HEAD. With any other method, such as a PUT with `error_page` 413 = `@NAME`, the client gets the error in place of the page. The original sends that PUT on with an empty body, which can take the place of a file there. A kept connection serves only locations with the same `proxy_bind` and the same settings for TLS. Where `proxy_method` makes HEAD of a request, the client gets an empty body, and no length of one that never comes. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or with a bare carriage return in its reason phrase, gets 502, and so does a 101 for a protocol that the client did not ask for. The original passes the last two on. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type. The question of `auth_request`, and a copy without the body, say nothing of a length, where the original sends the Content-Length of the client without the body that it speaks of, unless `proxy_set_header` takes it away. Where `auth_request` fails with an error, and a password was asked for too, the page that `error_page` names comes with the status that belongs to it, and with WWW-Authenticate. The original answers 401 with a page of its own then. `$upstream_response_length` counts what was read of the answer to a copy, or to the question of `auth_request`, where the original has 0.
+
+Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for `worker_connections`, `limit_conn`, and `http2_max_concurrent_streams`. Where `worker_connections` has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for `proxy_cache_use_stale`.
 
 Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no `proxy_pass` can write there.
 
