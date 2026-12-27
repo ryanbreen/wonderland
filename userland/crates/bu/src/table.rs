@@ -33,6 +33,7 @@ const COMMANDS: &[Command] = &[
     ("blkid", "blkid", blkid::main),
     ("blockdev", "blockdev", blockdev::main),
     ("bracket", "test", bracket::main),
+    ("bsh", "bsh", bsh::main),
     ("bunzip2", "bzip2", bunzip2::main),
     ("bzcat", "bzip2", bzcat::main),
     ("bzcmp", "zdiff", bzcmp::main),

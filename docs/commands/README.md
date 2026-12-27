@@ -961,6 +961,7 @@ Console locking.
 
 Commands of our own, with no counterpart package.
 
+- [`bsh`](bsh.md): A shell whose language is JavaScript
 - [`tones`](tones.md): Play notes on the sound device of Breenix
 
 ## Wonderland's own tools

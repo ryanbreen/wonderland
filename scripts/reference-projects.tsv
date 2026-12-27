@@ -115,12 +115,14 @@ project	Public Suffix List	https://publicsuffix.org/list/	publicsuffix
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
 image	sha256:e4bb3f8a239a	umockdev-run	usbutils 1:018-2
 program	beep	beep
+program	bsh	none
 program	logoutd	shadow-utils
 program	psh	none
 program	setpgid	util-linux
 program	tones	none
 program	vigr	shadow-utils
 program	vipw	shadow-utils
+options	bsh	own
 options	bzip2	1.0.8
 options	crond	own
 options	klogd	own

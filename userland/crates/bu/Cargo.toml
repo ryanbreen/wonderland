@@ -205,6 +205,7 @@ basenc = { path = "../../basenc" }
 bash = { path = "../../bash" }
 bc = { path = "../../bc" }
 bracket = { path = "../../bracket" }
+bsh = { path = "../../bsh" }
 bunzip2 = { path = "../../bunzip2" }
 bzcat = { path = "../../bzcat" }
 bzip2 = { path = "../../bzip2" }

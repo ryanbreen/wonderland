@@ -1,0 +1,427 @@
+.TH BSH 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+bsh \- a shell whose language is JavaScript
+.SH SYNOPSIS
+.B bsh
+.RB [ \-il ]
+.RI [ file " [" argument ]...]
+.br
+.B bsh
+.RB [ \-il ]
+.BI \-e " text"
+.RI [ argument ]...
+.br
+.B bsh
+.RB [ \-il ]
+.BI \-c " command"
+.RI [ name " [" argument ]...]
+.SH DESCRIPTION
+A shell to work in and to write scripts for. A line is either a command, such as
+.BR "ls \-l | wc \-l" ,
+or JavaScript, such as
+.BR "[1, 2].map(x => x * 2)" .
+bsh tells them apart, and you can mix them from one line to the next. The language is ECMAScript
+2026, without what LIMITS names.
+.PP
+Without
+.IR file ,
+.BR \-e ,
+and
+.BR \-c ,
+bsh reads lines from standard input. If standard input and standard error are terminals, it
+shows a prompt, and what each line of JavaScript gives.
+.PP
+bsh is a program of Wonderland's own, and stands in for no other.
+.SH OPTIONS
+.TP
+.BI \-c " command"
+Run one command line. COMMAND LINES FOR SH below says when sh runs it.
+.TP
+.BI \-e " text"
+Run a text of JavaScript.
+.TP
+.B \-i
+Read lines from standard input with a prompt, also if it is no terminal.
+.TP
+.BR \-l ", " \-\-login
+Be a login shell. That starts like any other bsh.
+.TP
+.B \-\-help
+Show the options.
+.TP
+.B \-\-version
+Show the version.
+.PP
+A
+.I file
+is a text of JavaScript. Its first line can start with #!, and an
+.B await
+can be outside of functions. It is a module if its name ends in .mjs, or if it has an
+.B import
+or an
+.B export
+that only a module can have. The arguments are in the array
+.BR args .
+.SH COMMAND LINES
+A line is a command if its first word is a program in
+.BR PATH ,
+a command of the shell, an alias, or a path such as ./run, and the line does not call or assign
+that name. A name that you gave to a variable is JavaScript, unless only a command could have
+the words after it. Write
+.B \ename
+for the program all the same.
+.PP
+These have the meaning that they have in sh:
+.TP
+.BR \(aq...\(aq ", " \(dq...\(dq ", " \e
+Quotes, and a backslash before one character.
+.TP
+.BR $NAME ", " ${NAME} ", " $?
+A variable of the environment, and the status of the last command. The value stays one word, also
+if it has blanks.
+.TP
+.BR * ", " ? ", " [...] ", " ~
+Names of files, and the home directory of you or, with a name after it, of someone else.
+.TP
+.BR | ", " && ", " || ", " ; ", " &
+Pipelines, lists, and commands in the background.
+.TP
+.BR < ", " > ", " >> ", " 2> ", " 2>&1 ", " &>
+Redirections. A number before the sign is the descriptor.
+.PP
+A line with more of the language of sh, such as
+.B $(date)
+or a
+.B NAME=value
+before a command, goes to /bin/sh as it is, and changes nothing in bsh.
+.PP
+The commands of the shell are
+.BR alias ", " bg ", " cd ", " exit ", " export ", " fg ", " history ", " jobs ", " kill ,
+.BR logout ", " pwd ", " source ", " unalias ", " unset ", and " wait .
+.SH COMMAND LINES FOR SH
+With
+.BR \-c ,
+which is how
+.BR sshd (8)
+and
+.BR su (1)
+run a command, bsh keeps to what callers expect of a shell. It runs a plain command itself. The
+line goes to /bin/sh, unchanged, if it has any of these outside of quotes: a semicolon, a
+newline, &, |, <, >, a parenthesis, $, a backquote, *, ?, or [. It also goes there if it starts
+with #, ~, or NAME=, or has a $ or a backquote in double quotes.
+.PP
+Two kinds of line are JavaScript although they have parentheses: a call that starts the line, such
+as
+.BR print(1) ,
+and the argument of
+.BR exit .
+.SH PROGRAMS
+In JavaScript, a program gets its words as they are. No text of a value is ever taken apart, so a
+name with blanks, quotes, or a $ is safe.
+.TP
+.BI exec( program ", " argument... ", " options )
+Start a program, and take its output. The result is a promise, which gives an object with
+.BR exitCode ", " stdout ", " stderr ", and " pid ,
+and
+.B signal
+if one ended the program. An array stands for its elements.
+.IP
+You need no
+.B await
+to use the result:
+.B exec(\(dqdate\(dq).stdout
+waits for the program and gives its output. Without a use of the result the program runs on beside
+the script, except that a line that is only a call of exec waits for it. Every script waits for its
+programs before it ends.
+.IP
+A program that does not exist gives the exitCode 127, and no error.
+.TP
+.BI exec` line `
+A command line, in which ${value} is one word, and an array one word for each element.
+.TP
+.BI pipe( stage ", " stage... ", " options )
+The same for a pipeline. A stage is a command line, or an array of words. The exitCode is that of
+the last one.
+.TP
+.BI run( program ", " argument... ", " options )
+Run a program with the terminal, and give its exit status. Its output is not taken.
+.TP
+.BI spawn( program ", " argument... ", " options )
+Start a program in the background, and give its process ID.
+.TP
+.BI kill( program ", " signal )
+Send a signal, such as "INT", or TERM without one, to a promise of exec, a process ID, or a job such
+as "%1". A promise of exec also has
+.BR kill( signal ) ,
+which says whether it still ran.
+.TP
+.BI wait( program )
+Wait for it, or without one for all in the background, and give the exit status.
+.TP
+.BI which( name )
+The path of a program, or null.
+.PP
+The last argument can be an object with these options. Any other name in it is an error.
+.TP
+.B input
+Text or bytes for standard input.
+.TP
+.B stdin
+The name of a file to read, "inherit", or "ignore".
+.TP
+.BR stdout ", " stderr
+"pipe" to take the output, "inherit" to pass it on, "ignore", or the name of a file to write.
+.B {file: \(dqlog\(dq, append: true}
+adds to a file. stderr can be "stdout" too.
+.TP
+.B cwd
+The directory to start in.
+.TP
+.B env
+An object with variables to change for this program. null takes one away.
+.TP
+.B encoding
+"bytes" to get the output as a Uint8Array. Without it, output is text in UTF-8, and bytes that are
+none come back unchanged when you write the text or pass it on.
+.SH FILES AND DIRECTORIES
+.TP
+.BI readFile( name ", " encoding )
+The text of a file, or its bytes with "bytes".
+.TP
+.BI writeFile( name ", " content ) "\fR, \fP" appendFile( name ", " content )
+Write a file, or add to it. The content is text or bytes.
+.TP
+.BI glob( pattern )
+An array of the files that a pattern names, in order. It is empty if there are none.
+.TP
+.BI cd( directory ) "\fR, \fP" pwd()
+Go to a directory, or home without one, and say which it is. "-" is the one before.
+.TP
+.BI source( file )
+Run a file of JavaScript here, so that its names stay.
+.PP
+.B import
+and
+.B import()
+load modules by a name that starts with ./, ../, or /, from the place of the script that asks.
+.SH VALUES AND THE SESSION
+.TP
+.BI env( name ", " value )
+The value of a variable, or undefined. With a value, set the variable, for all programs that start
+later; with null, remove it. Without a name, an object with all of them.
+.TP
+.BI alias( name ", " command ) "\fR, \fP" unalias( name )
+Define, show, and remove an alias. ALIASES says what one does.
+.TP
+.BI print( value... )
+Write values with a blank between them, and a newline. Text appears as it is.
+.TP
+.BI console
+.BR log ", " info ", and " debug
+write to standard output, and
+.BR error ", " warn ", and " trace
+to standard error. The first text can have %s, %d, %i, %f, %o, and %%. There are also
+.BR dir ", " assert ", " group ", " groupEnd ", " count ", " countReset ", " time ", " timeLog ", and " timeEnd .
+.TP
+.BR setTimeout ", " setInterval ", " clearTimeout ", " clearInterval
+Timers, in milliseconds. At the prompt they run while you type.
+.TP
+.BI exit( status )
+End the shell. Without a status it is that of the last command line, so 0 in a script.
+.TP
+.BR jobs() ", " fg( \fIjob\fP ) ", " bg( \fIjob\fP )
+The jobs as objects, and one of them in front or in the background.
+.TP
+.B history
+.BR history.length ,
+.BI history.get( number )\fR,\fP
+where \-1 is the newest,
+.BR history.entries() ,
+.BI history.search( text )\fR,\fP
+newest first, and
+.BR history.clear() ,
+which empties the file too. A line does not see itself.
+.TP
+.B args
+The arguments of the script.
+.SH THE PROMPT
+The prompt is
+.B bsh
+and the last name of the directory. A global variable
+.B prompt
+replaces it, with a text or with a function that gives one.
+.PP
+A line that is not finished goes on in the next one. Ctrl-C drops it. The value of a line is shown,
+unless it is undefined. A promise is waited for, and its result shown. An iterator shows what it
+would give, and keeps it. You can declare a name again with
+.BR let ", " const ", or " class
+in a later line.
+.PP
+The keys are those of Emacs that
+.BR bash (1)
+has under EDITING THE LINE, or those of vi, and /etc/inputrc and the file that
+.B INPUTRC
+names, or ~/.inputrc, can change them. The most useful are:
+.TP
+Up, Down
+The lines before, and back to the one that you were typing.
+.TP
+Ctrl-R
+Search the lines before, while you type a part of one.
+.TP
+Tab
+Complete a command, a file, a $variable, a ~user, or a name of JavaScript, such as a property after
+a dot. A second Tab shows what fits.
+.TP
+Ctrl-A, Ctrl-E, Ctrl-W, Ctrl-U, Ctrl-K, Ctrl-Y
+The start and the end of the line; delete a word, all before the cursor, and all after it; and put
+back what was deleted.
+.TP
+Ctrl-D
+End the shell, in an empty line.
+.PP
+The newest 1000 lines are kept in ~/.bsh_history. Each is added when you enter it, so two sessions
+do not lose each other's.
+.SH JOBS
+Each command at the prompt is a job. Ctrl-C ends the one in front, and Ctrl-Z stops it.
+.B fg
+goes on with it, and
+.B bg
+does so in the background. Name a job by %1, by %+ for the newest, or by %text for how its command
+starts. The next prompt tells what became of one. If a job is stopped,
+.B exit
+says so, and works the second time.
+.PP
+A program that exec started and that you wait for is a job too.
+.SH ALIASES
+An alias is a command line for the first word of a command. After
+.BR "alias ll='ls \-l'" ,
+.B ll /tmp
+runs
+.BR "ls \-l /tmp" .
+The first word of the new line is looked at again, but no alias is used twice.
+.PP
+Aliases work in command lines that you type at the prompt, and in the stages of pipe() there. They
+do not work in scripts, startup files, and the lines of standard input, nor for exec and run. A name
+has letters, digits, _, \-, and +, and starts with a letter.
+.SH STARTUP FILES
+.TP
+.I /etc/bshrc
+JavaScript that runs first in a session at the prompt, and before the lines of standard input.
+.TP
+.I ~/.bshrc
+Your own, for sessions at the prompt. The home directory is that of your account. If the file
+belongs to someone else than you or root, or if its group or others can write it, bsh says so and
+does not run it. The same is true if bsh runs with the rights of another user.
+.PP
+An error in one of them shows its file and line, and the session still starts. After them, ~/bin
+comes at the end of
+.B PATH
+if you have that directory.
+.PP
+A script,
+.BR \-e ", and " \-c
+read neither.
+.SH ERRORS
+An error that nothing caught shows its file, line, and column, and the calls that led to it. A
+script ends there. At the prompt, and in lines of standard input that are commands, the next line
+runs.
+.PP
+Standard input that starts with JavaScript is read to its end first, and runs as one script if it
+is one. Otherwise its lines run one after another, as they come.
+.SH EXIT STATUS
+That of
+.BR exit ,
+or else:
+.TP
+0
+A script ran to its end.
+.TP
+1
+An error that nothing caught.
+.TP
+2
+A wrong option.
+.TP
+126, 127
+The file or the command could not run, or does not exist.
+.TP
+128 + n
+Signal n ended it.
+.PP
+With
+.B \-c
+and for lines of standard input it is the status of the last command.
+.SH EXAMPLES
+See the three largest files of a directory, as values.
+.EX
+const files = exec("du", "-a", "/var/log").stdout.trim().split("\en");
+files.map(line => line.split("\et")).sort((a, b) => b[0] - a[0]).slice(0, 3)
+.EE
+.PP
+Run three programs at the same time, and wait for all.
+.EX
+const done = await Promise.all(["a", "b", "c"].map(name => exec("make", name)));
+print(done.map(result => result.exitCode));
+.EE
+.PP
+Copy files whose names have blanks. Nothing has to be quoted.
+.EX
+for (const name of glob("*.txt")) run("cp", name, `/backup/${name}`);
+.EE
+.PP
+Start a script of your own like any other program.
+.EX
+#!/usr/bin/env bsh
+const [name = "world"] = args;
+print(`Hello, ${name}!`);
+.EE
+.PP
+Define an alias, a variable, and a function in ~/.bshrc.
+.EX
+alias("ls", "ls -F --color=auto");
+env("EDITOR", "vi");
+function today() { return exec("date").stdout.trim(); }
+.EE
+.SH LIMITS
+.B Map
+and the like need
+.BR new ,
+as the standard has it. The error says what to write.
+.PP
+A file and
+.B \-e
+have JavaScript only, and no command lines. Write exec, run, or pipe there.
+.PP
+There is no umask, ulimit, or trap. Run those in sh, or start bsh from it. A script cannot catch
+SIGINT.
+.PP
+The commands
+.B bind
+and
+.B complete
+of bash are not there, and neither is the key that opens the line in an editor. Tab completes no
+options and no arguments that only one command knows.
+.PP
+/etc/profile and ~/.profile are not read, because they are written for sh.
+.PP
+With
+.B \-i
+and no terminal there is a prompt, and no editing.
+.PP
+Of ECMAScript, the parts for other languages and countries (ECMA-402), shared memory, and
+properties of whole strings in regular expressions are missing. There are no modules with names
+such as "fs", and no network functions: start programs for that. A script can use 1 GiB of memory.
+.SH FILES
+.TP
+.I ~/.bshrc\fR, \fI/etc/bshrc
+Startup files.
+.TP
+.I ~/.bsh_history
+The lines that you entered. Only you can read it.
+.TP
+.I ~/.inputrc\fR, \fI/etc/inputrc
+Keys of the editor.
+.SH "SEE ALSO"
+.BR psh (1),
+.BR bash (1)

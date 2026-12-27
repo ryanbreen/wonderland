@@ -1,0 +1,12 @@
+Usage: bsh [-il] [FILE [ARGUMENT]...]
+       bsh [-il] -e TEXT [ARGUMENT]...
+       bsh [-il] -c COMMAND [NAME [ARGUMENT]...]
+A shell whose language is JavaScript. Without FILE, -e, or -c, read lines from
+standard input, with a prompt if that is a terminal.
+
+  -c COMMAND   run one command line
+  -e TEXT      run a text of JavaScript
+  -i           read lines from standard input with a prompt
+  -l, --login  be a login shell, which starts like any other
+      --help     display this help and exit
+      --version  output version information and exit
