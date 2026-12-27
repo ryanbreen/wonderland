@@ -18,7 +18,7 @@ use std::{
     net::{IpAddr, SocketAddr, TcpStream},
     os::{
         fd::{AsFd, OwnedFd},
-        unix::{net::UnixStream, process::CommandExt},
+        unix::net::UnixStream,
     },
     process::{Child, Command, Stdio},
     str::FromStr,
@@ -185,11 +185,9 @@ fn jump(plan: &Plan, jumps: &[u8]) -> Result<Command, Exit> {
         }
     }
     let target = Target::read(last, true).ok_or_else(bad)?;
-    let own = std::env::current_exe()
-        .map_err(|error| fail(&format!("ssh: own program: {}", error_text(&error))))?;
-    let mut command = Command::new(own);
     // In the one file that has all commands, the name says which one to be.
-    command.arg0("ssh");
+    let mut command = bu_sys::again("ssh")
+        .map_err(|error| fail(&format!("ssh: own program: {}", error_text(&error))))?;
     if let Some(user) = &target.user {
         command.arg("-l").arg(bu_sys::os_str(user));
     }
