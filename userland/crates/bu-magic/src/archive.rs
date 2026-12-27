@@ -126,6 +126,13 @@ fn stream(head: &[u8]) -> Option<Match> {
         let text = format!("lzip compressed data, version: {}", version(4)?);
         return answer(text, "application/x-lzip").map(|m| m.extensions("lz"));
     }
+    // ISO 28500, "The WARC record": the first line of a web archive is WARC/ and the version.
+    if let Some(rest) = head.strip_prefix(b"WARC/") {
+        let line = rest.iter().take_while(|&&b| !matches!(b, b'\r' | b'\n' | 0));
+        let mut text = b"WARC Archive version ".to_vec();
+        text.extend(line);
+        return Some(Match::new(text, "application/warc"));
+    }
     // The header that compress writes: the low five bits give its -b option.
     if head.starts_with(b"\x1f\x9d") {
         let text = format!("compress'd data {} bits", version(2)? & 31);
@@ -282,9 +289,11 @@ fn library(head: &[u8]) -> Option<Match> {
         }
         return Some(Match::new(text, DEBIAN).extensions("deb/udeb"));
     }
+    // The name after a BSD header may be that of an index of 64-bit offsets, which is not told.
     let index = |name: &[u8]| name.starts_with(b"__.SYMDEF");
+    let old = |name: &[u8]| index(name) && !name.starts_with(b"__.SYMDEF_64");
     let random = index(start)
-        || start.starts_with(b"#1/") && member(start, 0).is_some_and(|(_, content)| index(content));
+        || start.starts_with(b"#1/") && member(start, 0).is_some_and(|(_, content)| old(content));
     let text = if random {
         "current ar archive random library"
     } else {
@@ -459,7 +468,10 @@ fn cabinet(head: &[u8]) -> Option<Match> {
     if flags != 0 {
         say!(text, ", flags {}", hex(flags));
     }
-    say!(text, ", ID {id}, number {}", u32::from(number) + 1);
+    if id != 0 {
+        say!(text, ", ID {id}");
+    }
+    say!(text, ", number {}", u32::from(number) + 1);
     let mut at = Some(36);
     if flags & 4 != 0 {
         say!(text, ", extra bytes");

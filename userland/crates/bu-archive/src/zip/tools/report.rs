@@ -6,7 +6,8 @@ use super::*;
 /// Name what could not be read on standard error, whatever -q says.
 pub(super) fn unread(parts: &[&[u8]]) {
     let text = [b"zip warning: ", &parts.concat()[..], b"\n"].concat();
-    let _ = io::stderr().write_all(&text);
+    let mut out = io::stderr();
+    let _ = out.write_all(&harmless(text, out.is_terminal()));
 }
 
 pub(super) struct Report {
@@ -21,6 +22,10 @@ pub(super) struct Report {
     pub optional: bool,
     /// -sd: name each step.
     steps: bool,
+    /// The messages go to a terminal.
+    terminal: bool,
+    /// What was said last did not end its line.
+    open: bool,
 }
 impl Report {
     pub fn new(o: &Options, stderr: bool) -> Self {
@@ -32,6 +37,12 @@ impl Report {
             log_all: o.has("li"),
             optional: false,
             steps: o.has("sd"),
+            terminal: if stderr {
+                io::stderr().is_terminal()
+            } else {
+                io::stdout().is_terminal()
+            },
+            open: false,
         }
     }
     fn now() -> String {
@@ -82,7 +93,9 @@ impl Report {
         Ok(())
     }
     fn write(&mut self, text: &[u8], show: bool, log: bool) -> Result<()> {
-        if show {
+        if show && !text.is_empty() {
+            let text = &harmless(text.to_vec(), self.terminal)[..];
+            self.open = !text.ends_with(b"\n");
             if self.stderr {
                 bu_sys::messages().write_all(text)?;
             } else {
@@ -112,12 +125,14 @@ impl Report {
     /// A name in a line of its own. One from an archive can have control
     /// characters, and they would act on a terminal.
     pub fn named(&self, name: &[u8]) -> Vec<u8> {
-        let terminal = if self.stderr {
-            io::stderr().is_terminal()
-        } else {
-            io::stdout().is_terminal()
-        };
-        shown(name, terminal)
+        shown(name, self.terminal)
+    }
+    /// End the line of an entry that is still open.
+    pub fn end_line(&mut self) -> Result<()> {
+        if self.open {
+            return self.say(&[b"\n"]);
+        }
+        Ok(())
     }
     /// What -v says about an entry whose file is not read.
     pub fn diagnostic(&mut self, lead: &[u8], name: &[u8], state: &[u8]) -> Result<()> {

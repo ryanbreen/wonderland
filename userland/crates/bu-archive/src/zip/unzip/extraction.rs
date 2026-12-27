@@ -313,6 +313,7 @@ impl Extraction {
             mode: mode & if o.special_bits { 0o7777 } else { 0o777 },
             limited,
             owner: f.owner.filter(|_| o.owner),
+            recorded: f.owner,
             times: modified.map(|t| (f.accessed.unwrap_or(t), t)),
         }
     }

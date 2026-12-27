@@ -20,6 +20,13 @@ const FEW: usize = 10_000;
 /// at them or remove them in another one takes longer. In memory it does not.
 pub fn children(dir: &File) -> io::Result<Vec<Child>> {
     let mut children = Vec::new();
+    children_into(dir, &mut children)?;
+    Ok(children)
+}
+
+/// The same, for a program that reads many directories with one list. What the list had is gone.
+pub fn children_into(dir: &File, children: &mut Vec<Child>) -> io::Result<()> {
+    children.clear();
     Directory::new(dir.try_clone()?)?.visit(|name, kind, inode| {
         if name != "." && name != ".." {
             children.push(Child {
@@ -33,7 +40,7 @@ pub fn children(dir: &File) -> io::Result<Vec<Child>> {
     if children.len() > FEW && !is_in_memory(dir) {
         children.sort_by_key(|child| child.inode);
     }
-    Ok(children)
+    Ok(())
 }
 
 #[cfg(target_os = "breenix")]

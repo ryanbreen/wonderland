@@ -10,8 +10,34 @@ fn number(s: &str) -> Result<Number> {
     let n = digits.parse::<u64>().map_err(|_| String::new())?;
     Ok(Number(s.chars().next().unwrap(), i128::from(n)))
 }
+/// A count that is not plain decimal: with an exponent, a second sign, in hexadecimal, or inf.
+fn real(value: &str) -> Result<f64> {
+    let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+    let digits = digits.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let n = match bu_fmt::hex_prefix(digits) {
+        Some((n, used)) if used == digits.len() => n,
+        Some(_) => return Err(String::new()),
+        None => digits.parse().map_err(|_| String::new())?,
+    };
+    if n.is_infinite() && digits.contains(|c: char| c.is_ascii_digit()) {
+        return Err(String::new());
+    }
+    match n.is_nan() {
+        true => Err(format!("invalid not-a-number argument: `{digits}'")),
+        // More periods than any clock counts, and few enough to calculate with.
+        false => Ok(n.clamp(-1e18, 1e18)),
+    }
+}
 /// A count of periods of `unit` nanoseconds, and the nanoseconds of its decimal part.
 fn period(value: &str, unit: i128) -> Result<(Number, i128)> {
+    decimal_period(value, unit).or_else(|_| {
+        let n = real(value)?;
+        let part = ((n - n.floor()) * unit as f64) as i128;
+        let sign = value.chars().next().unwrap_or('=');
+        Ok((Number(sign, n.floor() as i128), part))
+    })
+}
+fn decimal_period(value: &str, unit: i128) -> Result<(Number, i128)> {
     let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
     if !fraction.bytes().all(|b| b.is_ascii_digit()) {
         return Err(String::new());
@@ -366,8 +392,10 @@ impl<'a> Parser<'a> {
             }
             "-used" => {
                 let value = self.take(op)?;
-                let (n, part) =
-                    period(value, DAY).map_err(|_| format!("Invalid argument {value} to {op}"))?;
+                let (n, part) = period(value, DAY).map_err(|e| match e.is_empty() {
+                    true => format!("Invalid argument {value} to {op}"),
+                    false => e,
+                })?;
                 return Ok(Used(n.0, n.1 * DAY + part));
             }
             "-mtime" | "-mmin" | "-atime" | "-amin" | "-ctime" | "-cmin" => {
@@ -376,8 +404,10 @@ impl<'a> Parser<'a> {
                 let value = self.take(op)?;
                 // Shift the reference instant by the fractional unit, keeping
                 // the original integer comparison and its half-open window.
-                let (n, shift) = period(value, unit)
-                    .map_err(|_| format!("invalid argument `{value}' to `{op}'"))?;
+                let (n, shift) = period(value, unit).map_err(|e| match e.is_empty() {
+                    true => format!("invalid argument `{value}' to `{op}'"),
+                    false => e,
+                })?;
                 let mut base = nanos(self.plan.now);
                 if self.plan.daystart {
                     let z = &self.plan.zone;

@@ -1,6 +1,7 @@
 //! The head of an answer, and the filters that its body goes through: ranges, gzip, and
 //! chunks.
 use crate::{
+    access::challenge,
     conf::*,
     content::has_tag,
     log::since_epoch,
@@ -220,6 +221,10 @@ pub fn finish(
         x.status = x.final_status(reply.status);
         return Ok(None);
     }
+    if x.is_inner {
+        // No client gets it, so that no part of it is enough.
+        reply.has_ranges = false;
+    }
     let settings = x.settings();
     let mut status = x.final_status(reply.status);
     if status != 200 && reply.status == 200 && reply.theirs.is_none() {
@@ -232,6 +237,7 @@ pub fn finish(
     }
     let filter = match (status, reply.length) {
         (101 | 204 | 304, _) | (_, Some(0)) => None,
+        _ if x.is_inner => None,
         // The other server says which bytes of its page these are, and other bytes would be wrong.
         (206, _) if reply.theirs.is_some() => None,
         _ => Filter::new(x, &settings, reply.kind.as_deref().unwrap_or_default()),
@@ -260,6 +266,7 @@ pub fn finish(
     let mut packs = false;
     let mut vary = settings.gzip_vary && x.varies;
     let is_packable = settings.gzip
+        && !x.is_inner
         && !reply.is_packed
         && matches!(status, 200 | 403 | 404)
         && settings
@@ -472,17 +479,13 @@ pub fn finish(
     for (name, value) in theirs.iter().flat_map(|theirs| &theirs.fields) {
         fields.add(&String::from_utf8_lossy(name), value.clone());
     }
-    for (name, value) in std::mem::take(&mut x.carried) {
-        fields.add(&String::from_utf8_lossy(&name), value);
-    }
     if reply.is_packed && is_own {
         fields.add("Content-Encoding", "gzip");
     }
-    if let Some(realm) = x.realm.take().filter(|_| status == 401) {
-        fields.add(
-            "WWW-Authenticate",
-            [b"Basic realm=\"", &realm[..], b"\""].concat(),
-        );
+    let asks = x.realm.take().filter(|_| status == 401);
+    let asks = asks.map(|realm| challenge(&realm));
+    for (name, value) in asks.into_iter().chain(std::mem::take(&mut x.carried)) {
+        fields.add(&String::from_utf8_lossy(&name), value);
     }
     fields.list.extend(more.list);
     if packs {
@@ -609,10 +612,10 @@ fn first_fields(x: &Exchange, settings: &Settings, reply: &Reply, keeps: bool) -
         line("Location", &location.to);
     }
     if let Some(realm) = &x.realm {
-        line(
-            "WWW-Authenticate",
-            &[b"Basic realm=\"", &realm[..], b"\""].concat(),
-        );
+        line("WWW-Authenticate", &challenge(realm).1);
+    }
+    for (name, value) in &x.carried {
+        line(&String::from_utf8_lossy(name), value);
     }
     line("Connection", if keeps { b"keep-alive" } else { b"close" });
     if let Some(seconds) = settings.keepalive_timeout.1.filter(|_| keeps) {
@@ -681,13 +684,14 @@ fn suits_range(x: &Exchange, reply: &Reply) -> bool {
 /// Leave only parts of the file in the body, and give the field for one part.
 fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> Option<String> {
     let range = |(start, end): (u64, u64)| format!("bytes {start}-{}/{size}", end - 1);
+    let base = reply.body.base;
     if let [(start, end)] = *parts {
         reply.length = Some(end - start);
         if reply.body.is_open {
             reply.body.window = Some((start, end - start));
             return Some(range((start, end)));
         }
-        reply.body.pieces = [Piece::File(start, end)].into();
+        reply.body.pieces = [Piece::File(base + start, base + end)].into();
         return Some(range((start, end)));
     }
     let boundary = format!("{:020}", BOUNDARY.fetch_add(1, Ordering::Relaxed) + 1);
@@ -711,7 +715,10 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> 
         text.extend(format!("Content-Range: {}\r\n\r\n", range((start, end))).as_bytes());
         length += text.len() as u64 + end - start;
         reply.body.pieces.push_back(Piece::Bytes(text));
-        reply.body.pieces.push_back(Piece::File(start, end));
+        reply
+            .body
+            .pieces
+            .push_back(Piece::File(base + start, base + end));
     }
     let end = format!("\r\n--{boundary}--\r\n").into_bytes();
     length += end.len() as u64;
@@ -947,7 +954,20 @@ impl Output {
         result
     }
     fn plain(&mut self, x: &mut Exchange) -> io::Result<Turn> {
-        if self.body.is_open {
+        let may_have_part = self.body.pieces.is_empty() && self.body.window.is_none();
+        if self.uses_sendfile && self.body.is_open && may_have_part {
+            // What a cache has already goes out from there, without another copy.
+            if let Some((file, from, to)) = x.kept_part() {
+                self.body.file = Some(file);
+                self.body.pieces.push_back(Piece::File(from, to));
+            }
+        }
+        if self.uses_sendfile {
+            if let Some(Piece::File(start, end)) = self.body.pieces.front() {
+                return Ok(Turn::File(*start, *end));
+            }
+        }
+        if self.body.is_open && self.body.pieces.is_empty() {
             let mut ready = std::mem::take(&mut self.ready);
             let pulled = self.draw(x, &mut ready, self.block);
             self.ready = ready;
@@ -959,11 +979,6 @@ impl Output {
                 Pulled::End if self.ready.is_empty() => Turn::End,
                 Pulled::Some | Pulled::End => Turn::Bytes,
             });
-        }
-        if self.uses_sendfile {
-            if let Some(Piece::File(start, end)) = self.body.pieces.front() {
-                return Ok(Turn::File(*start, *end));
-            }
         }
         let mut ready = std::mem::take(&mut self.ready);
         self.gather(&mut ready)?;

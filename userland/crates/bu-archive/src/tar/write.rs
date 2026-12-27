@@ -167,7 +167,10 @@ pub fn header(
         }
     }
     for (v, kind, key) in [(&e.link[..], b'K', "linkpath"), (name, b'L', "path")] {
-        if v.len() <= 100
+        // The field for the name has no word on its characters, so a pax record says that
+        // others than those of ASCII are UTF-8.
+        let foreign = pax && kind == b'L' && !v.is_ascii();
+        if v.len() <= 100 && !foreign
             || (kind == b'L'
                 && pax
                 && e.spans.is_some()

@@ -64,6 +64,16 @@ copy is removed. The original replaces a file that comes during the move. FreeBS
 systems, such as NFS, cannot rename a file only where the new name is free. There mv looks at
 DEST once more just before it renames, and replaces a file that comes after that look.
 .PP
+A move to another file system copies into a new directory beside DEST, whose name begins with
+.IR .bu\-copy\- ,
+and renames the copy when it is whole. After an error, or a signal such as that of Ctrl\-C, mv
+removes that directory, gives the file that was at DEST its name back if -b had made it a backup,
+and the source stays; the original leaves the part of the copy at DEST. mv does so for SIGHUP,
+SIGINT, SIGQUIT, SIGTERM, SIGALRM, SIGPIPE, SIGUSR1, SIGUSR2, SIGXCPU, SIGXFSZ, SIGVTALRM, and
+SIGPROF. When another signal, such as SIGKILL, or a power failure ends mv, the source is whole, but
+the directory stays too, and you can remove it. With -b, the old file then has only the name of
+its backup, and nothing has the name DEST.
+.PP
 A move to another file system copies extended attributes and access control lists. On
 FreeBSD it does not copy the lists, and only the extended attributes of the user
 namespace go along. File flags, chflags(1), are not copied on any system.

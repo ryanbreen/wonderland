@@ -126,6 +126,9 @@ An archive on standard input may have up to 256 MiB.
 - **`11`**\
   No member matches, or the archive is not the last part of one in several parts.
 
+- **`50`**\
+  Standard output has no room, such as on a full disk. The original says nothing, and ends with status 0.
+
 ## Related
 
 [unzip(1)](unzip.md), [zip(1)](zip.md)

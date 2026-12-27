@@ -14,7 +14,7 @@ that is not in this table is `data`, or it is text.
 | Format | Specification | Source file |
 | --- | --- | --- |
 | ELF | System V Application Binary Interface, "Object Files" and "Program Loading and Dynamic Linking". The note types are in the Linux Standard Base. The flags of Arm, Power, and RISC-V files are in each processor's ABI supplement. | `elf.rs` |
-| PE images and COFF objects | Microsoft, "PE Format" | `pe.rs` |
+| PE images, COFF objects, and the older NE programs | Microsoft, "PE Format" and "Executable-File Header Format" (KB 65122); Wine's winebuild(1) | `pe.rs` |
 | Mach-O, and universal binaries | Apple, "OS X ABI Mach-O File Format Reference", and Apple's loader documentation | `macho.rs` |
 | PNG | RFC 2083 | `image.rs` |
 | JPEG | ITU-T T.81 Annex B, JFIF 1.02, and CIPA DC-008 (Exif) | `image.rs` |
@@ -29,7 +29,8 @@ that is not in this table is `data`, or it is text.
 | cpio | POSIX `pax`, "cpio Interchange Format", and cpio(5) | `pack.rs` |
 | JPEG 2000, JPEG XL, and BPG | ITU-T T.800 Annexes A and I; ISO/IEC 18181-2; Fabrice Bellard, "BPG Specification" 0.9.5 | `picture.rs` |
 | TIFF, and camera raw files | Adobe, TIFF 6.0 and TIFF Technical Note 2, and the makers' marks | `picture.rs` |
-| BMP, icons, cursors, DDS, and EMF | Microsoft, "Bitmap Storage", "Icons", "DDS_HEADER structure", and [MS-EMF]; IBM, "OS/2 Bitmap File Format" | `picture.rs` |
+| BMP, icons, cursors, DDS, EMF, and WMF | Microsoft, "Bitmap Storage", "Icons", "DDS_HEADER structure", "DXGI_FORMAT enumeration", [MS-EMF], and [MS-WMF]; IBM, "OS/2 Bitmap File Format" | `picture.rs` |
+| Color profiles | ICC.1:2022 and ICC.1:2001-04 | `color.rs` |
 | WebP | Google, "WebP Container Specification", and RFC 6386 | `picture.rs` |
 | Photoshop, GIMP, DjVu, OpenEXR, Radiance, KTX, QOI, farbfeld, MIFF, and VICAR | Each project's or maker's published format page, named in the code | `picture.rs` |
 | FITS, DICOM, DPX, and Cineon | FITS Standard 4.0; DICOM PS3.10; SMPTE 268M; Kodak Cineon 4.5 | `picture.rs` |
@@ -45,6 +46,7 @@ that is not in this table is `data`, or it is text.
 | RTF, OneNote, CHM, Outlook, shortcuts, WordPerfect, Access, and DWG | RTF 1.9.1; [MS-ONESTORE]; [MS-CHM]; [MS-PST]; [MS-SHLLINK]; Corel's and the Open Design Alliance's documents | `office.rs` |
 | Mobipocket and PalmDOC books | The MobileRead wiki, "PDB" and "MOBI" | `office.rs` |
 | 7z, RAR, CAB, WIM, xar, ACE, ARJ, LHA, and ARC | The technical note or manual of each archiver, and [MS-CAB] | `archive.rs` |
+| WARC | ISO 28500, "The WARC record" | `archive.rs` |
 | ar, deb, and RPM | System V ABI, "Archive File"; ar(5); deb(5) and deb-split(5); Linux Standard Base Core 5.0 | `archive.rs` |
 | StuffIt, StuffIt 5, and StuffIt X | Archive Team's file format wiki, "StuffIt" and "StuffIt X" | `archive.rs` |
 | Git files | gitformat-bundle(5), gitformat-index(5), and gitformat-pack(5) | `archive.rs` |
@@ -55,19 +57,24 @@ that is not in this table is `data`, or it is text.
 | HDF, NetCDF, Matlab, NumPy, Avro, Parquet, ORC, and CBOR | The specification of each format, and RFC 8949 | `database.rs` |
 | pcap, terminfo, gettext catalogs, time zones, and GnuPG's own files | The OPSAWG drafts for pcap and pcapng; term(5); the gettext manual; RFC 9636; the documents of GnuPG | `database.rs` |
 | Java, Python, Lua, WebAssembly, LLVM, DEX, Erlang, SPIR-V, Emacs Lisp, device trees, and U-Boot images | The Java Virtual Machine Specification; the numbers that each release of Python writes; the WebAssembly, LLVM, Dalvik, and SPIR-V documents; Devicetree Specification 0.4; mkimage(1) | `program.rs` |
-| Fonts | OpenType 1.9; Apple's TrueType Reference Manual; W3C WOFF 1.0 and 2.0; Adobe Type 1 Font Format 1.1; "PSF: Linux console fonts"; the FontForge page on PCF | `font.rs` |
+| Precompiled headers of Clang, wrapped LLVM bitcode, and phar archives | Clang, "Precompiled Header and Modules Internals"; "LLVM Bitcode File Format"; the PHP manual, "Phar Signature format" | `program.rs` |
+| Bills of materials, keychains, scripts, typed streams, and LZFSE of macOS | bom(5), security(1), osacompile(1), the reference of Apple's Compression library, and files that these programs wrote | `system.rs` |
+| PDB symbols, and type libraries | Microsoft, "Portable PDB v1.0", and ECMA-335 section II.24.2.1; LLVM, "The MSF File Format"; the first bytes of type libraries that programs for Windows bring | `system.rs` |
+| Qt translations, GObject typelibs, OpenFst, and USD | The Qt Linguist manual; the header of a typelib in the GObject introspection documents; OpenFst, "FstHeader"; Pixar, "OpenUSD" and "USD File Formats" | `system.rs`, `language.rs` |
+| Fonts | OpenType 1.9; Apple's TrueType Reference Manual; W3C WOFF 1.0 and 2.0, and "Embedded OpenType (EOT) File Format"; Adobe Type 1 Font Format 1.1; "PSF: Linux console fonts"; the FontForge page on PCF | `font.rs` |
 | FAT, NTFS, and partition tables | Microsoft's FAT32 specification 1.03, and UEFI 2.10 section 5.2.1 | `disk.rs` |
 | ISO 9660 and UDF | ECMA-119, ECMA-167, and "El Torito" 1.0 | `disk.rs` |
 | ext2 to ext4, XFS, Btrfs, F2FS, EROFS, SquashFS, cramfs, romfs, Minix, JFFS2, UBI, swap, LVM, and RAID | The kernel's and each project's published layouts, named in the code | `disk.rs` |
 | JFS, ReiserFS, and UFS | Images that mkfs.jfs, mkreiserfs, and makefs wrote; FreeBSD's fs(5) | `disk.rs` |
 | HFS, HFS+, and APFS | Apple, "Inside Macintosh: Files", TN1150, and "Apple File System Reference" | `disk.rs` |
 | QCOW, QED, VMDK, VDI, VHD, VHDX, and LUKS | QEMU's format documents; VMware, "Virtual Disk Format 5.0"; Microsoft's VHD 1.0 and [MS-VHDX]; the LUKS1 and LUKS2 on-disk formats | `disk.rs` |
-| OpenPGP and X.509 in binary | RFC 9580, RFC 5280, RFC 2986, and ITU-T X.690 | `key.rs` |
+| OpenPGP, X.509, and PKCS #7 in binary | RFC 9580, RFC 5280, RFC 2986, RFC 5652, and ITU-T X.690 | `key.rs` |
 | Keys and certificates in text | RFC 7468, RFC 5958, RFC 4253, OpenSSH's PROTOCOL.key, and RFC 9580 section 6 | `language.rs` |
 | JSON and CSV | RFC 8259 and RFC 4180 | `language.rs` |
 | XML, HTML, SGML, SVG, and PHP | XML 1.0, the HTML Living Standard, ISO 8879, SVG 2, and the PHP manual | `language.rs` |
 | Mail, news, contacts, calendars, and diffs | RFC 5322, 2045, 5536, 4155, 6350, and 5545; POSIX diff, and git-diff(1) | `language.rs` |
-| Text pictures and fonts, and PostScript | The Netpbm, Xlib, and XPM manuals; Adobe Technical Notes 5001, 5004, and 5005 | `language.rs` |
+| Text pictures and fonts, PostScript, and printer descriptions | The Netpbm, Xlib, and XPM manuals; Adobe Technical Notes 5001, 5003, 5004, and 5005 | `language.rs` |
+| Manifests and signatures of JAR files, tests of PHP, and affix files | The JAR File Specification; the PHP project, "Writing Tests"; hunspell(5) | `language.rs` |
 | The languages of programs and documents | The standard or manual of each language, named beside its words | `language.rs` |
 | `#!` scripts | execve(2), "Interpreter scripts", and env(1) | `script.rs` |
 | ASCII | ECMA-6, with the controls of ECMA-48 | `text.rs` |
@@ -147,14 +154,17 @@ shows a value that the file does not have, or misses a file that follows the doc
   does not hide the partitions, and labels are shown whole.
 - **Data files.** Big-endian gettext catalogs show their messages. Matlab 7.3 files
   are named so. CPython 3.14, Lua 5.5, and every version of WebAssembly are known.
-- **Keys.** The versions of X.509 are 1, 2, and 3. The packets in PGP armor have the
+- **Keys.** The versions of X.509 are 1, 2, and 3, and no other number is taken for one. The packets in PGP armor have the
   names of RFC 9580, and its newer algorithms are named.
 - **Old files.** The names in a Vim swap file are shown whole. A MySQL table needs a
   version from 6 to 12, and a StuffIt archive all of its marks, so text that begins with
   the same letters is text. An EBCDIC text is also read for its language, line by line.
-- **Text.** A mailbox needs a day of the week in its first line. An INF file needs a
-  signature in its `[Version]` section. JSON is also found in UTF-32 text. A page that
-  starts with its `<html>` tag is HTML, whatever languages are in it.
+- **Text.** A mailbox needs a day of the week in its first line. JSON is also found in UTF-32 text. A page that
+  starts with its `<html>` tag is HTML, whatever languages are in it, and an XHTML page is
+  named once. A Python script is one wherever its interpreter is. Assembly with an `.include` line and a
+  directive such as `.text` or `.globl` is not a BSD makefile.
+- **Fonts.** The names of Unicode and Microsoft in a font are UTF-16, and are shown with all of
+  their characters.
 - **-z.** Text can start with two bytes that pass for a zlib header, as `HKG` and `x^2`
   do. It is only taken for zlib if all of it decodes, and is described as text otherwise.
 - **-k.** A format is one answer with all of its details, where the reference starts a

@@ -24,6 +24,12 @@ extern "C" {
     fn munmap(place: *mut u8, size: usize) -> i32;
 }
 
+// SAFETY: every word is atomic, and the memory stays where it is until the drop, which is the
+// only one.
+unsafe impl Send for Common {}
+// SAFETY: the same.
+unsafe impl Sync for Common {}
+
 impl Common {
     pub fn new(count: usize) -> io::Result<Self> {
         let size = count.checked_mul(8).filter(|size| *size > 0);

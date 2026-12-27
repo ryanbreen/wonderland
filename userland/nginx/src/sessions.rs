@@ -1,5 +1,6 @@
 //! What all workers know of TLS sessions, so that a client can go on with one at any of them.
 use crate::{
+    cache,
     limits::{self, Table, Use},
     log::{cause, shown, since_epoch},
     tally::Tally,
@@ -12,7 +13,10 @@ use std::{
     cell::RefCell,
     io,
     rc::Rc,
-    sync::atomic::{AtomicU64, Ordering::SeqCst},
+    sync::{
+        atomic::{AtomicU64, Ordering::SeqCst},
+        Arc,
+    },
     time::Duration,
 };
 
@@ -179,6 +183,7 @@ pub struct Memory {
     pub keys: Option<Rc<Changing>>,
     /// Those of limit_req_zone and limit_conn_zone, by the numbers that the settings have.
     pub limits: Vec<Option<limits::Zone>>,
+    pub caches: Vec<Arc<cache::Zone>>,
 }
 /// Memory that a directive names. One can speak of it ahead of the one that makes it.
 pub struct Declared {
@@ -190,8 +195,9 @@ pub struct Declared {
 }
 impl Memory {
     /// Get the zones, and for a server with TLS keys that each last for LIFE.
-    pub fn new(
+    pub fn new<'a>(
         zones: &[Declared],
+        caches: impl Iterator<Item = &'a cache::Plan>,
         life: Option<Duration>,
         before: Option<&Self>,
     ) -> Result<Self, String> {
@@ -205,14 +211,22 @@ impl Memory {
             zones: Vec::new(),
             keys: None,
             limits: Vec::new(),
+            caches: Vec::new(),
         };
+        for plan in caches {
+            let known = before.iter().flat_map(|before| &before.caches);
+            let same = known
+                .map(|zone| &**zone)
+                .find(|zone| zone.plan.name == plan.name);
+            memory.caches.push(Arc::new(cache::Zone::new(plan, same)?));
+        }
         for zone in zones {
             let name = shown(&zone.name);
             // One without a size ends the reading later, behind what is said of the syntax.
             let size = zone.size.unwrap_or(1);
             let Some((text, key, period)) = &zone.key else {
                 memory.limits.push(None);
-                if zone.kind == Use::Servers {
+                if matches!(zone.kind, Use::Servers | Use::Cache) {
                     continue;
                 }
                 let zones = before.iter().flat_map(|before| &before.zones);

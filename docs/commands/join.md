@@ -4,7 +4,7 @@
 
 Pair sorted records with equal fields.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 39 of its [40 test cases](../../userland/join/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 40 of its [41 test cases](../../userland/join/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

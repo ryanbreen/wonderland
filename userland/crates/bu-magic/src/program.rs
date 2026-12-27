@@ -5,6 +5,8 @@ const JAVA: &str = "application/x-java-applet";
 const SIGNS: &[Sign] = &[
     // LLVM, "LLVM Bitcode File Format", "Magic Numbers".
     (0, b"BC\xc0\xde", "LLVM IR bitcode", "", ""),
+    // Clang, "Precompiled Header and Modules Internals", "AST File Contents".
+    (0, b"CPCH", "LLVM Pre-compiled header file", "", ""),
     // "Java Object Serialization Specification", section 6.4.2.
     (
         0,
@@ -19,11 +21,49 @@ const SIGNS: &[Sign] = &[
 
 pub fn identify(head: &[u8]) -> Option<Match> {
     signed(head, SIGNS)
+        .or_else(|| wrapper(head))
+        .or_else(|| phar(head))
         .or_else(|| java(head))
         .or_else(|| android(head))
         .or_else(|| python(head))
         .or_else(|| portable(head))
         .or_else(|| boot(head))
+}
+
+/// LLVM, "LLVM Bitcode File Format", "Bitcode Wrapper Format". The processor has the
+/// number that Mach-O gives it.
+fn wrapper(head: &[u8]) -> Option<Match> {
+    if !head.starts_with(b"\xde\xc0\x17\x0b") {
+        return None;
+    }
+    let processor = match le32(head, 16)? {
+        7 => " i386",
+        0x0100_0007 => " x86_64",
+        12 => " arm",
+        18 => " ppc",
+        _ => "",
+    };
+    let words = format!("LLVM bitcode, wrapper{processor}");
+    Some(Match::new(words, ""))
+}
+
+/// The PHP manual, "Phar Signature format": the last eight bytes. A program that PHP runs
+/// comes first.
+fn phar(head: &[u8]) -> Option<Match> {
+    if !head.starts_with(b"#!") && !head.starts_with(b"<?php") {
+        return None;
+    }
+    let kind = head.strip_suffix(b"GBMB")?.last_chunk::<4>()?;
+    let sum = match u32::from_le_bytes(*kind) {
+        1 => "MD5",
+        2 => "SHA1",
+        3 => "SHA256",
+        4 => "SHA512",
+        16 => "OpenSSL",
+        _ => return None,
+    };
+    let words = format!("PHP phar archive with {sum} signature");
+    Some(Match::new(words, "").extensions("phar"))
 }
 
 /// The Java Virtual Machine Specification, sections 4.1 and 4.10 (table 4.1-A),

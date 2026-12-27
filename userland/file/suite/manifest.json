@@ -194,6 +194,13 @@
     {"id": "extension-packed", "argv": ["--extension", "gz-plain", "gz-name", "tar-ustar", "cpio-newc", "cpio-crc", "cpio-odc", "cpio-binle"], "source": "gnu", "fixture": "packed"},
     {"id": "cut-programs", "argv": ["whole", "cut-19", "cut-40", "cut-150", "cut-300", "names-first", "wrong-size"], "source": "gnu", "fixture": "cut-programs"},
     {"id": "captions", "argv": ["plain", "heads", "no-cue", "small"], "source": "gnu", "fixture": "captions"},
-    {"id": "vorbis-keepass", "argv": ["release", "later", "early", "other", "old.kdb", "new.kdbx"], "source": "gnu", "fixture": "vorbis-keepass"}
+    {"id": "vorbis-keepass", "argv": ["release", "later", "early", "other", "old.kdb", "new.kdbx"], "source": "gnu", "fixture": "vorbis-keepass"},
+    {"id": "kinds-system", "argv": ["-f", "LIST"], "source": "gnu", "fixture": "system-kinds"},
+    {"id": "kinds-system-mime", "argv": ["-i", "-f", "LIST"], "source": "gnu", "fixture": "system-kinds"},
+    {"id": "kinds-system-extension", "argv": ["--extension", "-f", "LIST"], "source": "gnu", "fixture": "system-kinds"},
+    {"id": "kinds-system-apple", "argv": ["--apple", "mine.ttf", "two.ttc", "two.otc"], "source": "gnu", "fixture": "system-kinds"},
+    {"id": "kinds-text", "argv": ["-f", "LIST"], "source": "gnu", "fixture": "text-kinds"},
+    {"id": "kinds-text-mime", "argv": ["-i", "-f", "LIST"], "source": "gnu", "fixture": "text-kinds"},
+    {"id": "kinds-text-extension", "argv": ["--extension", "-f", "LIST"], "source": "gnu", "fixture": "text-kinds"}
   ]
 }

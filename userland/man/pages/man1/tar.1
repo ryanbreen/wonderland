@@ -37,6 +37,16 @@ Each input keeps its own end marker, so a normal listing stops at the end
 of the first appended archive. Append one archive per invocation to keep
 all members visible to a normal reader. Skip sources without a complete
 first header or zero block, report their names, and exit with status 2.
+.IP
+What
+.BR \-A ,
+.BR \-r ,
+or
+.B \-u
+adds replaces the end marker, and what follows it. When there is nothing to add, as when no
+source can be read, the archive stays as it is, also what follows its end marker, such as a
+second archive. GNU tar then writes a new end marker over that. The totals and checkpoints
+count that record all the same, as in GNU tar.
 .TP
 .B \-\-delete
 Remove the named members, including earlier copies and descendants.
@@ -209,6 +219,12 @@ Separate settings with commas. Use delete=PATTERN to omit matching keys,
 KEY=VALUE for global records, and KEY:=VALUE for per-file overrides.
 Use exthdr.name and exthdr.mtime to control the extended header name
 and timestamp. Use globexthdr.name and globexthdr.mtime for global headers.
+Global records go at the start of an archive, so
+.BR \-A ,
+.BR \-r ,
+and
+.B \-u
+refuse them, as in GNU tar.
 Name templates accept %d for the directory, %f for the leaf, %p for the
 process ID, %n for the global header number, and %% for a percent sign.
 Enclose a date or reference path in braces to use its timestamp as a value.
@@ -336,7 +352,15 @@ TAR_VERSION, TAR_FORMAT, and TAR_BLOCKING_FACTOR.
 Report each Nth record on standard error. The default interval is ten
 records. Use a leading dot, as in
 .BR \-\-checkpoint=.5 ,
-to put a dot in the listing after each interval instead.
+to put a dot in the listing after each interval instead. With
+.BR \-r ,
+.BR \-u ,
+and
+.B \-A
+the records that are read to find the end of the archive count too, before those that are
+written. With
+.B \-\-delete
+there are no checkpoints, where GNU tar has them.
 .TP
 .B \-\-totals[=SIGNAL]
 Print the archive byte count and average transfer rate on standard error.
@@ -344,6 +368,14 @@ Counts use uncompressed records, including padding. Without an argument,
 print at completion. With HUP, INT, QUIT, USR1, or USR2 (optionally
 prefixed by SIG), report on request at a record boundary. Use both forms
 to request both reports.
+.BR \-r ,
+.BR \-u ,
+and
+.B \-A
+count from the start of the record that held the old end of the archive.
+With
+.B \-\-delete
+the count is 0. GNU tar prints there what it read, what it wrote, and what it deleted.
 .TP
 .B \-\-index\-file=FILE
 Write the listing to FILE. Ordinarily it goes to standard output,

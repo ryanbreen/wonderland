@@ -1,0 +1,5 @@
+{prog}: invalid argument 'bad' for '--time'
+Valid arguments are:
+  - 'atime', 'access', 'use'
+  - 'mtime', 'modify'
+Try '{prog} --help' for more information.

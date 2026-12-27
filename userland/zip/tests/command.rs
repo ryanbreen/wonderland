@@ -526,6 +526,11 @@ fn an_archive_that_cannot_be_written_ends_with_status_14() {
         .unwrap();
     assert_eq!(out.status.code(), Some(14));
     assert_eq!(text(&out.stderr), reason("No space left on device"));
+    // The line of an entry ends before the reason, once.
+    let full = fs::File::options().write(true).open("/dev/full").unwrap();
+    let out = dir.command(&["-", "a"]).stdout(full).output().unwrap();
+    let said = format!("  adding: a (stored 0%)\n{}", reason("No space left on device"));
+    assert_eq!(text(&out.stderr), said);
     // Without standard output, there is no archive either.
     let mut shell = Command::new("/bin/sh");
     let program = env!("CARGO_BIN_EXE_zip");

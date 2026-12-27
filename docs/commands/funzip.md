@@ -63,6 +63,9 @@ The original accepts some damaged input that this one refuses: data that end one
 - **`4`**\
   The data are damaged.
 
+- **`9`**\
+  Standard output has no more room.
+
 When the caller ignores SIGPIPE and the reader of standard output goes away, funzip ends with an error, because the reader did not get the whole member. The original ends with status 0.
 
 ## Related

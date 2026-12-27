@@ -1,0 +1,51 @@
+old.icc:        Microsoft color profile 2.1, type lcms, RGB/XYZ-mntr device by lcms, 200 bytes, 3-2-2024 4:05:06, embedded, relative colorimetric, 0x1020304050607 MD5 "A screen"
+new.icc:        Microsoft color profile 4.4, type lcms, RGB/XYZ-mntr device by lcms, 188 bytes, 3-2-2024 4:05:06, no copyright tag '\311cran \351'
+plain.wmf:      Windows metafile, size 60 words, 2 objects, largest record size 0x20
+placed.wmf:     Windows metafile, bounding box (-5,-7 / 1000,500), dpi 1440, checksum 0x101, size 60 words, 2 objects, largest record size 0x20
+rgba.ktx:       Khronos KTX texture (little-endian), 16 x 8 x 4, RGBA
+astc.ktx:       Khronos KTX texture (little-endian), 16 x 8, COMPRESSED_RGBA_ASTC_8x8_KHR
+etc2.ktx:       Khronos KTX texture (little-endian), 16 x 8, COMPRESSED_RGBA2_ETC2_EAC
+argb.dds:       Microsoft DirectDraw Surface (DDS): 128 x 64, 32-bit color, ARGB8888
+565.dds:        Microsoft DirectDraw Surface (DDS): 128 x 64, 16-bit color, RGB565
+grey.dds:       Microsoft DirectDraw Surface (DDS): 128 x 64, 8-bit color, luminance
+bc7.dds:        Microsoft DirectDraw Surface (DDS): 128 x 64, DXGI format: BC7_UNORM
+full.sgi:       SGI image data, RLE, 3-D, 16 x 16, 4 channels
+part.sgi:       SGI image data, RLE, 3-D, 16 x 16, 4 channels, 5 PINMIN, 100 PINMAX
+mine.ttf:       TrueType Font data, 2 tables, 1st "cmap", 1 names, Macintosh, Mine01     
+signed.ttf:     TrueType Font data, digitally signed, 2 tables, 1st "DSIG", 1 names, Macintosh, Mine01     
+far-name.ttf:   TrueType Font data, 2 tables, 1st "cmap", 1 names, Macintosh
+two.ttc:        TrueType font collection data, 1.0, 2 fonts, at 0x14 TrueType Font data, 1 tables, 1st "cmap"
+two.otc:        OpenType font collection data, 2.0, 2 fonts, at 0x14 OpenType Font data, 1 tables, 1st "CFF "
+mine.eot:       Embedded OpenType (EOT), Mine family
+cr.pfb:         PostScript Type 1 font program data (Mine 001.001)
+part.dll:       MS-DOS executable, NE version 5 for MS Windows 3.00 (real+protected mode) (DLL, resource-only)
+vga.fon:        MS-DOS executable, NE version 5 for MS Windows 3.00 (real+protected mode) (DLL, font)
+mouse.drv:      MS-DOS executable, NE version 5 for MS Windows 3.00 (real+protected mode) (DLL)
+app.exe:        MS-DOS executable, NE version 5 for MS Windows 3.10 (EXE) (GUI)
+os2.exe:        MS-DOS executable, NE version 6.01 for OS/2 1.x (EXE) (console)
+builtin.dll:    PE32+ executable for WINE (DLL), x86-64
+stub.dll:       PE32+ executable for WINE stub (DLL), x86-64
+driver.sys:     PE32+ executable for MS Windows 0.00 (native), x86-64
+small.com:      MS-DOS executable, MZ for MS-DOS
+words:          ASCII text
+msf.pdb:        MSVC program database ver 7.00, 4096*17 bytes
+roslyn.pdb:     Microsoft Roslyn C# debugging symbols version 1.0
+types.tlb:      Type Library (MSFT format)
+bom:            Mac OS X bill of materials (BOM) file
+typed:          NeXT/Apple typedstream data, little endian, version 4, system 1000
+typed-big:      NeXT/Apple typedstream data, big endian, version 4, system 1000
+main.scpt:      AppleScript compiled
+login.keychain: Mac OS X Keychain File
+bvx2.lzfse:     lzfse compressed, compressed tables
+bvx1.lzfse:     lzfse compressed, uncompressed tables
+bvxn.lzfse:     lzfse encoded, lzvn compressed
+bvx0.lzfse:     lzfse encoded, no compression
+scene.usdc:     USD crate, version 0.8.0
+own.typelib:    G-IR binary database, v4.0, 39 entries/25 local
+de.qm:          Qt Translation file
+words.fst:      OpenFst binary FST data, fst type: vector, arc type: standard, version: 2, num states: 3261, num arcs: 31650
+x.pcm:          LLVM Pre-compiled header file
+wrapped.bc:     LLVM bitcode, wrapper x86_64
+signed.p7b:     DER Encoded PKCS#7 Signed Data
+tool.phar:      PHP phar archive with SHA1 signature
+crawl.warc:     WARC Archive version 1.1

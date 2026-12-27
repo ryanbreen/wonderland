@@ -355,7 +355,7 @@ pub(super) fn describe(
             time.push_str(format!(".{:09}", mtime.1).trim_end_matches('0'));
         }
         if volume {
-            out.write_all(b"V---------")?;
+            out.write_all(&[b"V", &mode(e, hard)[1..]].concat())?;
         } else {
             out.write_all(&mode(e, hard))?;
         }
