@@ -1,7 +1,7 @@
 //! What a login may do, as the options in front of a key in an authorized_keys file say
 //! (sshd(8), AUTHORIZED_KEYS FILE FORMAT), and the places of a forwarding that these options
 //! and PermitOpen and PermitListen name.
-use crate::patterns;
+use crate::{file::Connection, patterns};
 use bu_ssh::certificate::{value, Certificate};
 use bu_ssh::config::{port_number, shown};
 use bu_ssh::granted;
@@ -72,8 +72,14 @@ pub struct Grant {
     pub terminal: bool,
     pub forwards: bool,
     pub agent: bool,
+    /// Whether ~/.ssh/rc runs.
+    pub rc: bool,
+    /// The variables for a session, as NAME=VALUE.
+    pub variables: Vec<Vec<u8>>,
     opens: Vec<Place>,
     listens: Vec<Place>,
+    /// Another key of the same login, whose limits hold too.
+    also: Option<Box<Grant>>,
     /// The key is not one to log in with, but one that signs certificates, and those with one of
     /// these names are good.
     pub authority: bool,
@@ -88,8 +94,11 @@ impl Default for Grant {
             terminal: true,
             forwards: true,
             agent: true,
+            rc: true,
+            variables: Vec::new(),
             opens: Vec::new(),
             listens: Vec::new(),
+            also: None,
             authority: false,
             principals: None,
         }
@@ -100,22 +109,53 @@ impl Grant {
     pub fn permits(&self, listens: bool, host: &[u8], port: u16) -> bool {
         let places = if listens { &self.listens } else { &self.opens };
         let fits = |place: &Place| place.fits(listens, host, port);
-        self.forwards && (places.is_empty() || places.iter().any(fits))
+        let also = self.also.as_ref();
+        self.forwards
+            && (places.is_empty() || places.iter().any(fits))
+            && also.is_none_or(|also| also.permits(listens, host, port))
     }
     /// Whether nothing limits the places that a forwarding may go to, or listen on.
     pub fn anywhere(&self, listens: bool) -> bool {
         let places = if listens { &self.listens } else { &self.opens };
-        self.forwards && places.is_empty()
+        let also = self.also.as_ref();
+        self.forwards && places.is_empty() && also.is_none_or(|also| also.anywhere(listens))
     }
-    /// Why the key is not good for a client at this address now. `now` tells the time as 14
-    /// digits, in UTC or in the zone of the system.
+    /// What a login may do that took this key and then another one: what both let it. Two commands
+    /// that differ let it nothing.
+    pub fn along(mut self, other: Self) -> Result<Self, String> {
+        self.command = match (self.command.take(), &other.command) {
+            (Some(own), Some(other)) if own != *other => return Err("two forced commands".into()),
+            (own, other) => own.or_else(|| other.clone()),
+        };
+        self.terminal &= other.terminal;
+        self.agent &= other.agent;
+        self.rc &= other.rc;
+        for entry in &other.variables {
+            self.variable(entry.clone());
+        }
+        self.also = Some(Box::new(other));
+        Ok(self)
+    }
+    /// Take a variable. Of several with one name the first counts.
+    fn variable(&mut self, entry: Vec<u8>) {
+        let name = |entry: &[u8]| entry.split(|b| *b == b'=').next().map(<[u8]>::to_vec);
+        if !self.variables.iter().any(|old| name(old) == name(&entry)) {
+            self.variables.push(entry);
+        }
+    }
+    /// Leave nothing but the session and its terminal.
+    pub fn close(&mut self) {
+        (self.forwards, self.agent) = (false, false);
+    }
+    /// Why the key is not good for this client now. `now` tells the time as 14 digits, in UTC or
+    /// in the zone of the system.
     pub fn refusal(
         &self,
-        from: Option<IpAddr>,
+        from: &Connection,
         now: impl FnOnce(bool) -> String,
     ) -> Option<&'static str> {
         if let Some(list) = &self.from {
-            if !from.is_some_and(|from| patterns::address(list, from)) {
+            if !patterns::client(list, from.host(), from.address) {
                 return Some("the key is not for this address");
             }
         }
@@ -180,6 +220,7 @@ impl Grant {
         self.terminal &= gives(b"permit-pty");
         self.forwards &= gives(b"permit-port-forwarding");
         self.agent &= gives(b"permit-agent-forwarding");
+        self.rc &= gives(b"permit-user-rc");
         Ok(self)
     }
     /// The options at the start of a line. None when one of them is unknown or wrong: a key
@@ -190,7 +231,8 @@ impl Grant {
             let name = name.to_ascii_lowercase();
             match (&name[..], value) {
                 (b"restrict", None) => {
-                    (this.terminal, this.forwards, this.agent) = (false, false, false);
+                    (this.terminal, this.forwards) = (false, false);
+                    (this.agent, this.rc) = (false, false);
                 }
                 (b"pty", None) => this.terminal = true,
                 (b"no-pty", None) => this.terminal = false,
@@ -198,12 +240,14 @@ impl Grant {
                 (b"no-port-forwarding", None) => this.forwards = false,
                 (b"agent-forwarding", None) => this.agent = true,
                 (b"no-agent-forwarding", None) => this.agent = false,
+                (b"user-rc", None) => this.rc = true,
+                (b"no-user-rc", None) => this.rc = false,
                 (b"cert-authority", None) => this.authority = true,
-                // There is no ~/.ssh/rc and no X11 here, and the keys that these two are about,
-                // of security keys, do not log in.
+                // There is no X11 here, and the keys that the other two are about, of security
+                // keys, do not log in.
                 (
-                    b"user-rc" | b"no-user-rc" | b"x11-forwarding" | b"no-x11-forwarding"
-                    | b"no-touch-required" | b"verify-required",
+                    b"x11-forwarding" | b"no-x11-forwarding" | b"no-touch-required"
+                    | b"verify-required",
                     None,
                 ) => {}
                 (b"command", Some(value)) if this.command.is_none() => this.command = Some(value),
@@ -222,8 +266,14 @@ impl Grant {
                 }
                 (b"permitopen", Some(value)) => this.opens.push(Place::read(&value, false)?),
                 (b"permitlisten", Some(value)) => this.listens.push(Place::read(&value, true)?),
-                // It has no effect while PermitUserEnvironment is no, as it always is.
-                (b"environment", Some(value)) if value.contains(&b'=') => {}
+                (b"environment", Some(value)) => {
+                    let end = value.iter().position(|b| *b == b'=')?;
+                    let plain = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+                    if end == 0 || !value[..end].iter().all(plain) {
+                        return None;
+                    }
+                    this.variable(value);
+                }
                 (b"principals", Some(value)) if this.principals.is_none() => {
                     this.principals = Some(value);
                 }
@@ -261,7 +311,10 @@ mod tests {
         assert!(one.permits(false, b"::1", 80) && one.permits(false, b"h", 7));
         assert!(!one.permits(false, b"::1", 81) && !one.permits(false, b"H", 7));
         let two = grant("restrict,pty,permitlisten=\"8080\"");
-        assert!(two.terminal && !two.agent && !two.permits(false, b"h", 1));
+        assert!(two.terminal && !two.agent && !two.rc && !two.permits(false, b"h", 1));
+        let three = grant(r#"environment="A=1",environment="B=x=y",environment="A=2",no-user-rc"#);
+        assert_eq!(three.variables, [&b"A=1"[..], b"B=x=y"]);
+        assert!(!three.rc && grant("restrict,user-rc").rc);
     }
 
     #[test]
@@ -287,6 +340,9 @@ mod tests {
             "expiry-time=\"2026\"",
             "permitopen=\"80\"",
             "command=\"a\",command=\"b\"",
+            "environment=\"A\"",
+            "environment=\"=x\"",
+            "environment=\"A-B=x\"",
         ] {
             assert_eq!(Grant::read(text.as_bytes()), None, "{text}");
         }
@@ -295,11 +351,17 @@ mod tests {
     #[test]
     fn a_key_is_good_for_its_addresses_and_until_its_time() {
         let now = |_| "20261225120000".to_owned();
-        let at = |text: &str| Some(text.parse().unwrap());
-        let from = grant("from=\"10.0.0.0/8,!10.1.1.1\"");
-        assert_eq!(from.refusal(at("10.2.0.1"), now), None);
-        assert!(from.refusal(at("10.1.1.1"), now).is_some());
-        assert!(from.refusal(None, now).is_some());
+        let nobody = Connection::default();
+        let at = |text: &str| Connection {
+            address: Some(text.parse().unwrap()),
+            name: b"h.example".to_vec().into(),
+            ..Connection::default()
+        };
+        let from = grant("from=\"10.0.0.0/8,!10.1.1.1,H.*\"");
+        for (address, good) in [("10.2.0.1", true), ("10.1.1.1", false), ("11.0.0.1", true)] {
+            assert_eq!(from.refusal(&at(address), now).is_none(), good, "{address}");
+        }
+        assert!(from.refusal(&nobody, now).is_some());
         for (time, good) in [
             ("20261226", true),
             ("20261225", false),
@@ -307,7 +369,7 @@ mod tests {
             ("20261225115959", false),
         ] {
             let grant = grant(&format!("expiry-time=\"{time}\""));
-            assert_eq!(grant.refusal(None, now).is_none(), good, "{time}");
+            assert_eq!(grant.refusal(&nobody, now).is_none(), good, "{time}");
         }
     }
 }

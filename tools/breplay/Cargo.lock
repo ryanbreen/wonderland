@@ -253,6 +253,7 @@ dependencies = [
  "bu-inet",
  "bu-netcfg",
  "bu-sys",
+ "bu-syslog",
 ]
 
 [[package]]
@@ -261,6 +262,14 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "libbreenix",
+]
+
+[[package]]
+name = "bu-syslog"
+version = "0.1.0"
+dependencies = [
+ "bu-sys",
+ "bu-time",
 ]
 
 [[package]]

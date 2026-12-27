@@ -17,7 +17,6 @@ mod place;
 mod reach;
 mod share;
 mod show;
-mod system;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -25,7 +24,7 @@ mod tokens;
 mod trust;
 mod veil;
 
-use bu_ssh::{ask, config::shown, log, Error, Greeted, Offer};
+use bu_ssh::{ask, log, Error, Greeted, Offer};
 use client::Client;
 use options::{Exit, Plan, Request};
 use reach::{Peer, Reached};
@@ -114,10 +113,6 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
     }
     let greeted = Greeted::open(line, offer).map_err(|error| foreign(&from, &error))?;
     log::debug(&format!(
-        "Remote protocol version: {}",
-        shown(greeted.server())
-    ));
-    log::debug(&format!(
         "Authenticating to {}:{} as '{}'",
         settings.text("hostname"),
         settings.text("port"),
@@ -125,21 +120,7 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
     ));
     let lost = |error: Error| login::lost(&from, &error);
     let unproven = greeted.agree().map_err(lost)?;
-    if let Some(agreed) = unproven.agreed() {
-        log::debug(&format!("kex: algorithm: {}", agreed.exchange));
-        log::debug(&format!("kex: host key algorithm: {}", agreed.host));
-        for (way, at) in [("server->client", 1), ("client->server", 0)] {
-            log::debug(&format!(
-                "kex: {way} cipher: {} MAC: {} compression: {}",
-                agreed.ciphers[at],
-                // One that has no MAC of its own.
-                Some(agreed.macs[at])
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or("<implicit>"),
-                agreed.packings()[at],
-            ));
-        }
-    }
+
     // From here on the user can have questions to answer, which takes as long as it takes.
     unproven.stream().be_patient(None);
     let trusted = trust::check(plan, &mut book, &from, unproven.key())?;

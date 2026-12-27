@@ -522,6 +522,48 @@
       ],
       "source": "manual",
       "fixture": "config"
+    },
+    {
+      "id": "logins",
+      "argv": [
+        "-i",
+        "-t",
+        "-u",
+        "60",
+        "-f",
+        "logins",
+        "-h",
+        "key"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "show-logins",
+      "argv": [
+        "-G",
+        "-T",
+        "-f",
+        "logins",
+        "-C",
+        "user=root,addr=10.1.1.1,host=a.example.org",
+        "-h",
+        "/nonexistent/key"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "disabled-method",
+      "argv": [
+        "-t",
+        "-f",
+        "steps",
+        "-h",
+        "key"
+      ],
+      "source": "manual",
+      "fixture": "config"
     }
   ]
 }

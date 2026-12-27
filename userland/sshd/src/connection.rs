@@ -2,6 +2,7 @@
 //! program or a socket at this end, and one loop that waits for all of them.
 use crate::{
     forward::{self, error_text, prohibited, Dial, Ear, No, Reached},
+    journal::{fault, note},
     patterns,
     session::{self, Asked, Setting, Visit},
     terminal::{self, Terminal},
@@ -521,7 +522,7 @@ impl<'a> Connection<'a> {
             [b"pty-req", b"shell", b"exec", b"subsystem", b"auth-agent-req@openssh.com"];
         if let Err(e) = if OPENS.contains(&kind) { self.room() } else { Ok(()) } {
             let user = &visit.account.name;
-            bu_sys::eprintln!("sshd: no session for '{user}': {}", error_text(&e));
+            fault!("sshd: no session for '{user}': {}", error_text(&e));
             return Ok(false);
         }
         let others = self.channels.values().filter_map(|c| c.session.as_ref()?.pid).collect();
@@ -555,7 +556,7 @@ impl<'a> Connection<'a> {
                 }
                 match Terminal::open(&visit.account, term, size, modes) {
                     Ok(terminal) => session.terminal = Some(terminal),
-                    Err(e) => bu_sys::eprintln!("sshd: terminal: {}", error_text(&e)),
+                    Err(e) => fault!("sshd: terminal: {}", error_text(&e)),
                 }
                 return Ok(session.terminal.is_some());
             }
@@ -597,7 +598,7 @@ impl<'a> Connection<'a> {
                             self.ears.push(ear);
                             self.agent = Some(path);
                         }
-                        Err(e) => bu_sys::eprintln!("sshd: agent socket: {}", error_text(&e)),
+                        Err(e) => fault!("sshd: agent socket: {}", error_text(&e)),
                     }
                 }
                 session.agent = self.agent.is_some();
@@ -631,7 +632,7 @@ impl<'a> Connection<'a> {
             }
             Err(why) => {
                 let user = &visit.account.name;
-                bu_sys::eprintln!("sshd: session for '{user}' refused: {why}");
+                fault!("sshd: session for '{user}' refused: {why}");
                 Ok(false)
             }
         }
@@ -708,7 +709,7 @@ impl<'a> Connection<'a> {
             if !channel.closed && (channel.left_alone || channel.over()) {
                 self.line.say(&channel.message(CLOSE))?;
                 if let Some(user) = channel.session.as_ref().map(|_| &self.visit.account.name) {
-                    crate::note!("sshd: session ended for user '{user}'");
+                    note!("sshd: session ended for user '{user}'");
                 }
                 channel.close();
             }
@@ -764,7 +765,7 @@ impl<'a> Connection<'a> {
         for (own, channel) in &mut self.channels {
             if channel.runs() && (all || past(channel.at, channel.limit)) {
                 let user = &self.visit.account.name;
-                bu_sys::eprintln!("sshd: closed channel {own} of '{user}': nothing came or went");
+                note!("sshd: closed channel {own} of '{user}': nothing came or went");
                 self.line.say(&channel.message(CLOSE))?;
                 channel.closed = true;
                 channel.drop_all();
@@ -773,7 +774,8 @@ impl<'a> Connection<'a> {
         Ok(())
     }
     fn leave(&mut self, why: &str) -> Result<()> {
-        bu_sys::eprintln!("sshd: {why}");
+        let (user, peer) = (&self.visit.account.name, self.visit.ends.peer);
+        note!("sshd: connection of '{user}' from {peer}: {why}");
         Err(Error::Cut)
     }
     /// When something last came or went in any channel.
@@ -894,7 +896,7 @@ impl<'a> Connection<'a> {
             Ok(next) => next,
             Err(e) => {
                 if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) {
-                    bu_sys::eprintln!("sshd: accept: {}", error_text(&e));
+                    fault!("sshd: accept: {}", error_text(&e));
                     // Too many open files do not go away at once.
                     std::thread::sleep(SOON);
                 }
@@ -908,7 +910,7 @@ impl<'a> Connection<'a> {
         let mut channel = Channel::new(0, 0, 0, self.timeout(Some(name)));
         channel.state = State::Asked;
         if let Err(e) = channel.connect(socket) {
-            bu_sys::eprintln!("sshd: accept: {}", error_text(&e));
+            fault!("sshd: accept: {}", error_text(&e));
             return Ok(());
         }
         let own = self.add(channel);

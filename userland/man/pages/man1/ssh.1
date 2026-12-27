@@ -266,7 +266,8 @@ Ask for a terminal for a COMMAND too. With \-tt, also when the standard input is
 Show the version. As in the original, \-V writes it to standard error.
 .TP
 .B \-v
-Show what ssh does. Up to three of them show more.
+Show what ssh does on the standard error. \-vv also shows what both sides offer when they agree on ciphers and keys, and \-vvv the number of
+each packet of the protocol. They are the levels DEBUG, DEBUG2, and DEBUG3 of LogLevel.
 .TP
 .BI \-W " HOST:PORT"
 Connect the standard input and output with HOST from the server, and run no command.
@@ -399,7 +400,7 @@ says no too. Others make connections of their own, which check the host. The ori
 With ControlPersist, and with \-f and \-N, ssh waits for the answers to \-R before it goes to the background, so that you see which port the server picked,
 or that it refused. The original does that only with ExitOnForwardFailure yes.
 .IP \(bu 2
-\-v shows fewer lines, and ~# fewer facts about each connection.
+\-v, \-vv, and \-vvv show fewer lines than those of the original, though in its words where both do the same, and ~# fewer facts about each connection.
 .IP \(bu 2
 An ssh:// address can have an IPv6 address in brackets, which the original refuses.
 .IP \(bu 2

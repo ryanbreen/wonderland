@@ -1,7 +1,7 @@
 //! Who may log in: the accounts that sshd_config(5) allows and denies, and
 //! the public keys that it finds for one.
 use crate::{
-    file::{Config, Connection},
+    file::{address, Config, Connection},
     grant::Grant,
     keys::{encode, fingerprint, rsa_bits},
     patterns,
@@ -10,7 +10,8 @@ use bu_ssh::{
     certificate::{plain, Certificate},
     config::shown,
     granted,
-    key::{self, lines},
+    key::{self, lines, title},
+    log::debug,
     revoked,
     wire::Fields,
 };
@@ -38,7 +39,7 @@ pub fn refusal(config: &Config, to: &Connection) -> Option<String> {
         let entries: Vec<_> = config.every(name, Some(to)).into_iter().flatten().collect();
         let fits = |entry: &&Vec<u8>| {
             let (name, host) = patterns::split(entry);
-            let client = |list| to.address.is_some_and(|a| patterns::address(list, a));
+            let client = |list| patterns::client(list, to.host(), to.address);
             patterns::list(name, user) && host.is_none_or(client)
         };
         (!entries.is_empty()).then(|| entries.iter().any(fits))
@@ -59,8 +60,8 @@ pub fn refusal(config: &Config, to: &Connection) -> Option<String> {
     } else {
         return None;
     };
-    let from = to.address.map(|a| a.to_string()).unwrap_or_default();
-    let user = shown(user);
+    let from = to.host().map(shown).or_else(|| to.address.map(|a| a.to_string()));
+    let (user, from) = (shown(user), from.unwrap_or_default());
     Some(format!("User {user} from {from} not allowed because {why}"))
 }
 
@@ -287,6 +288,7 @@ impl Judge<'_> {
                 }
             };
             for path in patterns::files(&pattern) {
+                debug(&format!("trying public key file {}", path.display()));
                 let text = match self.own_file(&path) {
                     Ok(text) => text,
                     Err(why) => {
@@ -296,7 +298,16 @@ impl Judge<'_> {
                 };
                 for said in lines(&text).filter_map(|line| self.about(line)) {
                     match said {
-                        Ok(grant) => return Some(grant),
+                        Ok(grant) => {
+                            let key = &self.offered.key;
+                            debug(&format!(
+                                "{}: matching key found: {} {}",
+                                path.display(),
+                                title(key),
+                                fingerprint(key)
+                            ));
+                            return Some(grant);
+                        }
                         Err(why) => log.push(format!("{}: {why}", path.display())),
                     }
                 }
@@ -348,7 +359,7 @@ impl Judge<'_> {
     }
     /// What is left of a grant for this client and at this time.
     fn now(&self, grant: Grant) -> Result<Grant, String> {
-        if let Some(why) = grant.refusal(self.to.address, now) {
+        if let Some(why) = grant.refusal(self.to, now) {
             return Err(why.into());
         }
         match &self.offered.certificate {
@@ -461,7 +472,8 @@ impl Judge<'_> {
         let token = |letter| match letter {
             // The original has this end of the connection first, unlike its manual page.
             b'C' => {
-                let [own, peer] = self.ends.map(|end| format!("{} {}", end.ip(), end.port()));
+                let end = |end: SocketAddr| format!("{} {}", address(end.ip()), end.port());
+                let [own, peer] = self.ends.map(end);
                 Some(format!("{own} {peer}").into_bytes())
             }
             // There are no routing domains.

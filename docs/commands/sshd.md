@@ -4,36 +4,66 @@
 
 Serve SSH logins, commands, file transfers, and forwarding.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 40 of its [41 test cases](../../userland/sshd/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 43 of its [44 test cases](../../userland/sshd/suite).
 
 **Where it works:** Linux: yes · macOS: only checks its settings · FreeBSD: only checks its settings · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. [Limits](#limits) has more.
+> **What's missing:** Logins with security keys or through PAM, X11 forwarding, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](../../README.md#a-static-linux-binary) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 
-**On this page:** [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Configuration](#configuration) · [Exit status](#exit-status) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Configuration](#configuration) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Related](#related)
+
+## Examples
+
+See on another port why a login fails, while the server of the system goes on:
+
+sshd `-ddd` `-p` 2222
+
+See what counts for one user from one address:
+
+sshd `-T` `-C` `user=ann,addr=192.0.2.7`
+
+Let the group staff in with a key and then a password, and everyone else with a key only, in `/etc/ssh/sshd_config`:
+
+```
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+Match Group staff
+    PasswordAuthentication yes
+    AuthenticationMethods publickey,password
+```
 
 ## Usage
 
 ```
-sshd [-46DeGqTtV] [-C CONNECTION] ... [-c CERTIFICATE] ... [-E LOG] [-f CONFIG]
-     [-g TIME] [-h HOST_KEY] ... [-o LINE] ... [-p PORT] ...
+sshd [-46DdeGiqTtV] [-C CONNECTION] ... [-c CERTIFICATE] ... [-E LOG] [-f CONFIG]
+     [-g TIME] [-h HOST_KEY] ... [-o LINE] ... [-p PORT] ... [-u COLUMNS]
 ```
 
 sshd accepts SSH version 2 connections. As the account that logged in, it runs shells, commands, and the sftp subsystem, and it forwards connections. A connection can have many sessions at once, as with ControlMaster of OpenSSH's ssh. It reads its settings from `/etc/ssh/sshd_config`, or from the file named with `-f`, and then the options on its command line, which win.
 
-Logins use public keys and certificates only. The client must prove it holds an Ed25519, ECDSA, or RSA key listed in the account's `~/.ssh/authorized_keys`, in the files that AuthorizedKeysFile names, or by AuthorizedKeysCommand, or one with a certificate of an authority that these lines or TrustedUserCAKeys name. There are no keys of security devices. There is no password or keyboard-interactive login, unknown users are refused, and root does not log in. The account must also pass the checks login makes: the account must not be expired, and its shell must be listed in `/etc/shells`. While `/etc/nologin` exists, nobody logs in, and clients show its text.
+A login takes a public key, a certificate, or a password, and AuthenticationMethods can ask for several of them, one after the other. With a key, the client must prove that it holds an Ed25519, ECDSA, or RSA key listed in the account's `~/.ssh/authorized_keys`, in the files that AuthorizedKeysFile names, or by AuthorizedKeysCommand, or one with a certificate of an authority that these lines or TrustedUserCAKeys name. There are no keys of security devices. root logs in with a key and not with a password, unless PermitRootLogin says something else.
+
+The client can send a password, or with UsePAM yes be asked for it by the method keyboard-interactive, and sshd holds it against the hash in shadow(5), as [login(1)](login.md) does. There is no PAM. A wrong password takes `FAIL_DELAY` seconds, as login.defs(5) says, and at least half a second. The answer is the same, and takes as long, when there is no such user, when the user may not log in, or when the account is locked or has no password. An account without a password is open only with PermitEmptyPasswords yes. An account whose password is locked still logs in with a key.
+
+Nobody logs in to an expired account, or to one whose password has been too old for longer than shadow(5) allows. When a password has only become too old, keyboard-interactive asks for a new one. After the methods password and publickey, the session changes the password with [passwd(1)](passwd.md) and ends: it needs a terminal for that, and forwards nothing.
+
+The shell of the account must be a program, or nobody logs in to it. `/etc/shells` does not matter. While `/etc/nologin` exists, only root logs in, and the clients of others show its text.
+
+`To take no passwords,` as before a machine is open to the Internet, write PasswordAuthentication no in the configuration, and KbdInteractiveAuthentication no if it has UsePAM yes. Without a configuration, passwords count.
 
 A command request runs as the account's shell with `-c` and the client's command string, byte for byte; a command containing a NUL byte is refused with status 1. A program begins with the usual action for every signal, and with none held back.
 
-A session with a terminal gets a pseudoterminal owned by the account, and it is recorded in utmp, wtmp, and lastlog while it runs. A connection that ends without a key the account authorizes is recorded in btmp. Each session start is logged in `/var/log/auth.log`.
+A session with a terminal gets a pseudoterminal owned by the account, and it is recorded in utmp, wtmp, and lastlog while it runs. Each wrong password is recorded in btmp, and so is a connection that ends without a key the account authorizes. Each login has a line in `/var/log/auth.log`, and so has each wrong password, with the user and the reason, such as a hash that sshd cannot check.
+
+The log goes to [syslogd(8)](syslogd.md), with the facility of SyslogFacility. On Breenix, a server that runs with `-D` writes it to standard error, which the system keeps. It has each login, and for each one that fails the user, the address, and the reason. A client that leaves before it is logged in is there too, with the user if it named one. The lines that other programs look for are those of OpenSSH: Accepted, Failed, and Invalid user. The log never has a password. As in OpenSSH, its errors are what goes wrong in the server, and a client that reaches MaxAuthTries. What else a client does, and the start and the end of the server, have the level INFO. Without a syslogd, a server with `-D` writes to standard error, and one that detaches only says there what keeps it from starting.
 
 A connection has two minutes to log in, or the time that LoginGraceTime gives. MaxStartups limits how many connections may be waiting to. An address whose logins fail again and again is refused for a while, as PerSourcePenalties says.
 
-Without `-D`, sshd binds its listeners, prepares its host key, and then detaches into a new session, so the command returns once they are ready. An address that it cannot listen on is reported, and sshd goes on with the others, if there are any. The detached server works in / with `/dev/null` for its standard input, output, and error, so without `-E` its log is discarded. A service manager that supervises the server runs it with `-D`.
+Without `-D`, sshd binds its listeners, prepares its host key, and then detaches into a new session, so the command returns once they are ready. An address that it cannot listen on is reported, and sshd goes on with the others, if there are any. The detached server works in / with `/dev/null` for its standard input, output, and error. A service manager that supervises the server runs it with `-D`.
 
 The file of PidFile has the process ID of the server while it runs. SIGTERM and SIGQUIT end the server, and it takes the file away. Connections that are open then go on.
 
@@ -44,6 +74,10 @@ Serving connections needs Linux or Breenix, and root. On other systems sshd read
 The server names itself `OpenSSH_compatible_Wonderland` to its clients. Some clients use a part of the protocol only with a server whose name begins with OpenSSH: [ssh(1)](ssh.md) then says when nobody reads the output of a command any more, so that ssh HOST yes | head `-1` ends.
 
 A session has `SSH_CLIENT` and `SSH_CONNECTION` in its environment, which name the client's address and port and the server's, and with a terminal `SSH_TTY`. With the client's agent it has `SSH_AUTH_SOCK`, a socket in a directory of the account's own below `/tmp`, which lasts as long as the connection. The variables in `/etc/environment` and `/etc/default/locale`, such as `LANG=en_US.UTF-8`, are in it too, and count for more than those that the client sends. [su(1)](su.md) says how these files are read.
+
+With PermitUserEnvironment, the lines `NAME=VALUE` in `~/.ssh/environment` are in it as well. Blank lines and lines that start with # do not count.
+
+Before a shell or a command starts, also one that a key names, the account's shell has `/bin/sh` run `~/.ssh/rc`, if it is there and PermitUserRC and the options of the key allow it, and `/etc/ssh/sshrc` if not. A subsystem and ForceCommand start without either.
 
 ### SFTP
 
@@ -61,16 +95,19 @@ A line of the file is the type of a key, the key, and a comment. Options can sta
   Run COMMAND in place of what the client asks for, which is in `SSH_ORIGINAL_COMMAND`. ForceCommand counts for more.
 
 - **`from="LIST"`**\
-  Only for clients whose address the list has. Its names of hosts match nothing.
+  Only for clients whose address the list has, or whose name with UseDNS yes.
 
 - **`expiry-time="TIME"`**\
   Only before this time, YYYYMMDD\[Z] or YYYYMMDDHHMM\[SS]\[Z].
 
-- **`no-pty`**, **`no-port-forwarding`**, **`no-agent-forwarding`**\
-  No terminal, no forwarding of ports and Unix sockets, or none of the agent.
+- **`no-pty`**, **`no-port-forwarding`**, **`no-agent-forwarding`**, **`no-user-rc`**\
+  No terminal, no forwarding of ports and Unix sockets, none of the agent, or no `~/.ssh/rc`.
 
 - **`restrict`**\
-  All three of them. pty, port-forwarding, and agent-forwarding after it allow one again.
+  All four of them. pty, port-forwarding, agent-forwarding, and user-rc after it allow one again.
+
+- **`environment="NAME=VALUE"`**\
+  A variable for the sessions, when PermitUserEnvironment allows its name. It can be there several times, and the first one of a name counts. NAME has letters, digits, and `_` only, or the line logs nobody in.
 
 - **`cert-authority`**\
   The key is one of an authority, and logs in who has a certificate of it. The certificate must have the name of the user, or no names at all.
@@ -81,7 +118,7 @@ A line of the file is the type of a key, the key, and a comment. Options can sta
 - **`permitopen="HOST:PORT"`**, **`permitlisten="[HOST:]PORT"`**\
   The only places that a forwarding may lead to, or listen on. Each can be there several times. They count beside PermitOpen and PermitListen. A key with permitopen connects to no Unix socket, and one with permitlisten listens on none. OpenSSH does the same for permitopen only.
 
-no-user-rc, no-X11-forwarding, user-rc, and X11-forwarding change nothing, because sshd has neither, and so do no-touch-required, verify-required, and tunnel. environment has no effect, as with the default of PermitUserEnvironment. A line with an unknown option is left out. What a certificate limits counts beside the options of its line. When both name a command, it must be the same, or nobody logs in.
+no-X11-forwarding and X11-forwarding change nothing, because sshd does not forward X11, and so do no-touch-required, verify-required, and tunnel. A line with an unknown option is left out. What a certificate limits counts beside the options of its line, and `~/.ssh/rc` runs only when it has permit-user-rc. When both name a command, it must be the same, or nobody logs in.
 
 ## Options
 
@@ -97,11 +134,14 @@ no-user-rc, no-X11-forwarding, user-rc, and X11-forwarding change nothing, becau
 - **`-D`**\
   Stay in the foreground instead of detaching.
 
+- **`-d`**\
+  Serve one connection in the foreground without another process, write the log to standard error, with what sshd does at each step, and end with the status 255. The client's session shows its environment. `-dd` and `-ddd` write more, such as what both sides offer and the number of each packet. LoginGraceTime does not count, and there is no PidFile. The lines are like those of OpenSSH where both do the same, but not all the same.
+
 - **`-E LOG`**\
   Add the log to the end of the file LOG, which only its owner can read if it is new. What is wrong with an option, and a CONFIG that cannot be opened, still go to standard error.
 
 - **`-e`**\
-  Write the log to standard error. Without `-E`, the log always goes there, so this option has no further effect.
+  Write the log to standard error and not to [syslogd(8)](syslogd.md).
 
 - **`-f CONFIG`**\
   Read CONFIG instead of `/etc/ssh/sshd_config`. A missing CONFIG is an error. A missing default file leaves every setting at its default.
@@ -113,7 +153,10 @@ no-user-rc, no-X11-forwarding, user-rc, and X11-forwarding change nothing, becau
   How long a connection may take to log in, in place of LoginGraceTime.
 
 - **`-h HOST_KEY`**\
-  Read a host key from `HOST_KEY`, an Ed25519, ECDSA, or RSA key without a password, in the format of OpenSSH or in PEM. To serve with it, the file must be a regular file, not a symbolic link, owned by root or the account sshd runs as, and no other user may read or write it; its directory must be owned by one of those two and writable by no one else. `-t` checks only that the caller's own key is not readable by others. `-h` can be repeated, and replaces the HostKey lines of the configuration. Of several keys of one type, clients see the first. sshd names the others in its log.
+  Read a host key from `HOST_KEY`, an Ed25519, ECDSA, or RSA key without a password, in the format of OpenSSH or in PEM. To serve with it, the file must be a regular file, not a symbolic link, owned by root or the account sshd runs as, and no other user may read or write it; its directory must be owned by one of those two and writable by no one else. `-t` checks only that the caller's own key is not readable by others. `-h` can be repeated. Its keys count before those of the HostKey lines of the configuration. Of several keys of one type, clients see the first. sshd names the others in its log.
+
+- **`-i`**\
+  Serve the one connection that is on standard input and output, as [inetd(8)](inetd.md) starts a server, and end with it. The host keys are read each time. A connection that is not one of TCP has the address UNKNOWN.
 
 - **`-o LINE`**\
   A line as in the configuration file, which counts before those of the file. Match lines are not allowed. It can be repeated.
@@ -130,13 +173,14 @@ no-user-rc, no-X11-forwarding, user-rc, and X11-forwarding change nothing, becau
 - **`-t`**\
   Check the configuration and the host keys, then exit. The status is 0 when both are usable.
 
+- **`-u COLUMNS`**\
+  With UseDNS yes, record the name of a client in utmp(5) only when it is no longer than this, and its address otherwise. The default, 65, is also the most: with a larger number, as with 0, there are only addresses, and only a pattern makes sshd look up a name.
+
 - **`-V`**, **`--version`**\
   Display the program version.
 
 - **`--help`**\
   Display usage information.
-
-The options `-d`, `-i`, and `-u` of OpenSSH are refused.
 
 ### Options for tests
 
@@ -148,29 +192,39 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 - **`--lease-done FILE`**\
   With `--allow-peer`, end as soon as FILE exists. It is an absolute path.
 
-## Limits
-
-What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then takes none of it for 10 minutes loses the rest. The original waits without an end.
-
-The ssh of OpenSSH hides the rhythm of your typing with a server that offers a message for it, and this one offers none. Wonderland's ssh hides it with every server.
-
 ## Configuration
 
 [sshd\_config(5)](sshd_config.5.md) describes the file. sshd reads all that OpenSSH's sshd does. It warns about a line that asks for a comfort that it lacks, such as X11Forwarding, and goes on. It does not start with a line that restricts or protects something in a way that it cannot, such as HostKeyAlgorithms with only keys of security devices. The page lists the lines of both kinds.
 
 ## Exit status
 
-0 when `-t`, `-T`, or `-G` finds what it checks usable, or when a detaching server's listeners are ready; 1 for an option or host key error; 255 for an error in the configuration, also at SIGHUP, or when sshd can listen nowhere. A server that runs with `-D` ends with 0 at SIGTERM, and with 255 at SIGQUIT.
+0 when `-t`, `-T`, or `-G` finds what it checks usable, or when a detaching server's listeners are ready; 1 for an option or host key error; 255 for an error in the configuration, also at SIGHUP, when sshd can listen nowhere, or at the end of the connection of `-d`. With `-i`, 255 when nobody logged in, and 0 otherwise. A server that runs with `-D` ends with 0 at SIGTERM, and with 255 at SIGQUIT.
 
 ## Files
 
-`/etc/ssh/sshd_config`, `/etc/ssh/ssh_host_ed25519_key`, `/etc/ssh/ssh_host_ecdsa_key`, `/etc/ssh/ssh_host_rsa_key`, `~/.ssh/authorized_keys`, `/etc/nologin`, `/etc/shells`, `/etc/environment`, `/etc/default/locale`, `/var/log/auth.log`
+`/etc/ssh/sshd_config`, `/etc/ssh/ssh_host_ed25519_key`, `/etc/ssh/ssh_host_ecdsa_key`, `/etc/ssh/ssh_host_rsa_key`, `~/.ssh/authorized_keys`, `~/.ssh/environment`, `~/.ssh/rc`, `/etc/ssh/sshrc`, `/etc/passwd`, `/etc/shadow`, `/etc/login.defs`, `/etc/nologin`, `/etc/environment`, `/etc/default/locale`, `/var/log/auth.log`
 
 - **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
   The limits of each connection, also of one that only forwards ports, and how many sessions the user can have. A client with too many reads so on its standard output, and the session ends with the status 254. So does one whose priority or root directory cannot be set. Neither can forward anything, and sshd says in its log why. With another root directory from there, ChrootDirectory is a path in it, and so are those of forwarded Unix sockets and of the socket of the client's agent. SFTP starts there only if nobody but root can change that directory. Only a server that runs as root reads the files. See [limits.conf(5)](limits.conf.5.md).
 
+## Limits
+
+sshd has no PAM, and so no other way to check a password than shadow(5). It checks hashes of SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, and NT in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes. With any other hash, the login is refused and the log says why. [passwd(5)](passwd.5.md) says more.
+
+The answer to a wrong password waits for `FAIL_DELAY`, or for the check of the password if that takes longer. Then, as on a slow machine with a short `FAIL_DELAY` and a very long password, the time can tell that there is an account with an old and fast kind of hash.
+
+The checks of an account are the same with and without UsePAM. OpenSSH's sshd without it lets a key in to an account whose password is too old. This one refuses the login when the password has been too old for longer than shadow(5) allows, and otherwise has the session change the password first. When an account has expired, or `/etc/nologin` keeps it out, the connection ends at once. OpenSSH's with PAM does that too after a key or the method password, but keyboard-interactive asks again there.
+
+A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks for it, and neither this server nor OpenSSH's does.
+
+There is no X11 forwarding, no tunnel, no key of a security device, and no login by host or with GSSAPI or Kerberos.
+
+What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then takes none of it for 10 minutes loses the rest. The original waits without an end.
+
+The ssh of OpenSSH hides the rhythm of your typing with a server that offers a message for it, and this one offers none. Wonderland's ssh hides it with every server.
+
 ## Related
 
-[ssh(1)](ssh.md), [ssh-keygen(1)](ssh-keygen.md), [login(1)](login.md), [sftp(1)](sftp.md), [sshd\_config(5)](sshd_config.5.md), [limits.conf(5)](limits.conf.5.md), [sftp-server(8)](sftp-server.md), utmp(5)
+[ssh(1)](ssh.md), [ssh-keygen(1)](ssh-keygen.md), [login(1)](login.md), [passwd(1)](passwd.md), [sftp(1)](sftp.md), [sshd\_config(5)](sshd_config.5.md), [limits.conf(5)](limits.conf.5.md), shadow(5), [sftp-server(8)](sftp-server.md), [syslogd(8)](syslogd.md), utmp(5)
 
 [Manual page](../../userland/man/pages/man8/sshd.8) · [All commands](README.md)

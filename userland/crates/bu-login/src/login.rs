@@ -224,13 +224,7 @@ impl Login<'_> {
         let known = found.is_ok();
         let mut secret = None;
         let checked = if force {
-            found.and_then(|status| {
-                match (status.expired, status.age) {
-                    (true, _) => Err(su::EXPIRED.into()),
-                    (_, PasswordAge::Inactive) => Err(su::LAPSED.into()),
-                    _ => Ok(status),
-                }
-            })
+            found.and_then(su::current)
         } else {
             let typed = input.secret(b"Password: ")?;
             let checked = su::check(found, &typed);
