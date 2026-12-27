@@ -119,15 +119,24 @@ impl Private {
         // The older formats put fields about the cipher in the block.
         let older = body.windows(9).any(|part| part == b"DEK-Info:");
         let raw = if label == b"ENCRYPTED PRIVATE KEY" || older {
-            let password = ask().ok_or(Unread::Encrypted)?;
-            match raw {
-                Some(raw) => locked::key(&raw, &password, &locked::wide(&password)).ok(),
+            let mut password = ask().ok_or(Unread::Encrypted)?;
+            let mut wide = locked::wide(&password);
+            let raw = match raw {
+                Some(raw) => locked::key(&raw, &password, &wide).ok(),
                 None => locked::older(body, &password).ok(),
-            }
+            };
+            [&mut password, &mut wide]
+                .into_iter()
+                .for_each(|own| bu_sys::wipe(own));
+            raw
         } else {
             raw
         };
-        raw.and_then(|raw| Self::der(&raw)).ok_or(Unread::Form)
+        let mut raw = raw.ok_or(Unread::Form)?;
+        let key = Self::der(&raw).ok_or(Unread::Form);
+        bu_sys::wipe(&mut raw);
+        super::clear_stack();
+        key
     }
     /// The key as RSAPrivateKey (RFC 8017 appendix A.1.2) or ECPrivateKey (RFC 5915 section 3),
     /// with the label that PEM has for it. None for a key that has no such form, or whose primes
@@ -145,8 +154,7 @@ impl Private {
             Self::Curve(name, key) => fresh::curve_info(*name, &**key),
             Self::Rsa(key) => fresh::Rsa::of(key)?.info(),
             Self::Edwards(name, seed) => {
-                let own = der::value(4, seed);
-                fresh::info(&[&der::value(6, name.oid())], &own)
+                fresh::info(&[&der::value(6, name.oid())], der::value(4, seed))
             }
         })
     }
@@ -182,6 +190,12 @@ impl Private {
     /// The signature of a message. A curve of RFC 5480 gives it in DER. None if the
     /// algorithm is not one for this key.
     pub fn sign(&self, algorithm: Algorithm, message: &[u8]) -> io::Result<Option<Vec<u8>>> {
+        let signature = self.signature(algorithm, message);
+        super::clear_stack();
+        signature
+    }
+    #[inline(never)]
+    fn signature(&self, algorithm: Algorithm, message: &[u8]) -> io::Result<Option<Vec<u8>>> {
         Ok(Some(match (self, algorithm) {
             (Self::Curve(..), Algorithm::Ec(bits)) => {
                 let Some((r, s)) = self.pair(bits, message) else {
@@ -208,6 +222,8 @@ impl Private {
             return None;
         };
         let mac = |key: &[u8], text: &[u8]| hmac(bits, key, text);
-        key.sign(&hash(bits, message), &mac)
+        let pair = key.sign(&hash(bits, message), &mac);
+        super::clear_stack();
+        pair
     }
 }

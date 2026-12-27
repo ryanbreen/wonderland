@@ -368,12 +368,7 @@ pub const TABLE: &[Keyword] = &[
         "no",
         Only(&["no"], "the server's version has no addition"),
     ),
-    global(
-        "pidfile",
-        File,
-        "none",
-        Only(&["none"], "this server writes no such file"),
-    ),
+    global("pidfile", File, "/run/sshd.pid", Every),
     global(
         "modulifile",
         File,

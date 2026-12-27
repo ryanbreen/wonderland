@@ -1,13 +1,12 @@
 //! The keys, and what the agent answers (RFC 9987).
 use bu_ssh::{
     agent::{message::*, Limits, SHA_256, SHA_512},
-    ask,
     key::Print,
     log,
     wire::{Fields, Put},
     Error, Key, Kind, Result,
 };
-use std::{thread::sleep, time::Duration};
+use std::time::Duration;
 
 /// The time since the machine started. It goes on while the machine sleeps, so that no key lives
 /// longer than its owner wants.
@@ -34,11 +33,23 @@ impl Entry {
 /// A password as this keeps it: 32 random bytes, and the hash of them and the password.
 type Lock = ([u8; 32], Vec<u8>);
 
+/// What becomes of a message.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reply {
+    Now(Vec<u8>),
+    /// The answer goes out at this time. Without one, the message is to come here again then.
+    Late(Duration, Option<Vec<u8>>),
+    /// The user has to answer this first. The message is to come again with that.
+    Ask(String),
+}
+
 pub struct Store {
     entries: Vec<Entry>,
     lock: Option<Lock>,
     /// How often in a row a wrong password came.
     wrong: u32,
+    /// Until when no other password counts.
+    closed: Duration,
     /// How long a key stays that comes without a limit.
     pub life: Option<u32>,
     pub print: Print,
@@ -49,6 +60,7 @@ impl Store {
             entries: Vec::new(),
             lock: None,
             wrong: 0,
+            closed: Duration::ZERO,
             life,
             print,
         }
@@ -64,25 +76,29 @@ impl Store {
         let next = entries.iter().filter_map(|entry| entry.until).min();
         next.map(|next| next.saturating_sub(now))
     }
-    /// The answer to a message.
-    pub fn answer(&mut self, message: &[u8]) -> Vec<u8> {
+    /// The answer to a message. `allowed` is what the user said about it, if that was asked.
+    pub fn answer(&mut self, message: &[u8], allowed: Option<bool>) -> Reply {
         self.expire();
         let Some((&number, rest)) = message.split_first() else {
-            return vec![FAILURE];
+            return Reply::Now(vec![FAILURE]);
         };
         log::debug(&format!("request {number}"));
+        let mut time = Duration::ZERO;
         let done = match (number, &self.lock) {
-            (UNLOCK, _) => self.unlock(rest),
+            (UNLOCK, Some(_)) if now() < self.closed => return Reply::Late(self.closed, None),
+            (UNLOCK, _) => {
+                let done = self.unlock(rest);
+                time = self.closed;
+                done
+            }
             // Nobody learns from the list that there are keys.
-            (REQUEST_IDENTITIES, Some(_)) => return [&[IDENTITIES_ANSWER][..], &[0; 4]].concat(),
+            (REQUEST_IDENTITIES, Some(_)) => {
+                return Reply::Now([&[IDENTITIES_ANSWER][..], &[0; 4]].concat())
+            }
             (_, Some(_)) => Err(Error::Refused("anything while it is locked")),
-            (REQUEST_IDENTITIES, None) => return self.list(),
-            (SIGN_REQUEST, None) => match self.sign(rest) {
-                Ok(signature) => {
-                    let mut answer = vec![SIGN_RESPONSE];
-                    answer.string(&signature);
-                    return answer;
-                }
+            (REQUEST_IDENTITIES, None) => return Reply::Now(self.list()),
+            (SIGN_REQUEST, None) => match self.sign(rest, allowed) {
+                Ok(reply) => return reply,
                 Err(why) => Err(why),
             },
             (ADD_IDENTITY | ADD_ID_CONSTRAINED, None) => self.add(rest, number),
@@ -95,7 +111,7 @@ impl Store {
             _ => Err(Error::Refused("a request that it does not know")),
         };
         match done {
-            Ok(()) => vec![SUCCESS],
+            Ok(()) => Reply::Now(vec![SUCCESS]),
             Err(why) => {
                 let why = match why {
                     Error::Refused(what) => format!("refused {what}"),
@@ -103,7 +119,7 @@ impl Store {
                     why => why.to_string(),
                 };
                 log::debug(&format!("request {number} failed: {why}"));
-                vec![FAILURE]
+                Reply::Late(time, Some(vec![FAILURE]))
             }
         }
     }
@@ -155,7 +171,7 @@ impl Store {
         self.entries.remove(at.ok_or(UNKNOWN)?);
         Ok(())
     }
-    fn sign(&self, fields: &[u8]) -> Result<Vec<u8>> {
+    fn sign(&self, fields: &[u8], allowed: Option<bool>) -> Result<Reply> {
         let mut fields = Fields(fields);
         let key = fields.string()?;
         let message = fields.string()?;
@@ -169,24 +185,25 @@ impl Store {
             Kind::Rsa => "ssh-rsa",
             kind => kind.algorithms(),
         };
-        if entry.confirm {
-            // A comment could else look like more of the question.
-            let comment = String::from_utf8_lossy(&entry.comment).replace(['\n', '\t'], " ");
-            let prompt = format!(
-                "Allow use of key {}?\nKey fingerprint {}.",
-                log::shown(&comment),
-                self.print.text(entry.key.public())
-            );
-            if !ask::confirm(&prompt) {
+        match allowed {
+            None if entry.confirm => {
+                // A comment could else look like more of the question.
+                let comment = String::from_utf8_lossy(&entry.comment).replace(['\n', '\t'], " ");
+                return Ok(Reply::Ask(format!(
+                    "Allow use of key {}?\nKey fingerprint {}.",
+                    log::shown(&comment),
+                    self.print.text(entry.key.public())
+                )));
+            }
+            Some(false) => {
                 log::error("the user refused the use of a key");
                 return Err(Error::Refused("what the user did not allow"));
             }
-            // The question can have been there for longer than the key may.
-            if entry.is_over(now()) {
-                return Err(UNKNOWN);
-            }
+            _ => {}
         }
-        entry.key.sign(algorithm, message)
+        let mut answer = vec![SIGN_RESPONSE];
+        answer.string(&entry.key.sign(algorithm, message)?);
+        Ok(Reply::Now(answer))
     }
     fn lock(&mut self, fields: &[u8]) -> Result<()> {
         let password = Fields(fields).string()?;
@@ -197,6 +214,7 @@ impl Store {
         let hash = hash(&salt, password);
         self.lock = Some((salt, hash));
         self.wrong = 0;
+        self.closed = Duration::ZERO;
         Ok(())
     }
     /// Whoever tries passwords has to wait longer after each one, up to ten seconds.
@@ -206,10 +224,11 @@ impl Store {
         };
         if hash(salt, Fields(fields).string()?) == *own {
             self.lock = None;
+            self.closed = Duration::ZERO;
             return Ok(());
         }
         self.wrong = (self.wrong + 1).min(100);
-        sleep(Duration::from_millis(100) * self.wrong);
+        self.closed = now().saturating_add(Duration::from_millis(100) * self.wrong);
         Err(Error::Refused("a wrong password"))
     }
 }
@@ -227,12 +246,18 @@ fn hash(salt: &[u8; 32], password: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use std::thread::sleep;
 
     fn message(number: u8, fields: &[&[u8]]) -> Vec<u8> {
         let mut message = vec![number];
         fields.iter().for_each(|field| message.string(field));
         message
+    }
+    fn now(reply: Reply) -> Vec<u8> {
+        match reply {
+            Reply::Now(answer) | Reply::Late(Duration::ZERO, Some(answer)) => answer,
+            other => panic!("{other:?}"),
+        }
     }
     #[test]
     fn limits_and_the_lock_hold() {
@@ -248,41 +273,46 @@ mod tests {
             add.extend(key.fields(None).unwrap());
             add.string(b"comment");
             add.extend(limits);
-            store.answer(&add)
+            now(store.answer(&add, None))
         };
         // A key does not come in without a limit that is unknown here.
         assert_eq!(add(&mut store, &[1, 0, 0, 0, 9, 255]), [FAILURE]);
         assert!(store.entries.is_empty());
 
         assert_eq!(add(&mut store, &[]), [SUCCESS]);
-        assert_eq!(store.answer(&message(LOCK, &[b"word"])), [SUCCESS]);
         assert_eq!(
-            store.answer(&[REQUEST_IDENTITIES]),
+            now(store.answer(&message(LOCK, &[b"word"]), None)),
+            [SUCCESS]
+        );
+        assert_eq!(
+            now(store.answer(&[REQUEST_IDENTITIES], None)),
             [IDENTITIES_ANSWER, 0, 0, 0, 0]
         );
-        assert_eq!(store.answer(&sign), [FAILURE]);
-        assert_eq!(store.answer(&[REMOVE_ALL_IDENTITIES]), [FAILURE]);
-        assert_eq!(store.answer(&message(UNLOCK, &[b"wort"])), [FAILURE]);
-        assert_eq!(store.answer(&message(UNLOCK, &[b"word"])), [SUCCESS]);
-        assert_eq!(store.answer(&sign)[0], SIGN_RESPONSE);
+        assert_eq!(now(store.answer(&sign, None)), [FAILURE]);
+        assert_eq!(now(store.answer(&[REMOVE_ALL_IDENTITIES], None)), [FAILURE]);
+        // The right word does not count until the wait after a wrong one is over.
+        let Reply::Late(time, Some(_)) = store.answer(&message(UNLOCK, &[b"wort"]), None) else {
+            panic!("no wait");
+        };
+        let word = message(UNLOCK, &[b"word"]);
+        assert_eq!(store.answer(&word, None), Reply::Late(time, None));
+        sleep(Duration::from_millis(110));
+        assert_eq!(now(store.answer(&word, None)), [SUCCESS]);
+        assert_eq!(now(store.answer(&sign, None))[0], SIGN_RESPONSE);
 
         // The same key again has the new limit, and is gone after it.
         assert_eq!(add(&mut store, &[1, 0, 0, 0, 1]), [SUCCESS]);
         assert_eq!(store.entries.len(), 1);
         sleep(Duration::from_millis(1100));
-        assert_eq!(store.answer(&sign), [FAILURE]);
+        assert_eq!(now(store.answer(&sign, None)), [FAILURE]);
         assert!(store.entries.is_empty());
 
         // A yes that comes after the time of the key is too late.
-        let program = std::env::temp_dir().join(format!("ssh-agent-ask-{}", std::process::id()));
-        fs::write(&program, "#!/bin/sh\nsleep 1.2\n").unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
-        std::env::set_var("SSH_ASKPASS", &program);
-        std::env::set_var("SSH_ASKPASS_REQUIRE", "force");
-        assert_eq!(add(&mut store, &[2]), [SUCCESS]);
-        assert_eq!(store.answer(&sign)[0], SIGN_RESPONSE);
         assert_eq!(add(&mut store, &[2, 1, 0, 0, 0, 1]), [SUCCESS]);
-        assert_eq!(store.answer(&sign), [FAILURE]);
-        fs::remove_file(&program).unwrap();
+        assert!(matches!(store.answer(&sign, None), Reply::Ask(_)));
+        assert_eq!(now(store.answer(&sign, Some(false))), [FAILURE]);
+        assert_eq!(now(store.answer(&sign, Some(true)))[0], SIGN_RESPONSE);
+        sleep(Duration::from_millis(1100));
+        assert_eq!(now(store.answer(&sign, Some(true))), [FAILURE]);
     }
 }

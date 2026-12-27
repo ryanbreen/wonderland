@@ -12,8 +12,8 @@ use std::{
     fs::File,
     io::{self, ErrorKind, Read, Write},
     ops::Deref,
-    os::fd::AsFd,
-    process::{Command, Stdio},
+    os::fd::{AsFd, BorrowedFd},
+    process::{Child, ChildStdout, Command, ExitStatus, Stdio},
     time::Duration,
 };
 
@@ -62,12 +62,12 @@ fn asked(prompt: &str, shown: bool, reads: bool) -> Result<Vec<u8>, Silence> {
         .as_ref()
         .filter(|_| wish == "force" || wish == "prefer")
     {
-        return other(program, prompt, None).ok_or(Silence::Refused);
+        return other(program, prompt).ok_or(Silence::Refused);
     }
     let answer = match File::options().read(true).write(true).open("/dev/tty") {
         Ok(terminal) => typed(&terminal, prompt, shown).ok().flatten(),
         Err(_) => match program {
-            Some(program) => other(&program, prompt, None),
+            Some(program) => other(&program, prompt),
             None if reads => {
                 let _ = io::stderr().write_all(prompt.as_bytes());
                 return read_line();
@@ -124,39 +124,109 @@ fn next_line(mut input: impl Read) -> io::Result<Option<Vec<u8>>> {
 /// Whether the user lets something happen, by the program alone: whoever asks may have no
 /// terminal, or one that a session has. Without the program, or a display for it, that is a no.
 pub fn confirm(prompt: &str) -> bool {
-    let answer = program().and_then(|program| other(&program, prompt, Some("confirm")));
+    Question::new(prompt).is_some_and(|question| allows(question.wait()))
+}
+fn allows(answer: Option<Vec<u8>>) -> bool {
     answer.is_some_and(|answer| answer.is_empty() || answer.eq_ignore_ascii_case(b"yes"))
 }
-/// The answer of a program, which shows the prompt in its own way. `kind` tells it that the
-/// prompt is no question for a secret.
-fn other(program: &OsString, prompt: &str, kind: Option<&str>) -> Option<Vec<u8>> {
-    let mut command = Command::new(program);
-    if let Some(kind) = kind {
-        command.env("SSH_ASKPASS_PROMPT", kind);
+/// The answer of a program, which shows the prompt in its own way.
+fn other(program: &OsString, prompt: &str) -> Option<Vec<u8>> {
+    Question::of(program, prompt, None)?.wait()
+}
+
+/// A question that a program has on the screen. It goes away with this.
+pub struct Question {
+    child: Child,
+    /// Where the answer comes from, until its end.
+    out: Option<ChildStdout>,
+    answer: Secret,
+    /// Whether some of the answer could not be read.
+    lost: bool,
+}
+impl Drop for Question {
+    fn drop(&mut self) {
+        // One that has ended stays as it is.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
-    let made = command.arg(prompt).stdout(Stdio::piped()).spawn();
-    let mut child = match made {
-        Ok(child) => child,
-        Err(error) => {
-            let program = program.display();
-            let why = bu_diag::file_error(&error);
-            crate::log::error(&format!("ssh_askpass: exec({program}): {why}"));
+}
+impl Question {
+    /// Ask whether the user lets something happen.
+    pub fn new(prompt: &str) -> Option<Self> {
+        Self::of(&program()?, prompt, Some("confirm"))
+    }
+    /// `kind` tells the program that the prompt is no question for a secret.
+    fn of(program: &OsString, prompt: &str, kind: Option<&str>) -> Option<Self> {
+        let mut command = Command::new(program);
+        if let Some(kind) = kind {
+            command.env("SSH_ASKPASS_PROMPT", kind);
+        }
+        match command.arg(prompt).stdout(Stdio::piped()).spawn() {
+            Ok(mut child) => Some(Self {
+                out: child.stdout.take(),
+                child,
+                answer: Secret(Vec::with_capacity(MOST)),
+                lost: false,
+            }),
+            Err(error) => {
+                let program = program.display();
+                let why = bu_diag::file_error(&error);
+                crate::log::error(&format!("ssh_askpass: exec({program}): {why}"));
+                None
+            }
+        }
+    }
+    /// What has something to read once there is more of the answer. After its end, nothing does,
+    /// and the program can still run.
+    pub fn input(&self) -> Option<BorrowedFd<'_>> {
+        self.out.as_ref().map(AsFd::as_fd)
+    }
+    /// Read what is there, and say whether the user allows it once the program has ended. This
+    /// never waits.
+    pub fn allowed(&mut self) -> Option<bool> {
+        while let Some(input) = self.input() {
+            let mut ready = [Ready::new(input, true, false)];
+            if !matches!(wait_ready(&mut ready, Some(Duration::ZERO)), Ok(1..)) {
+                return None;
+            }
+            self.read();
+        }
+        let status = self.child.try_wait().transpose()?;
+        Some(allows(self.end(status)))
+    }
+    fn wait(mut self) -> Option<Vec<u8>> {
+        while self.out.is_some() {
+            self.read();
+        }
+        let status = self.child.wait();
+        self.end(status)
+    }
+    /// Read once. Without an end, an answer that is too long ends here.
+    fn read(&mut self) {
+        let mut part = [0; 256];
+        let room = (MOST - self.answer.0.len()).min(part.len());
+        match self.out.as_mut().map(|out| out.read(&mut part[..room])) {
+            Some(Ok(read @ 1..)) => self.answer.0.extend(&part[..read]),
+            Some(Err(error)) if error.kind() == ErrorKind::Interrupted => {}
+            end => {
+                self.lost |= matches!(end, Some(Err(_)));
+                self.out = None;
+            }
+        }
+        bu_sys::wipe(&mut part);
+    }
+    /// The first line of the answer, if the program ended well.
+    fn end(&mut self, status: io::Result<ExitStatus>) -> Option<Vec<u8>> {
+        if self.lost || !status.is_ok_and(|status| status.success()) {
             return None;
         }
-    };
-    let mut answer = Vec::with_capacity(MOST);
-    let out = child.stdout.take()?;
-    let read = out.take(MOST as u64).read_to_end(&mut answer);
-    let done = child.wait().is_ok_and(|status| status.success());
-    if read.is_err() || !done {
-        bu_sys::wipe(&mut answer);
-        return None;
+        let mut answer = std::mem::take(&mut self.answer.0);
+        let end = answer.iter().position(|b| matches!(b, b'\r' | b'\n'));
+        let end = end.unwrap_or(answer.len());
+        bu_sys::wipe(&mut answer[end..]);
+        answer.truncate(end);
+        Some(answer)
     }
-    let end = answer.iter().position(|b| matches!(b, b'\r' | b'\n'));
-    let end = end.unwrap_or(answer.len());
-    bu_sys::wipe(&mut answer[end..]);
-    answer.truncate(end);
-    Some(answer)
 }
 
 const CAUGHT: [i32; 5] = [SIGINT, SIGQUIT, SIGTERM, SIGHUP, SIGTSTP];

@@ -3,7 +3,7 @@ use crate::{config::Startups, file::Config, patterns, penalty::Penalties};
 use bu_sys::{
     handlers::caught,
     shell::wait,
-    signal::SIGCHLD,
+    signal::{SIGCHLD, SIGQUIT, SIGTERM},
     socket::{self, Kind, Setting},
 };
 use std::{
@@ -89,7 +89,11 @@ pub enum Event {
     Over(End),
     /// Nothing within the time that the caller gave.
     Quiet,
+    /// One of `ENDS` has come.
+    Stop(i32),
 }
+/// The signals that end the server.
+pub const ENDS: [i32; 2] = [SIGTERM, SIGQUIT];
 
 impl Door {
     /// Listen on each address. One that cannot be had is reported, and is no
@@ -182,13 +186,17 @@ impl Door {
     /// when it is negative.
     pub fn next(&mut self, timeout: i32) -> io::Result<Event> {
         loop {
+            if let Some(end) = ENDS.into_iter().find(|&end| caught(end) > 0) {
+                return Ok(Event::Stop(end));
+            }
             if self.seen != caught(SIGCHLD) {
                 self.look();
             }
             if let Some(end) = self.ended.pop() {
                 return Ok(Event::Over(end));
             }
-            let looks = timeout < 0 && !self.users.is_empty();
+            // A signal can come right before the wait, which does not see it then.
+            let looks = timeout < 0;
             let pipes = self.guests.iter().map(|guest| guest.pipe.as_fd());
             let sockets = self.listeners.iter().map(AsFd::as_fd);
             let all: Vec<_> = pipes.chain(sockets).collect();

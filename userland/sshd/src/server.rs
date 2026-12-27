@@ -21,7 +21,7 @@
 use crate::{
     config::Settings,
     connection::Connection,
-    door::{Door, Event, Limits},
+    door::{Door, Event, Limits, ENDS},
     file::Config,
     keys::{self, Loaded},
     log,
@@ -44,9 +44,13 @@ use bu_sys::{
 };
 use bu_utmp::session::Store;
 use std::{
+    ffi::OsStr,
     io::{ErrorKind, PipeWriter, Write},
     net::{SocketAddr, TcpStream},
-    os::{fd::AsFd, unix::process::ExitStatusExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, process::ExitStatusExt},
+    },
     path::{Path, PathBuf},
     process::{exit, ExitStatus},
     sync::Arc,
@@ -157,8 +161,8 @@ pub fn signatures(list: &[u8]) -> String {
 /// the host key is ready, and the server continues in a new session at /,
 /// with /dev/null for its standard input, output, and error, so it keeps
 /// its starter's pipes and terminal open no longer, and a closed reader
-/// cannot stop it.
-fn detach() -> Result<(), Exit> {
+/// cannot stop it. A log that goes to a file goes on.
+fn detach(logged: bool) -> Result<(), Exit> {
     let said = |what: &'static str| {
         move |error: std::io::Error| {
             let reason = bu_diag::file_error(&error);
@@ -172,13 +176,42 @@ fn detach() -> Result<(), Exit> {
         exit(0);
     }
     bu_sys::process::setsid().map_err(said("setsid"))?;
-    for stdio in 0..3 {
+    for stdio in 0..if logged { 1 } else { 3 } {
         bu_sys::launch::redirect(&null.as_fd(), stdio).map_err(said("dup2"))?;
     }
     std::env::set_current_dir("/").map_err(said("chdir"))
 }
 
+/// The file with the process ID of the server, for as long as it runs.
+struct PidFile(PathBuf);
+impl PidFile {
+    fn new(config: &Config) -> Option<Self> {
+        let path = PathBuf::from(OsStr::from_bytes(config.word("pidfile", None)));
+        if path.as_os_str() == "none" {
+            return None;
+        }
+        match std::fs::write(&path, format!("{}\n", std::process::id())) {
+            Ok(()) => Some(Self(path)),
+            Err(error) => {
+                let reason = bu_diag::file_error(&error);
+                bu_sys::eprintln!("Couldn't create pid file {path:?}: {reason}");
+                None
+            }
+        }
+    }
+}
+impl Drop for PidFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
+    let logged = settings.log.is_some();
+    if logged {
+        // The notes are a part of the log.
+        let _ = bu_sys::launch::redirect(&std::io::stderr(), 1);
+    }
     let addresses = settings.listen();
     let anywhere = settings.listens_anywhere();
     #[cfg(target_os = "breenix")]
@@ -211,11 +244,17 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         note!("sshd: listening on {address}");
     }
     if !settings.foreground && !leased {
-        detach()?;
+        detach(logged)?;
     }
+    let pid_file = PidFile::new(&config);
 
     // The end of a connection interrupts the wait for the next one.
     let _ = signal::sigaction(signal::SIGCHLD, Some(&Sigaction::counted()), None);
+    if !leased {
+        for end in ENDS {
+            let _ = signal::sigaction(end, Some(&Sigaction::counted()), None);
+        }
+    }
     #[cfg(target_os = "breenix")]
     if let Some(lease) = &mut lease {
         lease.start();
@@ -231,6 +270,13 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         let (client, from) = match door.next(timeout) {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
+            Ok(Event::Stop(signal)) => {
+                bu_sys::eprintln!("Received signal {signal}; terminating.");
+                return match signal {
+                    signal::SIGTERM => Ok(()),
+                    _ => Err(Exit(255)),
+                };
+            }
             Ok(Event::Over(end)) => {
                 let from = end.peer;
                 if !end.known {
@@ -274,6 +320,8 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         };
         match fork() {
             Ok(Fork::Child) => {
+                // The file is the server's to remove.
+                std::mem::forget(pid_file);
                 drop((door, waiting));
                 let status = serve_client(client, from, &keys, &config, login, &own);
                 exit(status);
@@ -298,7 +346,9 @@ fn serve_client(
 ) -> i32 {
     // What the listener does at the end of a child is its own.
     let usual = Sigaction::default_action();
-    let _ = signal::sigaction(signal::SIGCHLD, Some(&usual), None);
+    for signal in ENDS.into_iter().chain([signal::SIGCHLD]) {
+        let _ = signal::sigaction(signal, Some(&usual), None);
+    }
     let end = match config.number("logingracetime", None) {
         0 => None,
         seconds => Some(Instant::now() + Duration::from_secs(seconds.into())),
@@ -414,7 +464,9 @@ fn reason(error: &Error) -> String {
         }
         Error::Io(error) => bu_diag::file_error(error).to_string(),
         Error::Cut => "connection closed by the client".into(),
-        Error::Foreign | Error::Version(_) => "the client does not speak SSH 2.0".into(),
+        Error::Foreign | Error::Version(_) | Error::Name(_) => {
+            "the client does not speak SSH 2.0".into()
+        }
         Error::Apart(what, _) => format!("no {what} that both sides have"),
         Error::Altered => "a packet was altered on its way".into(),
         Error::Wrong(what) => format!("the client sent {what}"),

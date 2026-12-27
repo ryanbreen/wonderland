@@ -10,19 +10,23 @@ use std::{
     ffi::OsString,
     fs, io,
     net::{Ipv4Addr, Ipv6Addr, SocketAddr},
-    os::unix::ffi::{OsStrExt, OsStringExt},
-    path::PathBuf,
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::OpenOptionsExt,
+    },
+    path::{Path, PathBuf},
     sync::atomic::Ordering,
 };
 
 pub const DEFAULT_CONFIG: &str = "/etc/ssh/sshd_config";
 
 const USAGE: &[u8] = b"\
-usage: sshd [-46DeGqTtV] [-C connection_spec] [-f config_file]
-            [-g login_grace_time] [-h host_key_file] [-o option] [-p port]";
+usage: sshd [-46DeGqTtV] [-C connection_spec] [-c host_cert_file]
+            [-E log_file] [-f config_file] [-g login_grace_time]
+            [-h host_key_file] [-o option] [-p port]";
 
 /// OpenSSH's sshd(8) options that this server does not implement.
-const UNSUPPORTED: &[u8] = b"dEiu";
+const UNSUPPORTED: &[u8] = b"diu";
 
 /// MaxStartups: how many connections may wait without a login.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -104,6 +108,8 @@ pub enum Task {
 pub struct Settings {
     pub foreground: bool,
     pub task: Task,
+    /// The -E file.
+    pub log: Option<PathBuf>,
     /// The -f file. Without it, the default file is read when it exists.
     file: Option<PathBuf>,
     /// -h files, which replace the HostKey lines.
@@ -241,6 +247,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
     }
     let mut settings = Settings {
         foreground: false,
+        log: None,
         task: Task::Serve,
         file: None,
         command_keys: Vec::new(),
@@ -324,7 +331,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                 b't' if settings.task == Task::Serve => settings.task = Task::Check,
                 b't' => {}
                 b'V' => return Ok(Request::Version),
-                b'C' | b'c' | b'f' | b'g' | b'h' | b'o' | b'p' => {
+                b'C' | b'c' | b'E' | b'f' | b'g' | b'h' | b'o' | b'p' => {
                     let value = if index < word.len() {
                         word[index..].to_vec()
                     } else if let Some(next) = words.next() {
@@ -339,6 +346,7 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
                     match flag {
                         b'C' => connection(settings.connection.get_or_insert_default(), &value)?,
                         b'c' => settings.options.push(certificate(path(value))),
+                        b'E' => settings.log = Some(path(value)),
                         b'f' => settings.file = Some(path(value)),
                         b'g' => match seconds(&value) {
                             Some(time) => grace = Some(format!("LoginGraceTime {time}")),
@@ -396,21 +404,42 @@ fn read_all(settings: &mut Settings) -> Result<(), u8> {
     for option in &settings.options {
         config.option(option)?;
     }
+    let log = settings.log.as_deref().map(log_file).transpose()?;
     let (path, required) = match &settings.file {
         Some(path) => (path.clone(), true),
         None => (PathBuf::from(DEFAULT_CONFIG), false),
     };
     let name = path.as_os_str().as_bytes();
-    match fs::read(&path) {
-        Ok(text) => config.file(name, &text)?,
-        Err(error) if !required && error.kind() == io::ErrorKind::NotFound => {}
+    let text = match fs::read(&path) {
+        Ok(text) => Some(text),
+        Err(error) if !required && error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => {
             let reason = bu_diag::file_error(&error);
             report(&[&[name, b": ", reason.as_bytes()].concat()], 1);
             return Err(1);
         }
+    };
+    if let Some(Err(error)) = log.map(|log| bu_sys::launch::redirect(&log, 2)) {
+        let reason = bu_diag::file_error(&error);
+        report(&[format!("sshd: dup2: {reason}").as_bytes()], 1);
+        return Err(1);
+    }
+    if let Some(text) = text {
+        config.file(name, &text)?;
     }
     config.finish()
+}
+/// The file of -E, which gets more lines at its end.
+fn log_file(path: &Path) -> Result<fs::File, u8> {
+    let mut options = fs::OpenOptions::new();
+    let opened = options.append(true).create(true).mode(0o600).open(path);
+    opened.map_err(|error| {
+        let name = path.as_os_str().as_bytes();
+        let reason = bu_diag::file_error(&error);
+        let line = [b"Couldn't open logfile ", name, b": ", reason.as_bytes()].concat();
+        report(&[&line], 1);
+        1
+    })
 }
 
 #[cfg(test)]

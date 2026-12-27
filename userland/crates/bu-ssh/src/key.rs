@@ -8,7 +8,7 @@ use super::{
     Result,
 };
 use bu_cipher::{
-    edwards, fresh, pem,
+    clear_stack, edwards, fresh, pem,
     private::{Private, Unread},
     random, rsa,
     signature::Algorithm,
@@ -75,6 +75,13 @@ impl Key {
         made.ok_or_else(|| io::Error::other("no key came out"))
     }
     pub(crate) fn new(private: Private) -> Option<Self> {
+        let key = Self::known(private);
+        // The numbers that made it and its public half were there.
+        clear_stack();
+        key
+    }
+    #[inline(never)]
+    fn known(private: Private) -> Option<Self> {
         let mut public = Vec::new();
         let kind = match &private {
             Private::Edwards(edwards::Name::Ed25519, seed) => {

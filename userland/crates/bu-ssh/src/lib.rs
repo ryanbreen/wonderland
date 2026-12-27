@@ -73,6 +73,8 @@ pub enum Error {
     Foreign,
     /// It speaks this version of the protocol, and not the second one.
     Version(u32),
+    /// It gave this name, which has no version as SSH writes it.
+    Name(String),
     /// Both sides have nothing in common of this kind. The second text has what the other one
     /// offers.
     Apart(&'static str, String),
@@ -103,7 +105,9 @@ impl fmt::Display for Error {
         match self {
             Self::Io(error) => error.fmt(f),
             Self::Cut => f.write_str("the connection ended too soon"),
-            Self::Foreign | Self::Version(_) => f.write_str("the server does not speak SSH 2.0"),
+            Self::Foreign | Self::Version(_) | Self::Name(_) => {
+                f.write_str("the server does not speak SSH 2.0")
+            }
             Self::Apart(what, _) => write!(f, "the server knows none of our {what}"),
             Self::Altered => f.write_str("a packet was altered on its way"),
             Self::Unsigned => f.write_str("the server did not prove that it has its host key"),

@@ -169,6 +169,14 @@ fn foreign(from: &Peer, error: &Error) -> Exit {
             log::error("Connection timed out during banner exchange");
             log::error(&format!("Connection to {name} timed out"));
         }
+        Error::Name(theirs) => {
+            log::error(&format!(
+                "Bad remote protocol version identification: '{theirs}'"
+            ));
+            log::error(&format!(
+                "banner exchange: Connection to {name}: invalid format"
+            ));
+        }
         Error::Foreign | Error::Version(_) => {
             if let Error::Version(theirs) = error {
                 log::error(&format!("Protocol major versions differ: 2 vs. {theirs}"));

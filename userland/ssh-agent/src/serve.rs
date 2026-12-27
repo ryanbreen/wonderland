@@ -1,6 +1,6 @@
 //! Whoever knocks at the socket, and what ends the agent.
-use crate::store::Store;
-use bu_ssh::{door::Door, log};
+use crate::store::{now, Reply, Store};
+use bu_ssh::{ask::Question, door::Door, log};
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
     shell::{self, Limit},
@@ -18,6 +18,17 @@ use std::{
 const MOST: usize = 256 * 1024;
 /// How often the agent looks whether the command still runs.
 const LOOK: Duration = Duration::from_secs(2);
+/// The same for a program that has the user's answer, and has not ended yet.
+const SOON: Duration = Duration::from_millis(20);
+
+/// What a caller waits for while others get their answers.
+enum Wait {
+    Nothing,
+    /// The user has to say something. One question is on the screen at a time.
+    User(String, Option<Question>),
+    /// The answer goes out at this time. Without one, the message is looked at again then.
+    Until(Duration, Option<Vec<u8>>),
+}
 
 /// Someone at the socket, who gets an answer to one message after the other.
 struct Caller {
@@ -27,6 +38,7 @@ struct Caller {
     got: usize,
     message: Vec<u8>,
     answer: Vec<u8>,
+    wait: Wait,
 }
 impl Drop for Caller {
     fn drop(&mut self) {
@@ -43,7 +55,47 @@ impl Caller {
             got: 0,
             message: Vec::new(),
             answer: Vec::new(),
+            wait: Wait::Nothing,
         })
+    }
+    fn waits(&self) -> bool {
+        !matches!(self.wait, Wait::Nothing)
+    }
+    fn is_asked(&self) -> bool {
+        matches!(self.wait, Wait::User(_, Some(_)))
+    }
+    fn take(&mut self, reply: Reply) {
+        self.wait = match reply {
+            Reply::Ask(prompt) => Wait::User(prompt, None),
+            Reply::Late(time, answer) if time > now() => Wait::Until(time, answer),
+            Reply::Late(time, None) => Wait::Until(time, None),
+            Reply::Now(answer) | Reply::Late(_, Some(answer)) => {
+                bu_sys::wipe(&mut self.message);
+                self.message = Vec::new();
+                self.got = 0;
+                self.answer = [&(answer.len() as u32).to_be_bytes()[..], &answer].concat();
+                Wait::Nothing
+            }
+        };
+    }
+    /// Go on if the wait is over, and say whether there can be more.
+    fn outlives(&mut self, store: &mut Store) -> bool {
+        let mut allowed = None;
+        match &mut self.wait {
+            Wait::Until(time, _) if *time > now() => return true,
+            Wait::User(_, None) | Wait::Nothing => return true,
+            Wait::User(_, Some(question)) => match question.allowed() {
+                None => return true,
+                answer => allowed = answer,
+            },
+            Wait::Until(..) => {}
+        }
+        let reply = match std::mem::replace(&mut self.wait, Wait::Nothing) {
+            Wait::Until(_, Some(answer)) => Reply::Now(answer),
+            _ => store.answer(&self.message, allowed),
+        };
+        self.take(reply);
+        self.stays(store)
     }
     /// Go on as far as that needs no waiting, and say whether there can be more.
     fn stays(&mut self, store: &mut Store) -> bool {
@@ -52,6 +104,9 @@ impl Caller {
     }
     fn talk(&mut self, store: &mut Store) -> io::Result<Infallible> {
         loop {
+            if self.waits() {
+                return Err(ErrorKind::WouldBlock.into());
+            }
             while !self.answer.is_empty() {
                 let sent = self.socket.write(&self.answer)?;
                 self.answer.drain(..sent);
@@ -73,12 +128,35 @@ impl Caller {
                 // It has its whole size at once, so that no copy of a key stays behind.
                 self.message = vec![0; size];
             } else if self.got == size + self.message.len() && self.got > size {
-                let answer = store.answer(&self.message);
-                bu_sys::wipe(&mut self.message);
-                self.message = Vec::new();
-                self.got = 0;
-                self.answer = [&(answer.len() as u32).to_be_bytes()[..], &answer].concat();
+                let reply = store.answer(&self.message, None);
+                self.take(reply);
             }
+        }
+    }
+}
+
+/// Put the next question on the screen, unless one is there. Where none can be, that is a no.
+fn ask(callers: &mut Vec<Caller>, store: &mut Store) {
+    while !callers.iter().any(Caller::is_asked) {
+        let mut asks = callers.iter_mut().enumerate();
+        let Some((at, prompt)) = asks.find_map(|(at, caller)| match &caller.wait {
+            Wait::User(prompt, None) => Some((at, prompt)),
+            _ => None,
+        }) else {
+            return;
+        };
+        let question = Question::new(prompt);
+        let caller = &mut callers[at];
+        if question.is_some() {
+            if let Wait::User(_, asked) = &mut caller.wait {
+                *asked = question;
+            }
+            return;
+        }
+        let reply = store.answer(&caller.message, Some(false));
+        caller.take(reply);
+        if !caller.stays(store) {
+            callers.remove(at);
         }
     }
 }
@@ -119,14 +197,27 @@ pub fn serve(door: &Door, store: &mut Store, parent: Option<u32>) -> io::Result<
         if parent.is_some_and(|parent| shell::parent_id() != parent) {
             return Ok(0);
         }
-        let left = store.expire();
-        let left = [left, parent.map(|_| LOOK)].into_iter().flatten().min();
+        callers.retain_mut(|caller| caller.outlives(store));
+        ask(&mut callers, store);
+        let mut left: Vec<Duration> = store.expire().into_iter().collect();
+        left.extend(parent.map(|_| LOOK));
         let mut ready = vec![Ready::new(bell.as_fd(), true, false)];
         ready.push(Ready::new(door.as_fd(), callers.len() < room, false));
-        ready.extend(callers.iter().map(|caller| {
+        ready.extend(callers.iter().filter(|one| !one.waits()).map(|caller| {
             let writes = !caller.answer.is_empty();
             Ready::new(caller.socket.as_fd(), !writes, writes)
         }));
+        for caller in &callers {
+            match &caller.wait {
+                Wait::Nothing | Wait::User(_, None) => {}
+                Wait::User(_, Some(question)) => match question.input() {
+                    Some(input) => ready.push(Ready::new(input, true, false)),
+                    None => left.push(SOON),
+                },
+                Wait::Until(time, _) => left.push(time.saturating_sub(now())),
+            }
+        }
+        let left = left.into_iter().min();
         match wait_ready(&mut ready, left) {
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             done => done?,
@@ -147,6 +238,10 @@ pub fn serve(door: &Door, store: &mut Store, parent: Option<u32>) -> io::Result<
         }
         let mut at = 1;
         callers.retain_mut(|caller| {
+            // The start of the loop looks after those that wait for something else.
+            if caller.waits() {
+                return true;
+            }
             at += 1;
             !ready[at] || caller.stays(store)
         });

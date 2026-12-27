@@ -23,7 +23,10 @@ pub fn encode_wide(label: &str, bytes: &[u8], width: usize) -> String {
     while text.len() % 4 != 0 {
         text.push('=');
     }
-    let mut out = format!("-----BEGIN {label}-----\n");
+    // This can be a private key, so none of it stays behind when the text grows.
+    let lines = text.len().div_ceil(width);
+    let mut out = String::with_capacity(text.len() + lines + 2 * label.len() + 32);
+    out += &format!("-----BEGIN {label}-----\n");
     let mut rest = &text[..];
     while !rest.is_empty() {
         let (line, more) = rest.split_at(rest.len().min(width));
@@ -31,6 +34,7 @@ pub fn encode_wide(label: &str, bytes: &[u8], width: usize) -> String {
         out.push('\n');
         rest = more;
     }
+    bu_sys::wipe(&mut text.into_bytes());
     out + "-----END " + label + "-----\n"
 }
 /// The base64 of RFC 7515 section 2, which can stand in a URL.

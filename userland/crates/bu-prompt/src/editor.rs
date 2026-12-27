@@ -616,6 +616,11 @@ impl Editor {
         }
     }
 
+    /// Whether the keys spell what to look for in the history.
+    pub fn is_searching(&self) -> bool {
+        matches!(self.pending, Pending::Plain(_) | Pending::Incremental(_))
+    }
+
     /// Whether the next byte is a key of its own.
     pub fn is_at_rest(&self) -> bool {
         self.held.is_empty() && !self.is_inside() && !self.is_pasting()

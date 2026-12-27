@@ -6,6 +6,7 @@ sshd \- serve SSH logins, commands, file transfers, and forwarding
 .RB [ \-46DeGqTtV ]
 .RB [ \-C " CONNECTION" "] ..."
 .RB [ \-c " CERTIFICATE" "] ..."
+.RB [ \-E " LOG" ]
 .RB [ \-f " CONFIG" ]
 .RB [ \-g " TIME" ]
 .RB [ \-h " HOST_KEY" "] ..."
@@ -46,8 +47,13 @@ detaches into a new session, so the command returns once they are ready.
 An address that it cannot listen on is reported, and sshd goes on with the
 others, if there are any.
 The detached server works in / with /dev/null for its standard
-input, output, and error, so its log is discarded.
+input, output, and error, so without \-E its log is discarded.
 A service manager that supervises the server runs it with \-D.
+.PP
+The file of PidFile has the process ID of the server while it runs. SIGTERM and
+SIGQUIT end the server, and it takes the file away. Connections that are open
+then go on. sshd does not read its configuration again at SIGHUP, as OpenSSH's
+does: it ends.
 .PP
 Serving connections needs Linux or Breenix, and root. On other systems sshd reads
 its options, configuration, and host keys, and only \-t, \-T, and \-G are
@@ -139,8 +145,13 @@ be repeated, once for each host key.
 .B \-D
 Stay in the foreground instead of detaching.
 .TP
+.B \-E LOG
+Add the log to the end of the file LOG, which only its owner can read if it is
+new. What is wrong with an option, and a CONFIG that cannot be opened, still go to
+standard error.
+.TP
 .B \-e
-Write the log to standard error. The log always goes there, so this
+Write the log to standard error. Without \-E, the log always goes there, so this
 option has no further effect.
 .TP
 .B \-f CONFIG
@@ -190,7 +201,7 @@ Display the program version.
 .B \-\-help
 Display usage information.
 .PP
-The options \-d, \-E, \-i, and \-u of OpenSSH are refused.
+The options \-d, \-i, and \-u of OpenSSH are refused.
 .SS Options for tests
 Breenix's sshd takes two more options, which its own tests use.
 Other systems refuse them.

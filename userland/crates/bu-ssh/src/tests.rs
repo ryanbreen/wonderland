@@ -295,6 +295,25 @@ fn nothing_in_common() {
     assert!(matches!(error, Error::Version(1)));
 }
 
+/// Any second version will do, as `SSH-2.1`, and 1.99 stands for it too.
+#[test]
+fn versions_of_the_protocol() {
+    for (name, fine) in [
+        ("SSH-2.1-x", true),
+        ("SSH-1.99-x", true),
+        ("SSH-1.98-x", false),
+        ("SSH-20.0-x", false),
+        ("SSH-2.0", false),
+        ("SSH-2.0.1-x", false),
+        ("SSH-+2.0-x", false),
+    ] {
+        let (own, mut theirs) = UnixStream::pair().unwrap();
+        theirs.write_all(format!("{name}\r\n").as_bytes()).unwrap();
+        let mut line = Transport::new(own, Offer::default());
+        assert_eq!(line.greet().is_ok(), fine, "{name}");
+    }
+}
+
 /// The lists of a client can come together with its name. It is still told what the server has.
 #[test]
 fn a_server_shows_its_lists_before_it_gives_up() {

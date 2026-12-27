@@ -296,17 +296,26 @@ impl<S: Read + Write> Transport<S> {
             let line = &self.room[self.from..self.from + end];
             let line = line.strip_suffix(b"\r").unwrap_or(line);
             if line.starts_with(b"SSH-") {
-                if !line.starts_with(b"SSH-2.0-") && !line.starts_with(b"SSH-1.99-") {
-                    let number = line[4..].split(|b| *b == b'.').next().unwrap_or_default();
-                    let number = str::from_utf8(number)
-                        .ok()
-                        .and_then(|text| text.parse().ok());
-                    let other = number.filter(|number| *number != 2);
-                    return Err(other.map_or(Error::Foreign, Error::Version));
+                let (error, said): (_, &[u8]) = match version(&line[4..]) {
+                    Some((2, _) | (1, 99)) => {
+                        self.versions[1 - own] = line.to_vec();
+                        self.from += end + 1;
+                        return Ok(());
+                    }
+                    Some((other, _)) => (
+                        Error::Version(other),
+                        b"Protocol major versions differ.\r\n",
+                    ),
+                    None => (
+                        Error::Name(String::from_utf8_lossy(line).into()),
+                        b"Invalid SSH identification string.\r\n",
+                    ),
+                };
+                if self.serves {
+                    self.out.extend(said);
+                    self.flush()?;
                 }
-                self.versions[1 - own] = line.to_vec();
-                self.from += end + 1;
-                return Ok(());
+                return Err(error);
             }
             self.from += end + 1;
         }
@@ -812,4 +821,15 @@ impl Agreed {
 pub(crate) struct Made {
     pub(crate) shared: Vec<u8>,
     pub(crate) hash: Vec<u8>,
+}
+
+/// The version in a name of either side, after its `SSH-`: two numbers with a period between them.
+fn version(name: &[u8]) -> Option<(u32, u32)> {
+    let end = name.iter().position(|b| *b == b'-')?;
+    let (major, minor) = str::from_utf8(&name[..end]).ok()?.split_once('.')?;
+    let number = |text: &str| {
+        let digits = text.bytes().all(|b| b.is_ascii_digit());
+        digits.then(|| text.parse().ok())?
+    };
+    Some((number(major)?, number(minor)?))
 }

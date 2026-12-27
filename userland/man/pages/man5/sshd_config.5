@@ -219,6 +219,10 @@ Once START are, sshd turns away RATE percent of the new ones, more as their
 number grows, and all of them from FULL on. START alone turns away every
 one from there on.
 .TP
+.BR PidFile " FILE|none"
+The file that has the process ID of the server while it runs (default
+/run/sshd.pid). When it cannot be written, the log says so and sshd goes on.
+.TP
 .BR PerSourceMaxStartups " N, " PerSourceNetBlockSize " BITS"
 How many of them may come from one network of so many address bits (defaults none
 and 32, for one address).
@@ -375,9 +379,9 @@ Sessions do not get variables from the account's files, and ~/.ssh/rc is not run
 .TP
 .BR VersionAddendum ", " DebianBanner " yes"
 .TP
-.BR LogLevel ", " LogVerbose ", " SyslogFacility ", " FingerprintHash ", " PidFile
-The log goes to standard error, and has one level of detail and SHA\-256
-fingerprints.
+.BR LogLevel ", " LogVerbose ", " SyslogFacility ", " FingerprintHash
+The log goes to standard error or to the file of \-E, and has one level of detail and
+SHA\-256 fingerprints.
 .TP
 .B HostKeyAgent
 Host keys come from files only.

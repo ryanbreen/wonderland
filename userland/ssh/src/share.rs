@@ -433,6 +433,7 @@ pub fn join(plan: &Plan) -> std::result::Result<Joined, Exit> {
             // ExitOnForwardFailure makes of it. Unlike there, what the master began is not in the
             // way.
             (false, _) => {
+                log::error(UNDONE);
                 pipe.take_back();
                 return Ok(Joined::Alone);
             }
@@ -451,6 +452,8 @@ pub fn allocated(to: Option<&Place>, port: u32) -> String {
     };
     format!("Allocated port {port} for remote forward to {to}")
 }
+/// The last line after a forwarding that the master could not begin.
+const UNDONE: &str = "muxclient: master forward request failed";
 /// Have the master forward something. The answer is whether it does, after an error is said here,
 /// and the port, if the server chose it.
 fn forward(
@@ -467,7 +470,6 @@ fn forward(
                 true => format!("Master refused forwarding request: {why}"),
                 false => format!("mux_client_forward: forwarding request failed: {why}"),
             });
-            log::error("muxclient: master forward request failed");
             Ok((false, None))
         }
     }
@@ -560,17 +562,19 @@ pub fn order(plan: &Plan, order: &str) -> std::result::Result<u8, Exit> {
         Knock::Foreign(why) => return Err(fail(&format!("ControlSocket {name} {why}"))),
     };
     match order {
-        "check" => log::info(&format!("Master running (pid={pid})")),
+        "check" => log::write(&format!("Master running (pid={pid})")),
         "forward" => {
+            let mut fine = true;
             for one in &settings.forwards {
                 let (done, port) = forward(plan, &mut pipe, one)?;
-                if !done {
-                    return Err(Exit(255));
-                }
+                fine &= done;
                 if let Some(port) = port {
                     let done = writeln!(io::stdout(), "{port}");
                     done.map_err(|e| fail(&format!("ssh: standard output: {}", error_text(&e))))?;
                 }
+            }
+            if !fine {
+                return Err(fail(UNDONE));
             }
         }
         "cancel" => {
@@ -595,7 +599,9 @@ pub fn order(plan: &Plan, order: &str) -> std::result::Result<u8, Exit> {
             if let Err(why) = pipe.ask(order, &[]).map_err(lost)? {
                 return Err(fail(&format!("Master refused {what} request: {why}")));
             }
-            log::info(done);
+            if log::shows(Level::Fatal) {
+                log::write(done);
+            }
         }
     }
     Ok(0)

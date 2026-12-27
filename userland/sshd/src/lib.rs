@@ -63,8 +63,8 @@ use std::{
 };
 
 const HELP: &str = "\
-Usage: sshd [-46DeGqTtV] [-C CONNECTION] [-c CERTIFICATE] [-f CONFIG] [-g TIME]
-            [-h HOST_KEY] [-o LINE] [-p PORT]
+Usage: sshd [-46DeGqTtV] [-C CONNECTION] [-c CERTIFICATE] [-E LOG] [-f CONFIG]
+            [-g TIME] [-h HOST_KEY] [-o LINE] [-p PORT]
 Serve SSH logins, commands, SFTP, and forwarding for the accounts on this system.
 Logins use public keys and certificates only, by default those that each account's
 ~/.ssh/authorized_keys lists.
@@ -74,7 +74,8 @@ Logins use public keys and certificates only, by default those that each account
                  user=NAME,addr=ADDRESS
   -c CERTIFICATE show clients this certificate of a host key
   -D             stay in the foreground instead of detaching
-  -e             write the log to standard error (it always goes there)
+  -E LOG         add the log to the end of this file
+  -e             write the log to standard error (without -E, it always goes there)
   -f CONFIG      read CONFIG instead of /etc/ssh/sshd_config
   -G             show the configuration without a look at the host keys
   -g TIME        give a login this long instead of LoginGraceTime
