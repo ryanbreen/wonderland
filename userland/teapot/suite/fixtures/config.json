@@ -291,7 +291,7 @@
       "path": "unsupported-directive",
       "kind": "file",
       "mode": "0644",
-      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { fastcgi_pass 127.0.0.1:9000; }\n    }\n}\n"
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { grpc_pass 127.0.0.1:9000; }\n    }\n}\n"
     },
     {
       "path": "unsupported-word",
@@ -472,6 +472,24 @@
       "kind": "file",
       "mode": "0644",
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { root /srv$document_root; }\n    }\n}\n"
+    },
+    {
+      "path": "fastcgi",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    fastcgi_request_buffering off;\n    fastcgi_max_temp_file_size 0;\n    fastcgi_param QUERY_STRING $query_string;\n    fastcgi_param HTTPS $https if_not_empty;\n    fastcgi_index index.php;\n    upstream app { server unix:app.sock; server 127.0.0.1:9001 backup; keepalive 4; }\n    server {\n        listen 127.0.0.1:18099;\n        location ~ ^/a.+\\.php {\n            fastcgi_split_path_info ^(.+\\.php)(/.*)$;\n            fastcgi_param PATH_INFO $fastcgi_path_info;\n            fastcgi_param SCRIPT_FILENAME /srv$fastcgi_script_name;\n            fastcgi_pass app;\n            fastcgi_keep_conn on;\n            fastcgi_catch_stderr \"PHP Fatal\";\n            fastcgi_next_upstream error http_503;\n            fastcgi_hide_header X-Powered-By;\n        }\n        location / { fastcgi_pass unix:app.sock; if ($arg_a) { fastcgi_pass $arg_a; } }\n    }\n}\n"
+    },
+    {
+      "path": "fastcgi-without-a-port",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { fastcgi_pass 127.0.0.1; }\n    }\n}\n"
+    },
+    {
+      "path": "fastcgi-split-in-one",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { fastcgi_split_path_info ^(.+\\.php); }\n    }\n}\n"
     }
   ]
 }

@@ -1,5 +1,6 @@
 //! What a configuration says, as the server uses it.
 use crate::{
+    fastcgi::Param,
     geo::Geo,
     limits::Requests,
     listen::Listener,
@@ -307,6 +308,13 @@ settings! {
     proxy_ssl_certificate_key: Option<Named> = None;
     proxy_ssl_password_file: Option<Vec<u8>> = None;
     proxy_tls: Option<Rc<Outward>> = None;
+    fastcgi_param: Rc<Vec<Param>> = Rc::default();
+    fastcgi_index: Option<Vec<u8>> = None;
+    fastcgi_split_path_info: Option<Rc<Pattern>> = None;
+    fastcgi_keep_conn: bool = false;
+    fastcgi_catch_stderr: Paths = Rc::default();
+    scgi_temp_path: Option<Folder> = None;
+    uwsgi_temp_path: Option<Folder> = None;
     ignore_invalid_headers: bool = true;
     underscores_in_headers: bool = false;
     merge_slashes: bool = true;
@@ -430,10 +438,9 @@ impl Settings {
             Protocol::FastCgi => &self.fastcgi,
         }
     }
-    /// Whether another server can be one that cannot take chunks, so that it needs the size of a
-    /// body.
+    /// Whether another server takes no body whose size is not known.
     pub fn needs_size(&self, protocol: Protocol) -> bool {
-        protocol == Protocol::FastCgi || self.proxy_http_version == 10
+        protocol == Protocol::Http && self.proxy_http_version == 10
     }
     /// Whether another server can have the body of a request written to a file.
     pub fn keeps_bodies(&self, protocol: Protocol) -> bool {

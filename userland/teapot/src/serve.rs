@@ -446,13 +446,17 @@ impl Exchange {
     /// error is a code: a request that lost its body, in whatever way, goes to a server only with
     /// GET and HEAD, because an empty upload would take the place of what is there. The answer is
     /// that method, which has to stay, or nothing where the whole body can still have a say in it.
-    pub fn have_body(&mut self, settings: &Settings) -> Result<Option<Vec<u8>>, u16> {
+    pub fn have_body(
+        &mut self,
+        settings: &Settings,
+        protocol: Protocol,
+    ) -> Result<Option<Vec<u8>>, u16> {
         // An error page can come ahead of the look at the size.
         let is_refused = !self.is_weighed && self.is_too_large();
         if !self.is_lost && !self.is_spent && !is_refused {
             return Ok(None);
         }
-        let method = self.upstream_method(settings);
+        let method = self.upstream_method(settings, protocol);
         if matches!(&method[..], b"GET" | b"HEAD") {
             self.drop_body();
             return Ok(Some(method));

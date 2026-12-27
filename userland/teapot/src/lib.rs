@@ -10,6 +10,7 @@ mod conf;
 mod conn;
 mod content;
 mod directives;
+mod fastcgi;
 mod geo;
 mod inner;
 mod lex;

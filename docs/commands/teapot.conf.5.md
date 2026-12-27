@@ -116,6 +116,53 @@ server {
 }
 ```
 
+A site in PHP, which php-fpm runs. Wonderland brings neither `fastcgi_params` nor fastcgi.conf, which many configurations include. These lines can be either file, or stand in the location. They have what PHP needs, and what RFC 3875 and the frameworks ask for:
+
+```
+fastcgi_param QUERY_STRING      $query_string;
+fastcgi_param REQUEST_METHOD    $request_method;
+fastcgi_param CONTENT_TYPE      $content_type;
+fastcgi_param CONTENT_LENGTH    $content_length;
+fastcgi_param SCRIPT_NAME       $fastcgi_script_name;
+fastcgi_param SCRIPT_FILENAME   $document_root$fastcgi_script_name;
+fastcgi_param REQUEST_URI       $request_uri;
+fastcgi_param DOCUMENT_URI      $document_uri;
+fastcgi_param DOCUMENT_ROOT     $document_root;
+fastcgi_param SERVER_PROTOCOL   $server_protocol;
+fastcgi_param REQUEST_SCHEME    $scheme;
+fastcgi_param HTTPS             $https if_not_empty;
+fastcgi_param GATEWAY_INTERFACE CGI/1.1;
+fastcgi_param SERVER_SOFTWARE   teapot/$nginx_version;
+fastcgi_param SERVER_ADDR       $server_addr;
+fastcgi_param SERVER_PORT       $server_port;
+fastcgi_param SERVER_NAME       $server_name;
+fastcgi_param REMOTE_ADDR       $remote_addr;
+fastcgi_param REMOTE_PORT       $remote_port;
+fastcgi_param REDIRECT_STATUS   200;
+```
+
+With them in fastcgi.conf, beside the configuration, this is the site. `try_files` lets PHP have only files that are there. It also changes the URI, so set keeps the end of it before that:
+
+```
+server {
+    listen 80;
+    root /srv/site;
+    index index.php;
+    client_max_body_size 32m;
+    location / {
+        try_files $uri $uri/ /index.php?$args;
+    }
+    location ~ \.php(/|$) {
+        fastcgi_split_path_info ^(.+?\.php)(/.*)$;
+        set $rest $fastcgi_path_info;
+        try_files $fastcgi_script_name =404;
+        include fastcgi.conf;
+        fastcgi_param PATH_INFO $rest;
+        fastcgi_pass unix:/run/php/php-fpm.sock;
+    }
+}
+```
+
 The same site behind a load balancer with the address 10.0.0.2. Its pages show the address of the client's own machine to the application and in the log, and only the machine itself sees how busy the server is:
 
 ```
@@ -248,7 +295,7 @@ A size is a number of bytes, or one with k, m, or g behind it. A time has ms, s,
 
 A block takes the settings of the block around it, and what it says itself comes in place of them. Directives that can be there several times, such as `add_header`, `error_page`, allow, and `access_log`, come in place of all of those further out.
 
-A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `proxy_send_lowat` is passed over, with a warning that it is not supported. Nothing is left out without a word.
+A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `proxy_send_lowat` and `fastcgi_send_lowat` are passed over, with a warning that they are not supported. Nothing is left out without a word.
 
 ### Blocks
 
@@ -268,7 +315,7 @@ A directive that is not on this page stops the start, with an error that names t
   A location that only `error_page`, `try_files`, and X-Accel-Redirect lead to.
 
 - **`limit_except METHOD ... { }`**\
-  In a location: allow, deny, `auth_basic`, `auth_basic_user_file`, `access_log`, and `proxy_pass` for all other methods. GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite, and no `try_files`.
+  In a location: allow, deny, `auth_basic`, `auth_basic_user_file`, `access_log`, and `proxy_pass` for all other methods. `fastcgi_pass` cannot stand there. GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite, and no `try_files`.
 
 - **`if (CONDITION) { }`**\
   In a server and a location: settings and steps for the requests for which CONDITION holds. It is a variable, which holds unless it is empty or 0; `$VARIABLE` = TEXT or != TEXT; `$VARIABLE` \~ PATTERN, or \~\* without regard to case; or `-f`, `-d`, `-e`, or `-x` and the path of a file, a directory, one of either, or an executable one. A ! ahead of \~, \~\*, and the last four turns them around.
@@ -645,13 +692,13 @@ teapot can give the requests of a location to another server that speaks HTTP, s
   The room for the head of an answer (default 4k), and for the rest of it (default 8 4k). A longer head gets 502. The last one has to fit the others.
 
 - **`proxy_max_temp_file_size SIZE`**, **`proxy_temp_file_write_size SIZE`**, **`proxy_temp_path DIRECTORY [LEVEL ...]`**\
-  How much of an answer that does not fit goes to a file (default 1g, and 0 for none), and in which directory (default `/var/lib/nginx/proxy`). The files have no names, so that nothing stays there after a crash, and no LEVEL is needed. An answer on its way to a cache is different: it is of any size, and its file has a name there, KEY.PID-NUMBER, unless `use_temp_path=off` is given. After a crash, such a file stays until someone removes it. `client_body_temp_path` says which directories have to be there.
+  How much of an answer that does not fit goes to a file (default 1g, and 0 for none), and in which directory (default `/var/lib/nginx/proxy`). The files have no names, so that nothing stays there after a crash, and no LEVEL is needed: up to three numbers, of 10 together at most, are read and have no effect. An answer on its way to a cache is different: it is of any size, and its file has a name there, KEY.PID-NUMBER, unless `use_temp_path=off` is given. After a crash, such a file stays until someone removes it. `client_body_temp_path` says which directories have to be there.
 
 - **`proxy_request_buffering on|off`**\
   Take the whole body of a request before the server hears of it (default on). With off, it goes on as it comes, and what went on is gone: no other server gets the request then, and where `error_page` leads to one, that is for GET and HEAD alone, without the body.
 
 - **`client_body_buffer_size SIZE`**, **`client_body_temp_path DIRECTORY [LEVEL ...]`**, **`client_body_timeout TIME`**\
-  The room for such a body (default 16k), the directory for a longer one (default `/var/lib/nginx/body`), and how long a client may wait between two parts of it (default 60s, and then 408). At the start, the server makes the last directory of this path and of `proxy_temp_path`, but none above it. Wonderland does not bring `/var/lib/nginx`, so make that, or name other directories. Without it, a configuration with a `proxy_pass` whose bodies can go there does not start.
+  The room for such a body (default 16k), the directory for a longer one (default `/var/lib/nginx/body`), and how long a client may wait between two parts of it (default 60s, and then 408). At the start, the server makes the last directory of this path, of `proxy_temp_path`, and of `fastcgi_temp_path`, but none above it. Wonderland does not bring `/var/lib/nginx`, so make that, or name other directories. Without it, a configuration with a `proxy_pass` or a `fastcgi_pass` whose bodies can go there does not start.
 
 - **`proxy_intercept_errors on|off`**\
   Let `error_page` answer for a status of 300 or more from the server (default off).
@@ -721,6 +768,35 @@ The answers of other servers can stay in files, so that the next client who asks
 - **`proxy_cache_max_range_offset SIZE`**\
   A client whose Range begins behind SIZE gets its part from the server, and nothing of it is kept (default: any part comes out of the whole answer).
 
+### Applications (FastCGI)
+
+Many applications, those in PHP above all, speak FastCGI and not HTTP. They get a request as a list of parameters with names, as a program of CGI has them in its environment, and its body.
+
+- **`fastcgi_pass HOST:PORT|unix:PATH|GROUP`**\
+  In a location, and in an if in a location: give the requests to the application there, or to those of a group of upstream. With variables, it is worked out for each request, as with `proxy_pass`. Of a `fastcgi_pass` and a `proxy_pass` in one location, the last one counts.
+
+- **`fastcgi_param NAME VALUE [if_not_empty]`**\
+  Send this parameter. With `if_not_empty`, an empty VALUE leaves it out. Nothing is sent of itself but the fields of the request, each as `HTTP_` and its name in capitals, with `_` for `-`. A parameter that you give the same name comes in place of the field. Which ones an application needs is in the first example for PHP below.
+
+- **`fastcgi_index NAME`**\
+  What comes behind a URI that ends with a slash in `$fastcgi_script_name`.
+
+- **`fastcgi_split_path_info PATTERN`**\
+  Divide a URI such as /show.php/article/1 in two: the first group of PATTERN is `$fastcgi_script_name`, and the second one `$fastcgi_path_info`. It needs both. A URI that does not match stays whole.
+
+- **`fastcgi_keep_conn on|off`**\
+  Ask the application to leave the connection open (default off), for other requests. It then needs keepalive in the group.
+
+- **`fastcgi_catch_stderr TEXT`**\
+  Take an answer for a wrong one (`invalid_header`) if the application writes TEXT to its standard error ahead of it. There can be several. All that it writes there goes to `error_log`.
+
+These do the same as the ones with `proxy_` in place of `fastcgi_`: `fastcgi_bind`, `fastcgi_buffer_size`, `fastcgi_buffering`, `fastcgi_buffers`, `fastcgi_busy_buffers_size`, `fastcgi_connect_timeout`, `fastcgi_force_ranges`, `fastcgi_hide_header`, `fastcgi_ignore_client_abort`, `fastcgi_ignore_headers`, `fastcgi_intercept_errors`, `fastcgi_limit_rate`, `fastcgi_max_temp_file_size`, `fastcgi_next_upstream`, `fastcgi_next_upstream_timeout`, `fastcgi_next_upstream_tries`, `fastcgi_pass_header`, `fastcgi_pass_request_body`, `fastcgi_pass_request_headers`, `fastcgi_read_timeout`, `fastcgi_request_buffering`, `fastcgi_send_timeout`, `fastcgi_socket_keepalive`, `fastcgi_temp_file_write_size`, and `fastcgi_temp_path` (default `/var/lib/nginx/fastcgi`). `fastcgi_next_upstream` does not have `http_502` and `http_504`, and of the fields of an answer only Status and those that begin with X-Accel- are kept back. With `fastcgi_request_buffering` off, a body whose length the client does not say goes on all the same, and `$content_length` is empty.
+
+So do these for a cache: `fastcgi_cache`, `fastcgi_cache_background_update`, `fastcgi_cache_bypass`, `fastcgi_cache_key`, `fastcgi_cache_lock`, `fastcgi_cache_lock_age`, `fastcgi_cache_lock_timeout`, `fastcgi_cache_max_range_offset`, `fastcgi_cache_methods`, `fastcgi_cache_min_uses`, `fastcgi_cache_path`, `fastcgi_cache_revalidate`, `fastcgi_cache_use_stale`, `fastcgi_cache_valid`, and `fastcgi_no_cache`. `fastcgi_cache_key` has no default. Without one, a warning says so, and nothing is kept. A HEAD goes to the application as it is, and what comes of it is not kept, so `$request_method` need not be in the key. A cache keeps the answers of `proxy_pass` or of `fastcgi_pass`, but not of both.
+
+- **`scgi_temp_path DIRECTORY [LEVEL ...]`**, **`uwsgi_temp_path DIRECTORY [LEVEL ...]`**\
+  Make DIRECTORY at the start. Nothing goes there, since `scgi_pass` and `uwsgi_pass` are missing.
+
 ### Copies of requests
 
 - **`mirror URI|off`**\
@@ -732,7 +808,7 @@ The answers of other servers can stay in files, so that the next client who asks
 ### Groups of servers
 
 - **`upstream GROUP { }`**\
-  In http: several servers for one `proxy_pass`. They take turns, each by its weight. These directives stand in it.
+  In http: several servers for one `proxy_pass` or `fastcgi_pass`. They take turns, each by its weight. These directives stand in it.
 
 - **`server ADDRESS[:PORT]|unix:PATH [WORD ...]`**\
   A server, with `weight=NUMBER` (default 1), `max_conns=NUMBER` (default 0 for any number), `max_fails=NUMBER` and `fail_timeout=TIME` (after 1 failure within 10s it gets nothing for 10s, and 0 never leaves it out), backup (only when no other one is left), and down (not at all). A failure is an error, a time that ran out, or a head that is wrong. A status is one where `proxy_next_upstream` names it and another server gets the request, but 403 and 404 never are. An answer that goes to the client is none, whatever its status.
@@ -888,7 +964,9 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 
 `$http2` is h2 for [Http/2](#http2) over TLS, h2c for [Http/2](#http2) without it, and empty for older versions.
 
-`$proxy_host` is the name in `proxy_pass`, with the port if it has one there, and `$proxy_port` is the port alone. `$upstream_addr`, `$upstream_status`, `$upstream_connect_time`, `$upstream_header_time`, `$upstream_response_time`, `$upstream_response_length`, `$upstream_bytes_received`, and `$upstream_bytes_sent` are about the other server, and have a value for each one that was asked, with a comma between them, and a colon where the request went on to another URI, such as that of `error_page`. `$upstream_http_NAME` and `$upstream_cookie_NAME` are a field and a cookie of the last answer. `$request_body` is a body that is in memory. `$upstream_cache_status` says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one. `$upstream_cache_last_modified` and `$upstream_cache_etag` are the time and the ETag of the kept answer, and have a value only with `proxy_cache_revalidate`, and where `$upstream_cache_status` is EXPIRED.
+`$fastcgi_script_name` and `$fastcgi_path_info` are the two parts of the URI that `fastcgi_split_path_info` and `fastcgi_index` make.
+
+`$proxy_host` is the name in `proxy_pass`, with the port if it has one there, and `$proxy_port` is the port alone. `$upstream_addr`, `$upstream_status`, `$upstream_connect_time`, `$upstream_header_time`, `$upstream_response_time`, `$upstream_response_length`, `$upstream_bytes_received`, and `$upstream_bytes_sent` are about the other server, and have a value for each one that was asked, with a comma between them, and a colon where the request went on to another URI, such as that of `error_page`. With `fastcgi_pass`, `$upstream_response_length` has the frames of the records too. `$upstream_http_NAME` and `$upstream_cookie_NAME` are a field and a cookie of the last answer. `$request_body` is a body that is in memory. `$upstream_cache_status` says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one. `$upstream_cache_last_modified` and `$upstream_cache_etag` are the time and the ETag of the kept answer, and have a value only with `proxy_cache_revalidate`, and where `$upstream_cache_status` is EXPIRED.
 
 The variables of certificates of clients, and of files and trailers (`$ssl_client_*`, `$ssl_early_data`, `$upstream_trailer_NAME`, and `$request_body_file`) are known and have no value, so that a `log_format` can have them.
 
@@ -900,7 +978,8 @@ These are missing, and stop the start:
 - certificates of clients, and more of TLS: `ssl_verify_client` except as off, `ssl_verify_depth`, `ssl_client_certificate`, `ssl_trusted_certificate`, `ssl_crl`, `ssl_ocsp`, `ssl_ocsp_cache`, `ssl_ocsp_responder`, `ssl_stapling_responder`, `ssl_early_data` except as off, `ssl_conf_command`, and variables, data:, engine:, and store: in `ssl_certificate` and `ssl_certificate_key`
 - of proxying: `proxy_ssl_certificate_cache`, `proxy_ssl_conf_command`, `proxy_ssl_key_log`, data:, engine:, and store: in `proxy_ssl_certificate` and `proxy_ssl_certificate_key`, `proxy_store` except as off, `proxy_store_access`, `proxy_cache_purge`, with purger= in `proxy_cache_path`, `proxy_pass_trailers`, `proxy_allow_upstream`, `proxy_bind_dynamic`, `proxy_request_dynamic`, `proxy_socket_rcvbuf`, `proxy_socket_sndbuf`, and transparent in `proxy_bind`
 - of upstream: sticky, state, queue, ntlm, `least_time`, and the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
-- other kinds of servers: `fastcgi_*`, `uwsgi_*`, `scgi_*`, `grpc_*`, and `memcached_*`
+- of FastCGI: `fastcgi_store` except as off, `fastcgi_store_access`, `fastcgi_cache_purge`, with purger= in `fastcgi_cache_path`, `fastcgi_allow_upstream`, `fastcgi_bind_dynamic`, `fastcgi_request_dynamic`, `fastcgi_socket_rcvbuf`, `fastcgi_socket_sndbuf`, and transparent in `fastcgi_bind`
+- other kinds of servers: `grpc_*` and `memcached_*`, and `uwsgi_*` and `scgi_*` except `uwsgi_temp_path` and `scgi_temp_path`
 - ssi, addition, dav, flv, mp4, slice, userid, `image_filter`, xslt, and perl
 - `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
 - the blocks mail and stream, and `load_module`
@@ -921,6 +1000,8 @@ The original keeps connections and sessions for a server, whoever asked for them
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_in_single_buffer`, because a body in memory is always in one piece; and `lock_file`, because nothing needs the lock.
 
 Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that, and a body of which one server got a part goes to no other. A request that lost its body goes to a server only with GET or HEAD. With any other method, such as a PUT with `error_page` 413 = `@NAME`, the client gets the error in place of the page. The original sends that PUT on with an empty body, which can take the place of a file there. A kept connection serves only locations with the same `proxy_bind` and the same settings for TLS. Where `proxy_method` makes HEAD of a request, the client gets an empty body, and no length of one that never comes. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or with a bare carriage return in its reason phrase, gets 502, and so does a 101 for a protocol that the client did not ask for. The original passes the last two on. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type. The question of `auth_request`, and a copy without the body, say nothing of a length, where the original sends the Content-Length of the client without the body that it speaks of, unless `proxy_set_header` takes it away. Where `auth_request` fails with an error, and a password was asked for too, the page that `error_page` names comes with the status that belongs to it, and with WWW-Authenticate. The original answers 401 with a page of its own then. `$upstream_response_length` counts what was read of the answer to a copy, or to the question of `auth_request`, where the original has 0.
+
+An application behind `fastcgi_pass` gets no Proxy field as `HTTP_PROXY`, because many programs take that for the proxy of their own requests, and a client could then choose it. The original sends it, unless `fastcgi_param` `HTTP_PROXY` "" takes it away. An answer whose connection closes before the application says that it is over is cut: the client learns that, and no cache keeps it. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends 100, 101, and longer ones on. Without `fastcgi_cache_key`, the original keeps one answer for all requests, and it keeps the answer to a HEAD, without its body, for a GET with the same key. Neither is kept here. The text of standard error is one line in `error_log`, with ? for the end of each of its lines.
 
 Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for `worker_connections`, `limit_conn`, and `http2_max_concurrent_streams`. Where `worker_connections` has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for `proxy_cache_use_stale`.
 

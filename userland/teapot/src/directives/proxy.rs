@@ -13,8 +13,9 @@ use std::net::SocketAddr;
 /// A group that somebody asked for, or an upstream block.
 pub struct Wanted {
     url: Url,
-    /// Where proxy_pass names it. An upstream block has none.
+    /// Where proxy_pass or its like names it. An upstream block has none.
     place: Option<String>,
+    protocol: Protocol,
     group: Option<Rc<Group>>,
 }
 /// The upstream block that is being read.
@@ -29,9 +30,25 @@ pub struct Draft {
     is_shared: bool,
 }
 
+/// Whether a block has a server of this kind already. The last one of several kinds counts.
+pub fn is_double(node: &Node, protocol: Protocol) -> bool {
+    let own = node.pass.as_ref().map(|pass| pass.protocol);
+    own == Some(protocol)
+}
+/// Ask for the group of an address, which is known once all of the configuration is.
+pub fn want(reader: &mut Reader<'_>, source: &Source, url: Url, protocol: Protocol) -> To {
+    let (host, port) = url.names();
+    reader.groups.push(Wanted {
+        url,
+        place: Some(source.place()),
+        protocol,
+        group: None,
+    });
+    To::Group(reader.groups.len() - 1, host, port)
+}
 pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
     let node = &reader.nodes[reader.at];
-    if node.pass.is_some() {
+    if is_double(node, Protocol::Http) {
         return Err(duplicate("proxy_pass").into());
     }
     let location = match &node.kind {
@@ -57,13 +74,8 @@ pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
                     .into(),
             );
         }
-        let ((host, port), uri) = (url.names(), url.uri.clone());
-        reader.groups.push(Wanted {
-            url,
-            place: Some(source.place()),
-            group: None,
-        });
-        (To::Group(reader.groups.len() - 1, host, port), uri)
+        let uri = url.uri.clone();
+        (want(reader, source, url, Protocol::Http), uri)
     } else {
         return Err("invalid URL prefix".into());
     };
@@ -103,6 +115,11 @@ impl Reader<'_> {
                 }
                 found.extend(block.group.clone());
                 continue;
+            }
+            let needs_port = own.protocol == Protocol::FastCgi && !own.url.is_local();
+            if needs_port && own.url.port.is_none() {
+                let text = format!("no port in upstream \"{}\"", text(name));
+                return Err(Fault::Placed(Level::Emerg, text + place));
             }
             if let Some(known) = found.iter().find(|group| group.is(&own.url)) {
                 found.push(Rc::clone(known));
@@ -203,6 +220,7 @@ pub fn upstream(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) 
             is_safe: false,
         },
         place: None,
+        protocol: Protocol::Http,
         group: Some(Rc::new(group)),
     });
     Ok(())
@@ -550,8 +568,10 @@ pub(super) fn bits(
 /// The bit of "off", which counts for more than all others.
 const OFF: u16 = 1 << 15;
 /// The words of proxy_next_upstream and of proxy_cache_use_stale, with those that only one has.
-pub(super) fn kinds(more: &[(&str, u16)]) -> Vec<(String, u16)> {
-    let codes = next::CODES.iter();
+/// An application is no gateway, so nobody asks for the codes of one.
+pub(super) fn kinds(protocol: Protocol, more: &[(&str, u16)]) -> Vec<(String, u16)> {
+    let is_known = |code: u16| protocol == Protocol::Http || !matches!(code, 502 | 504);
+    let codes = next::CODES.iter().filter(|(code, _)| is_known(*code));
     let mut known: Vec<(String, u16)> = codes
         .map(|(code, bit)| (format!("http_{code}"), *bit))
         .collect();
@@ -572,7 +592,7 @@ pub fn next_upstream(
     words: Words<'_>,
     of: &Of<'_>,
 ) -> Outcome {
-    let known = kinds(&[("non_idempotent", next::NOT_IDEMPOTENT)]);
+    let known = kinds(of.protocol, &[("non_idempotent", next::NOT_IDEMPOTENT)]);
     let set = bits(reader, source, words, &known)?;
     add(&mut of.said(reader).next_upstream, set);
     Ok(())
@@ -610,8 +630,11 @@ pub fn ignore_headers(
 /// proxy_temp_path and client_body_temp_path. The levels of folders below it are for names of
 /// files, and the files here have none.
 pub fn folder(reader: &Reader<'_>, name: &str, words: Words<'_>) -> Result<Folder, Fault> {
-    let is_level = |word: &Vec<u8>| matches!(&word[..], b"1" | b"2" | b"3");
-    if !words[1..].iter().all(is_level) {
+    let mut levels = words[1..].iter().map(|word| units::number(word));
+    let sum = levels.try_fold(0, |sum: u64, level| {
+        level.filter(|level| *level > 0)?.checked_add(sum)
+    });
+    if sum.is_none_or(|sum| sum > 10) {
         return Err(invalid(name).into());
     }
     let path = reader.path(&words[0], false);

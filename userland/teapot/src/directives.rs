@@ -2,6 +2,7 @@
 mod answers;
 mod cache;
 mod client;
+mod fastcgi;
 pub mod proxy;
 
 use crate::{
@@ -416,6 +417,24 @@ table! {
     "proxy_headers_hash_max_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_max_size", w));
     "proxy_headers_hash_bucket_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_bucket_size", w));
     "proxy_cache_convert_head" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_convert_head);
+    "fastcgi_pass" LOCATION | IF, 1..1, Simple(fastcgi::pass);
+    "fastcgi_param" ALL_PLACES, 2..3, Simple(fastcgi::param);
+    "fastcgi_index" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().fastcgi_index, "fastcgi_index", Some(w[0].clone()))
+    });
+    "fastcgi_split_path_info" ALL_PLACES, 1..1, Simple(fastcgi::split_path_info);
+    "fastcgi_keep_conn" ALL_PLACES, 1..1, Flag(|s| &mut s.fastcgi_keep_conn);
+    "fastcgi_catch_stderr" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        proxy::push(&mut r.said().fastcgi_catch_stderr, w[0].clone())
+    });
+    "scgi_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
+        let folder = proxy::folder(r, "scgi_temp_path", w)?;
+        put(&mut r.said().scgi_temp_path, "scgi_temp_path", Some(folder))
+    });
+    "uwsgi_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
+        let folder = proxy::folder(r, "uwsgi_temp_path", w)?;
+        put(&mut r.said().uwsgi_temp_path, "uwsgi_temp_path", Some(folder))
+    });
 
     // TLS.
     "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
@@ -571,7 +590,7 @@ impl Of<'_> {
 /// of other server that they are about.
 pub fn named(name: &str) -> impl Iterator<Item = (&'static Directive, Protocol)> + use<'_> {
     let own = ALL.iter().filter(move |known| known.name == name);
-    let prefixes = [("proxy_", Protocol::Http)];
+    let prefixes = [("proxy_", Protocol::Http), ("fastcgi_", Protocol::FastCgi)];
     let shared = prefixes.into_iter().filter_map(move |(prefix, protocol)| {
         let rest = name.strip_prefix(prefix)?;
         let known = ONWARD.iter().find(|known| known.name == rest)?;

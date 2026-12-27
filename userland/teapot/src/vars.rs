@@ -2,6 +2,7 @@
 use crate::{
     caching::Kept,
     conf::{Level, Lookup},
+    fastcgi::Script,
     listen::Address,
     log::{escape, since_epoch, Format},
     serve::Exchange,
@@ -282,6 +283,18 @@ impl Exchange {
             Var::Body => {
                 let body = self.upload.whole().filter(|body| !body.is_empty());
                 body.filter(|_| self.has_upload).map(<[u8]>::to_vec)
+            }
+            Var::FastcgiScriptName | Var::FastcgiPathInfo => {
+                let settings = self.settings();
+                let (name, rest) = Script {
+                    index: settings.fastcgi_index.as_deref(),
+                    split: settings.fastcgi_split_path_info.as_deref(),
+                }
+                .of(&self.path);
+                Some(match var {
+                    Var::FastcgiScriptName => name,
+                    _ => rest,
+                })
             }
             Var::ProxyHost => self.proxy_host.clone(),
             Var::ProxyPort => self.proxy_port.clone(),

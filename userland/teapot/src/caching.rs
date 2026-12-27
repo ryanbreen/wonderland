@@ -180,7 +180,8 @@ impl Exchange {
     pub fn caching(
         &mut self,
         settings: &Onward,
-        address: impl Fn() -> Vec<u8>,
+        protocol: Protocol,
+        address: impl Fn() -> Option<Vec<u8>>,
     ) -> Result<Option<Caching>, u16> {
         let Some(name) = &settings.cache else {
             return Ok(None);
@@ -191,15 +192,22 @@ impl Exchange {
             return Ok(None);
         }
         let zones = &self.config.memory.caches;
-        let Some(zone) = zones.iter().find(|zone| zone.plan.name == name) else {
+        let Some(zone) = zones
+            .iter()
+            .find(|zone| zone.plan.name == name && zone.plan.protocol == protocol)
+        else {
             let text = format!("cache \"{}\" not found", crate::log::shown(&name));
             self.log(Level::Error, &text);
             return Err(500);
         };
         let zone = Arc::clone(zone);
         let key = match &settings.cache_key {
-            Some(key) => self.expand(key),
+            Some(key) => Some(self.expand(key)),
             None => address(),
+        };
+        // One key for all requests would give everybody the answer of the first one.
+        let Some(key) = key else {
+            return Ok(None);
         };
         let range = self.request.field("range");
         if range.is_some_and(|field| {
@@ -216,7 +224,8 @@ impl Exchange {
             has_other: false,
             old: None,
             claim: None,
-            may_store: true,
+            // Nobody can tell the empty body for HEAD from one for GET.
+            may_store: protocol == Protocol::Http || self.method != b"HEAD",
             limit: None,
             store: None,
         }))

@@ -8,6 +8,7 @@ use crate::{
 
 pub fn path(reader: &mut Reader<'_>, source: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     let mut plan = Plan {
+        protocol: of.protocol,
         name: Vec::new(),
         size: 0,
         path: reader.path(&words[0], false),
@@ -82,7 +83,7 @@ pub fn path(reader: &mut Reader<'_>, source: &Source, words: Words<'_>, of: &Of<
     if plan.name.is_empty() {
         return Err(format!("\"{}\" must have \"keys_zone\" parameter", of.name).into());
     }
-    zone(reader, &plan.name, Some(plan.size), Use::Cache)?;
+    zone(reader, &plan.name, Some(plan.size), Use::Cache(of.protocol))?;
     if reader.caches.iter().any(|(own, _)| own.name == plan.name) {
         return Err(format!("duplicate zone \"{}\"", text(&plan.name)).into());
     }
@@ -102,7 +103,7 @@ pub fn cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>)
         word => {
             let value = Value::parse(word, &mut reader.names)?;
             if value.plain().is_some() {
-                zone(reader, word, None, Use::Cache)?;
+                zone(reader, word, None, Use::Cache(of.protocol))?;
             }
             value
         }
@@ -150,7 +151,7 @@ pub fn use_stale(
         reader,
         source,
         words,
-        &proxy::kinds(&[("updating", UPDATING)]),
+        &proxy::kinds(of.protocol, &[("updating", UPDATING)]),
     )?;
     proxy::add(&mut of.said(reader).cache_use_stale, set);
     Ok(())

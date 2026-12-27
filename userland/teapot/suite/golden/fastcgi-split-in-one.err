@@ -1,0 +1,2 @@
+{prog}: [emerg] pattern "^(.+\.php)" must have 2 captures in ./fastcgi-split-in-one:7
+{prog}: configuration file ./fastcgi-split-in-one test failed

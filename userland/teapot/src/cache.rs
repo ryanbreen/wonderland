@@ -12,6 +12,7 @@
 //! head of the answer as text; the body is the rest of the file, without chunks
 //! ```
 use crate::{
+    conf::Protocol,
     log::{cause, shown, since_epoch},
     proxy::Head,
     serve::as_path,
@@ -61,15 +62,17 @@ impl Default for Pace {
     }
 }
 
-/// What proxy_cache_path says.
+/// What proxy_cache_path or fastcgi_cache_path says.
 #[derive(Clone)]
 pub struct Plan {
+    /// The kind of server whose answers it keeps.
+    pub protocol: Protocol,
     pub name: Vec<u8>,
     pub size: usize,
     pub path: Vec<u8>,
     /// How many digits the names of the folders have, the outer one first.
     pub levels: Vec<usize>,
-    /// Whether an answer on its way here is in proxy_temp_path.
+    /// Whether an answer on its way here is in proxy_temp_path or its like.
     pub uses_temp: bool,
     pub inactive: Duration,
     pub max_size: u64,
@@ -797,6 +800,7 @@ fn plan(name: &str) -> Plan {
     let _ = fs::remove_dir_all(&path);
     fs::create_dir(&path).unwrap();
     Plan {
+        protocol: Protocol::Http,
         name: b"z".to_vec(),
         size: 8192,
         path: path.into_os_string().into_encoded_bytes(),

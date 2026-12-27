@@ -1,5 +1,6 @@
 //! The servers behind this one: their groups, whose turn it is, and the connections to them.
 use crate::{
+    conf::Protocol,
     inner::Inner,
     listen::{Address, Stream},
     outward::{Safe, Safety, Slot},
@@ -146,8 +147,9 @@ impl Net {
 }
 
 /// How to reach a server.
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Ways {
+    pub protocol: Protocol,
     pub from: Option<SocketAddr>,
     pub keeps_alive: bool,
     /// What TLS has to have, for a server that speaks it.

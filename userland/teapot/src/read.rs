@@ -328,6 +328,7 @@ impl Reader<'_> {
         let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;
         let is_outward = |node: &&mut Node| {
             let pass = node.pass.as_ref();
+            let pass = pass.filter(|pass| pass.protocol == Protocol::Http);
             pass.is_some_and(|pass| pass.is_safe || matches!(pass.to, To::Open(_)))
         };
         let has_keys = has_keys
@@ -378,12 +379,26 @@ impl Reader<'_> {
             }
         }
         let is_made = |name: &Vec<u8>| self.caches.iter().any(|(plan, _)| plan.name == *name);
-        let missing = |zone: &&Declared| zone.kind == Use::Cache && !is_made(&zone.name);
+        let missing = |zone: &&Declared| matches!(zone.kind, Use::Cache(_)) && !is_made(&zone.name);
         if let Some(zone) = self.zones.iter().find(missing) {
             let (name, place) = (crate::log::shown(&zone.name), &self.http_end);
-            return fail(&format!(
-                "\"proxy_cache\" zone \"{name}\" is unknown{place}"
-            ));
+            let own = match zone.kind {
+                Use::Cache(Protocol::FastCgi) => "fastcgi_cache",
+                _ => "proxy_cache",
+            };
+            return fail(&format!("\"{own}\" zone \"{name}\" is unknown{place}"));
+        }
+        for node in self.nodes.iter().filter(|node| node.is_place) {
+            let settings = &node.settings;
+            let has_cache = settings
+                .fastcgi
+                .cache
+                .as_ref()
+                .is_some_and(|name| !name.0.is_empty());
+            if has_cache && settings.fastcgi.cache_key.is_none() {
+                let text = "no \"fastcgi_cache_key\" for \"fastcgi_cache\"";
+                (self.tell)(Level::Warn, &(text.to_owned() + &self.http_end));
+            }
         }
         self.name_sites();
         let furnished = self.furnish(before)?;
@@ -419,7 +434,12 @@ impl Reader<'_> {
                 let is_used = own == Some(protocol) && onward.keeps_answers();
                 (&onward.temp_path, is_used)
             });
-            for (Folder(path, is_asked), is_used) in [bodies].into_iter().chain(answers) {
+            // No request goes to these, but they are there as the directives say.
+            let others = [&settings.scgi_temp_path, &settings.uwsgi_temp_path];
+            let others = others.into_iter().flatten().map(|folder| (folder, false));
+            for (Folder(path, is_asked), is_used) in
+                [bodies].into_iter().chain(answers).chain(others)
+            {
                 if done.contains(path) || !is_asked && !is_used {
                     continue;
                 }

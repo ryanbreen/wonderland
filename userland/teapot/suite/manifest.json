@@ -1110,6 +1110,48 @@
       "fixture": "config"
     },
     {
+      "id": "fastcgi",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "fastcgi"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "fastcgi-without-a-port",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "fastcgi-without-a-port"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "fastcgi-split-in-one",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "fastcgi-split-in-one"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "unsupported-directive",
       "argv": [
         "-t",

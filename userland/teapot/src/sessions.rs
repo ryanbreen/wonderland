@@ -226,7 +226,7 @@ impl Memory {
             let size = zone.size.unwrap_or(1);
             let Some((text, key, period)) = &zone.key else {
                 memory.limits.push(None);
-                if matches!(zone.kind, Use::Servers | Use::Cache) {
+                if matches!(zone.kind, Use::Servers | Use::Cache(_)) {
                     continue;
                 }
                 let zones = before.iter().flat_map(|before| &before.zones);

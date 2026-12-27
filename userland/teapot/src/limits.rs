@@ -17,8 +17,8 @@ pub enum Use {
     Sessions,
     Requests,
     Connections,
-    /// The keys of a cache.
-    Cache,
+    /// The keys of a cache for the answers of one kind of server.
+    Cache(Protocol),
     /// What is known of the servers of a group, which has memory of its own for it.
     Servers,
 }
