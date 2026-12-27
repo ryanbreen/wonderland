@@ -73,6 +73,10 @@ pub fn shows(level: Level) -> bool {
 pub fn to_file(file: File) {
     *FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
 }
+/// Whether it goes to standard error.
+pub fn is_shown() -> bool {
+    FILE.lock().unwrap_or_else(|e| e.into_inner()).is_none()
+}
 /// Write a line. It ends with a carriage return too, because the terminal can be one that the
 /// far side has. Nothing that a server says can act on it.
 pub fn write(text: &str) {

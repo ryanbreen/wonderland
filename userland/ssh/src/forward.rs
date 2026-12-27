@@ -1,7 +1,16 @@
 //! Places at this end of forwarded connections: sockets that listen here, connections from here,
 //! and SOCKS, by which a program says itself where it wants to go.
-use crate::{log, options::Plan, place::Place, reach::family};
-use bu_ssh::{config::shown, wire::Put};
+use crate::{
+    config::Settings,
+    log,
+    options::Plan,
+    place::{Forward, Place, Way},
+    reach::family,
+};
+use bu_ssh::{
+    config::shown,
+    wire::{Fields, Put},
+};
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
     socket::{self, Kind, Setting},
@@ -31,6 +40,106 @@ fn error_text(error: &io::Error) -> String {
     bu_diag::file_error(error).to_string()
 }
 
+/// What the settings allow a forwarding, as far as they reach it. One that another process wants
+/// from a master gets no more than the settings of either allow.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Terms {
+    /// GatewayPorts: a port without an address is for everybody.
+    gateway: bool,
+    /// StreamLocalBindMask and StreamLocalBindUnlink, for a path.
+    mask: u32,
+    unlink: bool,
+    /// Each PermitRemoteOpen that says where programs of the far side can go by SOCKS. `any` is
+    /// the same as none at all.
+    open: Vec<Vec<Vec<u8>>>,
+}
+impl Terms {
+    pub fn of(settings: &Settings, one: &Forward) -> Self {
+        let here = one.way != Way::Remote;
+        let path = here && matches!(one.from, Place::Path(_));
+        let mask = u32::from_str_radix(&settings.text("streamlocalbindmask"), 8);
+        let open = settings.all("permitremoteopen");
+        let limited = !open.is_empty() && !open.iter().any(|one| one == b"any");
+        let asks = !here && one.to.is_none() && limited;
+        Self {
+            gateway: here
+                && matches!(one.from, Place::Port(None, _))
+                && settings.yes("gatewayports"),
+            mask: if path { mask.unwrap_or(0o177) } else { 0 },
+            unlink: path && settings.yes("streamlocalbindunlink"),
+            open: if asks {
+                vec![open.to_vec()]
+            } else {
+                Vec::new()
+            },
+        }
+    }
+    /// What these and others allow.
+    pub fn and(mut self, other: Self) -> Self {
+        self.gateway &= other.gateway;
+        self.mask |= other.mask;
+        self.unlink &= other.unlink;
+        for list in other.open {
+            if !self.open.contains(&list) {
+                self.open.push(list);
+            }
+        }
+        self
+    }
+    /// Whether what listens under these terms does what the others ask for. What was there before
+    /// it no longer counts.
+    pub fn fits(&self, other: &Self) -> bool {
+        (self.gateway, self.mask, &self.open) == (other.gateway, other.mask, &other.open)
+    }
+    /// Whether a program of the far side can go to a place.
+    pub fn allows(&self, to: &Place) -> bool {
+        let Place::Port(Some(host), port) = to else {
+            return false;
+        };
+        let fits = |one: &Vec<u8>| {
+            let at = one.iter().rposition(|b| *b == b':');
+            let Some(at) = at else { return one == b"any" };
+            let own = one[..at].strip_prefix(b"[");
+            let own = own.and_then(|own| own.strip_suffix(b"]"));
+            let (own, number) = (own.unwrap_or(&one[..at]), &one[at + 1..]);
+            (own == b"*" || own.eq_ignore_ascii_case(host))
+                && (number == b"*" || number == port.to_string().as_bytes())
+        };
+        self.open.iter().all(|list| list.iter().any(fits))
+    }
+    /// The same as a request to a master has it.
+    pub fn pack(&self, out: &mut Vec<u8>) {
+        out.push(self.gateway.into());
+        out.push(self.unlink.into());
+        out.number(self.mask);
+        out.number(self.open.len() as u32);
+        for list in &self.open {
+            out.number(list.len() as u32);
+            for one in list {
+                out.string(one);
+            }
+        }
+    }
+    pub fn unpack(fields: &mut Fields) -> bu_ssh::Result<Self> {
+        let (gateway, unlink) = (fields.flag()?, fields.flag()?);
+        let mask = fields.number()?;
+        let mut open = Vec::new();
+        for _ in 0..fields.number()? {
+            let mut list = Vec::new();
+            for _ in 0..fields.number()? {
+                list.push(fields.string()?.to_vec());
+            }
+            open.push(list);
+        }
+        Ok(Self {
+            gateway,
+            mask,
+            unlink,
+            open,
+        })
+    }
+}
+
 pub enum Heard {
     Tcp(TcpListener),
     Unix(UnixListener),
@@ -42,6 +151,9 @@ pub struct Ear {
     pub from: Place,
     /// Where connections go. Nothing lets each say so itself.
     pub to: Option<Place>,
+    pub terms: Terms,
+    /// The process that shares the connection and had it made, if nobody else wants it.
+    pub maker: Option<u32>,
 }
 impl AsFd for Ear {
     fn as_fd(&self) -> BorrowedFd<'_> {
@@ -102,14 +214,16 @@ pub fn wanted(to: &Place, caller: &Caller) -> (&'static str, Vec<u8>) {
 }
 
 /// Listen for a forwarding. The log says why when that cannot be, and then nothing listens.
-pub fn listen(plan: &Plan, from: &Place, to: Option<&Place>) -> Vec<Ear> {
+pub fn listen(plan: &Plan, one: &Forward, terms: &Terms) -> Vec<Ear> {
     let ear = |socket| Ear {
         socket,
-        from: from.clone(),
-        to: to.cloned(),
+        from: one.from.clone(),
+        to: one.to.clone(),
+        terms: terms.clone(),
+        maker: None,
     };
-    match from {
-        Place::Path(path) => match listen_path(plan, path) {
+    match &one.from {
+        Place::Path(path) => match listen_path(terms, path) {
             Ok(socket) => vec![ear(Heard::Unix(socket))],
             Err(error) => {
                 log::error(&format!(
@@ -122,7 +236,7 @@ pub fn listen(plan: &Plan, from: &Place, to: Option<&Place>) -> Vec<Ear> {
         },
         Place::Port(host, port) => {
             const WHO: &str = "channel_setup_fwd_listener_tcpip";
-            let addresses = match addresses(plan, host.as_deref(), *port) {
+            let addresses = match addresses(plan, terms, host.as_deref(), *port) {
                 Ok(addresses) => addresses,
                 Err(error) => {
                     let host = shown(host.as_deref().unwrap_or_default());
@@ -161,7 +275,12 @@ pub fn listen(plan: &Plan, from: &Place, to: Option<&Place>) -> Vec<Ear> {
 }
 /// The addresses for a name in -L or -D. Without one, only this machine reaches the port, unless
 /// GatewayPorts lets all others do so.
-fn addresses(plan: &Plan, host: Option<&[u8]>, port: u16) -> io::Result<Vec<SocketAddr>> {
+fn addresses(
+    plan: &Plan,
+    terms: &Terms,
+    host: Option<&[u8]>,
+    port: u16,
+) -> io::Result<Vec<SocketAddr>> {
     let both = |four: Ipv4Addr, six: Ipv6Addr| -> Vec<SocketAddr> {
         let all: [IpAddr; 2] = [four.into(), six.into()];
         let all = all.map(|ip| SocketAddr::new(ip, port));
@@ -175,7 +294,7 @@ fn addresses(plan: &Plan, host: Option<&[u8]>, port: u16) -> io::Result<Vec<Sock
     let near = || both(Ipv4Addr::LOCALHOST, Ipv6Addr::LOCALHOST);
     let all = || both(Ipv4Addr::UNSPECIFIED, Ipv6Addr::UNSPECIFIED);
     Ok(match host {
-        None if plan.settings.yes("gatewayports") => all(),
+        None if terms.gateway => all(),
         None | Some(b"localhost") => near(),
         Some(b"" | b"*") => all(),
         Some(host) => bu_inet::endpoints_of(host, port, family(plan))?,
@@ -193,18 +312,14 @@ fn listen_port(address: SocketAddr) -> io::Result<TcpListener> {
     socket.set_nonblocking(true)?;
     Ok(socket)
 }
-fn listen_path(plan: &Plan, path: &[u8]) -> io::Result<UnixListener> {
+fn listen_path(terms: &Terms, path: &[u8]) -> io::Result<UnixListener> {
     let path = Path::new(bu_sys::os_str(path));
     let old = path.symlink_metadata();
-    if plan.settings.yes("streamlocalbindunlink")
-        && old.is_ok_and(|old| old.file_type().is_socket())
-    {
+    if terms.unlink && old.is_ok_and(|old| old.file_type().is_socket()) {
         fs::remove_file(path)?;
     }
-    let mask = plan.settings.text("streamlocalbindmask");
-    let mask = u32::from_str_radix(&mask, 8).unwrap_or(0o177);
     let socket = socket::create_local()?;
-    let before = bu_sys::replace_umask(mask);
+    let before = bu_sys::replace_umask(terms.mask);
     let made = socket::bind_local(socket.as_fd(), path);
     bu_sys::replace_umask(before);
     made?;

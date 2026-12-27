@@ -143,6 +143,15 @@ Lines before the first Host or Match are for every host. After one, they are for
 - **`VersionAddendum`**\
   Text that ssh adds to its name for the server.
 
+- **`ControlMaster`**\
+  yes is `-M`, and ask is `-MM`: let others share this connection. auto: use the connection that is there, or be the first to make one for others. autoask is the same, and asks as ask does. [ssh(1)](ssh.md) describes them under Shared connections.
+
+- **`ControlPath`**\
+  The socket of a shared connection, or none. It needs a name of its own for each server and user, such as `~/.ssh/%C`.
+
+- **`ControlPersist`**\
+  With ControlMaster, keep the connection in the background after the first session. yes or 0 keeps it until ssh `-O` exit, and a TIME until nobody has used it for so long.
+
 ## Trust in hosts
 
 - **`StrictHostKeyChecking`**\
@@ -265,6 +274,9 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
 - **`EscapeChar`**\
   The key that starts an escape: a character, ^ and a letter, or none. It is \~ otherwise.
 
+- **`ObscureKeystrokeTiming`**\
+  yes, the usual value, hides the rhythm of your typing from whoever sees the packets. In a session with a terminal, keys go out at a steady beat, about every 20 milliseconds, with messages of the same length between them and for 1 to 2.5 seconds after the last one. interval:80 makes that 80 milliseconds, and no sends each key as you type it. See [Limits](#limits).
+
 - **`EnableEscapeCommandline`**\
   yes: \~C opens a line for commands.
 
@@ -353,14 +365,13 @@ They count in CertificateFile, ControlPath, IdentityAgent, IdentityFile, Include
 
 ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With another value than no, none, or their usual one, ssh says so and does not connect:
 
-- AddKeysToAgent, CanonicalizeHostname, CheckHostIP, ControlMaster, GSSAPIKeyExchange, HostbasedAuthentication, KnownHostsCommand, LogVerbose, ObscureKeystrokeTiming, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, Tunnel, VerifyHostKeyDNS, and VisualHostKey
+- AddKeysToAgent, CanonicalizeHostname, CheckHostIP, GSSAPIKeyExchange, HostbasedAuthentication, KnownHostsCommand, LogVerbose, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, Tunnel, VerifyHostKeyDNS, and VisualHostKey
 - PubkeyAuthentication host-bound. A login never names the key of the host, which the agent needs for keys that `ssh-add -h` limits to some hosts. The original logs in without that when the server does not know such logins, and says nothing.
-- ControlPath, when an ssh of OpenSSH listens there
 - ForwardX11, when DISPLAY has a value
 
-These only shape one of them, or a login with Kerberos, and change nothing: CanonicalDomains, CanonicalizeFallbackLocal, CanonicalizeMaxDots, CanonicalizePermittedCNAMEs, ControlPersist, EnableSSHKeysign, ForwardX11Timeout, ForwardX11Trusted, the other keywords that start with GSSAPI, HostbasedAcceptedAlgorithms, SyslogFacility, TunnelDevice, and XAuthLocation. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
+These only shape one of them, or a login with Kerberos, and change nothing: CanonicalDomains, CanonicalizeFallbackLocal, CanonicalizeMaxDots, CanonicalizePermittedCNAMEs, EnableSSHKeysign, ForwardX11Timeout, ForwardX11Trusted, the other keywords that start with GSSAPI, HostbasedAcceptedAlgorithms, SyslogFacility, TunnelDevice, and XAuthLocation. GSSAPIAuthentication yes, which Debian's `/etc/ssh/ssh_config` has, leaves the other logins as they are.
 
-ObscureKeystrokeTiming is no here, and yes in the original: ssh sends each key as you type it, and someone who sees the packets can learn the rhythm of your typing.
+ObscureKeystrokeTiming sends a request that no server knows in place of a key, and the server says no to it, as RFC 4254 asks of it. A server that hangs up at such a request needs no here. The length of a message still tells a key with several bytes, such as an arrow, from a letter, and with Compression it can tell a key from what stands in its place. More than 64 bytes at once, as from a paste, go out without all this.
 
 Match version compares with the name of this ssh, and not with one that starts with OpenSSH.
 

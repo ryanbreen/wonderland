@@ -21,7 +21,10 @@ use std::{
 /// What to do.
 pub enum Request {
     Help,
-    Version,
+    /// The version, on standard output for --version and on standard error for -V.
+    Version {
+        usual: bool,
+    },
     /// -Q, with the kind of the names.
     Names(Vec<u8>),
     /// -G.
@@ -43,6 +46,8 @@ pub struct Plan {
     pub handed: Vec<OsString>,
     /// The hosts in between are from the command line.
     pub led: bool,
+    /// What -O asks of the master of a shared connection.
+    pub order: Option<String>,
 }
 /// Why nothing runs: the status, after any text went to standard error.
 pub struct Exit(pub u8);
@@ -83,6 +88,7 @@ struct Line<'a> {
     level: u32,
     quiet: bool,
     masters: u32,
+    order: Option<String>,
     straight: Option<(Vec<u8>, u16)>,
     /// Options that this ssh does not have.
     refused: Option<String>,
@@ -93,13 +99,13 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
     let words: Vec<Vec<u8>> = argv.map(OsStringExt::into_vec).collect();
     match words.first().map(|word| &word[..]) {
         Some(b"--help") => return Ok(Request::Help),
-        Some(b"--version") => return Ok(Request::Version),
+        Some(b"--version") => return Ok(Request::Version { usual: true }),
         _ => {}
     }
     let mut facts = facts();
     let split = split(&words)?;
     let Some(split) = split else {
-        return Ok(Request::Version);
+        return Ok(Request::Version { usual: false });
     };
     if let Some(target) = &split.target {
         facts.host = target.host.clone();
@@ -115,6 +121,7 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         level: 0,
         quiet: false,
         masters: 0,
+        order: None,
         straight: None,
         refused: None,
         terminals: 0,
@@ -194,6 +201,7 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         handed.push(format!("-{}", "v".repeat(level.min(3) as usize)).into());
     }
     let (show, refused, straight) = (line.show, line.refused.take(), line.straight.take());
+    let order = line.order.take();
     let settings = std::mem::take(&mut line.reader.settings);
     drop(line);
     let mut plan = Box::new(Plan {
@@ -205,12 +213,13 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         straight,
         handed,
         led,
+        order,
     });
     plan.settle()?;
     if let Some(what) = refused.filter(|_| !show) {
         return Err(fail(&format!("ssh: {what}")));
     }
-    if plan.lost {
+    if plan.lost && plan.order.is_none() {
         log::info("Pseudo-terminal will not be allocated because stdin is not a terminal.");
     }
     if show {
@@ -430,15 +439,13 @@ impl Line<'_> {
                 }
             }
             b'l' => settings.fill("user", text),
-            b'O' => {
-                let known = [
-                    "check", "forward", "cancel", "proxy", "stop", "exit", "conninfo", "channels",
-                ];
-                if !known.contains(&&*shown) {
-                    return Err(fail("Invalid multiplex command."));
+            b'O' => match &*shown {
+                "check" | "forward" | "cancel" | "stop" | "exit" => self.order = Some(shown),
+                "proxy" => {
+                    self.refused = Some("-O proxy is not supported: use -S without -O".into());
                 }
-                self.refused = refuse("connections are not shared");
-            }
+                _ => return Err(fail("Invalid multiplex command.")),
+            },
             b'o' => {
                 if !self.reader.option(text) {
                     return Err(Exit(255));
@@ -694,11 +701,6 @@ impl Plan {
                 "VisualHostKey",
                 "keys are shown by their fingerprints",
             ),
-            (
-                "obscurekeystroketiming",
-                "ObscureKeystrokeTiming",
-                "keys go out as they come",
-            ),
             ("tunnel", "Tunnel", "use -L, -R, or -D"),
             ("addkeystoagent", "AddKeysToAgent", "use ssh-add"),
         ] {
@@ -712,18 +714,6 @@ impl Plan {
                 "PubkeyAuthentication host-bound",
                 "logins do not name the key of the host",
             );
-        }
-        if settings.word("controlmaster") != b"false" {
-            return no("ControlMaster", "connections are not shared");
-        }
-        if let Some(path) = settings.some("controlpath") {
-            // Without anyone who listens there, the original makes a connection of its own too.
-            if Path::new(bu_sys::os_str(path)).exists() {
-                return no(
-                    "ControlPath",
-                    "connections are not shared, and there is one",
-                );
-            }
         }
         for (name, shown, why) in [
             (

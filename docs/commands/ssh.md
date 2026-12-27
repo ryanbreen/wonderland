@@ -4,15 +4,15 @@
 
 Log in on another computer, and run commands there.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 19 of its [21 test cases](../../userland/ssh/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 20 of its [21 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
-> **What's missing:** Several sessions over one shared connection, security keys, X11 forwarding, tunnels, and keys with a passphrase in OpenSSH's own format, unless the agent has them. [Limits](#limits) has more.
+> **What's missing:** Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
 
 > [!WARNING]
 > This client has had no outside audit. Do not rely on it to protect secrets.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -46,13 +46,22 @@ Pack a folder there and unpack it here.
 ssh web.example.com 'tar cz logs' | tar xz
 ```
 
+Log in once, run two commands over the same connection, and end it.
+
+```sh
+ssh -M -S ~/.ssh/%C -f -N web.example.com
+ssh -S ~/.ssh/%C web.example.com uptime
+ssh -S ~/.ssh/%C web.example.com 'df -h /'
+ssh -S ~/.ssh/%C -O exit web.example.com
+```
+
 ## Usage
 
 ```
 ssh [-46AaCfGgkNnqsTtVvx] [-B INTERFACE] [-b ADDRESS] [-c CIPHERS] [-D LISTEN]
     [-E FILE] [-e KEY] [-F FILE] [-i FILE] [-J HOSTS] [-L FORWARD] [-l USER]
-    [-m MACS] [-o KEYWORD=VALUE] [-P TAG] [-p PORT] [-R FORWARD] [-S PATH] [-W HOST:PORT]
-    [USER@]HOST [COMMAND [ARGUMENT...]]
+    [-m MACS] [-o KEYWORD=VALUE] [-O REQUEST] [-P TAG] [-p PORT] [-R FORWARD]
+    [-S PATH] [-W HOST:PORT] [USER@]HOST [COMMAND [ARGUMENT...]]
 ```
 
 ssh connects to an SSH server, checks that it is the one you know, and logs you in. Without a COMMAND you get your shell there, with a terminal. With one, that command runs, and its input, output, and errors are those of ssh. All of it is encrypted.
@@ -113,6 +122,22 @@ With a terminal, ssh reads some keys itself: \~ as the first key in a line, and 
 - **`~~`**\
   Send one \~.
 
+### Shared connections
+
+Several runs of ssh can share one connection. Only the first one logs in, and the others begin at once. `-M` makes ssh a master, which listens at the socket of `-S` or ControlPath. Another ssh with the same path uses its connection, and makes one of its own when no master is there. With ControlMaster auto in [ssh\_config(5)](ssh_config.5.md), each ssh does what is right by itself, and with ControlPersist the connection stays in the background after the first session.
+
+Whoever can use the socket can act as you on the server, without a login. Only you can connect to it. Put it in a folder that nobody else can write to, with %C in its name, so that each server and user has one of its own.
+
+A master goes on until the last session that shares its connection has ended. In a shared session, \~. ends that session alone, and \~C, \~v, \~V, \~&, and \~^Z do nothing.
+
+A session lets programs on the server reach an agent only when its own command says so, with `-A` or ForwardAgent, and the master has one. It is the agent of the master.
+
+`-L`, `-R`, and `-D` of a shared session, and of `-O` forward, are the work of the master, and stay when the session ends. If the master cannot do one of those of a session, it ends the others that it began for that session. Then ssh makes a connection of its own and tries all of them there, and ExitOnForwardFailure decides what a second failure means.
+
+`-O` forward makes no connection. When the master cannot do one of its forwardings, ssh ends with status 255. Those that came before it stay, and those after it are not tried.
+
+An ssh that ControlPersist, or `-f` with `-N`, keeps in the background writes no more to the standard error, except with `-v`. A program that reads the standard error of ssh `-v` to its end then waits for the end of that ssh too. `-E` avoids that.
+
 ### Forwarding
 
 `-L`, `-R`, and `-D` let programs reach places through the connection. A FORWARD names where to listen, and then the place to connect to:
@@ -162,7 +187,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Read FILE in place of `~/.ssh/config` and `/etc/ssh/ssh_config`. none reads no file.
 
 - **`-f`**\
-  Go to the background once you are logged in and `-L` and `-D` listen. ssh waits for the server's answer about `-R` too when ExitOnForwardFailure is yes. `-f` means `-n` too, and needs a command or `-N`.
+  Go to the background once you are logged in and `-L` and `-D` listen. ssh waits for the server's answer about `-R` too with `-N`, and when ExitOnForwardFailure is yes. `-f` means `-n` too, and needs a command or `-N`.
 
 - **`-G`**\
   Show the settings that count for HOST, and do not connect.
@@ -185,6 +210,9 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
 - **`-l USER`**\
   Log in as USER.
 
+- **`-M`**\
+  Let others share this connection, by the socket of `-S` or ControlPath. With `-MM`, the program of `SSH_ASKPASS` asks you about each session, each forwarding, and `-O` stop and exit. As in the original, `-O` cancel ends a forwarding without a question.
+
 - **`-m MACS`**\
   The message authentication codes to offer, with commas between them.
 
@@ -193,6 +221,24 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
 
 - **`-n`**\
   Read nothing from the standard input. ssh in the background needs it. `-W` reads it all the same.
+
+- **`-O REQUEST`**\
+  Ask something of the master at the socket, and end:
+
+  - **`check`**\
+    Is it there? ssh shows its process ID.
+
+  - **`forward`**\
+    Forward what `-L`, `-R`, and `-D` say from now on. The port that a server picks for `-R` goes to the standard output.
+
+  - **`cancel`**\
+    End the forwardings that `-L`, `-R`, and `-D` say. Connections that they have already made go on.
+
+  - **`stop`**\
+    Let no more sessions share the connection, and end after the last one.
+
+  - **`exit`**\
+    End the connection and all of its sessions.
 
 - **`-o KEYWORD=VALUE`**\
   Set what a line of the configuration file sets. It counts before the files.
@@ -213,7 +259,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Listen on the server, and connect from here. With port 0 the server picks one, and ssh shows it. With \[ADDRESS:]PORT alone, programs there can connect to any place with SOCKS.
 
 - **`-S PATH`**\
-  Like ControlPath. As connections are not shared, it does nothing while nobody listens at PATH.
+  The socket of a shared connection, like ControlPath. none shares nothing.
 
 - **`-s`**\
   COMMAND is the name of a subsystem of the server, such as sftp.
@@ -225,7 +271,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Ask for a terminal for a COMMAND too. With `-tt`, also when the standard input is none.
 
 - **`-V`**, **`--version`**\
-  Show the version.
+  Show the version. As in the original, `-V` writes it to standard error.
 
 - **`-v`**\
   Show what ssh does. Up to three of them show more.
@@ -238,6 +284,12 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
 
 - **`--help`**\
   Show a summary of the options.
+
+## Keys with a passphrase
+
+ssh asks for the passphrase of a key only when the server accepts that key, and up to NumberOfPasswordPrompts times. BatchMode never asks. Then the next key has its turn.
+
+A key that begins with BEGIN OPENSSH PRIVATE KEY, as ssh-keygen writes it, needs one more program: bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. It makes the secret that opens the key out of the passphrase. ssh looks for it in the folders of PATH. It passes over a folder that is not named from / on, and a program that someone other than you and root owns or can replace. When there is none, ssh says so and goes on with the next key. Keys without a passphrase, keys in PEM and PKCS#8 with one, the agent, and passwords do not need it.
 
 ## Exit status
 
@@ -257,6 +309,9 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 - **`SHELL`**\
   The shell that runs ProxyCommand, LocalCommand, and Match exec.
 
+- **`PATH`**\
+  The folders where ssh looks for bcrypt-pbkdf. See Keys with a passphrase.
+
 ## Files
 
 - **`~/.ssh/config`**, **`/etc/ssh/ssh_config`**\
@@ -272,13 +327,12 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 
 This is missing. Each of these options ends ssh with an error that says so.
 
-- Shared connections: `-M` and `-O`, and a ControlPath at which another ssh listens. Each ssh makes a connection of its own.
+- `-O` proxy
 - `-X` and `-Y`, when DISPLAY has a value. Without a display they do nothing, as with the original.
 - Logins with Kerberos (`-K`), keys of a token or a smart card (`-I`), tunnels (`-w`), and messages for the system log (`-y`).
 
 These are missing too:
 
-- A key with a passphrase in the format of OpenSSH, which begins with BEGIN OPENSSH PRIVATE KEY. ssh says so and goes on with the next key. An agent can hold it, or `ssh-keygen -p -m PEM -f FILE` of OpenSSH writes it in a form that ssh reads. Keys of that format without a passphrase work, and so do keys in PEM and PKCS#8 with one.
 - Keys of security devices (ed25519-sk and ecdsa-sk).
 - Keys that `ssh-add -h` of OpenSSH limits to some hosts. ssh does not tell the agent which host it is connected to, so the agent refuses to sign.
 - Algorithms with SHA-1, MD5, 3DES, CBC, or UMAC, the key exchange sntrup761x25519, and the groups 16 and 18 of Diffie-Hellman. `-Q` lists those that ssh has. A list with some that it lacks counts without them, and one with no other is an error.
@@ -287,16 +341,26 @@ These are missing too:
 
 It differs from the original here:
 
+- A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh-keygen `-a`) is refused. The usual number is 24.
+- This ssh and the one of OpenSSH cannot share a connection with each other. When the other one listens at the socket, ssh says so and makes a connection of its own.
+- With ControlMaster auto, the original deletes a file that is where the socket should be, whatever it is. ssh deletes only a socket at which nobody listens.
+- A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.
+- A forwarding on a shared connection gets no more than the command that asks for it and the master both allow, by PermitRemoteOpen, GatewayPorts, StreamLocalBindMask, and StreamLocalBindUnlink. With the original, only what the master allows counts.
+- When the master cannot do all that a session wants, and ssh makes a connection of its own, the master ends the forwardings that it had begun for that session. The original leaves them there, and those with a fixed port are in the way of the same ones on the new connection.
+- `-O` forward stops at the first forwarding that fails. The original tries the rest too.
+- A master that went on although the host had another key than the known one (StrictHostKeyChecking no) gives a session only to a command that says no too. Others make connections of their own, which check the host. The original gives a session to each.
+- With ControlPersist, and with `-f` and `-N`, ssh waits for the answers to `-R` before it goes to the background, so that you see which port the server picked, or that it refused. The original does that only with ExitOnForwardFailure yes.
 - `-v` shows fewer lines, and \~# fewer facts about each connection.
 - An ssh:// address can have an IPv6 address in brackets, which the original refuses.
 - When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it has, as if that were all, and the command on the server can take a part of a file for the whole.
 - A name of a user with a \$ is an error. In a ProxyCommand, a LocalCommand, or a Match exec with %r, your shell would expand it, and someone who gives you an address could add options with it.
 - A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
 - `-G` shows a list of algorithms without those that ssh lacks.
+- A program that reads nothing for 10 minutes from a forwarded connection that the server has closed loses the rest. The original waits without an end.
 
 ### Two programs and one known\_hosts
 
-Each ssh of Wonderland waits for the others before it changes the file. Other programs, such as the ssh of OpenSSH, do not wait. When one of them changes the file at the same moment, this can happen:
+Each ssh of Wonderland waits for the others before it changes the file, if the file system has locks. Some do not, such as some network file systems. There, no ssh waits. Other programs, such as the ssh of OpenSSH, never wait. When one that does not wait changes the file at the same moment, this can happen:
 
 - Both add a host. Both lines are there, because ssh adds its line in one write at the end of the file. When both add the same host, it is there twice, which does no harm.
 - UpdateHostKeys takes out a key that the server has no more. For that, ssh writes a new file and puts it in the place of the old one. If the old one has changed by then, ssh leaves it as it is. A line that comes in the instant after this last look is lost, and the other program asks about its host again.

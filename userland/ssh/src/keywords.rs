@@ -196,7 +196,7 @@ pub const TABLE: &[Row] = &[
     row("serveralivecountmax", Number, "3"),
     row("serveraliveinterval", Time("0"), "0"),
     row("requiredrsasize", Number, "1024"),
-    row("obscurekeystroketiming", Own, "no"),
+    row("obscurekeystroketiming", Own, "yes"),
     row("bindaddress", Text, ""),
     row("bindinterface", Text, ""),
     row("ciphers", List(&Family::CIPHER, "SSH2 cipher spec"), ""),
@@ -586,7 +586,10 @@ fn own(name: &str, word: &[u8], shown: &str, lower: &str) -> Result<Vec<u8>, Str
                     .parse::<u32>()
                     .ok()
                     .filter(|time| (1..=1000).contains(time));
-                time.ok_or_else(bad)?.to_string().into_bytes()
+                match time.ok_or_else(bad)? {
+                    crate::veil::USUAL => "yes".into(),
+                    time => time.to_string().into_bytes(),
+                }
             }
         },
         "hostkeyalias" => lower.into(),

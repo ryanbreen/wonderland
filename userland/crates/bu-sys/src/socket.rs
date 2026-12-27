@@ -138,7 +138,7 @@ pub fn create_local() -> io::Result<OwnedFd> {
 }
 /// AF_UNIX, and the room for a path in its address (unix(7)).
 const LOCAL: i32 = 1;
-const PATH: usize = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+pub const PATH: usize = if cfg!(any(target_os = "linux", target_os = "breenix")) {
     108
 } else {
     104
@@ -172,6 +172,48 @@ pub fn connect_local(fd: BorrowedFd<'_>, path: &Path) -> io::Result<()> {
     let (bytes, size) = local(path)?;
     // SAFETY: the address is initialized and live for the call, which reads `size` bytes of it.
     checked(unsafe { connect(fd.as_raw_fd(), bytes.as_ptr(), size) })
+}
+
+/// The user of the process that made the other end of a local socket (unix(7), and getpeereid(3)
+/// of macOS and FreeBSD).
+pub fn peer_user(fd: BorrowedFd<'_>) -> io::Result<u32> {
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    {
+        // SAFETY: the signature follows getsockopt(2).
+        unsafe extern "C" {
+            fn getsockopt(
+                fd: i32,
+                level: i32,
+                option: i32,
+                value: *mut c_void,
+                len: *mut u32,
+            ) -> i32;
+        }
+        const SOL_SOCKET: i32 = 1;
+        const SO_PEERCRED: i32 = 17;
+        // struct ucred: the process, the user, and the group.
+        let mut who = [0u32; 3];
+        let mut len = size_of_val(&who) as u32;
+        let at = who.as_mut_ptr().cast();
+        // SAFETY: the kernel writes up to `len` bytes to the live array, which has as many, and
+        // the length to the live integer. Any bytes are integers.
+        checked(unsafe { getsockopt(fd.as_raw_fd(), SOL_SOCKET, SO_PEERCRED, at, &mut len) })?;
+        match len as usize == size_of_val(&who) {
+            true => Ok(who[1]),
+            false => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+    {
+        // SAFETY: the signature follows getpeereid(3).
+        unsafe extern "C" {
+            fn getpeereid(fd: i32, user: *mut u32, group: *mut u32) -> i32;
+        }
+        let (mut user, mut group) = (0, 0);
+        // SAFETY: the call writes one integer to each of the two live ones.
+        checked(unsafe { getpeereid(fd.as_raw_fd(), &mut user, &mut group) })?;
+        Ok(user)
+    }
 }
 
 /// Set an option that takes an integer.
@@ -306,9 +348,9 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
             except: *mut [u32; 32],
             time: *mut [i64; 2],
         ) -> i32;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "breenix"))]
         fn ioctl(fd: i32, request: usize, ...) -> i32;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
         fn ioctl(fd: i32, request: u64, ...) -> i32;
     }
     // poll(2) of macOS says nothing about urgent data. An fd_set has 1024 bits, and on a

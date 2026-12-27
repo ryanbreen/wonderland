@@ -231,7 +231,7 @@ pub fn sockets(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
         list.extend(netlink(net)?)
     }
     if wanted.kinds & PACKET != 0 {
-        let found = if net.netlink() {
+        let found = if net.answers(Netlink::SockDiag) {
             packets(net).ok()
         } else {
             None
@@ -242,7 +242,7 @@ pub fn sockets(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
         })
     }
     if wanted.kinds & UNIX != 0 {
-        let found = if net.netlink() {
+        let found = if net.answers(Netlink::SockDiag) {
             unix(net, wanted).ok()
         } else {
             None
@@ -259,7 +259,7 @@ pub fn sockets(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
             if !wanted.has(kind) {
                 continue;
             }
-            let found = if net.netlink() {
+            let found = if net.answers(Netlink::SockDiag) {
                 match inet(net, wanted, kind, family) {
                     Err(e) if wanted.whole => return Err(e),
                     found => found.ok().flatten(),
@@ -273,7 +273,7 @@ pub fn sockets(net: &mut Net, wanted: &Wanted) -> Result<Vec<Socket>> {
             })
         }
     }
-    if net.netlink() {
+    if net.answers(Netlink::SockDiag) {
         for kind in [Kind::Dccp, Kind::Sctp] {
             list.extend(others(net, wanted, kind)?)
         }

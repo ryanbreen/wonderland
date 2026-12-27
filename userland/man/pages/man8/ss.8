@@ -198,7 +198,7 @@ exclude syn\-recv, exclude bucket, and state big leave out every connection in t
 state SYN\-RECV, so \-K spares it. The original lists it all the same.
 .SH HOSTS
 On Linux ss asks the kernel over sock_diag(7). Packet and netlink sockets come
-from proc(5) there too. Breenix has no netlink, so there ss reads the tables of
+from proc(5) there too. Breenix has no sock_diag, so there ss reads the tables of
 proc(5) for every kind. They don't hold the details that \-m, \-i, \-\-tos,
 \-\-cgroup, and \-\-inet\-sockopt show, the queue of a listening socket, or
 the other end of a Unix socket, and ss leaves those out or shows 0. They have no

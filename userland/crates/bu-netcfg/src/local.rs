@@ -21,7 +21,7 @@ pub fn broken_names(net: &mut Net) -> HashMap<u64, usize> {
     // unix_diag_req: every state, and only the names.
     const BY_FAMILY: u16 = 20;
     const NAMES: u32 = 1;
-    if net.fixture() || !net.netlink() {
+    if net.fixture() || !net.answers(Netlink::SockDiag) {
         return HashMap::new();
     }
     let mut header = vec![1, 0, 0, 0];

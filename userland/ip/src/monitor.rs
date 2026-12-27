@@ -145,6 +145,8 @@ impl Ip<'_> {
                 groups.retain(|&g| g < RECENT);
                 self.net.listen(Netlink::Route, &groups)?
             }
+            // Breenix tells nobody of a change.
+            Err(e) if e.raw_os_error() == Some(95) => return Err(unsupported()),
             other => other?,
         };
         if everywhere {
