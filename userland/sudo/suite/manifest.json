@@ -181,7 +181,7 @@
       "argv": [
         "-D",
         "/",
-        "true"
+        "/usr/bin/true"
       ],
       "source": "gnu",
       "env": {
@@ -193,7 +193,7 @@
       "argv": [
         "-R",
         "/",
-        "true"
+        "/usr/bin/true"
       ],
       "source": "gnu",
       "env": {

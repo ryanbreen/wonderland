@@ -1,0 +1,29 @@
+let file = "first last", none = [], bad = "a[$(echo RAN >&2)0]", size = bad + "K", all = [bad], sum = "1+2", name = "Alice"
+echo "$(echo one word)" file=$file && printf '<%s>' $file && echo
+printf 'b\na\n' > data
+sort >| $none data && echo $(echo never)
+cat data
+false && echo $(echo never) ${readFile("gone")}; echo skipped
+[[ -f gone ]] && echo ${readFile("gone")}
+echo ${sum:-0} $((sum * 2))
+[[ $sum  -eq 3 ]] && echo never
+[[ ${size%K} -gt 100 ]] && echo never
+[[ 3 -eq  $bad ]] || echo never
+echo ${#bad}; echo $((all + 1))
+echo ${file: -$bad}
+[[ -n x ]] && [ -v "$bad" ] && echo never
+echo "$(echo x)" "user[$name]" $((${#name} + 1)) ${name:1:2}
+let key = "value"
+eval 'key=$key; export key'
+print(env("key"))
+let answer = "y", own = "old"
+printf 'n\n' > no
+read -p 'Delete (y/n)? ' answer < no; [[ $answer == y ]] && echo never; echo $answer
+read own < no
+echo $own
+let dir = ""
+echo a; : ${dir:=/none}; echo $dir/bi*
+let secret = "SEC" + "RET"
+cat <<< $secret; case $BASH_EXECUTION_STRING in *SEC[R]ET*) echo never;; *cat*) echo hidden;; esac
+let big = "x".repeat(300000)
+wc -c <<< $big

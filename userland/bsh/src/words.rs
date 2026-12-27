@@ -18,6 +18,8 @@ pub enum Part {
     Values(Vec<Bytes>),
     /// A part that sh reads, such as `$(date)`, and whether it is in quotes.
     Output(Bytes, bool),
+    /// An expression of JavaScript, such as that of `${pkg.name}`.
+    Script(Bytes),
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -122,8 +124,8 @@ impl Word {
                         keeps = true;
                     }
                 }
-                // `Shell::prepare` has put values in its place.
-                Part::Output(source, _) => now.add(source, true),
+                // `Shell::fill` and `Shell::prepare` have put values in their place.
+                Part::Output(source, _) | Part::Script(source) => now.add(source, true),
             }
         }
         done.push(now);
@@ -207,7 +209,7 @@ enum Token {
 
 const BLANKS: &[u8] = b" \t\n";
 /// What ends a word outside quotes.
-const SIGNS: &[u8] = b" \t\n;&|<>()";
+pub const SIGNS: &[u8] = b" \t\n;&|<>()";
 
 /// Whether a byte can be in the name of a user, or in a place such as `~+` and `~-`.
 fn is_of_user(b: &u8) -> bool {
@@ -217,7 +219,7 @@ pub fn is_name(text: &[u8]) -> bool {
     let starts = |b: &u8| b.is_ascii_alphabetic() || *b == b'_';
     text.first().is_some_and(starts) && text.iter().all(|b| starts(b) || b.is_ascii_digit())
 }
-fn name_length(text: &[u8]) -> usize {
+pub fn name_length(text: &[u8]) -> usize {
     let len = text
         .iter()
         .position(|b| !b.is_ascii_alphanumeric() && *b != b'_')
@@ -229,8 +231,11 @@ fn name_length(text: &[u8]) -> usize {
     }
 }
 
+/// The length of the expression of JavaScript that a text after `${` starts with, if it does.
+pub type Expression<'a> = dyn Fn(&[u8]) -> Option<usize> + 'a;
+
 #[derive(Default)]
-struct Lexer {
+struct Lexer<'a> {
     tokens: VecDeque<(Token, Range<usize>)>,
     word: Option<Word>,
     start: usize,
@@ -241,6 +246,8 @@ struct Lexer {
     outputs: bool,
     /// Whether a newline ends a command. In a template it is a blank.
     lines: bool,
+    /// Finds the expressions of JavaScript in `${...}`, where a line can have them.
+    script: Option<&'a Expression<'a>>,
 }
 
 /// Where a part such as `$(date)` ends that begins at a place: at the first `close` after which
@@ -250,11 +257,12 @@ fn end_of_output(s: &[u8], start: usize, close: u8) -> Option<usize> {
     ends.find(|at| !shape(&s[start..=*at]).open)
 }
 
-impl Lexer {
-    fn new(outputs: bool, lines: bool) -> Self {
+impl<'a> Lexer<'a> {
+    fn new(outputs: bool, lines: bool, script: Option<&'a Expression<'a>>) -> Self {
         Self {
             outputs,
             lines,
+            script,
             ..Self::default()
         }
     }
@@ -440,6 +448,11 @@ impl Lexer {
         let rest = &s[i + 1..];
         let (name, end) = match rest.first() {
             Some(b'{') => {
+                if let Some(len) = self.script.and_then(|own| own(&rest[1..])) {
+                    let part = Part::Script(rest[1..=len].to_vec());
+                    self.word(i).parts.push(part);
+                    return Ok(i + len + 3);
+                }
                 let len = name_length(&rest[1..]);
                 if len == 0 || rest.get(len + 1) != Some(&b'}') {
                     if self.outputs {
@@ -508,36 +521,86 @@ pub fn parse(
     pieces: Vec<Piece>,
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
 ) -> Result<Vec<Pipeline>, Stop> {
-    parse_all(pieces, alias, Lexer::new(false, false))
+    parse_all(pieces, alias, Lexer::new(false, false, None))
 }
 /// The same for a text whose lines are commands of their own.
 pub fn parse_lines(
     text: &[u8],
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
+    script: &Expression,
 ) -> Result<Vec<Pipeline>, Stop> {
-    parse_all(vec![Piece::Text(text)], alias, Lexer::new(false, true))
+    let lexer = Lexer::new(false, true, Some(script));
+    parse_all(vec![Piece::Text(text)], alias, lexer)
 }
 /// The same for a text whose words can have parts that sh reads, such as `$(date)`. It is one for
-/// this shell if `changes` says so of the first word of some pipeline.
+/// this shell if `changes` says so of the first word of some pipeline. It is one too if a pipeline
+/// after the first has an expression of JavaScript, which must not run before its turn, this shell
+/// `runs` all of the commands, and no operator such as `${name:=text}` can need one sh for all.
 pub fn parse_own(
     line: &[u8],
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
     changes: &dyn Fn(&[u8]) -> bool,
+    runs: &dyn Fn(&[u8]) -> bool,
+    script: &Expression,
 ) -> Option<Vec<Pipeline>> {
-    let list = parse_all(vec![Piece::Text(line)], alias, Lexer::new(true, true)).ok()?;
+    let lexer = Lexer::new(true, true, Some(script));
+    let list = parse_all(vec![Piece::Text(line)], alias, lexer).ok()?;
     let own = |pipeline: &Pipeline| {
         let first = pipeline.commands.first();
         let first = first.and_then(|command| command.words.first());
         first.and_then(Word::plain).is_some_and(changes)
     };
-    list.iter().any(own).then_some(list)
+    let waits = |pipeline: &Pipeline| {
+        let commands = pipeline.commands.iter();
+        let words = commands.flat_map(|own| {
+            own.words
+                .iter()
+                .chain(own.redirects.iter().map(|own| &own.to))
+        });
+        words
+            .flat_map(|word| &word.parts)
+            .any(|part| matches!(part, Part::Script(_)))
+    };
+    let all = || {
+        let mut commands = list.iter().flat_map(|own| &own.commands);
+        let plain = |own: &Command| own.words.first().and_then(Word::plain).is_some_and(runs);
+        commands.all(plain)
+            && !list.iter().any(|own| own.background)
+            && !outputs(&list).any(is_operator)
+    };
+    let own = list.iter().any(own) || list.iter().skip(1).any(waits) && all();
+    own.then_some(list)
+}
+/// The parts of a list that sh reads.
+fn outputs(list: &[Pipeline]) -> impl Iterator<Item = &[u8]> {
+    let commands = list.iter().flat_map(|own| &own.commands);
+    let words = commands.flat_map(|own| {
+        let files = own.redirects.iter().map(|own| &own.to);
+        own.words.iter().chain(files)
+    });
+    words.flat_map(|word| &word.parts).filter_map(|part| {
+        let Part::Output(source, _) = part else {
+            return None;
+        };
+        Some(&source[..])
+    })
+}
+/// Whether a part can change the sh that reads it, which no part such as `$(date)` does.
+fn is_operator(source: &[u8]) -> bool {
+    source.starts_with(b"${") || source.starts_with(b"$((")
+}
+/// A part that gives a variable a value. Each part has an sh of its own, so the rest of the list
+/// would not see it.
+pub fn loses(list: &[Pipeline]) -> Option<&[u8]> {
+    let sets = |own: &&[u8]| !crate::sh::read(own, &mut |_| None).sets.is_empty();
+    outputs(list).filter(|own| is_operator(own)).find(sets)
 }
 fn parse_all(
     pieces: Vec<Piece>,
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
     mut lexer: Lexer,
 ) -> Result<Vec<Pipeline>, Stop> {
-    let (outputs, lines) = (lexer.outputs, lexer.lines);
+    let (outputs, lines, script) = (lexer.outputs, lexer.lines, lexer.script);
     let mut end = 0;
     for piece in pieces {
         match piece {
@@ -565,7 +628,7 @@ fn parse_all(
                     let known = plain.is_empty() || used.iter().any(|name: &Bytes| name == plain);
                     if let Some(text) = alias(plain).filter(|_| !known) {
                         let used = [&used[..], &[plain.to_vec()]].concat();
-                        let mut lexer = Lexer::new(outputs, lines);
+                        let mut lexer = Lexer::new(outputs, lines, script);
                         lexer.text(&text)?;
                         for (token, _) in lexer.finish(text.len())?.into_iter().rev() {
                             tokens.push_front((token, place.clone(), used.clone()));
@@ -766,12 +829,14 @@ enum Open {
 
 /// The line that ends a here-document.
 #[derive(Default)]
-struct Mark {
+pub struct Mark {
     text: Bytes,
     /// Whether tabs before it do not count.
     tabs: bool,
     /// With a quote in it, a backslash in the here-document is one like any other byte.
-    quoted: bool,
+    pub quoted: bool,
+    /// Whether it starts like a name or with a quote.
+    named: bool,
 }
 
 /// What a text of sh looks like from outside.
@@ -786,6 +851,68 @@ pub struct Shape {
 /// See whether a text of sh is whole. Whoever gives sh only its first line must not take the
 /// lines after it, such as those of a here-document, for commands.
 pub fn shape(s: &[u8]) -> Shape {
+    look(s, &mut |_| None)
+}
+/// Read the mark of a here-document that begins at a place, behind `<<`. The result has the place
+/// behind it, and the mark if there is one.
+pub fn read_mark(s: &[u8], mut i: usize) -> (usize, Option<Mark>) {
+    let mut mark = Mark {
+        tabs: s.get(i) == Some(&b'-'),
+        ..Mark::default()
+    };
+    i += usize::from(mark.tabs);
+    while s.get(i).is_some_and(|b| b" \t".contains(b)) {
+        i += 1;
+    }
+    let from = i;
+    let mut quote = None;
+    while let Some(&b) = s.get(i) {
+        let next = s.get(i + 1).copied();
+        let escapes = |b: u8| quote.is_none() || b"\"\\$`".contains(&b);
+        match b {
+            _ if quote == Some(b) => quote = None,
+            _ if quote == Some(b'\'') => mark.text.push(b),
+            b'\\' if next == Some(b'\n') => i += 1,
+            b'\\' if next.is_none_or(escapes) => {
+                mark.quoted = true;
+                mark.text.extend(next);
+                i += 1;
+            }
+            b'\'' | b'"' if quote.is_none() => {
+                mark.quoted = true;
+                quote = Some(b);
+            }
+            _ if quote.is_none() && SIGNS.contains(&b) => break,
+            _ => mark.text.push(b),
+        }
+        i += 1;
+    }
+    let named = |b: &u8| b.is_ascii_alphabetic() || b"_'\"\\".contains(b);
+    mark.named = s.get(from).is_some_and(named);
+    (i, (i > from && from < s.len()).then_some(mark))
+}
+/// The place behind a here-document that begins at a place, if its mark comes.
+pub fn end_of_document(s: &[u8], mut i: usize, mark: &Mark) -> Option<usize> {
+    // Whether the line before ends in a backslash, and this one belongs to it.
+    let mut joined = false;
+    while i <= s.len() {
+        let len = s[i..].iter().position(|b| *b == b'\n');
+        let mut line = &s[i..len.map_or(s.len(), |len| i + len)];
+        i += line.len() + 1;
+        while let (true, Some(own)) = (mark.tabs, line.strip_prefix(b"\t")) {
+            line = own;
+        }
+        if line == mark.text && !joined {
+            return Some(i);
+        }
+        let signs = line.iter().rev().take_while(|b| **b == b'\\').count();
+        joined = !mark.quoted && signs % 2 == 1;
+    }
+    None
+}
+
+/// The same as `shape`. `script` finds an expression of JavaScript after `${`.
+pub fn look(s: &[u8], script: &mut dyn FnMut(&[u8]) -> Option<usize>) -> Shape {
     let mut document = false;
     let mut open: Vec<Open> = Vec::new();
     let mut awaited: Vec<Mark> = Vec::new();
@@ -825,6 +952,12 @@ pub fn shape(s: &[u8]) -> Shape {
                 continue;
             }
             b'$' => {
+                let own = rest.strip_prefix(b"${").and_then(&mut *script);
+                if let Some(len) = own {
+                    (starts, fresh, asks) = (false, false, false);
+                    i += len + 3;
+                    continue;
+                }
                 let (kind, len) = if rest.starts_with(b"$((") {
                     (Some(Open::Sum(2)), 3)
                 } else if rest.starts_with(b"$(") {
@@ -898,27 +1031,13 @@ pub fn shape(s: &[u8]) -> Shape {
             b'\n' => {
                 i += 1;
                 for mark in awaited.drain(..) {
-                    // Whether the line before ends in a backslash, and this one belongs to it.
-                    let mut joined = false;
-                    loop {
-                        if i > s.len() {
-                            return Shape {
-                                open: true,
-                                document,
-                            };
-                        }
-                        let len = s[i..].iter().position(|b| *b == b'\n');
-                        let mut line = &s[i..len.map_or(s.len(), |len| i + len)];
-                        i += line.len() + 1;
-                        while let (true, Some(own)) = (mark.tabs, line.strip_prefix(b"\t")) {
-                            line = own;
-                        }
-                        if line == mark.text && !joined {
-                            break;
-                        }
-                        let signs = line.iter().rev().take_while(|b| **b == b'\\').count();
-                        joined = !mark.quoted && signs % 2 == 1;
-                    }
+                    let Some(end) = end_of_document(s, i, &mark) else {
+                        return Shape {
+                            open: true,
+                            document,
+                        };
+                    };
+                    i = end;
                 }
                 (starts, fresh) = (true, true);
             }
@@ -965,44 +1084,10 @@ pub fn shape(s: &[u8]) -> Shape {
                 i += 1;
             }
             b'<' if rest.starts_with(b"<<") && !rest.starts_with(b"<<<") => {
-                let tabs = rest.get(2) == Some(&b'-');
-                i += 2 + usize::from(tabs);
-                while s.get(i).is_some_and(|b| b" \t".contains(b)) {
-                    i += 1;
-                }
-                let from = i;
-                let mut mark = Mark {
-                    tabs,
-                    ..Mark::default()
-                };
-                let mut quote = None;
-                while let Some(&b) = s.get(i) {
-                    let next = s.get(i + 1).copied();
-                    let escapes = |b: u8| quote.is_none() || b"\"\\$`".contains(&b);
-                    match b {
-                        _ if quote == Some(b) => quote = None,
-                        _ if quote == Some(b'\'') => mark.text.push(b),
-                        b'\\' if next == Some(b'\n') => i += 1,
-                        b'\\' if next.is_none_or(escapes) => {
-                            mark.quoted = true;
-                            mark.text.extend(next);
-                            i += 1;
-                        }
-                        b'\'' | b'"' if quote.is_none() => {
-                            mark.quoted = true;
-                            quote = Some(b);
-                        }
-                        _ if quote.is_none() && SIGNS.contains(&b) => break,
-                        _ => mark.text.push(b),
-                    }
-                    i += 1;
-                }
-                let begin = s.get(from).filter(|_| i > from);
-                let named = |b: &u8| b.is_ascii_alphabetic() || b"_'\"\\".contains(b);
-                document |= begin.is_some_and(named);
-                if begin.is_some() {
-                    awaited.push(mark);
-                }
+                let (end, mark) = read_mark(s, i + 2);
+                i = end;
+                document |= mark.as_ref().is_some_and(|mark| mark.named);
+                awaited.extend(mark);
                 (starts, fresh) = (false, true);
             }
             b'<' | b'>' => {
@@ -1421,7 +1506,7 @@ mod tests {
     #[test]
     fn each_line_of_a_text_is_a_command() {
         let read = |text: &str| {
-            let list = parse_lines(text.as_bytes(), &none).unwrap();
+            let list = parse_lines(text.as_bytes(), &none, &|_| None).unwrap();
             let words = |own: &Command| {
                 let words = own.words.iter().flat_map(|word| word.expand(&Fixed));
                 String::from_utf8(words.collect::<Vec<_>>().join(&b' ')).unwrap()
@@ -1441,7 +1526,8 @@ mod tests {
         assert_eq!(read("a |\n\nb 'c\nd' \\\ne"), always(&["a|b c\nd e"]));
         let both = [(Link::Always, "a".to_owned()), (Link::And, "b".to_owned())];
         assert_eq!(read("a &&\nb"), both);
-        assert!(matches!(parse_lines(b"a >\nb", &none), Err(Stop::Wrong(_))));
+        let wrong = parse_lines(b"a >\nb", &none, &|_| None);
+        assert!(matches!(wrong, Err(Stop::Wrong(_))));
     }
     #[test]
     fn some_lines_are_of_sh() {
