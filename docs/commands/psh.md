@@ -4,7 +4,7 @@
 
 Run shell commands from a script, a string, or a terminal.
 
-Compared with **GNU Bash 5.2.37** in 172 and with **util-linux 2.41.5** in 1 of its [237 test cases](../../userland/psh/suite).
+Compared with **GNU Bash 5.2.37** in 172 and with **util-linux 2.41.5** in 1 of its [238 test cases](../../userland/psh/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Settings](#settings) · [Built-in commands](#built-in-commands) · [Conditions](#conditions) · [Editing the line](#editing-the-line) · [History](#history) · [Jobs and traps](#jobs-and-traps) · [Environment](#environment) · [Exit status](#exit-status) · [Related](#related)
 
@@ -169,7 +169,7 @@ An interactive shell numbers its commands and remembers them.
 
 ## Jobs and traps
 
-`bg`, `fg`, `jobs`, `kill`, and `wait` take a job as %N, %% for the current one, %- for the one before it, %TEXT for the start of its command, or %?TEXT for any part of it.
+`bg`, `fg`, `jobs`, `kill`, and `wait` take a job as %N, %% for the current one, %- for the one before it, %TEXT for the start of its command, or %?TEXT for any part of it. `Ctrl-Z` does not stop \$( ), and `Ctrl-C` ends it.
 
 `trap ACTION CONDITION...` runs ACTION when the shell gets a signal, or for `EXIT` when it ends, inside the functions that call exit. An empty action ignores the signal, and `-` restores the default. Alone, `trap` lists the actions as commands that restore them. With a condition and no action, it restores the default. Real-time signals are RTMIN, RTMIN+N, RTMAX-N, and RTMAX. A signal that was ignored when a script started stays ignored.
 

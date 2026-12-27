@@ -84,6 +84,8 @@ command
 posix          	on
 home
 history
+rc
+history
 -- bash -l -c exit 0
 .bash_profile
 [7]

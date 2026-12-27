@@ -1,0 +1,28 @@
+{prog}: line 1: b${x.y}c: bad substitution
+{prog}: line 1: b${x.y}c: bad substitution
+{prog}: line 1: b${x.y}c: bad substitution
+{prog}: line 1: b${x.y}c: bad substitution
+{prog}: line 1: a${x.y}b: bad substitution
+{prog}: line 1: a${x.y}b: bad substitution
+{prog}: line 1: a${x.y}b: bad substitution
+{prog}: line 1: a${x.y}b: bad substitution
+{prog}: line 1: a${x.y}+1: bad substitution
+{prog}: line 1: a${x.y}b: bad substitution
+{prog}: line 1: a${x.y}b: bad substitution
+{prog}: line 1: line one
+line ${x.y} two
+: bad substitution
+{prog}: line 3: one
+two ${x.y}
+three: bad substitution
+{prog}: line 1: a${x.y}b$y"${z.z}": bad substitution
+{prog}: line 1: ${{ github.ref }}: bad substitution
+{prog}: line 1: a${{ github.ref }}b: bad substitution
+{prog}: line 1: ref: ${{ matrix.os }}-x: bad substitution
+{prog}: line 1: a${x.y}b: bad substitution
+main: line 1: a${x.y}b: bad substitution
+{prog}: line 1: "a" ${x.y} \$b \\: bad substitution
+{prog}: line 1: v: :: syntax error: operand expected (error token is ":")
+{prog}: line 1: v: 2:: syntax error in expression (error token is ":")
+{prog}: line 1: v[@]: 2:3: syntax error in expression (error token is ":3")
+{prog}: line 1: @: 2:3: syntax error in expression (error token is ":3")

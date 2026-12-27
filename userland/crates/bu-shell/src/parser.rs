@@ -86,6 +86,7 @@ pub struct Dialect {
     pub hiding: bool,
     /// The quotes in the text of `"${x/pattern/text}"` stay, as up to 4.2.
     pub kept_quotes: bool,
+    /// That of the locale, which only bash wants to know.
     pub charset: Charset,
 }
 
@@ -256,6 +257,8 @@ pub struct Parser<'a> {
     again: bool,
     /// Whether the text of a prompt has to be right.
     strict: bool,
+    /// Whether the text is a prompt, where a backslash before a double quote goes.
+    prompts: bool,
     /// The single quotes of the text that was looked through last, each from
     /// its second one to its first as `Input::left` has them.
     quotes: Vec<Range<usize>>,
@@ -327,6 +330,7 @@ impl<'a> Parser<'a> {
             empties: Empties::Stay,
             again: false,
             strict: false,
+            prompts: false,
             closed: false,
             quotes: Vec::new(),
             cause: None,
@@ -797,6 +801,10 @@ impl<'a> Parser<'a> {
 
     /// Replace aliases at a command name, and report whether there were any.
     fn aliases(&mut self) -> bool {
+        if !self.host.has_aliases() {
+            self.skip_blank();
+            return false;
+        }
         let mut any = false;
         loop {
             self.skip_blank();
@@ -853,7 +861,7 @@ impl<'a> Parser<'a> {
                 }
                 "coproc" => self.coprocess()?,
                 "case" => self.case()?,
-                "[[" => Kind::Test(self.test()?),
+                "[[" => Kind::Test(self.test()?.into()),
                 "if" => self.conditional()?,
                 "while" | "until" => {
                     self.skip(word.len());
@@ -881,7 +889,7 @@ impl<'a> Parser<'a> {
             Kind::Arith(_) | Kind::Test(_) | Kind::Subshell(_) => {
                 Some(self.input.slice(whole).to_vec())
             }
-            Kind::For { .. } | Kind::Case { .. } => Some(self.spelled(whole, self.header)),
+            Kind::For(_) | Kind::Case { .. } => Some(self.spelled(whole, self.header)),
             Kind::Count { .. } => Some(Vec::new()),
             _ => None,
         };
@@ -1025,19 +1033,19 @@ impl<'a> Parser<'a> {
         self.linebreak()?;
         let body = self.do_group()?;
         self.header = header;
-        Ok(Kind::For {
+        Ok(Kind::For(Box::new(For {
             name,
             words,
             body,
             menu,
-        })
+        })))
     }
 
     /// The rest of `for ((first; condition; step))`.
     fn count(&mut self) -> Parsed<Kind> {
         let whole = self.input.pos;
         self.skip(2);
-        let mut parts: [Vec<Part>; 3] = Default::default();
+        let mut parts: Box<[Vec<Part>; 3]> = Default::default();
         for (i, part) in parts.iter_mut().enumerate() {
             while matches!(self.at(0), Some(b' ' | b'\t')) {
                 self.skip(1);
@@ -1435,6 +1443,10 @@ impl<'a> Parser<'a> {
                 mark_value_tilde(&mut parts);
             }
             let word = self.finish_at(start, end, parts);
+            if simple.words.is_empty() {
+                // Most commands have no more than an argument.
+                simple.words.reserve_exact(2);
+            }
             simple.words.push(Argument::Word(word));
         }
         if simple.words.is_empty()
@@ -1955,6 +1967,7 @@ impl<'a> Parser<'a> {
     /// The same, where an expansion without its end is an error now.
     pub fn prompt_text(&mut self) -> Parsed<Word> {
         self.strict = true;
+        self.prompts = self.dialect.bash;
         self.here_text()
     }
 
@@ -2044,7 +2057,44 @@ impl<'a> Parser<'a> {
             }
             result => result?,
         }
+        self.tell_all(mode, begins, &mut parts);
         Ok(parts)
+    }
+
+    /// The message about an expansion with no meaning names all of the text that has it, such
+    /// as a word or what is in double quotes. All of those in a text share one copy of it.
+    fn tell_all(&self, mode: Mode, begins: usize, parts: &mut [Part]) {
+        let mut shared = None;
+        for part in parts {
+            let Part::Param(param) = part else { continue };
+            if let Op::Bad(text) = &mut param.op {
+                let all = shared.get_or_insert_with(|| self.whole_text(mode, begins));
+                *text = Rc::clone(all);
+            }
+        }
+    }
+
+    /// The text from `begins`, without the end that its mode gives.
+    fn whole_text(&self, mode: Mode, begins: usize) -> Rc<[u8]> {
+        let all = self.input.slice(begins);
+        let end = match mode {
+            Mode::Double | Mode::Inner => &b"\""[..],
+            Mode::Brace | Mode::QuotedBrace | Mode::HereBrace | Mode::Kept => b"}",
+            Mode::Index | Mode::Key => b"]",
+            Mode::Arith => b"))",
+            _ => b"",
+        };
+        let mut rest = all.strip_suffix(end).unwrap_or(all);
+        let mut text = Vec::new();
+        while let [first, after @ ..] = rest {
+            let pair = *first == b'\\' && !after.is_empty();
+            // The quotes around the text are not there, nor what kept one from them.
+            let drops = pair && mode == Mode::Double && after[0] == b'"';
+            let (shown, left) = rest.split_at(1 + usize::from(pair));
+            text.extend(&shown[usize::from(drops)..]);
+            rest = left;
+        }
+        text.into()
     }
 
     fn walk(&mut self, mode: Mode, quotes: &[Range<usize>], parts: &mut Vec<Part>) -> Parsed<()> {
@@ -2296,7 +2346,8 @@ impl<'a> Parser<'a> {
                     let escapes = match next {
                         None => false,
                         Some(b'$' | b'`' | b'\\') => true,
-                        Some(b'"') => !matches!(mode, Mode::Here) && !mode.is_arithmetic(),
+                        Some(b'"') if mode == Mode::Here => self.prompts,
+                        Some(b'"') => !mode.is_arithmetic(),
                         Some(b'}') if matches!(mode, Mode::QuotedBrace | Mode::HereBrace) => true,
                         Some(_) => !quoted || mode == Mode::Inner,
                     };
@@ -2465,7 +2516,7 @@ impl<'a> Parser<'a> {
     fn name(&mut self) -> Bytes {
         let start = self.input.pos;
         while self.at(0).is_some_and(name_byte) {
-            self.skip(1);
+            self.skip(self.input.run(0, name_byte));
         }
         self.input.slice(start).to_vec()
     }
@@ -2491,7 +2542,7 @@ impl<'a> Parser<'a> {
         }
         let text = self.input.slice(start);
         let text = text[2..text.len() - 1].to_vec();
-        Ok(Part::Late { text, line })
+        Ok(Part::Late(Source { text, line }.into()))
     }
 
     /// The commands of `$(...)`.
@@ -2792,7 +2843,14 @@ impl<'a> Parser<'a> {
             let mut length = None;
             if self.at(0) == Some(b':') {
                 self.skip(1);
-                length = Some(self.word(Mode::Slice)?);
+                let mut rest = self.word(Mode::Slice)?;
+                // Another colon is an error of the expression.
+                while self.at(0) == Some(b':') {
+                    self.skip(1);
+                    push(&mut rest, b':');
+                    rest.extend(self.word(Mode::Slice)?);
+                }
+                length = Some(rest.into());
             }
             held.map(|held| self.input.hold(held));
             if !closed && self.at(0) != Some(b'}') {
@@ -2843,8 +2901,8 @@ impl<'a> Parser<'a> {
                 }
                 Op::Replace {
                     place,
-                    pattern: Word(pattern),
-                    text: Word(text),
+                    pattern: Word(pattern).into(),
+                    text: Word(text).into(),
                 }
             }
             b'^' | b',' | b'~' => {
@@ -2920,7 +2978,7 @@ impl<'a> Parser<'a> {
                 self.cause = Some(Cause::Bad);
             }
             let subscript = subscript?;
-            return Ok(Some(Name::Element(name, subscript)));
+            return Ok(Some(Name::Element(name, subscript.into())));
         }
         if is_special(b) {
             self.skip(1);
@@ -2947,7 +3005,7 @@ impl<'a> Parser<'a> {
             }
             return self.unclosed(opened, '}');
         }
-        Ok(wrong(Op::Bad(self.input.slice(start - 2).to_vec())))
+        Ok(wrong(Op::Bad(self.input.slice(start - 2).into())))
     }
 
     fn backquote(&mut self, mode: Mode) -> Parsed<Part> {
@@ -2994,7 +3052,7 @@ impl<'a> Parser<'a> {
         let mut parser = Parser::new(&mut input, self.host);
         parser.dialect.lists = false;
         match (parser.whole(), source) {
-            (Err(_), Some(text)) => Ok(Part::Unparsed { text, line }),
+            (Err(_), Some(text)) => Ok(Part::Unparsed(Source { text, line }.into())),
             (list, _) => Ok(Part::Command(Rc::new(list?))),
         }
     }

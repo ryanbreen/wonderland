@@ -1,0 +1,45 @@
+bash: cannot set terminal process group (): Inappropriate ioctl for device
+bash: no job control in this shell
+% echo $-
+bhiBHs
+% f() { :; }
+% echo a !$
+echo a }
+a }
+% history
+    1  echo $-
+    2  f() { :; }
+    3  echo a }
+    4  history
+% 
+% for i in 1 2
+> do echo $i
+> done
+1
+2
+% echo "$IGNOREEOF"; IGNOREEOF=1
+10
+% echo last
+last
+% Use "exit" to leave the shell.
+% exit
+= 0
+bash: cannot set terminal process group (): Inappropriate ioctl for device
+bash: no job control in this shell
+% echo a # b
+a # b
+% echo !$
+!$
+% set -o history; echo $-
+hiBs
+% history
+    1  history
+% exit
+= 0
+bash: cannot set terminal process group (): Inappropriate ioctl for device
+bash: no job control in this shell
+% a
+% > > bash: warning: here-document at line 2 delimited by end-of-file (wanted `E')
+b
+% exit
+= 0

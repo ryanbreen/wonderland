@@ -1,0 +1,17 @@
+# What PS4 sees of the assignments before a command.
+PS4='+$x '
+(x=0; set -x; x=1 sleep 0; x=2 true; f() { :; }; x=3 f; x=4 eval :; x=5 y=$x :)
+PS4='+$(echo $x) '
+(x=0; set -x; x=1 sleep 0; x=2 true; f() { :; }; x=3 f; x=4 eval :; x=5 y=$x :)
+PS4='+`echo $x` '
+(set -x; x=1 sleep 0; x=5; true)
+PS4='+$(echo "[$x]") '
+(set -x; x=1 y=3 z=$(echo $x) sleep 0)
+PS4='+$x '
+x=0; set -x; x=1 sleep 0; x=2 true; PS4='% ' true; set +x
+(set -x; x=1 sleep 0; x=2 true; PS4='% ' true)
+PS4='$(env | while read -r l; do [[ $l == x=* ]] && echo "$l"; done)+ '
+(set -x; x=1 sleep 0; x=2 true)
+(x=9; set -x; x=1 sleep 0; x=2 true)
+(export x=9; set -x; x=1 sleep 0; x=2 true)
+echo done

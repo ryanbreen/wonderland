@@ -1,0 +1,3 @@
+s: line 1: syntax error near unexpected token `done'
+s: line 1: `echo x > made; done'
+echo $x

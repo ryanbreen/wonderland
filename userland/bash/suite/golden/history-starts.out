@@ -1,0 +1,362 @@
+= bash -c set -o history
+: a
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+    1  : a
+    2  history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+ 500 500
+file:
+old 1
+old 2
+old 3
+= bash -c HISTFILE=.bash_history; set -o history
+: a
+echo !!
+set -H
+echo !!
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+!!
+echo set -H
+set -H
+    1  old 1
+    2  old 2
+    3  old 3
+    4  : a
+    5  echo !!
+    6  set -H
+    7  echo set -H
+    8  history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+.bash_history 500 500
+file:
+old 1
+old 2
+old 3
+: a
+echo !!
+set -H
+echo set -H
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+= bash -o history -c : a
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+.bash_history 500 500
+file:
+old 1
+old 2
+old 3
+= bash -o history -c set -o history
+: a
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+    1  old 1
+    2  old 2
+    3  old 3
+    4  : a
+    5  history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+.bash_history 500 500
+file:
+old 1
+old 2
+old 3
+: a
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+= env BASH_ENV=./e bash -o history s
+    9  x=$(: inner
+history 1); echo "$x"
+    1  : a
+    2  . ./f
+    3  eval ': eval
+: more'
+    4  . ./g
+    5  : own
+    6  eval 'set -o history
+: kept'
+    7  : kept
+    8  trap ': action' USR1; kill -USR1 $$
+    9  x=$(: inner
+history 1); echo "$x"
+   10  eval 'history -s added'; history -s other
+   11  added
+   12  other
+   13  history
+file:
+old 1
+old 2
+old 3
+: a
+. ./f
+eval ': eval
+: more'
+. ./g
+: own
+eval 'set -o history
+: kept'
+: kept
+trap ': action' USR1; kill -USR1 $$
+x=$(: inner
+history 1); echo "$x"
+eval 'history -s added'; history -s other
+added
+other
+history
+= env BASH_ENV=./g bash -o history s
+   13  x=$(: inner
+history 1); echo "$x"
+    1  old 1
+    2  old 2
+    3  old 3
+    4  : own
+    5  : a
+    6  . ./f
+    7  eval ': eval
+: more'
+    8  . ./g
+    9  : own
+   10  eval 'set -o history
+: kept'
+   11  : kept
+   12  trap ': action' USR1; kill -USR1 $$
+   13  x=$(: inner
+history 1); echo "$x"
+   14  eval 'history -s added'; history -s other
+   15  added
+   16  other
+   17  history
+file:
+old 1
+old 2
+old 3
+: own
+: a
+. ./f
+eval ': eval
+: more'
+. ./g
+: own
+eval 'set -o history
+: kept'
+: kept
+trap ': action' USR1; kill -USR1 $$
+x=$(: inner
+history 1); echo "$x"
+eval 'history -s added'; history -s other
+added
+other
+history
+= bash t
+   12  x=$(: inner
+history 1); echo "$x"
+    1  old 1
+    2  old 2
+    3  old 3
+    4  : a
+    5  . ./f
+    6  eval ': eval
+: more'
+    7  . ./g
+    8  : own
+    9  eval 'set -o history
+: kept'
+   10  : kept
+   11  trap ': action' USR1; kill -USR1 $$
+   12  x=$(: inner
+history 1); echo "$x"
+   13  eval 'history -s added'; history -s other
+   14  added
+   15  other
+   16  history
+file:
+old 1
+old 2
+old 3
+: a
+. ./f
+eval ': eval
+: more'
+. ./g
+: own
+eval 'set -o history
+: kept'
+: kept
+trap ': action' USR1; kill -USR1 $$
+x=$(: inner
+history 1); echo "$x"
+eval 'history -s added'; history -s other
+added
+other
+history
+= env HISTSIZE=0 bash -o history s
+    1  : 1
+    2  : 2
+    3  : 3
+    4  history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+.bash_history 0 500
+file:
+old 1
+old 2
+old 3
+: 1
+: 2
+: 3
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+= env HISTSIZE=2 bash -o history s
+    1  : 1
+    2  : 2
+    3  : 3
+    4  history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+.bash_history 2 500
+file:
+old 1
+old 2
+old 3
+: 1
+: 2
+: 3
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+= env HISTFILESIZE=0 bash -o history s
+    1  : 1
+    2  : 2
+    3  : 3
+    4  history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+.bash_history 500 0
+file:
+= env HISTFILESIZE=2 bash -o history s
+    1  : 1
+    2  : 2
+    3  : 3
+    4  history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+.bash_history 500 2
+file:
+: 3
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+= env BASH_ENV=./e bash s
+null  0
+file:
+old 1
+old 2
+old 3
+= env BASH_ENV=./e bash -o history s
+.bash_history 0 500
+file:
+old 1
+old 2
+old 3
+= HISTSIZE=2
+= prompt -o history -i
+    6  : 3
+    7  history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+.bash_history 2 500
+file:
+: 3
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+= HISTSIZE=2
+= prompt +o history -i
+ 2 2
+file:
+old 1
+old 2
+old 3
+= HISTFILESIZE=2
+= prompt -o history -i
+    1  old 2
+    2  old 3
+    3  : 1
+    4  : 2
+    5  : 3
+    6  history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+.bash_history 500 2
+file:
+: 3
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+= HISTFILESIZE=2
+= prompt +o history -i
+ 500 2
+file:
+old 1
+old 2
+old 3
+= SHELLOPTS=x
+= prompt -o history -i
+    1  old 1
+    2  old 2
+    3  old 3
+    4  : 1
+    5  : 2
+    6  : 3
+    7  history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+.bash_history 500 500
+file:
+old 1
+old 2
+old 3
+: 1
+: 2
+: 3
+history; echo "${HISTFILE##*/} $HISTSIZE $HISTFILESIZE"
+= SHELLOPTS=x
+= prompt +o history -i
+ 500 500
+file:
+old 1
+old 2
+old 3
+= prompt -i -c history -s x; history
+    1  x
+file:
+old 1
+old 2
+old 3
+x
+= HISTFILE=h
+= early -i
+unique
+    1  old 1
+    2  old 2
+    3  old 3
+    4  h 1
+    5  h 2
+    6  echo unique
+    7  history -n
+    8  history
+file:
+old 1
+old 2
+old 3
+h 1
+h 2
+echo unique
+history -n
+history
+= history -c; HISTFILE=h
+= early -i
+unique
+    1  h 1
+    2  h 2
+    3  echo unique
+    4  history -n
+    5  history
+file:
+old 1
+old 2
+old 3
+h 1
+h 2
+echo unique
+history -n
+history
+= prompt -i
+file:
+old 1
+old 2
+old 3
+other
+: mine
+echo other >> .bash_history
+history -n
+other
+= prompt -i
+file:
+old 1
+old 2
+old 3
+other
+echo other >> .bash_history
+history -n
+other

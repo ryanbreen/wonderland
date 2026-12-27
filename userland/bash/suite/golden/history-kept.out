@@ -1,0 +1,174 @@
+= bash -o history s: HISTFILESIZE=0; HISTFILE=/dev/null
+in 0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history s: HISTFILE=/dev/null; HISTFILESIZE=0
+in 0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history s: set -o history; HISTFILESIZE=10000; HISTFILE=/dev/null
+in 10000
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history s: set -o history; HISTFILE=/dev/null; HISTFILESIZE=0
+in 0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history s: HISTFILE=.bash_history; HISTFILESIZE=0; HISTFILE=h
+in 0
+  .bash_history: 600 old 600
+  h: 0 
+= bash -o history s: HISTFILE=h; HISTFILESIZE=0; HISTFILESIZE=550
+in 550
+  .bash_history: 600 old 600
+  h: 550 echo in "$HISTFILESIZE"
+= bash -o history s: HISTFILE=h; HISTFILESIZE=2; set +o history
+in 2
+  .bash_history: 600 old 600
+  h: 2 old 600
+= bash -o history s: HISTFILE=h; HISTFILESIZE=2; exit
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history s: HISTFILE=h; HISTFILESIZE=2; set -o history; : new; exec cat /dev/null
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history s: HISTFILESIZE=2; unset HISTFILE
+in 2
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash s: HISTFILESIZE=0; HISTFILE=/dev/null
+in 0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash s: HISTFILE=/dev/null; HISTFILESIZE=0
+in 0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash s: set -o history; HISTFILESIZE=10000; HISTFILE=/dev/null
+in 10000
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash s: set -o history; HISTFILE=/dev/null; HISTFILESIZE=0
+in 0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash s: HISTFILE=.bash_history; HISTFILESIZE=0; HISTFILE=h
+in 0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash s: HISTFILE=h; HISTFILESIZE=0; HISTFILESIZE=550
+in 550
+  .bash_history: 600 old 600
+  h: 550 old 600
+= bash s: HISTFILE=h; HISTFILESIZE=2; set +o history
+in 2
+  .bash_history: 600 old 600
+  h: 2 old 600
+= bash s: HISTFILE=h; HISTFILESIZE=2; exit
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash s: HISTFILE=h; HISTFILESIZE=2; set -o history; : new; exec cat /dev/null
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash s: HISTFILESIZE=2; unset HISTFILE
+in 2
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history -c :: HISTFILESIZE=0; HISTFILE=/dev/null
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history -c :: HISTFILE=/dev/null; HISTFILESIZE=0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history -c :: set -o history; HISTFILESIZE=10000; HISTFILE=/dev/null
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history -c :: set -o history; HISTFILE=/dev/null; HISTFILESIZE=0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history -c :: HISTFILE=.bash_history; HISTFILESIZE=0; HISTFILE=h
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history -c :: HISTFILE=h; HISTFILESIZE=0; HISTFILESIZE=550
+  .bash_history: 600 old 600
+  h: 550 old 600
+= bash -o history -c :: HISTFILE=h; HISTFILESIZE=2; set +o history
+  .bash_history: 600 old 600
+  h: 2 old 600
+= bash -o history -c :: HISTFILE=h; HISTFILESIZE=2; exit
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history -c :: HISTFILE=h; HISTFILESIZE=2; set -o history; : new; exec cat /dev/null
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash -o history -c :: HISTFILESIZE=2; unset HISTFILE
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i: HISTFILESIZE=0; HISTFILE=/dev/null
+in 0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i: HISTFILE=/dev/null; HISTFILESIZE=0
+in 0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i: set -o history; HISTFILESIZE=10000; HISTFILE=/dev/null
+in 10000
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i: set -o history; HISTFILE=/dev/null; HISTFILESIZE=0
+in 0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i: HISTFILE=.bash_history; HISTFILESIZE=0; HISTFILE=h
+in 0
+  .bash_history: 600 old 600
+  h: 0 
+= bash --rcfile e -i: HISTFILE=h; HISTFILESIZE=0; HISTFILESIZE=550
+in 550
+  .bash_history: 600 old 600
+  h: 550 echo in "$HISTFILESIZE"
+= bash --rcfile e -i: HISTFILE=h; HISTFILESIZE=2; set +o history
+in 2
+  .bash_history: 600 old 600
+  h: 2 old 600
+= bash --rcfile e -i: HISTFILE=h; HISTFILESIZE=2; exit
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i: HISTFILE=h; HISTFILESIZE=2; set -o history; : new; exec cat /dev/null
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i: HISTFILESIZE=2; unset HISTFILE
+in 2
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i -c :: HISTFILESIZE=0; HISTFILE=/dev/null
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i -c :: HISTFILE=/dev/null; HISTFILESIZE=0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i -c :: set -o history; HISTFILESIZE=10000; HISTFILE=/dev/null
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i -c :: set -o history; HISTFILE=/dev/null; HISTFILESIZE=0
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i -c :: HISTFILE=.bash_history; HISTFILESIZE=0; HISTFILE=h
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i -c :: HISTFILE=h; HISTFILESIZE=0; HISTFILESIZE=550
+  .bash_history: 600 old 600
+  h: 550 old 600
+= bash --rcfile e -i -c :: HISTFILE=h; HISTFILESIZE=2; set +o history
+  .bash_history: 600 old 600
+  h: 2 old 600
+= bash --rcfile e -i -c :: HISTFILE=h; HISTFILESIZE=2; exit
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i -c :: HISTFILE=h; HISTFILESIZE=2; set -o history; : new; exec cat /dev/null
+  .bash_history: 600 old 600
+  h: 600 old 600
+= bash --rcfile e -i -c :: HISTFILESIZE=2; unset HISTFILE
+  .bash_history: 600 old 600
+  h: 600 old 600
