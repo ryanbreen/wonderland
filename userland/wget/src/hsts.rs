@@ -6,7 +6,7 @@ use std::{
     os::{fd::AsRawFd, unix::fs::PermissionsExt},
 };
 
-const HEAD: &str = "# HSTS 1.0 Known Hosts database for GNU Wget.\n\
+const HEAD: &str = "# HSTS 1.0 Known Hosts database for Wget (Wonderland).\n\
                     # Edit at your own risk.\n\
                     # <hostname>\t<port>\t<incl. subdomains>\t<created>\t<max-age>\n";
 

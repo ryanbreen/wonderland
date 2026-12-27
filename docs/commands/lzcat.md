@@ -4,7 +4,7 @@
 
 Stream decoded legacy LZMA data to standard output.
 
-Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [8 test cases](../../userland/lzcat/suite).
+Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [9 test cases](../../userland/lzcat/suite).
 
 ## Examples
 

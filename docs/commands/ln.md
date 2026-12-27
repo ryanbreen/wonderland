@@ -53,6 +53,8 @@ An unknown CONTROL is an error before any link is made. The original makes the l
 
 With `-b`, a second source of the same name moves the new link of the first over the backup of the old file, as in the original. Numbered backups keep all of them.
 
+Numbered backups that several programs make of one name at the same moment get a number each. When another program puts a file at the destination while ln makes a simple backup, ln fails, and leaves that file and the backup. FreeBSD and some file systems, such as NFS, cannot rename a file only where the new name is free. There ln looks once more just before it renames, and replaces a file that comes after that look.
+
 ## Related
 
 [link(1)](link.md), [readlink(1)](readlink.md)

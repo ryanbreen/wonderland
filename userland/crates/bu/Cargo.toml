@@ -57,7 +57,7 @@ e2image = { path = "../../e2image" }
 e2undo = { path = "../../e2undo" }
 badblocks = { path = "../../badblocks" }
 logsave = { path = "../../logsave" }
-certbot = { path = "../../certbot" }
+waxseal = { path = "../../waxseal" }
 cfdisk = { path = "../../cfdisk" }
 socat = { path = "../../socat" }
 iconv = { path = "../../iconv" }
@@ -122,7 +122,7 @@ envsubst = { path = "../../envsubst" }
 file = { path = "../../file" }
 gettext = { path = "../../gettext" }
 ngettext = { path = "../../ngettext" }
-nginx = { path = "../../nginx" }
+teapot = { path = "../../teapot" }
 curl = { path = "../../curl" }
 getent = { path = "../../getent" }
 whois = { path = "../../whois" }

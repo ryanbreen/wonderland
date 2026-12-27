@@ -3,7 +3,7 @@
 use super::{
     counted,
     survey::has_dots,
-    tree::{start_of, DIR_BIT, DIR_SLOTS},
+    tree::{start_of, Slot, DIR_BIT, DIR_SLOTS},
     Check,
 };
 use crate::volume::{fail, Link, Source};
@@ -200,6 +200,14 @@ impl Check<'_> {
         let is_text = self.to_move.contains(&at) || !self.is_own(walk, at)?;
         Ok(self.copied.contains(&at) || is_text && self.is_text(at))
     }
+    /// The slots of a cluster. With `-t`, one that the disk does not give out is as an empty
+    /// one, until the walk comes to it.
+    fn entries_at(&self, at: u32) -> Result<Vec<Slot>> {
+        match self.slots_at(self.volume.place(at), self.volume.cluster) {
+            Err(_) if self.set.test => Ok(Vec::new()),
+            slots => slots,
+        }
+    }
     /// Whether a cluster of a directory shows that it is the directory's.
     fn is_own(&self, walk: &Walk, at: u32) -> Result<bool> {
         if walk.id == 0 && walk.count == 0 {
@@ -208,7 +216,7 @@ impl Check<'_> {
         if walk.count != 0 {
             return self.has_entries(at);
         }
-        let slots = self.slots_at(self.volume.place(at), self.volume.cluster)?;
+        let slots = self.entries_at(at)?;
         Ok(has_dots(&slots) && start_of(&slots[0].raw, self.volume.width) == at)
     }
     /// Whether a cluster has entries of a directory, or is empty in front of one that has
@@ -217,7 +225,7 @@ impl Check<'_> {
         let mut seen = HashSet::new();
         let mut at = from;
         while self.volume.has(at) && seen.insert(at) {
-            let slots = self.slots_at(self.volume.place(at), self.volume.cluster)?;
+            let slots = self.entries_at(at)?;
             if !self.holds_entries(&slots) {
                 break;
             }
@@ -464,7 +472,7 @@ impl Check<'_> {
         if walk.count != 0 {
             return self.has_entries(at);
         }
-        let slots = self.slots_at(self.volume.place(at), self.volume.cluster)?;
+        let slots = self.entries_at(at)?;
         Ok(self.holds_entries(&slots) || walk.id != 0 && has_dots(&slots))
     }
     /// Take the links of a chain from the other table, as far as this one has none.
@@ -521,7 +529,7 @@ impl Check<'_> {
         }
         self.is_cut = true;
         self.report(walk.id, &format!("{text} Assuming EOF."))?;
-        let slots = self.slots_at(self.volume.place(at), self.volume.cluster)?;
+        let slots = self.entries_at(at)?;
         let is_text = (walk.count, walk.id) != (0, 0) && slots.iter().any(|s| !s.is_free());
         if is_text || self.is_part(walk, at)? {
             // The cluster may still have the text of the file.
@@ -600,7 +608,7 @@ impl Check<'_> {
             return Err(fail(1, BAD_ROOT));
         } else {
             if is_readable && self.saved.insert(at) {
-                let slots = self.slots_at(self.volume.place(at), self.volume.cluster)?;
+                let slots = self.entries_at(at)?;
                 if !self.holds_entries(&slots) {
                     // It is text of a file.
                     self.stranded.push(at);
@@ -624,7 +632,8 @@ impl Check<'_> {
         if walk.id == 0 && walk.count == 0 {
             return Err(fail(1, BAD_ROOT));
         }
-        let next = self.next_of(at);
+        walk.left.insert(at);
+        let next = self.next_of(at).filter(|n| !walk.left.contains(n));
         self.is_cut = true;
         if walk.is_dir {
             self.report(walk.id, &format!("{text} Skipping it."))?;
@@ -637,8 +646,7 @@ impl Check<'_> {
             // What comes after it keeps its place in the file.
             let Some(new) = self.take_free(1)?.and_then(|n| n.first().copied()) else {
                 self.report(walk.id, &format!("{text} Leaving it."))?;
-                self.is_damage_left = true;
-                self.claim(walk, at, next);
+                self.leave_unreadable(walk, at, next);
                 return Ok(());
             };
             self.report(
@@ -648,15 +656,30 @@ impl Check<'_> {
             self.volume.set(new, next.map_or(Link::End, Link::Next));
             if !self.join(walk, Some(new))? {
                 self.volume.set(new, Link::Free);
-                self.is_damage_left = true;
-                self.claim(walk, at, next);
+                self.leave_unreadable(walk, at, next);
                 return Ok(());
             }
             self.volume.fill(Source::Zeros, new);
             self.claim(walk, new, next);
         }
+        // Another file may go this way too.
+        let old = self.volume.link(at);
+        if old != Link::Bad {
+            self.cuts.entry(at).or_insert(old);
+        }
         self.volume.set(at, Link::Bad);
         Ok(())
+    }
+    /// Without a good cluster in its place, a file keeps one that is unreadable, and what
+    /// comes after it. A mark that was there before this check stays, and ends the file.
+    fn leave_unreadable(&mut self, walk: &mut Walk, at: u32, next: Option<u32>) {
+        self.is_damage_left = true;
+        let is_marked = self.volume.link(at) == Link::Bad;
+        if let Some(old) = self.cuts.remove(&at).filter(|_| is_marked) {
+            self.volume.set(at, old);
+        }
+        let ends = self.volume.link(at) == Link::Bad;
+        self.claim(walk, at, next.filter(|_| !ends));
     }
 
     /// Whether the clusters of a directory hold entries, or text that took

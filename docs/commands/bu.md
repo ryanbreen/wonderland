@@ -34,9 +34,10 @@ bu --list
 bu --help
 bu --version
 bu --install DIR [--symlink|--hardlink] [--privileged] [--object-tools]
+   [--original-names]
 ```
 
-bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after, whatever name the program that starts it gives, as with exec `-a` in a shell. sh and ash are other names for psh. They are not in the list, so `--install` does not put another sh ahead of the system's. rbash is another name for bash, which starts it as a restricted shell. `--install` links it, though it is not in the list either.
+bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after, whatever name the program that starts it gives, as with exec `-a` in a shell. sh and ash are other names for psh. They are not in the list, so `--install` does not put another sh ahead of the system's. rbash is another name for bash, which starts it as a restricted shell. `--install` links it, though it is not in the list either. nginx and certbot are other names for teapot and waxseal, which `--original-names` links.
 
 ## Options
 
@@ -65,6 +66,9 @@ bu holds the Wonderland commands in one file. It runs the command named by its f
 
 - **`--object-tools`**\
   With `--install` on macOS, link the object tools too: ar, nm, objcopy, objdump, ranlib, readelf, size, and strip. They handle ELF files. Apple's linker rejects the archives that ar and ranlib write, and none of them reads macOS object files, so with DIR first in PATH they break builds of C code, those that cargo runs included. On other systems these names are always linked, and the option changes nothing.
+
+- **`--original-names`**\
+  With `--install`, also link nginx, which leads to teapot, and certbot, which leads to waxseal. These two commands have names of their own, and are compatible with nginx and Certbot. bu runs them by both names in any case. In the manual pages' directory, links such as nginx.8 to teapot.8 do the same for [man(1)](man.md).
 
 ## Limits
 

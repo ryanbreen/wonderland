@@ -465,7 +465,8 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     daemon.complain(wrong);
     let end = format!("<{ERROR}>syslogd: exiting on signal {signal}");
     daemon.own(message(end.as_bytes(), false));
-    daemon.outputs.finish(Duration::from_secs(1));
+    let wrong = daemon.outputs.finish(Duration::from_secs(1));
+    daemon.complain(wrong);
     // Another one may have been started with the same file.
     let own = std::process::id().to_string();
     let ours = |path: &PathBuf| fs::read_to_string(path).is_ok_and(|text| text.trim() == own);
@@ -512,7 +513,8 @@ fn serve(
                 Err(e) => daemon.complain(vec![bu_diag::file_error(&e)]),
             }
         }
-        let wrong = daemon.outputs.flush_old();
+        let mut wrong = daemon.outputs.flush_old();
+        wrong.extend(daemon.outputs.news());
         daemon.complain(wrong);
         let mut sleep = daemon.outputs.next().map_or(SLEEP, |next| next.min(SLEEP));
         if !interval.is_zero() {
@@ -635,7 +637,8 @@ fn route_input(mut daemon: Daemon, local: &[Local], udp: &[UdpSocket]) -> io::Re
     daemon.named(rest);
     let wrong = daemon.outputs.flush();
     daemon.complain(wrong);
-    daemon.outputs.finish(Duration::from_secs(10));
+    let wrong = daemon.outputs.finish(Duration::from_secs(10));
+    daemon.complain(wrong);
     Ok(())
 }
 

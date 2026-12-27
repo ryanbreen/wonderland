@@ -1,0 +1,16 @@
+# Only what the image is made from. The folders that cargo builds in are many gigabytes.
+*
+!rust-toolchain.toml
+!LICENSE-MIT
+!LICENSE-APACHE
+!NOTICE
+!README.md
+!container
+!libs
+!scripts/debian-stable.tsv
+!userland
+**/target
+**/__pycache__
+userland/batteries
+!userland/batteries/fresh-scripts/software-engineering-word-counter
+userland/*/suite

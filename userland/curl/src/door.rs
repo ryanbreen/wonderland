@@ -218,6 +218,8 @@ pub(crate) struct Door {
     open: bool,
     /// Whether a challenge for Digest came.
     challenged: bool,
+    /// The way whose answer the server did not take, which -v shows.
+    pub(crate) failed: Option<&'static str>,
 }
 /// Whose a connection is: a user and the password.
 pub(crate) type Owner = (Vec<u8>, Vec<u8>);
@@ -279,6 +281,7 @@ impl Door {
             asked: false,
             open: false,
             challenged: false,
+            failed: None,
         }
     }
     /// Whether the login is for this URL. A proxy has one for all.
@@ -432,7 +435,7 @@ impl Door {
         }
         if self.token.is_some() && offered(b"Bearer").is_some() {
             if self.bears {
-                trace::info("Bearer authentication problem, ignoring.");
+                self.failed = Some("Bearer");
             }
             return !std::mem::replace(&mut self.bears, true);
         }
@@ -462,7 +465,7 @@ impl Door {
             }
             // A refused answer ends it, whatever else the server offers.
             if self.answers > 0 {
-                trace::info("Digest authentication problem, ignoring.");
+                self.failed = Some("Digest");
                 return false;
             }
         }
@@ -475,7 +478,7 @@ impl Door {
             return false;
         }
         if self.asked || self.ways.only().is_some() {
-            trace::info("Basic authentication problem, ignoring.");
+            self.failed = Some("Basic");
             return false;
         }
         self.asked = true;
@@ -487,6 +490,12 @@ impl Door {
     }
 }
 
+/// Show that the server did not take the answer to this way.
+pub(crate) fn complain(way: Option<&str>) {
+    if let Some(way) = way {
+        trace::info(&format!("{way} authentication problem, ignoring."));
+    }
+}
 impl Door {
     /// Check a reply that refuses nothing. The original goes on even if the server did not
     /// prove who it is.

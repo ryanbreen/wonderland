@@ -1188,7 +1188,7 @@ fn run() -> Result<()> {
         // the rest with EPERM, which the guest's kernel never does. setarch's cases run without
         // that filter, still with no capabilities.
         let container = Container::start(&linux_image()?, suite.binary != "setarch")?;
-        Oracle::linux(&suite.binary, container.into())?
+        Oracle::linux(bu_case::renamed::original(&suite.binary), container.into())?
     } else {
         Oracle::new(&suite.binary, debian)?
     };

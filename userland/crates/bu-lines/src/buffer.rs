@@ -501,7 +501,7 @@ impl Buffer {
     }
     /// The text is another than before. Each edit counts, also in one change, so that what
     /// compares revisions sees what every command of a line did.
-    fn alter(&mut self) {
+    pub(crate) fn alter(&mut self) {
         self.clock += 1;
         self.version = self.clock;
     }

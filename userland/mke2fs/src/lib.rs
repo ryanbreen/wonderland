@@ -361,6 +361,11 @@ fn run<'a>(
             how.text()
         )));
     }
+    if end > there {
+        // If the image cannot grow, the undo file of the time before stays.
+        file.set_len(end as u64)?;
+        file.set_len(there as u64)?;
+    }
     let mut log = undo(&settings, (target.path, start), target.fresh, out)?;
     if end > there {
         file.set_len(end as u64)?;
@@ -459,12 +464,9 @@ fn undo(
     let folder = folder.map(OsStr::new);
     let named = std::env::var_os("E2FSPROGS_UNDO_DIR").filter(|named| !named.is_empty());
     let named = named.as_deref();
-    let wanted = match settings.undo {
-        // The folder of the environment comes before that of mke2fs.conf.
-        Some(log) => !log.is_empty() || !is_none(named.or(folder)),
-        None => force && !is_none(named) && !is_none(folder),
-    };
-    if !wanted {
+    // The folder of the environment comes before that of mke2fs.conf.
+    let wanted = !log.is_empty() || !is_none(named.or(folder));
+    if !wanted || settings.undo.is_none() && !force {
         return Ok(None);
     }
     match Undo::begin_new(log, folder, disk, out) {

@@ -1,7 +1,7 @@
 //! The boot sector and its copy (FAT specification, section 3), the sector of
 //! free clusters (section 5), the tables, and the mark of a volume that was
 //! not unmounted.
-use super::Check;
+use super::{survey::Fit, Check};
 use crate::volume::{fail, long, word, Link, Volume, Width};
 use std::io::Result;
 
@@ -12,6 +12,8 @@ const INFO_FREE: usize = 488;
 /// The places in the boot sector of the sector of free clusters, and of the copy.
 const INFO: usize = 48;
 const BACKUP: usize = 50;
+/// The faults that a width may have before those of the other one count against it.
+const SPARE: u64 = 8;
 
 impl Check<'_> {
     fn sector_place(&self, sector: u32) -> u64 {
@@ -407,6 +409,8 @@ impl Check<'_> {
     /// Find out how wide the entries of an Atari volume are, where the boot sector fits
     /// both widths: the volume is whole with one of them only. A damaged one is read with
     /// the width that GEMDOS would take if the other makes more than twice as many faults.
+    /// Where files are damaged, it takes enough of them that one small file cannot be the
+    /// reason. No file of more than one cluster may be whole with the other width.
     pub fn tell_width(&mut self) -> Result<()> {
         let (usual, wanted) = (self.volume.width, self.set.table);
         let Some(other) = self.volume.other_width.take() else {
@@ -422,21 +426,31 @@ impl Check<'_> {
         };
         let [with_usual, with_other] = [usual, other].map(|width| {
             self.volume.set_width(width);
-            let faults = tables.clone().filter_map(|n| {
+            let fits = tables.clone().filter_map(|n| {
                 let table = self.volume.load(n).ok()?;
                 self.volume.use_table(table, false);
-                Some(self.reader().faults())
+                Some(self.reader().fit())
             });
-            faults.min()
+            fits.reduce(|a, b| Fit {
+                whole: a.whole.max(b.whole),
+                ..a.min(b)
+            })
         });
-        let width = match (with_usual, with_other) {
-            (Some(1..), Some(0)) => other,
-            (Some(a), Some(b)) if b > 2 * a => usual,
-            _ => return Err(fail(
+        let width = with_usual.zip(with_other).and_then(|(a, b)| {
+            let spare = if a.in_files == 0 { 0 } else { SPARE };
+            match (a.faults, b.faults) {
+                (1.., 0) => Some(other),
+                (0, 1..) => Some(usual),
+                (few, many) if many > 2 * few + spare && b.whole == 0 => Some(usual),
+                _ => None,
+            }
+        });
+        let Some(width) = width else {
+            return Err(fail(
                 1,
                 "It is not certain whether the FAT has entries of 12 bits or of 16. Say it with\n\
-                     --variant=atari12 or --variant=atari16, or choose the FAT to go by with -F.",
-            )),
+                 --variant=atari12 or --variant=atari16, or choose the FAT to go by with -F.",
+            ));
         };
         self.volume.set_width(width);
         self.volume.use_table(Vec::new(), false);

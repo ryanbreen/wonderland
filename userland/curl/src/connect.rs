@@ -1353,7 +1353,9 @@ fn tunnel(
     info.tunnel = reply.status;
     let status = reply.status;
     let refused = |(door, shake, url): &mut (&mut Door, &mut Handshake, &Url)| {
-        door.refused(shake, url, &reply, reply.lasts())
+        let again = door.refused(shake, url, &reply, reply.lasts());
+        door::complain(door.failed.take());
+        again
     };
     if status == 407 && gate.as_mut().is_some_and(refused) {
         // The next request follows the body, unless that is long and a new
@@ -1419,7 +1421,12 @@ fn tunnel_two(
         return Ok(Answer::Open(Box::new(tunnel)));
     }
     let gate = gate.filter(|_| reply.status == 407);
-    if gate.is_some_and(|(door, shake, url)| door.refused(shake, url, &reply, reply.lasts())) {
+    let refused = |(door, shake, url): (&mut Door, &mut Handshake, &Url)| {
+        let again = door.refused(shake, url, &reply, reply.lasts());
+        door::complain(door.failed.take());
+        again
+    };
+    if gate.is_some_and(refused) {
         return Ok(Answer::Login(None));
     }
     Err(LOST)
@@ -2461,14 +2468,19 @@ impl Line {
                             let text = "A value or data field grew larger than allowed";
                             return Err((Again::No, (100, text)));
                         }
-                        Err(e) if transport_late(&e) => {}
+                        Err(e) if transport_late(&e) => {
+                            if end.is_none_or(|end| Instant::now() < end) {
+                                trace::info("Done waiting for 100-continue");
+                            }
+                        }
                         Err(e) => return Err(silent(failure(e))),
                     }
                 }
                 match load.filter(|_| agreed) {
                     Some(load) if !load.bytes.is_empty() || load.chunked => {
                         let before = info.uploaded;
-                        let mut pace = Pace::new(rate, deadline);
+                        // The wait for a 100 counts too.
+                        let mut pace = Pace::new(rate, deadline).since(info.hop);
                         // The handshake does not wait for the rate.
                         if let Some(ahead) = ahead {
                             ahead.limit(&mut pace);

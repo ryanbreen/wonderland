@@ -47,10 +47,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
 }
 
+use bu_sys::{ScratchFile, Signal, SignalSet};
 use std::collections::HashMap;
-use std::fs::File;
+use std::ffi::OsStr;
+use std::fs::{File, Metadata};
 use std::io::{BufRead, BufReader, Read};
-use std::os::unix::ffi::OsStrExt;
+use std::os::fd::AsFd;
+use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
 
 struct LazySource(std::ffi::OsString, Option<File>);
 impl Read for LazySource {
@@ -103,6 +106,66 @@ impl Draw {
         }
     }
 }
+/// Whether the output is the regular file that the records come from.
+fn is_itself(input: Option<&OsStr>, output: &OsStr) -> bool {
+    let place = |file: io::Result<Metadata>| {
+        let file = file.ok().filter(Metadata::is_file)?;
+        Some((file.dev(), file.ino()))
+    };
+    let input = match input {
+        Some(path) if path != "-" => std::fs::metadata(path),
+        _ => match io::stdin().as_fd().try_clone_to_owned() {
+            Ok(file) => File::from(file).metadata(),
+            Err(e) => Err(e),
+        },
+    };
+    let input = place(input);
+    input.is_some() && input == place(std::fs::metadata(output))
+}
+
+/// Put the records in the place of those that the file held. They are nowhere else, so the
+/// whole result is in a scratch file from the first byte that goes over them until the last.
+/// A signal that ends the program waits as long, and after an error the scratch file stays.
+fn replace(path: &OsStr, data: &[u8]) -> io::Result<()> {
+    let named = |e| bu_diag::labeled(bu_diag::input_name(path), e);
+    let mut file = File::options().write(true).open(path).map_err(named)?;
+    let mut random = [0; 8];
+    bu_sys::random_bytes(&mut random)?;
+    let name = format!("shuf.{:016x}", u64::from_ne_bytes(random));
+    let (scratch, mut whole) = ScratchFile::create(std::env::temp_dir().join(name))
+        .map_err(|e| bu_diag::labeled("cannot create temporary file", e))?;
+    whole
+        .write_all(data)
+        .map_err(|e| bu_diag::labeled("cannot write temporary file", e))?;
+    let mut held = SignalSet::default();
+    // These would remove the scratch file.
+    for signal in [
+        Signal::HUP,
+        Signal::INT,
+        Signal::QUIT,
+        Signal::TERM,
+        Signal::ALRM,
+        Signal::PIPE,
+        Signal::XCPU,
+        Signal::XFSZ,
+    ] {
+        held.insert(signal);
+    }
+    let usual = held.block()?;
+    let mut write = || {
+        file.write_all(data)?;
+        file.set_len(data.len() as u64)
+    };
+    let placed = write().or_else(|e| {
+        let name = bu_quote::diagnostic(scratch.path());
+        scratch.keep()?;
+        bu_sys::eprintln!("shuf: the whole result is in {name}");
+        Err(named(e))
+    });
+    usual.restore()?;
+    placed
+}
+
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut range = None;
     let mut echo = false;
@@ -248,13 +311,22 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     };
     if let Some(path) = output {
         let named = |e| bu_diag::labeled(bu_diag::input_name(path), e);
+        let itself =
+            !echo && range.is_none() && is_itself(p.operands.first().map(|name| &**name), path);
         if repeat && limit.is_none() {
+            if itself {
+                let e = "endless output would replace the input";
+                return Err(named(io::Error::other(e)));
+            }
             bu_io::buffered(File::create(path).map_err(named)?, |w| emit(w))?
         } else {
             // A failed draw must leave an existing output (possibly the input) intact.
             let mut data = Vec::new();
             emit(&mut data)?;
-            std::fs::write(path, data).map_err(named)?
+            match itself {
+                true => replace(path, &data)?,
+                false => std::fs::write(path, data).map_err(named)?,
+            }
         }
     } else {
         bu_diag::stdout(|w| emit(w))?

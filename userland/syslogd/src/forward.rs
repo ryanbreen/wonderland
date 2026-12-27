@@ -5,9 +5,9 @@ use std::{
     io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError},
-        Arc,
+        Arc, Mutex, PoisonError,
     },
     thread::{Builder, JoinHandle},
     time::{Duration, Instant},
@@ -22,6 +22,8 @@ const ROOM: usize = 1024 * 1024;
 const AGAIN: Duration = Duration::from_secs(30);
 /// How long messages wait for a new address before they go to the old one.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// The time between two tries to send where the socket has no room.
+const PAUSE: Duration = Duration::from_millis(5);
 
 /// A socket, and the address to send to.
 type Target = (UdpSocket, SocketAddr);
@@ -31,16 +33,40 @@ pub struct Forward {
     name: Vec<u8>,
     queue: SyncSender<Option<Vec<u8>>>,
     worker: JoinHandle<()>,
-    /// The bytes of the messages that are not sent yet.
-    held: Arc<AtomicUsize>,
-    full: bool,
+    state: Arc<State>,
 }
 
-fn say(name: &[u8], what: &str) {
-    bu_sys::eprintln!(
-        "syslogd: {}: {what}",
-        String::from_utf8_lossy(name).escape_debug()
-    );
+/// What the thread and its owner know of a host.
+#[derive(Default)]
+struct State {
+    /// The messages that are not sent yet, and their bytes.
+    count: AtomicUsize,
+    held: AtomicUsize,
+    /// The messages that were not sent and never will be, since the last report of them.
+    lost: AtomicUsize,
+    /// The last message could not be sent.
+    failing: AtomicBool,
+    /// What went wrong with the host, for the log.
+    told: Mutex<Vec<String>>,
+    /// The owner has told how many messages were not sent, so none goes out any more. The
+    /// thread holds it while it sends one and counts it, but never while it waits, because
+    /// the owner writes the local files too.
+    over: Mutex<bool>,
+}
+impl State {
+    fn say(&self, name: &[u8], what: &str) {
+        let text = format!("{}: {what}", String::from_utf8_lossy(name).escape_debug());
+        let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+        told.push(text);
+    }
+    fn say_lost(&self, name: &[u8], count: usize) {
+        let were = if count == 1 { " was" } else { "s were" };
+        self.say(name, &format!("{count} message{were} not sent"));
+    }
+    fn gone(&self, message: &[u8]) {
+        self.held.fetch_sub(message.len(), Ordering::Relaxed);
+        self.count.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// The host's address, IPv4 first as the usual one for this service, and a socket
@@ -85,7 +111,7 @@ fn ask(look_up: LookUp, name: &[u8]) -> Receiver<io::Result<Target>> {
 
 /// Send the queue's messages to the host until the queue is closed. `None` asks for
 /// the address anew.
-fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, held: &AtomicUsize, look_up: LookUp) {
+fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, state: &State, look_up: LookUp) {
     let mut waiting = VecDeque::new();
     let mut target: Option<Target> = None;
     let mut asked = None;
@@ -99,8 +125,7 @@ fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, held: &AtomicUsize, look
         };
         let closed = matches!(got, Err(RecvTimeoutError::Disconnected));
         match got {
-            Ok(Some(message)) if waiting.len() < WAITING => waiting.push_back(message),
-            Ok(Some(message)) => _ = held.fetch_sub(message.len(), Ordering::Relaxed),
+            Ok(Some(message)) => waiting.push_back(message),
             // An answer from before this can be out of date.
             Ok(None) => (asked, next, told) = (None, Instant::now(), false),
             Err(_) => {}
@@ -125,21 +150,43 @@ fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, held: &AtomicUsize, look
             if let Some(found) = found {
                 (asked, next) = (None, Instant::now() + AGAIN);
                 match found {
-                    Ok(found) => target = Some(found),
+                    Ok(found) => {
+                        // Without this a send waits for room in the socket.
+                        if let Err(e) = found.0.set_nonblocking(true) {
+                            state.say(host, &bu_diag::file_error(&e));
+                        }
+                        target = Some(found);
+                    }
                     Err(e) if target.is_none() && !told => {
                         told = true;
-                        say(host, &bu_diag::file_error(&e));
+                        state.say(host, &bu_diag::file_error(&e));
                     }
                     Err(_) => {}
                 }
             }
         }
         if let Some((socket, address)) = &target {
-            for message in waiting.drain(..) {
-                held.fetch_sub(message.len(), Ordering::Relaxed);
-                if let Err(e) = socket.send_to(&message, address) {
-                    say(host, &bu_diag::file_error(&e));
+            while let Some(message) = waiting.front() {
+                // Its owner may give up during a lookup that takes long.
+                let over = state.over.lock().unwrap_or_else(PoisonError::into_inner);
+                if *over {
+                    return;
                 }
+                let sent = socket.send_to(message, address);
+                if matches!(&sent, Err(e) if e.kind() == io::ErrorKind::WouldBlock) {
+                    drop(over);
+                    std::thread::sleep(PAUSE);
+                    continue;
+                }
+                let failed = state.failing.swap(sent.is_err(), Ordering::Relaxed);
+                if let Err(e) = sent {
+                    state.lost.fetch_add(1, Ordering::Relaxed);
+                    if !failed {
+                        state.say(host, &bu_diag::file_error(&e));
+                    }
+                }
+                state.gone(message);
+                waiting.pop_front();
             }
         }
         if closed {
@@ -155,15 +202,14 @@ impl Forward {
     fn with(name: &[u8], look_up: LookUp) -> Self {
         let (queue, messages) = sync_channel(WAITING);
         let host = name.to_vec();
-        let held = Arc::new(AtomicUsize::new(0));
-        let count = Arc::clone(&held);
-        let worker = std::thread::spawn(move || work(&host, &messages, &count, look_up));
+        let state = Arc::new(State::default());
+        let shared = Arc::clone(&state);
+        let worker = std::thread::spawn(move || work(&host, &messages, &shared, look_up));
         Self {
             name: name.to_vec(),
             queue,
             worker,
-            held,
-            full: false,
+            state,
         }
     }
     pub fn name(&self) -> &[u8] {
@@ -171,39 +217,64 @@ impl Forward {
     }
     /// Hand a message over without waiting.
     pub fn send(&mut self, message: &[u8]) {
-        let size = message.len();
-        let mut full = self.held.fetch_add(size, Ordering::Relaxed) + size > ROOM;
-        if !full {
-            let sent = self.queue.try_send(Some(message.to_vec()));
-            full = matches!(sent, Err(TrySendError::Full(_)));
-        }
+        let (state, size) = (&self.state, message.len());
+        let bytes = state.held.fetch_add(size, Ordering::Relaxed) + size;
+        let count = state.count.fetch_add(1, Ordering::Relaxed);
+        let full = count >= WAITING
+            || bytes > ROOM
+            || matches!(
+                self.queue.try_send(Some(message.to_vec())),
+                Err(TrySendError::Full(_))
+            );
         if full {
-            self.held.fetch_sub(size, Ordering::Relaxed);
+            state.gone(message);
+            if state.lost.fetch_add(1, Ordering::Relaxed) == 0 {
+                let what = "too many messages wait for this host; dropping";
+                state.say(&self.name, what);
+            }
         }
-        if full && !self.full {
-            say(&self.name, "too many messages wait for this host; dropping");
+    }
+    /// What went wrong with this host since the last time. How many messages are lost is told once
+    /// others go out again.
+    pub fn news(&self) -> Vec<String> {
+        let state = &self.state;
+        let idle = state.count.load(Ordering::Relaxed) == 0;
+        if idle && !state.failing.load(Ordering::Relaxed) {
+            match state.lost.swap(0, Ordering::Relaxed) {
+                0 => {}
+                lost => state.say_lost(&self.name, lost),
+            }
         }
-        self.full = full;
+        let mut told = state.told.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut told)
     }
     /// Look the host up again soon. What waits for its address keeps waiting. A full
     /// queue means that a lookup is under way.
     pub fn renew(&self) {
         let _ = self.queue.try_send(None);
     }
-    /// Send what waits, unless the host's address is not known, for no longer than this.
-    pub fn finish(self, limit: Duration) {
+    /// Send what waits, unless the host's address is not known, for no longer than this. The
+    /// result is what went wrong, and what it counts as not sent never is.
+    pub fn finish(self, limit: Duration) -> Vec<String> {
         drop(self.queue);
         let end = Instant::now() + limit;
         while !self.worker.is_finished() && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
         }
+        let state = &self.state;
+        *state.over.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        let left = state.count.load(Ordering::Relaxed) + state.lost.load(Ordering::Relaxed);
+        if left > 0 {
+            state.say_lost(&self.name, left);
+        }
+        let mut told = state.told.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut told)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
 
     static ADDRESS: Mutex<Option<SocketAddr>> = Mutex::new(None);
     fn look_up(_: &[u8]) -> io::Result<Target> {
@@ -247,12 +318,96 @@ mod tests {
         for _ in 0..100 {
             forward.send(&[b'x'; 60_000]);
         }
-        assert!(forward.full);
-        assert_eq!(forward.held.load(Ordering::Relaxed), ROOM / 60_000 * 60_000);
+        let state = Arc::clone(&forward.state);
+        let load = |number: &AtomicUsize| number.load(Ordering::Relaxed);
+        let fit = ROOM / 60_000;
+        assert_eq!(
+            (load(&state.held), load(&state.lost)),
+            (fit * 60_000, 100 - fit)
+        );
         forward.send(b"short");
-        assert!(!forward.full);
+        assert_eq!(
+            (load(&state.count), load(&state.lost)),
+            (fit + 1, 100 - fit)
+        );
         drop(held);
         forward.finish(limit);
+    }
+
+    static HOST: Mutex<Option<SocketAddr>> = Mutex::new(None);
+    fn found(_: &[u8]) -> io::Result<Target> {
+        let address = *HOST.lock().unwrap();
+        let address = address.ok_or(io::ErrorKind::NotFound)?;
+        Ok((UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?, address))
+    }
+
+    /// The log hears of each message that a host does not get.
+    #[test]
+    fn what_is_lost_is_told() {
+        let limit = Duration::from_secs(10);
+        // Wait until the thread has said so many things.
+        let news = |forward: &Forward, count| {
+            let (mut told, end) = (Vec::new(), Instant::now() + limit);
+            while told.len() < count && Instant::now() < end {
+                told.extend(forward.news());
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            told
+        };
+        let mut forward = Forward::with(b"host", found);
+        for _ in 0..2000 {
+            forward.send(b"text");
+        }
+        let mut told = news(&forward, 2);
+        told.sort();
+        let full = "host: too many messages wait for this host; dropping";
+        assert!(told.len() == 2 && told[1] == full, "{told:?}");
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        *HOST.lock().unwrap() = socket.local_addr().ok();
+        forward.renew();
+        assert_eq!(news(&forward, 1), ["host: 976 messages were not sent"]);
+        // No datagram is as long as this.
+        forward.send(&[b'x'; 70_000]);
+        assert_eq!(news(&forward, 1).len(), 1);
+        forward.send(b"text");
+        assert_eq!(news(&forward, 1), ["host: 1 message was not sent"]);
+        assert!(forward.finish(limit).is_empty());
+        // What waits when the program ends goes nowhere.
+        *HOST.lock().unwrap() = None;
+        let mut forward = Forward::with(b"host", found);
+        forward.send(b"text");
+        forward.send(b"text");
+        let told = forward.finish(limit);
+        assert_eq!(told.last().unwrap(), "host: 2 messages were not sent");
+    }
+
+    static LATE: Mutex<Option<SocketAddr>> = Mutex::new(None);
+    fn late(_: &[u8]) -> io::Result<Target> {
+        let address = LATE.lock().unwrap().ok_or(io::ErrorKind::NotFound)?;
+        Ok((UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?, address))
+    }
+
+    #[test]
+    fn what_was_told_as_lost_is_not_sent_later() {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        socket.set_nonblocking(true).unwrap();
+        // The answer of the name server takes until the host is named no more.
+        let mut answer = LATE.lock().unwrap();
+        let mut forward = Forward::with(b"host", late);
+        forward.send(b"text");
+        let state = Arc::clone(&forward.state);
+        let told = forward.finish(Duration::from_millis(20));
+        assert_eq!(told, ["host: 1 message was not sent"]);
+        *answer = socket.local_addr().ok();
+        drop(answer);
+        // The thread has its own share of the state until it ends.
+        let end = Instant::now() + Duration::from_secs(10);
+        while Arc::strong_count(&state) > 1 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(Arc::strong_count(&state), 1);
+        let got = socket.recv(&mut [0; 16]).unwrap_err();
+        assert_eq!(got.kind(), io::ErrorKind::WouldBlock);
     }
 
     #[test]

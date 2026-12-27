@@ -42,3 +42,55 @@ fn a_file_can_get_its_own_lines() {
     assert_eq!(std::fs::metadata(&log).unwrap().len(), 7 * 39_999);
     std::fs::remove_file(&log).unwrap();
 }
+
+/// Text of several pieces, whose last lines are longer than one.
+#[test]
+fn what_is_left_out_stays_for_the_next_reader() {
+    let name = std::env::temp_dir().join(format!("head-rest-{}", std::process::id()));
+    let long = "x".repeat(70_000);
+    let text = format!("skipped\n{}{long}\n\n{long}", "a line\n".repeat(20_000));
+    std::fs::write(&name, &text).unwrap();
+    // How many lines are left out, and where they start.
+    let body = text.len() - 8;
+    for (count, shown) in [
+        ("-0", body),
+        ("-1", body - 70_000),
+        ("-2", body - 70_001),
+        ("-3", 140_000),
+        ("-4", 139_993),
+        ("-20002", 7),
+        ("-20003", 0),
+        ("-99999999999999999999", 0),
+    ] {
+        let mut file = std::fs::File::open(&name).unwrap();
+        file.read_exact(&mut [0; 8]).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_head"))
+            .args(["-n", count])
+            .stdin(file.try_clone().unwrap())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success() && out.stdout == text.as_bytes()[8..8 + shown],
+            "{count}"
+        );
+        let mut rest = Vec::new();
+        file.read_to_end(&mut rest).unwrap();
+        assert!(rest == text.as_bytes()[8 + shown..], "{count}");
+    }
+    std::fs::remove_file(&name).unwrap();
+}
+
+#[test]
+fn a_pipe_is_read_by_eight_kib() {
+    let script = "\"$1\" -n 1 > /dev/null; wc -c";
+    let mut shell = Command::new("sh")
+        .args(["-c", script, "sh", env!("CARGO_BIN_EXE_head")])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // A pipe holds at least this much, so it is all there before head reads.
+    let _ = shell.stdin.take().unwrap().write_all(&[b'\n'; 12_000]);
+    let left = String::from_utf8(shell.wait_with_output().unwrap().stdout).unwrap();
+    assert_eq!(left.trim(), "3808");
+}

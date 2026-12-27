@@ -49,7 +49,8 @@ fn lock(state: &(Mutex<State>, Condvar)) -> MutexGuard<'_, State> {
 }
 
 impl Meter {
-    pub(crate) fn start(look: Look) -> Self {
+    /// `titled` puts the titles of the table above it.
+    pub(crate) fn start(look: Look, titled: bool) -> Self {
         let mut state = State {
             look,
             start: Instant::now(),
@@ -61,7 +62,9 @@ impl Meter {
             ended: false,
         };
         if look == Look::Table {
-            console::say(HEAD);
+            if titled {
+                console::say(HEAD);
+            }
             state.print();
         }
         let state = Arc::new((Mutex::new(state), Condvar::new()));
@@ -426,8 +429,8 @@ fn tell(own: impl FnOnce(&Meter), crowd: impl FnOnce(&mut Crowd)) {
     });
 }
 /// Start to show the transfer of this thread.
-pub(crate) fn begin(look: Look) {
-    GAUGE.set(Some(Gauge::Own(Meter::start(look))));
+pub(crate) fn begin(look: Look, titled: bool) {
+    GAUGE.set(Some(Gauge::Own(Meter::start(look, titled))));
 }
 pub(crate) fn join(board: &Board) {
     GAUGE.set(Some(Gauge::Crowd(board.share())));

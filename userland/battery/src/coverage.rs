@@ -9,6 +9,7 @@
 //! that argument, before the word after it is read. A word such as `-2` that
 //! names no option is a negative number (`seq 10 -2 1`), not an option.
 use crate::script::{option_word, Script};
+use bu_case::renamed;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -150,6 +151,7 @@ pub fn table(inventory: &str, batteries: &[Script]) -> Result<String, String> {
     for script in batteries {
         for (number, step) in &script.steps {
             for (name, words) in script.step_commands(step).map_err(|e| format!("{}: line {number}: {e}", script.name))? {
+                let name = renamed::ours(&name).to_owned();
                 let entry = seen.entry(name.clone()).or_default();
                 entry.entry("-".into()).or_default().insert(script.name.clone());
                 let option = |word: &String| option_word(&name, word.as_bytes()).ok().flatten();

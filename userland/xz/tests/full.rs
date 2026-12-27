@@ -210,3 +210,15 @@ fn an_output_never_replaces_an_earlier_one() {
     assert!(out.stderr.starts_with(b"xz: x: Made from an earlier file"), "{out:?}");
     assert_eq!(result, (b"one".to_vec(), true));
 }
+
+/// One bit is wrong in the middle of a block that went through the x86 filter. XZ Utils
+/// 5.8.1 writes this text with addresses that the filter did not change back.
+#[test]
+fn all_code_before_damage_comes_out() {
+    let code = include_bytes!("../suite/inputs/x86.in");
+    let out = xz(&["-dc"], include_bytes!("damaged-code.xz"));
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stderr, b"xz: (stdin): Compressed data is corrupt\n");
+    assert_eq!(out.stdout.len(), 451);
+    assert_eq!(out.stdout[..438], code[..438]);
+}

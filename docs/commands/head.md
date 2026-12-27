@@ -4,7 +4,7 @@
 
 Read the beginning of a file or stream.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [17 test cases](../../userland/head/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [21 test cases](../../userland/head/suite).
 
 ## Examples
 
@@ -20,6 +20,12 @@ Print the first five lines of each file.
 head -n 5 *.txt
 ```
 
+Print the first line, and count the lines after it.
+
+```
+(head -n 1; wc -l) < table.csv
+```
+
 ## Usage
 
 ```
@@ -27,6 +33,8 @@ head [OPTION]... [FILE]...
 ```
 
 Print ten lines from each input unless given a count. A dash or no file selects standard input.
+
+What follows the lines or bytes in a file is left for the next program that reads the same input. A pipe is read 8 KiB at a time for `-n`, so the rest of the last 8 KiB is gone.
 
 ## Options
 

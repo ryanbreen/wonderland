@@ -291,6 +291,13 @@ fn own(volume: &mut Volume, page: &CodePage, places: &[u64]) -> Result<()> {
             cuts: &HashMap::new(),
         };
         let found = reader.survey();
+        if let Some(n) = found.unread {
+            let line = format!(
+                "{NAME}: cluster {n} of a directory is unreadable, so what belongs to its \
+                 files is not known, please run fsck.fat -t"
+            );
+            return Err(fail(1, line));
+        }
         if let Some(n) = clusters.iter().find(|&&n| found.is_shared(n)) {
             let line = format!(
                 "{NAME}: cluster {n} of the root directory belongs to another file too, \
