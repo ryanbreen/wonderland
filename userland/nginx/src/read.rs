@@ -382,11 +382,16 @@ impl Reader<'_> {
     fn name_sites(&mut self) {
         for site in &mut self.sites {
             for &server in &site.servers {
-                let names = &self.server_names[server];
-                for (place, name) in names.iter().enumerate() {
-                    if names[..place].iter().any(|known| known.text == name.text) {
-                        continue;
-                    }
+                // A server without a name is there for requests without one.
+                let nameless = [ServerName {
+                    text: Vec::new(),
+                    pattern: None,
+                }];
+                let names = match &self.server_names[server][..] {
+                    [] => &nameless,
+                    names => names,
+                };
+                for name in names {
                     let is_new = match &name.pattern {
                         Some(pattern) => {
                             site.names.add_pattern(pattern.clone(), server);

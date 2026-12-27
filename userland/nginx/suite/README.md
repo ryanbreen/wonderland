@@ -24,7 +24,8 @@ The battery `userland/batteries/web-server` starts the server and sends it reque
 curl and nc: files, ranges, conditions, rewrites, redirects, error pages, listings, access
 rules, passwords, and logs, with a reload in between, and a second start on the same Unix
 socket. The same site also answers over TLS, two names with a certificate each, and the reload brings
-a renewed one. Its goldens come from the reference.
+a renewed one. Over TLS, curl asks for HTTP/2 by itself, and a few steps begin with it without
+TLS. One step asks once more than `limit_req` lets it. Its goldens come from the reference.
 
 ## Host tests
 
@@ -33,5 +34,7 @@ they arrive in pieces, heads that are wrong or too long, the ranges that a file 
 rules for IPv4 and IPv6 addresses, the lines of a password file, the pace of an answer
 under `limit_rate`, the values of times and sizes, quotes of a client in the error log,
 the places of sessions in the memory that workers share, the keys of tickets as they change,
-a reload that has fewer sockets than before, one that fails, and an upload that the server refuses
-over TLS while the client still sends it.
+a reload that has fewer sockets than before, one that fails, an upload that the server refuses
+over TLS while the client still sends it, the counts of `limit_req` and `limit_conn`, and answers
+over HTTP/2 to a client that is slow to read. What a client of HTTP/2 can get wrong, and what it can
+repeat for ever, is in the tests of `bu-http`.
