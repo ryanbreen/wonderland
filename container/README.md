@@ -14,8 +14,9 @@ docker run -it --rm wonderland-debian
 ```
 
 The build compiles every command, which takes a while and a lot of memory. If you have a
-[static `bu`](../README.md#a-static-linux-binary) already, add
-`--build-context wonderland=FOLDER` with the folder that it is in.
+[static `bu`](../README.md#a-static-linux-binary) already, and the commands of
+[`own-files`](own-files) as static programs of their own, put them in one folder with nothing
+else, and add `--build-context wonderland=FOLDER`.
 
 ## What to try
 
@@ -37,13 +38,19 @@ docker compose -f container/demos/compose.yaml run --rm desk
 docker compose -f container/demos/compose.yaml down --volumes
 ```
 
+The ratios of the two should be close. In the one container, a relay stands before each server
+and asks for TCP segments as short as those of Ethernet. Over loopback without it, Debian's
+`ssh` waits for 40 ms in each login at our `sshd`, and between two containers it does not.
+
 The keys for ssh are made when it starts, and the private ones never leave the container
 that made them.
 
 ## Where everything is
 
 - `/usr/bin/ls`, and every other command at the path that Debian has it at, leads to
-  `/usr/lib/wonderland/bu`, the one static program that holds them all.
+  `/usr/lib/wonderland/bu`, the one static program that holds them all. Only `bash` and
+  the servers in [`own-files`](own-files) have static programs of their own, in
+  `/usr/lib/wonderland/bin`.
 - `/usr/lib/debian/bin` has Debian's programs under their own names. `dpkg-divert` moved
   them, so `apt` puts new versions there, and ours stay in place. To run a whole script with
   Debian's: `PATH=/usr/lib/debian/bin:$PATH debian-bash script.sh`
@@ -69,7 +76,23 @@ that made them.
   their packages are not installed, because they conflict with others here.
 - None of ours is set-user-ID. You are root in the container, so `su`, `sudo`, and `passwd`
   work, but another user cannot become root with them. That user cannot use `crontab` either.
-- The program is static, so it cannot check the yescrypt passwords that Debian's `passwd`
+- `start-stop-daemon --exec PROGRAM` goes by the file that a process runs, and that is `bu`
+  for all commands without a program of their own. For one of those, such as `sleep`,
+  `--start` says that it is already running when any other one runs, and **`--stop` ends all of
+  them**. Use `--pidfile` or `--name` for them. The service scripts are not affected, because
+  the servers have their own programs.
+- Our `sshd` has no logins for root, no logins with a password, no PAM, and no X11 forwarding.
+  In this container you are root, so `ssh localhost` needs an account and a key first. It
+  warns about lines in `sshd_config` that ask for one of these, such as `PermitRootLogin yes`.
+  `debian-sshd` has them.
+- `service ssh start` ends without a word and without a server, because Debian's script looks
+  for the name OpenSSH in what `sshd -?` prints. This starts ours:
+  `ssh-keygen -A; mkdir -p /run/sshd; /usr/sbin/sshd`
+- Our `bash` does not collect the processes that it inherits as the first process of a
+  container, and they stay as zombies. Without a command, the image starts Debian's `sh`
+  first, which collects them. With one, as in `docker run wonderland-debian bash SCRIPT`,
+  add `--init`.
+- The programs are static, so they cannot check the yescrypt passwords that Debian's `passwd`
   makes. Our `passwd` makes SHA-512 ones, which both can check.
 
 Some commands need more rights than a plain `docker run` gives, ours and Debian's alike.

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Put Wonderland's commands in place of Debian's, and keep Debian's beside them: install.py BU
+"""Put Wonderland's commands in place of Debian's, and keep Debian's beside them: install.py FOLDER
 
 It runs once, while the image is built, after apt has installed the packages with the originals.
-BU is the program that holds all commands. For each command NAME of the repository's README:
+FOLDER has bu, the program that holds all commands, and those that own-files names as programs of their
+own. For each command NAME of the repository's README:
 
-  /usr/bin/NAME               leads to BU, or whatever the path of the original is
+  /usr/bin/NAME               leads to bu or the command's own program, or whatever the path of the original is
   /usr/lib/debian/bin/NAME    the original, moved there by dpkg-divert, which also makes dpkg put
                               every newer version there
   /usr/local/bin/debian-NAME  leads to the original, or is a line of shell where a link is not enough
@@ -188,6 +189,10 @@ def swap(found, target):
             os.symlink(moved if one.how == "link" else one.original, kept)
 
 
+def is_ours(path):
+    return os.path.realpath(path).startswith((OURS + "/bu", OURS + "/bin/"))
+
+
 def others(known):
     """Links of Debian's that lead to one of the commands under a name that Wonderland does not have, such as
     rbash. They lead to Debian's program as before, but for the names in JOBS."""
@@ -195,7 +200,7 @@ def others(known):
     for folder in FOLDERS:
         for name in sorted(os.listdir(folder)):
             path = f"{folder}/{name}"
-            if name in known or not os.path.islink(path) or os.path.realpath(path) != OURS + "/bu":
+            if name in known or not os.path.islink(path) or not is_ours(path):
                 continue
             leads = os.readlink(path)
             if leads.startswith("/etc/alternatives/"):
@@ -215,9 +220,14 @@ def others(known):
         chosen["awk"] = OURS + "/bin/awk"  # nawk has no choice of its own, and follows awk.
     alternatives(chosen, chosen.get)
     left = [f"{folder}/{name}" for folder in FOLDERS for name in os.listdir(folder)
-            if name not in known and os.path.realpath(f"{folder}/{name}") == OURS + "/bu"]
+            if name not in known and is_ours(f"{folder}/{name}")]
     if left:
         sys.exit(f"install.py: bu does not know the name of {' '.join(left)}")
+
+
+def own_files():
+    lines = Path(BUILD, "own-files").read_text(encoding="utf-8").splitlines()
+    return [line for line in lines if line and not line.startswith("#")]
 
 
 def starters():
@@ -282,11 +292,15 @@ def glob(name):
     return name.replace("[", "[[]")
 
 
+def program(built, path):
+    shutil.copy2(built, path)
+    os.chmod(path, 0o755)
+
+
 def main():
     global NAMES
     os.makedirs(OURS)
-    shutil.copy2(sys.argv[1], OURS + "/bu")
-    os.chmod(OURS + "/bu", 0o755)
+    program(sys.argv[1] + "/bu", OURS + "/bu")
     found = plan()
     NAMES = {one.name for one in found}
     known = set(ask(OURS + "/bu", "--list").split())
@@ -294,8 +308,12 @@ def main():
         sys.exit(f"install.py: bu does not have {' '.join(sorted(NAMES - known))}")
     # update-alternatives wants a file for each choice, so its names get links in a folder.
     os.makedirs(OURS + "/bin")
+    own = own_files()
     for one in found:
-        os.symlink("../bu", f"{OURS}/bin/{one.name}")
+        if one.name in own:
+            program(f"{sys.argv[1]}/{one.name}", f"{OURS}/bin/{one.name}")
+        else:
+            os.symlink("../bu", f"{OURS}/bin/{one.name}")
     os.symlink(OURS + "/bu", "/usr/bin/bu")
     swap(found, lambda name: f"{OURS}/bin/{name}")
     others(known | {"bu"})

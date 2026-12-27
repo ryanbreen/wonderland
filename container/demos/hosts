@@ -6,11 +6,12 @@ demos=/usr/lib/wonderland/demos
 
 names=(web1 web2 web3 web4) kinds=(debian debian wonderland wonderland) port=22
 if [ -n "${MEETING:-}" ]; then
-    where="four containers, made from this image by compose.yaml"
+    where="They are in four containers, made from this image by compose.yaml."
     addresses=("${names[@]}")
 else
     # Without compose, the four are in this container, each at an address of its own.
-    where="this container, each at an address of its own"
+    where="They are in this container, each at an address of its own, behind a relay that
+asks for TCP segments as short as those between machines."
     addresses=(127.0.1.1 127.0.1.2 127.0.1.3 127.0.1.4) port=2222
     export MEETING=$room/meeting
     mkdir "$MEETING"
@@ -18,7 +19,7 @@ else
     for i in 0 1 2 3; do echo "${addresses[i]} ${names[i]}" >> /etc/hosts; done
     trap 'cat "$room/hosts.before" > /etc/hosts; leave' EXIT
     for i in 0 1 2 3; do
-        "$demos/host" "${names[i]}" "${kinds[i]}" "${addresses[i]}" "$port" &
+        "$demos/host" "${names[i]}" "${kinds[i]}" "${addresses[i]}" "$port" relay &
         started+=($!)
     done
 fi
@@ -37,11 +38,12 @@ done
 printf '%s\n' "User webmaster" "Port $port" "IdentityFile $room/key" "IdentitiesOnly yes" \
     "UserKnownHostsFile $room/known" "StrictHostKeyChecking yes" "BatchMode yes" > config
 
-echo "web1 and web2 have Debian's sshd, and web3 and web4 have ours. They are in"
-echo "$where."
-echo "The script, $demos/gather, takes the logs of all four:"
+echo "web1 and web2 have Debian's sshd, and web3 and web4 have ours."
+echo "$where"
+echo "One script takes the logs of all four. These are some of its lines, and all of"
+echo "it is in $demos/gather"
 echo
-grep -E '^ *(ssh|tar|scp|curl)' "$demos/gather" | sed 's/^ */  /'
+grep -E '^ *(ssh|tar|scp|curl)' "$demos/gather" | sed 's/^ */  /' | fold -s -w 76 | sed 's/^[^ ]/      &/'
 echo
 for run in 1 2 3; do
     for side in theirs ours; do

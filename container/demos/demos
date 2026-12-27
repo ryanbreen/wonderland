@@ -1,13 +1,18 @@
 #!/bin/sh
 # demos: what there is to try
 cat << 'END'
-Each of these is one word to type. It shows what it runs, takes less than a minute, and needs no
-network. The times are measured here and now, Debian's and ours in turns.
+Each of these is one word to type. It shows what it runs, takes less than a
+minute, and needs no network. The times are measured here and now, Debian's
+and ours in turns.
 
-  squeeze   bzip2, zstd, and xz on the same data: times, sizes, and each reads the other's files
-  fetch     curl and wget against a web server: HTTP/1.1, TLS, HTTP/2, and a download taken up again
-  steps     a script that somebody else wrote, with every step on both sides compared
-  hosts     one script over ssh, across four servers, two with Debian's sshd and two with ours
+  squeeze   bzip2, zstd, and xz on the same data: times, sizes, and whether
+            each reads the other's files
+  fetch     curl and wget against a web server: HTTP/1.1, TLS, HTTP/2, and a
+            download taken up again
+  steps     a script that somebody else wrote, with every step on both sides
+            compared
+  hosts     one script over ssh, across four servers, two with Debian's sshd
+            and two with ours
 
 To compare a command yourself, put debian- before its name:
 

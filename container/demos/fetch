@@ -54,7 +54,7 @@ same() { cmp -s "$1" "$2" || fail "$3: another file"; }
 cat "$originals"/{curl,wget} "$everything" > /dev/null
 
 echo "The server is $server, on this machine: $("$server" -v 2>&1 | tail -n 1)"
-echo "The file is $(stat -c %s www/data.tar | numfmt --to=si --suffix=B), and the middle time of five counts."
+echo "The file has $(stat -c %s www/data.tar | numfmt --to=si --suffix=B), and the middle time of five counts."
 echo
 table "curl"
 for each in "HTTP/1.1|--http1.1|$plain" "HTTP/1.1 over TLS|--http1.1 $trust|$secure" "HTTP/2 over TLS|--http2 $trust|$secure"; do
@@ -76,7 +76,8 @@ same theirs www/data.tar "debian-wget over TLS"
 same ours www/data.tar "wget over TLS"
 
 echo
-echo "A download that broke off after 10 MB, taken up again. What the server's log says of it:"
+echo "A download that broke off after 10 MB, taken up again, and the status and the"
+echo "bytes in the server's log:"
 for each in "debian-curl -s -C - -o NAME" "curl -s -C - -o NAME" "debian-wget -q -c -O NAME" "wget -q -c -O NAME"; do
     head -c 10000000 www/data.tar > broken.tar
     : > access.log
@@ -84,7 +85,7 @@ for each in "debian-curl -s -C - -o NAME" "curl -s -C - -o NAME" "debian-wget -q
     $line || fail "$line"
     same broken.tar www/data.tar "$line"
     for ((try = 0; try < 40; try++)); do [ -s access.log ] && break; sleep 0.05; done
-    printf '  %-58s %s\n' "$line" "$(awk '{ print $4, "and", $5, "bytes" }' access.log)"
+    printf '  %-62s %s\n' "$line" "$(awk '{ print $4, $5 }' access.log)"
 done
 echo
 [ "$failures" = 0 ] && echo "Every download was the same as the file, byte for byte."

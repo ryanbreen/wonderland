@@ -19,8 +19,9 @@ play() {
 debian() { play "$originals/bash" "$originals:$PATH" "$@"; }
 wonderland() { play /usr/bin/bash "$PATH" "$@"; }
 
-echo "The script counts the words of Alice's Adventures in Wonderland. It was not written for us, but"
-echo "for beginners who learn the shell. It is here, with its license, in"
+echo "The script counts the words of Alice's Adventures in Wonderland. It was not"
+echo "written for us, but for beginners who learn the shell. It is here, with its"
+echo "license, in"
 echo "$story"
 echo
 wonderland first "$story/03_word_counter.sh"

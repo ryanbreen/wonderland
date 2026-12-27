@@ -1,10 +1,10 @@
 #!/bin/bash
-# host NAME debian|wonderland ADDRESS PORT: one of the four web servers of the demo `hosts`. It has the
-# logs of two days in /srv/NAME, and an SSH server of Debian's or ours. The demo starts it.
-name=$1 kind=$2 address=$3 port=$4
+# host NAME debian|wonderland ADDRESS PORT [relay]: one of the four web servers of the demo `hosts`. It has
+# the logs of two days in /srv/NAME, and an SSH server of Debian's or ours. The demo starts it.
+name=$1 kind=$2 address=$3 port=$4 relay=${5:-}
 meeting=${MEETING:-/meeting}  # where the hosts and the desk leave their public keys, and nothing else
 room=$(mktemp -d /run/host.XXXXXX) || exit 1
-trap 'rm -rf "$room"; kill $(jobs -p) 2> /dev/null' EXIT
+trap 'rm -rf "$room"; kill $(jobs -p) 2> /dev/null; wait' EXIT
 trap 'exit 0' TERM INT
 
 # The account that serves the site, because root cannot log in at our server. It has no password, but
@@ -57,9 +57,20 @@ if [ "$name" = web1 ]; then
     debian-nginx -c "$room/nginx.conf" -e stderr 2> "$room/nginx.log" &
 fi
 
+# Loopback carries 64 KB in one segment, and Ethernet 1460 bytes. With the long ones, Debian's ssh waits for
+# 40 ms in each login at our sshd. With an MTU of 1500 on loopback it does not, and between two containers
+# neither. Probably TCP holds a short segment back until the one before it has been acknowledged. So where all
+# hosts are in one container, a relay takes the connections, and asks for segments as short as those of Ethernet.
+listen=$port
+if [ "$relay" = relay ]; then
+    listen=$((port + 1))
+    debian-socat "TCP-LISTEN:$port,bind=$address,reuseaddr,fork,mss=1460,nodelay" "TCP:$address:$listen,nodelay" \
+        2> "$room/relay.log" &
+fi
+
 mkdir -p /run/sshd
 ssh-keygen -q -t ed25519 -N '' -C "$name" -f "$room/key"
-printf '%s\n' "ListenAddress $address:$port" "HostKey $room/key" "PidFile $room/sshd.pid" "AllowUsers webmaster" \
+printf '%s\n' "ListenAddress $address:$listen" "HostKey $room/key" "PidFile $room/sshd.pid" "AllowUsers webmaster" \
     "PasswordAuthentication no" "KbdInteractiveAuthentication no" "Subsystem sftp $sftp" > "$room/config"
 $sshd -D -e -f "$room/config" > "$room/sshd.log" 2>&1 &
 server=$!

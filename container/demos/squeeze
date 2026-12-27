@@ -7,9 +7,9 @@ head -c 10000000 all.tar > data.tar
 cat "$originals"/{bzip2,zstd,xz} "$everything" data.tar > /dev/null  # so that nobody waits for the disk
 bytes() { stat -c %s "$1"; }
 
-echo "The data is the first 10 MB of a tar file of this machine's Python library. Each line here is"
-echo "run as it stands, and with debian- in front, on one processor. They take turns, and the middle"
-echo "time of three counts."
+echo "The data is the first 10 MB of a tar file of this machine's Python library."
+echo "Each line here is run as it stands, and with debian- in front, on one processor."
+echo "They take turns, and the middle time of three counts."
 
 for each in "bzip2 -9" "zstd -3 --single-thread" "zstd -12 --single-thread" "xz -6 -T1"; do
     name=${each%% *}
@@ -26,7 +26,7 @@ for each in "bzip2 -9" "zstd -3 --single-thread" "zstd -12 --single-thread" "xz 
     if cmp -s theirs.packed ours.packed; then
         echo "  The two files are the same, byte for byte."
     elif [ "$failures" = 0 ]; then
-        echo "  The two files differ, and each program unpacks the other's to the same data."
+        echo "  The files differ, and each program unpacks the other's to the same data."
     fi
 done
 ending
