@@ -272,9 +272,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         match result {
             Ok(true) if verbose => {
-                let arrow = if symbolic { "->" } else { "=>" };
+                // -L leads to another path, and the name is still the one that was given.
+                let (arrow, from) = match symbolic {
+                    true => ("->", source.as_path()),
+                    false => ("=>", src),
+                };
                 let prefix = saved.map(|p| format!("{} ~ ", q(&p))).unwrap_or_default();
-                reports.line(format_args!("{prefix}{} {arrow} {}", q(&dst), q(&source)))
+                reports.line(format_args!("{prefix}{} {arrow} {}", q(&dst), q(from)))
             }
             Err(e) => {
                 let is_gone = match logical {
