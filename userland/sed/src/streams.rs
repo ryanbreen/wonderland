@@ -7,8 +7,8 @@ use bu_diag::Labeled;
 use std::{
     collections::HashMap,
     fs::{self, File},
-    io::{self, BufRead, BufReader, Write},
-    os::unix::fs::{fchown, MetadataExt},
+    io::{self, BufRead, BufReader, Read, Write},
+    os::unix::fs::{fchown, FileExt, MetadataExt},
     path::{Path, PathBuf},
 };
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
@@ -295,12 +295,31 @@ impl SideFiles {
     }
 }
 
+/// The text that r or R asks for. A redirected file is standard input from its start each
+/// time, whatever else has read from it. A pipe gives its text to the first that asks.
 fn side_input(name: &ByteString) -> io::Result<Box<dyn BufRead>> {
-    bu_io::input(if name.as_slice() == b"/dev/stdin" {
-        OsStr::new("-")
+    if name.as_slice() != b"/dev/stdin" {
+        return bu_io::input(name.as_os_str());
+    }
+    let file = bu_sys::stdin_file()?;
+    Ok(if file.metadata()?.is_file() {
+        Box::new(BufReader::new(FromStart { file, at: 0 }))
     } else {
-        name.as_os_str()
+        Box::new(BufReader::new(file))
     })
+}
+
+/// Reads a file from its start, and leaves the place alone that its descriptor shares.
+struct FromStart {
+    file: File,
+    at: u64,
+}
+impl Read for FromStart {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.file.read_at(buf, self.at)?;
+        self.at += n as u64;
+        Ok(n)
+    }
 }
 
 // An r command schedules a file at the current end of the text queue.

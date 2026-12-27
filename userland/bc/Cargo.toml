@@ -15,6 +15,7 @@ bu-diag = { path = "../crates/bu-diag" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-io = { path = "../crates/bu-io" }
 bu-num = { path = "../crates/bu-num" }
+bu-prompt = { path = "../crates/bu-prompt" }
 
 [lints]
 workspace = true

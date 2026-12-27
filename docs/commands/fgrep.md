@@ -6,6 +6,11 @@ Search records for literal strings.
 
 Compared with **GNU Grep 3.11**, the version in Debian 13, in all of its [3 test cases](../../userland/fgrep/suite).
 
+> [!NOTE]
+> **Limits:** The name of a locale that is not installed counts as UTF-8.
+>
+> The lines of context near a line that is not text in this locale differ from the original's: see [grep(1)](grep.md).
+
 ## Examples
 
 Find text that has special characters, as it is.

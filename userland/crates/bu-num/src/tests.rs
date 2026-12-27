@@ -13,6 +13,8 @@ fn domains_and_zero() {
     assert_eq!(n("-.1").div(&n("3"), 0).unwrap().to_string(), "0");
     assert_eq!(n("0.0").pow(0, 4).unwrap(), n("1"));
     assert_eq!(Number::from_bc("ZZ", 36).unwrap(), n("1295"));
+    assert_eq!(Number::from_bc("09.9", 8).unwrap(), n("9.8"));
+    assert_eq!(Number::from_bc("99.9", 8).unwrap(), n("63.8"));
     assert_eq!(n("1234").bc(10, 4).unwrap(), "12\\\n34");
     assert_eq!(n("1234").bc(10, 0).unwrap(), "1234");
 }

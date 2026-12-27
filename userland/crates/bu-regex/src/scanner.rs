@@ -605,6 +605,28 @@ impl Scanner {
         end
     }
 
+    /// How many lines of TEXT match, where each ends at an LF.
+    pub(super) fn count(&mut self, p: &Prog, text: &[u8]) -> Option<usize> {
+        let a = ready(&mut self.lines, p, &self.kinds, Starts::Lines);
+        let count = a.and_then(|a| {
+            if a.state(a.first).accept() {
+                return Some(super::count_byte(text, b'\n'));
+            }
+            let (mut at, mut count) = (0, 0);
+            while at < text.len() {
+                let Some(place) = a.end(p, text, at)? else {
+                    break;
+                };
+                count += 1;
+                let end = super::find_byte(&text[place..], b'\n');
+                at = end.map_or(text.len(), |i| place + i + 1);
+            }
+            Some(count)
+        });
+        self.full |= count.is_none();
+        count
+    }
+
     /// The end of the longest match that starts at START, and how far the
     /// search went.
     #[inline]

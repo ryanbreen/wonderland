@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "bin",
+      "kind": "file",
+      "hex": "780061620a"
+    },
+    {
+      "path": "text",
+      "kind": "file",
+      "text": "a\nx\nb\n"
+    }
+  ]
+}
