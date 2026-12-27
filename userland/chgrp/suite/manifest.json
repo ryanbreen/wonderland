@@ -182,7 +182,9 @@
       "fixture": "program",
       "source": "gnu"
     },
-    {"id": "filter-owner", "argv": ["--from=0:0", "0", "src/f"], "source": "gnu", "fixture": "tree"}
+    {"id": "filter-owner", "argv": ["--from=0:0", "0", "src/f"], "source": "gnu", "fixture": "tree"},
+    {"id": "curly-group", "argv": ["no'such", "a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "input"},
+    {"id": "only-a-group", "argv": ["root"], "source": "gnu"}
   ],
   "provenance": "The denial case runs as the unprivileged suite account. Assigning ID zero would require root."
 }

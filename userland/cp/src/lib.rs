@@ -664,7 +664,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     "create directory"
                 };
                 let reason = file_error(refused.unwrap_or(&e));
-                status = d.error(format!("cannot {what} {}: {reason}", quote(f)), 1)
+                status = d.error(
+                    format!("cannot {what} {}: {reason}", bu_quote::locale(f)),
+                    1,
+                )
             }
         }
         return status;
@@ -689,12 +692,17 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         );
     }
     if target.is_some() && install.leading {
-        if let Err((at, e)) = install.mkdir(dest, verbose) {
-            let reason = file_error(&e);
-            return d.error(
-                format!("cannot create directory {}: {reason}", quote(at)),
-                1,
-            );
+        match install.mkdir(dest, verbose) {
+            // What is in the way is reported below, as it is without -D.
+            Err((_, e)) if e.kind() == io::ErrorKind::NotADirectory => {}
+            Err((at, e)) => {
+                let reason = file_error(&e);
+                return d.error(
+                    format!("cannot create directory {}: {reason}", quote(at)),
+                    1,
+                );
+            }
+            Ok(()) => {}
         }
     }
     let directory = !literal && dest.is_dir();

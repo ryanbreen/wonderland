@@ -156,16 +156,30 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         );
     }
     if let Some(extra) = parsed.operands.get(usize::from(!database)) {
-        return diag.usage(
-            format!(
-                "extra operand '{}'",
-                extra.as_encoded_bytes().escape_ascii()
-            ),
-            1,
-        );
+        let extra = bu_quote::locale(extra);
+        let reason = if database {
+            "\nfile operands cannot be combined with --print-database (-p)"
+        } else {
+            ""
+        };
+        return diag.usage(format!("extra operand {extra}{reason}"), 1);
     }
     if database {
         return diag.help(DATABASE, 0);
+    }
+    let csh = csh.or_else(|| {
+        env::var_os("SHELL").filter(|s| !s.is_empty()).map(|s| {
+            matches!(
+                s.as_encoded_bytes().rsplit(|&b| b == b'/').next(),
+                Some(b"csh" | b"tcsh")
+            )
+        })
+    });
+    if csh.is_none() && !display {
+        return diag.error(
+            "no SHELL environment variable, and no shell type option given",
+            1,
+        );
     }
     let source = parsed.operands.first().copied().unwrap_or_default();
     let input = match parsed.operands.first() {
@@ -211,19 +225,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             0,
         );
     }
-    let Some(csh) = csh.or_else(|| {
-        env::var_os("SHELL").filter(|s| !s.is_empty()).map(|s| {
-            matches!(
-                s.as_encoded_bytes().rsplit(|&b| b == b'/').next(),
-                Some(b"csh" | b"tcsh")
-            )
-        })
-    }) else {
-        return diag.error(
-            "no SHELL environment variable, and no shell type option given",
-            1,
-        );
-    };
     let mut spec = Vec::new();
     for (k, v) in entries {
         escape(&mut spec, &k);
@@ -233,13 +234,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     diag.finish(
         bu_diag::stdout(|out| {
-            out.write_all(if csh {
+            out.write_all(if csh == Some(true) {
                 b"setenv LS_COLORS '"
             } else {
                 b"LS_COLORS='"
             })?;
             out.write_all(&spec)?;
-            out.write_all(if csh {
+            out.write_all(if csh == Some(true) {
                 b"'\n"
             } else {
                 b"';\nexport LS_COLORS\n"

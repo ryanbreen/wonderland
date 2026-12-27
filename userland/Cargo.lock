@@ -3269,6 +3269,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
  "bu-walk",
 ]
@@ -6634,6 +6635,7 @@ dependencies = [
 name = "shuf"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-io",
  "bu-opt",
@@ -7934,6 +7936,7 @@ dependencies = [
 name = "xxd"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-io",
  "bu-opt",
