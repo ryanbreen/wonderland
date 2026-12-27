@@ -608,7 +608,7 @@ fastcgi_ignore_client_abort, fastcgi_ignore_headers, fastcgi_intercept_errors, f
 fastcgi_next_upstream_tries, fastcgi_pass_header, fastcgi_pass_request_body, fastcgi_pass_request_headers, fastcgi_read_timeout, fastcgi_request_buffering, fastcgi_send_timeout,
 fastcgi_socket_keepalive, fastcgi_temp_file_write_size, and fastcgi_temp_path (default /var/lib/nginx/fastcgi).
 fastcgi_next_upstream does not have http_502 and http_504, and of the fields of an answer only Status and those that begin with X\-Accel\- are kept back. With fastcgi_request_buffering off, a body whose length the client does not say
-still has to be here first, because $content_length has to tell the application how much to read.
+still has to be here first, in client_body_temp_path if it is long, because $content_length has to tell the application how much to read.
 .PP
 So do these for a cache:
 fastcgi_cache, fastcgi_cache_background_update, fastcgi_cache_bypass, fastcgi_cache_key, fastcgi_cache_lock, fastcgi_cache_lock_age, fastcgi_cache_lock_timeout,

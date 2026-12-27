@@ -444,7 +444,7 @@ impl Settings {
     pub fn needs_size(&self, protocol: Protocol) -> bool {
         match protocol {
             Protocol::Http => self.proxy_http_version == 10,
-            Protocol::FastCgi => true,
+            Protocol::FastCgi => self.fastcgi.pass_request_body,
         }
     }
     /// Whether another server can have the body of a request written to a file.
