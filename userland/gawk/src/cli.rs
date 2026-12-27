@@ -222,10 +222,8 @@ fn output(s: impl AsRef<[u8]>) -> Result<Option<Config>, Vec<u8>> {
     Ok(None)
 }
 
-pub fn assignment(word: &[u8], cfg: &Config) -> Option<(String, Vec<u8>)> {
-    let sep = word.iter().position(|&b| b == b'=')?;
-    let name = std::str::from_utf8(&word[..sep]).ok()?;
-    let value = &word[sep + 1..];
+/// Whether NAME can be a variable's, with a namespace in front or without.
+pub fn is_name(name: &str) -> bool {
     let legal = |part: &str| {
         let mut bytes = part.bytes();
         bytes
@@ -233,9 +231,17 @@ pub fn assignment(word: &[u8], cfg: &Config) -> Option<(String, Vec<u8>)> {
             .is_some_and(|b| b == b'_' || b.is_ascii_alphabetic())
             && bytes.all(|b| b == b'_' || b.is_ascii_alphanumeric())
     };
+    let (space, id) = name.split_once("::").unwrap_or(("awk", name));
+    legal(space) && legal(id)
+}
+
+pub fn assignment(word: &[u8], cfg: &Config) -> Option<(String, Vec<u8>)> {
+    let sep = word.iter().position(|&b| b == b'=')?;
+    let name = std::str::from_utf8(&word[..sep]).ok()?;
+    let value = &word[sep + 1..];
     // A namespace can stand in front.
     let (space, id) = name.split_once("::").unwrap_or(("awk", name));
-    if !legal(space) || !legal(id) {
+    if !is_name(name) {
         return None;
     }
     Some((

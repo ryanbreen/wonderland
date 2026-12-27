@@ -2,10 +2,11 @@
 //! also affects data already read from a file or coprocess.
 use super::{
     code::{Dest, Source},
+    network::{self, Link},
     pattern::Pattern,
     table::{Look, Table},
-    value::{Text, Value},
-    ByteSlice, Flow, OsStr, OsStrExt, Res,
+    value::{Array, Text, Value},
+    ByteSlice, Failure, Flow, OsStr, OsStrExt, Res,
 };
 use bu_regex::find_byte;
 use std::{
@@ -17,7 +18,8 @@ use std::{
         fd::{AsFd, OwnedFd},
         unix::{ffi::OsStringExt, process::CommandExt},
     },
-    process::{Child, Command, Stdio},
+    path::PathBuf,
+    process::{Child, ChildStdout, Command, Stdio},
     rc::Rc,
     sync::OnceLock,
 };
@@ -25,7 +27,8 @@ use std::{
 /// What ends a record, by RS.
 pub(super) enum Separator {
     Byte(u8),
-    Char(Vec<u8>),
+    /// One character, or a text.
+    Text(Vec<u8>),
     Paragraph,
     Regex(Rc<Pattern>),
     Csv,
@@ -98,20 +101,102 @@ impl BufRead for Shared {
     }
 }
 
+/// Where a reader takes its text from.
+trait Input: BufRead {
+    /// Wait until the next read has something to give, for LIMIT milliseconds at most.
+    fn ready(&self, limit: i32) -> io::Result<bool>;
+}
+/// Whether something comes from HANDLE within LIMIT milliseconds.
+pub(super) fn readable(handle: impl AsFd, limit: i32) -> io::Result<bool> {
+    let ready = bu_sys::terminal::poll_inputs(&[handle.as_fd()], limit)?;
+    Ok(ready.contains(&true))
+}
+impl Input for Shared {
+    fn ready(&self, limit: i32) -> io::Result<bool> {
+        Ok(self.at < self.end || readable(&self.file, limit)?)
+    }
+}
+impl Input for BufReader<File> {
+    fn ready(&self, limit: i32) -> io::Result<bool> {
+        Ok(!self.buffer().is_empty() || readable(self.get_ref(), limit)?)
+    }
+}
+impl Input for BufReader<ChildStdout> {
+    fn ready(&self, limit: i32) -> io::Result<bool> {
+        Ok(!self.buffer().is_empty() || readable(self.get_ref(), limit)?)
+    }
+}
+impl Input for BufReader<Link> {
+    fn ready(&self, limit: i32) -> io::Result<bool> {
+        Ok(!self.buffer().is_empty() || self.get_ref().ready(limit)?)
+    }
+}
+impl Input for io::Cursor<Vec<u8>> {
+    fn ready(&self, _: i32) -> io::Result<bool> {
+        Ok(true)
+    }
+}
+
+/// How long a read may take, which PROCINFO can change at any time.
+#[derive(Default)]
+pub(super) struct Patience {
+    pub(super) info: Option<Array>,
+    /// The subscripts of the time in milliseconds, and of the wish to try again.
+    pub(super) limit: Vec<u8>,
+    pub(super) again: Vec<u8>,
+    /// The time from the environment.
+    pub(super) usual: f64,
+}
+impl Patience {
+    /// Wait until SOURCE has something to read.
+    fn wait(&self, source: &dyn Input) -> Res<()> {
+        let info = self.info.as_ref().map(|info| info.borrow());
+        let find = |key: &[u8]| info.as_ref().and_then(|info| info.get(Look::text(key)));
+        let limit = find(&self.limit).map_or(self.usual, Value::num);
+        if limit < 1. || source.ready(limit as i32)? {
+            return Ok(());
+        }
+        let again = find(&self.again).is_some();
+        // The original has the words of ETIMEDOUT on Linux.
+        let why = "Connection timed out".into();
+        Err(Flow::Fail(Box::new(Failure::Late(why, again))))
+    }
+}
+
 pub(super) struct Reader {
-    source: Box<dyn BufRead>,
+    source: Box<dyn Input>,
     buf: Vec<u8>,
     start: usize,
     eof: bool,
     pending: Vec<u8>,
     /// Take all of the file as one record.
     pub(super) whole: bool,
+    /// What a program sends to the module revtwoway, and reads from it.
+    glass: Option<Glass>,
+    pub(super) patience: Option<Patience>,
 }
 
+/// Text on its way from the output of a two-way pipe to its input.
+#[derive(Clone, Default)]
+struct Glass(Rc<RefCell<Vec<u8>>>);
+impl Write for Glass {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The command that the module revtwoway answers itself.
+const MIRROR: &[u8] = b"/magic/mirror";
+
 impl Reader {
-    pub(super) fn open(path: &[u8]) -> Res<Self> {
-        if network(path) {
-            return Err(NO_NETWORK.into());
+    /// Open PATH, which can be the name of a connection if LINKS.
+    pub(super) fn open(path: &[u8], links: bool) -> Res<Self> {
+        if links && network::named(path) {
+            return Ok(Self::linked(Link::open(path)?));
         }
         let file = if matches!(path, b"-" | b"/dev/stdin") {
             bu_sys::stdin_file().map(Some)
@@ -119,8 +204,10 @@ impl Reader {
             Ok(descriptor(path))
         };
         let source = file.and_then(|file| match file {
-            Some(file) => Ok(Box::new(Shared::new(file)) as Box<dyn BufRead>),
-            None => bu_io::input(OsStr::from_bytes(path)),
+            Some(file) => Ok(Box::new(Shared::new(file)) as Box<dyn Input>),
+            None => Ok(Box::new(BufReader::new(File::open(OsStr::from_bytes(
+                path,
+            ))?))),
         });
         Ok(Self::new(source.map_err(|e| bu_diag::file_error(&e))?))
     }
@@ -128,7 +215,11 @@ impl Reader {
     pub(super) fn memory(data: Vec<u8>) -> Self {
         Self::new(Box::new(io::Cursor::new(data)))
     }
-    fn new(source: Box<dyn BufRead>) -> Self {
+    fn linked(link: Link) -> Self {
+        // A datagram that is read in part loses the rest.
+        Self::new(Box::new(BufReader::with_capacity(network::DATAGRAM, link)))
+    }
+    fn new(source: Box<dyn Input>) -> Self {
         Self {
             source,
             buf: Vec::new(),
@@ -136,6 +227,8 @@ impl Reader {
             eof: false,
             pending: Vec::new(),
             whole: false,
+            glass: None,
+            patience: None,
         }
     }
     fn refill(&mut self, bytes: bool) -> Res<()> {
@@ -152,6 +245,17 @@ impl Reader {
         // A prompt may have no newline when getline blocks on a tty.
         if terminal() {
             io::stdout().flush()?;
+        }
+        if let Some(patience) = &self.patience {
+            if let Err(e) = patience.wait(&*self.source) {
+                if !matches!(&e, Flow::Fail(e) if matches!(**e, Failure::Late(_, true))) {
+                    // Nothing more is read, and what there was of a record is lost.
+                    self.buf.truncate(self.start);
+                    self.pending.clear();
+                    self.eof = true;
+                }
+                return Err(e);
+            }
         }
         let chunk = self.source.fill_buf()?;
         self.eof = chunk.is_empty();
@@ -180,6 +284,14 @@ impl Reader {
         out: &mut Vec<u8>,
     ) -> Res<Option<Value>> {
         out.clear();
+        if let Some(glass) = &self.glass {
+            // All that was sent since the last time is one record.
+            out.append(&mut glass.0.borrow_mut());
+            let ended = out.ends_with(b"\n");
+            let found = ended || !out.is_empty();
+            out.truncate(out.len() - usize::from(ended));
+            return Ok(found.then(|| Value::text(if ended { b"\n" } else { b"" })));
+        }
         if self.whole {
             let read = self.source.read_to_end(out)?;
             return Ok((read > 0).then(|| Value::text(b"")));
@@ -236,20 +348,21 @@ impl Reader {
                     span.filter(|m| self.eof || m.start < live)
                         .map(|m| m.start - self.start..m.end - self.start)
                 }
-                Separator::Char(rs) => {
-                    let width = rs.len();
-                    let pos = text[scanned..]
-                        .windows(width)
-                        .enumerate()
-                        .find(|(i, w)| {
-                            *w == rs.as_slice()
-                                && (bytes
-                                    || text.is_boundary(scanned + *i)
-                                        && text.is_boundary(scanned + *i + width))
-                        })
-                        .map(|(i, _)| scanned + i);
-                    scanned = text.len();
-                    pos.map(|i| i..i + width)
+                Separator::Text(rs) => {
+                    let whole = |i| bytes || text.is_boundary(i) && text.is_boundary(i + rs.len());
+                    loop {
+                        scanned +=
+                            find_byte(&text[scanned..], rs[0]).unwrap_or(text.len() - scanned);
+                        let rest = &text[scanned..];
+                        if rest.starts_with(rs) && whole(scanned) {
+                            break Some(scanned..scanned + rs.len());
+                        }
+                        // Its end can be still to come.
+                        if rest.len() < rs.len() && rs.starts_with(rest) {
+                            break None;
+                        }
+                        scanned += 1;
+                    }
                 }
             };
             // A variable-length separator can continue in the next buffer.
@@ -286,6 +399,13 @@ impl Reader {
             }
             self.refill(bytes)?;
         }
+    }
+}
+
+#[cfg(test)]
+impl Input for BufReader<&[u8]> {
+    fn ready(&self, _: i32) -> io::Result<bool> {
+        Ok(true)
     }
 }
 
@@ -429,6 +549,12 @@ pub(super) struct Streams {
     /// In a cell for a warning, which can come where nothing else may change.
     stdout: RefCell<Stream>,
     pub(super) environ: Environment,
+    /// Whether names such as /inet/tcp/0/HOST/PORT are connections.
+    pub(super) links: bool,
+    /// Whether the module revtwoway is there.
+    pub(super) glass: bool,
+    /// Whether a file that is opened now gets its output turned around.
+    pub(super) turns: bool,
 }
 #[derive(Clone, Copy, PartialEq, PartialOrd, Eq, Ord)]
 pub(super) enum Kind {
@@ -506,6 +632,9 @@ pub(super) struct Stream {
     /// The names under which what is held was printed.
     names: Vec<Vec<u8>>,
     lost: Option<Lost>,
+    /// The new file of an edit that another process finishes. It is removed when something is
+    /// lost, and that process finds it gone and keeps the old file.
+    edited: Option<PathBuf>,
 }
 impl Default for Stream {
     fn default() -> Self {
@@ -536,6 +665,7 @@ impl Stream {
             standard: false,
             names: Vec::new(),
             lost: None,
+            edited: None,
         }
     }
     fn file(file: File) -> Self {
@@ -596,6 +726,9 @@ impl Stream {
     /// Keep what an error lost with what was lost before.
     #[cold]
     fn keep(&mut self, e: io::Error) -> &Lost {
+        if let Some(path) = self.edited.take() {
+            let _ = std::fs::remove_file(path);
+        }
         let why = || bu_diag::file_error(&outlived(e, self.standard)).to_string();
         let lost = self.lost.get_or_insert_with(|| Lost {
             names: Vec::new(),
@@ -650,20 +783,17 @@ struct Channel {
     output: Option<Stream>,
     /// What is printed here goes to standard output.
     shared: bool,
+    /// The module revoutput turns around what is printed here.
+    turned: bool,
     child: Option<Child>,
+    link: Option<Link>,
+    /// Another process may go on with the connection, so its end is not for this one to tell.
+    lent: bool,
 }
 /// The error of a redirection with no name behind OPERATOR.
 pub(super) fn nameless(operator: &str) -> Flow {
     format!("expression for `{operator}' redirection has null string value").into()
 }
-/// Whether the name stands for a connection (GNU Awk User's Guide, "Using gawk
-/// for Network Programming"). It must never reach a shell as a command.
-fn network(path: &[u8]) -> bool {
-    [&b"/inet/"[..], b"/inet4/", b"/inet6/"]
-        .iter()
-        .any(|start| path.starts_with(start))
-}
-const NO_NETWORK: &str = "network files are not supported";
 fn shell(cmd: &[u8], environ: &Environment) -> Command {
     let mut sh = Command::new("/bin/sh");
     sh.arg0("sh").arg("-c").arg(OsStr::from_bytes(cmd));
@@ -687,19 +817,38 @@ fn ended(status: std::process::ExitStatus) -> i32 {
     status.code().unwrap_or_else(signal)
 }
 impl Channel {
-    fn open(kind: Kind, path: &[u8], append: bool, environ: &Environment) -> Res<Self> {
-        let mut channel = Self {
+    fn new(kind: Kind, path: &[u8], append: bool) -> Self {
+        Self {
             kind,
             append,
             path: path.to_owned(),
             input: None,
             output: None,
             shared: kind == Kind::Output && standard(path),
+            turned: false,
             child: None,
-        };
+            link: None,
+            lent: false,
+        }
+    }
+    fn open(
+        kind: Kind,
+        path: &[u8],
+        append: bool,
+        environ: &Environment,
+        links: bool,
+    ) -> Res<Self> {
+        let mut channel = Self::new(kind, path, append);
         match kind {
-            Kind::Output | Kind::Coprocess if network(path) => return Err(NO_NETWORK.into()),
-            Kind::Input => channel.input = Some(Reader::open(path)?),
+            Kind::Output | Kind::Coprocess if links && network::named(path) => {
+                let link = Link::open(path)?;
+                if kind == Kind::Coprocess {
+                    channel.input = Some(Reader::linked(link.clone()));
+                }
+                channel.output = Some(Stream::new(Box::new(link.clone()), 0));
+                channel.link = Some(link);
+            }
+            Kind::Input => channel.input = Some(Reader::open(path, links)?),
             Kind::Output => {
                 channel.output = Some(match path {
                     // It is known by its name, but has no buffer of its own.
@@ -749,13 +898,50 @@ impl Channel {
             .and_then(|mut out| out.flushed())
             .map(|lost| lost.by("flush to", &self.path));
         let over = self.input.is_none() && self.output.is_none();
+        if let (Some(link), None) = (&self.link, &self.output) {
+            if direction == b"to" || !self.lent {
+                link.finish();
+            }
+        }
         let child = over.then(|| self.child.take()).flatten();
-        let status = child.map(|mut child| child.wait()).transpose()?;
+        // After a fork the command can be a child of the other process, or its end was told of
+        // already.
+        let gone = |e: &io::Error| e.raw_os_error() == Some(10);
+        let status = match child.map(|mut child| child.wait()) {
+            Some(Err(e)) if gone(&e) => None,
+            status => status.transpose()?,
+        };
         Ok((status.map_or(0, ended), lost))
     }
 }
 
 impl Streams {
+    pub(super) fn new(links: bool) -> Self {
+        Self {
+            links,
+            ..Self::default()
+        }
+    }
+    /// This process is a copy, and has the connections of the old one too. If standard output is
+    /// the new file at EDITED, only the old process knows when that is whole.
+    pub(super) fn share(&mut self, edited: Option<PathBuf>) {
+        if edited.is_some() {
+            self.stdout.get_mut().edited = edited;
+        }
+        for channel in &mut self.open {
+            channel.lent = true;
+        }
+    }
+    /// Whether the module revtwoway is what PATH stands for.
+    pub(super) fn mirrors(&self, kind: Kind, path: &[u8]) -> bool {
+        self.glass && kind == Kind::Coprocess && path == MIRROR
+    }
+    /// Whether output to PATH is turned around, or would be if it were opened now.
+    pub(super) fn is_turned(&self, path: &[u8]) -> bool {
+        let mut open = self.open.iter();
+        open.find(|c| c.kind == Kind::Output && c.path == path)
+            .map_or(self.turns, |c| c.turned)
+    }
     fn channel(&mut self, kind: Kind, path: &[u8], append: bool) -> Res<&mut Channel> {
         if let Some(i) = self
             .open
@@ -767,13 +953,24 @@ impl Streams {
         if !matches!(kind, Kind::Input | Kind::Output) {
             self.settle();
         }
-        let channel = Channel::open(kind, path, append, &self.environ).map_err(|e| match e {
-            Flow::Fail(e) if kind == Kind::Output => {
-                format!("cannot redirect to `{}': {}", path.diagnostic(), e.text()).into()
-            }
+        if self.mirrors(kind, path) {
+            let (mut channel, glass) = (Channel::new(kind, path, append), Glass::default());
+            channel.output = Some(Stream::new(Box::new(glass.clone()), 0));
+            let mut input = Reader::memory(Vec::new());
+            input.glass = Some(glass);
+            channel.input = Some(input);
+            self.open.push(channel);
+            return Ok(self.open.last_mut().unwrap());
+        }
+        let mut channel =
+            Channel::open(kind, path, append, &self.environ, self.links).map_err(|e| match e {
+                Flow::Fail(e) if kind == Kind::Output => {
+                    format!("cannot redirect to `{}': {}", path.diagnostic(), e.text()).into()
+                }
 
-            e => e,
-        })?;
+                e => e,
+            })?;
+        channel.turned = kind == Kind::Output && self.turns;
         self.open.push(channel);
         Ok(self.open.last_mut().unwrap())
     }
@@ -806,6 +1003,11 @@ impl Streams {
             };
             Lost::refused(path, text)
         })?;
+        if let (Some(link), Some(_)) = (&c.link, &c.output) {
+            // Also printing nothing waits for the other side.
+            link.meet()
+                .map_err(|e| Lost::refused(path, bu_diag::file_error(&e).to_string()))?;
+        }
         match &mut c.output {
             Some(out) => out.write(path, data),
             None if c.shared => self.print(data, path),
@@ -919,6 +1121,8 @@ impl Streams {
     #[allow(clippy::type_complexity)]
     pub(super) fn close_last(&mut self) -> Option<(Kind, Vec<u8>, Res<(i32, Option<Lost>)>)> {
         let mut c = self.open.pop()?;
+        // A process that this one made can still use it.
+        c.lent = true;
         let mut closed = c.close(b"");
         if c.shared {
             closed = Ok((0, self.stdout.get_mut().closed(&c.path)));

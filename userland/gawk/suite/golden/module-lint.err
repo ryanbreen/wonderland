@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: warning: fnmatch: called with 4 arguments, expecting no more than 3
+{prog}: cmd. line:1: fatal: fnmatch: called with 2 arguments, expecting at least 3

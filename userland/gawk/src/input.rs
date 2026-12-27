@@ -2,11 +2,11 @@
 //! Redirected getline uses a separate reader and never advances NR or FNR.
 use super::{
     cli,
-    code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, RT},
+    code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, RT, SUBSEP},
     modules,
-    streams::{nameless, Reader},
+    streams::{nameless, Patience, Reader},
     table::Look,
-    value::Value,
+    value::{prefix, Value},
     vm::{Place, Vm},
     ByteSlice, Failure, Flow, OsStr, OsStrExt, Res,
 };
@@ -146,7 +146,7 @@ impl Vm {
                     .map(Reader::memory)
                     .map_err(|e| bu_diag::file_error(&e).into())
             } else {
-                Reader::open(&path)
+                Reader::open(&path, self.streams.links)
             };
             let why = match &reader {
                 Err(Flow::Fail(e)) => e.text().to_owned(),
@@ -184,6 +184,7 @@ impl Vm {
             if self.lint && !stdin {
                 self.empty_input(&path)?;
             }
+            let patience = self.patience(&path);
             let mut reader = reader.map_err(|_| {
                 Flow::Fail(Box::new(if stdin {
                     Failure::Write(format!("error reading input file `-': {why}"))
@@ -195,7 +196,19 @@ impl Vm {
                 && self
                     .settings()
                     .is_some_and(|a| a.borrow().get(Look::Bytes(b"readfile")).is_some());
+            reader.patience = Some(patience);
             self.input.reader = Some(reader);
+        }
+    }
+    /// How long to wait for the input PATH.
+    fn patience(&self, path: &[u8]) -> Patience {
+        let between = self.globals[SUBSEP as usize].plain();
+        let usual = std::env::var_os("GAWK_READ_TIMEOUT");
+        Patience {
+            info: self.settings().cloned(),
+            limit: [path, b"READ_TIMEOUT"].join(&*between),
+            again: [path, b"RETRY"].join(&*between),
+            usual: usual.map_or(0., |text| prefix(text.as_bytes())),
         }
     }
     /// Run getline. The operands on the stack are a file or command, and
@@ -226,10 +239,19 @@ impl Vm {
                 self.redirected(&name, &path, Err(source))?;
             }
             let mut out = std::mem::take(&mut self.scratch);
-            let next = self
-                .streams
-                .reader(source, &path)
-                .and_then(|r| r.next(&self.separator, self.cfg.bytes, &mut out));
+            let next = match self.streams.reader(source, &path) {
+                Ok(reader) if reader.patience.is_some() => {
+                    reader.next(&self.separator, self.cfg.bytes, &mut out)
+                }
+                Ok(_) => {
+                    let patience = self.patience(&path);
+                    self.streams.reader(source, &path).and_then(|reader| {
+                        reader.patience = Some(patience);
+                        reader.next(&self.separator, self.cfg.bytes, &mut out)
+                    })
+                }
+                Err(e) => Err(e),
+            };
             self.scratch = out;
             next.map(|rt| match rt {
                 Some(rt) => {
@@ -254,6 +276,14 @@ impl Vm {
                     }
                 }
                 Ok(1.)
+            }
+            Err(Flow::Fail(e)) if matches!(*e, Failure::Late(..)) => {
+                self.failed(e.text());
+                Ok(if matches!(*e, Failure::Late(_, true)) {
+                    -2.
+                } else {
+                    -1.
+                })
             }
             Err(Flow::Fail(e)) if source != Source::Main && matches!(*e, Failure::Error(_)) => {
                 self.failed(e.text());

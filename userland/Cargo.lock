@@ -3903,6 +3903,7 @@ dependencies = [
  "bu-bytes",
  "bu-diag",
  "bu-fmt",
+ "bu-inet",
  "bu-io",
  "bu-nls",
  "bu-num",

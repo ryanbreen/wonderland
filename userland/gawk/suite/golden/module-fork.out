@@ -1,0 +1,10 @@
+both
+child 1 1
+both
+parent 1
+-1 No child processes
+both
+parent 1
+-1 No child processes
+0
+1 -1

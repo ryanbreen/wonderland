@@ -9,6 +9,7 @@ publish.workspace = true
 bu-bytes = { path = "../crates/bu-bytes" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-fmt = { path = "../crates/bu-fmt" }
+bu-inet = { path = "../crates/bu-inet" }
 bu-io = { path = "../crates/bu-io" }
 bu-nls = { path = "../crates/bu-nls" }
 bu-num = { path = "../crates/bu-num" }

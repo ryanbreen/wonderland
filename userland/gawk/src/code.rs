@@ -520,6 +520,9 @@ pub(super) fn compile(program: &Program, cfg: &Config) -> Result<Code, (u8, Stri
     for (name, _) in &cfg.vars {
         c.global(name);
     }
+    for name in modules::variables(&cfg.modules) {
+        c.global(name);
+    }
     let mut names: Vec<_> = program.functions.iter().collect();
     names.sort_unstable_by_key(|(name, _)| *name);
     for (i, (name, (params, _))) in names.iter().enumerate() {
@@ -1608,7 +1611,9 @@ impl<'a> Compiler<'a> {
         }
         if modules::function(&self.cfg.modules, name).is_some() {
             for (i, arg) in args.iter().enumerate() {
-                if modules::array(name) == Some(i) {
+                if name == "reada" && matches!(arg, Expr::Var(name) if self.table(name).is_some()) {
+                    self.fail("reada: SYMTAB and FUNCTAB cannot be filled".into());
+                } else if modules::arrays(name).contains(&i) {
                     self.argument(arg)?;
                 } else {
                     self.expr(arg)?;
