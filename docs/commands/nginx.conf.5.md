@@ -195,7 +195,7 @@ These stand in events.
   In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and stand at one of its listen lines only: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out. With ssl, clients have to use [Https](#https) there, for all servers with that address (see [Https](#https) below). http2 is an old form of the directive http2, for all servers with that address, and brings a warning.
 
 - **`server_name NAME ...`**\
-  In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and \*.NAME, and \~ begins a pattern, whose groups are variables afterwards.
+  In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and \*.NAME, and \~ begins a pattern, whose groups are variables afterwards. A server without a name, or with "" as one, gets the requests that name none.
 
 - **`root DIRECTORY`**\
   The directory to which the URI is added (default html).
