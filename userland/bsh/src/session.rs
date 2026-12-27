@@ -1,15 +1,16 @@
 //! What the shell knows while it runs: variables, the directory, signals, and what it writes.
 use crate::{
     programs::{Broken, Run},
+    rules::Rules,
     text::{from_js, Bytes},
     timers::Timer,
     traps::Traps,
 };
 use bu_diag::file_error;
-use bu_glob::{Paths, Rules, Text};
+use bu_glob::{Paths, Pattern, Text};
 use bu_jobs::{Jobs, Terminal};
 use bu_js::{Handle, Host, JsStr, Module, ObjId};
-use bu_prompt::history::History;
+use bu_prompt::{editor::Editor, history::History};
 use bu_sys::{
     handlers::caught,
     shell as sys,
@@ -128,6 +129,11 @@ pub struct Shell {
     /// Where the shell is, by the names that led there.
     pub directory: RefCell<Bytes>,
     pub before: RefCell<Option<Bytes>>,
+    /// Those that `pushd` left, from the top on.
+    pub directories: RefCell<Vec<Bytes>>,
+    /// `set -f` and `set -x`.
+    pub noglob: Cell<bool>,
+    pub xtrace: Cell<bool>,
     pub out: Output,
     /// The errors of a command of the shell, while they are for the next program of a pipeline.
     pub caught: RefCell<Option<Bytes>>,
@@ -139,6 +145,13 @@ pub struct Shell {
     pub last_timer: Cell<u32>,
     pub aliases: RefCell<BTreeMap<Bytes, Bytes>>,
     pub history: RefCell<History>,
+    /// The editor, while no line is typed.
+    pub editor: RefCell<Editor>,
+    /// Whether it has read its init file.
+    pub has_keys: Cell<bool>,
+    pub rules: RefCell<Rules>,
+    /// Whether what the shell writes next comes below the line that is typed.
+    pub below: Cell<bool>,
     /// Where the history stays between sessions.
     pub history_file: RefCell<Option<PathBuf>>,
     /// How the last command or line ended.
@@ -175,7 +188,8 @@ pub struct Shell {
     /// What programs write goes through here.
     pub room: RefCell<Bytes>,
     pub traps: Traps,
-    /// What the shell itself gave JavaScript, by its names, for `!` at the prompt.
+    /// What the shell itself gave JavaScript, by its names, to tell them from
+    /// those of a script.
     pub given: RefCell<BTreeMap<String, Handle>>,
     seen: Cell<u32>,
     begun: Instant,
@@ -190,6 +204,9 @@ impl Shell {
             variables: RefCell::new(Variables::inherited()),
             directory: RefCell::default(),
             before: RefCell::default(),
+            directories: RefCell::default(),
+            noglob: Cell::new(false),
+            xtrace: Cell::new(false),
             out: Output::default(),
             caught: RefCell::default(),
             jobs: RefCell::default(),
@@ -199,6 +216,10 @@ impl Shell {
             last_timer: Cell::new(0),
             aliases: RefCell::default(),
             history: RefCell::default(),
+            editor: RefCell::default(),
+            has_keys: Cell::new(false),
+            rules: RefCell::default(),
+            below: Cell::new(false),
             history_file: RefCell::default(),
             status: Cell::new(0),
             leaving: Cell::new(None),
@@ -312,19 +333,29 @@ impl Shell {
     }
     /// The files that a pattern finds, in the order of the locale.
     pub fn paths(&self, pattern: &Text) -> Vec<Bytes> {
-        let variables = self.variables.borrow();
-        let set = |name: &str| variables.get(name.as_bytes()).cloned();
         let how = Paths {
-            rules: Rules {
+            rules: bu_glob::Rules {
                 charset: bu_glob::Charset::Utf8,
-                ..Rules::default()
+                ..bu_glob::Rules::default()
             },
             deep: true,
             ..Paths::default()
         };
-        let named = |name: &str| set(name).map(OsString::from_vec);
-        let collation = || Rc::new(bu_collate::Collation::of(&named, bu_nls::Reader::Shell));
-        bu_glob::glob(pattern, &how, &collation)
+        bu_glob::glob(pattern, &how, &|| self.collation())
+    }
+    fn collation(&self) -> Rc<bu_collate::Collation> {
+        let named = |name: &str| self.variable(name.as_bytes()).map(OsString::from_vec);
+        Rc::new(bu_collate::Collation::of(&named, bu_nls::Reader::Shell))
+    }
+    /// Whether a pattern, which can have groups such as `@(a|b)`, matches each of the names.
+    pub fn matching(&self, pattern: &Text, names: &[Bytes]) -> Vec<bool> {
+        let rules = bu_glob::Rules {
+            charset: bu_glob::Charset::Utf8,
+            groups: true,
+            ..bu_glob::Rules::default()
+        };
+        let pattern = Pattern::new(pattern, rules, &|| self.collation());
+        names.iter().map(|name| pattern.matches(name)).collect()
     }
 
     // Output, and errors.
@@ -341,6 +372,7 @@ impl Shell {
         if text.is_empty() || self.out.failed.get() {
             return;
         }
+        self.leave_line();
         if let Err(error) = write_all(1, &text) {
             // Once is enough.
             self.out.failed.set(true);
@@ -367,8 +399,15 @@ impl Shell {
             return;
         }
         self.flush();
+        self.leave_line();
         // There is nowhere else to say it.
         let _ = write_all(2, text);
+    }
+    fn leave_line(&self) {
+        if self.below.take() {
+            // The editor writes to the same place.
+            let _ = write_all(2, b"\n");
+        }
     }
     pub fn complain(&self, message: &str) {
         self.error_text(format!("bsh: {message}\n").as_bytes());

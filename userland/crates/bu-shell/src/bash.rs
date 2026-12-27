@@ -7,11 +7,15 @@ use crate::{
     builtins::{all_known, letters, number, table, usage, write_first, write_out},
     exec::Lookup,
     options, quote,
-    shell::{read_part, End, Flow, Opt, Shell, Unwind, Value, Variable},
+    shell::{Flow, Opt, Shell, Unwind, Value, Variable},
     toggles,
     variables::{Item, Key, Own, Place},
 };
 use bu_diag::{file_error, TROUBLE};
+use bu_jobs::{
+    input::{read_part, End},
+    names::{self, Meaning, Names},
+};
 use bu_sys::shell::{self as sys, Fork};
 use std::{
     ffi::OsStr,
@@ -692,74 +696,13 @@ impl Lines {
 
 /// `type` as bash has it.
 pub fn type_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    let (options, names) = match letters(shell, args, b"afptP", "[-afptP] name [name ...]") {
-        Ok(found) => found,
-        Err(status) => return Ok(status),
-    };
-    let has = |letter| options.contains(&letter);
-    let mut status = 0;
-    for name in names {
-        let functions = !has(b'f') && !has(b'P');
-        let mut meanings = shell.meanings(name, functions, has(b'a'));
-        if has(b'P') {
-            meanings.retain(|meaning| matches!(meaning, Meaning::File(_) | Meaning::Hashed(_)));
-        }
-        if has(b'a') {
-            meanings.retain(|meaning| !matches!(meaning, Meaning::Hashed(_)));
-        }
-        if !has(b'a') {
-            meanings.truncate(1);
-        }
-        if meanings.is_empty() {
-            if !has(b't') && !has(b'p') && !has(b'P') {
-                shell.error_about(&[b"type: ", &name[..]].concat(), "not found");
-            }
-            status = 1;
-            continue;
-        }
-        let mut text = Vec::new();
-        for meaning in meanings {
-            if has(b't') {
-                text.extend(meaning.kind().as_bytes());
-                text.push(b'\n');
-            } else if has(b'p') || has(b'P') {
-                if let Meaning::File(path) | Meaning::Hashed(path) = meaning {
-                    text.extend([&path[..], b"\n"].concat());
-                }
-            } else {
-                text.extend(shell.told(name, &meaning));
-            }
-        }
-        status = write_out(shell, b"type", &text)?.max(status);
-    }
-    Ok(status)
-}
-
-/// What a command name can be.
-pub enum Meaning {
-    Alias(Bytes),
-    Keyword,
-    Function,
-    Builtin,
-    /// A built-in that POSIX calls special, which comes before functions.
-    Special,
-    Hashed(Bytes),
-    File(Bytes),
-}
-
-impl Meaning {
-    fn kind(&self) -> &'static str {
-        match self {
-            Self::Alias(_) => "alias",
-            Self::Keyword => "keyword",
-            Self::Function => "function",
-            Self::Builtin | Self::Special => "builtin",
-            Self::Hashed(_) | Self::File(_) => "file",
-        }
+    match letters(shell, args, b"afptP", "[-afptP] name [name ...]") {
+        Ok((options, names)) => names::type_(shell, &options, names),
+        Err(status) => Ok(status),
     }
 }
 
-impl Shell {
+impl Names for Shell {
     /// Every meaning of a command name, the one that counts first.
     fn meanings(&mut self, name: &[u8], functions: bool, all: bool) -> Vec<Meaning> {
         use crate::{exec, input::Host};
@@ -808,21 +751,12 @@ impl Shell {
         }
         list
     }
-
-    /// A line that says what a name is.
-    fn told(&self, name: &[u8], meaning: &Meaning) -> Bytes {
-        let says = |text: &[u8]| [name, b" is ", text, b"\n"].concat();
-        match meaning {
-            Meaning::Alias(value) => says(&[b"aliased to `", &value[..], b"'"].concat()),
-            Meaning::Keyword => says(b"a shell keyword"),
-            Meaning::Function => [says(b"a function"), self.function_text(name)].concat(),
-            Meaning::Builtin => says(b"a shell builtin"),
-            Meaning::Special => says(b"a special shell builtin"),
-            Meaning::Hashed(path) => says(&[b"hashed (", &path[..], b")"].concat()),
-            Meaning::File(path) => says(path),
-        }
+    fn function_text(&self, name: &[u8]) -> Bytes {
+        Shell::function_text(self, name)
     }
+}
 
+impl Shell {
     /// Read from another descriptor until the end of the command.
     pub fn take_number(&mut self, command: &str, from: u64) -> bool {
         let number = i32::try_from(from).unwrap_or(i32::MAX);

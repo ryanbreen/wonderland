@@ -1,0 +1,8 @@
+{prog}: type: nothing: not found
+{prog}: command: there is no option -p
+{prog}: popd: directory stack empty
+{prog}: read: '1x' is no name of a variable
+{prog}: set: there is no option -e
++ echo 'a b'
++ set +x
+{prog}: disown: %+: there are no jobs

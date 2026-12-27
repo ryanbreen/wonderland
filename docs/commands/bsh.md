@@ -4,12 +4,12 @@
 
 A shell whose language is JavaScript.
 
-A command of our own, with no original. It has [81 test cases](../../userland/bsh/suite).
+A command of our own, with no original. It has [88 test cases](../../userland/bsh/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Command lines](#command-lines) · [Command lines for sh](#command-lines-for-sh) · [Programs](#programs) · [Files and directories](#files-and-directories) · [Values and the session](#values-and-the-session) · [Traps](#traps) · [The prompt](#the-prompt) · [Jobs](#jobs) · [Aliases](#aliases) · [Startup files](#startup-files) · [Errors](#errors) · [Exit status](#exit-status) · [Limits](#limits) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Command lines](#command-lines) · [Command lines for sh](#command-lines-for-sh) · [Programs](#programs) · [Files and directories](#files-and-directories) · [Values and the session](#values-and-the-session) · [Traps](#traps) · [The prompt](#the-prompt) · [Completion](#completion) · [Jobs](#jobs) · [Aliases](#aliases) · [Startup files](#startup-files) · [Errors](#errors) · [Exit status](#exit-status) · [Limits](#limits) · [Files](#files) · [Related](#related)
 
 ## Examples
 
@@ -57,12 +57,14 @@ vi config.json
 diff config.json{.bak,}
 ```
 
-Define an alias, a variable, and a function in `~/.bshrc`.
+Define an alias, a variable, a function, a rule for Tab, and a key in `~/.bshrc`.
 
 ```
 alias("ls", "ls -F --color=auto");
 env("EDITOR", "vi");
 function today() { return exec("date").stdout.trim(); }
+complete("ssh", ["alpha.example.com", "beta.example.com"]);
+bind('"\\C-g": "git status\\C-m"');
 ```
 
 ## Usage
@@ -114,10 +116,10 @@ These have the meaning that they have in sh:
   A variable of the environment, and the status of the last command. The value stays one word, also if it has blanks.
 
 - **`*`**, **`?`**, **`[...]`**, **`~`**\
-  Names of files, and the home directory of you or, with a name after it, of someone else.
+  Names of files, and the home directory of you or, with a name after it, of someone else. \~+ is the directory here, \~- the one before, and \~1 a directory of `pushd`.
 
 - **`{a,b}`**, **`{1..5}`**, **`{a..e..2}`**\
-  One word for each part, as in [bash(1)](bash.md): `cp notes.txt{,.bak}` or `mkdir -p src/{lib,bin}`. A `$NAME` right before a brace ends there. Braces that would make more than 1048576 words stay as they are, and so do those in a line that goes to sh.
+  One word for each part, as in [bash(1)](bash.md): `cp notes.txt{,.bak}` or `mkdir -p src/{lib,bin}`. A `$NAME` right before a brace ends there. Braces that would make more than 1048576 words stay as they are. Those in a line that goes to sh are for that shell.
 
 - **`|`**, **`&&`**, **`||`**, **`;`**, **`&`**\
   Pipelines, lists, and commands in the background.
@@ -125,11 +127,40 @@ These have the meaning that they have in sh:
 - **`<`**, **`>`**, **`>>`**, **`2>`**, **`2>&1`**, **`&>`**\
   Redirections. A number before the sign is the descriptor.
 
-A line with more of the language of sh, such as `$(date)` or a `NAME=value` before a command, goes to `/bin/sh` as it is, and changes nothing in bsh. If it is not finished, as with a here-document (`<<`), an open quote, or a `for` without its `done`, the next lines belong to it, and all of it goes to sh as one text. Nothing runs if its end never comes. The line that ends a here-document has nothing else in it, not even a blank at its end. A line that starts with // is a comment, also if it goes on with a command.
+A line with more of the language of sh, such as `$(date)` or a `NAME=value` before a command, goes to another shell as it is, and changes nothing in bsh. That shell is [bash(1)](bash.md) if it is in `PATH`, and `/bin/sh` only if not. This page calls it sh. bash can read all that it knows there, such as arrays, `$'...'`, `${NAME:0:2}`, `[[`, and `<<<`. It reads no startup file, except the one that `BASH_ENV` names, as for a script. A line with `$(...)`, \`...\`, or `${...}` stays here if one of its commands is one of the shell that can change it, as in `cd "$(git rev-parse --show-toplevel)"` and `export NOW=$(date)`. Then sh gives only the text of these parts. Without quotes it is taken apart at blanks, except in a value for `export`, and it is no pattern. If a line for sh is not finished, as with a here-document (`<<`), an open quote, or a `for` without its `done`, the next lines belong to it, and all of it goes to sh as one text. Nothing runs if its end never comes. The line that ends a here-document has nothing else in it, not even a blank at its end. A line that starts with // is a comment, also if it goes on with a command.
 
-`for`, `while`, `if`, and the like are JavaScript if that can read them, or if ( follows and the line does not end in `do` or `then`. All others go to sh, also in one line. A line that starts with `function` is JavaScript too, and so is one that starts with ( or { and has no here-document. If it was meant for sh, it gives an error, and nothing of it runs, also if it has several lines.
+`for`, `while`, `if`, and the like are JavaScript if that can read them, or if ( follows and the line does not end in `do` or `then`. All others go to sh, also in one line, and so does `for ((i = 0; i < 3; i++))`. A line that starts with `function` is JavaScript too. If it was meant for sh, it gives an error, and nothing of it runs, also if it has several lines.
 
-The commands of the shell are `alias`, `bg`, `cd`, `exit`, `export`, `fg`, `history`, `jobs`, `kill`, `logout`, `pwd`, `source`, `trap`, `ulimit`, `umask`, `unalias`, `unset`, and `wait`. They refuse options that they do not have. These have some:
+A line that starts with ( or { goes to sh if JavaScript cannot read it, sh can, and its first word is a command, as in `(cd src && ls)` or `{ date; who; } > log`. The line `[[ -f notes ]] && cat notes` does so too, and so do lines that start with `$(...)`, with an array, or with `.` and a file, such as `$(echo ls) -d /`, `a=(1 2); echo ${a[1]}`, and `. ./settings`. What that file sets is gone after the line. `eval '. ./settings'` keeps it.
+
+The commands of the shell are `alias`, `bg`, `bind`, `cd`, `command`, `compgen`, `complete`, `compopt`, `dirs`, `disown`, `eval`, `exit`, `export`, `fg`, `history`, `jobs`, `kill`, `logout`, `popd`, `pushd`, `pwd`, `read`, `set`, `source`, `trap`, `type`, `ulimit`, `umask`, `unalias`, `unset`, and `wait`. They refuse options that they do not have. If you give one of these names a value in JavaScript, a line that JavaScript can read, such as `type` alone, is about that value. These commands have more to them:
+
+- **`bind`**, **`complete`**, **`compgen`**, **`compopt`**\
+  Change the keys, and the words that Tab makes. [Completion](#completion) below says how.
+
+- **`command name [argument]...`**\
+  Run a command, and no alias, as `\name` does.
+
+- **`command -v name...`**, **`command -V name...`**\
+  Say what a name stands for: the path of a program, the command that defines an alias, or the name itself for a command of the shell and a function. With `-V`, say it in words.
+
+- **`dirs [-clpv] [+n] [-n]`**, **`pushd [-n] [directory | +n | -n]`**, **`popd [-n] [+n | -n]`**\
+  Show the directories that `pushd` keeps, go to one and keep this one, and go back. `dirs -v` numbers them, `-p` writes each on a line, `-l` writes the home directory in full, and `-c` forgets them. A number counts from the start with +, and from the end with `-`. With it, pushd turns the list until that directory is the first, and popd takes that one away. Without anything, pushd changes places with the one before. `-n` changes only the list.
+
+- **`disown [-ahr] [job | process]...`**\
+  Forget the newest job, those named, all with `-a`, or all that run with `-r`. They go on. `-h` changes nothing, because bsh sends no job a signal when it ends.
+
+- **`eval text...`**\
+  Run a text as a line. If it has several lines, each is a command, and comments between them count for nothing. If the text is for sh, or starts with NAME=, all of it runs there, and bsh takes over the variables that it sets and the directory that it goes to, so that `eval "$(ssh-agent -s)"` works. A text that ends sh with `exit` changes nothing.
+
+- **`read [-rs] [-d end] [-n | -N count] [-p text] [-t seconds] [name]...`**\
+  Read a line from standard input into variables of the environment: a word into each, and what is left into the last. Without a name, all of it goes to `REPLY`. `-r` keeps backslashes, `-s` shows nothing of what is typed, `-d` ends at another character, `-n` and `-N` after so many characters, `-p` asks with a text, and `-t` gives up after a time, with the status 142. The status is 1 at the end of the input. The variable `IFS` says where words end.
+
+- **`set`**, **`set -o`**, **`set -o name`**, **`set +o name`**\
+  Show the variables of the environment, or the settings, or turn one on or off: `emacs` and `vi` for the keys, `noglob` (`-f`) to leave patterns as they are, also in a line that goes to sh, and `xtrace` (`-x`) to show each command before it runs, with ? for each control character but a tab or a newline. The trace of a line that sh runs is that shell's own, and can have such characters as they are.
+
+- **`type [-afptP] name...`**\
+  Say what a name is. `-a` shows all that it could be, `-t` only the kind, `-p` only a path, and `-P` the path of the program also if something else has the name. `-f` leaves functions out.
 
 - **`history -c`**, **`history number`**\
   Empty the history, or show the newest lines.
@@ -151,7 +182,7 @@ The commands of the shell are `alias`, `bg`, `cd`, `exit`, `export`, `fg`, `hist
 
 ## Command lines for sh
 
-With `-c`, which is how [sshd(8)](sshd.md) and [su(1)](su.md) run a command, bsh keeps to what callers expect of a shell. It runs a plain command itself. The line goes to `/bin/sh`, unchanged, if it has any of these outside of quotes: a semicolon, a newline, &, |, \<, >, a parenthesis, \$, a backquote, \*, ?, or \[. It also goes there if it starts with #, \~, or NAME=, has a \$ or a backquote in double quotes, has braces that bsh would make words of, or has a command of sh itself as its first word, such as `exec`, `cd`, or `umask`.
+With `-c`, which is how [sshd(8)](sshd.md) and [su(1)](su.md) run a command, bsh keeps to what callers expect of a shell. It runs a plain command itself. The line goes to sh, which is bash here too if that is in `PATH`, unchanged, if it has any of these outside of quotes: a semicolon, a newline, &, |, \<, >, a parenthesis, \$, a backquote, \*, ?, or \[. It also goes there if it starts with #, \~, or NAME=, has a \$ or a backquote in double quotes, has braces that bsh would make words of, or has a command of sh itself as its first word, such as `exec`, `cd`, or `umask`.
 
 Two kinds of line are JavaScript although they have parentheses: a call that starts the line, such as print(1) or `print()`, and the argument of `exit`.
 
@@ -255,6 +286,9 @@ The last argument can be an object with these options. Any other name in it is a
 - **`trap(signal, action)`**\
   Run a function, or a text as a command line, when a signal comes. [Traps](#traps) says more.
 
+- **`complete(name, words, options)`**, **`compgen(argument...)`**, **`compopt(argument...)`**, **`bind(argument...)`**\
+  The commands of these names, whose words are the arguments. [Completion](#completion) says more.
+
 - **`jobs()`**, **`fg(job)`**, **`bg(job)`**\
   The jobs as objects, and one of them in front or in the background.
 
@@ -293,7 +327,7 @@ The keys are those of Emacs that [bash(1)](bash.md) has under EDITING THE LINE, 
   Search the lines before, while you type a part of one.
 
 - **`Tab`**\
-  Complete a command, a file, a `$variable`, a \~user, or a name of JavaScript, such as a property after a dot. If a Tab adds nothing, the next one shows what fits.
+  Complete a command, a file, a `$variable`, a \~user, or a name of JavaScript, such as a property after a dot, or an argument by a rule of `complete`. If a Tab adds nothing, the next one shows what fits.
 
 - **`Ctrl-A`, `Ctrl-E`, `Ctrl-W`, `Ctrl-U`, `Ctrl-K`, `Ctrl-Y`**\
   The start and the end of the line; delete a word, all before the cursor, and all after it; and put back what was deleted.
@@ -304,6 +338,31 @@ The keys are those of Emacs that [bash(1)](bash.md) has under EDITING THE LINE, 
 The first line of a command can bring back lines of the history, as in [bash(1)](bash.md) under HISTORY EXPANSION: `!!` is the last line, `!make` the last that starts with make, `!12` and `!-2` are by number, `!$` is the last word of the last line, and `^old^new` changes the last line. The new line is shown before it runs. With `:p` at its end it is only shown. Single quotes and a backslash keep a ! as it is. In JavaScript a ! stays too: a line such as !done, or one with != in it, is a value if JavaScript can read all of it and `done` is one of its names. But !cd, and ! with the name of any other function that the shell itself gives JavaScript, brings back a line.
 
 The newest 1000 lines are kept in `~/.bsh_history`. Each is added when you enter it, so two sessions do not lose each other's. If that name is there and is not a regular file, such as a link to `/dev/null`, no history is read or kept.
+
+## Completion
+
+`complete` makes a rule for the arguments of a command, and Tab then offers its words:
+
+```
+complete -W "start stop status" service
+complete -d rmdir
+```
+
+The options, and those of `compgen`, which shows the words that fit, of `compopt`, which changes a rule, and of `bind`, which changes the keys, are those of [bash(1)](bash.md). `complete -p` shows the rules, and `complete -r` removes them. `-D` is for commands without a rule, `-E` for an empty line, and `-I` for the first word. An alias has the rule of its command, and the one of `-D` only if that has none.
+
+`-F` takes the name of a JavaScript function of the session, as in `complete -F words2 cmd`. Only Tab looks for it, so a name that does not exist gives an error there, and not before. `complete -p` shows a rule with a function as `-F` and its name, or as `-F function` if it has none, which cannot be read back.
+
+In JavaScript the words are an array, or a function that gives one or a promise of one:
+
+```
+complete("deploy", ["staging", "production"]);
+complete("make", async () =>
+  (await exec("make", "-qp")).stdout.match(/^\w+(?=:)/gm), ["nosort"]);
+```
+
+The function gets the name of the command, the word at the cursor and the word before it, both without their quotes, and an object with all of the `words`, the index `current` of this one, the `line`, the `point` of the cursor in it, and `key` and `type`. Tab offers the words that begin like the one at the cursor, and puts each into the line with the quotes that it needs to stay one word, unless the rule has the option `noquote`. The words of `-W` and `-C` go in as they are, as in bash, unless the rule has the option `filenames`. A `compopt` in the function changes the options for this time, and the result 124 has bsh look for the rule again, which the function can have made. An error is shown below the line. `Ctrl-C` ends a function that takes too long. null in place of the words removes the rule, and a name can be an array of names, or `"-D"`.
+
+`bind -x` gives a key a command line. It finds the line in the variables `READLINE_LINE` and `READLINE_POINT`, and changes it if it sets them, in JavaScript with `env`.
 
 ## Jobs
 
@@ -364,19 +423,21 @@ With `-c` and for lines of standard input it is the status of the last command.
 
 A file and `-e` have JavaScript only, and no command lines. Write exec, run, or pipe there.
 
-A name of JavaScript is no `$NAME` of a command line. Write ``exec`echo\```${name}`\``,` or give the value to a variable with `env`.
+A name of JavaScript is no `$NAME` of a command line. Write `` exec`echo ${name}` ``, or give the value to a variable with `env`.
 
-The commands of the shell cannot run in the background. In a pipeline, only `alias`, `export`, `history`, `jobs`, and `pwd` can be the first command, and `trap`, `ulimit`, and `umask` if they only show something. Any other gives an error, and nothing of the pipeline runs.
+The commands of the shell cannot run in the background. In a pipeline, only `alias`, `export`, `history`, `jobs`, `pwd`, and `type` can be the first command, and `bind`, `command`, `complete`, `compgen`, `compopt`, `dirs`, `set`, `trap`, `ulimit`, and `umask` if they only show something. Any other gives an error, and nothing of the pipeline runs, not even its `$(...)`. An argument of `bind`, `complete`, `dirs`, `set`, `trap`, `ulimit`, or `umask` that has a part such as `$(...)` gives an error there too, because bsh cannot know before what it says. If `$(...)` gives the name of a command there, it is that of a program.
 
 A redirection of a command of the shell from or to a FIFO, such as `pwd > fifo`, makes the shell itself wait until another program opens it.
 
 A file for the output of a program is emptied only if every redirection before it worked. The file that the option `stderr` names for a whole pipeline is an exception: the shell empties it first.
 
-These commands of bash are not there: `type`, `command` (also `command -v`), `read`, `dirs`, `disown`, `bind`, and `complete` give "command not found", and `set`, `eval`, `exec` with a command, and `pushd` give an error of JavaScript. Use `which("name")` to see where a program is.
+JavaScript comes first, also where nobody means it: `(cd /tmp && ls)` is a division, and gives an error. Write `(cd "/tmp" && ls)` for sh. `$(date)` alone is a call of a function, and an error.
 
-What only bash has beyond sh is missing too. A here-string (`cat <<< word`) and process substitution (`diff <(a) <(b)`) give a syntax error of `/bin/sh`, and `[[ a = a ]]` gives one of JavaScript. Write `bash -c` for such a line.
+`command` has no `-p`, and `read` has no `-a`, `-e`, `-i`, and `-u`. It does not read from a pipeline. While it waits, no timer runs. `Ctrl-C` does not end it while its input never makes it wait, as with `/dev/zero`. `set` has no other settings, such as `-e` and `-u`, and gives a script no arguments: those are in `args`. `complete` and `compgen` have no words of the kinds arrayvar, disabled, helptopic, setopt, and shopt, because bsh has no such things, and a rule has no function of sh. `exec` with a command gives an error of JavaScript.
 
-There is no key that opens the line in an editor. Tab completes no options and no arguments that only one command knows. A ! brings nothing back in the later lines of a command, or in several lines that you paste.
+If there is no bash, a line that starts with `[[` gives an error and does not run. Anything else that bash has beyond sh goes to `/bin/sh` then. There arrays, `${NAME/a/b}`, `${NAME:0:2}`, `${NAME^^}`, `<<<`, `<(...)`, and `for (( ))` can give an error, `$'...'` and `{1..3}` can give something else without one, and the > of a later `[[` can be a redirection. The bash of macOS is an old one, without `${NAME^^}`.
+
+There is no key that opens the line in an editor, and no rule for Tab comes with bsh. A ! brings nothing back in the later lines of a command, or in several lines that you paste.
 
 `/etc/profile` and `~/.profile` are not read, because they are written for sh.
 

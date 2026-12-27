@@ -8,13 +8,9 @@ use crate::{
     interactive::{self, Asked, Typed},
     jobs, options,
     parser::{is_keyword, is_name},
-    pattern::Charset,
     prompt, quote,
     script::Script,
-    shell::{
-        is_current, read_part, time_limit, write_all, Call, End, Flow, NameHasher, Opt, Shell,
-        Unwind,
-    },
+    shell::{is_current, write_all, Call, Flow, NameHasher, Opt, Shell, Unwind},
     stack,
     toggles::{self, Toggle},
     traps, umask,
@@ -22,29 +18,27 @@ use crate::{
 };
 use bu_diag::{file_error, FAILURE, NOT_FOUND, TROUBLE};
 use bu_fmt::escape;
-use bu_jobs::limits::{self, Limits, Refused};
+pub use bu_jobs::input::number;
+use bu_jobs::{
+    input::{self, seconds, terminal_input, End, Got, Reading, Separators, Wrong},
+    limits::{self, Limits, Refused},
+};
 use bu_sys::{
     errno::EBADF,
     screen::poll_input,
     shell::{self as sys, Limit},
     signal::{Signal, SignalSet, SIGALRM, SIGPIPE},
     terminal::lflag,
-    terminal_attributes,
 };
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     ffi::{OsStr, OsString},
-    fs::File,
     hash::BuildHasherDefault,
     io,
     os::{
         fd::AsFd,
-        unix::{
-            ffi::{OsStrExt, OsStringExt},
-            fs::FileTypeExt,
-            fs::MetadataExt,
-        },
+        unix::ffi::{OsStrExt, OsStringExt},
     },
     path::Path,
     process::ExitCode,
@@ -365,15 +359,6 @@ fn utility(
     let _ = old.and_then(SignalSet::restore);
     let status = (0..=u8::MAX).find(|&n| code == ExitCode::from(n));
     Ok(status.unwrap_or(1).into())
-}
-
-/// The number in an operand, after white space and before blanks.
-pub fn number(text: &[u8]) -> Option<i64> {
-    let space = |c: char| c.is_ascii_whitespace() || c == '\x0b';
-    let text = std::str::from_utf8(text).ok()?;
-    let text = text.trim_start_matches(space).trim_end_matches([' ', '\t']);
-    let digits = text.strip_prefix('+').unwrap_or(text);
-    digits.parse().ok().filter(|_| !digits.starts_with('+'))
 }
 
 fn numeric(shell: &Shell, args: &[Bytes]) -> Option<i64> {
@@ -1485,209 +1470,46 @@ fn getopts(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     Ok(if set { status } else { failed.into() })
 }
 
-/// What `read` was asked for.
-struct Reading {
-    raw: bool,
-    /// Whether a backslash keeps a delimiter that is no newline.
-    keeps: bool,
-    delimiter: u8,
-    /// Read on after a delimiter, as `-N` asks.
-    exact: bool,
-    /// The most characters to read.
-    count: Option<usize>,
-    /// When to give up.
-    deadline: Option<Instant>,
-}
-
-/// What was read so far.
-#[derive(Default)]
-struct Got {
-    line: Bytes,
-    /// Which of its bytes a backslash protects.
-    escaped: Vec<bool>,
-    /// Whether a backslash waits for its byte.
-    backslash: bool,
-}
-
-impl Reading {
-    /// How many more characters there is room for. One that has only begun
-    /// still needs a byte.
-    fn missing(&self, charset: Charset, line: &[u8]) -> usize {
-        let Some(count) = self.count else {
-            return usize::MAX;
+/// The same as `Reading::line`, from the editor of lines.
+fn edited(
+    reading: &Reading,
+    shell: &mut Shell,
+    prompt: &[u8],
+    start: &[u8],
+    hidden: bool,
+) -> io::Result<(Bytes, Vec<bool>, End)> {
+    let (mut line, mut escaped) = (Vec::new(), Vec::new());
+    let mut backslash = false;
+    let charset = shell.charset();
+    // Each line starts with the prompt and the text again.
+    let asked = Asked {
+        prompt: prompt.to_vec(),
+        start: start.to_vec(),
+        command: false,
+        hidden,
+        deadline: reading.deadline,
+        most: reading.count,
+        delimiter: (!reading.exact).then_some(reading.delimiter),
+    };
+    loop {
+        let (text, end) = match shell.type_line(&asked)? {
+            Typed::Line(text) if reading.exact => (text, End::Full),
+            Typed::Line(text) => (text, End::Delimiter),
+            Typed::End => (Vec::new(), End::File),
+            // What was typed until then is gone, as in the original.
+            Typed::Time => return Ok((Vec::new(), Vec::new(), End::Time)),
+            Typed::Signal => return Err(io::ErrorKind::Interrupted.into()),
         };
-        let last = line.utf8_chunks().last().map_or(&[][..], |c| c.invalid());
-        let begun = std::str::from_utf8(last).is_err_and(|e| e.error_len().is_none());
-        let begun = if begun && charset == Charset::Utf8 {
-            last.len()
-        } else {
-            0
-        };
-        count.saturating_sub(charset.units(&line[..line.len() - begun]).count())
-    }
-
-    /// Add input to a line, and say whether the line goes on after it.
-    fn take(
-        &self,
-        text: Bytes,
-        end: End,
-        line: &mut Bytes,
-        escaped: &mut Vec<bool>,
-        backslash: &mut bool,
-    ) -> bool {
-        // A variable cannot hold a NUL, and it does not count.
-        for b in text.into_iter().filter(|&b| b != 0) {
-            if std::mem::take(backslash) {
-                // A newline after a backslash is not part of the line.
-                if b != b'\n' {
-                    line.push(b);
-                    escaped.push(true);
-                }
-            } else if !self.raw && b == b'\\' {
-                *backslash = true;
-            } else {
-                line.push(b);
-                escaped.push(false);
-            }
-        }
-        if end != End::Delimiter || self.exact {
-            return end == End::Delimiter;
-        }
-        // A delimiter of its own is text there, unlike a newline.
-        let goes_on = std::mem::take(backslash);
-        if goes_on && self.keeps && self.delimiter != b'\n' {
-            line.extend(Some(self.delimiter).filter(|&b| b != 0));
-            escaped.resize(line.len(), true);
-        }
-        goes_on
-    }
-
-    /// The part of an edited line that was asked for. A paste can put a
-    /// delimiter in the line, and more characters than there is room for,
-    /// where a backslash is none of them.
-    fn cut(&self, mut text: Bytes, charset: Charset, most: usize) -> Bytes {
-        let (mut len, mut count, mut backslash) = (0, 0, false);
-        for unit in charset.units(&text) {
-            let own = &text[len..len + unit.width()];
-            if count == most || !self.exact && !backslash && own == [self.delimiter] {
-                break;
-            }
-            let hides = !self.raw && !backslash && own == b"\\";
-            count += usize::from(!hides && !(backslash && own == b"\n"));
-            backslash = hides;
-            len += own.len();
-        }
-        text.truncate(len);
-        text
-    }
-
-    /// The same as `line`, from the editor of lines.
-    fn edited(
-        &self,
-        shell: &mut Shell,
-        prompt: &[u8],
-        start: &[u8],
-        hidden: bool,
-    ) -> io::Result<(Bytes, Vec<bool>, End)> {
-        let (mut line, mut escaped) = (Vec::new(), Vec::new());
-        let mut backslash = false;
-        let charset = shell.charset();
-        // Each line starts with the prompt and the text again.
-        let asked = Asked {
-            prompt: prompt.to_vec(),
-            start: start.to_vec(),
-            command: false,
-            hidden,
-            deadline: self.deadline,
-            most: self.count,
-            delimiter: (!self.exact).then_some(self.delimiter),
-        };
-        loop {
-            let (text, end) = match shell.type_line(&asked)? {
-                Typed::Line(text) if self.exact => (text, End::Full),
-                Typed::Line(text) => (text, End::Delimiter),
-                Typed::End => (Vec::new(), End::File),
-                // What was typed until then is gone, as in the original.
-                Typed::Time => return Ok((Vec::new(), Vec::new(), End::Time)),
-                Typed::Signal => return Err(io::ErrorKind::Interrupted.into()),
-            };
-            let most = self.missing(charset, &line);
-            // The line can end because it has enough characters, which a
-            // backslash at its end does not change.
-            let full = charset.units(&text).count() >= most;
-            let end = if full { End::Full } else { end };
-            let text = self.cut(text, charset, most);
-            if !self.take(text, end, &mut line, &mut escaped, &mut backslash) {
-                return Ok((line, escaped, end));
-            }
+        let most = reading.missing(charset, &line);
+        // The line can end because it has enough characters, which a
+        // backslash at its end does not change.
+        let full = charset.units(&text).count() >= most;
+        let end = if full { End::Full } else { end };
+        let text = reading.cut(text, charset, most);
+        if !reading.take(text, end, &mut line, &mut escaped, &mut backslash) {
+            return Ok((line, escaped, end));
         }
     }
-
-    /// Read on after what `got` has, and say why it ends.
-    fn line(&self, shell: &Shell, got: &mut Got) -> io::Result<End> {
-        let charset = shell.charset();
-        let stops = || shell.traps.interrupting().is_some();
-        // One limit for all of it, since the end of each takes some time.
-        let limit = time_limit(self.deadline)?;
-        let Got {
-            line,
-            escaped,
-            backslash,
-        } = got;
-        loop {
-            let most = self.missing(charset, line);
-            if most == 0 {
-                return Ok(End::Full);
-            }
-            let (mut text, end) =
-                read_part(self.delimiter, most, self.deadline, limit.as_ref(), stops)?;
-            if end == End::Delimiter && !self.exact {
-                text.pop();
-            }
-            // A count goes on after any newline, and only a backslash before one
-            // asks for more.
-            let newline = self.exact && text.ends_with(b"\n");
-            let continued = self.take(text, end, line, escaped, backslash);
-            let asks = continued && !(newline && line.ends_with(b"\n"));
-            if end != End::Full && !continued {
-                return Ok(end);
-            }
-            if asks && shell.interactive && bu_sys::isatty_fd(0) {
-                let prompt = shell.value(b"PS2").unwrap_or_default();
-                shell.error_text(&prompt);
-            }
-        }
-    }
-}
-
-/// A time in seconds, with or without a fraction.
-pub fn seconds(text: &[u8]) -> Option<Duration> {
-    let text = std::str::from_utf8(text).ok()?;
-    let digits = text.strip_prefix('+').unwrap_or(text);
-    let known = digits.bytes().all(|b| b.is_ascii_digit() || b == b'.');
-    let time = digits.parse().ok().filter(|_| known)?;
-    Duration::try_from_secs_f64(time).ok()
-}
-
-/// Whether standard input is a terminal, which only a character device can be.
-/// One that does not report its modes could show what is typed, whatever the
-/// error is, so that is an error here too, except for `/dev/null`.
-fn terminal_input() -> io::Result<bool> {
-    let input = io::stdin();
-    let file = File::from(input.as_fd().try_clone_to_owned()?);
-    let own = file.metadata()?;
-    if !own.file_type().is_char_device() {
-        return Ok(false);
-    }
-    let modes = terminal_attributes(input.as_fd()).map(|_| true);
-    modes.or_else(|error| {
-        let null = std::fs::metadata("/dev/null").is_ok_and(|null| null.rdev() == own.rdev());
-        if null {
-            Ok(false)
-        } else {
-            Err(error)
-        }
-    })
 }
 
 pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
@@ -1697,100 +1519,39 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     } else {
         "[-rs] [-d delim] [-n count] [-p prompt] [-t seconds] [-u fd] [name ...]"
     };
-    let (mut array, mut edits, mut first) = (None, false, None);
-    let mut reading = Reading {
-        raw: false,
-        keeps: shell.bash,
-        exact: false,
-        delimiter: b'\n',
-        count: None,
-        deadline: None,
+    let letters: &[u8] = if shell.bash {
+        b"adeinNprstu"
+    } else {
+        b"dnprstu"
     };
-    let (mut silent, mut prompt, mut time, mut from) = (false, None, None, None);
-    let mut names = &args[1..];
-    while let Some(group) = names.first().and_then(|w| w.strip_prefix(b"-")) {
-        if group.is_empty() {
-            break;
+    let asked = match input::read_options(&args[1..], letters, shell.bash) {
+        Ok(asked) => asked,
+        Err(Wrong::About(value, reason)) => {
+            shell.error_about(&[b"read: ", value].concat(), reason);
+            return Ok(1);
         }
-        names = &names[1..];
-        if group == b"-" {
-            break;
+        Err(Wrong::Option(letter) | Wrong::Lacks(letter)) => {
+            let known = letters.contains(&letter);
+            let reason = if known {
+                "option requires an argument"
+            } else {
+                "invalid option"
+            };
+            shell.error(&[b"read: -", &[letter][..], b": ", reason.as_bytes()].concat());
+            return Ok(usage(shell, "read", synopsis));
         }
-        let mut group = group;
-        while let Some((&letter, rest)) = group.split_first() {
-            group = rest;
-            match letter {
-                b'r' => reading.raw = true,
-                b's' => silent = true,
-                b'e' if shell.bash => edits = true,
-                b'a' | b'i' | b'N' if !shell.bash => {
-                    let reason = [b"read: -", &[letter][..], b": invalid option"].concat();
-                    shell.error(&reason);
-                    return Ok(usage(shell, "read", synopsis));
-                }
-                b'a' | b'd' | b'i' | b'n' | b'N' | b'p' | b't' | b'u' => {
-                    let value = if !rest.is_empty() {
-                        std::mem::take(&mut group)
-                    } else if let Some((value, after)) = names.split_first() {
-                        names = after;
-                        &value[..]
-                    } else {
-                        let reason = b": option requires an argument";
-                        shell.error(&[b"read: -", &[letter][..], reason].concat());
-                        return Ok(usage(shell, "read", synopsis));
-                    };
-                    let number = std::str::from_utf8(value).ok();
-                    let valid = match letter {
-                        b'd' => {
-                            reading.delimiter = value.first().copied().unwrap_or(0);
-                            true
-                        }
-                        b'a' => {
-                            array = Some(value);
-                            true
-                        }
-                        // Text to start editing with.
-                        b'i' => {
-                            first = Some(value);
-                            true
-                        }
-                        b'n' | b'N' => {
-                            reading.exact = letter == b'N';
-                            let count = crate::builtins::number(value);
-                            reading.count = count.and_then(|n| n.try_into().ok());
-                            reading.count.is_some()
-                        }
-                        b'p' => {
-                            prompt = Some(value);
-                            true
-                        }
-                        b't' => {
-                            time = seconds(value);
-                            time.is_some()
-                        }
-                        _ => {
-                            from = number.filter(|n| n.parse::<i32>().is_ok_and(|n| n >= 0));
-                            from.is_some()
-                        }
-                    };
-                    if !valid {
-                        let reason = match letter {
-                            b'n' | b'N' => "invalid number",
-                            b't' => "invalid timeout specification",
-                            _ => "invalid file descriptor specification",
-                        };
-                        shell.error_about(&[b"read: ", value].concat(), reason);
-                        return Ok(1);
-                    }
-                }
-                _ => {
-                    let reason = [b"read: -", &[letter][..], b": invalid option"].concat();
-                    shell.error(&reason);
-                    return Ok(usage(shell, "read", synopsis));
-                }
-            }
-        }
-    }
+    };
+    let input::Asked {
+        mut reading,
+        array,
+        first,
+        edits,
+        silent,
+        prompt,
+        mut time,
+        from,
+        names,
+    } = asked;
     let default = [b"REPLY".to_vec()];
     let reply = names.is_empty() && array.is_none();
     let names = if reply { &default } else { names };
@@ -1854,7 +1615,7 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let result = if edits && terminal {
         let prompt = prompt.unwrap_or_default();
-        let result = reading.edited(shell, prompt, first.unwrap_or_default(), silent);
+        let result = edited(&reading, shell, prompt, first.unwrap_or_default(), silent);
         if let Some(unwind) = shell.unwind.take() {
             return Err(unwind);
         }
@@ -1868,7 +1629,13 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             if let Some(prompt) = prompt.take() {
                 shell.error_text(prompt);
             }
-            reading.line(shell, &mut got)
+            let stops = || shell.traps.interrupting().is_some();
+            reading.line(&mut got, shell.charset(), stops, || {
+                if shell.interactive && bu_sys::isatty_fd(0) {
+                    let prompt = shell.value(b"PS2").unwrap_or_default();
+                    shell.error_text(&prompt);
+                }
+            })
         };
         loop {
             let end = if terminal && off != 0 {
@@ -1904,7 +1671,9 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         vec![line]
     } else {
         let count = array.map_or(names.len(), |_| usize::MAX);
-        shell.split_line(&line, &escaped, count)
+        let ifs = shell.value(b"IFS");
+        let separators = Separators::new(ifs.as_deref(), || shell.charset());
+        separators.split_line(&line, &escaped, count)
     };
     if let Some(array) = array {
         let item = |value| Item {

@@ -1,0 +1,2 @@
+{prog}: dirs: in a pipeline, sh cannot give its arguments
+{prog}: set: in a pipeline, sh cannot give its arguments

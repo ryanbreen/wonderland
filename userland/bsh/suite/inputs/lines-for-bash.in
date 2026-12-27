@@ -1,0 +1,15 @@
+a=(1 2 3); echo "${a[1]} ${#a[@]}"
+echo $'one\ttwo' {1..2} $(echo {3..4})
+N=abcdef; echo ${N:0:2} ${N/b/X}
+for i in {1..2}; do echo $i; done
+for ((i = 0; i < 2; i++)); do echo "sum $i"; done
+for ((i = 0; i < 2; i++))
+do echo "later $i"
+done
+$(echo echo) made | cat
+printf "V=5\necho read\n" > lib
+. ./lib; echo "$V"
+echo "[$V]"; eval '. ./lib'; echo $V
+(echo x | { read -r x; [[ $x == x* ]] && echo in; })
+dirs $(echo -c) | cat "$(mkdir marker)"; set $(echo -o) | cat; echo mark*
+cd . && $(echo pwd) | wc -l > /dev/null; echo $?

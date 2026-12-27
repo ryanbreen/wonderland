@@ -1,0 +1,20 @@
+complete -W 'fallback' -D
+complete -F function mk
+complete -o nospace -d -X '*.old' rmdir
+complete -W 'start stop "two words"' svc
+complete -o nosort -W 'one '\''a b'\''' x
+complete -o nosort -W 'one '\''a b'\''' y
+1
+start
+stop
+status
+<b>
+<a>
+['two']
+2
+complete -o nospace -W 'start stop "two words"' svc
+"\C-g": "git status"
+"\C-t": "date"
+1
+complete -W 'fallback' -D
+complete -F function mk

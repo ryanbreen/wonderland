@@ -1,6 +1,7 @@
 //! The names that can complete a word at the prompt: commands, files, and what JavaScript has.
 use crate::{
     lines::{BUILTINS, KEYWORDS},
+    rules::Ruler,
     session::Shell,
     text::{from_js, Bytes},
     words::{self, Piece},
@@ -10,6 +11,7 @@ use bu_js::{JsStr, Value, Vm};
 use bu_prompt::{
     complete::{Kind, Matches},
     editor::Host,
+    programmed::Completes,
     settings::Settings,
     words::{file_names, is_directory, kind_of, kinds, quoted, slash_of, unquoted, Place, BREAKS},
 };
@@ -77,7 +79,7 @@ impl Words<'_> {
         })
     }
     /// What the part of a word before the names of files stands for.
-    fn directory(&self, head: &[u8], quote: Option<u8>) -> Bytes {
+    pub fn directory(&self, head: &[u8], quote: Option<u8>) -> Bytes {
         let whole = [head, quote.as_slice()].concat();
         let words = words::parse(vec![Piece::Text(&whole)], &|_| None);
         let word = words.ok().and_then(|list| {
@@ -222,6 +224,12 @@ impl Words<'_> {
 }
 
 impl Host for Words<'_> {
+    fn makes(&mut self, line: &[u8], point: usize) -> bool {
+        let place = Place::find(&line[..point], BREAKS);
+        let starts = line[..place.start].trim_ascii().is_empty();
+        let mut rules = Ruler::new(self.shell, self.vm);
+        rules.is_programmed(line, point) && (starts || self.is_command(&line[..point], &place))
+    }
     fn matches(
         &mut self,
         line: &[u8],

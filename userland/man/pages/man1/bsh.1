@@ -81,7 +81,9 @@ A variable of the environment, and the status of the last command. The value sta
 if it has blanks.
 .TP
 .BR * ", " ? ", " [...] ", " ~
-Names of files, and the home directory of you or, with a name after it, of someone else.
+Names of files, and the home directory of you or, with a name after it, of someone else. ~+ is the
+directory here, ~\- the one before, and ~1 a directory of
+.BR pushd .
 .TP
 .BR {a,b} ", " {1..5} ", " {a..e..2}
 One word for each part, as in
@@ -90,7 +92,7 @@ One word for each part, as in
 or
 .BR "mkdir \-p src/{lib,bin}" .
 A $NAME right before a brace ends there. Braces that would make more than 1048576 words stay as
-they are, and so do those in a line that goes to sh.
+they are. Those in a line that goes to sh are for that shell.
 .TP
 .BR | ", " && ", " || ", " ; ", " &
 Pipelines, lists, and commands in the background.
@@ -102,7 +104,25 @@ A line with more of the language of sh, such as
 .B $(date)
 or a
 .B NAME=value
-before a command, goes to /bin/sh as it is, and changes nothing in bsh. If it is not finished, as with
+before a command, goes to another shell as it is, and changes nothing in bsh. That shell is
+.BR bash (1)
+if it is in
+.BR PATH ,
+and /bin/sh only if not. This page calls it sh. bash can read all that it knows there, such as arrays,
+.BR $'...' ,
+.BR ${NAME:0:2} ,
+.BR [[ ,
+and
+.BR <<< .
+It reads no startup file, except the one that
+.B BASH_ENV
+names, as for a script. A line with $(...), `...`, or
+${...} stays here if one of its commands is one of the shell that can change it, as in
+.BR "cd \(dq$(git rev\-parse \-\-show\-toplevel)\(dq" " and " "export NOW=$(date)" .
+Then sh gives only the text of these parts. Without quotes it is taken apart at blanks, except in a
+value for
+.BR export ,
+and it is no pattern. If a line for sh is not finished, as with
 a here-document
 .RB ( << ),
 an open quote, or a
@@ -116,15 +136,137 @@ that starts with // is a comment, also if it goes on with a command.
 .BR for ", " while ", " if ,
 and the like are JavaScript if that can read them, or if ( follows and the line does not end in
 .BR do " or " then .
-All others go to sh, also in one line. A line that starts with
+All others go to sh, also in one line, and so does
+.BR "for ((i = 0; i < 3; i++))" .
+A line that starts with
 .B function
-is JavaScript too, and so is one that starts with ( or { and has no here-document. If it was meant for
-sh, it gives an error, and nothing of it runs, also if it has several lines.
+is JavaScript too. If it was meant for sh, it gives an error, and nothing of it runs, also if it has
+several lines.
+.PP
+A line that starts with ( or { goes to sh if JavaScript cannot read it, sh can, and its first word is a
+command, as in
+.B "(cd src && ls)"
+or
+.BR "{ date; who; } > log" .
+The line
+.B "[[ \-f notes ]] && cat notes"
+does so too, and so do lines that start with $(...), with an array, or with
+.B .\&
+and a file, such as
+.BR "$(echo ls) \-d /" ,
+.BR "a=(1 2); echo ${a[1]}" ,
+and
+.BR ". ./settings" .
+What that file sets is gone after the line.
+.B "eval \(aq. ./settings\(aq"
+keeps it.
 .PP
 The commands of the shell are
-.BR alias ", " bg ", " cd ", " exit ", " export ", " fg ", " history ", " jobs ", " kill ,
-.BR logout ", " pwd ", " source ", " trap ", " ulimit ", " umask ", " unalias ", " unset ", and " wait .
-They refuse options that they do not have. These have some:
+.BR alias ", " bg ", " bind ", " cd ", " command ", " compgen ", " complete ", " compopt ,
+.BR dirs ", " disown ", " eval ", " exit ", " export ", " fg ", " history ", " jobs ", " kill ,
+.BR logout ", " popd ", " pushd ", " pwd ", " read ", " set ", " source ", " trap ", " type ,
+.BR ulimit ", " umask ", " unalias ", " unset ", and " wait .
+They refuse options that they do not have. If you give one of these names a value in JavaScript, a line
+that JavaScript can read, such as
+.B type
+alone, is about that value. These commands have more to them:
+.TP
+.BR "bind" ", " "complete" ", " "compgen" ", " "compopt"
+Change the keys, and the words that Tab makes. COMPLETION below says how.
+.TP
+.BI "command " "name\fR [\fPargument\fR]...\fP"
+Run a command, and no alias, as
+.BI \e name
+does.
+.TP
+.BR "command \-v \fIname\fP..." ", " "command \-V \fIname\fP..."
+Say what a name stands for: the path of a program, the command that defines an alias, or the name itself
+for a command of the shell and a function. With
+.BR \-V ,
+say it in words.
+.TP
+.BR "dirs \fR[\fP\-clpv\fR] [\fP+\fIn\fP\fR] [\fP\-\fIn\fP\fR]\fP" ", " "pushd \fR[\fP\-n\fR] [\fP\fIdirectory\fP\fR | \fP+\fIn\fP\fR | \fP\-\fIn\fP\fR]\fP" ", " "popd \fR[\fP\-n\fR] [\fP+\fIn\fP\fR | \fP\-\fIn\fP\fR]\fP"
+Show the directories that
+.B pushd
+keeps, go to one and keep this one, and go back.
+.B "dirs \-v"
+numbers them,
+.B \-p
+writes each on a line,
+.B \-l
+writes the home directory in full, and
+.B \-c
+forgets them. A number counts from the start with +, and from the end with \-. With it, pushd turns the
+list until that directory is the first, and popd takes that one away. Without anything, pushd changes
+places with the one before.
+.B \-n
+changes only the list.
+.TP
+.BR "disown \fR[\fP\-ahr\fR] [\fP\fIjob\fP\fR | \fP\fIprocess\fP\fR]...\fP"
+Forget the newest job, those named, all with
+.BR \-a ,
+or all that run with
+.BR \-r .
+They go on.
+.B \-h
+changes nothing, because bsh sends no job a signal when it ends.
+.TP
+.BI "eval " text\fR...\fP
+Run a text as a line. If it has several lines, each is a command, and comments between them count for
+nothing. If the text is for sh, or starts with NAME=, all of it runs there, and bsh takes over the
+variables that it sets and the directory that it goes to, so that
+.B "eval \(dq$(ssh\-agent \-s)\(dq"
+works. A text that ends sh with
+.B exit
+changes nothing.
+.TP
+.BR "read \fR[\fP\-rs\fR] [\fP\-d\fR \fP\fIend\fP\fR] [\fP\-n\fR | \fP\-N \fIcount\fP\fR] [\fP\-p \fItext\fP\fR] [\fP\-t \fIseconds\fP\fR] [\fP\fIname\fP\fR]...\fP"
+Read a line from standard input into variables of the environment: a word into each, and what is left
+into the last. Without a name, all of it goes to
+.BR REPLY .
+.B \-r
+keeps backslashes,
+.B \-s
+shows nothing of what is typed,
+.B \-d
+ends at another character,
+.B \-n
+and
+.B \-N
+after so many characters,
+.B \-p
+asks with a text, and
+.B \-t
+gives up after a time, with the status 142. The status is 1 at the end of the input. The variable
+.B IFS
+says where words end.
+.TP
+.BR "set" ", " "set \-o" ", " "set \-o \fIname\fP" ", " "set +o \fIname\fP"
+Show the variables of the environment, or the settings, or turn one on or off:
+.B emacs
+and
+.B vi
+for the keys,
+.B noglob
+.RB ( \-f )
+to leave patterns as they are, also in a line that goes to sh, and
+.B xtrace
+.RB ( \-x )
+to show each command before it runs, with ? for each control character but a tab or a newline. The
+trace of a line that sh runs is that shell's own, and can have such characters as they are.
+.TP
+.BR "type \fR[\fP\-afptP\fR]\fP \fIname\fP..."
+Say what a name is.
+.B \-a
+shows all that it could be,
+.B \-t
+only the kind,
+.B \-p
+only a path, and
+.B \-P
+the path of the program also if something else has the name.
+.B \-f
+leaves functions out.
 .TP
 .BR "history \-c" ", " "history \fInumber\fP"
 Empty the history, or show the newest lines.
@@ -167,7 +309,9 @@ which is how
 and
 .BR su (1)
 run a command, bsh keeps to what callers expect of a shell. It runs a plain command itself. The
-line goes to /bin/sh, unchanged, if it has any of these outside of quotes: a semicolon, a
+line goes to sh, which is bash here too if that is in
+.BR PATH ,
+unchanged, if it has any of these outside of quotes: a semicolon, a
 newline, &, |, <, >, a parenthesis, $, a backquote, *, ?, or [. It also goes there if it starts
 with #, ~, or NAME=, has a $ or a backquote in double quotes, has braces that bsh would make words of,
 or has a command of sh itself as its first word, such as
@@ -327,6 +471,9 @@ with a number, Infinity, or a text. Without one, give the limit: a number, or In
 .BI trap( signal ", " action )
 Run a function, or a text as a command line, when a signal comes. TRAPS says more.
 .TP
+.BR "complete(\fIname\fP, \fIwords\fP, \fIoptions\fP)" ", " "compgen(\fIargument\fP...)" ", " "compopt(\fIargument\fP...)" ", " "bind(\fIargument\fP...)"
+The commands of these names, whose words are the arguments. COMPLETION says more.
+.TP
 .BR jobs() ", " fg( \fIjob\fP ) ", " bg( \fIjob\fP )
 The jobs as objects, and one of them in front or in the background.
 .TP
@@ -408,7 +555,9 @@ Search the lines before, while you type a part of one.
 .TP
 Tab
 Complete a command, a file, a $variable, a ~user, or a name of JavaScript, such as a property after
-a dot. If a Tab adds nothing, the next one shows what fits.
+a dot, or an argument by a rule of
+.BR complete .
+If a Tab adds nothing, the next one shows what fits.
 .TP
 Ctrl-A, Ctrl-E, Ctrl-W, Ctrl-U, Ctrl-K, Ctrl-Y
 The start and the end of the line; delete a word, all before the cursor, and all after it; and put
@@ -441,6 +590,86 @@ JavaScript, brings back a line.
 The newest 1000 lines are kept in ~/.bsh_history. Each is added when you enter it, so two sessions
 do not lose each other's. If that name is there and is not a regular file, such as a link to
 /dev/null, no history is read or kept.
+.SH COMPLETION
+.B complete
+makes a rule for the arguments of a command, and Tab then offers its words:
+.EX
+complete \-W "start stop status" service
+complete \-d rmdir
+.EE
+.PP
+The options, and those of
+.BR compgen ", which shows the words that fit, of " compopt ,
+which changes a rule, and of
+.BR bind ,
+which changes the keys, are those of
+.BR bash (1).
+.B "complete \-p"
+shows the rules, and
+.B "complete \-r"
+removes them.
+.B \-D
+is for commands without a rule,
+.B \-E
+for an empty line, and
+.B \-I
+for the first word. An alias has the rule of its command, and the one of
+.B \-D
+only if that has none.
+.PP
+.B \-F
+takes the name of a JavaScript function of the session, as in
+.BR "complete \-F words2 cmd" .
+Only Tab looks for it, so a name that does not exist gives an error there, and not before.
+.B "complete \-p"
+shows a rule with a function as
+.B \-F
+and its name, or as
+.B "\-F function"
+if it has none, which cannot be read back.
+.PP
+In JavaScript the words are an array, or a function that gives one or a promise of one:
+.EX
+complete("deploy", ["staging", "production"]);
+complete("make", async () =>
+  (await exec("make", "-qp")).stdout.match(/^\ew+(?=:)/gm), ["nosort"]);
+.EE
+.PP
+The function gets the name of the command, the word at the cursor and the word before it, both without
+their quotes, and an object with all of the
+.BR words ,
+the index
+.B current
+of this one, the
+.BR line ,
+the
+.B point
+of the cursor in it, and
+.B key
+and
+.BR type .
+Tab offers the words that begin like the one at the cursor, and puts each into the line with the quotes
+that it needs to stay one word, unless the rule has the option
+.BR noquote .
+The words of
+.B \-W
+and
+.B \-C
+go in as they are, as in bash, unless the rule has the option
+.BR filenames .
+A
+.B compopt
+in the function changes the options for this time, and the result 124 has bsh look for the rule again,
+which the function can have made. An error is shown below the line. Ctrl-C ends a function that takes too
+long. null in place of the words removes the rule, and a name can be an array of names, or "\-D".
+.PP
+.B "bind \-x"
+gives a key a command line. It finds the line in the variables
+.B READLINE_LINE
+and
+.BR READLINE_POINT ,
+and changes it if it sets them, in JavaScript with
+.BR env .
 .SH JOBS
 Each command at the prompt is a job. Ctrl-C ends the one in front, and Ctrl-Z stops it.
 .B fg
@@ -566,11 +795,13 @@ vi config.json
 diff config.json{.bak,}
 .EE
 .PP
-Define an alias, a variable, and a function in ~/.bshrc.
+Define an alias, a variable, a function, a rule for Tab, and a key in ~/.bshrc.
 .EX
 alias("ls", "ls -F --color=auto");
 env("EDITOR", "vi");
 function today() { return exec("date").stdout.trim(); }
+complete("ssh", ["alpha.example.com", "beta.example.com"]);
+bind('"\e\eC-g": "git status\e\eC-m"');
 .EE
 .SH LIMITS
 .B Map
@@ -588,10 +819,15 @@ or give the value to a variable with
 .BR env .
 .PP
 The commands of the shell cannot run in the background. In a pipeline, only
-.BR alias ", " export ", " history ", " jobs ", and " pwd
+.BR alias ", " export ", " history ", " jobs ", " pwd ", and " type
 can be the first command, and
-.BR trap ", " ulimit ", and " umask
-if they only show something. Any other gives an error, and nothing of the pipeline runs.
+.BR bind ", " command ", " complete ", " compgen ", " compopt ", " dirs ", " set ", " trap ,
+.BR ulimit ", and " umask
+if they only show something. Any other gives an error, and nothing of the pipeline runs, not even its
+$(...). An argument of
+.BR bind ", " complete ", " dirs ", " set ", " trap ", " ulimit ", or " umask
+that has a part such as $(...) gives an error there too, because bsh cannot know before what it says. If
+$(...) gives the name of a command there, it is that of a program.
 .PP
 A redirection of a command of the shell from or to a FIFO, such as
 .BR "pwd > fifo" ,
@@ -602,39 +838,61 @@ that the option
 .B stderr
 names for a whole pipeline is an exception: the shell empties it first.
 .PP
-These commands of bash are not there:
-.BR type ,
+JavaScript comes first, also where nobody means it:
+.B "(cd /tmp && ls)"
+is a division, and gives an error. Write
+.B "(cd \(dq/tmp\(dq && ls)"
+for sh. $(date) alone is a call of a function, and an error.
+.PP
 .B command
-(also
-.BR "command \-v" ),
-.BR read ,
-.BR dirs ,
-.BR disown ,
-.BR bind ,
+has no
+.BR \-p ,
 and
+.B read
+has no
+.BR \-a ,
+.BR \-e ,
+.BR \-i ,
+and
+.BR \-u .
+It does not read from a pipeline. While it waits, no timer runs. Ctrl-C does not end it while its input
+never makes it wait, as with /dev/zero.
+.B set
+has no other settings, such as
+.B \-e
+and
+.BR \-u ,
+and gives a script no arguments: those are in
+.BR args .
 .B complete
-give \(dqcommand not found\(dq, and
-.BR set ,
-.BR eval ,
+and
+.B compgen
+have no words of the kinds arrayvar, disabled, helptopic, setopt, and shopt, because bsh has no such
+things, and a rule has no function of sh.
 .B exec
-with a command, and
-.B pushd
-give an error of JavaScript. Use
-.B which(\(dqname\(dq)
-to see where a program is.
+with a command gives an error of JavaScript.
 .PP
-What only bash has beyond sh is missing too. A here-string
-.RB ( "cat <<< word" )
-and process substitution
-.RB ( "diff <(a) <(b)" )
-give a syntax error of /bin/sh, and
-.B "[[ a = a ]]"
-gives one of JavaScript. Write
-.B "bash \-c"
-for such a line.
+If there is no bash, a line that starts with
+.B [[
+gives an error and does not run. Anything else that bash has beyond sh goes to /bin/sh then. There
+arrays,
+.BR ${NAME/a/b} ,
+.BR ${NAME:0:2} ,
+.BR ${NAME^^} ,
+.BR <<< ,
+.BR <(...) ,
+and
+.B for (( ))
+can give an error,
+.B $'...'
+and
+.B {1..3}
+can give something else without one, and the > of a later
+.B [[
+can be a redirection. The bash of macOS is an old one, without
+.BR ${NAME^^} .
 .PP
-There is no key that opens the line in an editor. Tab completes no
-options and no arguments that only one command knows. A ! brings nothing back in the later lines of a
+There is no key that opens the line in an editor, and no rule for Tab comes with bsh. A ! brings nothing back in the later lines of a
 command, or in several lines that you paste.
 .PP
 /etc/profile and ~/.profile are not read, because they are written for sh.
