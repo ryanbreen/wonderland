@@ -86,12 +86,10 @@ impl Exchange {
                 Some(std::net::IpAddr::V6(address)) => Some(address.octets().into()),
                 None => Some(b"unix:".into()),
             },
-            Var::BodyBytesSent => {
-                text(self.sent.saturating_sub(self.head.len() as u64).to_string())
-            }
+            Var::BodyBytesSent => text(self.sent.saturating_sub(self.around).to_string()),
             Var::BytesSent => text(self.sent.to_string()),
             Var::Connection => text(self.link.number.to_string()),
-            Var::ConnectionRequests => text(self.link.requests.get().to_string()),
+            Var::ConnectionRequests => text(self.number.to_string()),
             Var::ConnectionTime => text(seconds(self.link.started.elapsed())),
             Var::ContentLength => request.field("content-length").map(<[u8]>::to_vec),
             Var::ContentType => request.field("content-type").map(<[u8]>::to_vec),
@@ -119,6 +117,13 @@ impl Exchange {
                 None | Some(b"") => Vec::new(),
                 Some(_) => b"?".into(),
             }),
+            Var::LimitConnStatus | Var::LimitReqStatus => {
+                let limit = match var {
+                    Var::LimitConnStatus => self.connection_limit,
+                    _ => self.request_limit,
+                };
+                limit.map(|(verdict, is_dry)| verdict.name(is_dry).into())
+            }
             Var::LimitRate => text(self.rate.unwrap_or(0).to_string()),
             Var::Msec => {
                 let now = since_epoch();
@@ -173,6 +178,11 @@ impl Exchange {
             Var::RequestUri => Some(request.target())
                 .filter(|target| !target.is_empty())
                 .map(<[u8]>::to_vec),
+            Var::Http2 => Some(match (request.version, self.link.has_tls()) {
+                (20, true) => b"h2".into(),
+                (20, false) => b"h2c".into(),
+                _ => Vec::new(),
+            }),
             Var::Scheme => Some(self.link.scheme().into()),
             Var::Https => Some(if self.link.has_tls() { &b"on"[..] } else { b"" }.into()),
             Var::Tls(fact) => fact.of(self.link.agreed.get()?),

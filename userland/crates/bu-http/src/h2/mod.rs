@@ -3,6 +3,7 @@
 //! looks like one of HTTP/1.1, so the rest of a client needs only one form.
 //! Everything that a server sizes or repeats has a limit here.
 pub mod hpack;
+pub mod server;
 #[cfg(test)]
 mod tests;
 

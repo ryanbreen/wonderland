@@ -1,0 +1,5 @@
+{prog}: [warn] the "http2_max_requests" directive is obsolete, use the "keepalive_requests" directive instead in ./http2-old:5
+{prog}: [warn] the "listen ... http2" directive is deprecated, use the "http2" directive instead in ./http2-old:7
+{prog}: [warn] the "http2_push" directive is obsolete, ignored in ./http2-old:8
+{prog}: the configuration file ./http2-old syntax is ok
+{prog}: configuration file ./http2-old test is successful

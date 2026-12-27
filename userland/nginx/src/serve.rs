@@ -4,6 +4,7 @@ use crate::{
     access,
     conf::*,
     content,
+    limits::{Hold, Verdict},
     listen::Address,
     log::{failure, report, shown, Clock},
     pages,
@@ -19,7 +20,7 @@ use std::{
     net::SocketAddr,
     path::Path,
     rc::Rc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 /// What a request needs to know of its connection.
@@ -111,6 +112,8 @@ pub enum Outcome {
     /// Begin again with another URI and other arguments.
     Uri(Vec<u8>, Option<Vec<u8>>),
     Named(Vec<u8>),
+    /// Go on in the same place after this time.
+    Wait(Duration),
 }
 /// How the steps of a block end.
 enum Flow {
@@ -131,6 +134,8 @@ pub struct Exchange {
     pub config: Rc<Config>,
     pub clock: Rc<Clock>,
     pub link: Rc<Link>,
+    /// Which of the requests of its connection it is.
+    pub number: usize,
     pub request: Request,
     pub server: usize,
     pub node: usize,
@@ -163,6 +168,8 @@ pub struct Exchange {
     pub head: Vec<u8>,
     pub trailer: Vec<u8>,
     pub sent: u64,
+    /// How much of that is around the body.
+    pub around: u64,
     /// The size of a packed body before and after.
     pub packed: Option<(u64, u64)>,
     /// The bytes of the request.
@@ -174,6 +181,11 @@ pub struct Exchange {
     pub unsatisfied: Option<u64>,
     /// Whether another client would get a packed file.
     pub varies: bool,
+    /// What came of limit_req and limit_conn, and whether they only watch.
+    pub request_limit: Option<(Verdict, bool)>,
+    pub connection_limit: Option<(Verdict, bool)>,
+    /// The connections that this request counts for.
+    pub holds: Vec<Hold>,
 }
 
 /// How many times a request may go to another URI.
@@ -191,6 +203,7 @@ impl Exchange {
         Self {
             config,
             clock,
+            number: link.requests.get(),
             link,
             server,
             node,
@@ -216,11 +229,15 @@ impl Exchange {
             head: Vec::new(),
             trailer: Vec::new(),
             sent: 0,
+            around: 0,
             packed: None,
             is_complete: false,
             is_over: false,
             unsatisfied: None,
             varies: false,
+            request_limit: None,
+            connection_limit: None,
+            holds: Vec::new(),
         }
     }
     pub fn settings(&self) -> Rc<Settings> {
@@ -270,21 +287,27 @@ impl Exchange {
         );
     }
 
-    /// The answer to a request whose head holds.
-    pub fn answer(&mut self) -> Reply {
+    /// The answer to a request whose head holds, or how long the request has to wait for it.
+    pub fn answer(&mut self) -> Result<Reply, Duration> {
         let outcome = self.by_uri();
         self.finish(outcome)
     }
     /// The answer to one whose head does not.
-    pub fn refuse(&mut self, code: u16) -> Reply {
+    pub fn refuse(&mut self, code: u16) -> Result<Reply, Duration> {
         self.closes = true;
         let outcome = self.fail(code);
         self.finish(outcome)
     }
-    pub fn finish(&mut self, mut outcome: Outcome) -> Reply {
+    /// The answer to one that has waited.
+    pub fn go_on(&mut self) -> Result<Reply, Duration> {
+        let outcome = self.behind_limits();
+        self.finish(outcome)
+    }
+    pub fn finish(&mut self, mut outcome: Outcome) -> Result<Reply, Duration> {
         loop {
             outcome = match outcome {
-                Outcome::Reply(reply) => return reply,
+                Outcome::Reply(reply) => return Ok(reply),
+                Outcome::Wait(time) => return Err(time),
                 Outcome::Status(code) => self.fail(code),
                 Outcome::Uri(path, args) => {
                     self.is_internal = true;
@@ -428,7 +451,16 @@ impl Exchange {
             }
             _ => (),
         }
-        if let Err(code) = self.admit() {
+        match self.limit_requests() {
+            Ok(Duration::ZERO) => self.behind_limits(),
+            Ok(time) => Outcome::Wait(time),
+            Err(code) => Outcome::Status(code),
+        }
+    }
+    /// What is left once limit_req lets a request go on.
+    fn behind_limits(&mut self) -> Outcome {
+        let is_in = self.limit_connections().and_then(|()| self.admit());
+        if let Err(code) = is_in {
             return Outcome::Status(code);
         }
         if let Some(outcome) = self.try_files() {

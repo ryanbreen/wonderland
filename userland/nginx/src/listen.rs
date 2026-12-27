@@ -53,6 +53,7 @@ pub struct Listen {
     pub options: Options,
     pub is_default: bool,
     pub has_tls: bool,
+    pub has_h2: bool,
 }
 
 /// The servers at one address, the first of which is the one for names that nobody has.
@@ -65,6 +66,8 @@ pub struct Site {
     /// Whether its clients begin with TLS, and what they get then.
     pub has_tls: bool,
     pub tls: Option<tls::Table>,
+    /// Whether all its servers speak HTTP/2, whatever they say themselves.
+    pub has_h2: bool,
 }
 impl Site {
     pub fn default_server(&self) -> usize {
@@ -307,6 +310,7 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
         options: Options::default(),
         is_default: false,
         has_tls: false,
+        has_h2: false,
     };
     let options = &mut listen.options;
     for word in &words[1..] {
@@ -326,6 +330,10 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
             }
             ("ssl", None) => {
                 listen.has_tls = true;
+                continue;
+            }
+            ("http2", None) => {
+                listen.has_h2 = true;
                 continue;
             }
             ("bind", None) => (),
@@ -369,7 +377,7 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
                     ),
                 });
             }
-            ("http2" | "quic" | "proxy_protocol" | "setfib" | "accept_filter" | "multipath", _) => {
+            ("quic" | "proxy_protocol" | "setfib" | "accept_filter" | "multipath", _) => {
                 return Err(format!(
                     "the \"{name}\" parameter of the \"listen\" directive is not supported"
                 ));

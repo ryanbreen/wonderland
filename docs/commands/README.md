@@ -713,6 +713,9 @@ Locales, time zones, and system queries.
 
 `sshd` serves connections on Linux and Breenix.
 
+- [`scp`](scp.md): Copy files between computers
+- [`sftp`](sftp.md): Copy and manage files on another computer
+- [`sftp-server`](sftp-server.md): Serve files over SFTP
 - [`ssh`](ssh.md): Log in on another computer, and run commands there
 - [`ssh-add`](ssh-add.md): Give private keys to the agent, and list or remove those that it has
 - [`ssh-agent`](ssh-agent.md): Keep private keys in memory, and sign with them for ssh

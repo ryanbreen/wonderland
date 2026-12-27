@@ -43,7 +43,7 @@ A session has `SSH_CLIENT` and `SSH_CONNECTION` in its environment, which name t
 
 ### SFTP
 
-The SFTP server is part of sshd, and serves version 3 of the protocol. Of the extensions that sftp(1) and scp(1) of OpenSSH use, it has posix-rename, which replaces a file, statvfs, fstatvfs, hardlink, fsync, lsetstat, limits, expand-path, copy-data, home-directory, and users-groups-by-id. The long name of a file has the form of a line of ls `-l`. A request for a symbolic link has the target first, as with OpenSSH's server, and not the link, as the draft of the protocol has it.
+The SFTP server is part of sshd, and serves version 3 of the protocol. The words after internal-sftp in [sshd\_config(5)](sshd_config.5.md) are its options, which are those of [sftp-server(8)](sftp-server.md). Of the extensions that [sftp(1)](sftp.md) and [scp(1)](scp.md) of OpenSSH use, it has posix-rename, which replaces a file, statvfs, fstatvfs, hardlink, fsync, lsetstat, limits, expand-path, copy-data, home-directory, and users-groups-by-id. The long name of a file has the form of a line of ls `-l`. A request for a symbolic link has the target first, as with OpenSSH's server, and not the link, as the draft of the protocol has it.
 
 ### Forwarding
 
@@ -163,6 +163,6 @@ The ssh of OpenSSH hides the rhythm of your typing with a server that offers a m
 
 ## Related
 
-[ssh(1)](ssh.md), [ssh-keygen(1)](ssh-keygen.md), [login(1)](login.md), sftp(1), [sshd\_config(5)](sshd_config.5.md), utmp(5)
+[ssh(1)](ssh.md), [ssh-keygen(1)](ssh-keygen.md), [login(1)](login.md), [sftp(1)](sftp.md), [sshd\_config(5)](sshd_config.5.md), [sftp-server(8)](sftp-server.md), utmp(5)
 
 [Manual page](../../userland/man/pages/man8/sshd.8) · [All commands](README.md)

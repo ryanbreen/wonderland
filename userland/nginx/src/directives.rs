@@ -2,10 +2,12 @@
 use crate::{
     conf::{place::*, *},
     lex::{End, Source},
+    limits::{Requests, Use},
     listen,
     log::{Escape, Format, STDERR},
     names::{self, ServerNames},
-    read::{duplicate, invalid, Outcome, Reader, ServerName},
+    read::{duplicate, invalid, Fault, Outcome, Reader, ServerName},
+    sessions::Declared,
     tls::Cache,
     units,
     value::{self, target, variable_name, Pattern, Value},
@@ -80,7 +82,7 @@ table! {
 
     // Servers and locations.
     "server" HTTP, 0..0, Block(|r, s, _| r.server(s));
-    "listen" SERVER, 1..ANY, Simple(|r, _, w| r.listen(listen::parse(w)?));
+    "listen" SERVER, 1..ANY, Simple(listen);
     "server_name" SERVER, 1..ANY, Simple(server_name);
     "location" SERVER | LOCATION, 1..2, Block(location);
     "limit_except" LOCATION, 1..ANY, Block(limit_except);
@@ -144,6 +146,56 @@ table! {
     "limit_rate_after" WITH_IF, 1..1, Simple(|r, _, w| {
         rate(r, "limit_rate_after", &w[0], |s| &mut s.limit_rate_after)
     });
+    "limit_req_zone" HTTP, 3..3, Simple(limit_req_zone);
+    "limit_req" ALL_PLACES, 1..3, Simple(limit_req);
+    "limit_req_status" ALL_PLACES, 1..1, Simple(|r, _, w| refusal(r, "limit_req_status", w, |s| &mut s.limit_req_status));
+    "limit_req_log_level" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().limit_req_log_level, "limit_req_log_level", choice(&w[0], &LEVELS)?)
+    });
+    "limit_req_dry_run" ALL_PLACES, 1..1, Flag(|s| &mut s.limit_req_dry_run);
+    "limit_conn_zone" HTTP, 2..2, Simple(limit_conn_zone);
+    "limit_conn" ALL_PLACES, 2..2, Simple(limit_conn);
+    "limit_conn_status" ALL_PLACES, 1..1, Simple(|r, _, w| refusal(r, "limit_conn_status", w, |s| &mut s.limit_conn_status));
+    "limit_conn_log_level" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().limit_conn_log_level, "limit_conn_log_level", choice(&w[0], &LEVELS)?)
+    });
+    "limit_conn_dry_run" ALL_PLACES, 1..1, Flag(|s| &mut s.limit_conn_dry_run);
+    "http2" TOP, 1..1, Flag(|s| &mut s.http2);
+    "http2_max_concurrent_streams" TOP, 1..1, Simple(|r, _, w| {
+        let name = "http2_max_concurrent_streams";
+        let count = units::number(&w[0]).ok_or(format!("\"{name}\" directive invalid number"))?;
+        put(&mut r.said().http2_max_concurrent_streams, name, count as usize)
+    });
+    "http2_chunk_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("http2_chunk_size"))?;
+        if size == 0 {
+            return Err("the http2 chunk size cannot be zero".into());
+        }
+        put(&mut r.said().http2_chunk_size, "http2_chunk_size", size as usize)
+    });
+    "http2_body_preread_size" TOP, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("http2_body_preread_size"))?;
+        if size > i32::MAX as u64 {
+            return Err("the maximum body preread buffer size is 2147483647".into());
+        }
+        put(&mut r.said().http2_body_preread_size, "http2_body_preread_size", size as usize)
+    });
+    "http2_recv_buffer_size" HTTP, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("http2_recv_buffer_size"))?;
+        if size == 0 {
+            return Err("\"http2_recv_buffer_size\" directive value is too small".into());
+        }
+        put(&mut r.said().http2_recv_buffer_size, "http2_recv_buffer_size", size as usize)
+    });
+    // The original has other directives in their place too, or none.
+    "http2_idle_timeout" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_idle_timeout", "keepalive_timeout"));
+    "http2_recv_timeout" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_recv_timeout", "client_header_timeout"));
+    "http2_max_field_size" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_max_field_size", "large_client_header_buffers"));
+    "http2_max_header_size" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_max_header_size", "large_client_header_buffers"));
+    "http2_max_requests" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_max_requests", "keepalive_requests"));
+    "http2_push" ALL_PLACES, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_push", ""));
+    "http2_push_preload" ALL_PLACES, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_push_preload", ""));
+    "http2_max_concurrent_pushes" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_max_concurrent_pushes", ""));
     "lingering_close" ALL_PLACES, 1..1, Simple(|r, _, w| {
         put(&mut r.said().lingering_close, "lingering_close", extent(&w[0])?)
     });
@@ -431,7 +483,7 @@ fn ssl_session_cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> O
                 if size < 8 * 4096 {
                     return Err(format!("session cache \"{}\" is too small", text(word)).into());
                 }
-                zone(reader, name, size as usize)?;
+                zone(reader, name, Some(size as usize), Use::Sessions)?;
                 cache = Cache::Zone(name.to_vec());
             }
             _ => return Err(wrong().into()),
@@ -443,21 +495,189 @@ fn ssl_session_cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> O
         cache,
     )
 }
-/// Memory that the workers share, which more than one directive can name.
-fn zone(reader: &mut Reader<'_>, name: &[u8], size: usize) -> Outcome {
-    match reader.zones.iter().find(|(known, _)| known == name) {
-        Some((_, known)) if *known != size => Err(format!(
-            "the size {size} of shared memory zone \"{}\" conflicts with already declared size \
-             {known}",
+/// Memory that the workers share, which more than one directive can name. The answer is its
+/// number.
+fn zone(
+    reader: &mut Reader<'_>,
+    name: &[u8],
+    size: Option<usize>,
+    kind: Use,
+) -> Result<usize, Fault> {
+    let place = reader.zones.iter().position(|zone| zone.name == name);
+    let Some(place) = place else {
+        reader.zones.push(Declared {
+            name: name.to_vec(),
+            kind,
+            size,
+            key: None,
+        });
+        return Ok(reader.zones.len() - 1);
+    };
+    let zone = &mut reader.zones[place];
+    if zone.kind != kind {
+        return Err(format!(
+            "the shared memory zone \"{}\" is already declared for a different use",
             text(name)
         )
+        .into());
+    }
+    match (zone.size, size) {
+        (Some(known), Some(size)) if known != size => {
+            return Err(format!(
+                "the size {size} of shared memory zone \"{}\" conflicts with already declared \
+                 size {known}",
+                text(name)
+            )
+            .into())
+        }
+        (known, size) => zone.size = known.or(size),
+    }
+    Ok(place)
+}
+
+fn listen(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+    let listen = listen::parse(words)?;
+    if listen.has_h2 {
+        let text =
+            "the \"listen ... http2\" directive is deprecated, use the \"http2\" directive instead";
+        reader.warn(source, text);
+    }
+    reader.listen(listen)
+}
+/// One that the original takes with a warning, and does nothing for.
+fn obsolete(reader: &mut Reader<'_>, source: &Source, name: &str, other: &str) -> Outcome {
+    let end = match other {
+        "" => "ignored".into(),
+        other => format!("use the \"{other}\" directive instead"),
+    };
+    let text = format!("the \"{name}\" directive is obsolete, {end}");
+    reader.warn(source, &text);
+    Ok(())
+}
+
+/// The levels that a limit can have.
+const LEVELS: [(&str, Level); 4] = [
+    ("info", Level::Info),
+    ("notice", Level::Notice),
+    ("warn", Level::Warn),
+    ("error", Level::Error),
+];
+/// The code for what a limit refuses.
+fn refusal(reader: &mut Reader<'_>, name: &str, words: Words<'_>, slot: Slot<u16>) -> Outcome {
+    let code = units::number(&words[0]);
+    let code = code.ok_or_else(|| format!("\"{name}\" directive invalid number"))?;
+    if !(400..=599).contains(&code) {
+        return Err("value must be between 400 and 599".into());
+    }
+    put(slot(reader.said()), name, code as u16)
+}
+/// The memory and the key of a limit.
+fn limit_zone(
+    reader: &mut Reader<'_>,
+    directive: &str,
+    words: Words<'_>,
+    kind: Use,
+    period: u64,
+) -> Outcome {
+    let [key, zone_word] = words else {
+        return Err(format!("\"{directive}\" must have \"zone\" parameter").into());
+    };
+    let wrong = || format!("invalid zone size \"{}\"", text(zone_word));
+    let parameter = zone_word.strip_prefix(b"zone=").unwrap_or_default();
+    let colon = parameter.iter().position(|byte| *byte == b':');
+    let (name, size) = parameter.split_at(colon.ok_or_else(wrong)?);
+    if name.is_empty() {
+        return Err(format!("\"{directive}\" must have \"zone\" parameter").into());
+    }
+    let size = units::size(&size[1..]).ok_or_else(wrong)?;
+    if size < 8 * 4096 {
+        return Err(format!("zone \"{}\" is too small", text(zone_word)).into());
+    }
+    let value = Value::parse(key, &mut reader.names)?;
+    let number = zone(reader, name, Some(size as usize), kind)?;
+    match &mut reader.zones[number].key {
+        Some((known, ..)) => Err(format!(
+            "{directive} \"{}\" is already bound to key \"{}\"",
+            text(name),
+            text(known)
+        )
         .into()),
-        Some(_) => Ok(()),
-        None => {
-            reader.zones.push((name.to_vec(), size));
+        own => {
+            *own = Some((key.clone(), value, period));
             Ok(())
         }
     }
+}
+fn limit_req_zone(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let mut zone = vec![words[0].clone()];
+    let mut period = None;
+    for word in &words[1..] {
+        if let Some(rate) = word.strip_prefix(b"rate=") {
+            let (rate, time) = match rate.strip_suffix(b"r/m") {
+                Some(rate) => (rate, 60_000_000_000),
+                None => (rate.strip_suffix(b"r/s").unwrap_or(rate), 1_000_000_000),
+            };
+            let rate = units::number(rate).filter(|rate| *rate > 0 && i64::try_from(*rate).is_ok());
+            let rate = rate.ok_or_else(|| format!("invalid rate \"{}\"", text(word)))?;
+            period = Some((time / rate).max(1));
+        } else if word.starts_with(b"zone=") {
+            zone.truncate(1);
+            zone.push(word.clone());
+        } else {
+            return Err(format!("invalid parameter \"{}\"", text(word)).into());
+        }
+    }
+    let period = period.unwrap_or(1_000_000_000);
+    limit_zone(reader, "limit_req_zone", &zone, Use::Requests, period)
+}
+fn limit_conn_zone(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    if !words[1].starts_with(b"zone=") {
+        return Err(format!("invalid parameter \"{}\"", text(&words[1])).into());
+    }
+    limit_zone(reader, "limit_conn_zone", words, Use::Connections, 0)
+}
+fn limit_req(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let (mut name, mut burst, mut delay) = (None, 0, 0);
+    for word in words {
+        let number = |digits: &[u8], what: &str| {
+            let number = units::number(digits);
+            let number = number.filter(|number| *number > 0 && i64::try_from(*number).is_ok());
+            number.ok_or_else(|| format!("invalid {what} value \"{}\"", text(word)))
+        };
+        if let Some(zone) = word.strip_prefix(b"zone=") {
+            name = Some(zone);
+        } else if let Some(digits) = word.strip_prefix(b"burst=") {
+            burst = number(digits, "burst")?;
+        } else if let Some(digits) = word.strip_prefix(b"delay=") {
+            delay = number(digits, "delay")?;
+        } else if word == b"nodelay" {
+            delay = u64::MAX;
+        } else {
+            return Err(format!("invalid parameter \"{}\"", text(word)).into());
+        }
+    }
+    let name = name.ok_or("\"limit_req\" must have \"zone\" parameter")?;
+    let zone = zone(reader, name, None, Use::Requests)?;
+    let limits = Rc::make_mut(reader.said().limit_req.get_or_insert_default());
+    if limits.iter().any(|limit| limit.zone == zone) {
+        return Err(duplicate("limit_req").into());
+    }
+    limits.push(Requests { zone, burst, delay });
+    Ok(())
+}
+fn limit_conn(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let zone = zone(reader, &words[0], None, Use::Connections)?;
+    let limits = Rc::make_mut(reader.said().limit_conn.get_or_insert_default());
+    if limits.iter().any(|(known, _)| *known == zone) {
+        return Err(duplicate("limit_conn").into());
+    }
+    let count = units::number(&words[1]).filter(|count| *count > 0);
+    let count = count.filter(|count| i64::try_from(*count).is_ok());
+    let wrong = || format!("invalid number of connections \"{}\"", text(&words[1]));
+    let count = count.ok_or_else(wrong)?;
+    let count = u16::try_from(count).map_err(|_| "connection limit must be less 65536")?;
+    limits.push((zone, count));
+    Ok(())
 }
 fn table_size(name: &str, words: Words<'_>) -> Outcome {
     match units::size(&words[0]) {

@@ -4,7 +4,7 @@
 
 Make, show, change, convert, and certify keys for SSH.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 30 of its [32 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [32 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
 > **What's missing:** Lists of revoked keys, signatures of files, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
