@@ -1,0 +1,14 @@
+{prog}: cmd. line:1: warning: `and' is a gawk extension
+{prog}: cmd. line:1: warning: `or' is a gawk extension
+{prog}: cmd. line:1: warning: `lshift' is a gawk extension
+{prog}: cmd. line:1: warning: `compl' is a gawk extension
+{prog}: cmd. line:1: warning: `xor' is a gawk extension
+{prog}: cmd. line:1: warning: and: argument #3 fractional value 3.5 will be truncated
+{prog}: cmd. line:1: warning: and: received non-numeric argument #2
+{prog}: cmd. line:1: warning: and: argument #1 fractional value 1.5 will be truncated
+{prog}: cmd. line:1: warning: or: argument #1 has invalid value -inf, using 0
+{prog}: cmd. line:1: warning: lshift: argument #1 fractional value 1.5 will be truncated
+{prog}: cmd. line:1: warning: lshift: argument #2 fractional value 2.5 will be truncated
+{prog}: cmd. line:1: warning: comp(1.5): fractional value will be truncated
+{prog}: cmd. line:1: warning: xor: argument #2 fractional value 2.5 will be truncated
+{prog}: cmd. line:1: fatal: xor: argument #1 negative value -1 is not allowed

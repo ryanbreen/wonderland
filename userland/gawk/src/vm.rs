@@ -1932,9 +1932,23 @@ impl Vm {
                     self.stack.push(v);
                 }
                 Op::Load(Target::Symbol) => {
+                    self.extension(Once::Symbols, "SYMTAB")?;
                     let place = Place::of(self.symbol(false)?);
                     let v = self.read(&place)?;
                     self.stack.push(v);
+                }
+                Op::FunctionNamed => {
+                    self.extension(Once::Functions, "FUNCTAB")?;
+                    let name = self.pop();
+                    let name = self.text(&name)?;
+                    if !self.functions().iter().any(|f| f.as_bytes() == &*name) {
+                        let name = name.diagnostic();
+                        return Err(format!(
+                            "reference to uninitialized element `FUNCTAB[\"{name}\"] is not allowed'"
+                        )
+                        .into());
+                    }
+                    self.stack.push(Value::text(&name));
                 }
                 Op::Load(target) => {
                     let place = self.place(target)?;

@@ -5,7 +5,7 @@ use super::{
     modules, raw, syntax, value, ByteSlice, ByteString, Unit,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap, HashSet},
     sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
@@ -372,6 +372,12 @@ struct Parser<'a> {
     space: bool,
     depth: usize,
     action: &'static str,
+    /// How many notes on the sources were said.
+    said: Cell<usize>,
+    /// A note that is an error.
+    fault: RefCell<Option<String>>,
+    /// The included file that was named last as one.
+    told: Cell<usize>,
     /// Each division by a constant zero, as an error to print.
     zeros: Vec<String>,
     /// For the debugger, the line of what the next expression is a part of, or 0 if that is
@@ -620,6 +626,60 @@ impl<'a> Parser<'a> {
         }
         self.warn(text)
     }
+    /// Say what --lint has to say of the sources up to here.
+    fn sources_noted(&self) -> Parsed<()> {
+        let off = matches!(self.cfg.lint, Lint::Off | Lint::Old);
+        if off || self.keep && self.cfg.profile.is_some() {
+            return Ok(());
+        }
+        while let Some(note) = self.cfg.notes.get(self.said.get()) {
+            if note.at > self.at() {
+                break;
+            }
+            self.said.set(self.said.get() + 1);
+            if note.extension && self.cfg.lint == Lint::NoExtensions {
+                continue;
+            }
+            let place = note.place.iter().map(|at| format!("{at}: "));
+            let place: String = place.collect();
+            let text = &note.text;
+            if self.cfg.lint == Lint::Fatal {
+                *self.fault.borrow_mut() = Some(format!("{place}fatal: {text}"));
+                return Err(String::new());
+            }
+            bu_sys::eprintln!("{}: {place}warning: {text}", self.program_name.diagnostic());
+        }
+        Ok(())
+    }
+    /// The lines that say what includes the file that LINE is in, if something on the way was
+    /// not said yet.
+    fn included(&self, line: usize) -> String {
+        let mut file = self
+            .cfg
+            .lines
+            .get(line.wrapping_sub(1))
+            .map_or(0, |at| at.0);
+        let mut out = String::new();
+        if self.told.replace(file) == file {
+            return out;
+        }
+        let name = self.program_name.diagnostic();
+        while let Some(&Some((from, line))) = self.cfg.included.get(file) {
+            let start = match &out[..] {
+                "" => "In file included".to_owned(),
+                _ => {
+                    out.push_str(&format!(",\n{name}: "));
+                    " ".repeat(16)
+                }
+            };
+            out.push_str(&format!("{start} from {}:{line}", self.cfg.files[from]));
+            file = from;
+        }
+        if !out.is_empty() {
+            out.push_str(&format!(":\n{name}: "));
+        }
+        out
+    }
     /// Whether the thing BIT stands for has not been warned about, which it is then.
     fn first(&mut self, bit: u64) -> bool {
         let first = self.warned & bit == 0;
@@ -664,13 +724,16 @@ impl<'a> Parser<'a> {
         }
     }
     fn warn(&self, text: &str) -> Parsed<()> {
+        self.sources_noted()?;
         if self.cfg.lint == Lint::Fatal {
             return Err(format!("fatal: {text}"));
         }
-        let place = self.cfg.place(self.spot().line);
+        let line = self.spot().line;
+        let place = self.cfg.place(line);
         bu_sys::eprintln!(
-            "{}: {place}: warning: {text}",
-            self.program_name.diagnostic()
+            "{}: {}{place}: warning: {text}",
+            self.program_name.diagnostic(),
+            self.included(line)
         );
         Ok(())
     }
@@ -1140,6 +1203,9 @@ impl<'a> Parser<'a> {
                     );
                     if matches!(power, 3 | 4 | 6 | 7) && assigned && !grouped && lvalue(&right) {
                         right = self.assignment(right, printing)?;
+                        if matches!(op, "&&" | "||") {
+                            right = self.truth(right);
+                        }
                     }
                     let op = match op {
                         "**" => "^",
@@ -1250,13 +1316,17 @@ impl<'a> Parser<'a> {
     fn tested(&mut self) -> Parsed<Expr> {
         let grouped = self.tok == "(";
         let e = self.expr()?;
+        Ok(if grouped { e } else { self.truth(e) })
+    }
+    /// E, whose truth is asked for, which --lint has something to say of.
+    fn truth(&self, e: Expr) -> Expr {
         let assigns = matches!(&e, Expr::Binary(op, to, _)
             if op == "=" && matches!(**to, Expr::Var(_) | Expr::Field(_)));
-        Ok(if assigns && !grouped && !self.keep {
+        if assigns && !self.keep {
             Expr::Tested(Box::new(e))
         } else {
             e
-        })
+        }
     }
     fn test(&mut self) -> Parsed<Expr> {
         self.need("(")?;
@@ -1616,7 +1686,9 @@ impl<'a> Parser<'a> {
     fn program(&mut self) -> Parsed<Program> {
         let mut result = Program::default();
         self.between_rules(false)?;
+        self.sources_noted()?;
         while !self.tok.is_empty() {
+            self.sources_noted()?;
             let start = self.at();
             self.here();
             if self.tok == "@" && self.directive() {
@@ -1707,6 +1779,16 @@ impl<'a> Parser<'a> {
                         return Err(format!("{} {ACTION}", self.action));
                     }
                 }
+                if self.cfg.lint == Lint::Old && !self.action.is_empty() {
+                    let same = if self.action == "BEGIN" {
+                        Pattern::Begin
+                    } else {
+                        Pattern::End
+                    };
+                    if result.rules.iter().filter(|(p, _)| *p == same).count() == 1 {
+                        self.warn("old awk does not support multiple `BEGIN' or `END' rules")?;
+                    }
+                }
                 let pattern = match self.tok {
                     "BEGIN" => {
                         self.pop();
@@ -1747,6 +1829,7 @@ impl<'a> Parser<'a> {
             }
             self.between_rules(true)?;
         }
+        self.sources_noted()?;
         Ok(result)
     }
 }
@@ -1908,10 +1991,13 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         action: "",
         space: false,
         zeros: Vec::new(),
+        said: Cell::new(0),
+        fault: RefCell::default(),
+        told: Cell::new(0),
         around: (cfg.debug.is_some() && !keep).then_some(0),
     };
     p.scan(source);
-    let parsed = p.program().map_err(|err| complaint(cfg, &p, &err));
+    let parsed = p.program().map_err(|err| complain(cfg, &p, &err));
     let mut errors = std::mem::take(&mut p.zeros);
     let parsed = parsed.map_err(|err| errors.push(err));
     let Some(mut program) = parsed.ok().filter(|_| errors.is_empty()) else {
@@ -1921,6 +2007,7 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
     if !keep || cfg.profile.is_none() {
         uncalled(cfg, &program)?;
         shadowed(cfg, &program, &p)?;
+        no_rules(cfg, &program)?;
     }
     if !keep {
         check(cfg, &program)?;
@@ -2005,6 +2092,25 @@ fn uncalled(cfg: &Config, program: &Program) -> Parsed<()> {
     Ok(())
 }
 
+/// Warn about a program that has nothing to do.
+fn no_rules(cfg: &Config, program: &Program) -> Parsed<()> {
+    let off = matches!(cfg.lint, Lint::Off | Lint::Old);
+    if off
+        || program
+            .items()
+            .iter()
+            .any(|item| matches!(item, Item::Rule(_)))
+    {
+        return Ok(());
+    }
+    let text = "no program text at all!";
+    if cfg.lint == Lint::Fatal {
+        return Err(format!("fatal: {text}"));
+    }
+    bu_sys::eprintln!("{}: warning: {text}", cfg.name());
+    Ok(())
+}
+
 /// Warn about the parameters that have the name of a global variable.
 fn shadowed(cfg: &Config, program: &Program, p: &Parser) -> Parsed<()> {
     if matches!(cfg.lint, Lint::Off | Lint::Old) {
@@ -2066,6 +2172,21 @@ fn check(cfg: &Config, program: &Program) -> Parsed<()> {
         program.visit(&item, &mut |e, line| look(local, e, line));
     }
     found.map_or(Ok(()), Err)
+}
+
+/// Say what is wrong, and first what is known of the sources up to there.
+fn complain(cfg: &Config, p: &Parser, err: &str) -> String {
+    if p.fault.borrow().is_none() {
+        let _ = p.sources_noted();
+    }
+    if let Some(fault) = p.fault.take() {
+        return fault;
+    }
+    let text = complaint(cfg, p, err);
+    // It names the file first.
+    let line = p.spot().line;
+    p.told.set(0);
+    p.included(line) + &text
 }
 
 /// Say what is wrong, with the line and the place in it.

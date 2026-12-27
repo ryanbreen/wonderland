@@ -1,0 +1,39 @@
+{
+  "entries": [
+    {
+      "path": "outer.awk",
+      "kind": "file",
+      "text": "@include \"inner.awk\"\n@load \"filefuncs\"\nBEGIN { print SYMTAB[\"NR\"], FUNCTAB[\"f\"]; if (1 && x = 2) print x }\nfunction f() { f() }\n"
+    },
+    {
+      "path": "inner.awk",
+      "kind": "file",
+      "text": "BEGIN { x; print 1 }"
+    },
+    {
+      "path": "empty.awk",
+      "kind": "file",
+      "text": ""
+    },
+    {
+      "path": "cut.awk",
+      "kind": "file",
+      "text": "BEGIN { print 2 }"
+    },
+    {
+      "path": "first.awk",
+      "kind": "file",
+      "text": "BEGIN { print 1 }\n@include \"second.awk\"\n"
+    },
+    {
+      "path": "second.awk",
+      "kind": "file",
+      "text": "\n@include \"third.awk\"\n"
+    },
+    {
+      "path": "third.awk",
+      "kind": "file",
+      "text": "BEGIN { print (}\n"
+    }
+  ]
+}

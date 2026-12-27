@@ -1,0 +1,7 @@
+{prog}: cmd. line:1: warning: `typeof' is a gawk extension
+{prog}: cmd. line:1: warning: bad `OFMT' specification `abc'
+{prog}: cmd. line:1: warning: too many arguments supplied for format string
+{prog}: cmd. line:1: (FILENAME=- FNR=2) warning: reference to uninitialized variable `RT'
+{prog}: cmd. line:1: (FILENAME=- FNR=2) warning: reference to uninitialized variable `RT'
+{prog}: cmd. line:1: (FILENAME=- FNR=2) warning: reference to uninitialized variable `RT'
+{prog}: cmd. line:1: (FILENAME=- FNR=2) warning: reference to uninitialized variable `x'
