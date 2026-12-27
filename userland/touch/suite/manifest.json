@@ -97,6 +97,7 @@
       "tree": [
         "new"
       ]
-    }
+    },
+    {"id": "bad-time-word", "argv": ["--time=bad", "new"], "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

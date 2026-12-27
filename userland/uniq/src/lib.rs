@@ -349,6 +349,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     if let Some(&path) = p.operands.get(1).filter(|s| **s != "-") {
         let file = File::create(path);
         let file = file.map_err(|e| bu_diag::labeled(bu_diag::input_name(path), e))?;
+        let file = bu_diag::Labeled::new("write error", file);
         bu_io::buffered(file, |w| job.run(input, w))?
     } else {
         bu_diag::stdout(|w| job.run(input, w))?

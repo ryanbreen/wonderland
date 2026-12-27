@@ -4,7 +4,7 @@
 
 Make hard links or symbolic links.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [23 test cases](../../userland/ln/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [27 test cases](../../userland/ln/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

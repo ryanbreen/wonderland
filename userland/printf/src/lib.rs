@@ -332,8 +332,18 @@ impl<'a> Arguments<'a> {
         let left = flags.contains('-');
         match kind {
             'b' | 'q' if self.shell || plain => {
+                let value = self.get(index);
+                // Most values have nothing to expand or to quote.
+                let is_done = |value: &&[u8]| match kind {
+                    'b' => bu_bytes::find_byte(value, b'\\').is_none(),
+                    _ => is_simple(value),
+                };
+                if let Some(value) = value.filter(|_| plain).filter(is_done) {
+                    out.write_all(value)?;
+                    return Ok(true);
+                }
                 let mut data = Vec::new();
-                let result = match self.get(index) {
+                let result = match value {
                     None if kind == 'q' && bash => {
                         data.extend(b"''");
                         Ok(true)
@@ -382,6 +392,28 @@ impl<'a> Arguments<'a> {
             }
             // The value is written like this already.
             'd' | 'i' | 'u' if plain => out.write_all(self.whole(index, kind).as_bytes())?,
+            // Only the digits, in a column.
+            'd' | 'i' | 'u' | 'o' | 'x' | 'X'
+                if precision.is_none() && flags.bytes().all(|flag| b"-0".contains(&flag)) =>
+            {
+                let decimal = self.whole(index, kind);
+                let number = || decimal.parse::<u64>().ok();
+                let text = match kind {
+                    'o' => number().map(|n| format!("{n:o}")),
+                    'x' => number().map(|n| format!("{n:x}")),
+                    'X' => number().map(|n| format!("{n:X}")),
+                    _ => None,
+                };
+                let text = text.unwrap_or(decimal);
+                let (sign, digits) = text.split_at(usize::from(text.starts_with('-')));
+                if left || !flags.contains('0') {
+                    pad(out, text.as_bytes(), width, left)?;
+                } else {
+                    out.write_all(sign.as_bytes())?;
+                    bu_io::pad(out, b'0', width.saturating_sub(text.len()))?;
+                    out.write_all(digits.as_bytes())?;
+                }
+            }
             k if "diouxXaAeEfFgG".contains(k) => {
                 let suffix = precision.map_or_else(String::new, |n| format!(".{n}"));
                 let width = if width == 0 {
@@ -520,6 +552,12 @@ pub fn expand_echo(text: &[u8], charset: Charset) -> (Vec<u8>, bool) {
     escapes.expand(text)
 }
 
+/// Whether no shell needs a quotation mark around a word.
+fn is_simple(word: &[u8]) -> bool {
+    let is_plain = |b: &u8| b.is_ascii_alphanumeric() || b"%+-./:@_".contains(b);
+    !word.is_empty() && word.iter().all(is_plain)
+}
+
 /// Quote text as shells do: a backslash before each character that needs one,
 /// and `$'...'` around text with characters that are not printable.
 fn backslashes(text: &[u8], charset: Charset) -> Vec<u8> {
@@ -574,12 +612,12 @@ fn backslashes(text: &[u8], charset: Charset) -> Vec<u8> {
 }
 
 fn pad(out: &mut impl Write, data: &[u8], width: usize, left: bool) -> io::Result<()> {
-    let blanks = " ".repeat(width.saturating_sub(data.len()));
+    let blanks = width.saturating_sub(data.len());
     if left {
         out.write_all(data)?;
-        out.write_all(blanks.as_bytes())
+        bu_io::pad(out, b' ', blanks)
     } else {
-        out.write_all(blanks.as_bytes())?;
+        bu_io::pad(out, b' ', blanks)?;
         out.write_all(data)
     }
 }

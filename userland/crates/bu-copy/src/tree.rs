@@ -194,6 +194,7 @@ impl Engine {
             one_file_system: self.options.one_file_system,
             ..Default::default()
         };
+        let caught = self.caught.clone();
         let mut visit = |path: &Path, event: io::Result<Event>| -> io::Result<()> {
             let out = if path == src {
                 dst.to_owned()
@@ -358,6 +359,11 @@ impl Engine {
                 return;
             }
             let entering = matches!(event, Ok(Event::Enter));
+            if let Some(Err(e)) = caught.as_ref().map(|caught| caught.check()) {
+                traversal.failed.set(true);
+                failure.get_or_insert(e.kind());
+                return;
+            }
             if !matches!(event, Ok(Event::Leave)) && traversal.stopped() {
                 // Only the directories that are open get what they still need.
                 traversal.failed.set(entering);
@@ -384,6 +390,8 @@ impl Engine {
     // `vacant` is whether a file that has come to `dst` meanwhile stays, which is an error.
     // A true result commits the destination and leaves source removal to the
     // caller. Never roll back a committed copy if source removal partly fails.
+    // `caught` is there when the caller has to clean up too before a signal ends the program.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn move_file(
         &mut self,
         src: &Path,
@@ -392,6 +400,7 @@ impl Engine {
         cross: bool,
         first: Option<&Path>,
         vacant: bool,
+        caught: Option<Rc<caught::Caught>>,
     ) -> io::Result<bool> {
         let rename = if vacant { rename_new } else { rename };
         if !cross {
@@ -413,9 +422,23 @@ impl Engine {
                 format!("inter-device move failed: {from} to {to}; unable to remove target")
             }));
         }
-        let stage = parent(dst).join(format!(".bu-copy-{}", std::process::id()));
-        self.private(&stage)
-            .map_err(|e| self.cannot_create(src, dst, m, e))?;
+        let caught = match caught {
+            Some(caught) => caught,
+            None => Rc::new(caught::Caught::new()?),
+        };
+        // One that was killed outright can have left a name with the same number.
+        let mut names = (0..).map(|n| match n {
+            0 => format!(".bu-copy-{}", std::process::id()),
+            n => format!(".bu-copy-{}-{n}", std::process::id()),
+        });
+        let stage = loop {
+            let stage = parent(dst).join(names.next().unwrap_or_default());
+            match self.private(&stage) {
+                Ok(()) => break stage,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(self.cannot_create(src, dst, m, e)),
+            }
+        };
         let links = std::mem::take(&mut self.links);
         let moved = |e| self.cannot_create(src, dst, m, e);
         let payload = stage.join("payload");
@@ -427,12 +450,13 @@ impl Engine {
         });
         copier.stage = Some((payload.clone(), self.name(dst)));
         copier.links = links;
+        copier.caught = Some(caught.clone());
         let copied = if m.is_dir() {
             copier.tree(src, &payload, None)
         } else {
             copier.leaf(src, &payload, m, None, first, None)
         };
-        let published = copied.and_then(|()| {
+        let published = copied.and_then(|()| caught.check()).and_then(|()| {
             rename(&payload, dst).map_err(|e| {
                 // What was said of each file in a directory is no longer so.
                 let told = copier.options.report.and(self.options.warn);

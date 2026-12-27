@@ -95,6 +95,8 @@ impl Named {
 pub(super) struct Output {
     file: Option<Rc<Named>>,
     stderr: bool,
+    /// Whether a terminal shows it.
+    is_shown: bool,
     style: Style,
 }
 enum Style {
@@ -154,8 +156,10 @@ impl Output {
         } else {
             Style::Print(if op.ends_with('0') { 0 } else { b'\n' })
         };
+        let is_shown = file.is_none() && bu_sys::isatty_fd(if stderr { 2 } else { 1 });
         Ok(Self {
             file,
+            is_shown,
             style,
             stderr,
         })
@@ -191,7 +195,7 @@ impl Output {
     }
     fn put(&mut self, e: &Entry, s: &mut State) -> io::Result<()> {
         let mut stderr = io::stderr();
-        let terminal = self.file.is_none() && bu_sys::isatty_fd(if self.stderr { 2 } else { 1 });
+        let terminal = self.is_shown;
         let mut file = self.file.as_ref().map(|output| output.file.borrow_mut());
         let out: &mut dyn Write = match &mut file {
             Some(f) => &mut **f,

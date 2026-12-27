@@ -14,6 +14,9 @@ Cycle through the given separators. The escape \e0 omits a separator.
 .TP
 .B \-s, \-z
 Make a row from each file with -s. Read and write NUL records with -z.
+.SH LIMITS
+A character of LIST outside ASCII is one separator, written whole. The original takes each of its
+bytes for a separator of its own.
 .SH EXAMPLE
 Put two files side by side, with a comma between them.
 .EX
