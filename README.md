@@ -240,15 +240,19 @@ their own right:
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
   refuses an address for a while after repeated failed logins.
-- **`nginx`** serves files over HTTP, HTTPS, and HTTP/2 by a configuration written for the
-  original: servers by name, locations with regular expressions, rewrites, variables and maps,
+- **`nginx`** is the Wonderland equivalent of nginx: a drop-in clean-room reimplementation,
+  compatible with the configuration and commands of the original. It serves files over HTTP,
+  HTTPS, and HTTP/2 by a configuration written for the original: servers by name,
+  locations with regular expressions, rewrites, variables and maps,
   ranges, compression, listings, passwords, rules by address, limits on the requests and
   connections of each client, and logs in formats of your own. It stands in front of other
   servers, plain or with TLS, with groups that share the load, buffers, WebSocket, and a cache,
   looks their names up while it runs, can ask one of them whether a request may in, and knows the
   client behind a load balancer, by a field or by the PROXY protocol. No connection is refused
   while a new configuration or certificate takes over, and a wrong one changes nothing.
-- **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from
+- **`certbot`** is the Wonderland equivalent of Certbot: a drop-in clean-room reimplementation,
+  compatible with the configuration and commands of the original. It gets free certificates
+  for the names of a web site from Let's Encrypt, or from
   another authority that speaks ACME, and renews them before they end. It answers through a
   running web server or with a small one of its own. It and the original can each renew what the
   other made. It puts a new certificate in place in one step where the system can, so that a
@@ -602,6 +606,11 @@ still over there, in public.
 [PROVENANCE.md](PROVENANCE.md) traces each command and crate that came from Breenix back
 to the changes that made it there. [CLEAN-ROOM.md](CLEAN-ROOM.md) has the rules we work
 by.
+
+The names of the original programs belong to their owners. They're here to say what ours is
+compatible with. NGINX is a registered trademark of F5, Inc., Certbot is a trademark of the
+Electronic Frontier Foundation, and Debian is a registered trademark owned by Software in the
+Public Interest, Inc. Wonderland is not affiliated with any of them or endorsed by them.
 
 ## Roadmap
 

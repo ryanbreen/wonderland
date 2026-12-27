@@ -67,6 +67,8 @@ server {
 nginx [-?hqTtVv] [-c FILE] [-e FILE] [-g DIRECTIVES] [-p DIRECTORY] [-s SIGNAL]
 ```
 
+This is the Wonderland equivalent of nginx: a drop-in clean-room reimplementation, compatible with the configuration and commands of the original. NGINX is a registered trademark of F5, Inc., and Wonderland is not affiliated with F5 or endorsed by it.
+
 nginx is a web server, and stands in front of others. It reads its settings from `/etc/nginx/nginx.conf`, which [nginx.conf(5)](nginx.conf.5.md) describes, opens the addresses and log files that they name, and goes into the background. There it runs as a master, which reads the configuration and minds the workers, and as many workers as `worker_processes` asks for, which serve the connections. The workers give up the rights of root for those of the account that user names, or nobody.
 
 The addresses are open when the command returns, so a client can connect at once. An address that is in use is tried five times in two seconds and a half, and then nothing starts.
