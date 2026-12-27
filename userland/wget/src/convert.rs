@@ -354,28 +354,41 @@ impl Saved {
     ) -> (Vec<u8>, [usize; 3]) {
         let (mut near, mut far) = (0, 0);
         let bases = links.starts(&page.url, opt);
-        let mut changes: Vec<(&Mark, Vec<u8>)> = Vec::new();
+        // Each has its mark, the new value, and whether that is a file here.
+        let mut changes: Vec<(&Mark, Vec<u8>, Option<bool>)> = Vec::new();
+        let kept = |mark: &Mark| {
+            let odd = !plain(&text[mark.from..mark.to]) || !mark.quoted && mark.wait.is_some();
+            mark.bare || mark.script && odd
+        };
         let marked = links.found.iter().zip(&links.marks);
-        for (link, mark) in marked {
+        for (link, mark) in marked.filter(|(_, mark)| !kept(mark)) {
             let base = links.base(mark).map_or(&page.url, |at| &bases[at]);
             let made = self.link(base, link, &page.place.dirs, (mark, links.letters), opt);
             if let Some((mut new, local)) = made {
                 if let Some(wait) = mark.wait {
                     new = [format!("{wait}; URL=").as_bytes(), &new].concat();
                 }
-                changes.push((mark, new));
-                *(if local { &mut near } else { &mut far }) += 1;
+                changes.push((mark, new, Some(local)));
             }
         }
-        for (_, mark) in &links.bases {
+        for (_, mark) in links.bases.iter().filter(|(_, mark)| !kept(mark)) {
             // The links no longer start from it.
-            changes.push((mark, Vec::new()));
+            changes.push((mark, Vec::new(), None));
         }
-        let all = changes.len();
-        changes.sort_by_key(|(mark, _)| mark.start);
+        changes.sort_by_key(|(mark, ..)| mark.start);
         let mut out = Vec::with_capacity(text.len());
-        let mut at = 0;
-        for (mark, new) in changes {
+        let (mut all, mut at) = (0, 0);
+        for (mark, new, local) in changes {
+            // A tag in a style sheet can be part of a url(...), and that is one link.
+            if mark.start < at {
+                continue;
+            }
+            all += 1;
+            match local {
+                Some(true) => near += 1,
+                Some(false) => far += 1,
+                None => {}
+            }
             out.extend(&text[at..mark.start]);
             let mut new = match mark.css {
                 true => new,
@@ -387,6 +400,9 @@ impl Saved {
             }
             if mark.quoted || mark.css {
                 out.extend(new);
+            } else if mark.script {
+                // The folder of the page is where its links start from without a base.
+                out.extend(if new.is_empty() { &b"."[..] } else { &new });
             } else {
                 out.extend([b"\"", &new[..], b"\""].concat());
             }
@@ -429,7 +445,7 @@ impl Saved {
             }
         };
         // One of a url() or a string of CSS has no element.
-        if mark.tag.is_empty() {
+        if mark.tag.is_empty() || mark.script {
             new = contained(&new);
         }
         Some((new, place.is_some()))
@@ -467,13 +483,21 @@ fn holds(parent: &Option<File>, name: &OsStr, text: &[u8], time: SystemTime) -> 
     same().unwrap_or(false)
 }
 
-/// A URL without what would end a url() or a string of CSS, or the style element
+/// Whether a value in a script can be nothing but a link. One such as `' + base + '` is a
+/// part of the program.
+fn plain(value: &[u8]) -> bool {
+    let joint = |b: Option<&u8>| b.is_some_and(|b| b"&:;=@".contains(b));
+    let own = |b: &u8| b.is_ascii_alphanumeric() || b"#%-./?_~".contains(b) || joint(Some(b));
+    value.iter().all(own) && !joint(value.first()) && !joint(value.last())
+}
+
+/// A URL without what would end a url() or a string of CSS or of a script, or the element
 /// around them.
 fn contained(url: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(url.len());
     for &b in url {
         match b {
-            b'(' | b')' | b'\'' | b'"' | b'<' | b'>' => quote(&mut out, b),
+            b'(' | b')' | b'\'' | b'"' | b'<' | b'>' | b'`' | b'{' => quote(&mut out, b),
             _ => out.push(b),
         }
     }

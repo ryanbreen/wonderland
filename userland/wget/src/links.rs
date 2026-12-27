@@ -73,6 +73,10 @@ pub(super) struct Mark {
     pub single: bool,
     /// In a style sheet itself, which has no HTML references.
     pub css: bool,
+    /// In the text of a script or a style element, where more quotes would end a string.
+    pub script: bool,
+    /// The attribute has no value, and this is its name.
+    pub bare: bool,
     /// The page needs it to be shown: an image, a style sheet, or the like.
     pub inline: bool,
     /// The element, or nothing for a style.
@@ -130,6 +134,10 @@ pub(super) struct Links {
     tag: Tag,
     /// The attribute has apostrophes around it.
     single: bool,
+    /// The attribute has no value.
+    bare: bool,
+    /// Inside a script element.
+    script: bool,
     /// The encoding of the document.
     pub letters: Letters,
     /// The rest of the document has its characters of two bytes marked, up to the
@@ -276,16 +284,22 @@ impl Links {
     fn styles(&mut self, mut sheet: Box<Sheet>) {
         sheet.scan.finish();
         let closed = &sheet.closed;
-        let mut own = Vec::new();
-        for (link, mark) in sheet.scan.found.into_iter().zip(sheet.scan.marks) {
+        let Some(&(first, _)) = closed.first() else {
+            return;
+        };
+        let inside = |mark: &Mark| {
             let next = closed.partition_point(|(_, end)| *end <= mark.start);
-            if closed
-                .get(next)
-                .is_some_and(|(from, _)| *from <= mark.start)
-            {
-                own.push((link, mark));
-            }
+            let next = closed.get(next);
+            next.is_some_and(|(from, _)| *from <= mark.start)
+        };
+        let from = self.marks.partition_point(|mark| mark.start < first);
+        let bases = self.bases.partition_point(|(_, mark)| mark.start < first);
+        let bases = self.bases[bases..].iter_mut().map(|(_, mark)| mark);
+        for mark in self.marks[from..].iter_mut().chain(bases) {
+            mark.script |= inside(mark);
         }
+        let own = sheet.scan.found.into_iter().zip(sheet.scan.marks);
+        let mut own: Vec<_> = own.filter(|(_, mark)| inside(mark)).collect();
         if own.is_empty() {
             return;
         }
@@ -403,6 +417,7 @@ impl Links {
                 if end && same(name, "/style") {
                     self.styled();
                 }
+                self.script &= !(end && same(name, "/script"));
                 return Some(used);
             }
             Markup::Tag => {}
@@ -417,7 +432,8 @@ impl Links {
             Markup::More => {}
         }
         let named = |b: &u8| b.is_ascii_graphic() && !b"/<=>".contains(b);
-        let end = skip(page, 1, named)?;
+        // A name can be too long to hold, too.
+        let end = skip(page, 1, named).unwrap_or(page.len());
         self.place = Place::Tag;
         self.tag = Tag {
             name: page[1..end].to_ascii_lowercase(),
@@ -470,8 +486,9 @@ impl Links {
         }
         let Some(rest) = rest.strip_prefix(b"=") else {
             // One without a value has its name for it.
-            self.single = false;
+            (self.single, self.bare) = (false, true);
             self.value(&page[..n], &page[..n], 0, false);
+            self.bare = false;
             return Some(n);
         };
         let mut rest = &rest[behind(rest)..];
@@ -500,6 +517,8 @@ impl Links {
         if quote.is_some() || end > 0 {
             self.single = quote == Some(b'\'');
             self.value(&page[..n], &rest[..end], start, quote.is_some());
+            // What looks like a tag in a script can go on behind its end.
+            self.script = self.script && position(&rest[..end], b"</script").is_none();
         }
         Some(start + end + usize::from(quote.is_some() && end < rest.len()))
     }
@@ -568,6 +587,8 @@ impl Links {
             quoted,
             single: self.single,
             css: false,
+            script: self.script,
+            bare: self.bare,
             inline,
             tag,
             wait: None,
@@ -607,11 +628,13 @@ impl Links {
     fn end_tag(&mut self, used: usize) {
         let tag = std::mem::take(&mut self.tag);
         self.place = Place::Text;
+        self.script |= tag.name == b"script";
         if tag.name == b"style" {
             let from = self.offset + used;
             let sheet = self.sheet.get_or_insert_with(|| {
                 let mut scan = Links::css();
                 scan.offset = from;
+                scan.script = self.script;
                 scan.letters = self.letters;
                 // The marks are there.
                 scan.shift = Some(Shift::default());
@@ -1048,6 +1071,13 @@ fn links_beyond_four_mebibytes() {
     links.write_all(b" href=no'><a href='late'>").unwrap();
     links.finish();
     assert_eq!(texts(&links), ["late"]);
+    // The name of an element.
+    let mut links = Links::default();
+    links.write_all(b"<").unwrap();
+    for _ in 0..3 * 256 {
+        links.write_all(&[b'x'; 4096]).unwrap();
+        assert!(links.tail.len() <= HELD);
+    }
 }
 
 #[test]

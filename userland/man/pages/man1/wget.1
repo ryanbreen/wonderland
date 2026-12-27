@@ -1059,7 +1059,11 @@ does not touch a page that an earlier run converted and that is still
 current.
 .PP
 A URL in quotes in a refresh has no quotes, and a number such as &#233; in a link is its
-character. In a style attribute, &quot; is a quote. A converted link has %XX for each byte that a URL cannot have, and keeps
+character. In a style attribute, &quot; is a quote. In a tag in the text of a script or a style
+element, a converted link gets no quotes that it did not have, and one that has more than the plain
+characters of a URL stays as it is, as in "<a href='" + base + "'>". GNU wget changes both, and can so
+end a string of the script. An attribute without a value, whose name counts as a link, also stays as it
+is, and where a tag is inside a url() only the outer link changes. GNU wget damages such pages. A converted link has %XX for each byte that a URL cannot have, and keeps
 its fragment in a style sheet. An apostrophe in it is escaped in an attribute between
 apostrophes, which it ends in a page that GNU wget converted. In CSS it also has %XX for quotes, parentheses, and
 angle brackets, and a fragment alone stays as it is, as it is one of the document that

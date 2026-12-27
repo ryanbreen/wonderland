@@ -1334,7 +1334,7 @@ impl Try<'_, '_> {
                     trace::info(&place);
                     // Nothing went out over the connection.
                     line.leave(true, self.pool);
-                    (self.info.heard, self.info.connection) = (true, None);
+                    self.info.ended = true;
                     return Err(if all > 0 { done } else { message(26, place) });
                 }
                 let ready = body.bytes.begin();
@@ -1662,7 +1662,7 @@ impl Try<'_, '_> {
             };
             // The body is there, so the connection stays, and only the end says it.
             let with_body = |info: &mut Report| {
-                (info.heard, info.connection) = (true, None);
+                info.ended = true;
                 http_error()
             };
             // The server of the page after a 303 cannot tell where an upload
@@ -1971,11 +1971,12 @@ impl Try<'_, '_> {
             let value = value.trim_ascii_start();
             let asks = name.eq_ignore_ascii_case(b"www-authenticate")
                 || name.eq_ignore_ascii_case(b"proxy-authenticate");
-            let way = wrong.filter(|way| {
-                let own = value.get(..way.len());
-                asks && own.is_some_and(|own| own.eq_ignore_ascii_case(way.as_bytes()))
-            });
-            super::door::complain(way);
+            // One field can have several challenges, and the note comes for each.
+            for part in value.split(|b| *b == b',').filter(|_| asks) {
+                let word = split(part.trim_ascii(), b' ').0;
+                let same = |way: &&str| word.eq_ignore_ascii_case(way.as_bytes());
+                super::door::complain(wrong.filter(same));
+            }
             let moves = name.eq_ignore_ascii_case(b"location") && self.info.status < 400;
             if !turned && self.info.status != 417 && (moves || left == 0) {
                 turned = true;
@@ -2059,7 +2060,7 @@ impl Try<'_, '_> {
         trace::info(&format!("Issue another request to this URL: '{shown}'"));
         if ready.is_err() {
             // That is told, and the connection is another transfer's now.
-            (self.info.heard, self.info.connection) = (true, None);
+            self.info.ended = true;
         }
         ready?;
         self.info.hops += 1;

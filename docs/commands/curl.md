@@ -4,7 +4,7 @@
 
 Transfer data to or from a URL.
 
-Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,070 test cases](../../userland/curl/suite).
+Compared with **curl 8.14.1**, the version in Debian 13, in 1,070 of its [1,071 test cases](../../userland/curl/suite).
 
 > [!NOTE]
 > **What's missing:** Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). [Limits](#limits-1) has more.

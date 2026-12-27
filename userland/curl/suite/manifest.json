@@ -16709,6 +16709,22 @@
       }
     },
     {
+      "id": "site-fail-body-report",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "--fail-with-body",
+        "-w",
+        "[%{exitcode}|%{http_code}|%{size_download}|%{conn_id}|%{num_connects}]",
+        "http://127.0.0.1:29416/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-upload-start-late",
       "argv": [
         "-sS",
