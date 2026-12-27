@@ -570,8 +570,9 @@ pub fn tag(word: &[u8]) -> Option<u16> {
         _ => None,
     }
 }
-pub fn tag_name(n: u16) -> String {
+pub fn tag_name(n: u16, numeric: bool) -> String {
     match n {
+        n if numeric => format!("[{n}]"),
         0x8100 => "802.1Q".into(),
         0x88a8 => "802.1ad".into(),
         other => format!("[{other}]"),
@@ -703,7 +704,7 @@ impl Setting {
             Mac => same(lossy(&hexadecimal(value))),
             Tag => {
                 let two = value.try_into().map_err(|_| invalid())?;
-                same(tag_name(u16::from_be_bytes(two)))
+                same(tag_name(u16::from_be_bytes(two), ip.opt.numeric))
             }
             Device if n == 0 => None,
             Device => {
@@ -1265,7 +1266,7 @@ pub fn details(
         (b"bridge", true) => shown(ip, row, BRIDGE_PORT, &a)?,
         (b"bond", false) => shown(ip, row, BOND, &a)?,
         (b"bond", true) => shown(ip, row, BOND_PORT, &a)?,
-        (b"vlan", false) => vlan_shown(row, &a)?,
+        (b"vlan", false) => vlan_shown(row, &a, ip.opt.numeric)?,
         (b"vxlan", false) => vxlan_shown(ip, row, &a)?,
         (b"geneve", false) => geneve_shown(row, &a),
         (b"vrf", _) => shown(ip, row, VRF, &a)?,
@@ -1396,10 +1397,10 @@ fn aggregator(row: &mut Row, json: &mut Fields, a: &Attrs) {
     json.push(("ad_info", Json::Object(inside)))
 }
 
-fn vlan_shown(row: &mut Row, a: &Attrs) -> Result<Fields> {
+fn vlan_shown(row: &mut Row, a: &Attrs, numeric: bool) -> Result<Fields> {
     let mut json = vec![];
     if let Some(p) = a.get(5).and_then(|p| <[u8; 2]>::try_from(p).ok()) {
-        let name = tag_name(u16::from_be_bytes(p));
+        let name = tag_name(u16::from_be_bytes(p), numeric);
         put(
             row,
             &mut json,

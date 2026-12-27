@@ -263,7 +263,7 @@ impl Ip<'_> {
                 json.push(("qos", priority.into()))
             }
             if protocol != PLAIN_TAG {
-                let name = tag_name(protocol);
+                let name = tag_name(protocol, false);
                 row.text(format!(", vlan protocol {name}"));
                 json.push(("protocol", name.into()))
             }

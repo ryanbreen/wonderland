@@ -216,6 +216,15 @@ fn the_end_of_the_path_ends_the_walk() {
      Resume: pmtu 200_
 ";
     assert_eq!(walk(false, 200, 1, refuse), expected);
+    // The probe that finds the size of the link is sent again after a refusal,
+    // as after an answer.
+    let expected = " 1?: [LOCALHOST]                      pmtu 1500
+ 1:  10.50.1.101                                           #####ms !H
+ 1:  10.50.1.101                                           #####ms !H
+     Resume: pmtu 1500_
+";
+    let refuse = |_, _, _| Some((meaning(false, (3, 1), 0), 64));
+    assert_eq!(walk(false, 65535, 30, refuse), expected);
 }
 
 /// A router that claims a larger size than the way out takes is not believed,
@@ -257,11 +266,18 @@ fn sizes_that_cannot_be_are_not_followed() {
 fn names_and_addresses_take_turns() {
     let ip = IpAddr::from([192, 0, 2, 1]);
     let show = |numeric, both, name: Option<&str>| {
-        let shown = Names { numeric, both }.show(ip, |_| name.map(|name| name.as_bytes().to_vec()));
+        let shown = Names { numeric, both }.show(ip, |_| match name {
+            Some("") => Ok(None),
+            name => name
+                .map(|name| Some(name.as_bytes().to_vec()))
+                .ok_or_else(|| io::Error::other("no name server can tell")),
+        });
         String::from_utf8(shown).unwrap()
     };
     assert_eq!(show(false, false, Some("r1")), "r1");
     assert_eq!(show(false, false, None), "???");
+    assert_eq!(show(false, false, Some("")), "192.0.2.1");
+    assert_eq!(show(false, true, Some("")), "192.0.2.1 (192.0.2.1)");
     assert_eq!(show(true, false, Some("r1")), "192.0.2.1");
     assert_eq!(show(false, true, Some("r1")), "r1 (192.0.2.1)");
     assert_eq!(show(true, true, None), "192.0.2.1 (???)");

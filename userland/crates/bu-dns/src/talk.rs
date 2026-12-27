@@ -7,6 +7,7 @@ use std::{
     io::{self, Read, Write},
     net::{SocketAddr, TcpStream, UdpSocket},
     process::ExitCode,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -108,6 +109,44 @@ impl<S: Read + Write> Stream<S> {
             true => Err(io::Error::other("out of range")),
             false => Ok(bytes),
         }
+    }
+}
+/// When a wait ends, for all the reads and writes that it takes. Without a
+/// limit it has no end.
+#[derive(Clone, Default)]
+pub struct Clock(Rc<Cell<Option<Instant>>>);
+impl Clock {
+    /// Begin a wait of this length.
+    pub fn start(&self, limit: Option<Duration>) {
+        self.0.set(limit.map(|limit| Instant::now() + limit))
+    }
+    fn left(&self) -> io::Result<Option<Duration>> {
+        let Some(end) = self.0.get() else {
+            return Ok(None);
+        };
+        match end.saturating_duration_since(Instant::now()) {
+            Duration::ZERO => Err(io::ErrorKind::WouldBlock.into()),
+            left => Ok(Some(left)),
+        }
+    }
+}
+/// A connection that a clock limits. A limit on each read alone would let a
+/// server that sends a little at a time, or something else first, hold a client
+/// for as long as it likes.
+pub struct Timed(pub TcpStream, pub Clock);
+impl Read for Timed {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.0.set_read_timeout(self.1.left()?)?;
+        self.0.read(out)
+    }
+}
+impl Write for Timed {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.set_write_timeout(self.1.left()?)?;
+        self.0.write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
     }
 }
 /// What a reply has to repeat: the name, the type, and the class that were
@@ -259,5 +298,32 @@ impl End {
         let over = self.adding && serial == first;
         self.adding = !self.adding;
         over
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_that_sends_a_little_at_a_time_has_one_limit() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        // Until the client has gone.
+        let worker = std::thread::spawn(move || {
+            while server.write_all(&[1]).is_ok() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let clock = Clock::default();
+        let mut stream = Stream(Timed(stream, clock.clone()));
+        for _ in 0..2 {
+            clock.start(Some(Duration::from_millis(200)));
+            let why = stream.message().unwrap_err();
+            assert_eq!(reason(&why), "timed out");
+        }
+        drop(stream);
+        worker.join().unwrap();
     }
 }

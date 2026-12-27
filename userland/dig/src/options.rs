@@ -6,6 +6,7 @@ use crate::{
 };
 use bu_dns::{
     ask::{Family, Server},
+    talk::Clock,
     text::{opcode_name, Style},
     wire::{self, class_number, type_number, IXFR, NS, PTR},
 };
@@ -286,6 +287,8 @@ pub struct Session {
     /// How many addresses the last `@SERVER` has.
     pub found: usize,
     pub batch: Option<Vec<u8>>,
+    /// The limit of the wait that goes on, over all but UDP.
+    pub clock: Clock,
 }
 /// What resolv.conf(5) says of the servers, the waits, and the tries.
 pub fn configured() -> Result<bu_dns::Resolver> {
@@ -321,6 +324,7 @@ impl Default for Session {
             key: None,
             found: 0,
             batch: None,
+            clock: Clock::default(),
         }
     }
 }
@@ -330,6 +334,39 @@ impl Session {
         Family {
             v4: !self.v6 && self.source.is_none_or(|s| s.is_ipv4()),
             v6: !self.v4 && self.source.is_none_or(|s| s.is_ipv6()),
+        }
+    }
+    /// Take the families from a whole command line. They hold for every server
+    /// that it names, also for one before them.
+    pub fn take_families(&mut self, words: &[Vec<u8>]) -> Result<()> {
+        let mut words = words.iter();
+        while let Some(word) = words.next() {
+            let [b'-', letters @ ..] = &word[..] else {
+                continue;
+            };
+            for (at, letter) in letters.iter().enumerate() {
+                match letter {
+                    b'4' | b'6' => self.take_family(*letter == b'4')?,
+                    b'm' | b'r' | b'u' => {}
+                    b'b' | b'c' | b'f' | b'k' | b'p' | b'q' | b't' | b'x' | b'y' => {
+                        if at + 1 == letters.len() {
+                            words.next();
+                        }
+                        break;
+                    }
+                    b'-' => break,
+                    // The run ends there.
+                    _ => return Ok(()),
+                }
+            }
+        }
+        Ok(())
+    }
+    fn take_family(&mut self, four: bool) -> Result<()> {
+        *(if four { &mut self.v4 } else { &mut self.v6 }) = true;
+        match self.v4 && self.v6 {
+            true => Err(Stop::new(1, "only one of -4 and -6 allowed")),
+            false => Ok(()),
         }
     }
     pub fn resolve(&self, name: &[u8]) -> Result<Vec<Server>> {
@@ -697,11 +734,7 @@ impl<'a> Parser<'a> {
             let after = &text[at + option.len_utf8()..];
             match option {
                 '4' | '6' => {
-                    let s = &mut self.session;
-                    *(if option == '4' { &mut s.v4 } else { &mut s.v6 }) = true;
-                    if s.v4 && s.v6 {
-                        return Err(Stop::new(1, "only one of -4 and -6 allowed"));
-                    }
+                    self.session.take_family(option == '4')?;
                     continue;
                 }
                 'm' => continue,
@@ -974,6 +1007,9 @@ impl<'a> Parser<'a> {
                 if on || !plain || l.travel.plain {
                     l.travel.http = on;
                     l.travel.plain = on && plain;
+                    if option.ends_with("-get") {
+                        l.travel.get = on;
+                    }
                 }
                 if on {
                     if let Some(path) = given.filter(|path| !way::absolute(path)) {
@@ -983,7 +1019,6 @@ impl<'a> Parser<'a> {
                         return Err(bad());
                     }
                     l.travel.path = given.map(str::to_owned);
-                    l.travel.get |= option.ends_with("-get");
                 }
             }
             "proxy" | "proxy-plain" => {
@@ -1137,6 +1172,39 @@ mod tests {
                 assert!(parser.plus(&word[1..]).is_ok(), "{words}");
             }
             assert_eq!(parser.current().way(), way, "{words}");
+        }
+    }
+    #[test]
+    fn the_word_that_takes_back_get_ends_it() {
+        for (words, name) in [
+            ("+http-plain-get +nohttp-plain-get +https", "HTTPS"),
+            ("+http-plain-get +nohttp-plain-get +http-plain", "HTTP"),
+            ("+https-get +nohttps-get +https", "HTTPS"),
+            ("+https-get +nohttp-plain-get", "HTTPS-GET"),
+            ("+http-plain-get +https", "HTTPS-GET"),
+        ] {
+            let mut session = Session::default();
+            let mut parser = Parser::new(&mut session);
+            for word in words.split(' ') {
+                assert!(parser.plus(&word[1..]).is_ok(), "{words}");
+            }
+            let l = parser.current();
+            assert_eq!(l.travel.name(l.way()), name, "{words}");
+        }
+    }
+    #[test]
+    fn a_family_holds_for_the_servers_before_it() {
+        for (words, found) in [
+            ("@one -4", Some([true, false])),
+            ("-ur6 -x 192.0.2.1", Some([false, true])),
+            ("-q -4 -b192.0.2.1 -t a", Some([false, false])),
+            ("-h -4 -6", Some([false, false])),
+            ("@one -4 two -6", None),
+        ] {
+            let mut session = Session::default();
+            let words: Vec<Vec<u8>> = words.split(' ').map(Into::into).collect();
+            let taken = session.take_families(&words).ok();
+            assert_eq!(taken.map(|()| [session.v4, session.v6]), found, "{words:?}");
         }
     }
 }

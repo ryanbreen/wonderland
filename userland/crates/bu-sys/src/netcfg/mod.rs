@@ -167,6 +167,8 @@ pub enum Netlink {
     Route = 0,
     /// NETLINK_SOCK_DIAG: sockets, sock_diag(7).
     SockDiag = 4,
+    /// NETLINK_XFRM: the states and policies of IPsec.
+    Xfrm = 6,
     /// NETLINK_GENERIC: the families that the kernel numbers as it loads them.
     Generic = 16,
 }

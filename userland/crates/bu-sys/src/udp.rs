@@ -31,6 +31,18 @@ pub fn whole(socket: &UdpSocket, six: bool) -> io::Result<()> {
     };
     set(socket, (level, option, value))
 }
+/// Have every report of a router end the wait of a connected socket. Without
+/// this, Linux keeps those to itself that may pass, such as an unreachable host
+/// (ip(7), IP_RECVERR). Other systems tell in any case. A kernel that lacks the
+/// option leaves the caller with its time limit.
+pub fn hear(socket: &UdpSocket) {
+    if LINUX {
+        let six = socket.local_addr().is_ok_and(|own| own.is_ipv6());
+        // IPV6_RECVERR, or IP_RECVERR.
+        let (level, option) = if six { (41, 25) } else { (0, 11) };
+        let _ = set(socket, (level, option, 1));
+    }
+}
 /// Ask for room for this many bytes in each direction, of which the system may
 /// give less.
 pub fn room(socket: &UdpSocket, bytes: i32) -> io::Result<()> {
