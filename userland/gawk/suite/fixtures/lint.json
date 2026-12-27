@@ -44,6 +44,21 @@
       "path": "once.awk",
       "kind": "file",
       "text": "function g() { return 1 }\n"
+    },
+    {
+      "path": "open.awk",
+      "kind": "file",
+      "text": "BEGIN {\n  print 1\n"
+    },
+    {
+      "path": "close.awk",
+      "kind": "file",
+      "text": "}\n"
+    },
+    {
+      "path": "around.awk",
+      "kind": "file",
+      "text": "BEGIN {\n@include \"inner.awk\"\n}\n"
     }
   ]
 }

@@ -4,7 +4,7 @@
 
 Edit bytes in a file or a device.
 
-Compared with **hexedit 1.6**, the version in Debian 13, in 14 of its [17 test cases](../../userland/hexedit/suite).
+Compared with **hexedit 1.6**, the version in Debian 13, in 15 of its [17 test cases](../../userland/hexedit/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

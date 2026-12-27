@@ -1204,11 +1204,14 @@ impl Vm {
                     self.fields_used()?;
                 }
                 let ofs = self.globals[OFS as usize].clone();
+                let counted = self.record.counted;
                 let fields = self.record.fields(&self.splitter, ofs)?;
+                let within = i < fields.len();
                 if fields.len() < i {
                     fields.resize(i, Absent);
                 }
                 fields[i - 1] = v.kept();
+                self.record.counted = counted || !within;
             }
             Place::Item(array, key) => {
                 if self.lint {
@@ -1233,7 +1236,8 @@ impl Vm {
     #[inline]
     fn special(&mut self, slot: u32) -> Res<Value> {
         if slot == NF {
-            if self.lint {
+            // Measured: the fields were used before if their number is known.
+            if self.lint && !self.record.counted {
                 self.fields_used()?;
             }
             return Ok(Num(self.record.count(&self.splitter)? as f64));

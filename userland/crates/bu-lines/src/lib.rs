@@ -43,6 +43,7 @@ mod tabs;
 mod tags;
 #[cfg(test)]
 mod tests;
+mod typed;
 mod windows;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
@@ -69,7 +70,7 @@ pub use sources::{in_name, Reader};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashSet, VecDeque},
-    io::{self, BufRead, BufReader, IsTerminal, Write},
+    io::{self, BufRead, IsTerminal, Write},
     rc::Rc,
 };
 pub use tags::TagStack;
@@ -91,6 +92,8 @@ const UNKNOWN: &str = "Unknown command";
 const EMPTY: &str = "Empty buffer";
 const CUT: &str = "Unexpected end-of-file";
 const NO_MATCH: &str = "No match";
+const NO_PATTERN: &str = "No previous pattern";
+const EMPTY_CASE: &str = "Suffix 'I' not allowed on empty regexp";
 
 /// Vim shows U+0080 to U+009F, and a byte that is no character, as <9b>. A terminal could
 /// take them for the start of a control sequence.
@@ -300,6 +303,8 @@ pub struct Editor {
     /// What a command says about the form of the file that it reads or writes.
     forced: format::Forced,
     last_pattern: Vec<u8>,
+    /// Whether case counts in it, for an empty pattern of ed.
+    last_icase: Option<bool>,
     /// The last pattern that a command named since the screen looked, for its search history.
     pub sought: Option<Vec<u8>>,
     /// What to say because the search for a line went around the end of the text.
@@ -379,6 +384,8 @@ pub struct Editor {
     /// The input lines ed has read from a script, when standard input is a
     /// regular file.
     script_lines: Option<Rc<LineCount>>,
+    /// What the session has read ahead.
+    unread: Rc<typed::Typed>,
 }
 
 /// A pattern's text, whether case counts, and the options that change what it means.
@@ -866,12 +873,12 @@ impl Editor {
     /// whether the newline stays. Measured: an address that is wrong keeps it from that, and
     /// the next line is then a command of its own.
     fn goes_on(&mut self, line: &[u8]) -> Result<Option<bool>> {
-        let before = (self.buffer.dot, self.last_pattern.clone());
+        let before = (self.buffer.dot, self.last_pattern.clone(), self.last_icase);
         let mut rest = line;
         let range = self.addresses(&mut rest);
         let result = range.map_or(Ok(None), |range| self.goes_on_after(range, rest));
         // The command looks at them once more, when it has all of its lines.
-        (self.buffer.dot, self.last_pattern) = before;
+        (self.buffer.dot, self.last_pattern, self.last_icase) = before;
         result
     }
     /// The same, for what follows the address. Measured: a list of commands goes on, and a
@@ -908,6 +915,9 @@ impl Editor {
         let Ok((pattern, true)) = self.pattern_field(&mut rest, delim) else {
             return Ok(None);
         };
+        if *command != b's' && self.any_case(&mut rest, (&pattern, true)).is_err() {
+            return Ok(None);
+        }
         let goes = if *command == b's' {
             let known = !pattern.is_empty() || !self.last_pattern.is_empty();
             known && !address::field(&mut rest, delim, false)?.1
@@ -939,7 +949,12 @@ impl Editor {
         };
         let tty = Rc::new(tty);
         self.terminal = Some(tty.clone());
-        let mut reader = BufReader::new(tty.as_ref());
+        self.unread = Rc::default();
+        let mut reader = typed::Script {
+            tty: tty.as_ref(),
+            typed: self.unread.clone(),
+            bytes: Rc::default(),
+        };
         let status = match self.record.take() {
             Some(record) => {
                 let status = self.line_session(
@@ -964,6 +979,9 @@ impl Editor {
             }
             None => self.line_session(file, initial, &mut reader),
         };
+        if !self.options.ex {
+            self.unread.give_back();
+        }
         // Release the signal actions before vi acquires the same terminal.
         self.terminal = None;
         status

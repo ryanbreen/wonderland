@@ -1,0 +1,10 @@
+!read x; echo "<$x>"
+not a command
+2p
+1r !read x; echo "$x"
+line
+,p
+w
+!read a; read b; echo "$b $a"
+the
+rest

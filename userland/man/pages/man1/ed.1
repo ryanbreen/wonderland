@@ -31,6 +31,9 @@ file, in single quotes where the shell would split the name or act on it, as it
 does with a number in front of > or <; the original puts the bare name there. Write
 the buffer with w and leave with q. An unwritten change causes a warning on the first q.
 .PP
+A command after !, r !, or e ! reads its input where the script goes on, so !sort sorts
+the lines after it, and ed goes on after what the command read.
+.PP
 Commands in a file stop at the first error, and those from a pipe go on after
 it. Either way ed then ends with status 1. A last command without a newline runs, where
 the original leaves it out, and a w there writes nothing. A script that ends inside a
@@ -46,6 +49,9 @@ A backslash at the end of a line takes the list of g and v, the text of s, a she
 and the name of a file on to the next line. Where the address of g, v, or s is wrong, it does
 not, and the next line is a command of its own. In a list, z and an empty line start at the
 line that was found, so g/RE/z3 shows two more lines after each match.
+.PP
+An I after a pattern, as in /two/I, g/two/I, and s/two/2/I, finds letters in either case. An
+empty pattern stands for the last one, and finds what that one does, so it takes no I.
 .PP
 A FILE that is not there gives the buffer its name, and w writes it. The first change to
 a file that cannot be written brings a warning.
@@ -80,6 +86,10 @@ A file that e cannot read leaves the buffer as it is, where the original empties
 w does not replace a file that is there and could not be read when it gave the buffer
 its name, not under another spelling of the name either, until e or r reads the file.
 The original replaces it. Write to another file, or add to this one with W.
+.PP
+From a pipe, ed reads ahead. A program that goes on with the same pipe after ed has ended, as in
+(ed file; cat), misses what was read. The original leaves the
+rest there.
 .SH EXAMPLE
 Change a word throughout the file, print matching lines and save.
 .EX

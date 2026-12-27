@@ -1,0 +1,2 @@
+{prog}: open.awk:2: (END OF FILE)
+{prog}: open.awk:2: ^ source files / command-line arguments must contain complete functions or rules

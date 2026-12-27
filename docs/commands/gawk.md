@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 356 and with **GNU Awk 5.4.2** in 1 of its [369 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 376 and with **GNU Awk 5.4.2** in 1 of its [377 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -327,7 +327,7 @@ Some errors at the end of the source, as for print (1 without its closing sign, 
 
 A typed pattern such as @/10/ in a variable is 0 beside a number and beside another typed pattern, as in the original, so @/a/ and @/b/ are equal. Beside anything else it is its text. The original takes it for 0 beside a field too, once something has used that field as a number. As a subscript it is its text, where the original can take 0 for each of them.
 
-`-L` does not say that SYMTAB and FUNCTAB are extensions where a function has them as a parameter, or where `isarray()` or `length()` has an element of SYMTAB. Of a number with a fraction that a wrong CONVFMT makes a text of, it warns each time, and the original once for a value that is used again. For a fourth argument of `fts()`, it has one warning fewer. In a function that was given a field that the record does not have, it can warn of the parameter too. In a function that was given an array by another function, it can name the array by the parameter of either.
+`-L` does not say that SYMTAB is an extension where `isarray()` or `length()` has an element of it. It tells of a call with too many arguments before the program runs, and the original only when it gets there. Functions that are not called, or not defined, can be in another order. A new value for NF in END brings the warning about fields there also when no record was read. Of a number with a fraction that a wrong CONVFMT makes a text of, it warns each time, and the original once for a value that is used again. For a fourth argument of `fts()`, it has one warning fewer. In a function that was given a field that the record does not have, it can warn of the parameter too. In a function that was given an array by another function, it can name the array by the parameter of either.
 
 %s of `strftime()` is the timestamp that it was given. When the third argument asks for UTC, the original gives one that is off by the distance of the local time from UTC.
 

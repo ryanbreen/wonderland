@@ -526,8 +526,10 @@ as in the original, so @/a/ and @/b/ are equal. Beside anything else it is its t
 takes it for 0 beside a field too, once something has used that field as a number. As a subscript
 it is its text, where the original can take 0 for each of them.
 .PP
-\-L does not say that SYMTAB and FUNCTAB are extensions where a function has them as a parameter, or
-where isarray() or length() has an element of SYMTAB. Of a number with a fraction that a wrong CONVFMT
+\-L does not say that SYMTAB is an extension where isarray() or length() has an element of it. It
+tells of a call with too many arguments before the program runs, and the original only when it gets
+there. Functions that are not called, or not defined, can be in another order. A new value for
+NF in END brings the warning about fields there also when no record was read. Of a number with a fraction that a wrong CONVFMT
 makes a text of, it warns each time, and the original once for a value that is used again. For a
 fourth argument of fts(), it has one warning fewer. In a function that was given
 a field that the record does not have, it can warn of the parameter too. In a function that was

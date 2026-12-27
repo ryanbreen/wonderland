@@ -60,7 +60,7 @@ impl Splitter {
                     out.push(start..i);
                 }
                 *at = i;
-                return Ok(false);
+                return Ok(i == s.len());
             }
             Self::Byte(sep, newline) => {
                 while out.len() < want {
@@ -216,6 +216,8 @@ pub(super) struct Record {
     changed: bool,
     /// Every field is known.
     split: bool,
+    /// So is their number, for --lint. A change of one alone does not ask for that.
+    pub(super) counted: bool,
     /// OFS as it was at the last assignment to a field. The text is to be
     /// built from the fields.
     stale: Option<Value>,
@@ -226,6 +228,8 @@ impl Record {
     pub(super) fn new(bytes: bool) -> Self {
         Self {
             bytes,
+            split: true,
+            counted: true,
             ..Self::default()
         }
     }
@@ -238,6 +242,7 @@ impl Record {
         self.values.clear();
         self.changed = false;
         self.split = false;
+        self.counted = false;
         self.stale = None;
     }
     fn replace(&mut self, text: &mut Vec<u8>) {
@@ -263,6 +268,7 @@ impl Record {
         } else {
             self.split = how.split(&self.text, &mut self.at, want, self.bytes, &mut self.spans)?;
         }
+        self.counted = self.split;
         Ok(())
     }
     pub(super) fn find_all(&mut self, how: &Splitter) -> Res<()> {
@@ -270,6 +276,7 @@ impl Record {
     }
     pub(super) fn count(&mut self, how: &Splitter) -> Res<usize> {
         self.find_all(how)?;
+        self.counted = true;
         Ok(if self.changed {
             self.values.len()
         } else {

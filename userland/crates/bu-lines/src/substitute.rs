@@ -6,7 +6,7 @@ use super::{
     commands::ed_suffix,
     read_line,
     replace::{self, Asking},
-    seen, Editor, Input, Result, NO_MATCH, WRITE,
+    seen, Editor, Input, Result, EMPTY_CASE, NO_MATCH, NO_PATTERN, WRITE,
 };
 use bu_bytes::{ByteString, Charset, Unit::Scalar};
 use bu_regex::{Captures, Regex};
@@ -205,35 +205,32 @@ impl Substitution {
         let mut shows = Vec::new();
         while let Some(&b) = s.first() {
             let kind = match b {
-                b'1'..=b'9' => {
-                    self.which = number(&mut s).map_err(|_| INVALID)?.ok_or(INVALID)?;
-                    self.global = false;
-                    b'g'
-                }
-                b'g' => {
-                    self.which = 1;
-                    self.global = !(repeat && self.global);
-                    b'g'
-                }
-                b'p' if repeat => {
-                    self.print = self.print.is_none().then_some(b'p');
-                    b
-                }
-                b'r' if repeat => {
-                    self.pattern.clear();
-                    b
-                }
-                b'p' | b'l' | b'n' if !repeat => b,
-                b'i' | b'I' if !repeat => {
-                    self.icase = Some(true);
-                    b'I'
-                }
-                _ => return Err(INVALID),
+                b'1'..=b'9' => b'g',
+                b'i' => b'I',
+                _ => b,
             };
+            // Measured: one that stands there twice changes nothing.
             if seen.contains(&kind) {
                 return Err(INVALID);
             }
             seen.push(kind);
+            match b {
+                b'1'..=b'9' => {
+                    self.which = number(&mut s).map_err(|_| INVALID)?.ok_or(INVALID)?;
+                    self.global = false;
+                }
+                b'g' => {
+                    self.which = 1;
+                    self.global = !(repeat && self.global);
+                }
+                b'p' if repeat => {
+                    self.print = self.print.is_none().then_some(b'p');
+                }
+                b'r' if repeat => self.pattern.clear(),
+                b'p' | b'l' | b'n' if !repeat => {}
+                b'i' | b'I' if !repeat => self.icase = Some(true),
+                _ => return Err(INVALID),
+            }
             if !b.is_ascii_digit() {
                 s = &s[1..];
             }
@@ -293,7 +290,7 @@ impl Editor {
                 closed = end;
             }
             if pattern.is_empty() && self.last_pattern.is_empty() {
-                return Err("No previous pattern");
+                return Err(NO_PATTERN);
             }
             if replacement == b"%" && !self.options.traditional {
                 let last = self.last_sub.as_ref().ok_or("No previous substitution")?;
@@ -309,7 +306,11 @@ impl Editor {
             }
         };
         let untyped = !repeat && sub.pattern.is_empty();
-        if let Err(error) = sub.suffixes(s, repeat) {
+        let suffixes = match sub.suffixes(s, repeat) {
+            Ok(()) if untyped && sub.icase.is_some() => Err(EMPTY_CASE),
+            result => result,
+        };
+        if let Err(error) = suffixes {
             // Measured: the next s alone has the new text and the suffixes before the wrong
             // one, and the pattern from before, if there is one.
             if !repeat {
@@ -323,19 +324,17 @@ impl Editor {
             }
             return Err(error);
         }
-        if untyped && sub.icase.is_some() {
-            return Err("Suffix 'I' not allowed on empty regexp");
-        }
         let known = |last: &Substitution| !last.pattern.is_empty();
         if repeat && !self.last_sub.as_ref().is_some_and(known) {
             return Err("No previous substitution");
         }
-        let sought = self.last_pattern.clone();
+        let sought = (self.last_pattern.clone(), self.last_icase);
         let re = self.regex(&sub.pattern, sub.icase)?;
         sub.pattern.clone_from(&self.last_pattern);
+        sub.icase = self.last_icase;
         if repeat {
             // Measured: only a pattern that was typed is the last one.
-            self.last_pattern = sought;
+            (self.last_pattern, self.last_icase) = sought;
         }
         self.last_sub = Some(sub.clone());
         self.start_over();

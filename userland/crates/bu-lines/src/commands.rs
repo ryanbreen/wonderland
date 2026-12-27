@@ -12,7 +12,7 @@ use super::{
     seen,
     settings::{ListChars, Scope},
     substitute::{repeats, replacement_field},
-    Editor, Input, Result, ADDRESS, EMPTY, MODIFIED, UNKNOWN, WRITE,
+    Editor, Input, Result, ADDRESS, CUT, EMPTY, MODIFIED, UNKNOWN, WRITE,
 };
 use bu_bytes::{ByteSlice, Unit};
 use std::{
@@ -801,8 +801,9 @@ impl Editor {
         let (lo, hi) = range;
         self.buffer.check(lo, hi)?;
         let delim = self.delimiter(&mut s)?;
-        let (pattern, _) = self.pattern_field(&mut s, delim)?;
-        let re = self.matcher(&pattern)?;
+        let (pattern, closed) = self.pattern_field(&mut s, delim)?;
+        let icase = self.any_case(&mut s, (&pattern, closed))?;
+        let re = self.matcher(&pattern, icase)?;
         let positive = matches!(kind, b'g' | b'G');
         let mut print = None;
         if kind.is_ascii_uppercase() {
@@ -935,7 +936,10 @@ impl Editor {
                 if kind.is_ascii_uppercase() {
                     self.print(row, row, how.unwrap_or(b'p'), out)?;
                     out.flush().map_err(|_| WRITE)?;
-                    let line = command_line(input.text())?.ok_or("Unexpected end of file")?;
+                    let line = command_line(input.text())?.ok_or(match self.options.ex {
+                        true => "Unexpected end of file",
+                        false => CUT,
+                    })?;
                     if line.is_empty() {
                         continue;
                     }

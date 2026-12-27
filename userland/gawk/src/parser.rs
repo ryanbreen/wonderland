@@ -1,7 +1,7 @@
 //! AWK syntax. A slash starts an ERE only where an operand is expected.
 //! Infix binding powers follow the GNU Awk User's Guide, section 6.5.
 use super::{
-    cli::{Config, Lint},
+    cli::{Config, End, Lint},
     modules, raw, syntax, value, ByteSlice, ByteString, Unit,
 };
 use std::{
@@ -338,7 +338,9 @@ fn number_len(s: &str, traditional: bool) -> usize {
 struct Parser<'a> {
     lines_at: &'a [usize],
     program_name: &'a [u8],
+    /// Where the part of the source that is read now ends, and how it does.
     source_len: usize,
+    end: End,
     traditional: bool,
     posix: bool,
     /// Keep what only the printed source needs.
@@ -1683,8 +1685,25 @@ impl<'a> Parser<'a> {
         self.space_name = if id == "awk" { "" } else { id };
         Ok(())
     }
-    fn program(&mut self) -> Parsed<Program> {
+    fn program(&mut self, source: &'a str) -> Parsed<Program> {
         let mut result = Program::default();
+        // A rule cannot go on in the next source.
+        for end in &self.cfg.ends {
+            self.part(source, end.clone(), &mut result)?;
+        }
+        // Behind them is only text of ours.
+        let end = End {
+            at: source.len(),
+            ..End::default()
+        };
+        self.part(source, end, &mut result)?;
+        Ok(result)
+    }
+    /// Read the source up to END.
+    fn part(&mut self, source: &'a str, end: End, result: &mut Program) -> Parsed<()> {
+        let from = std::mem::replace(&mut self.source_len, end.at);
+        self.end = end;
+        self.scan(&source[from..self.source_len]);
         self.between_rules(false)?;
         self.sources_noted()?;
         while !self.tok.is_empty() {
@@ -1829,8 +1848,7 @@ impl<'a> Parser<'a> {
             }
             self.between_rules(true)?;
         }
-        self.sources_noted()?;
-        Ok(result)
+        self.sources_noted()
     }
 }
 
@@ -1968,7 +1986,8 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         comments: &comments,
         program_name: cfg.args.first().map_or(b"awk", Vec::as_slice),
         lines_at,
-        source_len: source.len(),
+        source_len: 0,
+        end: End::default(),
         traditional: cfg.traditional,
         posix: cfg.posix,
         keep,
@@ -1996,8 +2015,7 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         told: Cell::new(0),
         around: (cfg.debug.is_some() && !keep).then_some(0),
     };
-    p.scan(source);
-    let parsed = p.program().map_err(|err| complain(cfg, &p, &err));
+    let parsed = p.program(source).map_err(|err| complain(cfg, &p, &err));
     let mut errors = std::mem::take(&mut p.zeros);
     let parsed = parsed.map_err(|err| errors.push(err));
     let Some(mut program) = parsed.ok().filter(|_| errors.is_empty()) else {
@@ -2005,7 +2023,7 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
     };
     program.comments = comments.take().into_iter().collect();
     if !keep || cfg.profile.is_none() {
-        uncalled(cfg, &program)?;
+        unmatched(cfg, &program)?;
         shadowed(cfg, &program, &p)?;
         no_rules(cfg, &program)?;
     }
@@ -2068,8 +2086,9 @@ fn effectless(e: &Expr) -> bool {
     }
 }
 
-/// Warn about the functions that no call names.
-fn uncalled(cfg: &Config, program: &Program) -> Parsed<()> {
+/// Warn about the functions that no call names, and the calls of those that are not there.
+/// Measured: both in one list, whose order is that of most names.
+fn unmatched(cfg: &Config, program: &Program) -> Parsed<()> {
     if matches!(cfg.lint, Lint::Off | Lint::Old) {
         return Ok(());
     }
@@ -2079,11 +2098,21 @@ fn uncalled(cfg: &Config, program: &Program) -> Parsed<()> {
             called.insert(id.as_str());
         }
     });
-    let mut idle: Vec<_> = program.functions.keys().map(String::as_str).collect();
-    idle.retain(|id| !called.contains(id));
-    idle.sort_unstable();
-    for id in idle {
-        let text = format!("function `{id}' defined but never called directly");
+    let given = |id: &str| {
+        let own = modules::BUILTINS.contains(&id) && !(cfg.traditional && NEW.contains(&id));
+        own || id == MARK || id.starts_with('@') || modules::function(&cfg.modules, id).is_some()
+    };
+    let idle = program.functions.keys().map(String::as_str);
+    let idle = idle.filter(|id| !called.contains(id));
+    let mut found: Vec<_> = idle
+        .map(|id| (id, "defined but never called directly"))
+        .collect();
+    let missing = called.iter().copied();
+    let missing = missing.filter(|&id| !program.functions.contains_key(id) && !given(id));
+    found.extend(missing.map(|id| (id, "called but never defined")));
+    found.sort_unstable_by_key(|&(id, _)| (id.len(), id));
+    for (id, what) in found {
+        let text = format!("function `{id}' {what}");
         if cfg.lint == Lint::Fatal {
             return Err(format!("fatal: {text}"));
         }
@@ -2123,11 +2152,10 @@ fn shadowed(cfg: &Config, program: &Program, p: &Parser) -> Parsed<()> {
         };
         let start = program.start(&item);
         let place = cfg.place(p.lines_at.partition_point(|&at| at <= start));
-        for name in program
-            .local(&item)
-            .iter()
-            .filter(|name| p.variables.contains(*name))
-        {
+        for name in program.local(&item).iter().filter(|name| {
+            let tables = !cfg.traditional && matches!(name.as_str(), "SYMTAB" | "FUNCTAB");
+            tables || p.variables.contains(*name)
+        }) {
             bu_sys::eprintln!(
                 "{}: {place}: warning: function `{id}': parameter `{name}' shadows global variable",
                 cfg.name()
@@ -2182,16 +2210,19 @@ fn complain(cfg: &Config, p: &Parser, err: &str) -> String {
     if let Some(fault) = p.fault.take() {
         return fault;
     }
+    if let Some(text) = p.end.directive.as_ref().filter(|_| p.tok.is_empty()) {
+        return text.clone();
+    }
     let text = complaint(cfg, p, err);
-    // It names the file first.
-    let line = p.spot().line;
+    // It names the file first, also at its end.
+    let line = p.spot().line - usize::from(p.tok.is_empty() && p.at() > 0);
     p.told.set(0);
     p.included(line) + &text
 }
 
 /// Say what is wrong, with the line and the place in it.
 fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
-    let source = cfg.source.as_str();
+    let source = &cfg.source[..p.source_len];
     let mut at = p.at();
     let mut start = source[..at].rfind('\n').map_or(0, |i| i + 1);
     let mut line = 1 + source[..at].matches('\n').count();
@@ -2203,12 +2234,18 @@ fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
         return format!("{}: {err}", cfg.place(line));
     }
     // A program on the command line ends like any other line.
-    let last = cfg.lines.len();
-    let file = cfg.lines.last().is_some_and(|&(file, _)| file > 0);
-    if file && (p.tok.is_empty() || cfg.cut && p.rest == "\n") && !err.starts_with("unterminated") {
+    let last = source.matches('\n').count();
+    let file = last.checked_sub(1).and_then(|last| cfg.lines.get(last));
+    let file = file.is_some_and(|&(file, _)| file > 0);
+    if file && (p.tok.is_empty() || p.end.cut && p.rest == "\n") && !err.starts_with("unterminated")
+    {
         let (name, place) = (p.program_name.diagnostic(), cfg.place(last));
         let width = source.lines().last().map_or(0, |line| line.chars().count());
-        let gap = " ".repeat(if cfg.cut { width.saturating_sub(1) } else { 0 });
+        let gap = " ".repeat(if p.end.cut {
+            width.saturating_sub(1)
+        } else {
+            0
+        });
         return format!("{place}: (END OF FILE)\n{name}: {place}: {gap}^ {WHOLE}");
     }
     let err = match err {
@@ -2225,7 +2262,7 @@ fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
 
         // The place is after the slash, or at the @ of a typed one.
         "unterminated regexp" => {
-            let last = file && cfg.cut && source[at..].trim_end_matches('\n').lines().count() < 2;
+            let last = file && p.end.cut && source[at..].trim_end_matches('\n').lines().count() < 2;
             at = if source[..at].ends_with('@') {
                 at - 1
             } else {

@@ -276,6 +276,9 @@
     {"id": "pattern-after-a-repeat", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
     {"id": "delete-and-an-empty-line", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
     {"id": "list-cut-off", "argv": ["-v", "-s", "doc"], "fixture": "lines", "source": "gnu"},
-    {"id": "repeat-after-a-wrong-suffix", "argv": ["-s", "-p", ">", "doc"], "fixture": "lines", "env": {"TERM": "xterm"}, "steps": [{"wait": ">", "row": 1, "col": 1}, {"send": "3s/o/0/\r"}, {"wait": ">", "row": 2, "col": 1}, {"send": "3s/n/N/pq\r"}, {"wait": ">", "row": 4, "col": 1}, {"send": "s\r"}, {"wait": ">", "row": 6, "col": 1}, {"send": "Q\r"}, {"exit": true}], "source": "gnu"}
+    {"id": "repeat-after-a-wrong-suffix", "argv": ["-s", "-p", ">", "doc"], "fixture": "lines", "env": {"TERM": "xterm"}, "steps": [{"wait": ">", "row": 1, "col": 1}, {"send": "3s/o/0/\r"}, {"wait": ">", "row": 2, "col": 1}, {"send": "3s/n/N/pq\r"}, {"wait": ">", "row": 4, "col": 1}, {"send": "s\r"}, {"wait": ">", "row": 6, "col": 1}, {"send": "Q\r"}, {"exit": true}], "source": "gnu"},
+    {"id": "pattern-without-case", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "suffix-that-stands-twice", "argv": ["-s", "-p", ">", "f"], "fixture": "two-words", "env": {"TERM": "xterm"}, "steps": [{"wait": ">", "row": 1, "col": 1}, {"send": "2s/a/a/\r"}, {"wait": ">", "row": 2, "col": 1}, {"send": "s/a/b/g2\r"}, {"wait": ">", "row": 4, "col": 1}, {"send": "s\r"}, {"wait": ">", "row": 5, "col": 1}, {"send": "p\r"}, {"wait": ">", "row": 7, "col": 1}, {"send": "1s/b/b/\r"}, {"wait": ">", "row": 8, "col": 1}, {"send": "s//c/I\r"}, {"wait": ">", "row": 10, "col": 1}, {"send": "s\r"}, {"wait": ">", "row": 11, "col": 1}, {"send": "p\r"}, {"wait": ">", "row": 13, "col": 1}, {"send": "Q\r"}, {"exit": true}], "source": "gnu"},
+    {"id": "shell-reads-the-script", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"}
   ]
 }

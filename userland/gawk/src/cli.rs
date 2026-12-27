@@ -64,8 +64,8 @@ pub struct Config {
     /// What each of these files holds.
     pub texts: Vec<String>,
     pub lines: Vec<(usize, usize)>,
-    /// Whether the last source ended within a line.
-    pub cut: bool,
+    /// Where rules and functions have to be whole, in the order of the text.
+    pub ends: Vec<End>,
     /// What --lint says of the sources themselves, in the order of the text.
     pub notes: Vec<Note>,
     /// For each source file, the file and the line that includes it.
@@ -285,6 +285,16 @@ pub fn unqualified(word: &[u8], traditional: bool) -> Option<String> {
     })
 }
 
+/// The end of a source, or of its part in front of a directive.
+#[derive(Clone, Default)]
+pub struct End {
+    pub at: usize,
+    /// Whether the source ended within a line.
+    pub cut: bool,
+    /// What is wrong if more has to come: the directive cannot stand there.
+    pub directive: Option<String>,
+}
+
 /// Something --lint says once the text up to AT is read.
 #[derive(Clone)]
 pub struct Note {
@@ -314,7 +324,7 @@ struct Sources {
     ended: Vec<usize>,
     texts: Vec<String>,
     lines: Vec<(usize, usize)>,
-    cut: bool,
+    ends: Vec<End>,
     notes: Vec<Note>,
     included: Vec<Option<(usize, usize)>>,
     /// Where the file is included that is read next.
@@ -357,6 +367,14 @@ fn load_error(module: &[u8]) -> Vec<u8> {
         b"' for reading: No such file or directory",
     ]
     .concat()
+}
+
+/// Say that a directive of LINE cannot stand at PLACE, behind GAP.
+fn misplaced(name: &str, place: &str, line: &str, gap: &str) -> String {
+    let gap = gap.chars().map(|c| if c == '\t' { c } else { ' ' });
+    let gap: String = gap.collect();
+    let line = raw(line).diagnostic().to_string();
+    format!("{place}: {line}\n{name}: {place}: {gap}^ syntax error")
 }
 
 /// Read a namespace directive.
@@ -478,7 +496,6 @@ impl Sources {
 
     fn append(&mut self, src: &str, file: usize, depth: usize) -> Result<(), Vec<u8>> {
         let mut space = "awk";
-        self.cut = !src.ends_with('\n');
         for (number, line) in src.lines().enumerate() {
             let place = (file, number + 1);
             if let Some(name) = namespace(line) {
@@ -507,6 +524,13 @@ impl Sources {
                 }
                 let tail = tail.trim_start_matches(';');
                 let name = raw(name);
+                let at = self.place(file, place.1);
+                let gap = &line[..line.len() - start.len() + 1];
+                self.ends.push(End {
+                    at: self.text.len(),
+                    cut: false,
+                    directive: Some(misplaced(&self.name, &at, line, gap)),
+                });
                 if self.directive.is_none() {
                     self.directive = Some((self.place(file, place.1), line.to_owned()));
                 }
@@ -542,6 +566,11 @@ impl Sources {
             self.text.push('\n');
             self.lines.push(place);
         }
+        self.ends.push(End {
+            at: self.text.len(),
+            cut: !src.ends_with('\n'),
+            directive: None,
+        });
         if space != "awk" {
             self.implied.push(self.text.len());
             self.text.push_str("@namespace \"awk\"\n");
@@ -856,14 +885,7 @@ fn parse_options(
         }
         if let Some((place, line)) = sources.directive {
             let gap = line.len() - line.trim_ascii_start().len() + 1;
-            let gap: String = line[..gap]
-                .chars()
-                .map(|c| if c == '\t' { c } else { ' ' })
-                .collect();
-            let line = raw(&line).diagnostic().to_string();
-            return Err(
-                format!("{place}: {line}\n{name}: {place}: {gap}^ syntax error").into_bytes(),
-            );
+            return Err(misplaced(name, &place, &line, &line[..gap]).into_bytes());
         }
     }
     config.source = sources.text;
@@ -878,7 +900,7 @@ fn parse_options(
     config.ended = sources.ended;
     config.texts = sources.texts;
     config.lines = sources.lines;
-    config.cut = sources.cut;
+    config.ends = sources.ends;
     config.notes = sources.notes;
     config.included = sources.included;
     match config.lint {
