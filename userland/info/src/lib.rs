@@ -9,7 +9,7 @@ mod reader;
 mod view;
 
 use bu_opt::{Arg, Spec};
-use library::{index, invocation, matching, split, Library, Place, Source};
+use library::{index, invocation, matching, on_options, split, Library, Place, Source};
 use manual::Manual;
 use std::{
     collections::HashSet,
@@ -233,7 +233,7 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
     if settings.usage && settings.index.is_none() && settings.nodes.is_empty() {
         // The words go on from the node on how to run the program, so a manual
         // without one counts only when none has one.
-        let has = |place: &Place| usage(place, words).is_some();
+        let has = |place: &Place| usage(library, place, words).is_some();
         if firsts.iter().any(has) {
             firsts.retain(has);
         }
@@ -279,8 +279,7 @@ fn proceed(
             places: vec![first],
         };
     }
-    let usage = settings.usage.then(|| usage(&first, words)).flatten();
-    let mut firsts = vec![usage.unwrap_or_else(|| first.clone())];
+    let mut firsts = vec![first.clone()];
     if !settings.nodes.is_empty() {
         let mut places = Vec::new();
         for name in &settings.nodes {
@@ -296,6 +295,11 @@ fn proceed(
             }
         }
         firsts = places;
+    }
+    for place in firsts.iter_mut().filter(|_| settings.usage) {
+        if let Some(found) = usage(library, place, words) {
+            *place = found;
+        }
     }
     if !rest.is_empty() {
         let from = firsts.swap_remove(0);
@@ -317,15 +321,29 @@ fn proceed(
     }
 }
 
-/// The node on how to run the program that a manual is for.
-fn usage(first: &Place, words: &[String]) -> Option<Place> {
+/// The node on the options of a program, which the last word names. From the top of its
+/// manual, or from another node, it is as far as entries of menus that speak of them lead.
+fn usage(library: &Library, first: &Place, words: &[String]) -> Option<Place> {
     let manual = first.manual()?;
-    let program = match split(words.first().map_or("", String::as_str)) {
+    let program = match split(words.last().map_or("", String::as_str)) {
         (Some(file), _) => file,
         (None, "") => manual.short_name(),
         (None, name) => name,
     };
-    invocation(manual, program).map(|node| Place::node(manual, node))
+    let at = |node| Place::node(manual, node);
+    let is_top = first.same_node(&at(manual.top()));
+    let named = is_top.then(|| invocation(manual, program)).flatten();
+    let mut places = vec![named.map_or_else(|| first.clone(), at)];
+    while let Some(place) = places.last() {
+        let page = place.page(library);
+        let next = on_options(&page.menu().collect::<Vec<_>>(), program);
+        let next = next.and_then(|r| library.follow(r, place.manual()));
+        match next.filter(|next| !places.iter().any(|p| p.same_node(next))) {
+            Some(next) => places.push(next),
+            None => break,
+        }
+    }
+    places.pop().filter(|place| !place.same_node(first))
 }
 
 /// A manual by the name of its file, as --file and a path name it.

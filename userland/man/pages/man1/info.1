@@ -45,9 +45,12 @@ With more than one of these options, each node is printed, or a menu of them is
 shown.
 .TP
 .BR \-O ", " \-\-show\-options ", " \-\-usage
-Go to the node on how to run the program that the manual is for, or to the
-manual's first node when it has none. With \fB\-\-all\fR, only the manuals that
-have one are used, when any does.
+Go to the node on the options of the program that the last
+.I word
+names. That is the node \fIname\fB invocation\fR or \fBInvoking \fIname\fR, and then the
+one that its menu has under such a name or under one that starts with Options, for as
+long as there is one. A manual without any opens at its first node. With \fB\-\-all\fR,
+only the manuals that have one are used, when any does.
 .TP
 \fB\-\-index\-search=\fItext\fR
 On a terminal, go to the place that the index entry for
@@ -195,7 +198,8 @@ info \-k "exit status"
 .EE
 .SH NOTES
 Files that set keys and variables, sessions that are saved and restored, and
-more than one window are not provided. A manual page is not shown in place of a
+more than one window are not provided, nor are the options \-v, \-R,
+\-\-no\-raw\-escapes, \-\-dribble, \-\-init\-file, and \-\-restore. A manual page is not shown in place of a
 missing manual; use
 .BR man (1).
 .SH SEE ALSO

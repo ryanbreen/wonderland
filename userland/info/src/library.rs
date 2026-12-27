@@ -412,20 +412,33 @@ pub fn matching(manual: &Manual, text: &str) -> Vec<(Reference, String)> {
     found
 }
 
-/// The node on how to run a program.
+/// The node that has the name of one on how to run a program.
 pub fn invocation(manual: &Manual, program: &str) -> Option<usize> {
     let program = program.to_lowercase();
     let names = [
         format!("invoking {program}"),
         format!("{program} invocation"),
-        format!("running {program}"),
-        "invocation".into(),
-        "invoking".into(),
     ];
-    names.iter().find_map(|name| {
-        let named = |node: &crate::manual::Node| node.name.to_lowercase() == *name;
-        manual.nodes.iter().position(named)
-    })
+    let mut nodes = manual.nodes.iter();
+    nodes.position(|node| names.contains(&node.name.to_lowercase()))
+}
+
+/// The entry of a menu that speaks most of a program's options.
+pub fn on_options<'a>(menu: &[&'a Reference], program: &str) -> Option<&'a Reference> {
+    let menu = menu.iter().copied();
+    let starts = [
+        &format!("{program} invocation"),
+        &format!("invoking {program}"),
+        "invocation",
+        &format!("{program} options"),
+        "options",
+        "option summary",
+        "invoking",
+    ];
+    let program = program.to_lowercase();
+    let mut starts = starts.iter();
+    let found = starts.find_map(|start| entry(menu.clone(), start));
+    found.or_else(|| menu.clone().find(|r| r.label.to_lowercase() == program))
 }
 
 #[cfg(test)]

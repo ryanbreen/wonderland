@@ -4,7 +4,7 @@
 
 Read manuals in the Info format.
 
-Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in 57 of its [62 test cases](../../userland/info/suite).
+Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in 57 of its [65 test cases](../../userland/info/suite).
 
 > [!NOTE]
 > **What's missing:** More than one window, searching as you type, repeat counts, and settings files.
@@ -66,7 +66,7 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
   Go to *node*. With more than one of these options, each node is printed, or a menu of them is shown.
 
 - **`-O`**, **`--show-options`**, **`--usage`**\
-  Go to the node on how to run the program that the manual is for, or to the manual's first node when it has none. With `--all`, only the manuals that have one are used, when any does.
+  Go to the node on the options of the program that the last *word* names. That is the node *name* `invocation` or `Invoking` *name*, and then the one that its menu has under such a name or under one that starts with Options, for as long as there is one. A manual without any opens at its first node. With `--all`, only the manuals that have one are used, when any does.
 
 - **`--index-search=text`**\
   On a terminal, go to the place that the index entry for *text* names, as the key `i` does. Otherwise this changes nothing, and the manual is printed.
@@ -162,7 +162,7 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
 
 ## Notes
 
-Files that set keys and variables, sessions that are saved and restored, and more than one window are not provided. A manual page is not shown in place of a missing manual; use [man(1)](man.md).
+Files that set keys and variables, sessions that are saved and restored, and more than one window are not provided, nor are the options `-v`, `-R`, `--no-raw-escapes`, `--dribble`, `--init-file`, and `--restore`. A manual page is not shown in place of a missing manual; use [man(1)](man.md).
 
 ## Related
 

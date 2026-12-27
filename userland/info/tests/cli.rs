@@ -169,15 +169,7 @@ fn all_leaves_out_a_manual_without_the_invocation() {
     let out = run(&invoked, &[]);
     assert!(out.starts_with("File: tea.info,  Node: Invoking tea,"));
     assert_eq!(out.as_bytes(), one("Invoking tea"));
-    // The words go on from that node, so a manual without it has no such place.
-    let below = "\n* Menu:\n\n* Index::\n";
-    let menu = invoked.replace("Boil it.\n", &format!("Boil it.\n{below}"));
-    let listed = TEA.replace("* kettle", "* kettles");
-    fs::write(dir.0.join("info/tea.info"), listed).unwrap();
-    let out = run(&menu, &["Index"]);
-    assert_eq!(out.as_bytes(), one("Index"));
-    // That is so when the words lead nowhere from there, too.
-    fs::write(dir.0.join("more/tea.info"), &invoked).unwrap();
+    // The words go on from there.
     let missing = dir.run(&["-a", "-O", "-d", "more", "-o", "-", "tea", "Index"]);
     assert_eq!(missing.status.code(), Some(1));
     assert_eq!(missing.stdout, one("Invoking tea"));
@@ -186,7 +178,7 @@ fn all_leaves_out_a_manual_without_the_invocation() {
         "info: No menu item 'Index' in node '(tea.info)Invoking tea'\n"
     );
     // --node chooses another node, which both have.
-    let out = run(&menu, &["-n", "Index"]);
+    let out = run(&invoked, &["-n", "Index"]);
     assert_eq!(out.matches("Node: Index").count(), 2);
     // When no manual has one, each is shown from its top, as one alone is.
     let out = run(TEA, &[]);

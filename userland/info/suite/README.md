@@ -31,6 +31,10 @@ Observed, and followed:
 - A word after the manual's name is a menu entry, else an index entry in the same
   letters, else the start of a menu entry, else the start of an index entry. Of
   several words, each is only a menu entry.
+- `-O` takes the last word for the program. From the top of the manual it goes to the
+  first node named `NAME invocation` or `Invoking NAME`, and then on through menus, each
+  time by the first of these that starts an entry: those two, `Invocation`, `NAME
+  options`, `Options`, `Option Summary`, and `Invoking`, or by the entry `NAME`.
 - `--index-search` counts only for the reader. When the output is not a terminal,
   the whole manual is printed, whatever the text.
 - Moving the cursor past either end of a node, by line or by character, goes on
@@ -54,6 +58,9 @@ place is named:
   directory is relative.
 - `--index-search` with a text that no entry has opens the manual and says so. The
   reference ends at once.
+- `-O` with `-f` and no word names the program by the manual. The reference asks for a
+  name. Menus that lead back to a node end the search, which the reference goes on with
+  for ever.
 - The welcome line, the help page, and the head of the merged `dir` page are in
   Wonderland's own words, so no case has them on its screen.
 - When it quits, the reference clears the last line of the screen that was there
