@@ -11,6 +11,7 @@ pub mod init;
 pub mod keymap;
 pub mod keys;
 mod paint;
+pub mod reader;
 pub mod screen;
 mod search;
 pub mod settings;

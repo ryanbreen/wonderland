@@ -6,120 +6,43 @@ use crate::{
 use bu_glob::Text;
 use bu_prompt::{
     complete::{Kind, Matches},
-    editor::{Editor, Host, Step},
-    history::{Entry, History},
-    keys::{PASTE, PASTE_END},
-    screen::Screen,
+    editor::Host,
+    reader::{Reader, Signals, Typed},
     settings::{Settings, Switch},
-    terminal::{after_signal, ready, window, Drawing, Output, Raw},
     words::{self, file_names, kind_of, slash_of, starts, Place},
 };
 use bu_sftp::{paths, stop};
-use bu_sys::{screen::DISABLED, terminal::cc, terminal_attributes};
-use std::{
-    collections::{BTreeSet, VecDeque},
-    env,
-    io::{self, Write},
-    os::{fd::AsFd, unix::ffi::OsStringExt},
-    time::Duration,
-};
+use std::{collections::BTreeSet, io};
 
-/// The most lines that the history keeps.
-const MOST: usize = 1000;
 const PROMPT: &[u8] = b"sftp> ";
 
-struct Screenful;
-impl Output for Screenful {
-    fn show(&self, text: &[u8]) {
-        let mut out = io::stdout();
-        let _ = out.write_all(text).and_then(|()| out.flush());
+/// The signals that end sftp, and the interrupt key.
+struct Stop;
+impl Signals for Stop {
+    fn ends(&self) -> bool {
+        stop::ends()
     }
-    fn terminal(&self) -> Option<Vec<u8>> {
-        env::var_os("TERM").map(OsStringExt::into_vec)
+    fn interrupted(&self) -> bool {
+        stop::interrupted()
+    }
+    fn clear(&self) {
+        stop::clear()
     }
 }
 
-pub struct Typing {
-    editor: Editor,
-    history: History,
-    /// What came with the interrupt key, and no one has looked at yet.
-    ahead: VecDeque<u8>,
-}
-/// Give the editor a byte that came. A paste goes there once all of it is here, and each of its
-/// lines is a command of its own, as if it was typed. No other newline ends a line: in a name, it
-/// would be text.
-fn take(editor: &mut Editor, paste: &mut Vec<u8>, byte: u8, marks: bool) {
-    // The terminal makes a newline of Enter.
-    let byte = if byte == b'\n' { b'\r' } else { byte };
-    if editor.is_pasting() {
-        paste.push(byte);
-        if paste.ends_with(PASTE_END) {
-            let paste = std::mem::take(paste);
-            let lines: Vec<&[u8]> = paste.split(|b| *b == b'\r').collect();
-            // The editor keeps the lines after the first for the next prompts.
-            editor.queue_all(&lines.join(&[PASTE_END, b"\r", PASTE].concat()[..]));
-        }
-    } else if byte == b'\t' && !marks {
-        // It can be from a paste that came without marks, where it is no key.
-        let tab = [PASTE, b"\t", PASTE_END].concat();
-        tab.into_iter().for_each(|byte| editor.push(byte));
-    } else {
-        editor.push(byte);
-    }
-}
+pub struct Typing(Reader);
 impl Typing {
     pub fn new() -> Self {
-        let mut editor = Editor::default();
-        editor.prepare();
-        editor.follow_locale(false);
+        let mut reader = Reader::default();
         // One Tab shows what there is.
-        editor.settings.turn(Switch::ShowAllIfAmbiguous, true);
-        let mut history = History::default();
-        history.set_limit(Some(MOST));
-        Self {
-            editor,
-            history,
-            ahead: VecDeque::new(),
-        }
+        reader
+            .editor
+            .settings
+            .turn(Switch::ShowAllIfAmbiguous, true);
+        Self(reader)
     }
     /// The next line, or nothing at the end. The interrupt key gives an empty one.
     pub fn line(&mut self, session: &mut Session) -> io::Result<Option<Vec<u8>>> {
-        let line = self.edit(session)?;
-        if let Some(line) = line.as_ref().filter(|line| !line.trim_ascii().is_empty()) {
-            self.history.push(Entry::new(line, None));
-        }
-        Ok(line)
-    }
-    fn edit(&mut self, session: &mut Session) -> io::Result<Option<Vec<u8>>> {
-        let normal = terminal_attributes(io::stdin().as_fd())?;
-        let special = |index: usize| Some(normal.c_cc[index]).filter(|&b| b != DISABLED);
-        let specials = [cc::VERASE, cc::VKILL, cc::VLNEXT, cc::VWERASE].map(special);
-        self.editor.bind_specials(specials);
-        self.editor.size = window();
-        self.editor.prompt = PROMPT.to_vec();
-        self.history.forget();
-        if stop::interrupted() {
-            // The key that ended a command ends those that were pasted with it.
-            self.editor.take_queue();
-            self.ahead.clear();
-        }
-        self.editor.start(b"", &mut self.history);
-        let plain = matches!(Screenful.terminal().as_deref(), None | Some(b"" | b"dumb"));
-        let raw = Raw::new(normal, false, false)?;
-        let mut drawing = Drawing {
-            paste: !plain,
-            editor: &mut self.editor,
-            screen: Screen::default(),
-            out: Vec::new(),
-            below: false,
-            plain,
-            hidden: false,
-        };
-        drawing.mark_pastes(true);
-        drawing.start();
-        // Whether the terminal knows that it has to mark a paste.
-        let mut marks = false;
-        let mut paste = Vec::new();
         let mut names = Names {
             session,
             folders: BTreeSet::new(),
@@ -127,93 +50,11 @@ impl Typing {
             shell: false,
             lists: false,
         };
-        let line = loop {
-            let step = drawing.editor.step(&mut self.history, &mut names);
-            match step {
-                Step::Accept => {
-                    let line = drawing.editor.line.clone();
-                    drawing.editor.region = Default::default();
-                    drawing.finish();
-                    break Some(line);
-                }
-                Step::End => {
-                    drawing.finish();
-                    break None;
-                }
-                Step::Show(text) => {
-                    drawing.finish();
-                    drawing.out.extend(text);
-                    drawing.start();
-                    continue;
-                }
-                Step::Print(text) => {
-                    drawing.finish();
-                    drawing.below = true;
-                    drawing.out.extend(text);
-                    continue;
-                }
-                Step::Clear(all) => {
-                    drawing.out.extend(b"\x1b[H\x1b[2J");
-                    if all {
-                        drawing.out.extend(b"\x1b[3J");
-                    }
-                    drawing.start();
-                    continue;
-                }
-                Step::Redraw => {
-                    drawing.erase();
-                    continue;
-                }
-                // The others are for shells.
-                _ => {}
-            }
-            // Text that arrives at once is drawn at once.
-            if self.ahead.is_empty() && !ready(Duration::ZERO)? {
-                drawing.draw();
-                drawing.write(&Screenful);
-                marks = !plain;
-            }
-            if stop::ends() {
-                break None;
-            }
-            if stop::interrupted() {
-                let mut seen = false;
-                let pastes = drawing.editor.is_pasting();
-                let rest = after_signal(None, pastes, || std::mem::replace(&mut seen, true))?;
-                stop::clear();
-                drawing.editor.drop_paste();
-                self.ahead = rest.into();
-                drawing.out.extend(b"\r\n");
-                break Some(Vec::new());
-            }
-            if window() != drawing.editor.size {
-                drawing.editor.size = window();
-                drawing.erase();
-                continue;
-            }
-            let time = drawing.editor.waits();
-            if let Some(time) = time.filter(|_| self.ahead.is_empty()) {
-                if !ready(Duration::from_millis(u64::try_from(time).unwrap_or(0)))? {
-                    drawing.editor.expire();
-                    continue;
-                }
-            }
-            if let Some(byte) = self.ahead.pop_front() {
-                take(drawing.editor, &mut paste, byte, marks);
-                continue;
-            }
-            let mut byte = [0];
-            match bu_sys::shell::read(0, &mut byte) {
-                Ok(0) => break None,
-                Ok(_) => take(drawing.editor, &mut paste, byte[0], marks),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
-        };
-        drawing.mark_pastes(false);
-        drawing.write(&Screenful);
-        drop(raw);
-        Ok(line)
+        Ok(match self.0.read(PROMPT, &mut names, &Stop)? {
+            Typed::Line(line) => Some(line),
+            Typed::Interrupted => Some(Vec::new()),
+            Typed::End => None,
+        })
     }
 }
 
