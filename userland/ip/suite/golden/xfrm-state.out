@@ -1,0 +1,72 @@
+src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000500 reqid 4 mode transport
+	replay-window 0 
+	anti-replay context: seq 0x0, oseq 0x0, bitmap 0x00000000
+	sel src 192.0.2.1/32 dst 192.0.2.2/32 
+src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000104 reqid 0 mode transport
+	replay-window 0 
+	mark 0x5/0xff output-mark 0x7/0xf
+	enc cbc(aes) 0x00112233445566778899aabbccddeeff
+	encap type espinudp sport 4500 dport 4501 addr 0.0.0.0
+	anti-replay context: seq 0x0, oseq 0x0, bitmap 0x00000000
+	if_id 0x9
+	sel src 0.0.0.0/0 dst 0.0.0.0/0 
+	 SAD count 11
+src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000500 reqid 4 mode transport
+	replay-window 0 
+	anti-replay context: seq 0x0, oseq 0x0, bitmap 0x00000000
+	sel src 192.0.2.1/32 dst 192.0.2.2/32 
+src 2001:db8::1 dst 2001:db8::2
+	proto route2 reqid 0 mode ro
+	replay-window 0 
+	coa 2001:db8::9
+	anti-replay context: seq 0x0, oseq 0x0, bitmap 0x00000000
+	sel src ::/0 dst ::/0 
+src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000106 reqid 0 mode beet
+	replay-window 0 flag af-unspec
+	enc cbc(aes) 0x00112233445566778899aabbccddeeff
+	anti-replay context: seq 0x0, oseq 0x0, bitmap 0x00000000
+src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000105 reqid 0 mode tunnel
+	replay-window 0 
+	enc cbc(aes) 0x00112233445566778899aabbccddeeff
+	anti-replay context: seq 0x0, oseq 0x0, bitmap 0x00000000
+	tfcpad 16
+	dir out
+	sel src 0.0.0.0/0 dst 0.0.0.0/0 
+src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000104 reqid 0 mode transport
+	replay-window 0 
+	mark 0x5/0xff output-mark 0x7/0xf
+	enc cbc(aes) 0x00112233445566778899aabbccddeeff
+	encap type espinudp sport 4500 dport 4501 addr 0.0.0.0
+	anti-replay context: seq 0x0, oseq 0x0, bitmap 0x00000000
+	if_id 0x9
+	sel src 0.0.0.0/0 dst 0.0.0.0/0 
+src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000102 reqid 0 mode transport
+	replay-window 0 flag esn
+	aead rfc4106(gcm(aes)) 0x00112233445566778899aabbccddeeff01020304 128
+	anti-replay esn context:
+	 seq-hi 0x0, seq 0x4, oseq-hi 0x5, oseq 0x0
+	 replay_window 300, bitmap-length 10
+	 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 
+	 00000000 00000000 
+	sel src 10.0.0.0/8 dst 10.1.0.0/16 proto tcp sport 5 dport 6 
+src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000101 reqid 0 mode transport
+	replay-window 0 
+	auth-trunc hmac(sha256) 0x736563726574 128
+	enc ecb(cipher_null) 
+	anti-replay context: seq 0x0, oseq 0x0, bitmap 0x00000000
+	sel src 0.0.0.0/0 dst 0.0.0.0/0 
+src 192.0.2.1 dst 192.0.2.2
+	proto esp spi 0x00000100 reqid 7 mode tunnel
+	replay-window 32 flag noecn icmp
+	auth-trunc hmac(sha256) 0x0102 96
+	enc cbc(aes) 0x00112233445566778899aabbccddeeff
+	anti-replay context: seq 0x0, oseq 0x0, bitmap 0x00000000
+	sel src 0.0.0.0/0 dst 0.0.0.0/0 

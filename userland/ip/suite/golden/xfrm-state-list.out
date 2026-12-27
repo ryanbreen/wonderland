@@ -1,0 +1,1 @@
+src 192.0.2.1 dst 192.0.2.2\	proto esp spi 0x00000100 reqid 7 mode tunnel\	replay-window 32 flag noecn icmp\	auth-trunc hmac(sha256) <<Keys hidden>> 96\	enc cbc(aes) <<Keys hidden>>\	anti-replay context: seq 0x0, oseq 0x0, bitmap 0x00000000\	sel src 0.0.0.0/0 dst 0.0.0.0/0 \

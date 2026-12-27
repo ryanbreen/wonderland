@@ -448,6 +448,7 @@ fn batch(session: &mut Session, text: &[u8], mut status: u8, mut first: bool) ->
 }
 fn dig(words: &[Vec<u8>]) -> Result<u8, Stop> {
     let mut session = Session::new()?;
+    session.take_families(words)?;
     let skip = words.iter().any(|w| {
         // -r may stand among other letters, before one that takes a value.
         w.strip_prefix(b"-").is_some_and(|w| {

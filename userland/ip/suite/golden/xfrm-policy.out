@@ -1,0 +1,28 @@
+src 10.0.0.0/8 dst 0.0.0.0/0 proto icmp type 8 code 0 
+	dir out priority 0 ptype main 
+	tmpl src 192.0.2.1 dst 192.0.2.2
+		proto esp spi 0x00000020 reqid 0 mode transport
+	 SPD IN  1 OUT 3 FWD 1
+Default policies:
+ in:  block
+ fwd: accept
+ out: accept
+src 10.0.0.0/8 dst 0.0.0.0/0 proto tcp dport 80 
+	dir out action block priority 3 ptype main 
+src 10.9.0.0/16 dst 0.0.0.0/0 
+	dir out priority 0 ptype main 
+	tmpl src 192.0.2.1 dst 192.0.2.2
+		proto esp reqid 5 mode tunnel
+src 10.0.0.0/8 dst 0.0.0.0/0 proto icmp type 8 code 0 
+	dir out priority 0 ptype main 
+	tmpl src 192.0.2.1 dst 192.0.2.2
+		proto esp spi 0x00000020 reqid 0 mode transport
+src 10.0.0.0/8 dst 0.0.0.0/0 proto gre key 16909060 
+	dir fwd priority 0 ptype main flag icmp
+src 10.0.0.0/8 dst 10.1.0.0/16 proto udp sport 5 dev lo 
+	dir in priority 5 ptype main 
+	tmpl src 192.0.2.1 dst 192.0.2.2
+		proto comp reqid 0 mode tunnel
+		level use 
+	tmpl src 0.0.0.0 dst 0.0.0.0
+		proto esp reqid 0 mode transport

@@ -4,7 +4,7 @@
 
 Configure network interfaces.
 
-Compared with **ifupdown 0.8.44**, the version in Debian 13, in all of its [33 test cases](../../userland/ifup/suite).
+Compared with **ifupdown 0.8.44**, the version in Debian 13, in all of its [35 test cases](../../userland/ifup/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -28,7 +28,7 @@ An interface that is already configured is left alone, with a message. A VLAN su
 
 On SIGINT, SIGTERM, or SIGHUP, ifup waits for the command that is running, starts no other one, and records an interface that is not complete as not configured. A second signal ends the wait too. When nobody reads what ifup prints, it goes on, so the record stays right.
 
-When a command fails, ifup stops with that interface, records that it is not configured, and goes on with the next one. What the commands before it did stays, as with the original. A setting for IPv6 that [sysctl(8)](sysctl.md) refuses, or an MTU for IPv6 that is too small, or too large for the device, has its message and does not stop the interface, as with the original.
+When a command fails, ifup stops with that interface, records that it is not configured, and goes on with the next one. What the commands before it did stays, as with the original. A stanza that gives twice an option which its interface cannot do without, such as mtu for the static method of inet, or that gives a tunnel an address which cannot work, is refused before any of its commands runs. For other options, such as gateway, the first value counts, with a message, and the interface comes up. [interfaces(5)](interfaces.5.md) lists them. A setting for IPv6 that [sysctl(8)](sysctl.md) refuses, or an MTU for IPv6 that is too small, or too large for the device, has its message and does not stop the interface, as with the original.
 
 ## Options
 
@@ -69,7 +69,7 @@ When a command fails, ifup stops with that interface, records that it is not con
   Configure the interface also when it is configured already. Such an interface stays configured when a command fails, and the status is 0. As in the original, it then counts as configured by the name that was given last, also when a command of pre-up failed, and [ifdown(8)](ifdown.md) runs the commands of that one.
 
 - **`--ignore-errors`**\
-  Go on after a command that fails.
+  Go on after a command that fails, and use the first value of any option that a stanza gives twice.
 
 - **`--read-environment`**\
   Take settings from the environment, as `/etc/default/networking` has them for the boot of Debian. `EXCLUDE_INTERFACES` is a list of patterns for `-X`, with blanks between them. `VERBOSE=yes` is the same as `-v`. With `CONFIGURE_INTERFACES=no`, the commands are shown and nothing is recorded, but they run all the same, as with the original. Give `-n` to run none.
@@ -82,7 +82,7 @@ When a command fails, ifup stops with that interface, records that it is not con
 
 ## Limits
 
-Each file is limited to 1 MiB, and all files together to 65,536 lines. Interface names consist of letters, digits, and the characters `_` . : `-` + @ , %, because they become part of commands for the shell; bytes that are not ASCII are accepted too. The methods that [interfaces(5)](interfaces.5.md) lists as not supported end with a message. The program wpa\_supplicant(8) has no counterpart here.
+Each file is limited to 1 MiB, and all files together to 65,536 lines. Interface names consist of letters, digits, and the characters `_` . : `-` + @ , %, because they become part of commands for the shell; bytes that are not ASCII are accepted too. The commands that make a tunnel are those of the original, and need an [ip(8)](ip.md) that can make its kind. The program wpa\_supplicant(8) has no counterpart here.
 
 The original takes a name such as br.prod for a VLAN too, and ifdown then deletes that device. After a signal, it can leave an interface recorded as configured when the programs of if-up.d did not run, with `--ignore-errors`, or after a second signal.
 

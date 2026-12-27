@@ -58,12 +58,16 @@ struct Names {
     both: bool,
 }
 impl Names {
-    fn show(self, from: IpAddr, name: impl Fn(IpAddr) -> Option<Vec<u8>>) -> Vec<u8> {
+    /// `name` fails when it cannot be known whether the address has a name.
+    fn show(self, from: IpAddr, name: impl Fn(IpAddr) -> io::Result<Option<Vec<u8>>>) -> Vec<u8> {
         let address = from.to_string().into_bytes();
         if self.numeric && !self.both {
             return address;
         }
-        let name = name(from).unwrap_or_else(|| b"???".to_vec());
+        let name = match name(from) {
+            Ok(name) => name.unwrap_or_else(|| address.clone()),
+            Err(_) => b"???".to_vec(),
+        };
         match self {
             Self { both: false, .. } => name,
             Self { numeric: true, .. } => [&address, &b" ("[..], &name, b")"].concat(),
@@ -206,7 +210,7 @@ fn run(args: &[OsString]) -> Result<(), Stop> {
         )));
     }
     let mut network = network::Network::new(target)?;
-    let name = |ip| names.show(ip, |ip| bu_dns::name_of(ip, NAME_WAIT));
+    let name = |ip| names.show(ip, |ip| bu_dns::find_name(ip, NAME_WAIT));
     let trace = trace::Trace::new(
         &mut network,
         name,

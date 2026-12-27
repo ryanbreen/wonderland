@@ -22,12 +22,18 @@ pub struct Stanza {
     pub lines: Vec<(Vec<u8>, Vec<u8>)>,
     /// The loopback interface that no file defines.
     pub implicit: bool,
+    /// Whether an address with a prefix length hides the ones after it.
+    pub hidden: bool,
 }
 impl Stanza {
     /// The first value of an option.
     pub fn option(&self, name: &str) -> Option<&[u8]> {
-        let (_, value) = self.lines.iter().find(|o| o.0 == name.as_bytes())?;
-        value.split(|b| *b == b'\n').next()
+        self.whole(name)?.split(|b| *b == b'\n').next()
+    }
+    /// All values of an option, on lines of their own.
+    pub fn whole(&self, name: &str) -> Option<&[u8]> {
+        let line = self.lines.iter().find(|o| o.0 == name.as_bytes())?;
+        Some(&line.1)
     }
     pub fn options(&self) -> impl Iterator<Item = &(Vec<u8>, Vec<u8>)> {
         self.lines.iter().filter(|l| !hook(&l.0))

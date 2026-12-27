@@ -216,6 +216,14 @@ pub fn udp(addr: SocketAddr, timeout: Option<Duration>) -> io::Result<UdpSocket>
     s.set_write_timeout(timeout)?;
     Ok(s)
 }
+/// A socket for one server, which hears at once when none is there or when a
+/// router says that it cannot be reached.
+pub fn udp_to(server: SocketAddr, timeout: Option<Duration>) -> io::Result<UdpSocket> {
+    let socket = udp(server, timeout)?;
+    bu_sys::udp::hear(&socket);
+    socket.connect(server)?;
+    Ok(socket)
+}
 /// inet_ntop also writes a dotted suffix for deprecated compatible IPv6.
 pub fn presentation(ip: IpAddr) -> String {
     if let IpAddr::V6(v) = ip {

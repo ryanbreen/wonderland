@@ -344,6 +344,24 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "repeated",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "interfaces",
+        "twice",
+        "fixed",
+        "six",
+        "e0:1",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "repeated",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

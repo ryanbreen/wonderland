@@ -4,14 +4,14 @@
 
 Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnel devices, and network namespaces.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [177 test cases](../../userland/ip/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [187 test cases](../../userland/ip/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** IPsec, MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. [Limits](#limits) and [Differences](#differences) have more.
+> **What's missing:** MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. [Limits](#limits) and [Differences](#differences) have more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Links](#links) · [Kinds of link](#kinds-of-link) · [Routes](#routes) · [Encapsulation](#encapsulation) · [Next hops](#next-hops) · [Neighbours](#neighbours) · [Rules](#rules) · [Neighbour tables](#neighbour-tables) · [IPv6 tokens](#ipv6-tokens) · [TCP metrics](#tcp-metrics) · [Statistics of links](#statistics-of-links) · [Monitor](#monitor) · [Multicast addresses](#multicast-addresses) · [Multicast routes](#multicast-routes) · [Tunnel devices](#tunnel-devices) · [VRF devices](#vrf-devices) · [Settings of protocols](#settings-of-protocols) · [Network namespaces](#network-namespaces) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Differences](#differences) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Links](#links) · [Kinds of link](#kinds-of-link) · [Routes](#routes) · [Encapsulation](#encapsulation) · [Next hops](#next-hops) · [Neighbours](#neighbours) · [Rules](#rules) · [Neighbour tables](#neighbour-tables) · [IPv6 tokens](#ipv6-tokens) · [TCP metrics](#tcp-metrics) · [Statistics of links](#statistics-of-links) · [Monitor](#monitor) · [Multicast addresses](#multicast-addresses) · [Multicast routes](#multicast-routes) · [Tunnel devices](#tunnel-devices) · [VRF devices](#vrf-devices) · [IPsec](#ipsec) · [Settings of protocols](#settings-of-protocols) · [Network namespaces](#network-namespaces) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Differences](#differences) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -40,6 +40,14 @@ Ask which way a packet to an address takes.
 ip route get 198.51.100.7
 ```
 
+Protect all that goes between two hosts, seen from the first one, with keys from a file that only root can read. The file has a line for each direction, such as "xfrm state add src 192.0.2.1 dst 192.0.2.2 proto esp spi 0x1001 reqid 1 mode transport aead rfc4106(gcm(aes)) 0xKEY 128".
+
+```sh
+ip -batch /etc/ipsec.keys
+ip xfrm policy add src 192.0.2.1 dst 192.0.2.2 dir out tmpl proto esp reqid 1 mode transport
+ip xfrm policy add src 192.0.2.2 dst 192.0.2.1 dir in tmpl proto esp reqid 1 mode transport
+```
+
 ## Usage
 
 ```
@@ -47,7 +55,7 @@ ip [OPTION]... OBJECT [COMMAND [ARGUMENT]...]
 ip [-force] -batch FILE
 ```
 
-OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf, netns, nexthop, ntable, route, rule, stats, `tcp_metrics`, token, tuntap, or vrf. It and its command may be cut short, as in "ip a" and "ip r s". Without a command, ip shows the object, and with the command help, the arguments that the object takes, with exit status 255. The words that choose routes, rules, and neighbors may be cut short too, as in "ip r s t all", and so may many of the ones that describe a new one, and types such as blackhole. A device may be named with a label, as in eth0:1, which stands for eth0. link show alone refuses that.
+OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf, netns, nexthop, ntable, route, rule, stats, `tcp_metrics`, token, tuntap, vrf, or xfrm. It and its command may be cut short, as in "ip a" and "ip r s". Without a command, ip shows the object, but xfrm needs state, policy, or monitor, and with the command help, the arguments that the object takes, with exit status 255. The words that choose routes, rules, and neighbors may be cut short too, as in "ip r s t all", and so may many of the ones that describe a new one, and types such as blackhole. A device may be named with a label, as in eth0:1, which stands for eth0. link show alone refuses that.
 
 ## Options
 
@@ -93,7 +101,7 @@ Each option may start with one dash or two.
   Print the names that hosts(5) gives to addresses.
 
 - **`-N`**, **`-Numeric`**\
-  Print numbers in place of the names of protocols, scopes, and tables.
+  Print numbers in place of the names of protocols, VLAN protocols among them, scopes, and tables.
 
 - **`-echo`**\
   Print what the kernel recorded for a change: links that are added or deleted, and changes of addresses, routes, rules, and next hops. Other changes print nothing, and link set with `-j` an empty object.
@@ -369,7 +377,7 @@ What the kernel remembers of the hosts that it had TCP connections to, and uses 
 ## Statistics of links
 
 - **`stats show [dev IFACE] [group GROUP [subgroup SUBGROUP [suite SUITE]]]...`**\
-  Show what is counted for each link, or for one. Without a group, every group is shown. link has the counters of link show `-s`. xstats has those of a bridge or a bond, and `xstats_slave` those of a port: subgroup bridge has the suites stp and mcast, and subgroup bond the suite 802.3ad. offload has `cpu_hit` for the packets that did not go through hardware, and `l3_stats` for what hardware routed, with `hw_stats_info` for whether that is on. afstats has mpls. A second subgroup or suite adds to the one before it.
+  Show what is counted for each link, or for one. Without a group, every group is shown. link has the counters of link show `-s`, and with `-s` or `-d` each kind of error. xstats has those of a bridge or a bond, and `xstats_slave` those of a port: subgroup bridge has the suites stp and mcast, and subgroup bond the suite 802.3ad. offload has `cpu_hit` for the packets that did not go through hardware, and `l3_stats` for what hardware routed, with `hw_stats_info` for whether that is on. afstats has mpls. A second subgroup or suite adds to the one before it.
 
 - **`stats set dev IFACE l3_stats on|off`**\
   Ask the hardware to count what it routes, or not to.
@@ -432,6 +440,61 @@ A VRF is a link of its own, with a routing table. The links whose master it is u
   Run a command in a VRF: each internet socket that it makes, or that a process it starts makes, is bound to the VRF's device. The command takes the place of ip, so the exit status is the command's. The name default stands for no VRF. This puts the command in the control group vrf/NAME of the version 2 hierarchy, below the group that ip is in, and mounts that hierarchy on `/run/cgroup2` when it is not mounted. In a network namespace other than the system's first, the group is SPACE-ns/vrf/NAME, where SPACE is the namespace's name, or net:\[N] with its number when it has none. It needs root.
 
 netns exec leaves the VRF first, because the other namespace doesn't have the link.
+
+## IPsec
+
+A state, or security association, holds the keys that protect the packets of one direction, and a policy says which packets must be protected, and how. Programs such as an IKE daemon set both, and `ip xfrm` shows them, or sets them by hand. `-s` adds the limits, the counters, and the times.
+
+- **`xfrm state show [nokeys] [ID] [mode MODE] [reqid N] [flag FLAG...]`**\
+  List the states that match. ID is any of src ADDRESS, dst ADDRESS, proto PROTOCOL, and spi SPI, and PROTOCOL is esp, ah, comp, route2, or hao. An ADDRESS may be a prefix here. nokeys hides the keys, which are shown otherwise.
+
+- **`xfrm state add|update ID [ALGORITHM]... [SETTING]...`**\
+  Make a state, or change one. ID needs a proto. ALGORITHM is enc NAME KEY, auth NAME KEY, auth-trunc NAME KEY BITS, aead NAME KEY BITS, or comp NAME, with the kernel's names, such as cbc(aes). BITS is the length of what authenticates a packet. A KEY is hexadecimal digits after 0x, or else the text itself. Other users can read the arguments of a command, so give keys to `-batch`.
+
+  The settings are mode transport, tunnel, beet, ro, or `in_trigger`; reqid N, which ties the state to a policy; seq N; mark MARK \[mask MASK]; `if_id` N; dir in or out; and coa ADDRESS, the care-of address of route2 and hao. sel SELECTOR says which packets it takes. replay-window N refuses packets that come again, and replay-seq, replay-oseq, replay-seq-hi, and replay-oseq-hi set where its counting starts. flag takes noecn, decap-dscp, nopmtudisc, wildrecv, icmp, af-unspec, align4, and esn, and extra-flag takes dont-encap-dscp and oseq-may-wrap. Either takes a number after 0x instead.
+
+  limit WHAT N ends the state, or with soft asks for a new one: byte-soft, byte-hard, packet-soft, packet-hard, and in seconds from its start or its first use time-soft, time-hard, time-use-soft, and time-use-hard. encap espinudp, espinudp-nonike, or espintcp, with SPORT DPORT ADDRESS, carries the packets in UDP or TCP. output-mark MARK \[mask MASK] marks what goes out, tfcpad N pads each packet, ctx CONTEXT is a security context, and offload \[crypto | packet] dev IFACE dir in|out leaves the work to a network card.
+
+- **`xfrm state allocspi ID [mode MODE] [mark MARK [mask MASK]] [reqid N] [seq N] [dir in|out] [min SPI max SPI]`**\
+  Reserve a number for a state that is to come, and print it.
+
+- **`xfrm state get|delete ID [mark MARK [mask MASK]]`**\
+  Print or delete one state.
+
+- **`xfrm state deleteall [ID] [mode MODE] [reqid N] [flag FLAG...]`**\
+  Delete the states that show lists for the same words.
+
+- **`xfrm state flush [proto PROTOCOL]`**\
+  Delete all states, or those of one protocol.
+
+- **`xfrm state count`**\
+  Print how many states there are. `-s` adds the size of the kernel's table.
+
+- **`xfrm policy show [nosock] [SELECTOR] [dir DIR] [index N] [ptype main|sub] [action allow|block] [priority N] [flag FLAG...]`**\
+  List the policies that match. DIR is in, out, or fwd. SELECTOR is any of src PREFIX, dst PREFIX, dev IFACE, and proto PROTOCOL, and then sport PORT, dport PORT, type N and code N of ICMP, or key N of GRE. nosock leaves out the policies of single sockets.
+
+- **`xfrm policy add|update SELECTOR dir DIR [SETTING]... [tmpl TEMPLATE]...`**\
+  Make a policy, or change one. A packet that several policies match follows the one with the lowest priority N. The settings are also index N, ptype main or sub, action allow or block, flag localok or icmp, limit WHAT N, mark MARK \[mask MASK], `if_id` N, ctx CONTEXT, and offload packet dev IFACE.
+
+  Each TEMPLATE names a state that the packet must go through: \[src ADDRESS] \[dst ADDRESS] proto PROTOCOL \[spi SPI] \[mode MODE] \[reqid N] \[level required|use]. With level use, the packet goes on without it when there is no such state. A policy without a template lets its packets pass as they are.
+
+- **`xfrm policy get|delete SELECTOR|index N dir DIR [ptype main|sub] [mark MARK [mask MASK]] [if_id N] [ctx CONTEXT]`**\
+  Print or delete one policy. Without an address in SELECTOR, it is one of IPv4, or with `-6` one of IPv6.
+
+- **`xfrm policy deleteall`**, **`xfrm policy flush [ptype main|sub]`**\
+  Delete the policies that show lists for the same words, or all of them. deleteall leaves the policies of single sockets, and those for more packets than the words say: one for 10.0.0.0/8 is not for src 10.0.0.0/24, and one for every type of ICMP is not for type 0.
+
+- **`xfrm policy count`**\
+  Print how many policies there are of each direction. `-s` adds those of sockets, and `-s` `-s` the size of the kernel's tables.
+
+- **`xfrm policy set [hthresh4 LOCAL REMOTE] [hthresh6 LOCAL REMOTE]`**\
+  Set how long both prefixes of a policy must be for the kernel to find it by a hash.
+
+- **`xfrm policy setdefault [DIR accept|block]...`**, **`xfrm policy getdefault`**\
+  Set, or print, what becomes of a packet that no policy matches.
+
+- **`xfrm monitor [nokeys] [all-nsid] [all | EVENT]...`**\
+  Print what the kernel says of states and policies, until a signal ends ip. EVENT is acquire, for a packet that needs a state; expire; SA, for states that come and go; policy; aevent, for counters; or report, for what a remote address may not send. `-t` adds the time of each.
 
 ## Settings of protocols
 
@@ -496,7 +559,7 @@ The names of tables, protocols, scopes, groups, and realms come from `/etc/iprou
 
 A batch that runs with `-n` in a namespace that has files in `/etc/netns` cannot add or attach a name, because no other process would see it.
 
-These parts of ip are left out: the other objects, which are fou, ila, ioam, l2tp, macsec, mptcp, sr, tunnel, and xfrm; a program for xdp, xdpgeneric, xdpdrv, or xdpoffload; and, for a new route or next hop, encap bpf, ioam6, and rpl, and endpoint of encap seg6local, though one that is there is shown. Each is refused with an error.
+These parts of ip are left out: the other objects, which are fou, ila, ioam, l2tp, macsec, mptcp, sr, and tunnel; a program for xdp, xdpgeneric, xdpdrv, or xdpoffload; and, for a new route or next hop, encap bpf, ioam6, and rpl, and endpoint of encap seg6local, though one that is there is shown. Each is refused with an error.
 
 Of the tunnels, ip makes geneve and vxlan alone: amt, bareudp, erspan, gre, gretap, gtp, ip6erspan, ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 are refused before the kernel is asked. can, dsa, ipoib, macsec, netdevsim, pfcp, rmnet, team, `virt_wifi`, and wwan links take no arguments here, and one is refused by name. `-d` shows the settings of a link of the kinds erspan, gre, gretap, ip6erspan, ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 that is there, and only the name of the others.
 
@@ -529,12 +592,18 @@ Where the original program does something else, ip is stricter or says more:
 - encap seg6 needs mode and segs, and hmac a number. The original sends the kernel an empty segment, or no key, in their place. encap mpls may be the last word of a route.
 - `-M` with an object that has no part in MPLS is an error. The original shows nothing, or passes on an error of the kernel. mrule takes a PREFIX, which the original cannot read.
 - monitor all dev IFACE leaves out the statistics of other devices too, and stats show ends its lines with `-o`. The original does neither.
+- xfrm refuses a device that does not exist in a selector, and a protocol above 255. The original puts every device, or tcp, in their place, so that a policy takes in more or other packets than it says.
+- xfrm policy deleteall deletes policies of ptype sub, and those with a mark or an `if_id`, too. The original does not find them, and stops there with an error. It leaves policies for more packets than the selector says, such as those with a shorter prefix, or for every type where the selector has type 0. The original deletes them.
+- `-6` xfrm policy get and delete, with a selector without addresses, take the policy of IPv6. The original takes the one of IPv4.
+- xfrm monitor nokeys hides the keys. The original shows them. An error about a key of xfrm state, or about a word where a key may stand by mistake, does not show the word, because the errors of a script can end up in a log. The original shows it.
+- A batch goes on after xfrm state or policy, show or deleteall, and with `-force` after an error of the kernel for xfrm. The original ends the batch there, and after show or deleteall its status is 0.
+- `-s` with xfrm state shows seq as one hexadecimal number. The original prints decimal digits after 0x, with the bytes in the other order.
 
 ## Where it works
 
 ip uses rtnetlink(7) on Linux and Breenix. Breenix's kernel lists links, and sets one up or down, its MTU, and its name while it is down. For IPv4 and IPv6 it lists, adds, changes, and deletes addresses, routes of the main table, and neighbors, and says which way a packet takes (route get). A route there is unicast or unreachable and has a gateway, onlink too, a device, and a metric. One of IPv6 may have an end, as an IPv6 address may. monitor shows changes of links, addresses, routes, and neighbors, and those of other objects never come.
 
-Breenix's kernel refuses the rest with a message, mostly with status 2: links that are made or deleted and their other settings, routes with src or in another table, a peer address, an IPv4 address with a lifetime, IPv6 addresses on lo, proxies, network namespaces, rule, nexthop, netconf, ntable, mroute, addrlabel, stats, and `tcp_metrics`.
+Breenix's kernel refuses the rest with a message, mostly with status 2: links that are made or deleted and their other settings, routes with src or in another table, a peer address, an IPv4 address with a lifetime, IPv6 addresses on lo, proxies, network namespaces, rule, nexthop, netconf, ntable, mroute, addrlabel, stats, `tcp_metrics`, and xfrm.
 
 An older Breenix refuses monitor too. The kernel of a still older one has no netlink, so there ip reads proc(5) tables and interface requests. It shows addresses, links, routes, and IPv4 neighbors, sets a link up or down or its MTU, adds and deletes IPv4 routes with via, dev, and metric, and deletes IPv4 neighbors. Any other change, route get, and save fail with "RTNETLINK answers: Operation not supported" and status 2. Those tables don't hold IPv6 neighbors, or how long an address lasts, and ip leaves those out.
 
