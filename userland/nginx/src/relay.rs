@@ -3,14 +3,16 @@
 use crate::{
     body::Intake,
     conf::*,
+    listen::Address,
     log::{cause, failure, shown},
     outward::trouble,
     proxy::{framing, next, Framing, Head, Pass, Target},
     request::Length,
+    resolver::{self, Answer, Waiter},
     serve::{Exchange, Outcome},
     spool::Spool,
     units,
-    upstream::{Choice, Net, Socket, Start, Use},
+    upstream::{Choice, Group, Net, Peer, Socket, Start, Use},
 };
 use bu_sys::events::Interest;
 use std::{
@@ -39,6 +41,8 @@ pub struct Attempt {
 enum Stage {
     /// The body of the request has to be here first.
     Body,
+    /// The name of the server has to have an address.
+    Resolve,
     Connect,
     /// The connection is there, and TLS begins.
     Greet,
@@ -55,7 +59,10 @@ enum Stage {
 impl Stage {
     /// Whether the server may have some of the request.
     fn has_request(self) -> bool {
-        !matches!(self, Self::Body | Self::Connect | Self::Greet)
+        !matches!(
+            self,
+            Self::Body | Self::Resolve | Self::Connect | Self::Greet
+        )
     }
 }
 
@@ -76,6 +83,7 @@ pub struct Relay {
     net: Option<Rc<Net>>,
     pass: Rc<Pass>,
     target: Target,
+    lookup: Option<Waiter>,
     settings: Rc<Settings>,
     choice: Choice,
     number: Option<usize>,
@@ -172,6 +180,7 @@ impl Exchange {
             choice: Choice::default(),
             pass: Rc::clone(pass),
             target,
+            lookup: None,
             number: None,
             socket: None,
             use_: Use {
@@ -414,6 +423,14 @@ impl Relay {
             if !x.is_uploaded && self.needs_whole(x.request.body) {
                 return None;
             }
+            self.stage = Stage::Resolve;
+        }
+        if self.stage == Stage::Resolve {
+            match self.resolve(x, net, owner) {
+                Ok(true) => (),
+                Ok(false) => return None,
+                Err(code) => return Some(Outcome::Status(code)),
+            }
             let scheme = self.target.scheme();
             x.toward = [scheme, &self.target.group.name[..], &self.target.uri].concat();
             self.begin(x);
@@ -455,6 +472,47 @@ impl Relay {
                 }
             }
         }
+    }
+    /// Have the addresses of the server. False means that they are not here yet.
+    fn resolve(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> Result<bool, u16> {
+        let Some((resolver, url)) = &self.target.unknown else {
+            return Ok(true);
+        };
+        let answer = match &self.lookup {
+            Some(waiter) => waiter.lookup.answer(),
+            None => {
+                let time = self.settings.resolver_timeout;
+                self.until = Some(time)
+                    .filter(|time| !time.is_zero())
+                    .map(|time| Instant::now() + time);
+                Some(resolver.ask(net, &url.host, owner))
+            }
+        };
+        let is_late = self.until.is_some_and(|until| until <= Instant::now());
+        let why = match answer {
+            Some(Answer::Addresses(list)) => {
+                let port = url.port();
+                let address = |ip| Address::Net((ip, port).into());
+                let peers = list.into_iter().map(address).map(Peer::new).collect();
+                self.target.group = Rc::new(Group::of(url, peers));
+                (self.lookup, self.until) = (None, None);
+                return Ok(true);
+            }
+            Some(Answer::Later(waiter)) => {
+                self.lookup = Some(waiter);
+                return Ok(false);
+            }
+            Some(Answer::Nothing(code)) => resolver::reason(code),
+            None if is_late => format!("{TIMED_OUT}: Operation timed out"),
+            None => return Ok(false),
+        };
+        let host = url.host.strip_suffix(b".").unwrap_or(&url.host);
+        let host = shown(&host.to_ascii_lowercase());
+        x.log(
+            Level::Error,
+            &format!("{host} could not be resolved ({why})"),
+        );
+        Err(502)
     }
     /// Settle what goes out, and what chooses the server, now that variables have the body.
     fn begin(&mut self, x: &mut Exchange) {

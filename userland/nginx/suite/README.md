@@ -30,7 +30,9 @@ TLS. One step asks once more than `limit_req` lets it. The server `front.test` o
 requests to another one behind a Unix socket: with and without a path, with changed fields, redirects,
 and cookies, with a second server where the first is not there, and with errors that it answers itself. It reaches the
 same servers over TLS on one connection, on two with one session, and with a certificate that has another
-name, an unknown issuer, or an end in the past. Its goldens come from the reference.
+name, an unknown issuer, or an end in the past. The server `shown.test` shows the client that a field names,
+its network by `geo`, whether its Referer is welcome, an answer with other texts, and the counts of
+`stub_status`. Its goldens come from the reference.
 
 ## Host tests
 
@@ -45,6 +47,7 @@ worker that is killed, an error page that has to wait, and answers over HTTP/2 t
 slow to read. For proxying, they cover the heads of answers, addresses in `proxy_pass`, the choice of a server in a group,
 a body that is in memory and in a file, a conversation after an upgrade, each state that it can be in, a body that stops when
 the buffer is just full, and what a server gets of a body that comes late, is refused, or went to another one before, a 101 for another protocol, an upload over HTTP/2 that
-just fills the memory, a start without the folder for bodies, and that a connection or a session from before does not stand in
+just fills the memory, a start without the folder for bodies, a name server that does not answer while other clients ask, one that cannot be asked, names with the end of a line in them, a part of a page that `sub_filter` leaves alone, failures of a server at the same time,
+the counts of a group in the memory that workers share, servers by chance, networks and ranges of `geo`, texts to replace that arrive in parts, and that a connection or a session from before does not stand in
 for the check of a certificate, which the reference lets it do. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
 tests of `bu-http`.

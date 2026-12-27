@@ -591,7 +591,7 @@ impl Connection {
     }
     /// Log a request that did not come whole.
     fn log_none(&mut self, status: u16, shared: &Shared) {
-        self.link.requests.set(self.link.requests.get() + 1);
+        self.count(shared);
         self.parser.start(&self.settings);
         let mut x = self.exchange(shared);
         x.status = status;
@@ -623,7 +623,7 @@ impl Connection {
         shared: &mut Shared,
     ) {
         let settings = Rc::clone(&self.settings);
-        self.link.requests.set(self.link.requests.get() + 1);
+        self.count(shared);
         session.idle = None;
         self.began = Instant::now();
         self.parser.start(&settings);

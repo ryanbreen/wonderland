@@ -10,6 +10,7 @@ bu-bytes = { path = "../crates/bu-bytes" }
 bu-cipher = { path = "../crates/bu-cipher" }
 bu-crypt = { path = "../crates/bu-crypt" }
 bu-diag = { path = "../crates/bu-diag" }
+bu-dns = { path = "../crates/bu-dns" }
 bu-flate = { path = "../crates/bu-flate" }
 bu-hash = { path = "../crates/bu-hash" }
 bu-http = { path = "../crates/bu-http" }

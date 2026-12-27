@@ -5463,6 +5463,7 @@ dependencies = [
  "bu-cipher",
  "bu-crypt",
  "bu-diag",
+ "bu-dns",
  "bu-flate",
  "bu-hash",
  "bu-http",

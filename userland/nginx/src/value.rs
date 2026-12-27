@@ -1,5 +1,5 @@
 //! Text with variables in it, and patterns that set variables.
-use crate::tls::Fact;
+use crate::{tally::Doing, tls::Fact};
 use bu_pcre::{Captures, Options, Regex};
 use std::{collections::HashMap, rc::Rc};
 
@@ -29,6 +29,12 @@ pub enum Var {
     NginxVersion,
     Pid,
     Pipe,
+    /// The address and the port of the connection, whatever a field says of the client.
+    RealipAddr,
+    RealipPort,
+    /// The connections of all workers that do this, or all.
+    Connections(Option<Doing>),
+    InvalidReferer,
     RealpathRoot,
     RemoteAddr,
     RemotePort,
@@ -97,6 +103,10 @@ const FIXED: &[(&str, Var)] = &[
     ("body_bytes_sent", Var::BodyBytesSent),
     ("bytes_sent", Var::BytesSent),
     ("connection", Var::Connection),
+    ("connections_active", Var::Connections(None)),
+    ("connections_reading", Var::Connections(Some(Doing::Reads))),
+    ("connections_waiting", Var::Connections(Some(Doing::Waits))),
+    ("connections_writing", Var::Connections(Some(Doing::Writes))),
     ("connection_requests", Var::ConnectionRequests),
     ("connection_time", Var::ConnectionTime),
     ("content_length", Var::ContentLength),
@@ -109,6 +119,7 @@ const FIXED: &[(&str, Var)] = &[
     ("http2", Var::Http2),
     ("http3", Var::Empty),
     ("https", Var::Https),
+    ("invalid_referer", Var::InvalidReferer),
     ("is_args", Var::IsArgs),
     ("limit_conn_status", Var::LimitConnStatus),
     ("limit_rate", Var::LimitRate),
@@ -125,6 +136,8 @@ const FIXED: &[(&str, Var)] = &[
     ("proxy_protocol_server_addr", Var::Absent),
     ("proxy_protocol_server_port", Var::Absent),
     ("query_string", Var::Args),
+    ("realip_remote_addr", Var::RealipAddr),
+    ("realip_remote_port", Var::RealipPort),
     ("realpath_root", Var::RealpathRoot),
     ("remote_addr", Var::RemoteAddr),
     ("remote_port", Var::RemotePort),
