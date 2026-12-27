@@ -4,7 +4,7 @@
 
 Serve files over HTTP.
 
-Compared with **nginx 1.26.3**, the version in Debian 13, in 63 of its [65 test cases](../../userland/nginx/suite).
+Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [65 test cases](../../userland/nginx/suite).
 
 > [!NOTE]
 > **What's missing:** HTTP/3, proxying, FastCGI, and caches. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.

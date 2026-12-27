@@ -198,6 +198,10 @@ impl Channel {
         }
         Ok(count)
     }
+    /// Whether a part of what was written waits here.
+    pub fn is_stuck(&self) -> bool {
+        self.tls.as_ref().is_some_and(|tls| tls.is_stuck)
+    }
     /// Whether nothing waits to go out any more.
     pub fn flush(&mut self) -> io::Result<bool> {
         match &mut self.tls {

@@ -1,7 +1,7 @@
 //! Reloads: one to fewer sockets, and one that fails. A socket that stays open in any process
 //! still takes clients, and they then wait for an answer that nobody gives. And clients that no
 //! shell has: one that sends on over TLS though the server refuses its upload, and one of HTTP/2
-//! that takes a while to read.
+//! that takes a while to read. And a worker that is killed.
 use bu_tls::{Client, Settings, Trust};
 use std::{
     fs,
@@ -51,14 +51,19 @@ fn ports<const N: usize>() -> [u16; N] {
 }
 /// The body of an answer, or nothing where no connection comes about.
 fn ask(port: u16) -> Option<String> {
+    let answer = ask_for(port, "/", "")?;
+    Some(answer.rsplit("\r\n\r\n").next().unwrap().into())
+}
+/// An answer, for a request with more fields.
+fn ask_for(port: u16, path: &str, fields: &str) -> Option<String> {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-    stream.write_all(b"GET / HTTP/1.0\r\n\r\n").unwrap();
+    write!(stream, "GET {path} HTTP/1.0\r\n{fields}\r\n").unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).expect("an answer");
-    Some(answer.rsplit("\r\n\r\n").next().unwrap().into())
+    Some(answer)
 }
 fn wait_for(what: &str, is_so: impl Fn() -> bool) {
     let begun = Instant::now();
@@ -235,6 +240,46 @@ fn answers_go_on_for_a_client_that_was_slow() {
         }
     }
     assert_eq!(size, 3 * SIZE);
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A worker that is killed can take nothing back itself. And the page for a range that is not
+/// there is an answer like others, which `limit_req` lets wait.
+#[test]
+fn limits_of_a_worker_that_is_killed_and_of_a_page() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-limits-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        limit_conn_zone $server_port zone=clients:1m;
+        limit_req_zone $server_port zone=pages:1m rate=5r/s;
+        server {{ listen 127.0.0.1:{port}; root .; location = /pid {{ return 200 $pid; }}
+        location = /big {{ limit_conn clients 1; error_page 416 /page; }}
+        location = /page {{ limit_req zone=pages burst=9; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    fs::write(folder.join("big"), vec![7; 30_000_000]).unwrap();
+    fs::write(folder.join("page"), "no such part").unwrap();
+    let server = Server::new(&folder);
+    let get = |path: &str, fields: &str| ask_for(port, path, fields).unwrap_or_default();
+    wait_for("the start", || get("/pid", "").contains(" 200 "));
+    for _ in 0..3 {
+        let answer = get("/big", "Range: bytes=30000000-\r\n");
+        assert!(answer.contains(" 416 ") && answer.ends_with("no such part"));
+    }
+    let mut first = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    first.write_all(b"GET /big HTTP/1.0\r\n\r\n").unwrap();
+    first.read_exact(&mut [0; 100]).unwrap();
+    let start = "Range: bytes=0-0\r\n";
+    assert!(get("/big", start).contains(" 503 "));
+    let pid = get("/pid", "");
+    let pid = pid.rsplit("\r\n").next().unwrap();
+    let killed = Command::new("kill").args(["-KILL", pid]).status();
+    assert!(killed.unwrap().success());
+    wait_for("another worker", || get("/big", start).contains(" 206 "));
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

@@ -100,6 +100,10 @@ pub struct Server {
     decoder: Decoder,
     block: Option<Block>,
     streams: BTreeMap<u32, Stream>,
+    /// The answers whose end is among what waits to go out, which the client still counts.
+    unsent: usize,
+    /// How many requests may still come.
+    left: usize,
     cut: VecDeque<u32>,
     /// The last stream of the client, and the last one that gets an answer, once no other will.
     last: u32,
@@ -132,6 +136,8 @@ impl Server {
             decoder: Decoder::default(),
             block: None,
             streams: BTreeMap::new(),
+            unsent: 0,
+            left: usize::MAX,
             cut: VecDeque::new(),
             last: 0,
             end: None,
@@ -144,9 +150,16 @@ impl Server {
             is_over: false,
         }
     }
+    /// Say before the next input how many requests may still come, of which the last one ends the
+    /// connection, and how many answers are over but not out. Those count as open streams, as they
+    /// do for the client, so that one that does not read cannot begin any number of them.
+    pub fn allow(&mut self, left: usize, unsent: usize) {
+        (self.left, self.unsent) = (left, unsent);
+    }
     /// Whether a request has begun, and the rest of its fields is not here.
     pub fn is_in_request(&self) -> bool {
-        self.block.is_some()
+        let begins = self.has_begun && self.end.is_none();
+        self.block.is_some() || begins && self.input.len() >= 9 && self.input[3] == HEADERS
     }
     /// Whether an answer can still go to this stream.
     pub fn is_open(&self, stream: u32) -> bool {
@@ -462,7 +475,7 @@ impl Server {
         if self.end.is_some() {
             return self.spend(1);
         }
-        if self.streams.len() >= self.limits.streams as usize {
+        if self.streams.len() + self.unsent >= self.limits.streams as usize {
             self.reset(id, REFUSED_STREAM);
             events.push(Event::Refused);
             return self.spend(CANCELED);
@@ -483,6 +496,11 @@ impl Server {
             size: block.bytes.len(),
             has_ended,
         });
+        // The client learns early which request is the last one, and takes the others elsewhere.
+        self.left = self.left.saturating_sub(1);
+        if self.left == 0 {
+            self.leave(NO_ERROR);
+        }
         Ok(())
     }
 
@@ -614,7 +632,7 @@ impl Server {
     }
     /// Send at most `most` bytes of a body, and no more than there is room for, in one frame.
     /// `fill` appends no more than it is told, and says whether that was the end. The answer is
-    /// how many bytes the frame has.
+    /// how many bytes the frame has. Nothing of a part that fails goes out.
     pub fn send(
         &mut self,
         id: u32,
@@ -627,7 +645,7 @@ impl Server {
         let result = fill(&mut self.out, most);
         let size = self.out.len() - start - 9;
         let is_last = matches!(result, Ok(true));
-        if size > most || size == 0 && !is_last {
+        if result.is_err() || size > most || size == 0 && !is_last {
             self.out.truncate(start);
             return result.map(|_| 0);
         }
@@ -641,7 +659,7 @@ impl Server {
         if is_last {
             self.end(id);
         }
-        result.map(|_| size + 9)
+        Ok(size + 9)
     }
 }
 
@@ -889,6 +907,64 @@ mod tests {
         frame(&mut input, HEADERS, END | END_HEADERS, 9, &get());
         server.take(&input, &mut events).unwrap();
         assert!(events.is_empty() && server.out.is_empty() && server.streams.is_empty());
+    }
+
+    /// The last request that may come is the last one that gets an answer, also where more of them
+    /// come along with it.
+    #[test]
+    fn how_many_requests() {
+        let ask = |ids: &[u32]| {
+            let mut input = Vec::new();
+            for id in ids {
+                frame(&mut input, HEADERS, END | END_HEADERS, *id, &get());
+            }
+            input
+        };
+        let mut server = begun();
+        let mut events = Vec::new();
+        server.allow(2, 0);
+        server.take(&ask(&[1, 3, 5]), &mut events).unwrap();
+        assert_eq!(events.len(), 2);
+        let goodbye = [3u32, NO_ERROR].map(u32::to_be_bytes).concat();
+        assert_eq!(frames(&server.out), [(GOAWAY, 0, 0, goodbye)]);
+        // An answer that is not out yet is no room for another.
+        let mut server = begun();
+        events.clear();
+        server.allow(9, 2);
+        server.take(&ask(&[1, 3]), &mut events).unwrap();
+        assert!(matches!(
+            events[..],
+            [Event::Request { .. }, Event::Refused]
+        ));
+    }
+    /// A file that got shorter leaves zeros where its bytes would be.
+    #[test]
+    fn a_part_that_fails() {
+        let mut server = begun();
+        let mut input = Vec::new();
+        frame(&mut input, HEADERS, END | END_HEADERS, 1, &get());
+        server.take(&input, &mut Vec::new()).unwrap();
+        let room = server.room(1);
+        let sent = server.send(1, 100, |out, most| {
+            out.extend(vec![0; most]);
+            Err(io::ErrorKind::UnexpectedEof.into())
+        });
+        assert!(sent.is_err() && server.out.is_empty() && server.room(1) == room);
+    }
+    /// A request begins with the first part of its frame, and nothing else does.
+    #[test]
+    fn a_request_in_parts() {
+        let mut server = begun();
+        for (kind, begins) in [(PRIORITY, false), (HEADERS, true)] {
+            let mut input = Vec::new();
+            let payload = if begins { get() } else { vec![0; 5] };
+            frame(&mut input, kind, END | END_HEADERS, 1, &payload);
+            let (first, rest) = input.split_at(10);
+            server.take(first, &mut Vec::new()).unwrap();
+            assert_eq!(server.is_in_request(), begins);
+            server.take(rest, &mut Vec::new()).unwrap();
+            assert!(!server.is_in_request());
+        }
     }
 
     #[test]

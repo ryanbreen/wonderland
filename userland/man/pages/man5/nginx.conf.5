@@ -313,9 +313,11 @@ one that was quiet for long is forgotten.
 Hold requests to that rate. So many as burst says (default 0) may come ahead of their time, and wait until it comes. With delay, the first NUMBER of
 those do not wait, and with nodelay none does. Any others get 503. There can be several, and the longest wait counts. A page that
 error_page, try_files, or rewrite leads to does not count again, and an answer of return does not count at all.
+A client that shuts down its side while its request waits is taken for gone, and gets no answer.
 .TP
 .BR limit_conn_zone " KEY zone=NAME:SIZE"
-In http: memory for the connections of clients, 131072 of them in a megabyte.
+In http: memory for the connections of clients, 131072 of them in a megabyte, and a quarter as much again for each worker, so that
+the connections of one that is killed no longer count. With the original they count until it starts again.
 .TP
 .BR limit_conn " NAME NUMBER"
 How many connections may have a request at the same time, each of which counts from the end of its head to the end of the answer. Others get 503,
@@ -417,7 +419,8 @@ Speak HTTP/2 (default off). Clients choose it before they name a server, so that
 address. A request over it for a server that has it off gets 421. In http and server, as the others here.
 .TP
 .BR http2_max_concurrent_streams " NUMBER"
-The requests at a time that a connection may have (default 128). One more is refused, and the client can ask again.
+The requests at a time that a connection may have (default 128), with those whose answers wait for the client to read. One more is
+refused, and the client can ask again.
 .TP
 .BR http2_chunk_size " SIZE"
 How much of an answer goes out before another one has its turn (default 8k), also in location.

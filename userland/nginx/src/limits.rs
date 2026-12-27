@@ -2,6 +2,7 @@
 use crate::{conf::*, log::shown, serve::Exchange, value::Value};
 use bu_sys::Common;
 use std::{
+    cell::OnceCell,
     hash::{BuildHasher, RandomState},
     io,
     ops::Range,
@@ -70,6 +71,8 @@ pub struct Table {
     words: Common,
     hashes: [RandomState; 2],
     start: Instant,
+    /// What this worker counts at each place.
+    own: OnceCell<Common>,
 }
 /// The words that belong together, which are two or four lines of a cache.
 const REQUEST_GROUP: usize = 32;
@@ -91,6 +94,7 @@ impl Table {
             words: Common::new(count)?,
             hashes: [RandomState::new(), RandomState::new()],
             start: Instant::now(),
+            own: OnceCell::new(),
         })
     }
     fn now(&self) -> u64 {
@@ -177,6 +181,9 @@ impl Table {
             }
             let (place, word) = own.or(free).ok_or(Refusal::Full)?;
             let known = if word & 0xffff == 0 { 0 } else { word };
+            // A worker can be killed between any two steps. Then one too many is taken back, which
+            // lasts only as long as the others stay.
+            self.note(place, true);
             let place_word = &self.words[place];
             if place_word
                 .compare_exchange(known, word + 1, SeqCst, SeqCst)
@@ -184,11 +191,66 @@ impl Table {
             {
                 return Ok(place);
             }
+            self.note(place, false);
         }
     }
     fn leave(&self, place: usize) {
-        let less = |word: u64| Some(if word & 0xffff == 1 { 0 } else { word - 1 });
+        self.take_out(place, 1);
+        self.note(place, false);
+    }
+    /// Count so many connections less at a place, which is free without any.
+    fn take_out(&self, place: usize, count: u64) {
+        let less = |word: u64| match word & 0xffff > count {
+            true => Some(word - count),
+            false => Some(0),
+        };
         let _ = self.words[place].fetch_update(SeqCst, SeqCst, less);
+    }
+    /// Say that this worker counts one more at a place, or one less.
+    fn note(&self, place: usize, is_more: bool) {
+        if let Some(own) = self.own.get() {
+            let (word, one) = (&own[place / 4], 1 << (place % 4 * 16));
+            match is_more {
+                true => word.fetch_add(one, SeqCst),
+                false => word.fetch_sub(one, SeqCst),
+            };
+        }
+    }
+}
+
+/// What one worker counts for limit_conn, in memory that the master has too. A worker that is
+/// killed takes nothing back itself, and its clients would never get in again. Each word is for
+/// four places, whose counts have 16 bits.
+pub struct Journal(Vec<(Rc<Table>, Common)>);
+impl Journal {
+    pub fn new(zones: &[Option<Zone>]) -> io::Result<Self> {
+        let zones = zones.iter().flatten();
+        let zones = zones.filter(|zone| zone.kind == Use::Connections);
+        let own = zones.map(|zone| {
+            let own = Common::new(zone.table.words.len().div_ceil(4))?;
+            Ok((Rc::clone(&zone.table), own))
+        });
+        own.collect::<io::Result<_>>().map(Self)
+    }
+    /// Begin to write it, in the worker.
+    pub fn begin(self) {
+        for (table, own) in self.0 {
+            let _ = table.own.set(own);
+        }
+    }
+    /// Take back what the worker did not, once it is gone.
+    pub fn take_back(&self) {
+        for (table, own) in &self.0 {
+            for (number, word) in own.iter().enumerate() {
+                let word = word.load(SeqCst);
+                for part in (0..4).filter(|_| word != 0) {
+                    match word >> (part * 16) & 0xffff {
+                        0 => (),
+                        count => table.take_out(number * 4 + part, count),
+                    }
+                }
+            }
+        }
     }
 }
 

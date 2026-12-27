@@ -35,6 +35,7 @@ rules for IPv4 and IPv6 addresses, the lines of a password file, the pace of an 
 under `limit_rate`, the values of times and sizes, quotes of a client in the error log,
 the places of sessions in the memory that workers share, the keys of tickets as they change,
 a reload that has fewer sockets than before, one that fails, an upload that the server refuses
-over TLS while the client still sends it, the counts of `limit_req` and `limit_conn`, and answers
-over HTTP/2 to a client that is slow to read. What a client of HTTP/2 can get wrong, and what it can
-repeat for ever, is in the tests of `bu-http`.
+over TLS while the client still sends it, the counts of `limit_req` and `limit_conn`, also behind a
+worker that is killed, an error page that has to wait, and answers over HTTP/2 to a client that is
+slow to read. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
+tests of `bu-http`.

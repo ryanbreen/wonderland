@@ -142,7 +142,7 @@ impl Connection {
     /// Whether it had requests, and waits for another.
     pub fn is_kept(&self) -> bool {
         let is_idle = match &self.state {
-            State::Streams(session) => session.is_idle(),
+            State::Streams(session) => session.is_idle() && !session.is_in_request(),
             _ => self.is_idle(),
         };
         is_idle && self.link.requests.get() != 0
@@ -518,26 +518,26 @@ impl Connection {
         reply: Result<Reply, Duration>,
         shared: &mut Shared,
     ) -> Option<()> {
-        let reply = match reply {
-            Ok(reply) => reply,
+        let is_awaited = x.request.version > 10 && self.intake.is_awaited();
+        let must_ask = x.request.expects && is_awaited && !x.closes;
+        let output = reply.and_then(|reply| reply::finish(&mut x, reply, self.is_last));
+        let mut output = match output {
+            Ok(Some(output)) => output,
+            Ok(None) => {
+                x.length = x.request.size + self.intake.size;
+                write_logs(&mut x);
+                return None;
+            }
             Err(pause) => {
                 self.deadline = Instant::now() + pause;
                 self.state = State::Held(x);
                 return Some(());
             }
         };
-        if reply.is_silent {
-            x.status = reply.status;
-            x.length = x.request.size + self.intake.size;
-            write_logs(&mut x);
-            return None;
-        }
-        let must_ask = x.request.expects && x.request.version > 10 && self.intake.is_awaited();
-        if must_ask && !x.closes {
+        if must_ask {
             // So few bytes fit into a buffer that nothing waits in.
             let _ = self.stream.write(b"HTTP/1.1 100 Continue\r\n\r\n");
         }
-        let mut output = reply::finish(&mut x, reply, self.is_last);
         if let Err(error) = output.join_small(&mut shared.spare) {
             x.log(
                 Level::Alert,

@@ -13,6 +13,7 @@ use std::{
     io,
     os::unix::fs::FileExt,
     sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
 };
 
 /// Whether the client takes gzip, and the configuration lets it have some.
@@ -191,8 +192,17 @@ fn keeps(x: &Exchange, settings: &Settings, is_ending: bool) -> bool {
         && x.link.started.elapsed() < settings.keepalive_time
 }
 
-/// Turn an answer into the bytes that go out.
-pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
+/// Turn an answer into the bytes that go out. Nothing means that the connection, or the stream,
+/// ends without any. The page for a range that is not there can have to wait, as an answer can.
+pub fn finish(
+    x: &mut Exchange,
+    mut reply: Reply,
+    is_ending: bool,
+) -> Result<Option<Output>, Duration> {
+    if reply.is_silent {
+        x.status = x.final_status(reply.status);
+        return Ok(None);
+    }
     let settings = x.settings();
     let mut status = x.final_status(reply.status);
     if status != 200 && reply.status == 200 {
@@ -280,10 +290,9 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
             .map(|field| ranges(field, size, settings.max_ranges))
         {
             Some(Ranges::Unsatisfied) => {
-                return match x.fail_range(size) {
-                    Some(page) => finish(x, page, is_ending),
-                    None => silent(),
-                };
+                x.unsatisfied = Some(size);
+                let page = x.finish(Outcome::Status(416))?;
+                return finish(x, page, is_ending);
             }
             Some(Ranges::Parts(parts)) => {
                 (status, reply.has_ranges) = (206, false);
@@ -413,7 +422,7 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
     if packs {
         x.packed = Some((0, 0));
     }
-    Output {
+    Ok(Some(Output {
         // A client with frames gets the head in one of them.
         ready: match has_frames {
             true => Vec::new(),
@@ -431,21 +440,7 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
         has_ended: false,
         keeps,
         uses_sendfile: settings.sendfile && !is_chunked && !has_frames && !x.link.has_tls(),
-    }
-}
-fn silent() -> Output {
-    Output {
-        ready: Vec::new(),
-        at: 0,
-        body: Body::default(),
-        is_chunked: false,
-        has_trailer: false,
-        packer: None,
-        block: 0,
-        has_ended: true,
-        keeps: false,
-        uses_sendfile: false,
-    }
+    }))
 }
 
 /// An address whose bytes cannot end the line that it is on.
@@ -607,15 +602,6 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> 
     reply.length = Some(length);
     reply.kind = Some(format!("multipart/byteranges; boundary={boundary}").into());
     None
-}
-impl Exchange {
-    /// The page for a range that the file does not have.
-    fn fail_range(&mut self, size: u64) -> Option<Reply> {
-        self.unsatisfied = Some(size);
-        // A request that got as far as this does not wait again.
-        let reply = self.finish(Outcome::Status(416)).ok()?;
-        (!reply.is_silent).then_some(reply)
-    }
 }
 
 /// Read up to COUNT bytes of a file behind what is in `out`. Fewer mean that it got shorter.

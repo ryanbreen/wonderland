@@ -14,17 +14,19 @@ const INTERNAL_ERROR: u32 = 2;
 
 pub(super) struct Session {
     server: Server,
-    /// How many bytes that wait there went out.
+    /// How many bytes that wait there were written, and how many of those are out. The others are
+    /// in a record that waits.
     gone: usize,
+    out: usize,
     streams: Vec<Stream>,
     /// Whose turn is next.
     turn: usize,
-    /// When something has to have happened, apart from the answers.
-    limit: Option<Instant>,
-    /// Whether the limit is for the rest of a head.
-    is_in_head: bool,
-    /// Whether the client does not take what goes out, and the limit is for that.
-    is_stuck: bool,
+    /// When a client that does not take what goes out has to have taken some of it.
+    stuck: Option<Instant>,
+    /// When the rest of a head has to be here.
+    head: Option<Instant>,
+    /// When another request has to have begun.
+    idle: Option<Instant>,
 }
 struct Stream {
     id: u32,
@@ -42,8 +44,8 @@ enum Work {
     /// limit_req lets the request wait.
     Held,
     Answer(Output),
-    /// All that the client gets is in the buffer.
-    Done,
+    /// All that the client gets is in the buffer, and ends there.
+    Done(usize),
     /// The file is not what it was.
     Failed,
 }
@@ -69,15 +71,19 @@ impl Session {
         Self {
             server,
             gone: 0,
+            out: 0,
             streams: Vec::new(),
             turn: 0,
-            limit: None,
-            is_in_head: false,
-            is_stuck: false,
+            stuck: None,
+            head: None,
+            idle: None,
         }
     }
     pub fn is_idle(&self) -> bool {
         self.streams.is_empty()
+    }
+    pub fn is_in_request(&self) -> bool {
+        self.server.is_in_request()
     }
     /// Say that no other request gets an answer.
     pub fn leave(&mut self, stream: &mut Channel) {
@@ -87,27 +93,48 @@ impl Session {
     }
     /// Send what waits. False means that the system has no room for all of it.
     fn flush(&mut self, stream: &mut Channel) -> io::Result<bool> {
-        while self.gone < self.server.out.len() {
+        let mut is_all = true;
+        while is_all && self.gone < self.server.out.len() {
             match stream.write(&self.server.out[self.gone..]) {
-                Ok(count) => self.gone += count,
+                Ok(count) => {
+                    // Nothing is written while anything of before still waits.
+                    self.out = self.gone;
+                    self.gone += count;
+                    if !stream.is_stuck() {
+                        self.out = self.gone;
+                    }
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => is_all = false,
                 Err(error) => return Err(error),
             }
         }
-        if !stream.flush()? {
-            return Ok(false);
+        is_all = is_all && stream.flush()?;
+        if is_all {
+            self.out = self.gone;
         }
-        self.server.out.clear();
-        self.gone = 0;
-        for index in (0..self.streams.len()).rev() {
-            if matches!(self.streams[index].work, Work::Done) {
+        let mut index = 0;
+        while let Some(stream) = self.streams.get(index) {
+            if matches!(stream.work, Work::Done(end) if end <= self.out) {
                 let stream = self.streams.remove(index);
                 let is_complete = !stream.x.head.is_empty();
                 stream.end(is_complete);
+            } else {
+                index += 1;
             }
         }
-        Ok(true)
+        // A client that never takes all of it is no reason to keep what it has.
+        if is_all || self.out >= PART.max(self.server.out.len() / 2) {
+            self.server.out.drain(..self.out);
+            for stream in &mut self.streams {
+                if let Work::Done(end) = &mut stream.work {
+                    *end -= self.out;
+                }
+            }
+            self.gone -= self.out;
+            self.out = 0;
+        }
+        Ok(is_all)
     }
     fn position(&self, id: u32) -> Option<usize> {
         self.streams.iter().position(|stream| stream.id == id)
@@ -164,22 +191,20 @@ impl Stream {
     }
     /// Begin to send an answer, or wait with it.
     fn answer(&mut self, reply: Result<Reply, Duration>, server: &mut Server) {
-        let reply = match reply {
-            Ok(reply) => reply,
+        let x = &mut self.x;
+        let output = match reply.and_then(|reply| reply::finish(x, reply, true)) {
+            Ok(output) => output,
             Err(pause) => {
                 self.until = Some(Instant::now() + pause);
                 return;
             }
         };
         self.until = None;
-        let x = &mut self.x;
-        if reply.is_silent {
-            x.status = reply.status;
+        let Some(output) = output else {
             server.reset(self.id, PROTOCOL_ERROR);
-            self.work = Work::Done;
+            self.work = Work::Done(server.out.len());
             return;
-        }
-        let output = reply::finish(x, reply, true);
+        };
         let has_trailer = output.has_trailer;
         let is_last = output.is_empty() && !has_trailer;
         let head = std::mem::take(&mut x.head);
@@ -195,7 +220,7 @@ impl Stream {
         (x.sent, x.around) = (count as u64, count as u64);
         self.rate = pace(x);
         self.work = match is_last {
-            true => Work::Done,
+            true => Work::Done(server.out.len()),
             false => Work::Answer(output),
         };
     }
@@ -256,7 +281,7 @@ impl Stream {
                 x.sent += count;
                 x.around += count;
             }
-            self.work = Work::Done;
+            self.work = Work::Done(server.out.len());
         }
         true
     }
@@ -304,7 +329,7 @@ impl Connection {
     }
     pub(super) fn begin_h2(&mut self) {
         let mut session = Session::new(&self.settings);
-        session.limit = Some(self.deadline);
+        session.idle = Some(self.deadline);
         self.state = State::Streams(Box::new(session));
         // An answer is in many parts, and none may wait for the next.
         let is_net = self.stream.is_net() && self.settings.tcp_nodelay;
@@ -327,7 +352,8 @@ impl Connection {
             Next::Wait(interest) => {
                 let times = session.streams.iter().filter_map(|stream| stream.until);
                 let far = Duration::from_secs(1 << 20);
-                let next = times.chain(session.limit).min();
+                let limit = session.stuck.or(session.head).or(session.idle);
+                let next = times.chain(limit).min();
                 self.deadline = next.unwrap_or_else(|| Instant::now() + far);
                 self.state = State::Streams(session);
                 Some(interest)
@@ -346,10 +372,10 @@ impl Connection {
     }
     fn go_on(&mut self, session: &mut Session, event: Option<bool>, shared: &mut Shared) -> Next {
         // A client that takes an answer may say something about it all the while.
-        let is_told = event.is_some_and(|is_readable| is_readable || session.is_stuck)
+        let is_told = event.is_some_and(|is_readable| is_readable || session.stuck.is_some())
             || self.stream.is_over();
-        let is_late = session.limit.is_some_and(|limit| limit <= Instant::now());
-        if session.is_stuck && is_late && event.is_none() {
+        let is_late = session.stuck.is_some_and(|limit| limit <= Instant::now());
+        if is_late && event.is_none() {
             session.close(Some(&timed_out()));
             self.stream.break_off();
             return Next::Gone;
@@ -387,14 +413,12 @@ impl Connection {
             let has_any = session.fill();
             let size = session.server.out.len() - session.gone;
             match session.flush(&mut self.stream) {
-                Ok(true) if session.is_stuck => (session.is_stuck, session.limit) = (false, None),
-                Ok(true) => (),
+                Ok(true) => session.stuck = None,
                 Ok(false) => {
                     // There was room, or this did not wait for any yet.
-                    if event.is_some() || !session.is_stuck {
-                        session.limit = Some(Instant::now() + self.settings.send_timeout);
+                    if event.is_some() || session.stuck.is_none() {
+                        session.stuck = Some(Instant::now() + self.settings.send_timeout);
                     }
-                    session.is_stuck = true;
                     return Next::Wait(Interest::Write);
                 }
                 Err(error) => {
@@ -418,6 +442,21 @@ impl Connection {
     /// Take what the client sent. False means that the connection is over.
     fn hear(&mut self, session: &mut Session, input: &[u8], shared: &mut Shared) -> bool {
         let mut events = Vec::new();
+        let settings = &self.settings;
+        let is_last = self.is_last
+            || settings.keepalive_timeout.0.is_zero()
+            || self.link.started.elapsed() >= settings.keepalive_time;
+        let left = match is_last {
+            true => 1,
+            false => settings
+                .keepalive_requests
+                .saturating_sub(self.link.requests.get())
+                .max(1),
+        };
+        let is_unsent =
+            |stream: &&Stream| matches!(stream.work, Work::Done(end) if end > session.gone);
+        let unsent = session.streams.iter().filter(is_unsent).count();
+        session.server.allow(left, unsent);
         let was_in_head = session.server.is_in_request();
         let result = session.server.take(input, &mut events);
         let begins = session.server.is_in_request() && (!was_in_head || !events.is_empty());
@@ -457,8 +496,7 @@ impl Connection {
             }
         }
         if begins {
-            session.limit = Some(Instant::now() + self.settings.client_header_timeout);
-            session.is_in_head = true;
+            session.head = Some(Instant::now() + self.settings.client_header_timeout);
         }
         let Err(failure) = result else {
             return true;
@@ -511,17 +549,8 @@ impl Connection {
         shared: &mut Shared,
     ) {
         let settings = Rc::clone(&self.settings);
-        let count = self.link.requests.get() + 1;
-        self.link.requests.set(count);
-        session.limit = None;
-        // The client learns early which request is the last one, and takes the others elsewhere.
-        if self.is_last
-            || count >= settings.keepalive_requests
-            || settings.keepalive_timeout.0.is_zero()
-            || self.link.started.elapsed() >= settings.keepalive_time
-        {
-            session.server.leave(NO_ERROR);
-        }
+        self.link.requests.set(self.link.requests.get() + 1);
+        session.idle = None;
         self.began = Instant::now();
         self.parser.start(&settings);
         let next = self.parser.take_fields(fields, size, &settings);
@@ -593,10 +622,10 @@ impl Connection {
     /// What to wait for where nothing can go out.
     fn rest_h2(&mut self, session: &mut Session, shared: &mut Shared) -> Next {
         let now = Instant::now();
-        let is_late = session.limit.is_some_and(|limit| limit <= now);
-        let is_in_head = session.server.is_in_request();
-        if is_in_head && session.is_in_head {
-            if is_late {
+        let is_late = |limit: Option<Instant>| limit.is_some_and(|limit| limit <= now);
+        session.head = session.head.filter(|_| session.server.is_in_request());
+        if session.head.is_some() {
+            if is_late(session.head) {
                 let text = timed_out() + " while reading client request headers" + &self.whom();
                 self.tell(shared, &text);
                 self.log_none(408, shared);
@@ -606,23 +635,20 @@ impl Connection {
             }
             return Next::Wait(Interest::Read);
         }
-        if std::mem::take(&mut session.is_in_head) {
-            session.limit = None;
-        }
         if !session.is_idle() {
-            session.limit = None;
+            session.idle = None;
             return Next::Wait(Interest::Read);
         }
         if session.server.is_ending() {
             return Next::End;
         }
-        if is_late {
+        if is_late(session.idle) {
             session.leave(&mut self.stream);
             return Next::Gone;
         }
         // Frames that ask for nothing do not make the wait any longer.
-        if session.limit.is_none() {
-            session.limit = Some(now + self.settings.keepalive_timeout.0);
+        if session.idle.is_none() {
+            session.idle = Some(now + self.settings.keepalive_timeout.0);
             session.rest();
             self.stream.rest();
         }

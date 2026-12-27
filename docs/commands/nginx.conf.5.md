@@ -355,10 +355,10 @@ These limits count by a KEY, a text with variables in it, such as `$binary_remot
   In http: memory for the rates of clients, and how many requests may come in a second or in a minute. The requests have to be spread over that time: with 10r/s there is one in each tenth of a second. A megabyte has room for 65536 clients. When there is no more, one that was quiet for long is forgotten.
 
 - **`limit_req zone=NAME [burst=NUMBER] [nodelay|delay=NUMBER]`**\
-  Hold requests to that rate. So many as burst says (default 0) may come ahead of their time, and wait until it comes. With delay, the first NUMBER of those do not wait, and with nodelay none does. Any others get 503. There can be several, and the longest wait counts. A page that `error_page`, `try_files`, or rewrite leads to does not count again, and an answer of return does not count at all.
+  Hold requests to that rate. So many as burst says (default 0) may come ahead of their time, and wait until it comes. With delay, the first NUMBER of those do not wait, and with nodelay none does. Any others get 503. There can be several, and the longest wait counts. A page that `error_page`, `try_files`, or rewrite leads to does not count again, and an answer of return does not count at all. A client that shuts down its side while its request waits is taken for gone, and gets no answer.
 
 - **`limit_conn_zone KEY zone=NAME:SIZE`**\
-  In http: memory for the connections of clients, 131072 of them in a megabyte.
+  In http: memory for the connections of clients, 131072 of them in a megabyte, and a quarter as much again for each worker, so that the connections of one that is killed no longer count. With the original they count until it starts again.
 
 - **`limit_conn NAME NUMBER`**\
   How many connections may have a request at the same time, each of which counts from the end of its head to the end of the answer. Others get 503, and so does a client for which the memory has no room.
@@ -442,7 +442,7 @@ A client of [Http/2](#http2) asks for many things at once over one connection, a
   Speak [Http/2](#http2) (default off). Clients choose it before they name a server, so that the server for unknown names decides for its address. A request over it for a server that has it off gets 421. In http and server, as the others here.
 
 - **`http2_max_concurrent_streams NUMBER`**\
-  The requests at a time that a connection may have (default 128). One more is refused, and the client can ask again.
+  The requests at a time that a connection may have (default 128), with those whose answers wait for the client to read. One more is refused, and the client can ask again.
 
 - **`http2_chunk_size SIZE`**\
   How much of an answer goes out before another one has its turn (default 8k), also in location.
