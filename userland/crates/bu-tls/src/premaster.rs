@@ -78,6 +78,6 @@ pub(super) fn chosen(chain: &[Vec<u8>]) -> io::Result<(Vec<u8>, Vec<u8>)> {
         padding.extend(random::<128>()?.iter().filter(|b| **b != 0));
     }
     let text = [&[0, 2], &padding[..room], &[0], &secret].concat();
-    let sealed = dh::power(modulus, &text, &exponent.to_be_bytes());
+    let sealed = dh::power(modulus, &text, exponent);
     Ok((sized(2, &sealed), secret))
 }
