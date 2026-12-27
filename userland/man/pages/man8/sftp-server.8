@@ -32,7 +32,7 @@ is not there, the session begins in the current one.
 Change nothing: refuse to open files for writing, and refuse each request that would change a file, a name, or an attribute.
 .TP
 .BI \-P " REQUESTS"
-Refuse these requests, with commas between them. \-Q requests lists the names.
+Refuse these requests, with commas between them. \-Q requests lists the names. \-P, and \-p too, can be given only once.
 .TP
 .BI \-p " REQUESTS"
 Refuse all requests but these. \-P counts first. Clients make requests that nobody typed: sftp, for one, needs realpath to begin at all.
@@ -63,7 +63,7 @@ Show the version.
 .B /dev/log
 The socket of the system's log. With ChrootDirectory in sshd_config(5), the log needs this socket in the folder of the session.
 .SH EXIT STATUS
-0 when the client ended the session, 1 for a wrong option, and 255 when what came was not SFTP, and for a wrong \-u or \-d.
+0 when the client ended the session, 1 for a wrong option, and 255 when what came was not SFTP, for a wrong \-u or \-d, and for a second \-P or \-p.
 .SH EXAMPLES
 A line for /etc/ssh/sshd_config that lets clients read, but not write, and logs what they read:
 .PP

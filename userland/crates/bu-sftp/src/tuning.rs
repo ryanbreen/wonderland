@@ -1,7 +1,8 @@
 //! The options for how fast a copy goes: the size and the number of requests, and the limit.
 use crate::{meter::Meter, say, shown, Result, Server};
+use bu_ssh::sftp::Pace;
 
-/// What the user asks for. The server's own limits hold for the rest.
+/// What the user asks for, as far as the server's own limits allow it.
 #[derive(Default)]
 pub struct Tuning {
     piece: Option<usize>,
@@ -52,11 +53,19 @@ impl Tuning {
     }
     /// How large the requests to a server are, and how many.
     pub fn fit(&self, server: &mut Server, meter: &Meter) -> Result<()> {
-        let mut pace = crate::pace(server)?;
-        pace.piece = self.piece.unwrap_or(pace.piece);
-        let ahead = self.ahead.or_else(|| meter.ahead(pace.piece));
-        pace.ahead = ahead.unwrap_or(pace.ahead);
-        server.pace = pace;
+        let most = crate::most(server)?;
+        let usual = Pace::default();
+        let piece = match (self.piece, most) {
+            (Some(piece), most) => piece.min(most.unwrap_or(piece)),
+            (None, Some(most)) => most.min(255 << 10),
+            (None, None) => usual.piece,
+        };
+        let ahead = if piece > usual.piece { 32 } else { usual.ahead };
+        let pace = meter.fit(Pace { piece, ahead });
+        server.pace = Pace {
+            ahead: self.ahead.unwrap_or(pace.ahead),
+            ..pace
+        };
         Ok(())
     }
 }

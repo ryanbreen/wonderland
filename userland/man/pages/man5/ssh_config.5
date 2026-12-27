@@ -247,7 +247,7 @@ The algorithms for logins with a key.
 How often to ask for a password or a passphrase. It is 3 otherwise.
 .TP
 .B BatchMode
-yes: ask nothing. A login that would need an answer fails.
+yes: ask nothing. A login that would need an answer fails. Only AddKeysToAgent ask still asks, as in the original: leave it out where nobody is there to answer.
 .SH THE SESSION
 .TP
 .B RequestTTY

@@ -10,7 +10,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 tes
 > **What's missing:** The older protocol (`-O`), and copies that one server sends straight to another (`-R`). [Limits](#limits) has more.
 
 > [!WARNING]
-> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has the first part of the new one, and behind it the rest of the old one.
+> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has the first part of the new one, and behind it the rest of the old one. If the server took none of the new one, the old one stays whole.
 
 ## Examples
 
@@ -67,7 +67,7 @@ A copy writes over a file of the same name, and keeps the file's own rights then
   Copy folders with all that is in them. Symbolic links are followed: a copy has the file, and not the link.
 
 - **`-p`**\
-  Keep times and rights. Without it, a new file gets the rights of the source, less those that umask takes.
+  Keep times and rights. Without it, a new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
 
 - **`-q`**\
   Show no progress, and no messages of ssh.
@@ -140,13 +140,18 @@ This is missing. Each of these options ends scp with an error that says so.
 - The older protocol of scp (`-O`, and also `-f` and `-t`, with which such a program starts scp on a server). A server has to have SFTP.
 - `-R`, which has one server copy to the other without this computer.
 
+A folder with more than about two million files is an error, so that a server without an end does not fill the memory.
+
 It differs from the original here:
 
 - A file that is copied onto itself, as in scp h:a h:a, stays as it is. The original leaves an empty file.
 - `-r` h:x/.. copies what is in that folder into TARGET. The original writes into the folder above TARGET.
 - A server that names a file ../x, or with a slash in it, gets an error, and nothing is written.
 - Several files of another computer go to a new folder there, as those of this computer do. The original does not make the folder then.
-- `-p` gives folders the exact rights too. The original leaves out those that umask takes. A copy from one server to another keeps the times of folders only with `-p`.
+- Without `-p`, a folder that is there already keeps its rights, and a new one gets those of the source less umask, there as here. The original gives it the rights of the source in some cases, past umask, so that others could then get into a folder that was private.
+- `-p` gives folders the exact rights too. The original leaves out those that umask takes, and changes no folder here that it can write to. A copy from one server to another keeps the times of folders only with `-p`.
+- A folder that a pattern has to go through and that cannot be read is an error, and what other folders have is copied all the same. The original shows it, and goes on as if nothing was missing.
+- `-r` h:\~una copies the home folder of una with the name una. The original takes the name that the folder has at the server.
 - A pipe with a name is refused at once. The original waits until someone writes to it.
 - Some errors have other words.
 

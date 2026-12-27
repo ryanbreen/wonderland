@@ -14,7 +14,7 @@ use bu_sftp::{
 };
 use bu_ssh::{
     log,
-    sftp::{Error, Extra},
+    sftp::{Error, Extra, MISSING},
 };
 use options::{Place, Plan};
 use std::{
@@ -127,7 +127,8 @@ impl Work<'_> {
             if let Place::There(to) = &plan.target {
                 if there.is_none() {
                     let mut server = self.open(to)?;
-                    let path = resolve(&mut server, to)?.ok_or(Stop::Told)?;
+                    let (home, rest) = resolve(&mut server, to)?.ok_or(Stop::Told)?;
+                    let path = paths::join(&home, &rest);
                     there = Some((path.clone(), folder(&mut server, &path, several)?));
                     self.to = Some(server);
                 }
@@ -169,7 +170,7 @@ impl Work<'_> {
         };
         Ok(match self.plan.how.recurses && own.is_dir() {
             true => copy.put_tree(server, own, &to, 0)?,
-            false => copy.put(server, own, &to)?,
+            false => copy.put(server, own, &to, false)?,
         })
     }
     /// Copy what a path of the last source names, to this computer or to the target's server.
@@ -177,26 +178,33 @@ impl Work<'_> {
         let Some((_, server)) = self.from.as_mut() else {
             return Err(Stop::Told);
         };
-        let Some(path) = resolve(server, from)? else {
+        let Some((home, rest)) = resolve(server, from)? else {
             return Ok(false);
         };
-        let pattern = pattern(&path);
-        let found = paths::find(server, b"", &pattern)?;
+        // What the server says ~USER is has no patterns, and gives no copy its name.
+        let (found, mut fine) = paths::find(server, &home, &pattern(&rest))?;
         if found.is_empty() {
-            say(&format!("{}: No such file or directory", shown(&path)));
+            if fine {
+                let path = paths::join(&home, &rest);
+                say(&format!("{}: No such file or directory", shown(&path)));
+            }
             return Ok(false);
         }
+        let user = match (&home[..], &rest[..]) {
+            (b"", _) => None,
+            (_, b"." | b"./") => user(from).filter(|user| paths::is_name(user)),
+            _ => None,
+        };
         let several = found.len() > 1;
         let how = self.plan.how;
         let mut copy = Copy {
             how,
             meter: &mut self.meter,
         };
-        let mut fine = true;
         for path in &found {
             // To follow a link to a folder is what a user means who names it.
             let tree = how.recurses && paths::is_folder(server, path)?;
-            let name = paths::inner(path);
+            let name = user.or(paths::inner(path));
             fine &= match (&self.plan.target, there, self.to.as_mut()) {
                 (Place::There(_), Some((to, folder)), Some(two)) => {
                     let folder = folder || (several && self::folder(two, to, true)?);
@@ -206,7 +214,7 @@ impl Work<'_> {
                     };
                     match tree {
                         true => copy.pass_tree(server, path, two, &to, 0)?,
-                        false => copy.pass(server, path, two, &to)?,
+                        false => copy.pass(server, path, two, &to, false)?,
                     }
                 }
                 (Place::Here(to), ..) => {
@@ -248,32 +256,40 @@ fn folder(server: &mut Server, path: &[u8], several: bool) -> Result<bool> {
     }
     Ok(several)
 }
-/// The path of an address, as its server reads it. ~ is the home folder, where each session
-/// begins, and ~USER is that of another user. None says that there is no such user.
-fn resolve(server: &mut Server, address: &Address) -> Result<Option<Vec<u8>>> {
+/// USER of a path that begins with ~USER.
+fn user(address: &Address) -> Option<&[u8]> {
+    let path = address.path.as_deref()?.strip_prefix(b"~")?;
+    path.split(|b| *b == b'/').next()
+}
+/// The path of an address, as its server reads it, in two parts: the home folder of ~USER, if it
+/// has that, and what the user wrote behind it. ~ is the folder where each session begins. None
+/// says that there is no such user.
+fn resolve(server: &mut Server, address: &Address) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
     let path = address.path.as_deref().unwrap_or_default();
-    Ok(match path {
-        b"" | b"~" | b"~/" => Some(b".".to_vec()),
-        [b'~', b'/', rest @ ..] => {
-            let start = rest.iter().position(|b| *b != b'/');
-            Some(start.map_or(b".".to_vec(), |start| rest[start..].to_vec()))
-        }
-        [b'~', ..] => {
-            let what = || format!("expand {}", shown(path));
+    let below = |rest: &[u8]| match rest.iter().position(|b| *b != b'/') {
+        Some(start) => rest[start..].to_vec(),
+        None => b".".to_vec(),
+    };
+    Ok(match user(address) {
+        None if path.is_empty() => Some((Vec::new(), b".".to_vec())),
+        None => Some((Vec::new(), path.to_vec())),
+        Some(b"") => Some((Vec::new(), below(&path[1..]))),
+        Some(user) => {
+            let (start, rest) = path.split_at(1 + user.len());
+            let what = || format!("expand {}", shown(start));
             if !server.has(Extra::Expand) {
                 say(&format!("{}: the server cannot do that", what()));
                 return Ok(None);
             }
-            match server.expand(path) {
-                // No such file.
-                Err(Error::Status(2)) => {
+            let home = match server.expand(start) {
+                Err(Error::Status(MISSING)) => {
                     say(&format!("{}: no such user", what()));
                     None
                 }
-                expanded => did(expanded, what)?,
-            }
+                home => did(home, what)?,
+            };
+            home.map(|home| (home, below(rest)))
         }
-        path => Some(path.to_vec()),
     })
 }
 /// A path with patterns, in which a \ takes the meaning of the next byte away.

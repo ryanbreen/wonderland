@@ -330,6 +330,12 @@ pub fn sign(options: &Options) -> Result<()> {
             let text = format!("key \"{name}\" type {kind} cannot be certified");
             return Err(fatal(&text));
         }
+        let comment = comment.unwrap_or_default();
+        if comment.contains(&b'\n') {
+            // The rest of it would be a line of its own in the file, and could be a key.
+            let text = format!("the comment of key \"{name}\" has more than one line");
+            return Err(fatal(&text));
+        }
         let mut new = Certificate::new(&key, &own);
         (new.host, new.user, new.serial) = (wish.host, !wish.host, serial);
         (new.id, new.principals) = (id, names.clone());
@@ -349,7 +355,7 @@ pub fn sign(options: &Options) -> Result<()> {
             _ => file.with_extension(""),
         };
         let beside = file::beside(&stem, "-cert.pub");
-        write_public(&made, &comment.unwrap_or_default(), &beside).map_err(|_| Exit(255))?;
+        write_public(&made, &comment, &beside).map_err(|_| Exit(255))?;
         if !options.quiet {
             let list: Vec<_> = names.iter().map(|name| shown(name)).collect();
             let list = match list.is_empty() {

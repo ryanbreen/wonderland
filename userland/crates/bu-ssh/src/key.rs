@@ -413,6 +413,25 @@ pub fn entry(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     let same = Fields(&key).string().is_ok_and(|own| own == name);
     same.then_some((key, comment.trim_ascii_start()))
 }
+/// Whether a public key has all its parts, and nothing behind them. One of a kind that is not known
+/// here passes.
+pub(crate) fn is_whole(key: &[u8]) -> bool {
+    let fits = |kind: Kind| -> Result<bool> {
+        let mut fields = Fields(key);
+        let name = fields.string()?;
+        let fits = match kind.curve() {
+            Some((curve, _)) => {
+                let (own, point) = (fields.string()?, fields.string()?);
+                let sizes = (own.len(), point.len()) == (8, 1 + 2 * curve.size());
+                sizes && name.ends_with(own) && point[0] == 4
+            }
+            None if kind == Kind::Ed25519 => fields.string()?.len() == 32,
+            None => !(fields.integer()?.is_empty() || fields.integer()?.is_empty()),
+        };
+        Ok(fits && fields.0.is_empty())
+    };
+    kind(key).is_none_or(|kind| fits(kind).unwrap_or(false))
+}
 /// Whether a public key is of a kind that has signatures here. A certificate is
 /// not.
 pub fn plain(key: &[u8]) -> bool {

@@ -49,7 +49,7 @@ The sshd of Wonderland has the same server built in. It starts that one, with th
   Change nothing: refuse to open files for writing, and refuse each request that would change a file, a name, or an attribute.
 
 - **`-P REQUESTS`**\
-  Refuse these requests, with commas between them. `-Q` requests lists the names.
+  Refuse these requests, with commas between them. `-Q` requests lists the names. `-P`, and `-p` too, can be given only once.
 
 - **`-p REQUESTS`**\
   Refuse all requests but these. `-P` counts first. Clients make requests that nobody typed: sftp, for one, needs realpath to begin at all.
@@ -91,7 +91,7 @@ It differs from the original here:
 
 ## Exit status
 
-0 when the client ended the session, 1 for a wrong option, and 255 when what came was not SFTP, and for a wrong `-u` or `-d`.
+0 when the client ended the session, 1 for a wrong option, and 255 when what came was not SFTP, for a wrong `-u` or `-d`, and for a second `-P` or `-p`.
 
 ## Related
 

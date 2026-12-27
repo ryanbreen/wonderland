@@ -10,7 +10,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 tes
 > **What's missing:** A history, and names completed with the Tab key. [Limits](#limits) has more.
 
 > [!WARNING]
-> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, the file has only the first part of it.
+> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, the file has only the first part of it. If the file that was there had the same size and time as the source, and so could be the same file, the rest of it stays behind that part.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
@@ -70,7 +70,7 @@ DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IP
   Copy folders with all that is in them. Symbolic links in them are left out.
 
 - **`-p`**\
-  Keep times and rights. Without it, a copy gets the rights of the file, less those that umask takes.
+  Keep times and rights. Without it, a file that is there keeps its own. A new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
 
 - **`-a`**\
   Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it.
@@ -118,7 +118,7 @@ DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IP
   Say more of what ssh does. `-vv` and `-vvv` say still more.
 
 - **`-B SIZE`**\
-  Read and write SIZE bytes in one request, at most 524288. Without it, this is what the server says that it can take, up to 255 KiB, or else 32 KiB.
+  Read and write SIZE bytes in one request, at most 524288, and never more than the server says that it takes. Without it, this is what the server says, up to 255 KiB, or else 32 KiB. A low `-l` makes it smaller.
 
 - **`-R NUMBER`**\
   Have at most NUMBER requests on their way, up to 1024. Without it, there are 32 large ones or 128 small ones.
@@ -155,7 +155,7 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
   Copy files there, in the same way.
 
 - **`reget`**, **`reput`**\
-  The same as get `-a` and put `-a`. A reput of a file that is not there yet copies all of it.
+  The same as get `-a` and put `-a`. A reput of a file that is not there yet copies all of it. It fails when the server does not tell the size of the one that is there.
 
 - **`cd [PATH]`**, **`lcd [PATH]`**\
   Go to another folder there or here. Without PATH, that is the one where the session began, or your home folder.
@@ -196,7 +196,7 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
 - **`bye`**, **`exit`**, **`quit`**\
   End the session. The end of the input does the same.
 
-`^C` ends the copy that is going on, and what came of it stays. The session goes on.
+`^C` ends the copy or the list that is going on, and what came of it stays. The session goes on. `^\` ends sftp, such as when a server answers no more.
 
 ## Exit status
 
@@ -204,13 +204,17 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
 
 ## Limits
 
-The prompt has no history, and no names are completed with the Tab key: the terminal's own keys edit the line.
+The prompt has no history, and no names are completed with the Tab key: the terminal's own keys edit the line. A folder with more than about two million files is an error, so that a server without an end does not fill the memory.
 
 It differs from the original here:
 
 - get and put with three or more paths are errors. The original takes the second path as the target, writes over it, and ignores the rest. ls lists only its first path, as in the original.
 - ls `-n` shows the numbers of owners. The original shows names when the server sends them.
-- `-p` gives folders the exact rights too. The original leaves out those that umask takes.
+- A put or a get of a file onto itself, as with a server on this computer, leaves it as it is. The original leaves an empty file.
+- Without `-p`, a folder that is there already keeps its rights, and a new one gets those of the source less umask, there as here. The original gives it the rights of the source in some cases, past umask, so that others could then get into a folder that was private.
+- `-p` gives folders the exact rights too. The original leaves out those that umask takes, and changes no folder here that it can write to.
+- A folder that a pattern has to go through and that cannot be read is an error, and what other folders have is copied all the same. The original shows it, and goes on as if nothing was missing.
+- `-B` with more than the server takes is lowered to that. The original ends then, and leaves an empty file.
 - reput copies a file that is not there yet. The original fails.
 - cd without a PATH goes to where the session began. `^C` ends a copy at once, where the original first waits for what is on its way.
 - A server that names a file ../x, or with a slash in it, gets an error, and nothing is written.

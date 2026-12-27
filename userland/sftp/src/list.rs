@@ -2,7 +2,7 @@
 use crate::session::Session;
 use bu_glob::Text;
 use bu_sftp::{copy::print, line, paths, say, shown, stop, why, Result};
-use bu_ssh::sftp::{Attributes, Error, Extra};
+use bu_ssh::sftp::{Attributes, Error, Extra, MISSING};
 use std::{cmp::Reverse, collections::BTreeMap, io, os::fd::AsFd};
 
 /// The names of users (0) and groups (1) that the server told.
@@ -38,11 +38,12 @@ impl Session {
         let mut widest = 0;
         let whole = Text::pattern(b"");
         let pattern = path.unwrap_or(&whole);
-        let found = match path {
+        let (found, mut fine) = match path {
             Some(path) => paths::find(&mut self.server, &self.here, path)?,
-            None => vec![self.here.clone()],
+            None => (vec![self.here.clone()], true),
         };
         let folder = match &found[..] {
+            [] if !fine => return Ok(false),
             [] => {
                 let path = paths::join(&self.here, pattern.bytes());
                 say(&format!("Can't ls: \"{}\" not found", shown(&path)));
@@ -87,7 +88,17 @@ impl Session {
                     return Ok(false);
                 }
                 let looks = long || has(b't') || has(b'S');
-                let known = paths::known(&mut self.server, &path, !looks)?.unwrap_or_default();
+                let known = match self.server.stat(&path, !looks) {
+                    Ok(known) => known,
+                    // A link can lead to nothing.
+                    Err(Error::Status(MISSING)) => Attributes::default(),
+                    Err(error) => {
+                        let why = why(error)?;
+                        say(&format!("remote stat \"{}\": {why}", shown(&path)));
+                        fine = false;
+                        continue;
+                    }
+                };
                 widest = widest.max(shown(&path).chars().count());
                 let mut name = own(&path);
                 if known.is_dir() && !name.ends_with(b"/") {
@@ -112,11 +123,11 @@ impl Session {
             }
         }
         if long {
-            return self.long(&rows, has(b'n'), has(b'h'));
+            return Ok(self.long(&rows, has(b'n'), has(b'h'))? && fine);
         }
         if has(b'1') {
             rows.iter().for_each(|row| print(&shown(&row.name)));
-            return Ok(true);
+            return Ok(fine);
         }
         let width = match bu_sys::terminal::window_size(io::stdout().as_fd()) {
             Ok(size) if size.ws_col > 0 => usize::from(size.ws_col),
@@ -132,7 +143,7 @@ impl Session {
             });
             print(&line.collect::<String>());
         }
-        Ok(true)
+        Ok(fine)
     }
     fn long(&mut self, rows: &[Row], numbers: bool, units: bool) -> Result<bool> {
         let told = !numbers && self.server.has(Extra::Names);

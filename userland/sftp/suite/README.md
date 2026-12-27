@@ -14,3 +14,7 @@ them, and with ours alone. These differences are known:
 - Debian's scp gives a new folder of a server the rights 0744, when it makes it for several files,
   and the times of the source without `-p`, when it copies from one server to another.
 - The transcripts name the path of the server that `-D` starts.
+
+`tests/sftp_scp_test.py`, which `scripts/check.py` runs, copies with `sftp-server` through `-D`, and
+with a server that misbehaves: files onto themselves, writes that fail, folders that cannot be read,
+the rights of folders, and the interrupt key.

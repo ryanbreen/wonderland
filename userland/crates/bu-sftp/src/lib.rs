@@ -99,22 +99,21 @@ pub fn did<T>(done: sftp::Result<T>, what: impl FnOnce() -> String) -> Result<Op
         }
     }
 }
-/// How large requests can be, and how many: what the server says that it takes, up to a limit.
-fn pace(server: &mut Server) -> Result<sftp::Pace> {
-    let mut pace = sftp::Pace::default();
-    if server.has(sftp::Extra::Limits) {
-        match server.limits() {
-            Ok([_, reads, writes, _]) => {
-                let most = reads.min(writes);
-                if most > pace.piece as u64 {
-                    pace.piece = most.min(255 << 10) as usize;
-                    pace.ahead = 32;
-                }
-            }
-            Err(error) => {
-                why(error)?;
-            }
+/// The most that the server says one request can read or write. A larger one could end the session.
+fn most(server: &mut Server) -> Result<Option<usize>> {
+    if !server.has(sftp::Extra::Limits) {
+        return Ok(None);
+    }
+    match server.limits() {
+        // A message holds a kilobyte of other things at most.
+        Ok([whole, reads, writes, _]) => {
+            let limits = [whole.saturating_sub(1024), reads, writes];
+            let least = limits.into_iter().filter(|limit| *limit > 0).min();
+            Ok(least.map(|least| usize::try_from(least).unwrap_or(usize::MAX)))
+        }
+        Err(error) => {
+            why(error)?;
+            Ok(None)
         }
     }
-    Ok(pace)
 }

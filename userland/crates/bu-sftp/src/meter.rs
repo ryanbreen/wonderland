@@ -1,5 +1,6 @@
 //! The line that shows how far a file is, and the limit of -l.
-use crate::shown;
+use crate::{shown, stop};
+use bu_ssh::sftp::Pace;
 use std::{
     io::{self, IsTerminal, Write},
     os::fd::AsFd,
@@ -40,10 +41,12 @@ impl Meter {
             ..Self::default()
         }
     }
-    /// How many requests can be on their way at most, so that the limit holds for each second.
-    pub fn ahead(&self, piece: usize) -> Option<usize> {
-        let limit = self.limit?;
-        Some((limit / piece as u64 / 4).clamp(1, 128) as usize)
+    /// Make the requests so small and so few that the limit holds for each second.
+    pub fn fit(&self, pace: Pace) -> Pace {
+        let Some(limit) = self.limit else { return pace };
+        let piece = pace.piece.min(limit.max(1024) as usize);
+        let ahead = (limit / piece as u64 / 4).clamp(1, 128) as usize;
+        Pace { piece, ahead }
     }
     pub fn begin(&mut self, name: &[u8], first: u64, total: u64) {
         if !self.on || !io::stdout().is_terminal() {
@@ -84,7 +87,9 @@ impl Meter {
             *sum += bytes as u64;
             let due = Duration::from_secs_f64(*sum as f64 / limit.max(1) as f64);
             match due.checked_sub(now - *since) {
-                Some(early) => std::thread::sleep(early),
+                Some(early) if pause(now + early) => {}
+                // What the user stopped is not paid for by the next copy.
+                Some(_) => self.paced = None,
                 // A pause before this gives no right to be faster now.
                 None => self.paced = Some((now, 0)),
             }
@@ -97,6 +102,17 @@ impl Meter {
             run.draw(true);
         }
     }
+}
+/// Sleep until then. False says that a signal came.
+fn pause(end: Instant) -> bool {
+    while !(stop::interrupted() || stop::ends()) {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return true;
+        }
+        std::thread::sleep(left.min(Duration::from_millis(100)));
+    }
+    false
 }
 /// A number of at most four digits and its unit.
 fn size(bytes: u64) -> String {

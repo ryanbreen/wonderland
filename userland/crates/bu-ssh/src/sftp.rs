@@ -914,8 +914,10 @@ impl<C: Carrier> Upload<'_, C> {
         self.sent.push_back(id);
         Ok(())
     }
-    /// Have the file end here, when there was one that can have been longer.
+    /// Have the file end here, when there was one that can have been longer. That waits until the
+    /// server has all that was written, and fails if it does not: the earlier file is whole then.
     pub fn trim(&mut self) -> Result<()> {
+        self.settle(0)?;
         self.set(&Attributes {
             size: Some(self.next),
             ..Attributes::default()

@@ -103,6 +103,10 @@ pub(crate) struct Owners(pub(crate) [BTreeMap<u32, Vec<u8>>; 2]);
 impl Owners {
     /// The name of a user (0) or of a group (1), and nothing for one without a name.
     fn name(&mut self, kind: usize, id: u32) -> &[u8] {
+        if self.0[kind].len() >= 10_000 {
+            // A client can ask for all numbers that there are.
+            self.0[kind].clear();
+        }
         self.0[kind].entry(id).or_insert_with(|| {
             let name = match kind {
                 0 => bu_sys::owner_name(id),
@@ -479,8 +483,9 @@ fn space(status: &bu_sys::FsStatus) -> Reply {
 }
 /// Copy a part of one file, or all that follows with a length of 0, into another one.
 fn copy(from: &File, at: u64, length: u64, to: &File, start: u64, append: bool) -> io::Result<u64> {
-    let facts = |file: &File| file.metadata().map(|m| (m.dev(), m.ino()));
-    if facts(from)? == facts(to)? {
+    let (own, other) = (from.metadata()?, to.metadata()?);
+    // A device can have no end.
+    if !own.is_file() || (own.dev(), own.ino()) == (other.dev(), other.ino()) {
         return Err(ErrorKind::Other.into());
     }
     let mut buffer = vec![0; codec::MAX_BODY];

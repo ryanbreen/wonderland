@@ -1,8 +1,8 @@
 //! Paths of the server, and the patterns that name them.
-use crate::{Result, Server};
+use crate::{say, shown, stop, Result, Server};
 use bu_collate::Collation;
 use bu_glob::{is_active, Paths, Pattern, Rules, Text};
-use bu_ssh::sftp::{Attributes, Error};
+use bu_ssh::sftp::{Attributes, Entry, Error, MISSING};
 use std::{path::PathBuf, rc::Rc};
 
 /// A path below a folder, or the path itself if it is absolute.
@@ -65,21 +65,42 @@ pub fn known(server: &mut Server, path: &[u8], follow: bool) -> Result<Option<At
 pub fn is_folder(server: &mut Server, path: &[u8]) -> Result<bool> {
     Ok(known(server, path, true)?.is_some_and(|known| known.is_dir()))
 }
-/// The entries of a folder, but for its own two names, or why there are none.
+/// How a server has to call a folder.
+fn named(path: &[u8]) -> &[u8] {
+    if path.is_empty() {
+        return b".";
+    }
+    path
+}
+/// The most that the entries of a folder can take in memory: a server can name more and more.
+const MOST: usize = 512 << 20;
+/// The entries of a folder, or why there are none.
 pub fn entries(
     server: &mut Server,
     path: &[u8],
-) -> Result<std::result::Result<Vec<bu_ssh::sftp::Entry>, &'static str>> {
-    let named = if path.is_empty() { b"." } else { path };
-    let handle = match server.open_dir(named) {
+) -> Result<std::result::Result<Vec<Entry>, &'static str>> {
+    let handle = match server.open_dir(named(path)) {
         Ok(handle) => handle,
         Err(error) => return Ok(Err(crate::why(error)?)),
     };
     let mut all = Vec::new();
+    let mut size = 0;
     let result = loop {
+        if stop::interrupted() {
+            break Err("interrupted");
+        }
         match server.entries(&handle) {
             Ok(some) if some.is_empty() => break Ok(()),
-            Ok(some) => all.extend(some),
+            Ok(some) => {
+                let sizes = some
+                    .iter()
+                    .map(|one| size_of::<Entry>() + one.name.len() + one.long.len());
+                size += sizes.sum::<usize>();
+                if size > MOST {
+                    break Err("the folder has too many files");
+                }
+                all.extend(some);
+            }
             Err(error) => break Err(crate::why(error)?),
         }
     };
@@ -88,8 +109,9 @@ pub fn entries(
     }
     Ok(result.map(|()| all))
 }
-/// The files of the server that a pattern below a folder names, sorted by their bytes.
-pub fn find(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<Vec<Vec<u8>>> {
+/// The files of the server that a pattern below a folder names, sorted by their bytes. False says
+/// that there can be more, because a folder could not be read, and that this has been told.
+pub fn find(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<(Vec<Vec<u8>>, bool)> {
     let start = match pattern.bytes().first() {
         Some(b'/') => Vec::new(),
         _ => folder.to_vec(),
@@ -97,7 +119,11 @@ pub fn find(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<Vec<Ve
     // Paths, and the place in the pattern that each has reached.
     let mut open = vec![(start, 0)];
     let mut found = Vec::new();
+    let mut whole = true;
     while let Some((path, at)) = open.pop() {
+        if stop::interrupted() {
+            return Ok((found, false));
+        }
         let bytes = pattern.bytes();
         let part = |from: usize| {
             let end = bytes[from..].iter().position(|b| *b == b'/');
@@ -120,8 +146,16 @@ pub fn find(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<Vec<Ve
                 0 => join(&path, bytes),
                 _ => [&path[..], &bytes[at..]].concat(),
             };
-            if known(server, &path, false)?.is_some() {
-                found.push(path);
+            match server.stat(&path, false) {
+                Ok(_) => found.push(path),
+                Err(Error::Status(MISSING)) => {}
+                // Whoever uses the path learns why.
+                Err(Error::Status(_)) if at == 0 => found.push(path),
+                Err(error) => {
+                    let why = crate::why(error)?;
+                    say(&format!("remote stat(\"{}\"): {why}", shown(&path)));
+                    whole = false;
+                }
             }
             continue;
         };
@@ -131,20 +165,39 @@ pub fn find(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<Vec<Ve
         };
         let own = Pattern::new(&pattern.range(magic.clone()), rules(), &collation);
         let hidden = bytes[magic.start] == b'.';
-        for entry in entries(server, &path)?.unwrap_or_default() {
+        let entries = match entries(server, &path)? {
+            Ok(entries) => entries,
+            Err(why) => {
+                // A file, or nothing at all, has no names to miss.
+                let folder = match server.stat(named(&path), true) {
+                    Ok(known) => known.mode.is_none() || known.is_dir(),
+                    Err(Error::Status(code)) => code != MISSING,
+                    Err(Error::Ssh(error)) => return Err(error.into()),
+                };
+                if folder {
+                    say(&format!("remote readdir(\"{}\"): {why}", shown(&path)));
+                    whole = false;
+                }
+                continue;
+            }
+        };
+        let last = magic.end == bytes.len();
+        for entry in entries {
             let fits = is_name(&entry.name) && own.matches(&entry.name);
             if !fits || (entry.name.starts_with(b".") && !hidden) {
                 continue;
             }
             let path = join(&path, &entry.name);
-            match magic.end == bytes.len() {
-                true => found.push(path),
-                false => open.push((path, magic.end)),
+            let known = entry.attributes;
+            if last {
+                found.push(path);
+            } else if known.mode.is_none() || known.is_dir() || known.is_link() {
+                open.push((path, magic.end));
             }
         }
     }
     found.sort_unstable();
-    Ok(found)
+    Ok((found, whole))
 }
 
 #[test]

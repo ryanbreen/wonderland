@@ -230,6 +230,9 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
 - **`IdentityAgent`**\
   The socket of the agent, `SSH_AUTH_SOCK`, a variable as `$NAME`, or none.
 
+- **`AddKeysToAgent`**\
+  yes: give the agent each key that ssh opens from a file, so that you type its passphrase once. ask: ask before that, by the program of `SSH_ASKPASS`. confirm: the agent asks before each use of the key, and confirm with a time after it lets the agent forget the key after that. A time alone, such as 1h, does only that. It is no otherwise. A certificate stays with its file.
+
 - **`PreferredAuthentications`**\
   What to try, in this order: publickey, keyboard-interactive, and password.
 
@@ -246,7 +249,7 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   How often to ask for a password or a passphrase. It is 3 otherwise.
 
 - **`BatchMode`**\
-  yes: ask nothing. A login that would need an answer fails.
+  yes: ask nothing. A login that would need an answer fails. Only AddKeysToAgent ask still asks, as in the original: leave it out where nobody is there to answer.
 
 ## The session
 
@@ -365,7 +368,7 @@ They count in CertificateFile, ControlPath, IdentityAgent, IdentityFile, Include
 
 ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With another value than no, none, or their usual one, ssh says so and does not connect:
 
-- AddKeysToAgent, CanonicalizeHostname, CheckHostIP, GSSAPIKeyExchange, HostbasedAuthentication, KnownHostsCommand, LogVerbose, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, Tunnel, VerifyHostKeyDNS, and VisualHostKey
+- CanonicalizeHostname, CheckHostIP, GSSAPIKeyExchange, HostbasedAuthentication, KnownHostsCommand, LogVerbose, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, Tunnel, VerifyHostKeyDNS, and VisualHostKey
 - PubkeyAuthentication host-bound. A login never names the key of the host, which the agent needs for keys that `ssh-add -h` limits to some hosts. The original logs in without that when the server does not know such logins, and says nothing.
 - ForwardX11, when DISPLAY has a value
 

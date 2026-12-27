@@ -8,7 +8,7 @@ use bu_sftp::{
     meter::Meter,
     paths, say, shown, stop, why, Result, Server,
 };
-use bu_ssh::sftp::{Attributes, Extra, CREATES, READS, WRITES};
+use bu_ssh::sftp::{Attributes, Error, Extra, CREATES, READS, WRITES};
 use std::{
     env, fs,
     io::{self, Write},
@@ -87,7 +87,8 @@ impl Session {
     /// Do what a line says.
     pub fn run(&mut self, line: &[u8]) -> Result<End> {
         stop::clear();
-        let line = line.trim_ascii();
+        // A blank at the end can be part of a name, with a \ in front.
+        let line = line.trim_ascii_start();
         let end = |fine| Ok(if fine { End::Fine } else { End::Failed });
         if let Some(command) = line.strip_prefix(b"!") {
             return end(shell(command));
@@ -270,11 +271,10 @@ impl Session {
         pattern: &Text,
         mut act: impl FnMut(&mut Self, &[u8]) -> Result<bool>,
     ) -> Result<bool> {
-        let mut found = paths::find(&mut self.server, &self.here, pattern)?;
-        if found.is_empty() {
+        let (mut found, mut fine) = paths::find(&mut self.server, &self.here, pattern)?;
+        if fine && found.is_empty() {
             found.push(self.at(pattern));
         }
-        let mut fine = true;
         for path in found {
             if stop::interrupted() {
                 return Ok(false);
@@ -388,7 +388,7 @@ impl Session {
         if done.is_ok() {
             done = self.server.known(&from, &old).and_then(|(known, _)| {
                 let size = Attributes {
-                    size: known.size,
+                    size: Some(known.size.ok_or(Error::Status(8))?),
                     ..Attributes::default()
                 };
                 self.server.set_open(&to, &size)
@@ -405,9 +405,11 @@ impl Session {
 
     /// Copy what a pattern names to this computer.
     pub fn get(&mut self, from: &Text, to: Option<&[u8]>, how: How) -> Result<bool> {
-        let found = paths::find(&mut self.server, &self.here, from)?;
+        let (found, mut fine) = paths::find(&mut self.server, &self.here, from)?;
         if found.is_empty() {
-            say(&format!("File \"{}\" not found.", shown(&self.at(from))));
+            if fine {
+                say(&format!("File \"{}\" not found.", shown(&self.at(from))));
+            }
             return Ok(false);
         }
         let to = to.map(path);
@@ -419,7 +421,6 @@ impl Session {
             ));
             return Ok(false);
         }
-        let mut fine = true;
         for from in found {
             if stop::interrupted() {
                 return Ok(false);
@@ -499,7 +500,7 @@ impl Session {
             };
             fine &= match is_folder && how.recurses {
                 true => copy.put_tree(&mut self.server, &own, &to, 0)?,
-                false => copy.put(&mut self.server, &own, &to)?,
+                false => copy.put(&mut self.server, &own, &to, false)?,
             };
         }
         Ok(fine)

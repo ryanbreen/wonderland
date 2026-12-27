@@ -1,7 +1,7 @@
 //! Copy files and folders from a server, to it, and from one to another.
 use crate::{did, local, meter::Meter, paths, say, shown, stop, tells, why, Lost, Result, Server};
 use bu_diag::file_error;
-use bu_ssh::sftp::{Attributes, Download, Error, Extra, Upload, CREATES, EMPTIES, WRITES};
+use bu_ssh::sftp::{Attributes, Download, Error, Extra, Upload, CREATES, EMPTIES, MISSING, WRITES};
 use std::{
     fs::{self, DirBuilder, File, FileTimes, OpenOptions, Permissions},
     io::{self, Read, Seek, SeekFrom, Write},
@@ -34,6 +34,10 @@ const DEEP: usize = 64;
 /// The rights that a copy can have. A program that runs with the rights of its owner is not one
 /// once someone else owns the copy.
 const RIGHTS: u32 = 0o777;
+/// Those of a folder. In one that everybody can write to, nobody removes the files of others.
+const FOLDER: u32 = 0o1777;
+/// What this program needs in a folder that it fills.
+const OWN: u32 = 0o700;
 
 type Halves<'a> = (Download<'a, crate::pipe::Pipe>, Attributes);
 
@@ -48,14 +52,62 @@ fn times(known: &Attributes) -> Option<FileTimes> {
     let times = FileTimes::new().set_accessed(time(accessed));
     Some(times.set_modified(time(modified)))
 }
-/// What the server is to know of a file of this computer.
-fn kept(status: &fs::Metadata) -> Attributes {
+/// What is known of a file of this computer, in the words of a server.
+fn facts(status: &fs::Metadata) -> Attributes {
     let time = |time: i64| u32::try_from(time.max(0)).unwrap_or(u32::MAX);
     Attributes {
-        mode: Some(status.mode() & RIGHTS),
+        size: Some(status.len()),
+        mode: Some(status.mode()),
         times: Some((time(status.atime()), time(status.mtime()))),
         ..Attributes::default()
     }
+}
+/// What the server is to know of a file of this computer.
+fn kept(status: &fs::Metadata) -> Attributes {
+    let rights = if status.is_dir() { FOLDER } else { RIGHTS };
+    Attributes {
+        size: None,
+        mode: Some(status.mode() & rights),
+        ..facts(status)
+    }
+}
+/// Whether a file of the other side can be this very one, when the server runs on this computer or
+/// shares its files: it has the same size and time then. `own` is what was known of the one before
+/// and after a look at the other, because a file can grow.
+fn can_be(own: [&Attributes; 2], other: &Attributes) -> bool {
+    let within = |[low, high]: [Option<u64>; 2], other: Option<u64>| match (low, other, high) {
+        (Some(low), Some(other), Some(high)) => (low..=high).contains(&other),
+        _ => true,
+    };
+    let time = |of: &Attributes| of.times.map(|(_, modified)| modified.into());
+    is_file(other)
+        && within(own.map(|own| own.size), other.size)
+        && within(own.map(time), time(other))
+}
+/// The rights of a new folder without those that were there only until its files were, if there are
+/// such. umask has taken its part of `now` already.
+fn less(now: u32, wanted: u32) -> Option<u32> {
+    let added = OWN & !wanted;
+    (added != 0).then_some(now & 0o7777 & !added)
+}
+/// What comes after the last byte of a file at a server.
+fn seal(
+    upload: &mut Upload<'_, crate::pipe::Pipe>,
+    trims: bool,
+    kept: Option<Attributes>,
+    syncs: bool,
+) -> bu_ssh::sftp::Result<()> {
+    // The size comes first, because to set it changes the time.
+    if trims {
+        upload.trim()?;
+    }
+    if let Some(kept) = kept {
+        upload.set(&kept)?;
+    }
+    if syncs {
+        upload.sync()?;
+    }
+    Ok(())
 }
 /// The result of the server's side, when this side can have failed too: the server's answers are
 /// waited for in both cases.
@@ -116,8 +168,9 @@ impl Copy<'_> {
             return Ok(false);
         }
         let mut from = 0;
+        let there = fs::metadata(to).ok();
         if self.how.resumes {
-            from = fs::metadata(to).map_or(0, |status| status.len());
+            from = there.as_ref().map_or(0, fs::Metadata::len);
             if known.size.is_some_and(|size| from > size) {
                 let to = local(to);
                 say(&format!(
@@ -132,15 +185,19 @@ impl Copy<'_> {
                 return Ok(true);
             }
         }
+        let before = known;
         let Some((mut file, known)) = self.look(server, path, from)? else {
             return Ok(false);
         };
+        // To empty the copy would empty the file too, if both are one.
+        let same = there.is_some_and(|own| can_be([&before, &known], &facts(&own)));
+        let trims = self.how.trims || same;
         let mode = known.mode.unwrap_or(0o666) & RIGHTS;
         let mut options = OpenOptions::new();
         // The copy has to be written, whatever the rights of the file are.
         options.write(true).create(true).mode(mode | 0o200);
         let made = options
-            .truncate(!self.how.resumes && !self.how.trims)
+            .truncate(!self.how.resumes && !trims)
             .open(to)
             .and_then(|mut own| own.seek(SeekFrom::Start(from)).map(|_| own));
         let mut own = match made {
@@ -165,12 +222,14 @@ impl Copy<'_> {
             return Ok(false);
         }
         let mut finish = || -> io::Result<()> {
-            if self.how.trims && own.metadata()?.is_file() {
+            if trims && own.metadata()?.is_file() {
                 let end = own.stream_position()?;
                 own.set_len(end)?;
             }
             if self.how.keeps {
-                own.set_permissions(Permissions::from_mode(mode))?;
+                if known.mode.is_some() {
+                    own.set_permissions(Permissions::from_mode(mode))?;
+                }
                 if let Some(times) = times(&known) {
                     own.set_times(times)?;
                 }
@@ -252,11 +311,12 @@ impl Copy<'_> {
                 return Ok(false);
             }
         };
-        let mode = known.mode.unwrap_or(0o777) & RIGHTS;
-        if let Err(error) = DirBuilder::new().mode(mode | 0o700).create(to) {
+        let mode = known.mode.unwrap_or(0o777) & FOLDER;
+        let made = DirBuilder::new().mode(mode | OWN).create(to);
+        if let Err(error) = &made {
             // One that is there already gets the files.
             if !(error.kind() == io::ErrorKind::AlreadyExists && to.is_dir()) {
-                say(&format!("mkdir {}: {}", local(to), file_error(&error)));
+                say(&format!("mkdir {}: {}", local(to), file_error(error)));
                 return Ok(false);
             }
         }
@@ -310,8 +370,17 @@ impl Copy<'_> {
                 finish = File::open(to).and_then(|own| own.set_times(times));
             }
         }
-        if self.how.keeps || mode & 0o700 != 0o700 {
-            finish = finish.and(fs::set_permissions(to, Permissions::from_mode(mode)));
+        // Without -p, a folder that was there keeps its rights, whatever the server says of its own.
+        let rights = match self.how.keeps {
+            true => known.mode.map(|_| mode),
+            false if made.is_ok() => {
+                let now = fs::metadata(to);
+                now.ok().and_then(|now| less(now.mode(), mode))
+            }
+            false => None,
+        };
+        if let Some(rights) = rights {
+            finish = finish.and(fs::set_permissions(to, Permissions::from_mode(rights)));
         }
         if let Err(error) = finish {
             say(&format!("local \"{}\": {}", local(to), file_error(&error)));
@@ -320,8 +389,15 @@ impl Copy<'_> {
         Ok(fine)
     }
 
-    /// Copy one file to a server.
-    pub fn put(&mut self, server: &mut Server, own: &Path, path: &[u8]) -> Result<bool> {
+    /// Copy one file to a server. `fresh` says that nothing can be there, because this program made
+    /// the folder.
+    pub fn put(
+        &mut self,
+        server: &mut Server,
+        own: &Path,
+        path: &[u8],
+        fresh: bool,
+    ) -> Result<bool> {
         let failed = |what: &str, error: &io::Error| {
             say(&format!("{what} \"{}\": {}", local(own), file_error(error)));
         };
@@ -349,9 +425,20 @@ impl Copy<'_> {
         }
         let mut from = 0;
         if self.how.resumes {
-            // Without a file there, all of it is left to copy.
-            let known = paths::known(server, path, true)?;
-            from = known.and_then(|known| known.size).unwrap_or(0);
+            let known = match server.stat(path, true) {
+                // Without a file there, all of it is left to copy.
+                Err(Error::Status(MISSING)) => Ok(Some(0)),
+                known => known.map(|known| known.size),
+            };
+            let what = || format!("stat remote \"{}\"", shown(path));
+            from = match did(known, what)? {
+                Some(Some(size)) => size,
+                Some(None) => {
+                    say(&format!("{}: the server tells no size", what()));
+                    return Ok(false);
+                }
+                None => return Ok(false),
+            };
             if from > 0 && from >= status.len() {
                 say(&format!(
                     "resume \"{}\": destination file same size or larger",
@@ -364,8 +451,21 @@ impl Copy<'_> {
                 return Ok(false);
             }
         }
-        let keeps = self.how.resumes || self.how.trims;
-        let how = WRITES | CREATES | if keeps { 0 } else { EMPTIES };
+        // To empty a file that is this very one would lose it.
+        let trims = if fresh || self.how.resumes || self.how.trims {
+            self.how.trims && !fresh
+        } else {
+            match server.stat(path, true) {
+                Ok(there) => {
+                    let now = file.metadata().unwrap_or_else(|_| status.clone());
+                    can_be([&facts(&status), &facts(&now)], &there)
+                }
+                Err(Error::Status(code)) => code != MISSING,
+                Err(Error::Ssh(error)) => return Err(error.into()),
+            }
+        };
+        let empties = !(self.how.resumes || trims);
+        let how = WRITES | CREATES | if empties { EMPTIES } else { 0 };
         let opened = server.open(path, how, Some(status.mode() & RIGHTS));
         let Some(handle) = did(opened, || format!("dest open \"{}\"", shown(path)))? else {
             return Ok(false);
@@ -397,16 +497,11 @@ impl Copy<'_> {
                 }
             }
         };
-        // The size comes first, because to set it changes the time.
-        if fine && self.how.trims && sent.is_ok() {
-            upload.trim()?;
-        }
-        if fine && self.how.keeps && sent.is_ok() {
-            upload.set(&kept(&status))?;
-        }
-        if fine && syncs && sent.is_ok() {
-            upload.sync()?;
-        }
+        let kept = self.how.keeps.then(|| kept(&status));
+        let sent = sent.and_then(|()| match fine {
+            true => seal(&mut upload, trims, kept, syncs),
+            false => Ok(()),
+        });
         let what = || format!("write remote \"{}\"", shown(path));
         match finish(fine, sent, upload, what, self.meter)? {
             Some(true) => Ok(true),
@@ -440,8 +535,10 @@ impl Copy<'_> {
         if tells() {
             print(&format!("Entering {}", local(own)));
         }
-        let mode = status.mode() & RIGHTS;
-        if let Err(error) = server.make_dir(path, mode | 0o700) {
+        let mode = status.mode() & FOLDER;
+        let mut made = true;
+        if let Err(error) = server.make_dir(path, mode | OWN) {
+            made = false;
             let why = why(error)?;
             // One that is there already gets the files.
             if !paths::is_folder(server, path)? {
@@ -480,30 +577,24 @@ impl Copy<'_> {
             fine &= if status.is_dir() {
                 self.put_tree(server, &from, &to, deep + 1)?
             } else if status.is_file() {
-                self.put(server, &from, &to)?
+                self.put(server, &from, &to, made)?
             } else {
                 say(&format!("{}: not a regular file", local(&from)));
                 status.is_symlink()
             };
         }
-        let mut set = kept(&status);
-        if !self.how.keeps {
-            set.times = None;
-        }
-        if self.how.keeps || mode & 0o700 != 0o700 {
-            let what = || format!("remote setstat \"{}\"", shown(path));
-            fine &= did(server.set(path, &set), what)?.is_some();
-        }
-        Ok(fine)
+        let set = self.how.keeps.then(|| kept(&status));
+        Ok(shut(server, path, set, made.then_some(mode))? && fine)
     }
 
-    /// Copy one file from one server to another.
+    /// Copy one file from one server to another. `fresh` is that of `put`.
     pub fn pass(
         &mut self,
         one: &mut Server,
         path: &[u8],
         two: &mut Server,
         to: &[u8],
+        fresh: bool,
     ) -> Result<bool> {
         let Some(known) = did(one.stat(path, true), || {
             format!("stat remote \"{}\"", shown(path))
@@ -547,17 +638,15 @@ impl Copy<'_> {
                 }
             }
         };
-        if fine && sent.is_ok() {
-            upload.trim()?;
-        }
-        if fine && self.how.keeps && sent.is_ok() {
-            let kept = Attributes {
-                mode,
-                times: known.times,
-                ..Attributes::default()
-            };
-            upload.set(&kept)?;
-        }
+        let kept = self.how.keeps.then_some(Attributes {
+            mode,
+            times: known.times,
+            ..Attributes::default()
+        });
+        let sent = sent.and_then(|()| match fine {
+            true => seal(&mut upload, !fresh, kept, false),
+            false => Ok(()),
+        });
         let what = || format!("write remote \"{}\"", shown(to));
         let fine = match finish(fine, sent, upload, what, self.meter)? {
             Some(true) => true,
@@ -591,8 +680,10 @@ impl Copy<'_> {
                 return Ok(false);
             }
         };
-        let mode = known.mode.unwrap_or(0o777) & RIGHTS;
-        if let Err(error) = two.make_dir(to, mode | 0o700) {
+        let mode = known.mode.unwrap_or(0o777) & FOLDER;
+        let mut made = true;
+        if let Err(error) = two.make_dir(to, mode | OWN) {
+            made = false;
             let why = why(error)?;
             if !paths::is_folder(two, to)? {
                 say(&format!("remote mkdir \"{}\": {why}", shown(to)));
@@ -621,20 +712,42 @@ impl Copy<'_> {
             };
             fine &= match known.is_dir() {
                 true => self.pass_tree(one, &from, two, &to, deep + 1)?,
-                false => self.pass(one, &from, two, &to)?,
+                false => self.pass(one, &from, two, &to, made)?,
             };
         }
-        if self.how.keeps || mode & 0o700 != 0o700 {
-            let set = Attributes {
-                mode: Some(mode),
-                times: known.times.filter(|_| self.how.keeps),
-                ..Attributes::default()
-            };
-            let what = || format!("remote setstat \"{}\"", shown(to));
-            fine &= did(two.set(to, &set), what)?.is_some();
-        }
-        Ok(fine)
+        let set = self.how.keeps.then_some(Attributes {
+            mode: known.mode.map(|_| mode),
+            times: known.times,
+            ..Attributes::default()
+        });
+        Ok(shut(two, to, set, made.then_some(mode))? && fine)
     }
+}
+/// Give a folder of a server what -p keeps. Without that, only one that this program made, with
+/// these rights, changes: it loses those that were there for its files.
+fn shut(
+    server: &mut Server,
+    path: &[u8],
+    kept: Option<Attributes>,
+    made: Option<u32>,
+) -> Result<bool> {
+    let set = match (kept, made) {
+        (Some(kept), _) => kept,
+        (None, Some(wanted)) if wanted & OWN != OWN => {
+            // The server's umask is known by what it left.
+            let now = paths::known(server, path, true)?.and_then(|now| now.mode);
+            let Some(mode) = now.and_then(|now| less(now, wanted)) else {
+                return Ok(true);
+            };
+            Attributes {
+                mode: Some(mode),
+                ..Attributes::default()
+            }
+        }
+        _ => return Ok(true),
+    };
+    let what = || format!("remote setstat \"{}\"", shown(path));
+    Ok(did(server.set(path, &set), what)?.is_some())
 }
 /// Whether nothing of an earlier file can be left behind the copy, though the server did not cut
 /// it off: a device has no size.

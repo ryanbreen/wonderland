@@ -129,6 +129,11 @@ pub fn read(words: &[Vec<u8>], user: &str) -> Result<Task, (String, u8)> {
             b'e' => standard = true,
             b'R' => terms.reads_only = true,
             b'd' => terms.start = Some(folder(one.value, user).map_err(|why| (why, 255))?),
+            // A second list in the place of the first one would allow what that refused.
+            b'P' | b'p' if given.iter().filter(|own| own.letter == one.letter).count() > 1 => {
+                let letter = char::from(one.letter);
+                return Err((format!("-{letter} can be given only once"), 255));
+            }
             b'P' => terms.denied = names()?,
             b'p' => terms.allowed = Some(names()?),
             b'Q' if one.value == b"requests" => lists = true,
