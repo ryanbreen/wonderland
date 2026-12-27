@@ -100,7 +100,7 @@ impl Shell {
     }
 
     /// Tell of an error that no code took. In a script it is the end.
-    fn failed(&self, vm: &mut Vm, error: Value) -> Res<()> {
+    pub fn failed(&self, vm: &mut Vm, error: Value) -> Res<()> {
         if error == Value::Empty {
             return Err(error);
         }
@@ -115,7 +115,9 @@ impl Shell {
 
     /// Do what is due, without a wait. The result says whether there was something.
     pub fn turn(&self, vm: &mut Vm) -> Res<bool> {
+        self.run_traps(vm)?;
         vm.run_jobs()?;
+        self.end_trap(vm);
         let runs = self.runs.borrow().clone();
         let mut news = false;
         for run in runs.iter().filter(|run| run.is_done()) {
@@ -124,6 +126,9 @@ impl Shell {
                 news = true;
             } else if run.number.get() == 0 {
                 self.forget(run);
+            } else if self.with_job(run, |_| ()).is_none() {
+                // The list had no room for it any more.
+                self.runs.borrow_mut().retain(|own| !Rc::ptr_eq(own, run));
             }
         }
         news |= self.run_timer(vm)?;
@@ -132,6 +137,20 @@ impl Shell {
             self.failed(vm, error)?;
         }
         Ok(news)
+    }
+
+    /// Forget what the script waits for, because it is over: only its trap for the end still runs.
+    pub fn leave_behind(&self, vm: &mut Vm) {
+        for timer in self.timers.take() {
+            release(vm, timer);
+        }
+        for run in &*self.runs.borrow() {
+            if let Some(handle) = run.promise.take() {
+                vm.release(handle);
+            }
+            run.let_go();
+        }
+        vm.forget_jobs();
     }
 
     /// Let things go on until a promise settles, or until nothing is left that could happen.
@@ -166,7 +185,8 @@ impl Shell {
             // A program in the background still has to get its input.
             let feeds = self.runs.borrow().iter().any(|run| {
                 let running = self.state(run) == State::Running;
-                running && run.has_feed() && run.number.get() == 0
+                let ours = run.number.get() == 0 || !self.interactive.get();
+                running && run.has_feed() && ours
             });
             if waited.is_empty() && next.is_none() && !feeds {
                 return Ok(());

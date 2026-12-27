@@ -329,6 +329,17 @@ impl Vm {
             format_args!("module {module} {what} {name}"),
         )
     }
+    /// The value that an export of a module has now.
+    pub(crate) fn export_value(&mut self, namespace: Value, name: StrId) -> Res {
+        let known = |module: &Module| module.namespace == namespace;
+        let (Some(no), Value::Obj(o)) = (self.modules.list.iter().position(known), namespace)
+        else {
+            return Ok(Value::Undefined);
+        };
+        self.resolve_or_throw(no, name)?;
+        let key = self.heap.key_of(name);
+        self.get(o, key)
+    }
     fn resolve_export(&self, no: No, name: StrId, seen: &mut Vec<(No, StrId)>) -> Resolved {
         if seen.contains(&(no, name)) {
             return Resolved::Nothing;

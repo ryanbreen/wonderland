@@ -9,7 +9,7 @@ description = "Placeholder. A build for Breenix takes the real library from a Br
 # The oldest Breenix commit whose kernel and libbreenix have what the commands use.
 # `bdev sync-userland` stops at an older machine.
 [package.metadata]
-breenix = "3c6a2afd9fee43311fe7e909d6619b1f30cfa555"
+breenix = "728a4e2f1ce434381c9800152420a7d963f5adc4"
 
 [workspace]
 

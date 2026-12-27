@@ -1,0 +1,10 @@
+echo before
+if (x) {
+  const y = = 2;
+  mkdir bad
+}
+const f = () => {
+  let a = ;
+  mkdir bad
+}
+echo bad*

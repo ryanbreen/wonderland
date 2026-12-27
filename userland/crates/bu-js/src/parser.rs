@@ -28,6 +28,8 @@ pub struct Ctx {
     /// `in` is not an operator, as in the head of a `for`.
     pub no_in: bool,
     pub module: bool,
+    /// A line of a prompt, in which `import` is a statement that waits for the module.
+    pub line: bool,
 }
 
 struct Label {
@@ -332,22 +334,22 @@ impl<'h> Parser<'h> {
                 }
                 names::r#const => return self.lexical(DeclKind::Const),
                 names::r#let if self.starts_let()? => return self.lexical(DeclKind::Let),
-                names::import if self.at_top() => {
+                names::import if self.at_top(self.ctx.module || self.ctx.line) => {
                     let next = self.peek()?.tok;
                     if next != Tok::P(P::LParen) && next != Tok::P(P::Dot) {
                         return self.import();
                     }
                 }
-                names::export if self.at_top() => return self.export(),
+                names::export if self.at_top(self.ctx.module) => return self.export(),
                 _ => {}
             }
         }
         self.statement()
     }
-    /// Whether this is no statement inside another, or in a function, of a module.
-    fn at_top(&self) -> bool {
+    /// Whether this is no statement inside another, or in a function, of such a text.
+    fn at_top(&self, known: bool) -> bool {
         let ctx = &self.ctx;
-        ctx.module && self.depth == 0 && !ctx.returns && !ctx.no_arguments
+        known && self.depth == 0 && !ctx.returns && !ctx.no_arguments
     }
     /// Whether the token can be a label, which `arguments` always can.
     fn is_label(&self) -> bool {
@@ -931,10 +933,13 @@ impl<'h> Parser<'h> {
         }
         let request = self.request()?;
         self.semicolon()?;
-        Ok(Stmt {
-            pos,
-            kind: St::Import(Box::new(Import { request, names })),
-        })
+        let kind = if self.ctx.line {
+            self.note_await()?;
+            St::ImportNow(await_import(request, pos), names)
+        } else {
+            St::Import(Box::new(Import { request, names }))
+        };
+        Ok(Stmt { pos, kind })
     }
     fn export(&mut self) -> Parsed<Stmt> {
         let pos = self.tok.start;
@@ -2854,6 +2859,20 @@ enum Op {
     Bin(BinOp),
     Log(LogOp),
 }
+/// `await import(specifier, { with: { ... } })`, for an import in a line of a prompt.
+fn await_import(request: Request, pos: u32) -> Expr {
+    let at = |kind: Ex| Expr { pos, kind };
+    let pair = |name: StrId, value: Expr| Prop::Value(PropKey::Name(name), value);
+    let list = request.attributes.into_iter();
+    let list: Vec<_> = list.map(|(name, v)| pair(name, at(Ex::Str(v)))).collect();
+    let options = (!list.is_empty()).then(|| {
+        let with = at(Ex::Object(list));
+        Box::new(at(Ex::Object(vec![pair(names::with, with)])))
+    });
+    let specifier = Box::new(at(Ex::Str(request.specifier)));
+    at(Ex::Await(Box::new(at(Ex::Import(specifier, options)))))
+}
+
 fn assign_op(p: P) -> Option<AssignOp> {
     Some(match p {
         P::AddAssign => AssignOp::Bin(BinOp::Add),

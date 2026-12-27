@@ -4,10 +4,10 @@
 
 Serve files over HTTP, and give requests to other servers.
 
-Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [73 test cases](../../userland/nginx/suite).
+Compared with **nginx 1.26.3**, the version in Debian 13, in 73 of its [74 test cases](../../userland/nginx/suite).
 
 > [!NOTE]
-> **What's missing:** HTTP/3, HTTPS to the servers behind it, FastCGI, and caches. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
+> **What's missing:** HTTP/3, FastCGI, and caches. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. The workers have few rights, no path leads out of a root with .., and what clients send cannot begin a line in a log or a header.
@@ -149,15 +149,15 @@ The last two are directories for bodies that are too large for memory, and the s
 
 ## Limits
 
-nginx serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to other servers over plain HTTP/1.1 and 1.0. HTTP/3, HTTPS to other servers, FastCGI, caches, mail, and other streams are missing. [nginx.conf(5)](nginx.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
+nginx serves files and fixed answers over HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to other servers over HTTP/1.1 and 1.0, plain or with TLS. HTTP/3, FastCGI, caches, mail, and other streams are missing. [nginx.conf(5)](nginx.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
 
 The Server field and the pages for errors name this program and its own version, as in nginx/0.1.0 (Wonderland), and `$nginx_version` has that version, too. None of them says 1.26.3, the version whose behavior it follows.
 
 The server cannot be replaced by a new program while it runs: it only logs USR2. The log names the process that sent a signal only where the system tells it.
 
-Workers have names of their own in the list of processes on Linux only. They never write a core file on Linux, because they gave up the rights of root, so `worker_rlimit_core` matters only to a server that another user started. Where a server has a private key, neither the master nor a worker writes one on any system, no other process of the same user can look into them on Linux, and `worker_rlimit_core` is ignored with a warning.
+Workers have names of their own in the list of processes on Linux and Breenix only. They never write a core file on Linux, because they gave up the rights of root, so `worker_rlimit_core` matters only to a server that another user started. Where a server has a private key, neither the master nor a worker writes one on any system, and `worker_rlimit_core` is ignored with a warning. On Linux and Breenix, no other process of the same user can look into them either, except for a moment when the master or a worker of a server that root did not start begins: it opens its memory while it looks for the place of its name in the list of processes. A process that looks in then can read the keys, and go on reading. A server that root started never has that moment.
 
-Breenix lacks sendfile(2), `TCP_CORK`, and the calls for TCP Fast Open and deferred accepts. There, files go through the memory of the worker, `tcp_nopush` has no effect, and the parameters deferred and fastopen of listen are refused, as on every system but Linux.
+Only Linux and Breenix have what sendfile, `tcp_nopush`, and the parameters deferred and fastopen of listen need. Elsewhere, files go through the memory of the worker, `tcp_nopush` has no effect, and the two parameters are refused. Breenix takes fastopen, but never uses TCP Fast Open, as Linux does where it is turned off.
 
 A file for the process number that cannot be opened stops the start. The original starts all the same, and exits with status 1.
 

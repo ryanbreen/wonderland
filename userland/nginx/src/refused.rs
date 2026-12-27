@@ -49,12 +49,12 @@ pub const DIRECTIVES: &[&str] = &[
     "proxy_cache_max_range_offset", "proxy_cache_methods", "proxy_cache_min_uses",
     "proxy_cache_path", "proxy_cache_purge", "proxy_cache_revalidate", "proxy_cache_use_stale",
     "proxy_cache_valid", "proxy_no_cache", "proxy_pass_trailers", "proxy_request_dynamic",
-    "proxy_socket_rcvbuf", "proxy_socket_sndbuf", "proxy_ssl_certificate",
-    "proxy_ssl_certificate_cache", "proxy_ssl_certificate_key", "proxy_ssl_ciphers",
-    "proxy_ssl_conf_command", "proxy_ssl_crl", "proxy_ssl_key_log", "proxy_ssl_name",
-    "proxy_ssl_password_file", "proxy_ssl_protocols", "proxy_ssl_server_name",
-    "proxy_ssl_session_reuse", "proxy_ssl_trusted_certificate", "proxy_ssl_verify",
-    "proxy_ssl_verify_depth", "proxy_store_access", "queue", "quic_active_connection_id_limit",
+    "proxy_socket_rcvbuf", "proxy_socket_sndbuf", 
+    "proxy_ssl_certificate_cache",  
+    "proxy_ssl_conf_command",  "proxy_ssl_key_log", 
+      
+      
+     "proxy_store_access", "queue", "quic_active_connection_id_limit",
     "quic_bpf", "quic_gso", "quic_host_key", "quic_retry", "random", "random_index", "read_ahead",
     "real_ip_header", "real_ip_recursive", "referer_hash_bucket_size", "referer_hash_max_size",
     "request_pool_size", "resolver", "resolver_timeout", "scgi_allow_upstream", "scgi_bind",

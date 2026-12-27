@@ -6,6 +6,7 @@ use crate::{
     lex::{End, Source},
     limits::{Requests, Use},
     listen,
+    log::failure,
     log::{Escape, Format, STDERR},
     names::{self, ServerNames},
     read::{duplicate, invalid, Fault, Outcome, Reader, ServerName},
@@ -17,7 +18,7 @@ use crate::{
 };
 use bu_sys::accounts;
 use bu_tls::Version;
-use std::{net::IpAddr, rc::Rc, time::Duration};
+use std::{ffi::OsStr, net::IpAddr, os::unix::ffi::OsStrExt, rc::Rc, time::Duration};
 
 pub use proxy::local_address;
 type Words<'a> = &'a [Vec<u8>];
@@ -357,6 +358,37 @@ table! {
         put(&mut r.said().proxy_next_upstream_tries, name, proxy::number(name, &w[0])?)
     });
     "proxy_next_upstream_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.proxy_next_upstream_timeout);
+    "proxy_ssl_protocols" ALL_PLACES, 1..ANY, Simple(|r, _, w| {
+        let name = "proxy_ssl_protocols";
+        put(&mut r.said().proxy_ssl_protocols, name, protocols(name, w)?)
+    });
+    "proxy_ssl_ciphers" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().proxy_ssl_ciphers, "proxy_ssl_ciphers", Rc::new(w[0].clone()))
+    });
+    "proxy_ssl_name" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let name = Value::parse(&w[0], &mut r.names)?;
+        put(&mut r.said().proxy_ssl_name, "proxy_ssl_name", Some(name))
+    });
+    "proxy_ssl_server_name" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ssl_server_name);
+    "proxy_ssl_session_reuse" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ssl_session_reuse);
+    "proxy_ssl_verify" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ssl_verify);
+    "proxy_ssl_verify_depth" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let name = "proxy_ssl_verify_depth";
+        put(&mut r.said().proxy_ssl_verify_depth, name, proxy::number(name, &w[0])?)
+    });
+    "proxy_ssl_trusted_certificate" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        file(r, "proxy_ssl_trusted_certificate", w, |s| &mut s.proxy_ssl_trusted_certificate)
+    });
+    "proxy_ssl_crl" ALL_PLACES, 1..1, Simple(|r, _, w| file(r, "proxy_ssl_crl", w, |s| &mut s.proxy_ssl_crl));
+    "proxy_ssl_certificate" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        proxy::secret(r, "proxy_ssl_certificate", w, |s| &mut s.proxy_ssl_certificate)
+    });
+    "proxy_ssl_certificate_key" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        proxy::secret(r, "proxy_ssl_certificate_key", w, |s| &mut s.proxy_ssl_certificate_key)
+    });
+    "proxy_ssl_password_file" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        passwords(r, "proxy_ssl_password_file", w, |s| &mut s.proxy_ssl_password_file)
+    });
     "proxy_send_lowat" ALL_PLACES, 1..1, Simple(|r, s, w| {
         units::size(&w[0]).ok_or(invalid("proxy_send_lowat"))?;
         r.warn(s, "\"proxy_send_lowat\" is not supported, ignored");
@@ -370,8 +402,12 @@ table! {
     // TLS.
     "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
     "ssl_certificate_key" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate_key", w, |s| &mut s.ssl_certificate_key));
-    "ssl_password_file" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_password_file", w, |s| &mut s.ssl_password_file));
-    "ssl_protocols" TOP, 1..ANY, Simple(ssl_protocols);
+    "ssl_password_file" TOP, 1..1, Simple(|r, _, w| {
+        passwords(r, "ssl_password_file", w, |s| &mut s.ssl_password_file)
+    });
+    "ssl_protocols" TOP, 1..ANY, Simple(|r, _, w| {
+        put(&mut r.said().ssl_protocols, "ssl_protocols", protocols("ssl_protocols", w)?)
+    });
     "ssl_ciphers" TOP, 1..1, Simple(|r, _, w| {
         put(&mut r.said().ssl_ciphers, "ssl_ciphers", Rc::new(w[0].clone()))
     });
@@ -508,22 +544,39 @@ fn file(
     let path = reader.path(&words[0], true);
     put(slot(reader.said()), name, Some(path))
 }
+/// A file with passwords, which has to be there even if no key needs one.
+fn passwords(
+    reader: &mut Reader<'_>,
+    name: &str,
+    words: Words<'_>,
+    slot: Slot<Option<Vec<u8>>>,
+) -> Outcome {
+    let path = reader.path(&words[0], true);
+    if let Err(error) = std::fs::File::open(OsStr::from_bytes(&path)) {
+        return Err(failure("open()", &path, &error).into());
+    }
+    file(reader, name, words, slot)
+}
+/// Refuse what is no path, but something else with a certificate or a key.
+fn is_file(name: &str, word: &[u8]) -> Result<(), String> {
+    let mut kinds = ["data:", "engine:", "store:"].iter();
+    match kinds.find(|kind| word.starts_with(kind.as_bytes())) {
+        Some(kind) => Err(format!("\"{kind}\" in \"{name}\" is not supported")),
+        None => Ok(()),
+    }
+}
 /// A file with a certificate or a key, of which a server can have several.
 fn secret(reader: &mut Reader<'_>, name: &str, words: Words<'_>, slot: Slot<Paths>) -> Outcome {
     let word = &words[0];
     if word.contains(&b'$') {
         return Err(format!("variables in \"{name}\" are not supported").into());
     }
-    for kind in ["data:", "engine:", "store:"] {
-        if word.starts_with(kind.as_bytes()) {
-            return Err(format!("\"{kind}\" in \"{name}\" is not supported").into());
-        }
-    }
+    is_file(name, word)?;
     // Messages have it as it is written.
     more(slot(reader.said()), word.to_vec())
 }
 /// The versions to take. Those before TLS 1.2 have a name, but no client gets one.
-fn ssl_protocols(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+fn protocols(name: &str, words: Words<'_>) -> Result<Rc<Vec<Version>>, String> {
     let kinds = [
         ("SSLv2", None),
         ("SSLv3", None),
@@ -537,13 +590,9 @@ fn ssl_protocols(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outco
         versions.extend(choice(word, &kinds)?);
     }
     if versions.is_empty() {
-        return Err("\"ssl_protocols\" needs \"TLSv1.2\" or \"TLSv1.3\"".into());
+        return Err(format!("\"{name}\" needs \"TLSv1.2\" or \"TLSv1.3\""));
     }
-    put(
-        &mut reader.said().ssl_protocols,
-        "ssl_protocols",
-        Rc::new(versions),
-    )
+    Ok(Rc::new(versions))
 }
 fn ssl_session_cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let mut cache = Cache::Off;

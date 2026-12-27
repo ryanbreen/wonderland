@@ -187,6 +187,8 @@ pub enum Op {
     Fields(R, R),
     Import(R, R),
     ImportMeta(R),
+    /// What a module exports by that name, which is an error without such an export.
+    GetExport(R, R, u32),
 
     Closure(R, u32),
     /// The function, and the object that it is a method of.

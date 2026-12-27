@@ -93,6 +93,10 @@ impl Identity {
         Ok(Self { chain, key })
     }
 
+    /// The certificate itself, in DER.
+    pub fn certificate(&self) -> &[u8] {
+        self.chain.first().map_or(&[], Vec::as_slice)
+    }
     /// Whether the certificate of its issuer comes with it.
     pub fn has_issuer(&self) -> bool {
         self.chain.len() > 1

@@ -87,6 +87,11 @@ impl Vm {
             State::Rejected => Some(Err(p.result)),
         }
     }
+    /// Whether a value is a promise that has not settled.
+    pub fn is_pending(&self, v: Value) -> bool {
+        let kind = v.obj().map(|o| &self.heap.o(o).kind);
+        matches!(kind, Some(Kind::Promise(p)) if matches!(p.state, State::Pending))
+    }
     /// Run jobs until there are none. Only a script that is over its limits gives an error.
     /// The result of the last script stays.
     pub fn run_jobs(&mut self) -> Res<()> {
@@ -106,6 +111,12 @@ impl Vm {
         }
         self.kept.clear();
         Ok(())
+    }
+    /// Forget what `run_jobs` and `unhandled_rejections` still have, because the script that left
+    /// it is over.
+    pub fn forget_jobs(&mut self) {
+        self.jobs.clear();
+        self.unhandled.clear();
     }
     pub(crate) fn run_job(&mut self, job: Job) -> Res<()> {
         self.kept.clear();

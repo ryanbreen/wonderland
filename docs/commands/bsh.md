@@ -4,12 +4,12 @@
 
 A shell whose language is JavaScript.
 
-A command of our own, with no original. It has [67 test cases](../../userland/bsh/suite).
+A command of our own, with no original. It has [81 test cases](../../userland/bsh/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Command lines](#command-lines) · [Command lines for sh](#command-lines-for-sh) · [Programs](#programs) · [Files and directories](#files-and-directories) · [Values and the session](#values-and-the-session) · [The prompt](#the-prompt) · [Jobs](#jobs) · [Aliases](#aliases) · [Startup files](#startup-files) · [Errors](#errors) · [Exit status](#exit-status) · [Limits](#limits) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Command lines](#command-lines) · [Command lines for sh](#command-lines-for-sh) · [Programs](#programs) · [Files and directories](#files-and-directories) · [Values and the session](#values-and-the-session) · [Traps](#traps) · [The prompt](#the-prompt) · [Jobs](#jobs) · [Aliases](#aliases) · [Startup files](#startup-files) · [Errors](#errors) · [Exit status](#exit-status) · [Limits](#limits) · [Files](#files) · [Related](#related)
 
 ## Examples
 
@@ -39,6 +39,22 @@ Start a script of your own like any other program.
 #!/usr/bin/env bsh
 const [name = "world"] = args;
 print(`Hello, ${name}!`);
+```
+
+Work in a directory of its own, and remove it however the script ends.
+
+```
+const place = exec("mktemp", "-d").stdout.trim();
+trap("EXIT", () => run("rm", "-r", place));
+run("tar", "-xf", args[0], "-C", place);
+```
+
+Keep a copy, and look at the difference after an edit.
+
+```sh
+cp config.json{,.bak}
+vi config.json
+diff config.json{.bak,}
 ```
 
 Define an alias, a variable, and a function in `~/.bshrc`.
@@ -100,6 +116,9 @@ These have the meaning that they have in sh:
 - **`*`**, **`?`**, **`[...]`**, **`~`**\
   Names of files, and the home directory of you or, with a name after it, of someone else.
 
+- **`{a,b}`**, **`{1..5}`**, **`{a..e..2}`**\
+  One word for each part, as in [bash(1)](bash.md): `cp notes.txt{,.bak}` or `mkdir -p src/{lib,bin}`. A `$NAME` right before a brace ends there. Braces that would make more than 1048576 words stay as they are, and so do those in a line that goes to sh.
+
 - **`|`**, **`&&`**, **`||`**, **`;`**, **`&`**\
   Pipelines, lists, and commands in the background.
 
@@ -110,11 +129,29 @@ A line with more of the language of sh, such as `$(date)` or a `NAME=value` befo
 
 `for`, `while`, `if`, and the like are JavaScript if that can read them, or if ( follows and the line does not end in `do` or `then`. All others go to sh, also in one line. A line that starts with `function` is JavaScript too, and so is one that starts with ( or { and has no here-document. If it was meant for sh, it gives an error, and nothing of it runs, also if it has several lines.
 
-The commands of the shell are `alias`, `bg`, `cd`, `exit`, `export`, `fg`, `history`, `jobs`, `kill`, `logout`, `pwd`, `source`, `unalias`, `unset`, and `wait`.
+The commands of the shell are `alias`, `bg`, `cd`, `exit`, `export`, `fg`, `history`, `jobs`, `kill`, `logout`, `pwd`, `source`, `trap`, `ulimit`, `umask`, `unalias`, `unset`, and `wait`. They refuse options that they do not have. These have some:
+
+- **`history -c`**, **`history number`**\
+  Empty the history, or show the newest lines.
+
+- **`jobs -l`**, **`jobs -p`**, **`jobs %1`**\
+  Show the jobs with their process IDs, only the ID that names the group of each, or one job.
+
+- **`kill -s signal`**, **`kill -n number`**, **`kill -signal`**\
+  Choose the signal for a job. Without a job in the line, [kill(1)](kill.md) runs, with all of its options.
+
+- **`umask -p`**, **`umask -S`**, **`umask mode`**\
+  Show the mask of new files as a command, or as what it allows, such as `u=rwx,g=rx,o=rx`, or set it. `umask -S` with a mode sets the mask and shows it. A mode is octal, or symbolic as for [chmod(1)](chmod.md).
+
+- **`ulimit -a`**, **`ulimit [-HS] [-letter] [limit]`**\
+  Show or set the limits of the shell and of what it starts. `-a` shows all of them, each with its letter and its unit. `-S` and `-H` choose the soft and the hard limit. A new limit is for both without one of them. A limit is a number, unlimited, soft, or hard. Without a letter it is `-f`, the size of files.
+
+- **`trap action signal...`**, **`trap - signal...`**, **`trap -p`**, **`trap -l`**\
+  Run a command line when a signal comes, let the signal do its usual again, show the traps, and list the signals. [Traps](#traps) says more.
 
 ## Command lines for sh
 
-With `-c`, which is how [sshd(8)](sshd.md) and [su(1)](su.md) run a command, bsh keeps to what callers expect of a shell. It runs a plain command itself. The line goes to `/bin/sh`, unchanged, if it has any of these outside of quotes: a semicolon, a newline, &, |, \<, >, a parenthesis, \$, a backquote, \*, ?, or \[. It also goes there if it starts with #, \~, or NAME=, has a \$ or a backquote in double quotes, or has a command of sh itself as its first word, such as `exec`, `cd`, or `umask`.
+With `-c`, which is how [sshd(8)](sshd.md) and [su(1)](su.md) run a command, bsh keeps to what callers expect of a shell. It runs a plain command itself. The line goes to `/bin/sh`, unchanged, if it has any of these outside of quotes: a semicolon, a newline, &, |, \<, >, a parenthesis, \$, a backquote, \*, ?, or \[. It also goes there if it starts with #, \~, or NAME=, has a \$ or a backquote in double quotes, has braces that bsh would make words of, or has a command of sh itself as its first word, such as `exec`, `cd`, or `umask`.
 
 Two kinds of line are JavaScript although they have parentheses: a call that starts the line, such as print(1) or `print()`, and the argument of `exit`.
 
@@ -125,7 +162,7 @@ In JavaScript, a program gets its words as they are. No text of a value is ever 
 - **`exec(program, argument..., options)`**\
   Start a program, and take its output. The result is a promise, which gives an object with `exitCode`, `stdout`, `stderr`, and `pid`, and `signal` if one ended the program. An array stands for its elements.
 
-  You need no `await` to use the result: `exec("date").stdout` waits for the program and gives its output. Without a use of the result the program runs on beside the script, except that a line that is only a call of exec waits for it. A script waits for its programs before it ends, unless an error or `exit` ends it.
+  You need no `await` to use the result: `exec("date").stdout` waits for the program and gives its output. Without a use of the result the program runs on beside the script, except that a line that is only a call of exec waits for it. A script waits for its programs before it ends, unless an error or `exit` ends it. Then those that still run get TERM. One in the background goes on.
 
   A program that does not exist gives the exitCode 127, and no error.
 
@@ -187,7 +224,7 @@ The last argument can be an object with these options. Any other name in it is a
 - **`source(file)`**\
   Run a file of JavaScript here, so that its names stay.
 
-`import` and `import()` load modules by a name that starts with ./, ../, or /, from the place of the script that asks. The statement `import` works only in a file. At the prompt, with `-e`, and on standard input it is a syntax error, and only `import()` works.
+`import` and `import()` load modules by a name that starts with ./, ../, or /, from the place of the script that asks. At the prompt, with `-e`, on standard input, and in a file for source, the names that the statement `import` brings are constants with the values that the module has at that time, and `export` is a syntax error.
 
 ## Values and the session
 
@@ -209,6 +246,15 @@ The last argument can be an object with these options. Any other name in it is a
 - **`exit(status)`**\
   End the shell. Without a status it is that of the last command line, so 0 in a script.
 
+- **`umask(mode)`**\
+  Set the mask of new files with a mode as for the command, or with a number, such as 0o27. Without one, give it as text, such as "0022".
+
+- **`ulimit(option, limit)`**\
+  Set a limit, such as `ulimit("-n", 1024)`, with a number, Infinity, or a text. Without one, give the limit: a number, or Infinity.
+
+- **`trap(signal, action)`**\
+  Run a function, or a text as a command line, when a signal comes. [Traps](#traps) says more.
+
 - **`jobs()`**, **`fg(job)`**, **`bg(job)`**\
   The jobs as objects, and one of them in front or in the background.
 
@@ -217,6 +263,20 @@ The last argument can be an object with these options. Any other name in it is a
 
 - **`args`**\
   The arguments of the script.
+
+## Traps
+
+A trap is what to do when a signal comes, or at the end of the shell, whose name is EXIT. Signals have their names in any case, with or without SIG, or their numbers.
+
+A function gets the name of the signal, such as "SIGINT", and one for EXIT gets the exit status. A text is a line, as you would type it. An empty text ignores the signal, also in the programs that start later. A null as the action, or `-` for the command, takes the trap away. With only a signal, `trap()` gives its action, and without that an object with all of them.
+
+A trap runs between two lines or commands, when the script waits for a program or a timer, and while you type. JavaScript that computes for long is not interrupted. A signal that comes while `wait` waits ends the wait, with 128 and the number of the signal, and the program goes on. For `exec`, `run`, and a command in front, the trap runs once the program is over. `$?` is the same after a trap as before.
+
+While a trap runs, its own signal waits until it is over. A trap for CHLD runs when a program that the shell started ends or stops. The programs that end while that trap runs bring it no second time. If its function gives a promise, as `() => exec("make")` does, it runs until that settles. A program that it leaves in the background brings it again.
+
+The trap for EXIT runs once: at the end, after `exit`, after an error, and if HUP, TERM, or `Ctrl-C` ends the shell. The status is then 128 and the number of that signal. The timers, the promises of exec, and the callbacks that the script left are gone by then. An `exit` in it changes the status, except that a signal still ends the shell as that signal. A trap for INT in a script lets it go on after `Ctrl-C`.
+
+Nothing can catch KILL and STOP. ILL, BUS, FPE, and SEGV are refused, because they tell of an error in the shell, and at the prompt so are TSTP, TTIN, and TTOU, which it needs for jobs. A signal that a script was started to ignore, as [nohup(1)](nohup.md) does with HUP, stays ignored. There is no ERR, DEBUG, or RETURN, and no real-time signal, such as RTMIN, SIGRTMIN+1, or 34. bash takes all of these.
 
 ## The prompt
 
@@ -233,7 +293,7 @@ The keys are those of Emacs that [bash(1)](bash.md) has under EDITING THE LINE, 
   Search the lines before, while you type a part of one.
 
 - **`Tab`**\
-  Complete a command, a file, a `$variable`, a \~user, or a name of JavaScript, such as a property after a dot. A second Tab shows what fits.
+  Complete a command, a file, a `$variable`, a \~user, or a name of JavaScript, such as a property after a dot. If a Tab adds nothing, the next one shows what fits.
 
 - **`Ctrl-A`, `Ctrl-E`, `Ctrl-W`, `Ctrl-U`, `Ctrl-K`, `Ctrl-Y`**\
   The start and the end of the line; delete a word, all before the cursor, and all after it; and put back what was deleted.
@@ -241,11 +301,15 @@ The keys are those of Emacs that [bash(1)](bash.md) has under EDITING THE LINE, 
 - **`Ctrl-D`**\
   End the shell, in an empty line.
 
+The first line of a command can bring back lines of the history, as in [bash(1)](bash.md) under HISTORY EXPANSION: `!!` is the last line, `!make` the last that starts with make, `!12` and `!-2` are by number, `!$` is the last word of the last line, and `^old^new` changes the last line. The new line is shown before it runs. With `:p` at its end it is only shown. Single quotes and a backslash keep a ! as it is. In JavaScript a ! stays too: a line such as !done, or one with != in it, is a value if JavaScript can read all of it and `done` is one of its names. But !cd, and ! with the name of any other function that the shell itself gives JavaScript, brings back a line.
+
 The newest 1000 lines are kept in `~/.bsh_history`. Each is added when you enter it, so two sessions do not lose each other's. If that name is there and is not a regular file, such as a link to `/dev/null`, no history is read or kept.
 
 ## Jobs
 
 Each command at the prompt is a job. `Ctrl-C` ends the one in front, and `Ctrl-Z` stops it. `fg` goes on with it, and `bg` does so in the background. Name a job by %1, by %+ for the newest, or by %text for how its command starts. The next prompt tells what became of one. If a job is stopped, `exit` says so, and works the second time.
+
+In scripts and in the lines of standard input, programs in the background are jobs too, and `jobs`, `wait`, and `kill` know them by the same names. No line tells of them there, and `fg` and `bg` need a prompt.
 
 A program that exec started and that you wait for is a job too. If it ended and left one behind that still holds its output, `Ctrl-C` ends the wait.
 
@@ -300,13 +364,19 @@ With `-c` and for lines of standard input it is the status of the last command.
 
 A file and `-e` have JavaScript only, and no command lines. Write exec, run, or pipe there.
 
-There is no umask, ulimit, or trap. Run those in sh, or start bsh from it. A script cannot catch SIGINT.
+A name of JavaScript is no `$NAME` of a command line. Write ``exec`echo\```${name}`\``,` or give the value to a variable with `env`.
 
-The commands of the shell cannot run in the background. In a pipeline, only `alias`, `export`, `history`, `jobs`, and `pwd` can be the first command. Any other gives an error, and nothing of the pipeline runs.
+The commands of the shell cannot run in the background. In a pipeline, only `alias`, `export`, `history`, `jobs`, and `pwd` can be the first command, and `trap`, `ulimit`, and `umask` if they only show something. Any other gives an error, and nothing of the pipeline runs.
 
-A redirection to or from a FIFO makes the shell itself wait until another program opens it.
+A redirection of a command of the shell from or to a FIFO, such as `pwd > fifo`, makes the shell itself wait until another program opens it.
 
-The commands `bind` and `complete` of bash are not there, and neither is the key that opens the line in an editor. Tab completes no options and no arguments that only one command knows. Braces make no words, so `echo a{1,2}` prints a{1,2}, and ! brings back no line of the history: `!!` is the start of JavaScript, and the prompt asks for more.
+A file for the output of a program is emptied only if every redirection before it worked. The file that the option `stderr` names for a whole pipeline is an exception: the shell empties it first.
+
+These commands of bash are not there: `type`, `command` (also `command -v`), `read`, `dirs`, `disown`, `bind`, and `complete` give "command not found", and `set`, `eval`, `exec` with a command, and `pushd` give an error of JavaScript. Use `which("name")` to see where a program is.
+
+What only bash has beyond sh is missing too. A here-string (`cat <<< word`) and process substitution (`diff <(a) <(b)`) give a syntax error of `/bin/sh`, and `[[ a = a ]]` gives one of JavaScript. Write `bash -c` for such a line.
+
+There is no key that opens the line in an editor. Tab completes no options and no arguments that only one command knows. A ! brings nothing back in the later lines of a command, or in several lines that you paste.
 
 `/etc/profile` and `~/.profile` are not read, because they are written for sh.
 

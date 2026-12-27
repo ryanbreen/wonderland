@@ -4,6 +4,7 @@ use crate::{
     listen,
     log::cause,
     names::Match,
+    outward::{self, Outward, Own, Trusted},
     read::{Fault, Ways},
     serve::as_path,
     sessions::{Given, Kept, Memory},
@@ -11,7 +12,7 @@ use crate::{
 use bu_tls::{
     names,
     server::{self, Agreed, Keys, Sessions, TicketKey},
-    Identity, IdentityError, Version,
+    Authorities, Identity, IdentityError, Revocations, Version,
 };
 use std::{collections::HashMap, fs, io, rc::Rc, time::Duration};
 
@@ -75,6 +76,8 @@ pub struct Maker<'a> {
     pub ways: &'a Ways,
     /// The certificates that were read, by the paths of both files.
     pub known: HashMap<[Vec<u8>; 2], Rc<Identity>>,
+    /// What the locations say of the servers behind this one, by all that it depends on.
+    pub outward: HashMap<Vec<Vec<u8>>, Rc<Outward>>,
     pub tell: &'a dyn Fn(Level, &str),
 }
 fn fail<T>(text: String) -> Result<T, Fault> {
@@ -93,64 +96,71 @@ fn read(what: &str, path: &[u8]) -> Result<Vec<u8>, Fault> {
     })
 }
 
+/// Read a certificate and its key. No message has anything of what is in the key.
+pub fn identity(paths: &[Vec<u8>; 2], passwords_file: Option<&[u8]>) -> Result<Identity, Fault> {
+    let [certificate, key] = paths;
+    let chain = read("certificate", certificate)?;
+    let mut secret = read("certificate key", key)?;
+    let mut passwords = Vec::new();
+    if let Some(path) = passwords_file {
+        passwords = read("passwords", path)?;
+    }
+    // Each line has one, and the first that fits counts. An editor may end lines with a
+    // carriage return too.
+    let mut lines = passwords
+        .split_inclusive(|byte| *byte == b'\n')
+        .map(|line| line.strip_suffix(b"\n").unwrap_or(line))
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+    let (name, key) = (text(certificate), text(key));
+    let own = loop {
+        let line = lines.next();
+        let mut is_locked = false;
+        let own = Identity::open(&chain, &secret, &mut || {
+            is_locked = true;
+            line.map(<[u8]>::to_vec)
+        });
+        match own {
+            Err(IdentityError::Key) if is_locked => (),
+            own => break own,
+        }
+    };
+    bu_sys::wipe(&mut secret);
+    let own = own.or_else(|why| match why {
+        IdentityError::Certificate => fail(format!(
+            "cannot load certificate \"{name}\": it has no usable certificate"
+        )),
+        IdentityError::Key => fail(format!(
+            "cannot load certificate key \"{key}\": it has no usable private key"
+        )),
+        IdentityError::Encrypted => fail(format!(
+            "cannot load certificate key \"{key}\": it needs a password, and no line of a \
+             password file fits"
+        )),
+        IdentityError::Mismatch => fail(format!(
+            "cannot load certificate key \"{key}\": it does not belong to the certificate \
+             \"{name}\""
+        )),
+    });
+    bu_sys::wipe(&mut passwords);
+    let own = own?;
+    if own.weak() {
+        return fail(format!(
+            "cannot load certificate \"{name}\": its key is too small"
+        ));
+    }
+    Ok(own)
+}
+
 impl Maker<'_> {
-    /// Read a certificate and its key. No message has anything of what is in the key.
-    fn identity(&mut self, paths: [&[u8]; 2], settings: &Settings) -> Result<Rc<Identity>, Fault> {
-        let paths = paths.map(|path| self.ways.whole(path, true));
+    fn identity(
+        &mut self,
+        paths: [Vec<u8>; 2],
+        passwords: Option<&[u8]>,
+    ) -> Result<Rc<Identity>, Fault> {
         if let Some(own) = self.known.get(&paths) {
             return Ok(Rc::clone(own));
         }
-        let [certificate, key] = &paths;
-        let chain = read("certificate", certificate)?;
-        let mut secret = read("certificate key", key)?;
-        let mut passwords = Vec::new();
-        if let Some(path) = &settings.ssl_password_file {
-            passwords = read("passwords", path)?;
-        }
-        // Each line has one, and the first that fits counts. An editor may end lines with a
-        // carriage return too.
-        let mut lines = passwords
-            .split_inclusive(|byte| *byte == b'\n')
-            .map(|line| line.strip_suffix(b"\n").unwrap_or(line))
-            .map(|line| line.strip_suffix(b"\r").unwrap_or(line));
-        let (name, key) = (text(certificate), text(key));
-        let own = loop {
-            let line = lines.next();
-            let mut is_locked = false;
-            let own = Identity::open(&chain, &secret, &mut || {
-                is_locked = true;
-                line.map(<[u8]>::to_vec)
-            });
-            match own {
-                Err(IdentityError::Key) if is_locked => (),
-                own => break own,
-            }
-        };
-        bu_sys::wipe(&mut secret);
-        let own = own.or_else(|why| match why {
-            IdentityError::Certificate => fail(format!(
-                "cannot load certificate \"{name}\": it has no usable certificate"
-            )),
-            IdentityError::Key => fail(format!(
-                "cannot load certificate key \"{key}\": it has no usable private key"
-            )),
-            IdentityError::Encrypted => fail(format!(
-                "cannot load certificate key \"{key}\": it needs a password, and no line of an \
-                 \"ssl_password_file\" fits"
-            )),
-            IdentityError::Mismatch => fail(format!(
-                "cannot load certificate key \"{key}\": it does not belong to the certificate \
-                 \"{name}\""
-            )),
-        });
-        bu_sys::wipe(&mut passwords);
-        let own = own?;
-        if own.weak() {
-            return fail(format!(
-                "cannot load certificate \"{name}\": its key is too small"
-            ));
-        }
-        let own = Rc::new(own);
+        let own = Rc::new(identity(&paths, passwords)?);
         self.known.insert(paths, Rc::clone(&own));
         Ok(own)
     }
@@ -227,7 +237,8 @@ impl Maker<'_> {
         }
         let mut identities = Vec::new();
         for (certificate, key) in certificates.iter().zip(keys.iter()) {
-            let own = self.identity([certificate, key], settings)?;
+            let paths = [certificate, key].map(|path| self.ways.whole(path, true));
+            let own = self.identity(paths, settings.ssl_password_file.as_deref())?;
             let staple = match identities.is_empty() {
                 true => self.staple(settings, &own)?,
                 false => None,
@@ -266,6 +277,61 @@ impl Maker<'_> {
         };
         secure.site = Some(site);
         Ok(secure)
+    }
+    /// What a location says of TLS to the servers behind it.
+    pub fn outward(&mut self, settings: &Settings) -> Result<Rc<Outward>, Fault> {
+        let key = outward::key(settings);
+        if let Some(own) = self.outward.get(&key) {
+            return Ok(Rc::clone(own));
+        }
+        let list = &settings.proxy_ssl_ciphers;
+        let Some((suites, is_short)) = outward::suites(list) else {
+            let list = text(list);
+            return fail(format!(
+                "SSL_CTX_set_cipher_list(\"{list}\") failed (no cipher match)"
+            ));
+        };
+        let own = match (
+            &settings.proxy_ssl_certificate,
+            &settings.proxy_ssl_certificate_key,
+        ) {
+            (None, _) => Own::None,
+            (Some(certificate), None) => {
+                return fail(format!(
+                    "no \"proxy_ssl_certificate_key\" is defined for certificate \"{}\"",
+                    text(&certificate.word)
+                ))
+            }
+            (Some(certificate), Some(key)) => {
+                let passwords = settings.proxy_ssl_password_file.as_deref();
+                match (certificate.value.plain(), key.value.plain()) {
+                    (Some(certificate), Some(key)) => {
+                        let paths = [certificate, key].map(<[u8]>::to_vec);
+                        Own::Read(self.identity(paths, passwords)?)
+                    }
+                    _ => Own::Named(
+                        [certificate.value.clone(), key.value.clone()],
+                        passwords.map(<[u8]>::to_vec),
+                    ),
+                }
+            }
+        };
+        let versions = settings.proxy_ssl_protocols.iter();
+        let own = Rc::new(Outward {
+            oldest: versions.clone().min().copied().unwrap_or(Version::Tls12),
+            newest: versions.max().copied().unwrap_or(Version::Tls13),
+            suites,
+            is_short,
+            trusted: match settings.proxy_ssl_verify {
+                true => Some(trusted(settings)?),
+                false => None,
+            },
+            own,
+            says_name: settings.proxy_ssl_server_name,
+            reuses: settings.proxy_ssl_session_reuse,
+        });
+        self.outward.insert(key, Rc::clone(&own));
+        Ok(own)
     }
     fn sessions(&self, cache: &Cache) -> Result<Option<Rc<dyn Sessions>>, Fault> {
         Ok(match cache {
@@ -355,6 +421,36 @@ impl Maker<'_> {
     }
 }
 
+/// Who may vouch for the servers of a location that checks them.
+fn trusted(settings: &Settings) -> Result<Trusted, Fault> {
+    let Some(path) = &settings.proxy_ssl_trusted_certificate else {
+        return fail("no proxy_ssl_trusted_certificate for proxy_ssl_verify".into());
+    };
+    let Some(authorities) = Authorities::read(&read("trusted certificates", path)?) else {
+        return fail(format!(
+            "cannot load trusted certificates \"{}\": it has none",
+            text(path)
+        ));
+    };
+    let revoked = match &settings.proxy_ssl_crl {
+        Some(path) => match Revocations::read(&read("revoked certificates", path)?) {
+            Some(lists) => Some(lists),
+            None => {
+                return fail(format!(
+                    "cannot load revoked certificates \"{}\": it has no list of them",
+                    text(path)
+                ))
+            }
+        },
+        None => None,
+    };
+    Ok(Trusted {
+        authorities,
+        revoked,
+        depth: settings.proxy_ssl_verify_depth,
+    })
+}
+
 /// How long the longest of these sessions can go on.
 pub fn longest<'a>(all: impl Iterator<Item = &'a Rc<Settings>>) -> Duration {
     let life = all.map(|settings| settings.ssl_session_timeout).max();
@@ -366,9 +462,11 @@ pub fn longest<'a>(all: impl Iterator<Item = &'a Rc<Settings>>) -> Duration {
 pub fn guard() -> io::Result<()> {
     bu_sys::shell::set_limit(bu_sys::shell::Limit::Core, [Some(0); 2])?;
     match bu_sys::privilege::set_dumpable(false) {
-        // Only Linux has such a call. Breenix writes no core files, and has nothing that shows
-        // one process the memory of another.
-        Err(error) if !cfg!(target_os = "linux") && error.kind() == io::ErrorKind::Unsupported => {
+        // Only these have such a call.
+        Err(error)
+            if !cfg!(any(target_os = "linux", target_os = "breenix"))
+                && error.kind() == io::ErrorKind::Unsupported =>
+        {
             Ok(())
         }
         result => result,

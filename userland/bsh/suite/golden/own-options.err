@@ -1,0 +1,5 @@
+{prog}: jobs: there is no option -n
+{prog}: history: there is no option -d
+{prog}: unset: there is no option -f
+{prog}: cd: there is no option -P
+{prog}: wait: there is no option -n
