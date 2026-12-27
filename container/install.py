@@ -92,10 +92,10 @@ def packaged():
 
 
 def place(name):
-    """Where a command goes that Debian does not have: with the programs for root, if its page is there."""
-    for page in Path(BUILD, "man").glob("man8/*"):
-        if page.name == name + ".8":
-            return "/usr/sbin/" + name
+    """Where a command goes that Debian does not have: with the programs for root, if its own page is there."""
+    page = Path(BUILD, "man/man8", name + ".8")
+    if page.exists() and not page.read_bytes().startswith(b".so "):
+        return "/usr/sbin/" + name
     return "/usr/bin/" + name
 
 

@@ -504,14 +504,14 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 715 workspace members. Some commands are slower in `bu` than
-in a binary of their own: `grep` took about 9 times as long to search a 352 MB file for one
-pattern. Adding `--config profile.release.package.bu.opt-level=3` to the build of `bu` closed
-that gap, and made the program 3 MB larger.
+one, and `--workspace` builds the 715 workspace members. The commands in `bu` are as fast as in
+binaries of their own: `grep`, `wc`, `sort`, `gzip`, `shuf`, `tac`, and `xxd` took at most 5
+percent longer.
 
-To the system, all the commands in `bu` are one file. `start-stop-daemon --exec` and `killall`
-with a path go by the file, Debian's as well as ours, so with links to `bu` they take each of
-its processes for the command that you name, and can end them all.
+To the system, all the commands in `bu` are one file. Our `start-stop-daemon --exec` and `pidof`
+with a path tell its processes apart by the command that each one runs. `killall` with a path,
+ours too, and Debian's `start-stop-daemon --exec` go by the file alone, so with links to `bu` they
+take each of its processes for the command that you name, and can end them all.
 
 ### A static Linux binary
 
