@@ -137,7 +137,7 @@ The environment of all of them has only these variables: `IFACE`, the device; `L
 
 ## Limits
 
-These methods are not supported, and an interface that uses one fails with a message: tunnel of inet; tunnel, v4tunnel, and 6to4 of inet6; and all methods of the families can and ipx. Stanzas with them are read, so other interfaces of the same file work. On Breenix, the methods of inet can set addresses, default routes, the MTU, and DHCP without options, and their other commands fail with a message. Those of inet6 set addresses and routes. They always take what routers advertise too, since the kernel has no setting against it.
+These methods are not supported, and an interface that uses one fails with a message: tunnel of inet; tunnel, v4tunnel, and 6to4 of inet6; and all methods of the families can and ipx. Stanzas with them are read, so other interfaces of the same file work. On Breenix, the methods of inet can set addresses, default routes, the MTU, and DHCP without options, and their other commands fail with a message. Those of inet6 set addresses and routes, and take what routers advertise unless `accept_ra` is 0. An older Breenix has no such setting, and always takes it. The kernel asks a DHCPv6 server for an address, or for other settings, when a router says so, and the method and the option dhcp of inet6 add nothing to that.
 
 ## Related
 
