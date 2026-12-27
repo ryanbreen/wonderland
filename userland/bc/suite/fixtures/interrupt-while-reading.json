@@ -1,1 +1,1 @@
-{"entries": [{"path": "f", "kind": "file", "text": "print \"go\\n\"; read() + read()\n"}]}
+{"entries": [{"path": "f", "kind": "file", "text": "print \"go\\n\"; read() + read()\nwhile (1) x = x + 1\n"}]}

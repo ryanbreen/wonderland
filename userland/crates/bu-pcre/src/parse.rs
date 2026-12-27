@@ -140,6 +140,8 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
     let mut starts = Box::new([false; 256]);
     let empty = first_bytes(&branches, &mut starts).unwrap_or(true);
     let starts = (!empty && !p.verbs).then_some(starts);
+    let mut firsts = (0..=u8::MAX).filter(|&b| starts.as_ref().is_some_and(|s| s[usize::from(b)]));
+    let lone = firsts.next().filter(|_| firsts.next().is_none());
     let plain = !special && not_empty == Empty::Nowhere;
     let straight = plain.then(|| Straight::new(&branches, p.charset)).flatten();
     Ok(Regex {
@@ -152,6 +154,7 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
             .filter(|_| !p.verbs)
             .map(|(c, fold, bound)| (Set::new(vec![Part::Literal(c)], false, fold), bound)),
         starts,
+        lone,
         optimize,
         special,
         verbs: p.verbs,

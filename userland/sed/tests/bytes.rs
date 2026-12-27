@@ -56,3 +56,19 @@ fn append_at_eof() {
     std::io::Write::write_all(&mut child.stdin.take().unwrap(), b"a\nb\n").unwrap();
     assert_eq!(child.wait_with_output().unwrap().stdout, b"a\nb\nfoo\n");
 }
+
+#[test]
+fn reads_a_redirected_file_from_its_start_each_time() {
+    let dir = std::env::temp_dir().join(format!("sed-again-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("a"), "a\nb\nc\n").unwrap();
+    fs::write(dir.join("in"), "1\n2\n").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_sed"))
+        .current_dir(&dir)
+        .args(["-e", "1R /dev/stdin", "-e", "2,3r /dev/stdin", "a"])
+        .stdin(fs::File::open(dir.join("in")).unwrap())
+        .output()
+        .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(result.stdout, b"a\n1\nb\n1\n2\nc\n1\n2\n");
+}

@@ -69,6 +69,41 @@ impl Union {
         Ok(None)
     }
 
+    /// How many lines of BLOCK have a match. It ends at an LF.
+    pub fn count(&self, block: &[u8]) -> Result<usize, Error> {
+        let (mut from, mut count) = (0, 0);
+        // Where the last few that were found start.
+        let mut mark = 0;
+        let mut needles = self.needles.as_ref();
+        while from < block.len() {
+            // Where most lines match, the search for the next one costs more than a look
+            // at every byte.
+            let many = count % 16 == 0 && count > 0 && from - mark < 256 * 16;
+            if let Some(list) = needles.filter(|list| many && list.counts()) {
+                let (more, next) = list.count(&block[from..]);
+                count += more;
+                from += next;
+                needles = None;
+            }
+            needles = needles.filter(|list| !many || !list.slow());
+            let rest = &block[from..];
+            if needles.is_none() {
+                if let Some(rest) = self.regex.ask(|scanner, p| scanner.count(p, rest)) {
+                    return Ok(count + rest);
+                }
+            }
+            if count % 16 == 0 {
+                mark = from;
+            }
+            let Some(line) = self.line(block, from)? else {
+                break;
+            };
+            count += 1;
+            from = line.end + 1;
+        }
+        Ok(count)
+    }
+
     /// A search with back-references can fail, when it takes too many steps.
     pub fn has_backrefs(&self) -> bool {
         self.regex.0.backrefs
@@ -240,4 +275,50 @@ impl Regex {
             regex: Self::from_prog(p),
         })
     }
+}
+
+#[test]
+fn lines_are_counted_as_they_are_found() {
+    let mut x = 1u64;
+    let mut most = 0;
+    for pattern in [
+        "e",
+        "ab|x",
+        "e$",
+        "^a",
+        "",
+        "b*",
+        "[0-9]{2}-",
+        r"\<ab\>",
+        "abcabcabcabcabc",
+        "a.*x",
+        "é",
+    ] {
+        for icase in [false, true] {
+            let options = super::Options {
+                icase,
+                word_edges: super::WordEdges::Grep,
+                ..Default::default()
+            };
+            let re = Regex::new(pattern, options).unwrap();
+            let re = Regex::union(vec![re], false, false).unwrap();
+            for round in 0..200 {
+                let mut text = Vec::new();
+                while text.len() < 40 * round {
+                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    let kinds = [4, 9, 16][round % 3];
+                    let piece = ["e", "\n", "Ab", "x\n", " ", "a", "É", "12-", "\u{b}"];
+                    let place = (x >> 33) as usize % kinds;
+                    text.extend_from_slice(piece.get(place).unwrap_or(&"zz zz ").as_bytes());
+                }
+                text.push(b'\n');
+                let lines = text.split_inclusive(|&b| b == b'\n');
+                let hit = |line: &&[u8]| re.is_match_bytes(line.strip_suffix(b"\n").unwrap());
+                let expected = lines.filter(|line| hit(line).unwrap()).count();
+                assert_eq!(re.count(&text), Ok(expected), "{pattern} {icase} {round}");
+                most = most.max(expected);
+            }
+        }
+    }
+    assert!(most > 1000);
 }

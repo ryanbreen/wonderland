@@ -360,7 +360,6 @@ either, it isn't here.
 | [`bash`](docs/commands/bash.md) | `enable -f`, which loads a built-in from a file. |
 | [`vi`](docs/commands/vi.md) | Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. |
 | [`nano`](docs/commands/nano.md) | Your own key bindings, colors for the bars, and linters. |
-| [`hexedit`](docs/commands/hexedit.md) | Marking, copying, and pasting bytes, colors, and the help screen. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
 | [`info`](docs/commands/info.md) | More than one window, searching as you type, repeat counts, and settings files. |
@@ -639,12 +638,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,507 cases. bcapture records the 14,270 marked
+The suites' manifests hold 15,517 cases. bcapture records the 14,280 marked
 `"source":"gnu"`, and the 1,237 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,865 rows, for 592 commands: 14,723 name a pinned reference
+ORACLE files hold 14,875 rows, for 592 commands: 14,733 name a pinned reference
 program (508 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 680 of 15,507
+no reference (`none`): Breenix-only cases with no reference golden. 680 of 15,517
 cases have no ORACLE row (680 of the 1,237 marked `manual`).
 <!-- goldens: end -->
 

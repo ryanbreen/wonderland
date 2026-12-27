@@ -4,7 +4,7 @@
 
 Evaluate decimal calculator statements.
 
-Compared with **GNU bc 1.07.1**, the version in Debian 13, in 58 of its [62 test cases](../../userland/bc/suite).
+Compared with **GNU bc 1.07.1**, the version in Debian 13, in 60 of its [64 test cases](../../userland/bc/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -27,9 +27,11 @@ bc [OPTION]... [FILE]...
 
 Read the files in order, then standard input. Enter an expression to print its value. Set scale for fractional division and ibase and obase for input and output bases. Use define for functions and quit to end the session.
 
-`read()` takes one number from standard input, and the character that ends it. What is on the rest of the line is for the next `read()`. At the end of the input it gives 0.
+`read()` takes one number from standard input, and the character that ends it. What is on the rest of the line is for the next `read()`. At the end of the input it gives 0. When the terminal marks a paste as one, all of its lines are the program, as in the original, and a `read()` in it waits for a number that is typed. Without such marks, `read()` takes the next line of it, there too.
 
-At a terminal, `Ctrl-C` stops the statements that run, and does not end bc. As in the original, a `read()` that waits stops them with the next line that is not empty, and that line is dropped. One long calculation goes on to its end.
+At a terminal, a line that is typed can be edited, with the keys of bash and the settings of the user's `.inputrc`: the arrows move in it and bring back the lines of this session, and `Ctrl-R` searches them. Tab completes nothing. The original completes the names of files.
+
+`Ctrl-C` stops the statements that run, and does not end bc. What was typed of a line stays. As in the original, a `read()` that waits stops them with the next line that is not empty, and that line is dropped. One long calculation goes on to its end.
 
 ## Options
 
@@ -50,6 +52,9 @@ At a terminal, `Ctrl-C` stops the statements that run, and does not end bc. As i
 - **`BC_ENV_ARGS`**\
   Options and files to read before those of the command line.
 
+- **`INPUTRC`**\
+  The settings of the editor, in place of `~/.inputrc` or `/etc/inputrc`.
+
 - **`POSIXLY_CORRECT`**\
   The same as `-s`.
 
@@ -61,11 +66,7 @@ A new definition of a function that has an error in its body forgets the functio
 
 ## Limits
 
-A line that is typed has the keys of the terminal, such as Backspace. The original also moves in the line with the arrows, brings back earlier lines, and keeps what was typed before a `Ctrl-C`.
-
-In a program that comes from a pipe, `read()` takes the next line of the program. The original does not end there, nor when `read()` finds the end of the input.
-
-With `ibase=8`, 9.17 is 7.23: a digit that is too large for ibase counts as the largest that fits, unless it is the whole number. The original has 9.23, because there a single digit before a point counts as it is too.
+In a program that comes from a pipe, `read()` takes the next line of the program. The original does not end there, nor when `read()` finds the end of the input. At a terminal, `Ctrl-D` in `read()` gives 0 here too, and the original goes on waiting.
 
 After a syntax error the next line starts afresh. GNU bc 1.07.1 can take the next line as part of the one with the error, and then drops it too. An exponent larger than 2147483649 and an array index larger than 16777215 are refused.
 

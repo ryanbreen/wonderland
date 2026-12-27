@@ -5,13 +5,15 @@ mod pairs;
 mod patch;
 pub mod program;
 mod render;
+mod rows;
 use pairs::{Edits, Found, Memory, Split};
 pub use patch::{
     apply, apply_defined, apply_ed, apply_partial, extent, merge, rewrite, Applied, Merged,
     Outcome, Partial, PatchError, PatchOptions, Placement, Style,
 };
 pub use render::{Format, IncompleteEd};
-use std::{borrow::Cow, collections::HashMap, ops::Range};
+pub use rows::split_lines;
+use std::{borrow::Cow, ops::Range};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Space {
@@ -80,8 +82,8 @@ impl Diff<'_> {
 }
 
 fn lines(input: &[u8], strip: bool) -> Vec<Line<'_>> {
-    input
-        .split_inclusive(|&c| c == b'\n')
+    split_lines(input)
+        .into_iter()
         .map(|line| {
             if strip {
                 if let Some(s) = line.strip_suffix(b"\r\n") {
@@ -159,18 +161,19 @@ pub fn compare<'a>(left: &'a [u8], right: &'a [u8], options: &Options) -> Diff<'
     Diff { a, b, changes }
 }
 
-fn edits(a: &[Line], b: &[Line], options: &Options) -> Vec<Change> {
-    let mut table = HashMap::new();
-    let ids: Vec<_> = a
-        .iter()
-        .chain(b)
-        .map(|line| {
-            let next = table.len();
-            *table.entry(key(line, options)).or_insert(next)
-        })
-        .collect();
-    let kinds = table.len();
-    drop(table);
+/// The changes from the lines `a` to the lines `b`, as [`compare`] finds them, for a caller
+/// that has split its files. The options that strip or ignore whole lines have no effect.
+pub fn compare_lines(
+    a: &[&[u8]],
+    b: &[&[u8]],
+    options: &Options,
+) -> Vec<(Range<usize>, Range<usize>)> {
+    let changes = edits(a, b, options);
+    changes.into_iter().map(|c| (c.old, c.new)).collect()
+}
+
+fn edits<L: AsRef<[u8]> + PartialEq>(a: &[L], b: &[L], options: &Options) -> Vec<Change> {
+    let (ids, kinds) = rows::number([a, b], |line| key(line.as_ref(), options));
     // Lines that only count as the same do not end the comparison early.
     let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     let rest = a[start..].iter().rev().zip(b[start..].iter().rev());

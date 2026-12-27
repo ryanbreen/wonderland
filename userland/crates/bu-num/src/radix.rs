@@ -56,8 +56,8 @@ impl fmt::Display for Number {
 }
 
 impl Number {
-    /// GNU bc accepts uppercase digits through Z. A standalone digit
-    /// bypasses clamping, even in base two.
+    /// GNU bc accepts uppercase digits through Z. A digit that is too large counts as the
+    /// largest that fits, unless it is the whole number, or all that is before a point.
     pub fn from_bc(s: &str, base: u32) -> Result<Self, Error> {
         if !(2..=36).contains(&base) {
             return Err(Error::InvalidBase);
@@ -67,8 +67,10 @@ impl Number {
         if base == 10 && body.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
             return s.parse();
         }
+        let whole = body.split('.').next().unwrap_or_default();
+        let alone = whole.trim_start_matches('0').len() == 1;
         let mut mag = Nat::default();
-        for c in body.bytes() {
+        for (i, c) in body.bytes().enumerate() {
             let d = match c {
                 b'.' => continue,
                 b'0'..=b'9' => c - b'0',
@@ -76,7 +78,14 @@ impl Number {
                 _ => return Err(Error::InvalidNumber),
             };
             let d = u32::from(d);
-            mag.step(base, if body.len() == 1 { d } else { d.min(base - 1) });
+            mag.step(
+                base,
+                if alone && i < whole.len() {
+                    d
+                } else {
+                    d.min(base - 1)
+                },
+            );
         }
         if scale != 0 {
             mag = mag

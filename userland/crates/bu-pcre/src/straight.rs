@@ -30,6 +30,8 @@ pub struct Straight {
     /// Whether no match can start inside the first run of characters after one that
     /// started with the run failed.
     pub jump: bool,
+    /// The bytes that can be before a match, if one has to be there.
+    pub before: Option<Box<[bool; 256]>>,
 }
 
 /// The most steps for a pattern whose groups are written out.
@@ -77,8 +79,33 @@ impl Straight {
         let first = steps.iter().find(|step| !matches!(step, Step::Open(_)));
         let jump = matches!(first, Some(Step::Char(_, 1.., usize::MAX)))
             && !steps.iter().any(|s| matches!(s, Step::Atom(Atom::Ref(..))));
-        Some(Self { steps, jump })
+        let before = first.and_then(before);
+        Some(Self {
+            steps,
+            jump,
+            before,
+        })
     }
+}
+
+/// The bytes that can be before a match whose first step is STEP, if one has to be there.
+fn before(step: &Step) -> Option<Box<[bool; 256]>> {
+    let Step::Beside(side) = step else {
+        return None;
+    };
+    if !side.behind || !side.positive {
+        return None;
+    }
+    let last: Vec<&Set> = side
+        .branches
+        .iter()
+        .map(|b| b.last())
+        .collect::<Option<_>>()?;
+    let mut bytes = Box::new([false; 256]);
+    for b in 0..=u8::MAX {
+        bytes[usize::from(b)] = !b.is_ascii() || last.iter().any(|set| set.has_ascii(b));
+    }
+    Some(bytes)
 }
 
 fn add(pieces: &[Piece], steps: &mut Vec<Step>) -> Option<()> {
@@ -219,6 +246,8 @@ mod tests {
             r"\d+(?!\d)",
             r"(?<=user=|e=)\w+",
             r"(?<!\w)a+$",
+            r"(?<=[=é])\w+",
+            r"(?<=|=)\w",
             r"[^é]+é",
             r"a*[bé]",
         ] {

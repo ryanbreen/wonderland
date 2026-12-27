@@ -5,6 +5,12 @@ mod stack;
 use bu_diag::Diagnostics;
 use bu_num::Number as N;
 use bu_opt::{Arg, Spec};
+use bu_prompt::{
+    complete::{Kind, Matches},
+    editor::Host,
+    reader::{Reader, Signals, Typed},
+    settings::Settings,
+};
 use bu_sys::{
     handlers::caught,
     signal::{sigaction, Sigaction, Signal, SignalSet, SIGINT},
@@ -12,7 +18,7 @@ use bu_sys::{
 use parser::{Expr, Function, Step, Stmt};
 use stack::Stack;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
     ffi::{OsStr, OsString},
     hash::{BuildHasherDefault, Hasher},
@@ -115,6 +121,29 @@ struct Machine {
     piped: bool,
     /// How many times Ctrl-C has been answered, when it does not end the run.
     interrupts: Option<u32>,
+    /// The editor of the lines that are typed.
+    reader: Option<Reader>,
+}
+/// Whether Ctrl-C came since a count of it.
+struct Interrupts(Cell<u32>);
+impl Signals for Interrupts {
+    fn interrupted(&self) -> bool {
+        self.0.get() != caught(SIGINT)
+    }
+    fn clear(&self) {
+        self.0.set(caught(SIGINT))
+    }
+    fn answer(&self) -> Option<&[u8]> {
+        // What was typed so far stays in the line, as in the original.
+        Some(b"^C\r\n(interrupt) use quit to exit.\r\n")
+    }
+}
+/// Tab completes nothing.
+struct Nothing;
+impl Host for Nothing {
+    fn matches(&mut self, _: &[u8], _: usize, _: Kind, _: &Settings) -> Option<Matches> {
+        None
+    }
 }
 impl Machine {
     fn runtime(&self, kind: &str, message: &str) {
@@ -145,6 +174,21 @@ impl Machine {
     }
     /// Read a line of standard input, which read() may read from too.
     fn typed(&mut self, line: &mut Vec<u8>) -> io::Result<usize> {
+        if let (Some(reader), Some(seen)) = (&mut self.reader, self.interrupts) {
+            bu_sys::stdout().flush()?;
+            let interrupts = Interrupts(Cell::new(seen));
+            let typed = reader.read(b"", &mut Nothing, &interrupts)?;
+            if interrupts.0.replace(caught(SIGINT)) != seen {
+                self.column = 0;
+            }
+            self.interrupts = Some(interrupts.0.get());
+            let Typed::Line(typed) = typed else {
+                return Ok(0);
+            };
+            line.extend(typed);
+            line.push(b'\n');
+            return Ok(line.len());
+        }
         let mut input = bu_sys::stdin()?;
         while self.interrupts.is_some() {
             match input.fill_buf() {
@@ -972,6 +1016,10 @@ fn run(argv: &[OsString], stack: Stack) -> Result<ExitCode> {
         sigaction(SIGINT, Some(&Sigaction::counted()), None)
             .map_err(|e| bu_diag::file_error(&e))?;
         m.interrupts = Some(caught(SIGINT));
+        let mut reader = Reader::default();
+        let messages = reader.configure("bc");
+        let _ = io::stderr().write_all(&messages);
+        m.reader = Some(reader);
     }
     let mut over = false;
     for path in opts.operands {

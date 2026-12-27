@@ -431,14 +431,10 @@ fn run(p: Parsed) -> io::Result<u8> {
             data.truncate(used);
         }
     }
-    let lines: [Lines; 3] = files
-        .each_ref()
-        .map(|d| d.split_inclusive(|&c| c == b'\n').collect());
+    let lines: [Lines; 3] = files.each_ref().map(|d| bu_diff::split_lines(d));
     // Stripping a CR before LF keeps the line count, so indexes agree.
-    let mine: Lines = match &mine {
-        Some(data) => data.split_inclusive(|&c| c == b'\n').collect(),
-        None => lines[0].clone(),
-    };
+    let mine = mine.as_ref().map(|data| bu_diff::split_lines(data));
+    let mine = mine.as_ref().unwrap_or(&lines[0]);
     let finder = program.map(|program| Finder {
         program,
         options: [
@@ -466,9 +462,8 @@ fn run(p: Parsed) -> io::Result<u8> {
                     ..Default::default()
                 };
                 // The order matters where several scripts are equally short.
-                let diff = bu_diff::compare(&files[i], &files[anchor], &options);
-                let edits = diff.edits().map(|(a, b)| (b, a)).collect();
-                edits
+                let changes = bu_diff::compare_lines(&lines[i], &lines[anchor], &options);
+                changes.into_iter().map(|(a, b)| (b, a)).collect()
             }
         };
         Ok((i, edits))
