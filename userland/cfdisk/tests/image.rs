@@ -47,6 +47,45 @@ fn edits_need_uppercase_write_and_confirmation() {
     fs::remove_dir(root).unwrap();
 }
 
+/// The disk of an SGI or Sun computer is not one without a table.
+#[test]
+fn another_label_is_named_and_stays() {
+    let image = std::env::temp_dir().join(format!("cfdisk-other-{}", std::process::id()));
+    let run = |args: &[&str]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_cfdisk"))
+            .args(args)
+            .arg(&image)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The program may have ended before it reads.
+        let _ = child.stdin.take().unwrap().write_all(b"d\nWyes\nq");
+        child.wait_with_output().unwrap()
+    };
+    let labels: [(usize, &[u8], &str); 2] = [
+        (0, &[0x0b, 0xe5, 0xa9, 0x41], "an SGI"),
+        (508, &[0xda, 0xbe], "a Sun"),
+    ];
+    for (at, number, name) in labels {
+        let mut disk = vec![0; 128 * 512];
+        disk[at..at + number.len()].copy_from_slice(number);
+        fs::write(&image, &disk).unwrap();
+        let done = run(&[]);
+        let said = String::from_utf8_lossy(&done.stderr).into_owned();
+        assert!(
+            said.contains(&format!("the disk has {name} disk label")),
+            "{said}"
+        );
+        assert!(!done.status.success());
+        assert_eq!(fs::read(&image).unwrap(), disk);
+        assert!(run(&["-z"]).status.success());
+        assert_ne!(fs::read(&image).unwrap(), disk);
+    }
+    fs::remove_file(&image).unwrap();
+}
+
 /// A logical partition is deleted, and a new one made in its place.
 #[test]
 fn logical_partitions_are_deleted_and_made() {

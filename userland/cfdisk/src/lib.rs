@@ -7,7 +7,7 @@ use bu_part::Table;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
-    io::{self, Error, Result, Write},
+    io::{self, Error, Read, Result, Seek, SeekFrom, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -131,11 +131,35 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
         }
     };
     bu_probe::lock(&file, "cfdisk", path.as_os_str(), lock)?;
-    let table = if blank { None } else { sfdisk::load_grown(&mut file)? };
+    let table = if blank {
+        None
+    } else {
+        sfdisk::load_grown(&mut file)?
+    };
+    if let (false, None, Some(other)) = (blank, &table, other_label(&mut file)?) {
+        return Err(Error::other(format!(
+            "the disk has {other} disk label, which this editor can neither show nor change; -z begins a new table"
+        )));
+    }
     sfdisk::notes(table.as_ref())?;
     let bytes = bu_probe::size(&file)?;
     editor::run(&mut file, table, (bytes / 512) as usize, read_only, color)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// The label of another kind of computer, from the number that its first sector has: that of
+/// an SGI volume header, or that at the end of a Sun label. Both are big-endian.
+fn other_label(file: &mut File) -> Result<Option<&'static str>> {
+    let mut sector = Vec::new();
+    file.seek(SeekFrom::Start(0))?;
+    file.take(512).read_to_end(&mut sector)?;
+    Ok(if sector.starts_with(&[0x0b, 0xe5, 0xa9, 0x41]) {
+        Some("an SGI")
+    } else if sector.get(508..510) == Some(&[0xda, 0xbe]) {
+        Some("a Sun")
+    } else {
+        None
+    })
 }
 
 fn dump(table: &Table, path: &OsStr) -> Result<()> {

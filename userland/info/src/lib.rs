@@ -9,7 +9,7 @@ mod reader;
 mod view;
 
 use bu_opt::{Arg, Spec};
-use library::{index, invocation, split, Library, Place, Source};
+use library::{index, matching, split, Library, Place, Source};
 use manual::Manual;
 use std::{
     collections::HashSet,
@@ -30,7 +30,7 @@ Choosing a manual and a node:
   -f, --file=MANUAL        read MANUAL, a name or a file, and not the menu
   -n, --node=NODE          go to NODE; more than one can be printed
   -O, --show-options, --usage  go to the node on how to run the program
-      --index-search=TEXT  go to the first index entry that has TEXT
+      --index-search=TEXT  on a terminal, go to the index entry for TEXT
   -a, --all                use every manual with the name
   -d, --directory=DIR      look in DIR before the directories in INFOPATH
 Output:
@@ -87,6 +87,8 @@ struct Start {
     places: Vec<Place>,
     error: Option<String>,
     status: u8,
+    /// What the reader has yet to look up in the index of the one place.
+    index: Option<String>,
 }
 
 fn word(value: &OsStr) -> String {
@@ -142,6 +144,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if let Some(text) = apropos {
         return search_indices(&library, &text);
     }
+    let reads = settings.output.is_none() && bu_sys::isatty_fd(1);
+    if !reads {
+        // The reference looks the text up only for its reader.
+        settings.index = None;
+    }
     if settings.usage && words.is_empty() && settings.file.is_none() {
         say("No program name given");
         return ExitCode::FAILURE;
@@ -151,14 +158,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 
     let start = begin(&library, &settings, &words);
-    if settings.output.is_none() && bu_sys::isatty_fd(1) {
+    if reads {
         if start.places.is_empty() {
             say(start.error.as_deref().unwrap_or_default());
             return ExitCode::from(start.status);
         }
-        // Several places have a menu, and not the search, to choose from.
-        let index = settings.index.as_deref();
-        let index = index.filter(|_| start.places.len() == 1);
+        let index = start.index.as_deref();
         return reader::run(&library, start.places, start.error, settings.vi, index);
     }
     print(&library, &settings, start)
@@ -181,6 +186,7 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
         places: Vec::new(),
         error: Some(error),
         status,
+        index: None,
     };
     let directory = Place {
         source: Source::Directory,
@@ -218,6 +224,11 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
                 firsts.extend(choose(library, first));
             }
             if firsts.is_empty() {
+                if let Some(path) = library.find(first).first() {
+                    if let Err(e) = library.load(path) {
+                        return failed(format!("{first}: {}", bu_diag::file_error(&e)), 1);
+                    }
+                }
                 return failed(no_item(first, "(dir)Top"), 1);
             }
         }
@@ -228,7 +239,7 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
     if settings.usage && settings.index.is_none() && settings.nodes.is_empty() {
         // The words go on from the node on how to run the program, so a manual
         // without one counts only when none has one.
-        let has = |place: &Place| usage(place, words).is_some();
+        let has = |place: &Place| usage(library, place, words).is_some();
         if firsts.iter().any(has) {
             firsts.retain(has);
         }
@@ -242,6 +253,18 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
         return starts.swap_remove(0);
     }
     starts.retain(|start| start.error.is_none());
+    let mut index = None;
+    if starts.len() == 1 && starts[0].places.len() == 1 {
+        index = starts[0].index.take();
+    }
+    for start in &mut starts {
+        // Of several manuals, the menu has the place that each one's index names.
+        for place in &mut start.places {
+            let text = start.index.as_ref();
+            let found = text.and_then(|text| library.look_up(place.manual()?, text));
+            *place = found.unwrap_or_else(|| place.clone());
+        }
+    }
     let mut places: Vec<Place> = Vec::new();
     for place in starts.into_iter().flat_map(|start| start.places) {
         // Two manuals can lead to one place in a third.
@@ -251,6 +274,7 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
     }
     Start {
         places,
+        index,
         ..Start::default()
     }
 }
@@ -264,26 +288,20 @@ fn proceed(
     rest: &[String],
     first: Place,
 ) -> Start {
-    let usage = settings.usage.then(|| usage(&first, words)).flatten();
-    let mut firsts = vec![usage.unwrap_or_else(|| first.clone())];
     if let (Some(text), Some(manual)) = (&settings.index, first.manual()) {
-        // The reader finds it again, so that a comma goes on from there.
-        let text = text.to_lowercase();
-        let entries = index(manual);
-        let hit = entries
-            .iter()
-            .find(|(r, _)| r.label.to_lowercase().contains(&text));
-        match hit.and_then(|(r, _)| library.follow(r, Some(manual))) {
-            Some(place) => firsts = vec![place],
-            None => {
-                return Start {
-                    error: Some(format!("No index entries containing '{text}'")),
-                    places: firsts,
-                    status: 1,
-                }
-            }
-        }
+        // The reader looks it up, so that a comma goes on from there. The
+        // other ways to name a node do not count, as in the reference.
+        let none = matching(manual, text).is_empty();
+        return Start {
+            error: none.then(|| format!("No index entries containing '{text}'")),
+            status: u8::from(none),
+            places: vec![first],
+            index: Some(text.clone()),
+        };
     }
+    // From the menu of manuals, the search is in the one that the node or the words lead to.
+    let index = settings.index.clone();
+    let mut firsts = vec![first.clone()];
     if !settings.nodes.is_empty() {
         let mut places = Vec::new();
         for name in &settings.nodes {
@@ -294,41 +312,50 @@ fn proceed(
                         places: vec![first],
                         error: Some(no_node(name)),
                         status: 1,
+                        index: None,
                     }
                 }
             }
         }
         firsts = places;
     }
+    for place in firsts.iter_mut().filter(|_| settings.usage) {
+        if let Some(found) = usage(library, place, words) {
+            *place = found;
+        }
+    }
     if !rest.is_empty() {
         let from = firsts.swap_remove(0);
         return match library.walk(from, rest) {
             Ok(place) => Start {
                 places: vec![place],
+                index,
                 ..Start::default()
             },
             Err((place, word)) => Start {
                 error: Some(no_item(&word, &place.name())),
                 places: vec![place],
                 status: 1,
+                index: None,
             },
         };
     }
     Start {
         places: firsts,
+        index,
         ..Start::default()
     }
 }
 
-/// The node on how to run the program that a manual is for.
-fn usage(first: &Place, words: &[String]) -> Option<Place> {
+/// The node on the options of the program that the last word names.
+fn usage(library: &Library, first: &Place, words: &[String]) -> Option<Place> {
     let manual = first.manual()?;
-    let program = match split(words.first().map_or("", String::as_str)) {
+    let program = match split(words.last().map_or("", String::as_str)) {
         (Some(file), _) => file,
         (None, "") => manual.short_name(),
         (None, name) => name,
     };
-    invocation(manual, program).map(|node| Place::node(manual, node))
+    library.usage(first, program)
 }
 
 /// A manual by the name of its file, as --file and a path name it.
@@ -457,5 +484,56 @@ fn collect(
             below.reverse();
             waiting.extend(below);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_in_several_manuals_has_the_place_in_each() {
+        let folder = std::env::temp_dir().join(format!("info-several-{}", std::process::id()));
+        for (name, entry) in [("a", "kettle"), ("b", "big kettle"), ("c", "pan")] {
+            std::fs::create_dir_all(folder.join(name)).unwrap();
+            let text = format!(
+                "\x1f\nNode: Top\n\nTea\n\x1f\nNode: {name}\n\nBoil it.\n\
+                 \x1f\nNode: Index\n\n\0\x08[index\0\x08]\n* Menu:\n\n* {entry}: {name}.\n"
+            );
+            std::fs::write(folder.join(name).join("tea.info"), text).unwrap();
+        }
+        let found = |text: &str| {
+            let [a, b, c] = ["a", "b", "c"].map(|name| folder.join(name));
+            let library = Library::new(&[a.as_ref(), b.as_ref(), c.as_ref()], Some("/-".as_ref()));
+            let settings = Settings {
+                all: true,
+                index: Some(text.into()),
+                ..Settings::default()
+            };
+            let start = begin(&library, &settings, &["tea".into()]);
+            let names = start.places.iter().map(Place::name).collect::<Vec<_>>();
+            (names.join(" "), start.index)
+        };
+        let several = "(tea.info)a (tea.info)b".to_string();
+        assert_eq!(found("kettle"), (several, None));
+        // In one manual the reader looks it up.
+        assert_eq!(found("pan"), ("(tea.info)Top".into(), Some("pan".into())));
+        // So it does in the manual of a node, and of several the menu has the places.
+        let library = Library::new(&[folder.join("a").as_ref()], Some("/-".as_ref()));
+        let of_nodes = |nodes: &[&str]| {
+            let settings = Settings {
+                index: Some("kettle".into()),
+                nodes: nodes.iter().map(|node| node.to_string()).collect(),
+                ..Settings::default()
+            };
+            let start = begin(&library, &settings, &[]);
+            let names = start.places.iter().map(Place::name).collect::<Vec<_>>();
+            (names.join(" "), start.index)
+        };
+        let one = ("(tea.info)Top".into(), Some("kettle".into()));
+        assert_eq!(of_nodes(&["(tea)Top"]), one);
+        let two = ("(tea.info)a (tea.info)a".into(), None);
+        assert_eq!(of_nodes(&["(tea)Top", "(tea)Index"]), two);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }
