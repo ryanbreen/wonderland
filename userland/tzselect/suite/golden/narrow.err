@@ -1,0 +1,18 @@
+Please identify a location so that time zone rules can be set correctly.
+Please select a continent, ocean, "coord", "TZ", "time", or "now".
+ 1) Africa
+ 2) Americas
+ 3) Antarctica
+ 4) Arctic Ocean
+ 5) Asia
+ 6) Indian Ocean
+ 7) coord - I want to use geographical coordinates.
+ 8) TZ - I want to specify the timezone using a proleptic TZ string.
+ 9) time - I know local time already.
+10) now - Like "time", but configure only for timestamps from now on.
+#? Please select a country whose clocks agree with yours.
+1) Alder	  5) elm
+2) Birch & Beech  6) Fir
+3) Cedar (North)  7) Ginkgo
+4) Dogwood
+#? 

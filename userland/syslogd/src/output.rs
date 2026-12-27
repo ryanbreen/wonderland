@@ -1,6 +1,7 @@
 //! The destinations of syslog.conf. Each one holds back the copies of a message that
 //! come after it, and then writes how many there were.
 use crate::{bad, forward::Forward};
+use bu_sys::errno::ENXIO;
 use bu_syslog::Rule;
 use std::{
     ffi::OsStr,
@@ -145,7 +146,13 @@ fn feed(pipe: &mut Option<File>, path: &Path, line: &[u8]) -> io::Result<()> {
         }
         Ok(out)
     };
-    let mut out = open().map_err(|e| named(path, &e))?;
+    let mut out = match open() {
+        // Nobody listens, as at the /dev/xconsole of Debian's rules before xconsole starts.
+        Err(e) if e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(ENXIO) => {
+            return Ok(())
+        }
+        out => out.map_err(|e| named(path, &e))?,
+    };
     out.write_all(line).map_err(|e| named(path, &e))?;
     *pipe = Some(out);
     Ok(())

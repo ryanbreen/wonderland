@@ -11,6 +11,7 @@ bu-diag = { path = "../crates/bu-diag" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-mount = { path = "../crates/bu-mount" }
 bu-probe = { path = "../crates/bu-probe" }
+bu-ext2 = { path = "../crates/bu-ext2" }
 
 fsck-minix = { path = "../fsck-minix" }
 

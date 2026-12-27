@@ -107,7 +107,7 @@ impl Owner {
         let old = at(b'.').filter(|_| read.is_err() && group.is_none());
         match old.map(|(user, group)| Self::fields(spec, user, group)) {
             Some(Ok(owner)) => {
-                let spec = bu_quote::diagnostic(spec);
+                let spec = bu_quote::locale(spec);
                 Diagnostics(name).error(format!("warning: '.' should be ':': {spec}"), 0);
                 Ok(owner)
             }
@@ -116,7 +116,7 @@ impl Owner {
     }
     /// An empty group stands for the one of the user's account.
     fn fields(spec: &OsStr, u: &[u8], g: Option<&[u8]>) -> Result<(Self, Names), String> {
-        let invalid = |what: &str| format!("invalid {what}: {}", bu_quote::diagnostic(spec));
+        let invalid = |what: &str| format!("invalid {what}: {}", bu_quote::locale(spec));
         let mut out = Self::default();
         let mut names = Names::default();
         if !u.is_empty() {
@@ -473,6 +473,15 @@ pub fn run_with_args(
         return d.usage("cannot combine mode and --reference options", 1);
     }
     let mut files = parsed.operands.as_slice();
+    let named = reference.is_some() || !minus_mode.is_empty();
+    match files {
+        [] => return d.usage("missing operand", 1),
+        [only] if !named => {
+            let only = bu_quote::locale(only);
+            return d.usage(format!("missing operand after {only}"), 1);
+        }
+        _ => (),
+    }
     let change = if let Some(path) = reference {
         let m = match fs::metadata(path) {
             Ok(m) => m,
@@ -503,21 +512,19 @@ pub fn run_with_args(
         }
     } else {
         let spec = if minus_mode.is_empty() {
-            let Some((spec, rest)) = files.split_first() else {
-                return d.usage("missing operand", 1);
-            };
-            files = rest;
-            *spec
+            let spec = files[0];
+            files = &files[1..];
+            spec
         } else {
             OsStr::new(&minus_mode)
         };
         if chmod {
             let Some(s) = spec.to_str() else {
-                return d.usage(format!("invalid mode: {}", bu_quote::diagnostic(spec)), 1);
+                return d.usage(format!("invalid mode: {}", bu_quote::locale(spec)), 1);
             };
             let mask = bu_sys::replace_umask(0);
             if mode(s, 0, false, mask).is_none() {
-                return d.usage(format!("invalid mode: '{s}'"), 1);
+                return d.usage(format!("invalid mode: {}", bu_quote::locale(s)), 1);
             }
             Change::Mode(s, mask)
         } else {
@@ -530,9 +537,6 @@ pub fn run_with_args(
             }
         }
     };
-    if files.is_empty() {
-        return d.usage("missing file operand", 1);
-    }
     let mut status = 0;
     let result = bu_diag::stdout(|out| {
         for file in files {
@@ -623,7 +627,10 @@ mod tests {
         }
         for spec in ["+6.", "nosuch.+6", "+6.nosuch", "+6.6.6"] {
             let error = Owner::parse(OsStr::new(spec), false, "chown").err();
-            assert_eq!(error, Some(format!("invalid user: '{spec}'")));
+            assert_eq!(
+                error,
+                Some(format!("invalid user: {}", bu_quote::locale(spec)))
+            );
         }
     }
 }

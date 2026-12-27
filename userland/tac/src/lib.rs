@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
+mod literal;
 mod regex;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use std::{io::Write, process::ExitCode};
+use std::process::ExitCode;
 const HELP: &str = r#"Usage: tac [OPTION]... [FILE]...
 Write records in reverse order within each input.
   -b, --before  Keep the separator with the following text
@@ -17,7 +18,6 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
-use std::io::Read;
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("tac");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -68,6 +68,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     } else {
         sep
     };
+    let splitter = literal::Splitter { delimiter, before };
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
         for file in files {
@@ -82,39 +83,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     1,
                 );
             };
-            if let Some(pattern) = &mut pattern {
-                let Ok(input) = regex::open(file).inspect_err(open_error) else {
-                    continue;
-                };
-                let result = regex::run(input, file == "-", pattern, before, out);
-                if result.as_ref().is_err_and(bu_diag::is_write_error) {
-                    return result;
-                }
-                diag.input_result(file, result, &mut failed);
-                continue;
-            }
-            let Ok(mut input) = bu_io::input(file).inspect_err(open_error) else {
+            let Ok(input) = regex::open(file).inspect_err(open_error) else {
                 continue;
             };
-            let mut data = Vec::new();
-            if diag
-                .input_result(file, input.read_to_end(&mut data), &mut failed)
-                .is_none()
-            {
-                continue;
+            let result = match &mut pattern {
+                Some(pattern) => regex::run(input, file == "-", pattern, before, out),
+                None => splitter.run(input, out),
+            };
+            if result.as_ref().is_err_and(bu_diag::is_write_error) {
+                return result;
             }
-            let mut end = data.len();
-            let mut limit = end;
-            while let Some(pos) = data[..limit]
-                .windows(delimiter.len())
-                .rposition(|w| w == delimiter)
-            {
-                let start = if before { pos } else { pos + delimiter.len() };
-                out.write_all(&data[start..end])?;
-                end = start;
-                limit = pos
-            }
-            out.write_all(&data[..end])?
+            diag.input_result(file, result, &mut failed);
         }
 
         Ok(())

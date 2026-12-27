@@ -206,6 +206,8 @@ pub(super) struct Added {
     /// The mode that a new home gets, or None for one that is not made.
     home: Option<u32>,
     system: bool,
+    /// Whether the user got a password.
+    password: bool,
     /// The directory whose files a new home gets, and the names that stay out.
     skeleton: Option<PathBuf>,
     ignored: Regex,
@@ -409,7 +411,8 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
             notes.push(join(db, user, &name)?);
         }
     }
-    if !system && !a.has("disabled-password") && !a.has("disabled-login") {
+    let password = !system && !a.has("disabled-password") && !a.has("disabled-login");
+    if password {
         let n = lookup(&db.passwords, user)?;
         let Ok(password) = passwords::insisted() else {
             return fatal(ABORTED, format!("fatal: The user `{who}' was not created."));
@@ -444,6 +447,7 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
         skeleton: skeleton(policy, root, system)?,
         ignored: policy.pattern("SKEL_IGNORE_REGEX")?,
         system,
+        password,
     }))
 }
 /// DHOME, a directory for the group with GROUPHOMES, one for the first letter with
@@ -537,6 +541,9 @@ impl Added {
     }
     /// What comes once the account is there, and no lock is held any more.
     pub(super) fn finish(&self, db: &Db, policy: &Policy) -> Result<()> {
+        if self.password {
+            bu_sys::eprintln!("passwd: password updated successfully");
+        }
         for (level, text) in &self.notes {
             policy.say(*level, text);
         }

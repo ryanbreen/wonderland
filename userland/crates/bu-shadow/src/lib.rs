@@ -226,7 +226,7 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
         b"-".as_slice()
     } else {
         let [login] = args.0.operands.as_slice() else {
-            return Err(Kind::Combination.with("expected one name"));
+            return Err(Kind::Names.with("expected one name"));
         };
         login.as_bytes()
     };
@@ -300,7 +300,10 @@ pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
-            why.report(tool);
+            match why.kind {
+                Kind::Names => bu_sys::eprint!("{help}"),
+                _ => why.report(tool),
+            }
             ExitCode::from(why.kind.status(tool))
         }
     }

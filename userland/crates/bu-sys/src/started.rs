@@ -1,5 +1,5 @@
 //! The name that a program was started by, whatever its first argument says.
-use std::path::PathBuf;
+use std::{ffi::OsStr, io, os::unix::process::CommandExt, path::PathBuf, process::Command};
 
 /// The path that was executed, before links are followed. Breenix does not tell it, and
 /// without /proc Linux does not say whether it is a script.
@@ -55,4 +55,23 @@ pub fn started_by() -> Option<PathBuf> {
 #[cfg(target_os = "macos")]
 pub fn started_by() -> Option<PathBuf> {
     std::env::current_exe().ok()
+}
+
+/// This program once more, called `name`, for a server that goes on in the background or that
+/// does each piece of its work in a process of its own.
+///
+/// It is started by the path that started this process, before links are followed: a system
+/// calls a process by the last part of that path, and with a link to a file of many commands,
+/// such as `bu`, only the link says that this is `cron`. A file that was replaced while it ran
+/// is used as it was, so that both processes are of one version.
+pub fn again(name: impl AsRef<OsStr>) -> io::Result<Command> {
+    let path = match started_by() {
+        Some(path) => std::path::absolute(path)?,
+        None => std::env::current_exe()?,
+    };
+    #[cfg(target_os = "linux")]
+    let path = if path.exists() { path } else { "/proc/self/exe".into() };
+    let mut command = Command::new(path);
+    command.arg0(name);
+    Ok(command)
 }

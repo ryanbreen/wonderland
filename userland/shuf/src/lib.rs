@@ -43,17 +43,30 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     match run(parsed) {
         Ok(status) => status.into(),
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput && e.get_ref().is_some() => {
+            diag.usage(bu_diag::file_error(&e), 1)
+        }
         Err(e) => diag.error(e, 1),
     }
+}
+
+/// An error that points to the help.
+fn misused(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
 use bu_sys::{ScratchFile, Signal, SignalSet};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::{File, Metadata};
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::num::IntErrorKind;
+use std::ops::Range;
 use std::os::fd::AsFd;
 use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+
+/// An input up to this size is read as a whole.
+const SMALL: u64 = 8 << 20;
 
 struct LazySource(std::ffi::OsString, Option<File>);
 impl Read for LazySource {
@@ -83,15 +96,49 @@ struct Draw {
     span: u128,
 }
 impl Draw {
-    // Keep the unused quotient and recycle even the incomplete last interval.
+    /// A number below `n`.
     fn below(&mut self, n: usize) -> io::Result<usize> {
+        // Up to here the span stays within 64 bits, whose divisions are much quicker.
+        const NARROW: usize = 1 << 56;
+        let (Ok(mut value), Ok(mut span)) = (u64::try_from(self.value), u64::try_from(self.span))
+        else {
+            return self.wide(n);
+        };
+        if n > NARROW {
+            return self.wide(n);
+        }
+        let n = n as u64;
+        loop {
+            while span < n {
+                value = value * 256 + u64::from(self.byte()?);
+                span *= 256;
+            }
+            let (rounds, turn) = (span / n, value / n);
+            if turn < rounds {
+                (self.value, self.span) = (turn.into(), rounds.into());
+                return Ok((value - turn * n) as usize);
+            }
+            span -= rounds * n;
+            value -= rounds * n;
+        }
+    }
+    #[inline]
+    fn byte(&mut self) -> io::Result<u8> {
+        if let Some(&byte) = self.source.buffer().first() {
+            self.source.consume(1);
+            return Ok(byte);
+        }
+        let mut byte = [0];
+        self.source.read_exact(&mut byte)?;
+        Ok(byte[0])
+    }
+    // Keep the unused quotient and recycle even the incomplete last interval.
+    fn wide(&mut self, n: usize) -> io::Result<usize> {
         let n = n as u128;
         loop {
             while self.span < n {
-                let mut b = [0];
-                self.source.read_exact(&mut b)?;
                 // Append the new byte below the retained high digits.
-                self.value = self.value * 256 + u128::from(b[0]);
+                self.value = self.value * 256 + u128::from(self.byte()?);
                 self.span *= 256;
             }
             let limit = self.span - self.span % n;
@@ -106,6 +153,88 @@ impl Draw {
         }
     }
 }
+/// The records of the input, each with its end.
+#[derive(Default)]
+struct Records {
+    data: Vec<u8>,
+    /// Where each record is in the data.
+    places: Vec<Range<usize>>,
+}
+impl Records {
+    fn push(&mut self, record: &[u8], end: u8) {
+        let start = self.data.len();
+        self.data.extend_from_slice(record);
+        self.data.push(end);
+        self.places.push(start..self.data.len());
+    }
+    fn split(mut data: Vec<u8>, end: u8) -> Self {
+        if data.last().is_some_and(|&last| last != end) {
+            data.push(end);
+        }
+        let mut places = Vec::with_capacity(bu_bytes::count_byte(&data, end));
+        let mut start = 0;
+        while let Some(length) = bu_bytes::find_byte(&data[start..], end) {
+            places.push(start..start + length + 1);
+            start += length + 1;
+        }
+        Self { data, places }
+    }
+    fn get(&self, index: usize) -> &[u8] {
+        &self.data[self.places[index].clone()]
+    }
+}
+
+/// Draw from the records of a large file as if all of them were kept, but keep only those that
+/// are drawn: the file is read once to count its records, and once more for those. `None` when
+/// as many are asked for as there are, or more.
+fn sample(mut file: &File, wanted: usize, end: u8, draw: &mut Draw) -> io::Result<Option<Records>> {
+    let reading = |e| bu_diag::labeled("read error", e);
+    let start = file.stream_position().map_err(reading)?;
+    let mut input = BufReader::with_capacity(bu_io::PIECE, file);
+    let (mut size, mut last) = (0, end);
+    loop {
+        let block = input.fill_buf().map_err(reading)?;
+        let Some(&byte) = block.last() else { break };
+        (size, last) = (size + bu_bytes::count_byte(block, end), byte);
+        let length = block.len();
+        input.consume(length);
+    }
+    size += usize::from(last != end);
+    file.seek(SeekFrom::Start(start)).map_err(reading)?;
+    if wanted >= size {
+        return Ok(None);
+    }
+    // The number of each record that is drawn, and where it goes.
+    let mut drawn = Vec::with_capacity(wanted);
+    for place in 0..wanted {
+        drawn.push((draw.below(size)?, place));
+    }
+    drawn.sort_unstable();
+    let mut input = BufReader::with_capacity(bu_io::PIECE, file);
+    let mut records = Records::default();
+    records.places.resize(wanted, 0..0);
+    let (mut at, mut kept) = (0, 0..0);
+    for (number, place) in drawn {
+        while at < number {
+            input.skip_until(end).map_err(reading)?;
+            at += 1;
+        }
+        if at == number {
+            let from = records.data.len();
+            input.read_until(end, &mut records.data).map_err(reading)?;
+            if records.data.len() == from {
+                return Err(reading(io::Error::other("the file changed")));
+            }
+            if records.data.last() != Some(&end) {
+                records.data.push(end);
+            }
+            (at, kept) = (at + 1, from..records.data.len());
+        }
+        records.places[place] = kept.clone();
+    }
+    Ok(Some(records))
+}
+
 /// Whether the output is the regular file that the records come from.
 fn is_itself(input: Option<&OsStr>, output: &OsStr) -> bool {
     let place = |file: io::Result<Metadata>| {
@@ -166,6 +295,90 @@ fn replace(path: &OsStr, data: &[u8]) -> io::Result<()> {
     placed
 }
 
+/// What is left to do when the records are there.
+struct Emit {
+    lines: Records,
+    /// The first number of a range, and how many it has.
+    range: Option<(usize, usize)>,
+    size: usize,
+    /// How many records there were, when they are more than those that were kept.
+    population: usize,
+    wanted: usize,
+    repeat: bool,
+    end: u8,
+    draw: Draw,
+}
+impl Emit {
+    fn run(&mut self, out: &mut impl Write) -> io::Result<()> {
+        if self.repeat {
+            return self.repeated(out);
+        }
+        let count = self.wanted.min(self.size);
+        let Some((low, size)) = self.range else {
+            for i in 0..count {
+                out.write_all(self.lines.get(i))?;
+            }
+            return Ok(());
+        };
+        // All numbers are there for a range of which much is asked. Of a huge one, only
+        // those that moved are.
+        if size / 16 <= count && size <= 1 << 32 {
+            let mut numbers: Vec<usize> = (0..size).collect();
+            for i in 0..count {
+                numbers.swap(i, i + self.draw.below(size - i)?);
+            }
+            for number in &numbers[..count] {
+                self.number(low + number, out)?;
+            }
+            return Ok(());
+        }
+        let mut moved = HashMap::<usize, usize>::new();
+        for i in 0..count {
+            let j = i + self.draw.below(size - i)?;
+            let here = moved.remove(&i).unwrap_or(i);
+            let index = if j == i {
+                here
+            } else {
+                moved.insert(j, here).unwrap_or(j)
+            };
+            self.number(low + index, out)?;
+        }
+        Ok(())
+    }
+    fn repeated(&mut self, out: &mut impl Write) -> io::Result<()> {
+        let mut count = 0;
+        // Each record that is drawn for the first time is the next of those that were kept,
+        // which are in random order, and are as many as there are draws.
+        let sampled = self.population > self.size;
+        let mut drawn = HashMap::<usize, usize>::new();
+        while self.wanted == usize::MAX || count < self.wanted {
+            let mut index = self.draw.below(self.size.max(self.population))?;
+            if sampled {
+                let next = drawn.len();
+                index = *drawn.entry(index).or_insert(next);
+            }
+            match self.range {
+                Some((low, _)) => self.number(low + index, out)?,
+                None => out.write_all(self.lines.get(index))?,
+            }
+            count += usize::from(self.wanted != usize::MAX);
+        }
+        Ok(())
+    }
+    fn number(&self, mut number: usize, out: &mut impl Write) -> io::Result<()> {
+        let mut text = [self.end; 24];
+        let mut start = text.len() - 1;
+        loop {
+            start -= 1;
+            text[start] = b'0' + (number % 10) as u8;
+            number /= 10;
+            if number == 0 {
+                return out.write_all(&text[start..]);
+            }
+        }
+    }
+}
+
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut range = None;
     let mut echo = false;
@@ -180,15 +393,23 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             "echo" => echo = true,
             "repeat" => repeat = true,
             "zero-terminated" => end = 0,
+            "output" if output.is_some_and(|old| old != o.value.unwrap()) => {
+                return Err(io::Error::other("multiple output files specified"));
+            }
             "output" => output = o.value,
             "head-count" => {
-                let n = arg().parse::<usize>().map_err(|_| {
-                    io::Error::other(format!(
-                        "invalid line count: ‘{}’",
-                        bu_diag::option_value(o.value.unwrap())
-                    ))
-                })?;
+                let n = match arg().parse::<usize>() {
+                    Ok(n) => n,
+                    Err(e) if *e.kind() == IntErrorKind::PosOverflow => usize::MAX,
+                    Err(_) => {
+                        let value = bu_quote::locale(o.value.unwrap());
+                        return Err(io::Error::other(format!("invalid line count: {value}")));
+                    }
+                };
                 limit = Some(limit.unwrap_or(n).min(n))
+            }
+            "input-range" if range.is_some() => {
+                return Err(io::Error::other("multiple -i options specified"));
             }
             "input-range" => {
                 let bad = || {
@@ -206,15 +427,22 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                         .map_err(|_| bad())?;
                 range = Some((lo, size))
             }
+            "random-source" if random_path.is_some_and(|old| old != o.value.unwrap()) => {
+                return Err(io::Error::other("multiple random sources specified"));
+            }
             "random-source" => random_path = o.value,
             _ => {}
         }
     }
     if echo && range.is_some() {
-        return Err(io::Error::other("cannot combine -e and -i options"));
+        return Err(misused("cannot combine -e and -i options".into()));
     }
     if !echo && p.operands.len() > usize::from(range.is_none()) {
-        return Err(io::Error::other("extra operand"));
+        let extra = p.operands[usize::from(range.is_none())];
+        return Err(misused(format!(
+            "extra operand {}",
+            bu_quote::locale(extra)
+        )));
     }
     let source: Box<dyn Read> = if let Some(path) = random_path {
         Box::new(LazySource(path.to_os_string(), None))
@@ -226,14 +454,28 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         value: 0,
         span: 1,
     };
-    let mut lines = Vec::new();
+    let mut lines = Records::default();
     let mut population = 0;
+    let mut sampled = None;
+    // Whether the records are the draws themselves.
+    let mut drawn = false;
     if echo {
-        lines.extend(p.operands.iter().map(|s| s.as_bytes().to_vec()))
+        for operand in &p.operands {
+            lines.push(operand.as_bytes(), end);
+        }
     } else if range.is_none() && limit != Some(0) {
         let mut capacity = limit.unwrap_or(usize::MAX);
         let reading = |e| bu_diag::labeled("read error", e);
-        let input: Box<dyn BufRead> = match p.operands.first() {
+        // A file that can be read twice needs no reservoir.
+        let mut twice = |file: &File, capacity: &mut usize| {
+            let large = file.metadata().is_ok_and(|m| m.is_file() && m.len() > SMALL);
+            if repeat && *capacity != usize::MAX && large {
+                sampled = sample(file, *capacity, end, &mut draw)?;
+                *capacity = usize::MAX;
+            }
+            Ok::<_, io::Error>(())
+        };
+        let mut input: Box<dyn BufRead> = match p.operands.first() {
             Some(&path) if path != "-" => {
                 let file = File::open(path);
                 let file = file.map_err(|e| bu_diag::labeled(bu_diag::input_name(path), e))?;
@@ -241,73 +483,98 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 // then pays for K draws instead of one per remaining record.
                 if file
                     .metadata()
-                    .is_ok_and(|m| m.is_file() && m.len() <= 8 * 1024 * 1024)
+                    .is_ok_and(|m| m.is_file() && m.len() <= SMALL)
                 {
                     capacity = usize::MAX;
                 }
-                Box::new(BufReader::new(file))
+                twice(&file, &mut capacity)?;
+                Box::new(BufReader::with_capacity(bu_io::PIECE, file))
             }
-            _ => bu_io::stdin().map_err(reading)?,
-        };
-        for record in input.split(end) {
-            let record = record.map_err(reading)?;
-            population += 1;
-            if lines.len() < capacity {
-                lines.push(record);
-            } else {
-                // Each of the first N records survives with probability K/N.
-                let slot = draw.below(population)?;
-                if slot < capacity {
-                    lines[slot] = record;
+            _ => {
+                if let Ok(file) = io::stdin().as_fd().try_clone_to_owned() {
+                    twice(&File::from(file), &mut capacity)?;
                 }
+                bu_io::stdin().map_err(reading)?
+            }
+        };
+        if repeat && capacity != usize::MAX {
+            // With all records there, the draws are those of the original.
+            let mut data = Vec::new();
+            input.by_ref().take(SMALL + 1).read_to_end(&mut data).map_err(reading)?;
+            // That was the end then. A terminal would go on after it if it were asked again.
+            let start = io::Cursor::new(data);
+            input = if start.get_ref().len() as u64 <= SMALL {
+                capacity = usize::MAX;
+                Box::new(start)
+            } else {
+                Box::new(start.chain(input))
+            };
+        }
+        if let Some(records) = sampled.take() {
+            lines = records;
+            drawn = true;
+        } else if capacity == usize::MAX {
+            let mut data = Vec::new();
+            input.read_to_end(&mut data).map_err(reading)?;
+            lines = Records::split(data, end);
+        } else {
+            // Each of the first N records survives with probability K/N.
+            let mut kept: Vec<Vec<u8>> = Vec::new();
+            let mut record = Vec::new();
+            while bu_io::read_until(&mut input, end, &mut record).map_err(reading)? > 0 {
+                population += 1;
+                if kept.len() < capacity {
+                    kept.push(record.clone());
+                } else {
+                    let slot = draw.below(population)?;
+                    if slot < capacity {
+                        kept[slot].clone_from(&record);
+                    }
+                }
+                // Only the last one can be without an end.
+                if record.last() != Some(&end) {
+                    break;
+                }
+                record.clear();
+            }
+            if kept.len() == capacity && !repeat {
+                // The original draws for the next record before it sees the end, and a
+                // file of --random-source gives the same order here.
+                draw.below(population + 1)?;
+            }
+            for record in &kept {
+                lines.push(record.strip_suffix(&[end]).unwrap_or(record), end);
             }
         }
         // The reservoir is a uniform subset, but its order is not random.
-        if population > lines.len() {
-            for i in 0..lines.len() {
-                let j = i + draw.below(lines.len() - i)?;
-                lines.swap(i, j);
+        if population > lines.places.len() {
+            for i in 0..lines.places.len() {
+                let j = i + draw.below(lines.places.len() - i)?;
+                lines.places.swap(i, j);
             }
         }
     }
-    let size = range.map_or(lines.len(), |r| r.1);
+    let size = range.map_or(lines.places.len(), |r| r.1);
     if repeat && size == 0 && limit != Some(0) {
         return Err(io::Error::other("no lines to repeat"));
     }
-    let mut emit = |out: &mut dyn Write| -> io::Result<()> {
-        // Sparse partial Fisher-Yates keeps huge ranges cheap for small -n.
-        let mut moved = HashMap::<usize, usize>::new();
-        let mut i = 0;
-        while limit.is_none_or(|n| i < n) && (repeat || i < size) {
-            let index = if repeat && population > size {
-                // Assign distinct draws to successive shuffled samples. At
-                // most K distinct indices occur in K draws with replacement.
-                let next = moved.len();
-                *moved.entry(draw.below(population)?).or_insert(next)
-            } else if repeat {
-                draw.below(size)?
-            } else if population > size {
-                i
-            } else {
-                let j = i + draw.below(size - i)?;
-                let here = moved.remove(&i).unwrap_or(i);
-                if j == i {
-                    here
-                } else {
-                    moved.insert(j, here).unwrap_or(j)
-                }
-            };
-            if let Some((lo, _)) = range {
-                write!(out, "{}", lo + index)?
-            } else {
-                out.write_all(&lines[index])?
-            }
-            out.write_all(&[end])?;
-            if !repeat || limit.is_some() {
-                i += 1
-            }
+    let wanted = limit.unwrap_or(usize::MAX);
+    if !repeat && range.is_none() && population <= size {
+        // Only the places of the records move, and no more of them than are asked for.
+        for i in 0..wanted.min(size) {
+            let j = i + draw.below(size - i)?;
+            lines.places.swap(i, j);
         }
-        Ok(())
+    }
+    let mut emit = Emit {
+        lines,
+        range,
+        size,
+        population,
+        wanted,
+        repeat: repeat && !drawn,
+        end,
+        draw,
     };
     if let Some(path) = output {
         let named = |e| bu_diag::labeled(bu_diag::input_name(path), e);
@@ -318,18 +585,18 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 let e = "endless output would replace the input";
                 return Err(named(io::Error::other(e)));
             }
-            bu_io::buffered(File::create(path).map_err(named)?, |w| emit(w))?
+            bu_io::buffered(File::create(path).map_err(named)?, |w| emit.run(w))?
         } else {
             // A failed draw must leave an existing output (possibly the input) intact.
             let mut data = Vec::new();
-            emit(&mut data)?;
+            emit.run(&mut data)?;
             match itself {
                 true => replace(path, &data)?,
                 false => std::fs::write(path, data).map_err(named)?,
             }
         }
     } else {
-        bu_diag::stdout(|w| emit(w))?
+        bu_diag::stdout(|w| emit.run(w))?
     }
     Ok(0)
 }

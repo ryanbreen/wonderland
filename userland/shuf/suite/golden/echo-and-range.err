@@ -1,0 +1,2 @@
+{prog}: cannot combine -e and -i options
+Try '{prog} --help' for more information.

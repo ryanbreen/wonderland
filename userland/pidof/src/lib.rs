@@ -8,7 +8,7 @@ use std::{
     process::ExitCode,
 };
 mod names;
-use names::{matches_name, script};
+use names::{matches_name, matches_script, script, Program};
 fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
     let proc = Proc::new("/");
     let me = std::process::id();
@@ -32,7 +32,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
             }
             b"--help" | b"-h" => {
                 bu_diag::stdout(|out| {
-                    writeln!(out, "Usage: pidof [-scnqtwxz] [-o PID,...] [-S SEP] NAME...\n-s one result per name  -c same root  -q status only  -t threads\n-w include empty command lines  -x include interpreted scripts\n-z include zombies  -n accepted: no program's file is read\n-o omit IDs or %PPID  -S or -d choose a separator (empty for NUL)")
+                    writeln!(out, "Usage: pidof [-scnqtwxz] [-o PID,...] [-S SEP] NAME...\n-s one result per name  -c same root  -q status only  -t threads\n-w include empty command lines  -x include interpreted scripts\n-z include zombies  -n accepted, changes nothing\n-o omit IDs or %PPID  -S or -d choose a separator (empty for NUL)")
                 })?;
                 return Ok(true);
             }
@@ -61,7 +61,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
                 b'w' => hidden = true,
                 b'c' => check_root = true,
                 b'z' => zombies = true,
-                // No program's file is read here, on a network or not.
+                // Only the path that was asked for is looked up, on a network or not.
                 b'n' => (),
                 b'o' | b'S' | b'd' => {
                     let v = if a.len() > i + 1 {
@@ -96,6 +96,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
     } else {
         None
     };
+    let programs: Vec<_> = names.iter().map(|name| Program::new(&proc, name)).collect();
     let mut groups = vec![Vec::new(); names.len()];
     for stat in proc
         .select(|s| (zombies || s.state != b'Z') && !omit.contains(&s.pid))?
@@ -113,20 +114,23 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
         }
         let program = argv.first().map(Vec::as_slice).unwrap_or_default();
         let use_comm = program.is_empty() || program.contains(&b' ');
-        let exe = proc.read_link(format!("{}/exe", stat.pid)).ok();
+        let running = proc.read_link(format!("{}/exe", stat.pid)).ok();
         let script_name = if scripts {
             script(&argv, &stat.comm)
         } else {
             None
         };
-        if let Some(i) = names.iter().position(|name| {
-            (!program.is_empty() && matches_name(name, program))
-                || (use_comm && *name == stat.comm.as_slice())
-                || exe
-                    .as_ref()
-                    .is_some_and(|p| matches_name(name, p.as_os_str().as_encoded_bytes()))
-                || script_name.is_some_and(|p| matches_name(name, p))
-        }) {
+        let found = names.iter().zip(&programs).enumerate().filter(|(_, (name, by_path))| {
+            let named = match by_path {
+                Some(path) => path.runs(&proc, &stat, running.as_deref(), program),
+                None => {
+                    !program.is_empty() && matches_name(name, program)
+                        || use_comm && matches_name(name, &stat.comm)
+                }
+            };
+            named || script_name.is_some_and(|p| matches_script(name, p))
+        });
+        for (i, _) in found {
             if threads {
                 groups[i].extend(
                     proc.tasks(stat.pid)?

@@ -809,7 +809,7 @@ impl<'a, W: Write> Editor<'a, W> {
             text.push('\n')
         }
         self.say(&(text + "Script successfully applied."))?;
-        self.found.label(self.out, &mut self.table)?;
+        self.found.replace(&mut self.table)?;
         Ok(())
     }
 

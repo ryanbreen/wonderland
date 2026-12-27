@@ -61,11 +61,15 @@ fn key(s: &str) -> Option<String> {
 }
 
 type Rule = (Vec<u8>, Vec<u8>);
-fn rules(input: &[u8], source: &std::ffi::OsStr) -> Result<Vec<Rule>, String> {
+/// The rules of a table, and a line about each of its lines that is none.
+fn rules(input: &[u8], source: &std::ffi::OsStr) -> (Vec<Rule>, Vec<Vec<u8>>) {
     use std::os::unix::ffi::OsStrExt;
     let mut entries = Vec::new();
+    let mut wrong = Vec::new();
     let mut active = true;
     let mut in_terms = false;
+    // Whether a line about terminals has come.
+    let mut chosen = false;
     for (idx, line) in input.split(|&b| b == b'\n').enumerate() {
         let line = line.trim_ascii();
         if line.is_empty() || line.starts_with(b"#") {
@@ -78,19 +82,17 @@ fn rules(input: &[u8], source: &std::ffi::OsStr) -> Result<Vec<Rule>, String> {
             .next()
             .and_then(|rest| rest.split(|&b| b == b'#').next())
             .map(<[u8]>::trim_ascii)
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| {
-                format!(
-                    "{}:{}: invalid line;  missing second token",
-                    source.as_bytes().escape_ascii(),
-                    idx + 1
-                )
-            })?;
+            .filter(|value| !value.is_empty());
+        let place = || format!("{}:{}: ", source.as_bytes().escape_ascii(), idx + 1);
+        let Some(value) = value else {
+            wrong.push((place() + "invalid line;  missing second token").into());
+            continue;
+        };
         let upper = word.to_ascii_uppercase();
         if matches!(upper.as_slice(), b"TERM" | b"COLORTERM") {
             let terminal = env::var_os(OsStr::from_bytes(&upper)).unwrap_or_default();
             active = (in_terms && active) || bu_walk::matches(OsStr::from_bytes(value), &terminal);
-            in_terms = true;
+            (in_terms, chosen) = (true, true);
             continue;
         }
         in_terms = false;
@@ -102,12 +104,21 @@ fn rules(input: &[u8], source: &std::ffi::OsStr) -> Result<Vec<Rule>, String> {
             Some(b'*') => word.to_vec(),
             _ => match std::str::from_utf8(word).ok().and_then(key) {
                 Some(k) => k.into_bytes(),
-                None => continue,
+                None => {
+                    // The original takes these three, and does nothing for them. Above the
+                    // first terminal it says nothing about any word.
+                    let idle: [&[u8]; 3] = [b"COLOR", b"OPTIONS", b"EIGHTBIT"];
+                    if chosen && !idle.contains(&&*upper) {
+                        let what = place() + "unrecognized keyword ";
+                        wrong.push([what.as_bytes(), word].concat());
+                    }
+                    continue;
+                }
             },
         };
         entries.push((name, value.to_vec()));
     }
-    Ok(entries)
+    (entries, wrong)
 }
 
 use std::ffi::OsStr;
@@ -156,16 +167,30 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         );
     }
     if let Some(extra) = parsed.operands.get(usize::from(!database)) {
-        return diag.usage(
-            format!(
-                "extra operand '{}'",
-                extra.as_encoded_bytes().escape_ascii()
-            ),
-            1,
-        );
+        let extra = bu_quote::locale(extra);
+        let reason = if database {
+            "\nfile operands cannot be combined with --print-database (-p)"
+        } else {
+            ""
+        };
+        return diag.usage(format!("extra operand {extra}{reason}"), 1);
     }
     if database {
         return diag.help(DATABASE, 0);
+    }
+    let csh = csh.or_else(|| {
+        env::var_os("SHELL").filter(|s| !s.is_empty()).map(|s| {
+            matches!(
+                s.as_encoded_bytes().rsplit(|&b| b == b'/').next(),
+                Some(b"csh" | b"tcsh")
+            )
+        })
+    });
+    if csh.is_none() && !display {
+        return diag.error(
+            "no SHELL environment variable, and no shell type option given",
+            1,
+        );
     }
     let source = parsed.operands.first().copied().unwrap_or_default();
     let input = match parsed.operands.first() {
@@ -194,10 +219,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             s
         }
     };
-    let entries = match rules(&input, source) {
-        Ok(r) => r,
-        Err(e) => return diag.error(e, 1),
-    };
+    let (entries, wrong) = rules(&input, source);
+    if !wrong.is_empty() {
+        let lines = wrong
+            .iter()
+            .flat_map(|line| [b"dircolors: ", &**line, b"\n"]);
+        let _ = io::stderr().write_all(&lines.collect::<Vec<_>>().concat());
+        return ExitCode::FAILURE;
+    }
     if display {
         return diag.finish(
             bu_diag::stdout(|out| {
@@ -211,19 +240,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             0,
         );
     }
-    let Some(csh) = csh.or_else(|| {
-        env::var_os("SHELL").filter(|s| !s.is_empty()).map(|s| {
-            matches!(
-                s.as_encoded_bytes().rsplit(|&b| b == b'/').next(),
-                Some(b"csh" | b"tcsh")
-            )
-        })
-    }) else {
-        return diag.error(
-            "no SHELL environment variable, and no shell type option given",
-            1,
-        );
-    };
     let mut spec = Vec::new();
     for (k, v) in entries {
         escape(&mut spec, &k);
@@ -233,13 +249,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     diag.finish(
         bu_diag::stdout(|out| {
-            out.write_all(if csh {
+            out.write_all(if csh == Some(true) {
                 b"setenv LS_COLORS '"
             } else {
                 b"LS_COLORS='"
             })?;
             out.write_all(&spec)?;
-            out.write_all(if csh {
+            out.write_all(if csh == Some(true) {
                 b"'\n"
             } else {
                 b"';\nexport LS_COLORS\n"

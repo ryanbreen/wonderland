@@ -116,7 +116,7 @@ Without `/etc/syslog.conf` and with nothing in the directory, everything goes to
   Add the lines to a file. It is made, with the mode 0640, when the rules are read. With a dash in front, `-S` does not hold for it. If it is a terminal, control characters appear as for users. A file and a pipe get them as they came, so look at a log with [less(1)](less.md) or cat `-v`.
 
 - **`|PIPE`**\
-  Write the lines to a named pipe, which has to be there. A line for which there is no reader or no room is lost.
+  Write the lines to a named pipe. A line for which there is no pipe, no reader, or no room is lost. Nothing is said about a pipe that is missing or that nobody reads, as with `/dev/xconsole` before xconsole starts.
 
 - **`@HOST`**\
   Send the messages to port 514 of a host. Up to 1024 messages, and 1 MiB of them, wait for a host that has no address yet, and it is looked up again every 30 seconds. The log says when messages beyond that are dropped, and how many did not reach the host: when others go out again, and when the program ends. A host with an address is looked up again too, when a message comes 30 seconds or more after the last time, so that messages follow it to a new address. Until there is an answer, and if there is none, they go to the old one. An IPv4 address is preferred.

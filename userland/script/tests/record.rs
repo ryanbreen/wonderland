@@ -196,3 +196,27 @@ fn a_timing_record_that_nobody_reads_is_a_failure() {
     assert_eq!(result.stdout, b"hello\r\n");
     assert!(log.contains("hello\r\n\nScript done on "), "{log}");
 }
+
+#[test]
+fn the_first_line_names_the_terminal() {
+    let dir = std::env::temp_dir().join(format!("terminal-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let program = env!("CARGO_BIN_EXE_script");
+    let inside = format!("stty rows 33 cols 90; tty > name; '{program}' -qc true log");
+    let status = Command::new(program)
+        .current_dir(&dir)
+        .env("SHELL", "/bin/sh")
+        .env("TERM", "vt100")
+        .args(["-qc", &inside, "/dev/null"])
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let [log, name] = ["log", "name"].map(|file| fs::read_to_string(dir.join(file)).unwrap());
+    let end = format!(
+        "[COMMAND=\"true\" TERM=\"vt100\" TTY=\"{}\" COLUMNS=\"90\" LINES=\"33\"]",
+        name.trim_end()
+    );
+    assert!(log.lines().next().unwrap().ends_with(&end), "{log}");
+    fs::remove_dir_all(&dir).unwrap();
+}

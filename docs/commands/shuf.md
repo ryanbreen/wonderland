@@ -4,7 +4,7 @@
 
 Sample records in random order.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [10 test cases](../../userland/shuf/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [23 test cases](../../userland/shuf/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -46,6 +46,8 @@ Draw without replacement from a file or standard input. With no count limit prin
   Write to FILE, which can be the file that the records come from.
 
 ## Limits
+
+With `-r` and `-n`, an input of more than 8 MiB does not have to fit in memory, as it has to for the original: only as many records as are drawn are kept. A file is read twice for that, and it is an error when it gets shorter meanwhile. From a pipe, which can be read only once, the same file of `--random-source` gives another choice than that of the original.
 
 When the file of `-o` is the input too, the whole result goes to a file in the temporary directory first, which TMPDIR names, and stays there until the last byte is in the file of `-o`. Without room for that, shuf fails and the file stays as it was. A signal such as that of `Ctrl-C` waits until all is written. After an error, the temporary file is kept, and shuf names it. The original writes over the file at once, and a signal then loses records. With `-r` and no `-n`, such a file would be lost under output without an end, so shuf refuses that.
 

@@ -1074,3 +1074,29 @@ fn empty_directories_outside_stay() {
         fs::rename(tree.0.join("w/new"), tree.0.join("w/old")).unwrap();
     }
 }
+
+/// GNU patch refuses these, or leaves the empty line out.
+#[test]
+fn a_normal_diff_without_blanks_on_empty_lines() {
+    for (change, after) in [
+        ("1a2\n>\n", "one\n\ntwo\n\nthree\n"),
+        ("3d2\n<\n", "one\ntwo\nthree\n"),
+        ("3c3\n<\n---\n> x\n", "one\ntwo\nx\nthree\n"),
+        ("1a2\n> x\n3d3\n<\n", "one\nx\ntwo\nthree\n"),
+        ("  1a2,3\n  >\n  > x\n", "one\n\nx\ntwo\n\nthree\n"),
+    ] {
+        let name = format!("patch-no-blank-{}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("f"), "one\ntwo\n\nthree\n").unwrap();
+        fs::write(root.join("change"), change).unwrap();
+        let run = Command::new(env!("CARGO_BIN_EXE_patch"))
+            .current_dir(&root)
+            .args(["-i", "change", "f"])
+            .output()
+            .unwrap();
+        let text = fs::read_to_string(root.join("f")).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!((text.as_str(), run.status.code()), (after, Some(0)), "{change}");
+    }
+}

@@ -1,0 +1,81 @@
+== two commands of one file
+$ -K -t -x cron
+Would send signal 15 to CRON.
+= 0
+$ -K -t -x tail
+Would send signal 15 to TAIL.
+= 0
+$ -K -t -x xz
+No xz found running; none killed.
+= 1
+$ -T -x xz
+= 3
+$ -S -t -x xz
+Would start xz .
+= 0
+$ -S -t -x cron
+cron already running.
+= 1
+$ -K -t -x bu
+No bu found running; none killed.
+= 1
+== with another condition
+$ -K -t -p pid -x tail
+Would send signal 15 to TAIL.
+= 0
+$ -K -t -p pid -x cron
+No cron found running; none killed.
+= 1
+$ -S -t -p pid -x cron
+Would start cron .
+= 0
+$ -K -t -n tail -x cron
+No tail found running; none killed.
+= 1
+$ -K -t -u nobody -x cron
+No cron found running; none killed.
+= 1
+$ -K -R 5 -p pid -x xz
+No xz found running; none killed.
+= 1
+== a file that was replaced while they ran
+$ -T -x cron
+= 0
+$ -K -t -x cron
+Would send signal 15 to CRON.
+= 0
+$ -K -t -x xz
+No xz found running; none killed.
+= 1
+$ -K -v -R 5 -x xz
+No xz found running; none killed.
+= 1
+$ -K -v -R 5 -x cron
+Stopped cron (pid CRON).
+= 0
+tail goes on
+== a command that the file's own name starts, or that has another name
+$ -K -t -x cron
+Would send signal 15 to CRON.
+= 0
+$ -K -t -x tail
+Would send signal 15 to TAIL.
+= 0
+== a script with the name of a command, which bash of that file reads
+$ -K -t -x cron
+No cron found running; none killed.
+= 1
+$ -K -t -x bash
+Would send signal 15 to READER.
+= 0
+== hard links to a file that says that it holds many
+$ -K -t -x hard/cron
+Would send signal 15 to CRON.
+= 0
+$ -K -t -x hard/tail
+Would send signal 15 to TAIL.
+= 0
+== hard links to another file
+$ -K -t -x hard/two
+Would send signal 15 to CRON.
+= 0

@@ -63,6 +63,8 @@
         "demo"
       ],
       "fixture": "versions"
-    }
+    },
+    {"id": "text", "argv": ["text"], "source": "gnu", "fixture": "others"},
+    {"id": "others", "argv": ["text", "none", "d"], "source": "gnu", "fixture": "others"}
   ]
 }

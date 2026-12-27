@@ -664,11 +664,9 @@ fn write_pid(path: Option<&Path>) -> io::Result<Option<PathBuf>> {
 
 /// Start the program again in the background, and wait until it listens.
 fn detach(args: &[OsString]) -> io::Result<u8> {
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
-    let mut c = Command::new(std::env::current_exe()?);
-    c.arg0("syslogd")
-        .arg("-n")
+    use std::process::Stdio;
+    let mut c = bu_sys::again("syslogd")?;
+    c.arg("-n")
         .args(args)
         .env(BACKGROUND, "1")
         .stdin(Stdio::null())

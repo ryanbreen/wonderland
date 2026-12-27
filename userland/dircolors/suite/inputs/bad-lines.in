@@ -1,0 +1,10 @@
+foo
+WEIRD 1
+TERM other
+WEIRD 1
+bar
+TERM xterm
+DIR 1;34
+WEIRD 1
+OPTIONS x
+LINK # x

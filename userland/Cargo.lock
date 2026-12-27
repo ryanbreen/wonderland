@@ -3254,6 +3254,7 @@ version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
  "bu-walk",
 ]
@@ -3759,6 +3760,7 @@ name = "fsck"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-ext2",
  "bu-mount",
  "bu-opt",
  "bu-probe",
@@ -4563,6 +4565,7 @@ dependencies = [
 name = "ldd"
 version = "0.1.1"
 dependencies = [
+ "bu-diag",
  "bu-elf",
  "bu-sys",
 ]
@@ -6599,6 +6602,7 @@ dependencies = [
 name = "shuf"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-io",
  "bu-opt",
@@ -7373,7 +7377,9 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
+ "bu-time",
  "bu-tzif",
 ]
 
@@ -7934,6 +7940,7 @@ dependencies = [
 name = "xxd"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-io",
  "bu-opt",
