@@ -9,7 +9,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **928,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **931,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **More than 15,500 test cases.** For more than 14,200 of them, the expected output was
   recorded by running the real tool.
@@ -403,6 +403,7 @@ either, it isn't here.
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`c++filt`](docs/commands/c++filt.md) | C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are. |
 | [`cron`](docs/commands/cron.md) | PAM, so neither `/etc/environment` nor `/etc/security/limits.conf` reaches a job. |
+| [`start-stop-daemon`](docs/commands/start-stop-daemon.md) | Telling the commands in [`bu`](#build) apart with `--exec`. It takes all of them for the one that you name, so `--stop` can end them all. |
 | [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
@@ -504,7 +505,10 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 715 workspace members.
+one, and `--workspace` builds the 715 workspace members. A few commands are slower in `bu` than
+in a binary of their own: `grep` took about 9 times as long to search a 352 MB file for one
+pattern. Adding `--config profile.release.package.bu.opt-level=3` to the build of `bu` closes
+that gap, and makes the program 3 MB larger.
 
 ### A static Linux binary
 
@@ -592,6 +596,8 @@ The Rust tests of a command or a crate run with
 - `libs/libvt/`: the terminal emulator library that breplay uses to play back
   terminal output.
 - `tools/`: bcapture and breplay.
+- `container/`: the recipe for a Debian image with these commands beside the originals, to try
+  them in ([`container/README.md`](container/README.md)).
 - `docs/commands/`: a page for each command, which `scripts/command-pages.py` makes from its
   manual page.
 - `docs/portable/`: notes and records for the hosts and for releases.

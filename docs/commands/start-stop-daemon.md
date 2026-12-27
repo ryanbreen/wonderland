@@ -7,7 +7,7 @@ Start, stop, or look for the processes of a service.
 Compared with **dpkg 1.22.22**, the version in Debian 13, in all of its [50 test cases](../../userland/start-stop-daemon/suite).
 
 > [!NOTE]
-> See [Differences](#differences) for what is missing or different.
+> **What's missing:** Telling the commands in [`bu`](../../README.md#build) apart with `--exec`. It takes all of them for the one that you name, so `--stop` can end them all. [Differences](#differences) has more.
 >
 > **Limits:** `-P` and `-I` fail on macOS and FreeBSD, which have other interfaces.
 >
