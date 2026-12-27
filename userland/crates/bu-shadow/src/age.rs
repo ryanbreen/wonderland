@@ -138,7 +138,7 @@ pub fn own(args: &Args) -> Result<()> {
         excluded(args)?;
     }
     let [login] = args.0.operands.as_slice() else {
-        return Err(Kind::Combination.with("expected one name"));
+        return Err(Kind::Names.with("expected one name"));
     };
     if !args.has("list") {
         return Err("Permission denied.".into());

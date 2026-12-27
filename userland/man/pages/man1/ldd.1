@@ -6,6 +6,8 @@ ldd \- resolve shared library names without running a program
 .SH DESCRIPTION
 Read the ELF dynamic segment and follow dependencies in breadth-first order.
 Neither the inspected file nor its interpreter is started.
+A file that loads no library, or that is no program at all, is "not a dynamic
+executable", and the status is 1.
 A name containing a slash names a path directly.
 Other names use the applicable RPATH, LD_LIBRARY_PATH, RUNPATH, and standard library directories.
 ORIGIN expands relative to the object containing the name.

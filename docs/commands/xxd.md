@@ -47,6 +47,9 @@ A flag counts by its first letter alone, so `-ps` and `-plain` are both `-p`. Gi
 - **`-i`**, **`-n NAME`**, **`-C`**\
   Produce a C array, specify its identifier, or capitalize the identifier. With `-b` the values are binary. `-b`, `-e`, `-i`, and `-p` do not combine otherwise.
 
+- **`-t`**\
+  End the array of `-i` with a zero, for a string in C. The length does not count it. Without `-i` this changes nothing. The xxd of Debian 13 does not have this option yet.
+
 ## Exit status
 
 1 for a mistake in the arguments, 2 for the input, 3 for the output, 4 for a position that the input cannot reach, 5 for an address that the output is already past, and 255 for a kind of dump that `-r` cannot read.

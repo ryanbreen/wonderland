@@ -206,7 +206,9 @@
         "f"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "curly-user", "argv": ["no such", "a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "input"},
+    {"id": "only-an-owner", "argv": ["root"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"}
   ],
   "provenance": "The denial case runs as the unprivileged suite account. Assigning ID zero would require root."
 }

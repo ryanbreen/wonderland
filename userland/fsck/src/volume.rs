@@ -94,6 +94,9 @@ fn probe(path: &OsStr) -> Result<Option<OsString>> {
     let found = bu_probe::identify(&mut bu_probe::image(Path::new(path), false)?)?;
     Ok(found.iter().find(|s| !s.partition).map(|fs| fs.kind.into()))
 }
+fn other(path: &OsStr) -> Result<Option<String>> {
+    crate::signatures::other(&mut bu_probe::image(Path::new(path), false)?)
+}
 
 /// What -t selects: types, and options of the table.
 #[derive(Default)]
@@ -266,19 +269,33 @@ impl Table {
             .filter(|_| on.is_some() || self.own)
             .map(|row| &row.kind);
         let hint = hint.filter(|kind| *kind != "auto").or(types.only());
+        // Of a full path that tells no type, the checker of ext2 says what is wrong, as with
+        // the original, which takes no other name for a volume. But a type that is named and does
+        // not choose shows that something else is there.
+        let guess = name.as_bytes().starts_with(b"/")
+            && hint.is_none()
+            && row.is_none_or(|row| row.kind == "auto");
+        let empty = || !fs::metadata(&path).is_ok_and(|found| !found.is_dir());
         let kind = match (probe(&path), hint) {
             (Ok(Some(kind)), _) => kind,
             (_, Some(kind)) => kind.clone(),
-            (Err(e), None) => {
-                let text = bu_diag::file_error(&e);
-                say(&[path.as_bytes(), b": ", text.as_bytes()])?;
-                return Ok(Err(8));
-            }
-            (Ok(None), None) => {
-                say(&[
-                    path.as_bytes(),
-                    b": no filesystem found; name its type with -t",
-                ])?;
+            (Err(_), None) if guess && empty() => "ext2".into(),
+            (told, None) => {
+                let mut why: Vec<u8> = b"no filesystem found".into();
+                // Where an older ext4 was, copies of its superblock can be left, and the checker
+                // of ext2 would put it back over what replaced it. So it only gets a volume of
+                // which nothing at all is known.
+                match told.and_then(|_| other(&path)) {
+                    Ok(None) if guess => return Ok(Ok(Volume::new(path, place, "ext2".into()))),
+                    Ok(None) => {}
+                    Ok(Some(what)) => why.extend([b", but ", what.as_bytes()].concat()),
+                    Err(e) => {
+                        let text = bu_diag::file_error(&e);
+                        say(&[path.as_bytes(), b": ", text.as_bytes()])?;
+                        return Ok(Err(8));
+                    }
+                }
+                say(&[path.as_bytes(), b": ", &why, b"; name its type with -t"])?;
                 return Ok(Err(8));
             }
         };

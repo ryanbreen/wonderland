@@ -1,0 +1,23 @@
+Please identify a location so that time zone rules can be set correctly.
+Please select a continent, ocean, "coord", "TZ", "time", or "now".
+ 1) Africa
+ 2) Americas
+ 3) Antarctica
+ 4) Arctic Ocean
+ 5) Asia
+ 6) Indian Ocean
+ 7) coord - I want to use geographical coordinates.
+ 8) TZ - I want to specify the timezone using a proleptic TZ string.
+ 9) time - I know local time already.
+10) now - Like "time", but configure only for timestamps from now on.
+#? Please enter coordinates in ISO 6709 notation.
+For example, +4042-07403 stands for
+40 degrees 42 minutes north, 74 degrees 3 minutes west.
+Please select one of the following timezones,
+listed roughly in increasing order of distance from +0100+00100.
+1) Alder; river				 6) Fir
+2) eastern hills			 7) Ginkgo
+3) west coast; islands; Cedar (North)	 8) mainland
+4) Dogwood				 9) Juniper; Zelkova
+5) elm					10) Ironwood; ice
+#? 

@@ -1,6 +1,13 @@
 #![forbid(unsafe_code)]
-use bu_elf::{cli::*, Elf};
-use std::{ffi::OsString, io::Write, process::ExitCode};
+use bu_elf::{
+    cli::{bad, run, Arg, Args, Result, Spec},
+    Elf,
+};
+use std::{
+    ffi::OsString,
+    io::{ErrorKind, Write},
+    process::ExitCode,
+};
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::restore_sigpipe();
     run(
@@ -175,173 +182,219 @@ fn inspect(e: &Elf, path: &Path, parents: &[PathBuf], a: &Args) -> Result<Librar
 }
 fn execute(a: &Args, w: &mut dyn Write) -> Result {
     if a.0.operands.is_empty() {
-        return Err(bad("missing file arguments"));
+        return Err(bad(
+            "missing file arguments\nTry 'ldd --help' for more information.",
+        ));
     }
-    each(a, w, |e, file, w| {
+    let mut result = Ok(());
+    for file in a.files() {
         if a.0.operands.len() > 1 {
-            w.write_all(file)?;
+            w.write_all(file.as_bytes())?;
             writeln!(w, ":")?
         }
-        if !e.programs.iter().any(|p| p.kind == 2) {
-            bu_sys::eprintln!("\tnot a dynamic executable");
-            return Err(bad(""));
+        if let Err(e) = list(a, file, w) {
+            w.flush()?;
+            complain(file, &e);
+            result = Err(bad(""))
         }
-        let path = Path::new(OsStr::from_bytes(file)).canonicalize()?;
-        let root = inspect(e, &path, &[], a)?;
-        let interpreter = e
-            .programs
-            .iter()
-            .find(|p| p.kind == 3)
-            .map(|p| string(p.data, 0).map_err(bad))
-            .transpose()?;
-        if root.needed.is_empty() && interpreter.is_none() && !a.has("unused") {
-            writeln!(w, "\tstatically linked")?
+    }
+    result
+}
+
+/// What is wrong with a file, in the words of the reference, which names it by its path.
+/// An error without a text has been reported.
+fn complain(file: &OsStr, e: &std::io::Error) {
+    let mut path = PathBuf::from(file);
+    if !file.as_bytes().contains(&b'/') {
+        path = Path::new(".").join(path)
+    }
+    let mut text = b"ldd: ".to_vec();
+    match (e.kind(), e.to_string().as_str()) {
+        (_, "") => return,
+        (ErrorKind::PermissionDenied, _) => {
+            text.extend(b"error: you do not have read permission for `");
+            text.extend(path.as_os_str().as_bytes());
+            text.push(b'\'')
         }
-        if !a.has("unused")
-            && interpreter.is_some_and(|p| {
-                p.rsplit(|&b| b == b'/')
-                    .next()
-                    .is_some_and(|name| name.starts_with(b"ld-linux-"))
-            })
-        {
-            writeln!(w, "\tlinux-vdso.so.1")?;
+        _ => {
+            text.extend(path.as_os_str().as_bytes());
+            text.extend(b": ");
+            text.extend(bu_diag::file_error(e).bytes())
         }
-        let mut reports = Vec::new();
-        let mut libraries = HashMap::new();
-        let mut seen = HashSet::new();
-        let mut definitions = HashMap::new();
-        let mut refs = vec![];
-        let mut direct = vec![];
-        let mut queue = VecDeque::from([(path, root)]);
-        while let Some((owner, lib)) = queue.pop_front() {
-            if !lib.versions.is_empty() {
-                let label = if seen.is_empty() {
-                    if file.contains(&b'/') {
-                        file.to_vec()
-                    } else {
-                        [b"./".as_slice(), file].concat()
-                    }
+    }
+    text.push(b'\n');
+    let _ = bu_sys::messages().lock().write_all(&text);
+}
+
+/// What one file needs.
+fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
+    if !std::fs::metadata(name)?.is_file() {
+        return Err(bad("not regular file"));
+    }
+    let bytes = std::fs::read(name)?;
+    let file = name.as_bytes();
+    // A file of another format is no program that loads a library, whatever else it is.
+    let elf = Elf::parse(&bytes).ok();
+    let Some(e) = &elf.filter(|e| e.programs.iter().any(|p| p.kind == 2)) else {
+        w.flush()?;
+        bu_sys::eprintln!("\tnot a dynamic executable");
+        return Err(bad(""));
+    };
+    let path = Path::new(name).canonicalize()?;
+    let root = inspect(e, &path, &[], a)?;
+    let interpreter = e
+        .programs
+        .iter()
+        .find(|p| p.kind == 3)
+        .map(|p| string(p.data, 0).map_err(bad))
+        .transpose()?;
+    if root.needed.is_empty() && interpreter.is_none() && !a.has("unused") {
+        writeln!(w, "\tstatically linked")?
+    }
+    if !a.has("unused")
+        && interpreter.is_some_and(|p| {
+            p.rsplit(|&b| b == b'/')
+                .next()
+                .is_some_and(|name| name.starts_with(b"ld-linux-"))
+        })
+    {
+        writeln!(w, "\tlinux-vdso.so.1")?;
+    }
+    let mut reports = Vec::new();
+    let mut libraries = HashMap::new();
+    let mut seen = HashSet::new();
+    let mut definitions = HashMap::new();
+    let mut refs = vec![];
+    let mut direct = vec![];
+    let mut queue = VecDeque::from([(path, root)]);
+    while let Some((owner, lib)) = queue.pop_front() {
+        if !lib.versions.is_empty() {
+            let label = if seen.is_empty() {
+                if file.contains(&b'/') {
+                    file.to_vec()
                 } else {
-                    owner.as_os_str().as_bytes().to_vec()
-                };
-                reports.push((label, lib.versions));
+                    [b"./".as_slice(), file].concat()
+                }
+            } else {
+                owner.as_os_str().as_bytes().to_vec()
+            };
+            reports.push((label, lib.versions));
+        }
+        for name in lib.exports {
+            definitions.entry(name).or_insert_with(|| owner.clone());
+        }
+        for name in lib.imports {
+            refs.push((owner.clone(), name))
+        }
+        let first = seen.is_empty();
+        for name in lib.needed {
+            if !seen.insert(name.clone()) {
+                continue;
             }
-            for name in lib.exports {
-                definitions.entry(name).or_insert_with(|| owner.clone());
-            }
-            for name in lib.imports {
-                refs.push((owner.clone(), name))
-            }
-            let first = seen.is_empty();
-            for name in lib.needed {
-                if !seen.insert(name.clone()) {
+            let dep = Path::new(OsStr::from_bytes(&name));
+            let mut found = None;
+            let loader = interpreter.filter(|path| {
+                name == *path || Some(name.as_slice()) == path.rsplit(|&b| b == b'/').next()
+            });
+            let candidates = if let Some(path) = loader {
+                vec![PathBuf::from(OsStr::from_bytes(path))]
+            } else if name.contains(&b'/') {
+                vec![dep.to_owned()]
+            } else {
+                lib.paths.iter().map(|p| p.join(dep)).collect()
+            };
+            for path in candidates {
+                if !path.is_file() {
                     continue;
                 }
-                let dep = Path::new(OsStr::from_bytes(&name));
-                let mut found = None;
-                let loader = interpreter.filter(|path| {
-                    name == *path || Some(name.as_slice()) == path.rsplit(|&b| b == b'/').next()
-                });
-                let candidates = if let Some(path) = loader {
-                    vec![PathBuf::from(OsStr::from_bytes(path))]
-                } else if name.contains(&b'/') {
-                    vec![dep.to_owned()]
-                } else {
-                    lib.paths.iter().map(|p| p.join(dep)).collect()
+                let Ok(bytes) = std::fs::read(&path) else {
+                    continue;
                 };
-                for path in candidates {
-                    if !path.is_file() {
-                        continue;
-                    }
-                    let Ok(bytes) = std::fs::read(&path) else {
-                        continue;
-                    };
-                    let Ok(child) = Elf::parse(&bytes) else {
-                        continue;
-                    };
-                    if child.machine != e.machine || child.kind != 3 {
-                        continue;
-                    }
-                    let mut childlib = inspect(&child, &path, &lib.inherited, a)?;
-                    if a.has("verbose") {
-                        libraries.insert(
-                            name.clone(),
-                            (path.clone(), std::mem::take(&mut childlib.provides)),
-                        );
-                    }
-                    queue.push_back((path.clone(), childlib));
-                    if first {
-                        direct.push(path.clone())
-                    }
-                    found = Some(path);
-                    break;
+                let Ok(child) = Elf::parse(&bytes) else {
+                    continue;
+                };
+                if child.machine != e.machine || child.kind != 3 {
+                    continue;
                 }
-                if !a.has("unused") && loader.is_none() {
-                    write!(w, "\t")?;
-                    w.write_all(&name)?;
-                    write!(w, " => ")?;
-                    w.write_all(
-                        found
-                            .as_ref()
-                            .map_or(b"not found".as_slice(), |p| p.as_os_str().as_bytes()),
-                    )?;
-                    writeln!(w)?
+                let mut childlib = inspect(&child, &path, &lib.inherited, a)?;
+                if a.has("verbose") {
+                    libraries.insert(
+                        name.clone(),
+                        (path.clone(), std::mem::take(&mut childlib.provides)),
+                    );
                 }
+                queue.push_back((path.clone(), childlib));
+                if first {
+                    direct.push(path.clone())
+                }
+                found = Some(path);
+                break;
             }
-        }
-        if let Some(path) = interpreter.filter(|_| !a.has("unused")) {
-            write!(w, "\t")?;
-            w.write_all(path)?;
-            writeln!(w)?;
-        }
-        if !a.has("unused") && !reports.is_empty() {
-            writeln!(w, "\n\tVersion information:")?;
-            for (owner, requirements) in reports {
+            if !a.has("unused") && loader.is_none() {
                 write!(w, "\t")?;
-                w.write_all(&owner)?;
-                writeln!(w, ":")?;
-                for (name, version) in requirements {
-                    write!(w, "\t\t")?;
-                    w.write_all(&name)?;
-                    write!(w, " (")?;
-                    w.write_all(&version)?;
-                    write!(w, ") => ")?;
-                    match libraries.get(&name) {
-                        Some((path, provided)) if provided.contains(&version) => {
-                            w.write_all(path.as_os_str().as_bytes())?
-                        }
-                        _ => write!(w, "not found")?,
-                    }
-                    writeln!(w)?;
-                }
-            }
-        }
-        let mut used = HashSet::new();
-        for (owner, name) in refs {
-            if let Some(path) = definitions.get(&name) {
-                if *path != owner {
-                    used.insert(path);
-                }
-            } else if !a.has("unused") {
-                write!(w, "undefined symbol: ")?;
                 w.write_all(&name)?;
-                write!(w, "\t(")?;
-                w.write_all(owner.as_os_str().as_bytes())?;
-                writeln!(w, ")")?
+                write!(w, " => ")?;
+                w.write_all(
+                    found
+                        .as_ref()
+                        .map_or(b"not found".as_slice(), |p| p.as_os_str().as_bytes()),
+                )?;
+                writeln!(w)?
             }
         }
-        if a.has("unused") {
-            direct.retain(|p| !used.contains(p));
-            if !direct.is_empty() {
-                writeln!(w, "Unused direct dependencies:")?;
-                for p in direct {
-                    write!(w, "\t")?;
-                    w.write_all(p.as_os_str().as_bytes())?;
-                    writeln!(w)?
+    }
+    if let Some(path) = interpreter.filter(|_| !a.has("unused")) {
+        write!(w, "\t")?;
+        w.write_all(path)?;
+        writeln!(w)?;
+    }
+    if !a.has("unused") && !reports.is_empty() {
+        writeln!(w, "\n\tVersion information:")?;
+        for (owner, requirements) in reports {
+            write!(w, "\t")?;
+            w.write_all(&owner)?;
+            writeln!(w, ":")?;
+            for (name, version) in requirements {
+                write!(w, "\t\t")?;
+                w.write_all(&name)?;
+                write!(w, " (")?;
+                w.write_all(&version)?;
+                write!(w, ") => ")?;
+                match libraries.get(&name) {
+                    Some((path, provided)) if provided.contains(&version) => {
+                        w.write_all(path.as_os_str().as_bytes())?
+                    }
+                    _ => write!(w, "not found")?,
                 }
-                return Err(bad(""));
+                writeln!(w)?;
             }
         }
-        Ok(())
-    })
+    }
+    let mut used = HashSet::new();
+    for (owner, name) in refs {
+        if let Some(path) = definitions.get(&name) {
+            if *path != owner {
+                used.insert(path);
+            }
+        } else if !a.has("unused") {
+            write!(w, "undefined symbol: ")?;
+            w.write_all(&name)?;
+            write!(w, "\t(")?;
+            w.write_all(owner.as_os_str().as_bytes())?;
+            writeln!(w, ")")?
+        }
+    }
+    if a.has("unused") {
+        direct.retain(|p| !used.contains(p));
+        if !direct.is_empty() {
+            writeln!(w, "Unused direct dependencies:")?;
+            for p in direct {
+                write!(w, "\t")?;
+                w.write_all(p.as_os_str().as_bytes())?;
+                writeln!(w)?
+            }
+            return Err(bad(""));
+        }
+    }
+    Ok(())
 }

@@ -69,6 +69,6 @@ Input years range from `-10000` through 10000. Recurring rules without a represe
 
 ## Related
 
-[zdump(8)](zdump.md), [tzselect(8)](tzselect.md)
+[zdump(8)](zdump.md), [tzselect(1)](tzselect.md)
 
 [Manual page](../../userland/man/pages/man8/zic.8) · [All commands](README.md)

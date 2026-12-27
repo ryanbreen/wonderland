@@ -1,8 +1,7 @@
 # The commands that have a file of their own in the image, and not only a name for bu: the servers that
-# Debian's service scripts start, and the shell. `start-stop-daemon --exec PROGRAM` finds a process by the
-# file that it runs. If all ran bu, `service anacron stop` would end every one of them, with the shell of the
-# container, and `service anacron start` would say that anacron already runs. ps, too, calls a server by the
-# name of its file when it starts itself again, as cron and syslogd do.
+# Debian's service scripts start, and the shell. Our start-stop-daemon and pidof tell the commands of bu apart,
+# but Debian's start-stop-daemon, and killall with a path, find a process by the file that it runs. If all ran
+# bu, they would take each of them for the server, the shell of the container too, and could end them all.
 anacron
 bash
 cron

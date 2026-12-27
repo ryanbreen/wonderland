@@ -187,18 +187,6 @@ pub fn run(
         }
     }
 }
-pub fn each(
-    a: &Args,
-    w: &mut dyn Write,
-    mut show: impl FnMut(&Elf, &[u8], &mut dyn Write) -> Result,
-) -> Result {
-    files(a, |file| {
-        let mut bytes = Vec::new();
-        open(file)?.read_to_end(&mut bytes)?;
-        show(&Elf::parse(&bytes).map_err(bad)?, file.as_bytes(), w)
-    })
-}
-
 /// The names of the ELF formats that the reference reads. Any of them finds the
 /// file's own format, so only an unknown name matters.
 pub const TARGETS: [&[u8]; 10] = [

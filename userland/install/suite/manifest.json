@@ -416,6 +416,8 @@
     {"id": "strip-without-s", "argv": ["-p", "--strip-program=cat", "src/f", "new"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "directory-of-no-name", "argv": ["-d", "-T", "", "q"], "env": {"LC_ALL": "C"}, "tree": ["q"], "source": "gnu"},
     {"id": "directory-extra-operand", "argv": ["-d", "-T", "x", "y", "z"], "env": {"LC_ALL": "C"}, "source": "gnu"},
-    {"id": "compare-special-mode", "argv": ["-Cv", "-m", "4755", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "compare-special-mode", "argv": ["-Cv", "-m", "4755", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "curly-directory", "argv": ["-d", "a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "input"},
+    {"id": "target-under-file", "argv": ["-D", "-t", "a/b", "a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "input"}
   ]
 }

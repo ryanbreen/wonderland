@@ -99,7 +99,7 @@ use std::{
         fd::AsFd,
         unix::{
             fs::{MetadataExt, OpenOptionsExt},
-            process::{CommandExt, ExitStatusExt},
+            process::ExitStatusExt,
         },
     },
     path::{Path, PathBuf},
@@ -539,10 +539,8 @@ impl Tables<'_> {
         // One worker per account drops all credentials before it parses the
         // user's calendar, environment, timezone, or shell command.
         let start = || -> io::Result<Child> {
-            let mut worker = Command::new(std::env::current_exe()?);
+            let mut worker = bu_sys::again(self.program)?;
             worker
-                // The multicall program looks its command up by this name.
-                .arg0(self.program)
                 .env_clear()
                 .arg("-L")
                 .arg(self.level.to_string());
@@ -893,9 +891,8 @@ fn private(dir: &Path) -> io::Result<Vec<Job>> {
 /// Start the daemon in the background. It leaves the folder it was started in,
 /// unless a relative name of its spool needs that.
 fn detach(args: &[OsString], program: &str, leave: bool) -> io::Result<()> {
-    let mut c = Command::new(std::env::current_exe()?);
-    c.arg0(program)
-        .arg("-f")
+    let mut c = bu_sys::again(program)?;
+    c.arg("-f")
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
