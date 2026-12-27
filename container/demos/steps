@@ -1,0 +1,67 @@
+#!/bin/bash
+# steps: a script that somebody else wrote, once with Debian's bash and commands and once with ours,
+# with what every step reads and writes compared
+. /usr/lib/wonderland/demos/lib.sh
+story=/usr/lib/wonderland/demos/word-counter
+book=$story/input/Lesson_1/Lesson_1/Linux_lab
+
+# The copy with the trace is the script itself, with a word such as hop before each command.
+tail -n +3 "$story/03_word_counter.sh.traced" > body
+printf '. /usr/lib/wonderland/demos/trace.sh\n' | cat - body > traced.sh
+cat "$originals"/{bash,cat,grep,head,nl,rm,sort,tr,uniq,wc,basename} "$everything" > /dev/null
+
+# play SHELL PATH NAME [SCRIPT]: one run in a folder of its own, with its output in NAME.said
+play() {
+    cp -r "$book" "$3"
+    mkdir "$3.steps"
+    (cd "$3" && STEPS=$room/$3.steps PATH=$2 "$1" "${4:-$room/traced.sh}" > "$room/$3.said" 2>&1) || fail "$3 ended with an error"
+}
+debian() { play "$originals/bash" "$originals:$PATH" "$@"; }
+wonderland() { play /usr/bin/bash "$PATH" "$@"; }
+
+echo "The script counts the words of Alice's Adventures in Wonderland. It was not"
+echo "written for us, but for beginners who learn the shell. It is here, with its"
+echo "license, in"
+echo "$story"
+echo
+wonderland first "$story/03_word_counter.sh"
+sed -n '/Rank/,/| *5 |/p; /Longest words/,/^$/p' first.said | head -n 12
+echo "  ..."
+echo
+
+for run in 1 2 3 4 5; do
+    if [ $((run % 2)) = 1 ]; then debian "theirs$run"; wonderland "ours$run"; else wonderland "ours$run"; debian "theirs$run"; fi
+done
+cmp first.said theirs1.said || fail "the output of the script"
+
+# Each step left the files LINE.N.PASS.command, .in, .out, .err, .status, .see, or .file1.
+(cd theirs1.steps && ls | grep -v '\.time$\|\.passes$' | sort) > theirs.list
+(cd ours1.steps && ls | grep -v '\.time$\|\.passes$' | sort) > ours.list
+cmp theirs.list ours.list || fail "one side came to other steps"
+while read -r file; do
+    cmp -s "theirs1.steps/$file" "ours1.steps/$file" || fail "step ${file%.*} on that line differs in its .${file##*.}"
+done < theirs.list
+
+table "The programs, by their line"
+milliseconds() {  # The middle one of five runs, each with all passes of the step.
+    local run
+    for run in 1 2 3 4 5; do
+        cat "$1$run.steps/$2".*.time | awk '{ sum += $1 } END { print sum / 1000 }'
+    done | sort -n | sed -n 3p
+}
+for step in $(cd ours1.steps && ls | sed -n 's/\.[0-9]*\.time$//p' | sort -u -t . -k 1,1n -k 2,2n); do
+    read -r command < "ours1.steps/$step.1.command"
+    passes=$(ls "ours1.steps/$step".*.time | wc -l)
+    label="$(printf '%4s  %s' "${step%.*}" "$command")"
+    if [ "$passes" -gt 1 ]; then label="${label:0:27} ($passes times)"; fi
+    printf '%s\t%s\t%s\n' "${label:0:36}" "$(milliseconds theirs "$step")" "$(milliseconds ours "$step")"
+done | awk -F '\t' '
+    { printf "%-36s %7.1f ms %7.1f ms   %.2f\n", $1, $2, $3, $3 / $2; a += $2; b += $3 }
+    END { printf "%-36s %7.1f ms %7.1f ms   %.2f\n", "All of them", a, b, b / a }'
+
+echo
+steps=$(sed 's/\.[^.]*$//' theirs.list | sort -u | wc -l)
+if [ "$failures" = 0 ]; then
+    echo "$steps steps, and every one read and wrote the same bytes on both sides."
+fi
+ending

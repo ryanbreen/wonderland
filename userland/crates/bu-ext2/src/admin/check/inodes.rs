@@ -20,6 +20,10 @@ pub(super) const HOLDS_VALUE: usize = 0x20_0000;
 const INLINE: usize = 0x1000_0000;
 const CASELESS: usize = 0x4000_0000;
 
+fn reserved(n: usize, what: &str) -> String {
+    format!("Reserved inode {n} (<{what}>) has invalid mode.")
+}
+
 /// The type of an inode, as directory entries give it.
 pub fn kind(inode: &[u8]) -> u8 {
     match mode(inode) >> 12 {
@@ -413,24 +417,46 @@ impl Volume<'_> {
             return self.no_root(inode);
         }
         if n < first && n != 2 && !(n == 7 && self.disk.compat() & RESIZE != 0) {
-            let journal = long(&self.disk.sb, 0xe0) == n;
-            if !journal && inode[28..32].iter().chain(&inode[40..112]).any(|&b| b != 0) {
-                if n == 8 {
-                    let text = "Journal inode is not in use, but contains data.";
-                    if self.ask(Problem::new(text).clear())? {
-                        inode.fill(0);
-                        self.stage_inode(n, inode.clone())?;
-                        return Ok(false);
-                    }
-                    // Its blocks stay its own.
-                    return Ok(true);
-                } else if n != 7 {
-                    return Err(Error::other(format!(
-                        "inode {n} is kept for a purpose of its own, and has blocks; the check ends here"
-                    )));
-                }
+            // The kernel can put a file for a boot loader there, which no name leads to.
+            let loader = n == 5 && mode(inode) >> 12 == 8;
+            let has_data = inode[28..32].iter().chain(&inode[40..112]).any(|&b| b != 0);
+            let expected = loader && has_data || long(&self.disk.sb, 0xe0) == n;
+            // Measured: garbage without data counts too, but each number has its own rule.
+            let odd = match n {
+                3 | 4 | 8 => word(inode, 26) != 0,
+                5 => kind(inode) == 2,
+                _ => mode(inode) != 0,
+            };
+            if !expected && has_data && n > 10 {
+                // The count of reserved inodes may be what is wrong, and this a file.
+                return Err(Error::other(format!(
+                    "inode {n} has blocks, but the superblock says that it is reserved; the check ends here"
+                )));
             }
-            if !journal {
+            if !expected && (has_data || odd) && n != 7 {
+                let text = match n {
+                    3 | 4 => "Quota inode is not in use, but contains data.".into(),
+                    5 => reserved(n, "The boot loader inode"),
+                    6 => reserved(n, "The undelete directory inode"),
+                    8 => "Journal inode is not in use, but contains data.".into(),
+                    _ => reserved(n, &format!("Reserved inode {n}")),
+                };
+                // Without a checksum or a directory that says so, nothing shows that the
+                // inodes of the group lie here, and this can be one of a file.
+                let is_file = kind(inode) != 0 && word(inode, 26) != 0;
+                if is_file && self.group(0).expected.is_none() && self.directories(0)?.0 == 0 {
+                    self.give_up(Problem::new(text).clear().stop())?;
+                    return Ok(true);
+                }
+                if self.ask(Problem::new(text).clear())? {
+                    inode.fill(0);
+                    self.stage_inode(n, inode.clone())?;
+                    return Ok(false);
+                }
+                // Its blocks stay its own.
+                return Ok(true);
+            }
+            if !expected {
                 return Ok(false);
             }
         }

@@ -17,8 +17,8 @@ use std::{
     collections::VecDeque,
     io::Write,
     sync::{
-        atomic::{AtomicBool, Ordering::Relaxed},
-        Arc, Mutex, OnceLock, PoisonError,
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
+        Arc, Condvar, Mutex, OnceLock, PoisonError,
     },
     time::{Duration, Instant},
 };
@@ -405,7 +405,28 @@ fn in_turn(jobs: &mut Jobs, wait: Option<Duration>, early: bool) -> u8 {
     code
 }
 
+/// Whether the transfers can share one connection, as all are for one HTTPS server. Then most
+/// of them would only wait for that at first.
+fn alike(ready: &VecDeque<Job>) -> bool {
+    let mut servers = ready.iter().map(|job| {
+        let old = ["http1.0", "http1.1"]
+            .iter()
+            .any(|way| job.plan.opts.has(way));
+        let rest = job.url.strip_prefix(b"https://").filter(|_| !old)?;
+        rest.split(|b| b"/?#".contains(b)).next()
+    });
+    let first = servers.next().flatten();
+    first.is_some() && servers.all(|server| server == first)
+}
+
 fn together(jobs: &mut Jobs, most: usize, early: bool) -> u8 {
+    /// How many transfers begin at once where they can share a connection.
+    const FEW: usize = 5;
+    /// How long these have to show that the files come quickly, which is when each of them
+    /// ends two. More threads would then take longer than the files do.
+    const LOOK: Duration = Duration::from_millis(5);
+    /// How long the others wait at most for the first connection.
+    const JOIN: Duration = Duration::from_millis(50);
     let mut code = 0;
     let mut ready = VecDeque::new();
     let mut failed = false;
@@ -423,16 +444,24 @@ fn together(jobs: &mut Jobs, most: usize, early: bool) -> u8 {
     let shown = ready.iter().all(transfer::metered);
     let board = Board::start(ready.len() as u64, shown);
     let workers = ready.len();
+    let few = shared.trunks.shares() && workers > FEW && alike(&ready);
     // The rest of the jobs, and the status of the last transfer that ended.
     let state = Mutex::new((ready, jobs, code, failed));
+    // How many transfers ended, and whether no more begin.
+    let (done, dry) = (AtomicUsize::new(0), Condvar::new());
+    let over = AtomicBool::new(false);
     let work = || {
         let _keeper = bu_sys::heap::keep();
         let mut pool = Default::default();
         loop {
             let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);
             let (ready, jobs, code, failed) = &mut *held;
+            let end = || {
+                over.store(true, Relaxed);
+                dry.notify_all();
+            };
             if shared.over.load(Relaxed) {
-                return;
+                return end();
             }
             let job = ready.pop_front().or_else(|| {
                 if *failed {
@@ -449,12 +478,13 @@ fn together(jobs: &mut Jobs, most: usize, early: bool) -> u8 {
                     }
                 }
             });
-            drop(held);
             let Some(job) = job else {
-                return;
+                return end();
             };
+            drop(held);
             let own = fetch(&job, shared, &mut pool, Some(&board));
             board.done();
+            done.fetch_add(1, Relaxed);
             let mut held = state.lock().unwrap_or_else(PoisonError::into_inner);
             // A failure that ends the others counts, and not theirs.
             let over = HALT.is.load(Relaxed);
@@ -468,10 +498,43 @@ fn together(jobs: &mut Jobs, most: usize, early: bool) -> u8 {
         }
     };
     std::thread::scope(|scope| {
-        for _ in 1..workers {
-            // Without a thread, the others do its part.
-            let _ = std::thread::Builder::new().spawn_scoped(scope, work);
+        let start = |count| {
+            for _ in 0..count {
+                // Without a thread, the others do its part.
+                let _ = std::thread::Builder::new().spawn_scoped(scope, work);
+            }
+        };
+        let mut left = workers - 1;
+        if few {
+            let (begin, mut seen) = (Instant::now(), 0);
+            let mut there = FEW;
+            start(there);
+            left = workers - there;
+            while left > 0 {
+                let held = state.lock().unwrap_or_else(PoisonError::into_inner);
+                let calm = |_: &mut _| !over.load(Relaxed);
+                let _ = dry.wait_timeout_while(held, LOOK, calm);
+                if over.load(Relaxed) {
+                    return;
+                }
+                if begin.elapsed() < JOIN && shared.trunks.makes() {
+                    continue;
+                }
+                let now = done.load(Relaxed);
+                if now - seen < 2 * there {
+                    break;
+                }
+                seen = now;
+                let more = there.min(left);
+                start(more);
+                (there, left) = (there + more, left - more);
+            }
+            if left == 0 {
+                return;
+            }
+            left -= 1;
         }
+        start(left);
         work();
     });
     board.end();

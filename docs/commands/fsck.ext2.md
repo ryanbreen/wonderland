@@ -9,7 +9,7 @@ Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [3 t
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Journal](#journal) · [Repairs](#repairs) · [Copies](#copies) · [Shared blocks](#shared-blocks) · [Doubtful types](#doubtful-types) · [Link counts of zero](#link-counts-of-zero) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Journal](#journal) · [Repairs](#repairs) · [Copies](#copies) · [Shared blocks](#shared-blocks) · [Doubtful types](#doubtful-types) · [Link counts of zero](#link-counts-of-zero) · [Exit status](#exit-status) · [Signals](#signals) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -25,15 +25,28 @@ Repair without questions what can be repaired safely.
 fsck.ext2 -p /dev/sdb1
 ```
 
+Check a file system by its label even if it is clean, and show the progress.
+
+```sh
+fsck.ext2 -f -C 0 LABEL=home
+```
+
+Look for bad blocks too, and keep those that are already known.
+
+```sh
+fsck.ext2 -fck /dev/sdb1
+```
+
 ## Usage
 
 ```
-fsck.ext2 [-fvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] IMAGE
+fsck.ext2 [-cDfktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS] [-l|-L FILE]
+          [-z FILE] DEVICE
 ```
 
-Check an ext2, ext3, or ext4 file system on a block device or in an image file. Without a repair mode, ask before each change. e2fsck, fsck.ext2, fsck.ext3, and fsck.ext4 are the same program, and read from the image what it is.
+Check an ext2, ext3, or ext4 file system on a block device or in an image file. `LABEL=NAME`, `UUID=ID`, and the like name the device that has them. Without a repair mode, ask before each change. e2fsck, fsck.ext2, fsck.ext3, and fsck.ext4 are the same program, and read from the image what it is.
 
-A volume that is marked clean is only reported, unless `-f` is given, or it was mounted too often or too long ago since its last check. A question is answered with `y` and Enter, `n` and Enter, or `a` and Enter for yes to this question and to every later one. Enter alone is yes, and the end of the input is no.
+A volume that is marked clean is only reported, unless `-f` is given, or it was mounted too often or too long ago since its last check. On a terminal a question is answered with one key: `y` or Enter for yes, `n` for no, and `a` for yes to this question and to every later one. Control-C ends the check with status 32. Then nothing of what it found is written, and only a journal that was replayed before stays so. Questions need a terminal for the input and the output.
 
 The repairs are written together at the end of the check. If the image has been mounted by then, it is not changed, and the status is 4. Copies of blocks and new lists of blocks go to free blocks first, then the inodes that lead to them are written, and the maps last. So a check that is cut short leaves each file with the blocks that it had or with the new ones, and the next check goes on from there. Only where no block is free for a new list of blocks is an old one written over.
 
@@ -45,14 +58,58 @@ The repairs are written together at the end of the check. If the image has been 
 - **`-B SIZE`**\
   Look for copies of the superblock with blocks of this many bytes alone. A size that no volume has is refused.
 
+- **`-c`**\
+  Have [badblocks(8)](badblocks.md) read every block of the device, and list those that are damaged in the first inode, so that no file gets them. A file that has one gets a block in its place, with what could be read. Where nothing can be read of a block, the check asks whether to go on without it, and the new block then holds zeros. Given twice, badblocks writes to each block as well, and puts back what was there.
+
+- **`-C FD`**\
+  Write how far the check is to this descriptor, in lines with the number of the pass, what is done, how much there is, and the device. For 0 show a bar on the terminal instead. A minus sign before the number shows nothing until SIGUSR1 comes.
+
+- **`-D`**\
+  Make each directory as short as its names allow. The names in a directory without an index are put in the order of their inodes, and in one with an index, neighboring blocks become one where their names fit. A directory whose index is damaged stays as it is when that is not repaired.
+
+- **`-E WORDS`**\
+  Take these words, separated by commas:
+
+  - **`journal_only`**\
+    Replay the journal, and check no more
+
+  - **`discard`**\
+    Tell the device after a check that found nothing to repair, or repaired all, which blocks are free
+
+  - **`nodiscard`**\
+    Do not, which is the default
+
+  - **`bmap2extent`**\
+    Give the files with blocks of pointers trees of extents
+
+  - **`fixes_only`**\
+    Only repair. This cannot stand with `-D` or bmap2extent.
+
+  - **`ea_ver=2`**\
+    The version of attributes that every volume has by now
+
+  `no_optimize_extents`, `inode_count_fullmap`, `no_inode_count_fullmap`, `readahead_kb=SIZE`, `unshare_blocks`, and `check_encoding` change nothing: they choose how the original spends memory, turn off what this check does not do, or are for features whose volumes are refused.
+
 - **`-f`**\
   Inspect even a clean file system
+
+- **`-k`**\
+  With `-c`, keep the damaged blocks that are listed already
+
+- **`-l FILE`**\
+  List the blocks of FILE as damaged too, with one number at the start of each line, as badblocks writes them for the size of the volume's blocks. When the list that is there cannot be read, nothing can be added to it, also with `-k`: the status is 8, and nothing is changed. `-L` and a `-c` alone make a new one.
+
+- **`-L FILE`**\
+  The same, and list no others
 
 - **`-n`**\
   Read only and decline repairs
 
 - **`-p`**\
   Apply safe repairs without questions, and stop at a problem that needs a decision
+
+- **`-t`**\
+  At the end, show the most memory that the check had, the time that it took by the clock, in the program, and in the kernel, and how much was read and written. Given twice, show the same for each pass.
 
 - **`-y`**\
   Accept proposed repairs
@@ -68,6 +125,9 @@ The repairs are written together at the end of the check. If the image has been 
 
 - **`-r`**\
   Nothing. It has no effect in the original either.
+
+- **`-z FILE`**\
+  Keep what blocks hold before they are written in the new file FILE, from which [e2undo(8)](e2undo.md) brings it back. The command for that is printed. When FILE is an empty word, the file is e2fsck-DEVICE.e2undo in the folder that `E2FSPROGS_UNDO_DIR` names, or else in `/var/lib/e2fsprogs`. FILE must not be there yet, where the original adds to an older one, and when it cannot be made, nothing is changed, where the original goes on without it. What was kept is on the disk before anything is written over, so that it also serves after a check that was cut short, as e2undo `-f`. This option cannot stand with `-E` discard.
 
 - **`--help`**\
   Show this guide
@@ -100,6 +160,7 @@ These are found and repaired:
 - a name that stands twice in a block of a directory: one of the two gets a \~ and a number at its end
 - a damaged index of a directory: the index is taken away, and the names stay
 - a damaged or missing root directory, journal, resize inode, or list of orphans, which are made again
+- garbage in an inode among the first 10 that the volume does not use, also a type alone: the inode is cleared wherever the original clears it. The one for a boot loader may have blocks.
 - files and directories that no directory names, which go to *lost+found* with # and their number as the name, a missing *lost+found*, and one that is no directory. When a file there has the name already, \~ and a number follow. The original makes a second entry with the same name.
 - a file with a count of links of zero that a directory names: it gets its count back, as [Link counts of zero](#link-counts-of-zero) says
 - wrong counts of links, wrong maps of blocks and inodes, and wrong totals and checksums of a group or of the volume
@@ -113,6 +174,8 @@ Some groups hold a copy of the superblock and of the descriptors of all groups. 
 A copy is looked for where [mke2fs(1)](mke2fs.md) puts it for each size of blocks, and in groups as small as the damaged superblock says. It must name the group that it stands in, so that an image of another volume in a file is not taken for one. Copies of a volume that was on the device before can be left as well: those with the UUID that the damaged superblock still has count first, then those of the volume that was made last, and then those that more others agree with. When no copy is found, the status is 8, and `-b` can name one.
 
 What a copy of the descriptors says of the use of a group is as old as the volume. The first ones still count where their checksums are right, and a copy with a wrong checksum does not count. Without checksums, the places of the bitmaps and the inodes are those that most of the first one and up to 8 copies give. When as many say something else, nothing is changed, and the status is 4.
+
+When the descriptor of a group is damaged with every copy of it, its bitmaps and inodes are looked for where the descriptors of other groups, or the layout of a new volume, let them be. What lies there counts when the inodes have the right checksums, or, without checksums, when those in use are the ones that the bitmap names. A group without any files counts only when the superblock says that so many inodes are free. The original gives the group a new and empty table, and loses the files. A group that is not found, as can be after a volume has grown, is told and left, with status 4.
 
 ## Shared blocks
 
@@ -156,6 +219,13 @@ A file in the list of files that were open is deleted when its count is zero and
 - **`16`**\
   The command line is wrong
 
+- **`32`**\
+  The user ended the check
+
+## Signals
+
+SIGUSR1 has a check show how far it is, as `-C` says, and SIGUSR2 has it stop that. SIGINT and SIGTERM end the check as Control-C does, and end [badblocks(8)](badblocks.md) too, which puts back the blocks that it is writing to.
+
 ## Environment
 
 - **`E2FSCK_TIME`**\
@@ -168,7 +238,7 @@ A volume with a feature that this check does not know is refused, and nothing is
 These are told and left, where the original repairs them:
 
 - an inode with data and an impossible type, or whose type and names disagree, when nothing else says which of them is right
-- bitmaps and inode tables in impossible places that every copy of the descriptors gives too
+- bitmaps and inode tables in impossible places that every copy of the descriptors gives too, when the group is not found without them
 - an inode that keeps its data in itself on a volume without that feature
 
 Then every other repair could be a guess. The check ends there, and only the mark that asks for a full check is written.
@@ -177,7 +247,15 @@ When a name leads to an inode that its group says was never used, the check begi
 
 When a journal is there that the superblock does not know of, but says has to be replayed, it is replayed. The original takes it away, with the changes in it. When inodes have blocks of attributes and the superblock says that there are none, its flag is set again. The original clears the attributes.
 
-The options `-c`, `-C`, `-d`, `-D`, `-E`, `-F`, `-j`, `-k`, `-l`, `-L`, `-t`, and `-z` are missing, and are refused: bad blocks are not looked for, progress is not shown, directories are not packed, and what is changed is not kept for [e2undo(8)](e2undo.md). A question needs Enter behind its answer, which the original does without.
+The options `-d`, `-F`, and `-j` are missing, and are refused. So are the words fragcheck, `optimize_extents`, and `ea_ver=1` of `-E`.
+
+An inode above 10 that has blocks, although the superblock counts it among the reserved ones, ends the check with status 4: that count may be what is wrong. The original clears or changes such an inode, which can be a file.
+
+When the directories in the only table of inodes say that they have other numbers, the descriptor leads to the wrong place, and the check ends with status 4 and repairs nothing. It ends in the same way when no directory shows that the table is in its place, and a reserved inode looks like a file. The original clears the reserved inodes there, which can be files. When the root is the only directory, a wrong number in it is repaired, unless the root is found where that number says that it is.
+
+A damaged block that the volume needs for itself, such as one of its maps, is told and not listed. The original lists it, and does not move what is in it either. When such a block, or a block of pointers or extents, cannot be read at all, the check ends with status 8, and nothing is changed. The original also packs directories and trees of extents without being asked, when it finds a long directory without an index or a tree with more levels than it needs. This check leaves them, and `-D` gives no index to a directory that has none.
+
+The original counts its memory in another way, so the figures of `-t` are not to be compared.
 
 Whether a name lies in the right part of a directory's index is not checked, only the structure of the index, because the published format does not define the hash. So a damaged hash in an index can hide names, and stays unseen. The seed of the hashes is compared with the copy of the superblock, where there is one. The hash of an attribute is not defined either, and is not checked: a damaged one stays. The original makes a damaged index again, and here the directory works without one.
 
@@ -185,6 +263,6 @@ A journal with a damaged superblock is emptied by the original's `-p`, where thi
 
 ## Related
 
-[fsck(1)](fsck.md), [mke2fs(1)](mke2fs.md), [dumpe2fs(8)](dumpe2fs.md), [tune2fs(8)](tune2fs.md)
+[fsck(1)](fsck.md), [mke2fs(1)](mke2fs.md), [badblocks(8)](badblocks.md), [dumpe2fs(8)](dumpe2fs.md), [tune2fs(8)](tune2fs.md)
 
 [Manual page](../../userland/man/pages/man1/fsck.ext2.1) · [All commands](README.md)

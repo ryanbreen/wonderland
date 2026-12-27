@@ -196,7 +196,7 @@ The e2fsck here refuses a file system with casefold, `ea_inode`, encrypt, mmp, p
 ## Environment
 
 - **`E2FSPROGS_UNDO_DIR`**\
-  The folder for the undo file of `-z`, before that of mke2fs.conf
+  The folder for the undo file of `-z` with an empty word, and for that of `force_undo` in mke2fs.conf. It comes before `undo_dir` there
 
 - **`MKE2FS_CONFIG`**\
   The file to read instead of `/etc/mke2fs.conf`
@@ -233,7 +233,7 @@ The reference forgets all but the last list of `-E`. After `-E` `offset=SIZE` `-
 
 A file of DIR that is replaced by another, or by a link, after its folder was read is not copied, and mke2fs stops. One that got shorter before anything was written is copied as it is then. If it gets shorter later, zeros follow, and mke2fs says so and exits with 1. A file with 2 TiB or more of data needs `huge_file`.
 
-The reference does not ask before it writes at an offset, over whatever is there. When `force_undo` in mke2fs.conf asks for an undo file that cannot be made, the reference goes on without one. Here that is an error, unless IMAGE is new.
+The reference does not ask before it writes at an offset, over whatever is there. When `force_undo` in mke2fs.conf asks for an undo file, one is written here, also when `undo_dir` there is none and `E2FSPROGS_UNDO_DIR` names a folder. The reference wrote none with that setting in any run. A file that cannot be made is an error here, unless IMAGE is new.
 
 ## Related
 

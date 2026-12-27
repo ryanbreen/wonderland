@@ -138,7 +138,8 @@ A free cluster at the end of a chain stays as the last one of the file. An unrea
 one (\-t) is replaced by an empty one, so that what follows keeps its place.
 .IP \(bu 2
 A cluster that is marked as bad keeps the mark. Its text is copied to a good one.
-Without room for that, it stays where it is, and the status is 1. A mark that only the
+Without room for that, or for an empty one in place of an unreadable one, it stays where
+it is, and the status is 1. A mark that only the
 FAT not chosen has is kept where the other says that the cluster is free. Where that one
 has it in a file, the mark goes, as with the reference.
 .IP \(bu 2
@@ -186,9 +187,16 @@ reference goes on, and its repairs can be written over files.
 .PP
 The FAT of an Atari floppy disk has entries of 12 bits, and that of a larger volume has
 16, but not always. Where both fit, the files say which: if there is nothing wrong with
-the other width, it is taken, and if there is much more wrong, the usual one. In between,
-the check ends with an error and writes nothing, and \-\-variant=atari12,
-\-\-variant=atari16, or \-F has to say it.
+the other width, it is taken, and if there is much more wrong, and no file of two clusters or
+more is whole with that other width, the usual one is taken. In between, the check ends
+with an error and writes nothing, and \-\-variant=atari12, \-\-variant=atari16, or \-F has
+to say it.
+.PP
+Where a full volume has an unreadable directory cluster (\-t) whose directory cannot be
+changed either, because files share its clusters, the check ends with an error.
+.PP
+The time for a directory whose clusters hold no entries grows with the square of its
+length.
 .PP
 Volumes with more than two copies of the FAT, with no reserved sector, or with clusters
 whose size is no power of two are refused.

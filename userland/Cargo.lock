@@ -368,7 +368,6 @@ dependencies = [
  "captoinfo",
  "cat",
  "catman",
- "certbot",
  "cfdisk",
  "chacl",
  "chage",
@@ -643,7 +642,6 @@ dependencies = [
  "newuidmap",
  "newusers",
  "ngettext",
- "nginx",
  "nice",
  "nisdomainname",
  "nl",
@@ -803,6 +801,7 @@ dependencies = [
  "tail",
  "tar",
  "taskset",
+ "teapot",
  "tee",
  "telinit",
  "telnet",
@@ -872,6 +871,7 @@ dependencies = [
  "wall",
  "watch",
  "watchdog",
+ "waxseal",
  "wc",
  "wdctl",
  "wget",
@@ -1979,7 +1979,6 @@ dependencies = [
  "captoinfo",
  "cat",
  "catman",
- "certbot",
  "cfdisk",
  "chacl",
  "chage",
@@ -2255,7 +2254,6 @@ dependencies = [
  "newuidmap",
  "newusers",
  "ngettext",
- "nginx",
  "nice",
  "nisdomainname",
  "nl",
@@ -2415,6 +2413,7 @@ dependencies = [
  "tail",
  "tar",
  "taskset",
+ "teapot",
  "tee",
  "telinit",
  "telnet",
@@ -2484,6 +2483,7 @@ dependencies = [
  "wall",
  "watch",
  "watchdog",
+ "waxseal",
  "wc",
  "wdctl",
  "wget",
@@ -2702,22 +2702,6 @@ dependencies = [
  "bu-opt",
  "bu-roff",
  "bu-sys",
-]
-
-[[package]]
-name = "certbot"
-version = "0.1.1"
-dependencies = [
- "bu-cipher",
- "bu-diag",
- "bu-fixture",
- "bu-hash",
- "bu-http",
- "bu-inet",
- "bu-json",
- "bu-sys",
- "bu-time",
- "bu-tls",
 ]
 
 [[package]]
@@ -3259,6 +3243,7 @@ dependencies = [
 name = "dir"
 version = "0.1.5"
 dependencies = [
+ "bu-sys",
  "ls",
 ]
 
@@ -4316,6 +4301,7 @@ dependencies = [
 name = "info"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
  "bu-bzip2",
  "bu-diag",
  "bu-flate",
@@ -5461,25 +5447,6 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "gettext",
-]
-
-[[package]]
-name = "nginx"
-version = "0.1.0"
-dependencies = [
- "bu-bytes",
- "bu-cipher",
- "bu-crypt",
- "bu-diag",
- "bu-dns",
- "bu-flate",
- "bu-hash",
- "bu-http",
- "bu-pcre",
- "bu-sys",
- "bu-time",
- "bu-tls",
- "libbreenix",
 ]
 
 [[package]]
@@ -7100,6 +7067,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "teapot"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-cipher",
+ "bu-crypt",
+ "bu-diag",
+ "bu-dns",
+ "bu-flate",
+ "bu-hash",
+ "bu-http",
+ "bu-pcre",
+ "bu-sys",
+ "bu-time",
+ "bu-tls",
+ "libbreenix",
+]
+
+[[package]]
 name = "tee"
 version = "0.1.5"
 dependencies = [
@@ -7659,6 +7645,7 @@ dependencies = [
 name = "vdir"
 version = "0.1.5"
 dependencies = [
+ "bu-sys",
  "ls",
 ]
 
@@ -7783,6 +7770,22 @@ dependencies = [
  "bu-sys",
  "bu-syslog",
  "bu-utmp",
+]
+
+[[package]]
+name = "waxseal"
+version = "0.1.1"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
+ "bu-fixture",
+ "bu-hash",
+ "bu-http",
+ "bu-inet",
+ "bu-json",
+ "bu-sys",
+ "bu-time",
+ "bu-tls",
 ]
 
 [[package]]

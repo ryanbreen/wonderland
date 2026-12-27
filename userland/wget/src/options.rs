@@ -1139,6 +1139,17 @@ impl Options {
     /// looks at them, before it asks for a URL.
     fn clash(&mut self) -> std::result::Result<(), Stop> {
         let stop = |text: &str| Err(Stop(format!("{text}\n{USAGE}"), 1));
+        let converts = [
+            (self.convert, "--convert-links"),
+            (self.convert_name, "--convert-file-only"),
+        ];
+        let converts = converts.iter().find(|(given, _)| *given);
+        if let Some((_, way)) = converts.filter(|_| self.no_clobber) {
+            bu_sys::eprintln!(
+                "Both --no-clobber and {way} were specified, only {way} will be used."
+            );
+            self.no_clobber = false;
+        }
         if self.no_clobber && self.timestamp {
             return stop("Can't timestamp and not clobber old files at the same time.");
         }

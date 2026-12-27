@@ -9,7 +9,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **928,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **931,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **More than 15,500 test cases.** For more than 14,200 of them, the expected output was
   recorded by running the real tool.
@@ -115,8 +115,8 @@ the project's test tools and shared libraries.
 |---|---:|---|
 | **curl** | 1 | [`curl`](docs/commands/curl.md) |
 | **GNU Wget** | 1 | [`wget`](docs/commands/wget.md) |
-| **nginx** | 1 | [`nginx`](docs/commands/nginx.md) |
-| **Certbot** | 1 | [`certbot`](docs/commands/certbot.md) |
+| **nginx** | 1 | [`teapot`](docs/commands/teapot.md) |
+| **Certbot** | 1 | [`waxseal`](docs/commands/waxseal.md) |
 | **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
@@ -240,8 +240,8 @@ their own right:
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
   refuses an address for a while after repeated failed logins.
-- **`nginx`** is the Wonderland equivalent of nginx: a drop-in clean-room reimplementation,
-  compatible with the configuration and commands of the original. It serves files over HTTP,
+- **`teapot`** is a drop-in clean-room reimplementation, compatible with the configuration and
+  commands of nginx: the Wonderland equivalent of nginx. It serves files over HTTP,
   HTTPS, and HTTP/2 by a configuration written for the original: servers by name,
   locations with regular expressions, rewrites, variables and maps,
   ranges, compression, listings, passwords, rules by address, limits on the requests and
@@ -250,8 +250,8 @@ their own right:
   looks their names up while it runs, can ask one of them whether a request may in, and knows the
   client behind a load balancer, by a field or by the PROXY protocol. No connection is refused
   while a new configuration or certificate takes over, and a wrong one changes nothing.
-- **`certbot`** is the Wonderland equivalent of Certbot: a drop-in clean-room reimplementation,
-  compatible with the configuration and commands of the original. It gets free certificates
+- **`waxseal`** is a drop-in clean-room reimplementation, compatible with the configuration and
+  commands of Certbot: the Wonderland equivalent of Certbot. It gets free certificates
   for the names of a web site from Let's Encrypt, or from
   another authority that speaks ACME, and renews them before they end. It answers through a
   running web server or with a small one of its own. It and the original can each renew what the
@@ -379,8 +379,8 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
-| [`nginx`](docs/commands/nginx.md) | HTTP/3, FastCGI, gRPC, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. |
-| [`certbot`](docs/commands/certbot.md) | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
+| [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, FastCGI, gRPC, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. |
+| [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
@@ -481,7 +481,8 @@ and `man -f` search. `--hardlink` makes hard links instead of symbolic ones. The
 has a few more names than the tables above, because some commands
 have a second spelling, such as `bracket` for `[`. The 18 names that systems install
 set-user-ID or set-group-ID, such as `sudo`, `su`, `passwd`, and `mount`, get no link
-unless you add `--privileged`.
+unless you add `--privileged`. `--original-names` adds links named `nginx` and `certbot`,
+which lead to `teapot` and `waxseal`, for scripts that call them so.
 
 macOS and FreeBSD have no table of the order of text in a language that these commands can
 read, so `sort`, `ls`, and the shells go by the bytes there until you install Wonderland's
@@ -503,7 +504,14 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 715 workspace members.
+one, and `--workspace` builds the 715 workspace members. Some commands are slower in `bu` than
+in a binary of their own: `grep` took about 9 times as long to search a 352 MB file for one
+pattern. Adding `--config profile.release.package.bu.opt-level=3` to the build of `bu` closed
+that gap, and made the program 3 MB larger.
+
+To the system, all the commands in `bu` are one file. `start-stop-daemon --exec` and `killall`
+with a path go by the file, Debian's as well as ours, so with links to `bu` they take each of
+its processes for the command that you name, and can end them all.
 
 ### A static Linux binary
 
@@ -610,7 +618,8 @@ by.
 The names of the original programs belong to their owners. They're here to say what ours is
 compatible with. NGINX is a registered trademark of F5, Inc., Certbot is a trademark of the
 Electronic Frontier Foundation, and Debian is a registered trademark owned by Software in the
-Public Interest, Inc. Wonderland is not affiliated with any of them or endorsed by them.
+Public Interest, Inc. SSH is a registered trademark of SSH Communications Security, and ours
+takes the command name `ssh` for compatibility. Wonderland is not affiliated with any of them or endorsed by them.
 
 ## Roadmap
 
@@ -651,13 +660,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,627 cases. bcapture records the 14,389 marked
-`"source":"gnu"`, and the 1,238 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,984 rows, for 592 commands: 14,842 name a pinned reference
-program (508 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 15,657 cases. bcapture records the 14,390 marked
+`"source":"gnu"`, and the 1,267 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 15,014 rows, for 592 commands: 14,872 name a pinned reference
+program (537 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,627
-cases have no ORACLE row (681 of the 1,238 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,657
+cases have no ORACLE row (681 of the 1,267 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

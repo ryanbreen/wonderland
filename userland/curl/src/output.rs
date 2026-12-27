@@ -152,6 +152,10 @@ impl<'a> Sink<'a> {
             if self.regular && length < self.first {
                 return Err(CHANGED);
             }
+            let extra = length.saturating_sub(self.first);
+            if self.regular && extra > 0 {
+                console::note(&format!("Throwing away {extra} bytes"));
+            }
             let cut = file.set_len(self.first);
             let _ = cut.and_then(|()| file.seek(SeekFrom::Start(self.first)));
         }

@@ -4,7 +4,7 @@
 
 Read manuals in the Info format.
 
-Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [57 test cases](../../userland/info/suite).
+Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [69 test cases](../../userland/info/suite).
 
 > [!NOTE]
 > **What's missing:** More than one window, searching as you type, repeat counts, and settings files.
@@ -31,6 +31,12 @@ Save a whole manual as text.
 info --subnodes -o tar.txt tar
 ```
 
+Go to what the index of the manual of coreutils has for "sort field".
+
+```sh
+info --index-search="sort field" coreutils
+```
+
 Look for a subject in the indices of all manuals.
 
 ```sh
@@ -45,7 +51,7 @@ info [option]... [word]...
 
 `info` shows a manual in the Info format, in which a manual is a tree of nodes with menus and cross references.
 
-The first *word* names a manual: an entry in the menu of manuals, the name of a manual's file without its suffix, or a path that has a slash. It can also be `(manual)node`. Each other *word* is an entry in the menu of the node before it. Capital and small letters are the same, and the start of an entry is enough. Without *word*, `info` shows the menu of manuals.
+The first *word* names a manual: an entry in the menu of manuals, the name of a manual's file without its suffix, or a path that has a slash. It can also be `(manual)node`. Each other *word* is an entry in the menu of the node before it. Capital and small letters are the same, and the start of an entry is enough. One *word* after the manual can also be an entry of its index. A whole entry, there in the same letters, comes before the start of one in the menu. Without *word*, `info` shows the menu of manuals.
 
 On a terminal, `info` lets you read the manual with the keys below. Otherwise, it prints the node and all of the nodes in its menus.
 
@@ -60,10 +66,10 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
   Go to *node*. With more than one of these options, each node is printed, or a menu of them is shown.
 
 - **`-O`**, **`--show-options`**, **`--usage`**\
-  Go to the node on how to run the program that the manual is for, or to the manual's first node when it has none. With `--all`, only the manuals that have one are used, when any does.
+  Go to the node on the options of the program that the last *word* names. That is the node *name* `invocation` or `Invoking` *name*, and then the one that its menu has under such a name or under one that starts with Options, for as long as there is one. A manual without any opens at its first node. With `--all`, only the manuals that have one are used, when any does.
 
 - **`--index-search=text`**\
-  Go to the place that the first index entry with *text* names.
+  On a terminal, go to the place that the index entry for *text* names, as the key `i` does. The index is that of the manual that the words or `--node` lead to. Otherwise this changes nothing, and the manual is printed.
 
 - **`-a`**, **`--all`**\
   Use every manual with the name, and not only the first. The words, and the options that choose a node, are followed in each, and the manuals that do not have the node are left out.
@@ -119,7 +125,7 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
   Go to the next menu entry or cross reference, and follow it.
 
 - **`m`**, **`f`**, **`g`**\
-  Follow a menu entry or a cross reference, or go to a node, by name. TAB completes the name.
+  Follow a menu entry or a cross reference, or go to a node, by name. TAB completes the name. No name takes the entry or reference on the line of the cursor, which the question shows in parentheses.
 
 - **`1 to 9`**, **`0`**\
   Follow that entry in the menu, or the last one.
@@ -128,7 +134,7 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
   Search the manual for a regular expression, forward or back, and go to the next or previous match. Capital and small letters are the same unless the expression has a capital.
 
 - **`i`**, **`,`**\
-  Find an entry in the index, and the next one.
+  Find an entry in the index, and the next one. Entries that are the text come first, then those that start with it, and then those that have it in another place or with other capital letters. No text opens the index.
 
 - **`q`**\
   Quit.
@@ -137,6 +143,9 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
 
 - **`INFOPATH`**\
   A list of directories with manuals, with colons between them. An empty name in the list, or no `INFOPATH`, stands for the usual directories.
+
+- **`LC_ALL`**, **`LC_CTYPE`**, **`LANG`**\
+  The first of them that is set names the locale. In the C locale, which is also the one without any, a manual that names UTF-8 as its coding is written in ASCII: curly quotes as straight ones, some letters and signs in other forms, and each byte of the others as a question mark.
 
 ## Files
 
@@ -156,7 +165,9 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
 
 ## Notes
 
-Files that set keys and variables, sessions that are saved and restored, and more than one window are not provided. A manual page is not shown in place of a missing manual; use [man(1)](man.md).
+Files that set keys and variables, sessions that are saved and restored, and more than one window are not provided, nor are searching as you type (C-s and C-r), repeat counts, commands by name (M-x), and the keys =, x, L, T, and U. The options `-v`, `-x`, `-R`, `--raw-escapes`, `--no-raw-escapes`, `--show-malformed-multibytes`, `--debug`, `--dribble`, `--init-file`, and `--restore` are refused. A manual page is not shown in place of a missing manual; use [man(1)](man.md).
+
+The text of a manual is taken as UTF-8, whatever other coding it names. All files of a manual can have 64 MiB together, and a larger one is refused.
 
 ## Related
 

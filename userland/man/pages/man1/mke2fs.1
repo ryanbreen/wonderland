@@ -185,7 +185,7 @@ kernel and Debian's e2fsck take them.
 .SH ENVIRONMENT
 .TP
 .B E2FSPROGS_UNDO_DIR
-The folder for the undo file of \-z, before that of mke2fs.conf
+The folder for the undo file of \-z with an empty word, and for that of force_undo in mke2fs.conf. It comes before undo_dir there
 .TP
 .B MKE2FS_CONFIG
 The file to read instead of /etc/mke2fs.conf
@@ -251,7 +251,9 @@ mke2fs says so and exits with 1. A file with 2 TiB or more of data needs
 huge_file.
 .PP
 The reference does not ask before it writes at an offset, over whatever is
-there. When force_undo in mke2fs.conf asks for an undo file that cannot be made,
-the reference goes on without one. Here that is an error, unless IMAGE is new.
+there. When force_undo in mke2fs.conf asks for an undo file, one is written here, also when
+undo_dir there is none and E2FSPROGS_UNDO_DIR names a folder. The reference wrote none
+with that setting in any run. A file that cannot be made is an error here, unless IMAGE
+is new.
 .SH SEE ALSO
 mkfs.ext2(1), mkfs.ext3(1), mkfs.ext4(1), e2fsck(1), dumpe2fs(8), tune2fs(8)

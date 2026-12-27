@@ -30,6 +30,11 @@ impl Pace {
             lead: 0,
         }
     }
+    /// The average counts from this time on.
+    pub fn since(mut self, start: Instant) -> Self {
+        self.start = start;
+        self
+    }
     /// Let the bytes of the first second go out at once, if there is a rate, and
     /// tell how many that is.
     pub fn ahead(&mut self) -> Option<usize> {
@@ -104,7 +109,7 @@ impl<W: Write> Paced<W> {
     }
     /// The average counts from this time on.
     pub fn since(mut self, start: Instant) -> Self {
-        self.pace.start = start;
+        self.pace = self.pace.since(start);
         self
     }
 }

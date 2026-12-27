@@ -215,6 +215,8 @@ impl Volume<'_> {
         let compat = long(sb, 92) | JOURNAL;
         put32(sb, 92, compat);
         put32(sb, 0xe0, JOURNAL_INODE);
+        // The kernel does not mount a volume that names a device for it too.
+        put32(sb, 0xe4, 0);
         sb[0xfd] = 1;
         put32(sb, 0x148, count * size >> 32);
         put32(sb, 0x14c, count * size & 0xffff_ffff);

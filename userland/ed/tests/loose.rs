@@ -41,6 +41,39 @@ fn a_pipe_goes_on_after_an_error() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "?\none\n1\n?\n1\n");
 }
 
+/// u goes back over the last command that can change the text, also when that one changed
+/// nothing. Then there is nothing to undo.
+#[test]
+fn undo_does_not_reach_past_a_command_that_changed_nothing() {
+    let run = |command: &str| {
+        let mut ed = Command::new(env!("CARGO_BIN_EXE_ed"))
+            .arg("-s")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let script = format!("a\none\ntwo\nthree\n.\n1d\n{command}\nu\n1p\nQ\n");
+        ed.stdin
+            .take()
+            .unwrap()
+            .write_all(script.as_bytes())
+            .unwrap();
+        String::from_utf8(ed.wait_with_output().unwrap().stdout).unwrap()
+    };
+    for command in ["2i\n.", "2a\n.", "2,2j", "r /dev/null", "2m2", "g/none/d"] {
+        assert_eq!(run(command), "?\ntwo\n", "{command}");
+    }
+    // These have an error of their own.
+    for command in ["2s/none//", "r /dev/null/none"] {
+        assert_eq!(run(command), "?\n?\ntwo\n", "{command}");
+    }
+    // These change nothing at any time, or were refused.
+    for command in ["k a", "2y", "99d", "2jx"] {
+        assert!(run(command).ends_with("one\n"), "{command}");
+    }
+}
+
 /// A file that could not be read keeps its text, whether the command line or r named it,
 /// until ed has read it. The original replaces it with the text of the buffer.
 #[test]

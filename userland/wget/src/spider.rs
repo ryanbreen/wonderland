@@ -173,10 +173,10 @@ impl Walk {
             self.visit(page);
         }
         // The tags that are left would not have a base among them.
-        let base = links.base.filter(|_| opt.follow_tags.is_empty());
-        let base = base.and_then(|base| web::resolve(page, &base, opt).ok());
+        let based = opt.follow_tags.is_empty();
+        let bases = links.starts(page, opt).into_iter().map(Rc::new);
+        let bases: Vec<_> = bases.collect();
         let page = Rc::new(page.clone());
-        let base = base.map_or(page.clone(), Rc::new);
         let all = !opt.requisites || self.descend(opt, depth);
         let named = |tags: &[Vec<u8>], tag: &str| {
             tags.iter()
@@ -189,7 +189,9 @@ impl Walk {
             if !(all || mark.inline) || !plain || mark.tag == "form" {
                 continue;
             }
-            let Ok(url) = web::resolve(&base, link, opt) else {
+            let base = links.base(mark).filter(|_| based);
+            let base = base.map_or(&page, |at| &bases[at]);
+            let Ok(url) = web::resolve(base, link, opt) else {
                 continue;
             };
             let shown = show(&url);

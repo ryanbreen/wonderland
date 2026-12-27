@@ -1,5 +1,9 @@
 use super::*;
+use std::path::Path;
 use Error::Zone as Bad;
+
+const ZONES: &str = "/usr/share/zoneinfo";
+
 #[derive(Debug, Clone)]
 pub(super) struct Offset {
     pub name: String,
@@ -164,8 +168,7 @@ impl Zone {
             _ => (),
         }
         if name.split('/').all(|p| !matches!(p, "" | "." | "..")) && !name.contains(',') {
-            if let Ok(bytes) = std::fs::read(std::path::Path::new("/usr/share/zoneinfo").join(name))
-            {
+            if let Ok(bytes) = std::fs::read(Path::new(ZONES).join(name)) {
                 return Self::tzif(&bytes);
             }
         }
@@ -185,10 +188,38 @@ impl Zone {
             return zone;
         };
         let east = c.time(24).map_or(3600 - west, |west| -west);
+        if matches!(c.0, "" | ",") {
+            let rules = std::fs::read(Path::new(ZONES).join("posixrules"));
+            if let Some(rules) = rules.ok().and_then(|bytes| Self::tzif(&bytes).ok()) {
+                return zone
+                    .with_summer(name, east, Self::american())
+                    .changing_as(&rules);
+            }
+        }
         let rules = c.rule().and_then(|start| Ok((start, c.rule()?)));
         zone.with_summer(name, east, rules.unwrap_or_else(|_| Self::american()))
     }
-    /// The rules that hold where a zone names a summer time and no rule.
+    /// tzset(3): a zone that names a summer time and no rule takes the rules of the file
+    /// posixrules, which is New York's. Its changes are at the same time of day here.
+    fn changing_as(mut self, rules: &Self) -> Self {
+        let mut last = 0;
+        let mut before = rules.types[0].east;
+        for &(t, kind) in &rules.transitions {
+            let (east, next) = (rules.types[kind].east, usize::from(rules.types[kind].dst));
+            if next != last {
+                self.transitions
+                    .push((t + before - self.types[last].east, next));
+            }
+            (before, last) = (east, next);
+        }
+        let summer = rules.future.as_ref().and_then(|f| f.summer.clone());
+        self.future = rules.future.as_ref().map(|_| Recurring {
+            standard: 0,
+            summer,
+        });
+        self
+    }
+    /// The rules that hold where a zone names a summer time, and there is no such file.
     fn american() -> (Rule, Rule) {
         let sunday = |month, week| Rule {
             day: DateRule::Month(month, week, 0),
@@ -243,6 +274,12 @@ impl Zone {
                 let a = &self.types[f.standard];
                 if let Some((start, end)) = &f.summer {
                     let b = &self.types[f.standard + 1];
+                    if t < 0 && self.transitions.is_empty() {
+                        // A rule in TZ begins with 1970. Before that, the C library
+                        // stays at what the first year starts with.
+                        let southern = end.transition(1970, 0) < start.transition(1970, 0);
+                        return if southern { b } else { a };
+                    }
                     let y = civil(t.div_euclid(DAY)).0;
                     // Look across year boundaries for southern summers and signed rule times.
                     for year in y - 1..=y + 1 {
@@ -329,6 +366,43 @@ impl Zone {
             .chain(recurring.flat_map(|f| &self.types[f.standard..]))
             .find(|o| o.name.eq_ignore_ascii_case(s))
             .map(|o| o.dst)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zone_without_a_rule_changes_as_another_does() {
+        let mut rules = Zone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+        // 2000-04-02 07:00 and 2000-10-29 06:00 in UTC, and one change of name alone.
+        rules.types.push(rules.types[1].clone());
+        rules.transitions = vec![(954658800, 1), (960000000, 2), (972799200, 0)];
+        let zone = |east| {
+            Zone::fixed("CET", east).with_summer("CEST".into(), east + 3600, Zone::american())
+        };
+        let paris = zone(3600).changing_as(&rules);
+        assert_eq!(paris.transitions, [(954637200, 1), (972777600, 0)]);
+        let summer = |t| paris.at(t).dst;
+        assert!([954637199, 972777600].map(summer) == [false, false]);
+        // 2040-07-01, by the rule that goes on from the last change.
+        assert!(summer(2224771200) && !summer(2240000000));
+    }
+
+    #[test]
+    fn a_rule_begins_with_1970() {
+        for (rule, before) in [
+            ("EST5EDT,M3.2.0,M11.1.0", false),
+            ("NZST-12NZDT,M9.5.0,M4.1.0/3", true),
+        ] {
+            let zone = Zone::posix(rule).unwrap();
+            // 1960-01-01, 1960-07-01, and 1969-12-31 at noon.
+            for t in [-315576000, -299851200, -43200] {
+                assert_eq!(zone.at(t).dst, before, "{rule} {t}");
+            }
+            assert_ne!(zone.at(15_552_000).dst, before);
+        }
     }
 }
 

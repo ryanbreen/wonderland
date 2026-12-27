@@ -1,4 +1,5 @@
 //! The file that says which fields -c and -C show.
+use bu_sys::ScratchFile;
 use std::{
     ffi::OsStr,
     fs,
@@ -102,11 +103,15 @@ pub fn read(file: Option<&OsStr>) -> io::Result<(Config, Option<String>)> {
     Ok(Config::parse(&String::from_utf8_lossy(&text)))
 }
 
-/// Write a file with every field, and return its name. One that is there stays.
+/// Write a file with every field, and return its name. One that is there stays, and one
+/// that did not become whole goes.
 pub fn create(file: Option<&OsStr>) -> io::Result<String> {
     let (path, name) = path(file)?;
-    let file = fs::File::options().write(true).create_new(true).open(path);
-    let done = file.and_then(|mut file| file.write_all(TEXT.as_bytes()));
+    let file = ScratchFile::create_with_mode(path, 0o666);
+    let done = file.and_then(|(new, mut file)| {
+        file.write_all(TEXT.as_bytes())?;
+        new.keep()
+    });
     done.map_err(|e| bu_diag::labeled(format!("cannot write {name}"), e))?;
     Ok(name)
 }

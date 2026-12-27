@@ -34,14 +34,21 @@ ROOT = Path(__file__).resolve().parents[2]
 BATTERIES = ROOT / "userland/batteries"
 
 
+def originals():
+    """Our name for each original whose name one of our programs does not have."""
+    rows = (ROOT / "userland/renamed.tsv").read_text(encoding="utf-8").splitlines()
+    rows = [row.split("\t") for row in rows if not row.startswith("#")]
+    return {original: ours for ours, original, _ in rows}
+
+
 def headers(directory=BATTERIES):
     """Each battery's header commands and whether it uses the fixture server."""
-    found = {}
+    found, ours = {}, originals()
     for script in sorted(directory.glob("*/battery.sh")):
         lines = script.read_text(encoding="utf-8").splitlines()
         start = lines.index("# commands:")
         end = lines.index("# end", start)
-        commands = {line[4:] for line in lines[start + 1:end]}
+        commands = {ours.get(line[4:], line[4:]) for line in lines[start + 1:end]}
         fixture = any(line.startswith("# fixture: ") for line in lines[:start])
         found[script.parent.name] = (commands, fixture)
     return found

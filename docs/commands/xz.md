@@ -4,7 +4,7 @@
 
 Compress files or inspect XZ streams.
 
-Compared with **XZ Utils 5.8.1**, the version in Debian 13, in 150 of its [152 test cases](../../userland/xz/suite).
+Compared with **XZ Utils 5.8.1**, the version in Debian 13, in 151 of its [153 test cases](../../userland/xz/suite).
 
 ## Examples
 
@@ -32,7 +32,7 @@ A file made from another keeps its time, access permissions, and, for root, its 
   Compress, decompress, test by decoding without writing, or list XZ indexes. The last mode option takes effect.
 
 - **`-c`**, **`--stdout`**\
-  Use standard output and retain the input.
+  Use standard output and retain the input. From damaged input, all that comes before the damage is written, and then an error. Code from a filter such as `--x86` has its true addresses up to there, where the reference writes some that the filter did not change back. A file that is cut off in such code lacks the last bytes before the cut, as with the reference: up to 4 with `--x86`, 3 with `--arm64`, and 15 with `--ia64`.
 
 - **`-k`**, **`--keep`**\
   Retain the input after writing a file.
