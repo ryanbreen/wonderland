@@ -20,6 +20,7 @@ use super::{
         integer, number, prefix, read_numbers_as, whole, Array, Numbers, Pieces, Shape, Text,
         Value, SHORT,
     },
+    wildcard::Wildcard,
     ByteSlice, Flow, OsStringExt, Res,
 };
 use bu_num::{Context, Round};
@@ -57,6 +58,26 @@ pub(super) enum Place {
     Item(Array, Value),
 }
 
+/// The subscripts that a loop has still to visit. The numbers come last.
+struct Keys {
+    keys: std::vec::IntoIter<Key>,
+    numbers: std::vec::IntoIter<i64>,
+}
+
+impl Keys {
+    fn len(&self) -> usize {
+        self.keys.len() + self.numbers.len()
+    }
+    fn next(&mut self) -> Option<Key> {
+        self.keys
+            .next()
+            .or_else(|| self.numbers.next().map(Key::Int))
+    }
+}
+
+/// A time zone, and the value of TZ that names it.
+type NamedZone = (Option<Vec<u8>>, Rc<bu_time::Zone>);
+
 pub(super) struct Vm {
     pub(super) cfg: cli::Config,
     pub(super) code: Rc<Code>,
@@ -72,7 +93,7 @@ pub(super) struct Vm {
     frames: Vec<Frame>,
     base: usize,
     held: usize,
-    iters: Vec<std::vec::IntoIter<Key>>,
+    iters: Vec<Keys>,
     /// The arrays that lint watches, with their sizes and the numbers of loops around.
     watched: Vec<(Array, usize, usize)>,
     active: Vec<bool>,
@@ -108,6 +129,8 @@ pub(super) struct Vm {
     pub(super) seed: Value,
     /// How far the last time that mktime read was from UTC.
     pub(super) offset: std::cell::Cell<i64>,
+    /// The zones in use, local and UTC, each with the name that it was read by.
+    pub(super) zones: [RefCell<Option<NamedZone>>; 2],
     pub(super) rng: u64,
     pub(super) status: u8,
     pub(super) streams: Streams,
@@ -117,6 +140,10 @@ pub(super) struct Vm {
     pub(super) scratch: Vec<u8>,
     pub(super) spans: Vec<Span>,
     spare: Vec<u8>,
+    /// The last pattern of fnmatch().
+    pub(super) wildcard: Option<Wildcard>,
+    /// Whether a module that turns output around is there.
+    pub(super) mirrors: bool,
     /// Buffers that nothing refers to.
     pool: Vec<Rc<Vec<u8>>>,
 }
@@ -331,14 +358,17 @@ impl Vm {
             last_format: None,
             seed: Num(1.),
             offset: Default::default(),
+            zones: Default::default(),
             rng: 1,
             status: 0,
-            streams: Streams::default(),
+            streams: Streams::new(!cfg.traditional && !cfg.posix),
             input: InputFiles::default(),
             edits: Edits::default(),
             scratch: Vec::new(),
             spans: Vec::new(),
             spare: Vec::new(),
+            wildcard: None,
+            mirrors: false,
             pool: Vec::new(),
             cfg,
         };
@@ -769,6 +799,12 @@ impl Vm {
             _ => Splitter::Regex(self.dynamic(spec)?),
         })
     }
+    /// Whether the value of RS is a text that matches only itself.
+    fn is_literal(&self, rs: &[u8]) -> bool {
+        !matches!(self.globals[RS as usize], Pattern(_))
+            && !self.icase
+            && !rs.iter().any(|b| br"\^$.[]|()*+?{}".contains(b))
+    }
     fn set_separator(&mut self) -> Res<()> {
         if self.cfg.csv {
             return Ok(());
@@ -778,9 +814,13 @@ impl Vm {
         let long = first < rs.len() || matches!(self.globals[RS as usize], Pattern(_));
         self.separator = match rs.as_slice() {
             [] => Separator::Paragraph,
+            // Nothing that follows can make these longer, so the record is over at once.
+            _ if long && !self.cfg.traditional && self.is_literal(&rs) => {
+                Separator::Text(rs.to_vec())
+            }
             _ if long && !self.cfg.traditional => Separator::Regex(self.dynamic(&rs)?),
             [b, ..] if b.is_ascii() || self.cfg.bytes => Separator::Byte(*b),
-            _ => Separator::Char(rs[..first].to_vec()),
+            _ => Separator::Text(rs[..first].to_vec()),
         };
         Ok(())
     }
@@ -1561,6 +1601,7 @@ impl Vm {
         for (name, v) in self.cfg.vars.clone() {
             self.set(&name, Value::input(&v))?;
         }
+        self.set_up_modules()?;
         if let Arr(info) = &self.globals[PROCINFO as usize] {
             info.borrow_mut().set(b"identifiers", self.identifiers());
         }
@@ -1584,7 +1625,17 @@ impl Vm {
         if !self.code.reads {
             return Ok(());
         }
-        while self.next_record()? {
+        loop {
+            match self.next_record() {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(Flow::Fail(e)) if matches!(*e, crate::Failure::Late(..)) => {
+                    let (_, path) = self.input.current();
+                    let (path, why) = (path.diagnostic(), e.text());
+                    return Err(format!("error reading input file `{path}': {why}").into());
+                }
+                Err(e) => return Err(e),
+            }
             let mut text = std::mem::take(&mut self.scratch);
             self.set_record(&mut text);
             self.scratch = text;
@@ -2094,9 +2145,9 @@ impl Vm {
                     if self.lint && watched {
                         self.watched.push((array, keys.len(), level));
                     }
-                    self.iters.push(keys.into_iter());
+                    self.iters.push(keys);
                 }
-                Op::IterNext(target, to) => match self.iters.last_mut().and_then(Iterator::next) {
+                Op::IterNext(target, to) => match self.iters.last_mut().and_then(Keys::next) {
                     None => {
                         pc = to as usize;
                         let level = self.iters.len();
@@ -2109,11 +2160,7 @@ impl Vm {
                     }
                     Some(key) => {
                         let place = self.place(target)?;
-                        let v = match &key {
-                            Key::Long(s) => Value::text(s),
-                            _ => key.text().into_value(),
-                        };
-                        self.write(place, v)?;
+                        self.write(place, key.text().into_value())?;
                     }
                 },
                 Op::IterEnd => {
@@ -2369,18 +2416,34 @@ impl Vm {
             self.build_record()?;
             line.extend_from_slice(self.record.text());
         }
+        // Each part is turned around on its own.
+        let turned = match &path {
+            Some(path) if self.mirrors => self.is_mirrored(dest, path)?,
+            _ => false,
+        };
+        let mut start = 0;
+        let mut turn = |line: &mut Vec<u8>| {
+            if turned {
+                line[start..].reverse();
+                start = line.len();
+            }
+        };
+        turn(&mut line);
         let base = self.stack.len() - n;
         for (i, v) in self.stack[base..].iter().enumerate() {
             if i > 0 {
                 line.extend_from_slice(&self.globals[OFS as usize].plain());
+                turn(&mut line);
             }
             match v.bytes() {
                 Some(s) => line.extend_from_slice(s),
                 None => line.extend_from_slice(&self.text_as(v, true)?),
             }
+            turn(&mut line);
         }
         self.stack.truncate(base);
         line.extend_from_slice(&self.globals[ORS as usize].plain());
+        turn(&mut line);
         self.output(dest, path, &line)?;
         self.scratch = line;
         Ok(())
@@ -2393,6 +2456,11 @@ impl Vm {
         let mut out = std::mem::take(&mut self.scratch);
         out.clear();
         self.formatted(n, &mut out)?;
+        if let Some(path) = path.as_ref().filter(|_| self.mirrors) {
+            if self.is_mirrored(dest, path)? {
+                out.reverse();
+            }
+        }
         self.output(dest, path, &out)?;
         self.scratch = out;
         Ok(())
@@ -2509,18 +2577,36 @@ impl Vm {
     }
 
     /// The subscripts of ARRAY in ORDER.
-    pub(super) fn keys(&mut self, array: &Array, order: &str) -> Res<Vec<Key>> {
+    fn keys(&mut self, array: &Array, order: &str) -> Res<Keys> {
         if order.is_empty() || order == "@unsorted" {
-            let mut keys: Vec<Key> = array.borrow().iter().map(|(k, _)| k.clone()).collect();
-            keys.sort_unstable_by(|a, b| match (a.look(), b.look()) {
-                (Look::Int(a), Look::Int(b)) => a.cmp(&b),
-                (Look::Int(_), _) => Ordering::Greater,
-                (_, Look::Int(_)) => Ordering::Less,
-                (Look::Bytes(a), Look::Bytes(b)) => a.cmp(b),
+            let array = array.borrow();
+            let mut texts = Vec::new();
+            let mut numbers = Vec::new();
+            for (key, _) in array.iter() {
+                match key.look() {
+                    Look::Int(n) => numbers.push(n),
+                    // The first eight bytes settle most comparisons.
+                    Look::Bytes(s) => {
+                        let mut start = [0; 8];
+                        let len = s.len().min(8);
+                        start[..len].copy_from_slice(&s[..len]);
+                        texts.push((u64::from_be_bytes(start), key));
+                    }
+                }
+            }
+            texts.sort_unstable_by(|(a, x), (b, y)| a.cmp(b).then_with(|| x.text().cmp(&y.text())));
+            let keys: Vec<Key> = texts.into_iter().map(|(_, key)| key.clone()).collect();
+            numbers.sort_unstable();
+            return Ok(Keys {
+                keys: keys.into_iter(),
+                numbers: numbers.into_iter(),
             });
-            return Ok(keys);
         }
         let entries = self.sorted(array, order)?;
-        Ok(entries.into_iter().map(|(key, _)| key).collect())
+        let keys: Vec<_> = entries.into_iter().map(|(key, _)| key).collect();
+        Ok(Keys {
+            keys: keys.into_iter(),
+            numbers: Vec::new().into_iter(),
+        })
     }
 }

@@ -307,6 +307,62 @@ impl Exact {
     pub(super) fn has_fraction(&self) -> bool {
         matches!(self, Float(n) if n.is_finite() && !n.is_whole())
     }
+    /// All of the number in one word: a whole number in hexadecimal digits, and a fraction as
+    /// its bits, a whole number, and the power of two that this is to be multiplied by.
+    pub(super) fn spelled(&self) -> String {
+        let sign = |negative| if negative { "-" } else { "" };
+        let digits = |n: &Natural| String::from_utf8_lossy(&n.to_based(4)).into_owned();
+        match self {
+            Whole { negative, size } => format!("{}{}", sign(*negative), digits(size)),
+            Float(n) if n.is_nan() => format!("{},nan", n.precision()),
+            Float(n) => {
+                let (bits, minus) = (n.precision(), sign(n.is_negative()));
+                if !n.is_finite() {
+                    return format!("{bits},{minus}inf");
+                }
+                if n.is_zero() {
+                    return format!("{bits},{minus}0,0");
+                }
+                let power = n.top() - bits as i64;
+                let size = n.clone().shifted(-power).trunc();
+                format!("{bits},{minus}{},{power}", digits(&size))
+            }
+        }
+    }
+    /// The number that `spelled` made S of.
+    pub(super) fn from_spelled(s: &str) -> Option<Self> {
+        let signed = |s: &str| {
+            let digits = s.strip_prefix('-').unwrap_or(s);
+            let fine = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_hexdigit());
+            let size = || Natural::from_based(digits.as_bytes(), 4);
+            (digits.len() < s.len(), fine.then(size))
+        };
+        let Some((bits, rest)) = s.split_once(',') else {
+            let (negative, size) = signed(s);
+            return Some(new(negative, size?));
+        };
+        let bits = bits.parse().ok().filter(|n| *n <= MOST as usize)?;
+        let n = match rest.split_once(',') {
+            Some((size, power)) => {
+                let (negative, size) = signed(size);
+                let (size, power) = (size?, power.parse::<i64>().ok()?);
+                if size.bits() > bits || power.unsigned_abs() > 1 << 62 {
+                    return None;
+                }
+                if size.is_zero() {
+                    bu_num::Float::zero(negative)
+                } else {
+                    bu_num::Float::whole(negative, size).shifted(power)
+                }
+            }
+            None => match rest {
+                "nan" => bu_num::Float::nan(),
+                "inf" | "-inf" => bu_num::Float::infinity(rest.len() > 3),
+                _ => return None,
+            },
+        };
+        Some(Float(n.with_precision(bits)))
+    }
     /// The nearest double.
     pub(super) fn to_f64(&self) -> f64 {
         match self {
@@ -486,6 +542,20 @@ impl Exact {
     }
 }
 
+/// A long number times one of 64 bits, as in a factorial.
+fn by_limb(long: &[u64], m: u64) -> Natural {
+    let mut product = Vec::with_capacity(long.len() + 1);
+    let mut carry = 0;
+    product.extend(long.iter().map(|&x| {
+        // The largest product leaves room for a carry of 64 bits.
+        let limb = (u128::from(x) * u128::from(m)).wrapping_add(carry);
+        carry = limb >> 64;
+        limb as u64
+    }));
+    product.push(carry as u64);
+    Natural::new(product)
+}
+
 /// X M Y if it is a whole number. Y is not zero for a division.
 fn whole_math(m: Math, x: (bool, &Natural), y: (bool, &Natural)) -> Option<Exact> {
     let ((negative, a), (below, b)) = (x, y);
@@ -502,7 +572,10 @@ fn whole_math(m: Math, x: (bool, &Natural), y: (bool, &Natural)) -> Option<Exact
         }
         Math::Mul if a.is_zero() || b.is_zero() => 0.into(),
         Math::Mul if a.bits() + b.bits() > LONGEST + 1 => Float(Float::infinity(sign)),
-        Math::Mul => new(sign, a.mul(b)),
+        Math::Mul => match (a.limbs(), b.limbs()) {
+            (long, &[m]) | (&[m], long) => new(sign, by_limb(long, m)),
+            _ => new(sign, a.mul(b)),
+        },
         Math::Div => {
             let (q, rest) = a.div_rem(b);
             if !rest.is_zero() {

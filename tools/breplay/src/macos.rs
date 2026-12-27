@@ -152,9 +152,9 @@ pub fn command(
             profile.push_str(r#"(allow network-bind (local udp "*:*"))"#);
         }
     }
-    if program == "ping6" {
+    if program == "ping6" || program == "gawk" && case.id.starts_with("network-") {
         // Every case names this host's own address. Finding the source address
-        // binds a UDP socket.
+        // binds a UDP socket, and the cases of gawk are both ends of a connection.
         profile.push_str(
             r#"(allow network-outbound (remote ip "localhost:*"))
             (allow network-inbound (local ip "localhost:*"))

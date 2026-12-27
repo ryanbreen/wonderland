@@ -4,12 +4,12 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 330 and with **GNU Awk 5.4.2** in 1 of its [331 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 345 and with **GNU Awk 5.4.2** in 1 of its [346 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Modules](#modules) · [Exact arithmetic](#exact-arithmetic) · [Editing in place](#editing-in-place) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Network](#network) · [Modules](#modules) · [Exact arithmetic](#exact-arithmetic) · [Editing in place](#editing-in-place) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -23,6 +23,12 @@ Replace a word in a file, and keep the old one as colors.old.
 
 ```sh
 gawk -i inplace -v inplace::suffix=.old '{sub(/red/, "blue")} 1' colors
+```
+
+Count words, and keep the totals from one run to the next.
+
+```sh
+gawk -l rwarray 'BEGIN {reada("totals", n)} {n[$1]++} END {writea("totals", n)}' log
 ```
 
 Print the square root of two with 50 digits.
@@ -97,6 +103,18 @@ print "started" > f; if (close(f) < 0) print "no log: " ERRNO }'
 
 A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their own, so after a getline from "`-`" the rules see what is behind the first 4 KiB. Read a heading with a plain getline instead.
 
+## Network
+
+The coprocess /inet/tcp/LPORT/HOST/RPORT is a TCP connection to the port RPORT of HOST, and /inet/udp/LPORT/HOST/RPORT sends each print as one datagram. A port is a number, or a name from `/etc/services`. LPORT is the port on this side, and 0 lets the system choose. With 0 for HOST and RPORT, the program waits at LPORT for the other side to begin. /inet4 and /inet6 take only addresses of that kind. close(NAME, "to") says that nothing more is sent, and the answer can still be read. When a connection cannot be made, getline returns `-1`, print ends the program unless PROCINFO has NONFATAL, and ERRNO says why. The names also work behind \< and >, and as an input file. With `--posix` or `--traditional` they are the names of files. An example that prints a web page:
+
+```sh
+gawk 'BEGIN { RS = ORS = "\r\n"; web = "/inet/tcp/0/example.org/80"
+print "GET / HTTP/1.0\r\nHost: example.org\r\n" |& web
+while ((web |& getline line) > 0) print line; close(web) }'
+```
+
+PROCINFO\[NAME, `"READ_TIMEOUT"`] is how many milliseconds a read from the file, command, or connection NAME may wait, and "`-`" is standard input. After that getline returns `-1`, and nothing more is read from NAME. If PROCINFO\[NAME, "RETRY"] exists, it returns `-2`, and the next getline goes on. A main input that gives nothing in time ends the program. The time also holds for a getline that waits at LPORT for the other side to begin. A print there waits as long as that takes.
+
 ## Modules
 
 - **`ordchr`**\
@@ -112,10 +130,25 @@ A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their
   intdiv(A, B, RESULT) fills RESULT\["quotient"] and RESULT\["remainder"]. If B is 0 it returns `-1` and leaves RESULT empty. With `-M`, it does so for an infinity and NaN too.
 
 - **`filefuncs`**\
-  chdir(DIR), and stat(FILE, DATA \[, FOLLOW]), which fills DATA. Both return `-1` on failure, and stat then leaves DATA empty.
+  chdir(DIR), stat(FILE, DATA \[, FOLLOW]), and statvfs(DIR, DATA), which fill DATA. They return `-1` on failure, and stat then leaves DATA empty. fts(PATHS, FLAGS, TREE) walks each path that is an element of PATHS, and returns 0, or `-1` after a mistake. TREE has an element for each path: an array with path, stat, and error for a file, and for a folder an array with an element for each name in it, where "." is the folder itself. FLAGS is the sum of `FTS_PHYSICAL` or `FTS_LOGICAL`, which describe a symbolic link or what it names, and of `FTS_COMFOLLOW`, `FTS_XDEV`, `FTS_SEEDOT`, `FTS_NOCHDIR`, and `FTS_SKIP`, which describes only the paths themselves, and lists nothing inside a folder. Devices, pipes, and sockets get no element, as in the original. For an empty path `fts()` returns `-1`, and TREE stays as it was.
 
 - **`readdir`**\
   A directory among the files is read as INODE/NAME/TYPE records.
+
+- **`fnmatch`**\
+  fnmatch(PATTERN, TEXT, FLAGS) is 0 when a shell pattern matches the whole text, and `FNM_NOMATCH` when it does not. FLAGS is 0, or a sum of FNM\["CASEFOLD"], `FNM["FILE_NAME"]`, `FNM["LEADING_DIR"]`, FNM\["NOESCAPE"], FNM\["PATHNAME"], and FNM\["PERIOD"].
+
+- **`fork`**\
+  `fork()` gives 0 in the new process, and the number of that process in the old one. waitpid(PID) and `wait()` give the number of a process that has ended, or `-1`. `wait()` waits, also for the commands of pipes. `waitpid()` does not wait, and gives 0 while the process runs, as in the original. Output that was not written before `fork()` is written by both, so call `fflush()` first. A TCP connection that is open during `fork()` belongs to both. It ends for the other side when the process that opened it calls `close()`, when either one calls close(NAME, "to"), or when both have ended.
+
+- **`rwarray`**\
+  writea(FILE, ARRAY) and reada(FILE, ARRAY) keep an array in a file, and writeall(FILE) and readall(FILE) all global variables. They return 1, or 0 with the reason in ERRNO. The original describes its files nowhere, so these have a form of our own, and neither reads the files of the other. An older FILE keeps its contents when a write fails, as on a full disk, so there must be room for both. A new file takes its place, without its access control lists and extended attributes. If it has more than one name, or no file can be made in its folder, it is changed where it is.
+
+- **`revoutput`**\
+  When REVOUT is true as an output file is opened, each piece that is printed to it is reversed, byte by byte. Standard output that is not named, and pipes, are left alone.
+
+- **`revtwoway`**\
+  print |& "/magic/mirror" keeps a line, and "/magic/mirror" |& getline gives all that was kept since the last read, reversed.
 
 - **`inplace`**\
   inplace::begin(FILE, SUFFIX) sends standard output to a new file, and inplace::end(FILE, SUFFIX) puts that in the place of FILE. A SUFFIX that is not empty keeps the old file, with SUFFIX behind its name, and only inplace::end looks at it. inplace::begin returns `-1` for what is not a file to edit. Without inplace::end the new file is dropped. `-i` inplace calls both, so a program that uses it needs neither.
@@ -146,6 +179,8 @@ The new file gets the permissions, the owner, and the group of the old one, as f
 
 exit in a rule ends the new contents there, and the rest of the old file is gone. After an error or a signal, the file that is being edited keeps its old contents, and the new file is removed. Files finished before that stay edited. Standard input, folders, and devices are read as usual, with a warning.
 
+A process that `fork()` makes while a file is edited prints to the new file too, until the next file or the END rules. Only the old process puts the new file in its place, and edits the files behind it: the new process prints to standard output from there on, and inplace::end returns `-1` in it. If the new process cannot write all of its part, as on a full disk, the old one ends with an error, and the file keeps its old contents. This needs a `wait()` in the old process, because it does not know of what comes later.
+
 The original can lose a file where this gawk does not:
 
 - A file that cannot be read keeps its contents if a BEGINFILE rule skips it. The original leaves it empty.
@@ -155,6 +190,7 @@ The original can lose a file where this gawk does not:
 - `inplace::enable=0` also works with `-v` and in a BEGIN rule in front of the library. The original edits the files all the same.
 - The file that changes is the one that is read, even if a rule gives FILENAME another value or goes to another folder with `chdir()`. The original replaces the file with that name there.
 - What the program printed to other files is written before the new file takes the name. If that fails, as on a full disk, the file keeps its old contents. The original has replaced it by then.
+- A process that `fork()` makes leaves the file alone when it ends. In the original it replaces the file with what there is so far, and the old process cannot finish.
 
 A file called inplace or inplace.awk in a folder of AWKPATH, which starts with the current folder, is read instead of this library. Use `-i` `/usr/share/awk/inplace.awk` where others can create files: that always means this library, and the file need not exist.
 
@@ -166,11 +202,25 @@ A file called inplace or inplace.awk in a folder of AWKPATH, which starts with t
 - **`LC_ALL`**, **`LC_NUMERIC`**, **`LANG`**\
   The first one that is not empty names the locale. Under `-N` or `-P`, input and output have its decimal mark; the program text always has a point. The flag ' of printf, as in %'d, puts the marks of the locale between groups of digits. [locale(1)](locale.md) says where the files of a locale are. If they are not installed, numbers are those of the C locale.
 
+- **`GAWK_READ_TIMEOUT`**\
+  The milliseconds that a read may wait where PROCINFO names no time.
+
+- **`GAWK_SOCK_RETRIES`**, **`GAWK_MSEC_SLEEP`**\
+  How many times a connection is tried, and the milliseconds between two of them. Without the first, it is tried 20 times, and without the second, there is no pause.
+
 ## Limits
 
-The names of network files, which start with /inet/, /inet4/, or /inet6/, are refused as files and behind |&. Nothing is connected or run.
+After a connection that failed, ERRNO names the reason, such as Connection refused. The original often names another, such as Address family not supported by protocol, and prints a warning for a host or port that is not known. It heeds `GAWK_READ_TIMEOUT` only with `--posix` or `--traditional`, and waits at LPORT without a limit. There, a process that `fork()` made ends a TCP connection for the old one too when it ends. An empty datagram is the end of the input, but a server passes over one that comes first, where the original ends there too.
 
-`-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. filefuncs has no `fts()`. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
+`-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
+
+A pattern of `fnmatch()` cannot name an equivalence class with accented letters, so \[\[=e=]] matches e alone.
+
+`fts()` returns `-1` where an element of PATHS is an array, and the original gives 0. If PATHS is empty, it returns 0, and the original `-1` with a warning. For a dead link under `FTS_LOGICAL`, and for each link under `FTS_NOCHDIR`, the original warns that it is unable to read the link, and gives no linkval. Ours gives linkval without a warning. A folder that cannot be read is told as an error under its own ".", and what follows keeps its place, where the original puts it inside that folder.
+
+The `writea()` of the original empties an older file first, and loses it on a full disk. Ours puts a new file in its place. Where that cannot be, as for a file with a second name, it first makes a full copy next to the file or in TMPDIR, and leaves the file alone if there is no room for one. The copy goes when the file is written. If gawk is killed before that, it stays, with a name that starts with `.gawk-`. Ours keeps empty arrays, and refuses one that is more than 1000 levels deep. The original writes no empty array. A fraction written under `-M` comes back with every digit it had. Without `-M`, a long number is read as the nearest that fits, where the original ends.
+
+A read of "/magic/mirror" before anything was printed to it gives 0. The original crashes.
 
 A number in ENVIRON reaches a command as its text, where the original gives an empty value.
 
@@ -198,7 +248,7 @@ Some errors at the end of the source, as for print (1 without its closing sign, 
 
 A typed pattern such as @/10/ in a variable is 0 beside a number and beside another typed pattern, as in the original, so @/a/ and @/b/ are equal. Beside anything else it is its text. The original takes it for 0 beside a field too, once something has used that field as a number. As a subscript it is its text, where the original can take 0 for each of them.
 
-`-L` says nothing about `@include`, SYMTAB, an empty program, a source without a last newline, an assignment behind && or || in a condition, the RT of a last record without a separator, or the fractions that `and()`, `or()`, `xor()`, `lshift()`, `rshift()`, and `compl()` lose under `-M`. For an OFMT that is no number format, such as abc, it has one warning fewer. In a function that was given a field that the record does not have, it can warn of the parameter too. In a function that was given an array by another function, it can name the array by the parameter of either.
+`-L` says nothing about `@include`, `@load`, SYMTAB, an empty program, a source without a last newline, an assignment behind && or || in a condition, the RT of a last record without a separator, or the fractions that `and()`, `or()`, `xor()`, `lshift()`, `rshift()`, and `compl()` lose under `-M`. For an OFMT that is no number format, such as abc, and for a fourth argument of `fts()`, it has one warning fewer. In a function that was given a field that the record does not have, it can warn of the parameter too. In a function that was given an array by another function, it can name the array by the parameter of either.
 
 %s of `strftime()` is the timestamp that it was given. When the third argument asks for UTC, the original gives one that is off by the distance of the local time from UTC.
 

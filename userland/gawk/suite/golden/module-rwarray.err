@@ -1,0 +1,3 @@
+{prog}: cmd. line:3: warning: Invalid multibyte data detected. There may be a mismatch between your data and your locale
+{prog}: cmd. line:4: warning: readall: unable to set substr
+{prog}: cmd. line:5: warning: writea: second argument is not an array
