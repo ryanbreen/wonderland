@@ -50,6 +50,7 @@ fn settings(newest: Version) -> Settings<'static> {
         trust: Trust::Anyone,
         protocols: &[b"h2", b"http/1.1"],
         newest,
+        oldest: newest.min(Version::Tls12),
         groups: &[X25519, P256],
         status: true,
         login: Some(fixture::LOGIN),
@@ -103,9 +104,12 @@ fn damaged_handshakes() {
         flight(Version::Tls12, 0xc02b, None),
         flight(Version::Tls12, 0x003c, Some(&rsa)),
         flight(Version::Tls12, 0xc01d, None),
+        flight(Version::Tls10, 0xc009, None),
+        flight(Version::Tls10, 0x0033, Some(&rsa)),
     ];
-    for (at, newest) in [Version::Tls13, Version::Tls12].into_iter().enumerate() {
-        let good = [&good[..1], &good[1..]][at];
+    let newest = [Version::Tls13, Version::Tls12, Version::Tls10];
+    for (at, newest) in newest.into_iter().enumerate() {
+        let good = [&good[..1], &good[1..4], &good[4..]][at];
         run("TLS handshakes", 200, 1 << 20, good, |bytes| {
             let _ = Client::connect(Script(bytes), b"localhost", &settings(newest));
         });

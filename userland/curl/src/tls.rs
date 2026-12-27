@@ -60,36 +60,35 @@ impl Side {
     }
 }
 
-/// The versions of TLS between --tlsv1.x and --tls-max. As in Debian there is
-/// none before 1.2, so an older minimum stands for that one, and an older
-/// maximum, which is None here, leaves no version.
-fn versions(opts: &Options, side: Side) -> Result<(Version, Option<Version>)> {
+/// The versions of TLS that the options name: the oldest one, if any do, and the
+/// newest one.
+fn versions(opts: &Options, side: Side) -> Result<(Option<Version>, Version)> {
     if side == Side::Proxy {
-        return Ok((Version::Tls12, Some(Version::Tls13)));
+        let least = opts.has("proxy-tlsv1").then_some(Version::Tls10);
+        return Ok((least, Version::Tls13));
     }
     let minimums = ["tlsv1", "tlsv1.0", "tlsv1.1", "tlsv1.2", "tlsv1.3"];
     let least = match opts.last(&minimums) {
-        Some("tlsv1.3") => 3,
-        Some("tlsv1.2") => 2,
-        Some("tlsv1.1") => 1,
-        _ => 0,
+        Some("tlsv1.3") => Some(Version::Tls13),
+        Some("tlsv1.2") => Some(Version::Tls12),
+        Some("tlsv1.1") => Some(Version::Tls11),
+        Some(_) => Some(Version::Tls10),
+        None => None,
     };
     let most = match opts.get("tls-max") {
-        None | Some(b"default" | b"1.3") => 3,
-        Some(b"1.2") => 2,
-        Some(b"1.1") => 1,
-        Some(b"1.0") => 0,
+        None | Some(b"default" | b"1.3") => Version::Tls13,
+        Some(b"1.2") => Version::Tls12,
+        Some(b"1.1") => Version::Tls11,
+        Some(b"1.0") => Version::Tls10,
         Some(_) => return Err((2, "option --tls-max: is badly used here")),
     };
-    if most < least {
+    if least.is_some_and(|least| most < least) {
         return Err((35, "CURL_SSLVERSION_MAX incompatible with CURL_SSLVERSION"));
     }
-    let version = |number| match number {
-        3 => Some(Version::Tls13),
-        2 => Some(Version::Tls12),
-        _ => None,
-    };
-    Ok((version(least).unwrap_or(Version::Tls12), version(most)))
+    Ok((
+        least.or((most < Version::Tls12).then_some(Version::Tls10)),
+        most,
+    ))
 }
 
 /// Whether a name is one of a key in a token (RFC 7512), and not of a file.
@@ -522,13 +521,16 @@ struct Key {
 }
 impl Key {
     fn new(opts: &Options, peer: &Peer) -> Self {
-        const OWN: [&str; 8] = [
+        const OWN: [&str; 11] = [
             "cert-status",
             "curves",
+            "proxy-tlsv1",
             "sigalgs",
             "tls-earlydata",
             "tls-max",
             "tlsv1",
+            "tlsv1.0",
+            "tlsv1.1",
             "tlsv1.2",
             "tlsv1.3",
         ];
@@ -553,7 +555,7 @@ impl Sessions {
         let at = list.iter().position(|(own, _)| own == key)?;
         match list[at].1.version() {
             Version::Tls13 => Some(list.remove(at).1),
-            Version::Tls12 => Some(list[at].1.clone()),
+            _ => Some(list[at].1.clone()),
         }
     }
     /// Each connection that has sessions of its own can count on them for as long
@@ -561,7 +563,7 @@ impl Sessions {
     fn keep(&self, key: &Key, session: Session) {
         const MOST: usize = 25;
         let mut list = held(&self.0);
-        if session.version() == Version::Tls12 {
+        if session.version() != Version::Tls13 {
             list.retain(|(own, _)| own != key);
         }
         list.insert(0, (key.clone(), session));
@@ -635,13 +637,26 @@ pub(crate) struct Terms {
 }
 impl Terms {
     pub(crate) fn read(opts: &Options, peer: &Peer) -> Result<Self> {
-        let versions = versions(opts, peer.side)?;
+        let (least, most) = versions(opts, peer.side)?;
         let mut limits = Limits::read(opts, peer)?;
+        // Those before TLS 1.2 are weak. They take a name, and the lowest level
+        // too, as in Debian, which leaves no version when only they are named.
+        let least = least.unwrap_or(Version::Tls12);
+        let least = match limits.level {
+            0 => least,
+            _ => least.max(Version::Tls12),
+        };
+        let versions = (least, Some(most).filter(|most| *most >= least));
         let identity = match peer.own {
-            true => identity(opts, peer.side, limits.short)?,
+            true => identity(opts, peer.side, limits.level < 2)?,
             false => None,
         };
         limits.finish(opts, peer)?;
+        if limits.bare && (most == Version::Tls13 || limits.suites.is_empty()) {
+            // The original does without a connection, even with other versions. An empty list
+            // would mean the usual suites, which the user did not ask for.
+            limits.suites = vec![0];
+        }
         Ok(Self {
             versions,
             limits,
@@ -663,7 +678,7 @@ impl Terms {
             suites: &limits.suites,
             groups: &limits.groups.0,
             shares: &limits.groups.1,
-            short: limits.short,
+            short: limits.level < 2,
             schemes: &limits.schemes,
             // What the certificate says of the name goes to the user.
             unnamed: true,
@@ -815,17 +830,24 @@ impl Stream for Client<Wire> {
     fn waits(&mut self) -> bool {
         self.get_mut().waits()
     }
+    fn holds(&mut self) -> bool {
+        self.get_mut().holds()
+    }
 }
 
+/// TLS_AES_128_CCM_8_SHA256, the suite of TLS 1.3 with a short tag.
+const SHORT: u16 = 0x1305;
 /// What the user leaves of the suites, the groups, and the signatures.
-#[derive(Default)]
 struct Limits {
     suites: Vec<u16>,
+    /// Whether a list is there for TLS 1.3 that leaves none of its suites.
+    bare: bool,
     /// Those to offer, and those to send a key for.
     groups: (Vec<u16>, Vec<u16>),
     schemes: Vec<u16>,
-    /// Whether keys of 1024 bits are enough.
-    short: bool,
+    /// The security level. Below 2, keys of 1024 bits are enough, and only 0 lets
+    /// in versions before TLS 1.2 and suites with short tags.
+    level: u8,
     /// The name and the password of a login in the handshake.
     login: Option<(Vec<u8>, Vec<u8>)>,
 }
@@ -839,7 +861,14 @@ impl Limits {
             message(59, format!("failed setting {what}: {list}"))
         };
         let given = |name| side.get(opts, name).filter(|list: &&[u8]| !list.is_empty());
-        let mut limits = Self::default();
+        let mut limits = Self {
+            suites: Vec::new(),
+            bare: false,
+            groups: Default::default(),
+            schemes: Vec::new(),
+            level: 2,
+            login: None,
+        };
         // QUIC has no use for the suites of TLS 1.2.
         let quic = peer.protocols == [bu_http3::NAME];
         let older = given("ciphers").filter(|_| !quic);
@@ -849,20 +878,25 @@ impl Limits {
             for (list, version) in [(older, Version::Tls12), (modern, Version::Tls13)] {
                 let own = match (list, version) {
                     (None, _) => names::usual(version),
-                    (Some(list), Version::Tls12) => {
+                    (Some(list), Version::Tls13) => {
+                        let own = names::modern_suites(list);
+                        let mut own = own.ok_or_else(|| bad("TLS 1.3 cipher suite", list))?;
+                        own.retain(|id| limits.level == 0 || *id != SHORT);
+                        limits.bare = own.is_empty();
+                        own
+                    }
+                    (Some(list), _) => {
                         let own = names::older_suites(list);
                         let own = own.ok_or_else(|| bad("cipher list", list))?;
-                        limits.short = own.1;
+                        limits.level = own.1;
                         own.0
                     }
-                    (Some(list), Version::Tls13) => names::modern_suites(list)
-                        .ok_or_else(|| bad("TLS 1.3 cipher suite", list))?,
                 };
                 limits.suites.extend(own);
                 if let Some(list) = list {
                     let title = match version {
-                        Version::Tls12 => "Cipher",
                         Version::Tls13 => "TLS 1.3 cipher",
+                        _ => "Cipher",
                     };
                     let list = String::from_utf8_lossy(list);
                     trace::info(&format!("{title} selection: {list}"));

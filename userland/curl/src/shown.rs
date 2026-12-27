@@ -8,6 +8,8 @@ use std::io;
 
 fn version(version: Version) -> &'static str {
     match version {
+        Version::Tls10 => "TLSv1.0",
+        Version::Tls11 => "TLSv1.1",
         Version::Tls12 => "TLSv1.2",
         Version::Tls13 => "TLSv1.3",
     }
@@ -160,6 +162,7 @@ fn named(error: &io::Error) -> Option<String> {
             }
         }
         Some(Fault::Foreign) => (0x10b, "wrong version number".into()),
+        Some(Fault::Version) => (0x102, "unsupported protocol".into()),
         Some(Fault::Curve) => (0x17a, "wrong curve".into()),
         Some(Fault::Field) => (0x18a, "dh key too small".into()),
         Some(Fault::NoGroup) => (0x127, "no suitable groups".into()),
@@ -207,7 +210,10 @@ pub(crate) fn broken(error: &io::Error) -> Option<Error> {
 /// Say what the two sides agreed on.
 pub(crate) fn agreed(met: &Met, protocols: bool, early: bool) {
     let (suite, group, kind) = met.agreed();
-    let own = version(met.version());
+    let own = match met.version() {
+        Version::Tls10 => "TLSv1",
+        newer => version(newer),
+    };
     trace::info(&format!(
         "SSL connection using {own} / {suite} / {group} / {kind}"
     ));
