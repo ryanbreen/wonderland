@@ -106,6 +106,17 @@ impl Backup {
         }
         Ok(Some(with(path, name, &suffix)))
     }
+
+    /// Whether the backup `saved` of `path` takes the place of an earlier one. A numbered
+    /// backup never does.
+    pub(crate) fn replaces(&self, path: &Path, saved: &Path) -> bool {
+        match self {
+            Self::None | Self::Numbered => false,
+            Self::Simple(suffix) | Self::Existing(suffix) => path
+                .file_name()
+                .is_some_and(|name| with(path, name, suffix) == saved),
+        }
+    }
 }
 fn with(path: &Path, name: &OsStr, suffix: &OsStr) -> PathBuf {
     let mut backup = name.to_owned();

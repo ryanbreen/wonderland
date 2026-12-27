@@ -271,8 +271,16 @@ impl Engine {
                                 traversal.failed.set(true);
                                 return Ok(());
                             }
-                            let moved = self.at(&out).rename(&self.at(&saved));
-                            moved.map_err(cannot("backup", &out))?;
+                            let mut saved = saved;
+                            loop {
+                                match self.set_aside(&out, &saved) {
+                                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                                        saved = self.options.backup.name(&out)?.unwrap_or(saved)
+                                    }
+                                    moved => break moved.map_err(cannot("backup", &out))?,
+                                }
+                            }
+                            self.made.set(None);
                             existing = None;
                             backup = Some(saved);
                         }
@@ -296,7 +304,7 @@ impl Engine {
                         None => {
                             let made = self.create_directory(path, &out, &m).or_else(|e| {
                                 if let Some(saved) = &backup {
-                                    self.put_back(saved, &out, &e)?
+                                    self.put_back(saved, &out)?;
                                 }
                                 Err(self.cannot_create(path, &out, &m, e))
                             })?;

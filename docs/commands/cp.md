@@ -104,6 +104,8 @@ Inside a directory that it made or entered, cp works on that directory itself an
 
 A backup that would replace a file that the same command just made, or an earlier backup of its own, is refused; the original replaces it. So is a backup that would replace or move a link through which SOURCE was named.
 
+When another program puts a file at DEST while cp makes a backup, cp fails, and leaves that file and the backup. Numbered backups that several programs make of one name at the same moment get a number each, and in the original one can replace another. An error or a signal can leave a part of the copy at DEST, as in the original, and with `-b` the old file then has the name of its backup.
+
 With several directories, a file of a later one is written through a link to a file that an earlier one brought, as in the original. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber`, or with an `--update` of none or none-fail, fails.
 
 With `-rl`, a symbolic link gets another name itself. The original makes a link to the file that it leads to, and fails where there is none, unless `-P` or `-a` is given. With `-al`, a symbolic link does not take the place of an existing file, and in the original it does: add `-f`.
