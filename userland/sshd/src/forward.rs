@@ -68,7 +68,7 @@ struct Reach {
 }
 impl Reach {
     fn new(visit: &Visit) -> io::Result<Self> {
-        let root = visit.confinement().map_err(|why| {
+        let root = visit.confinement(None).map_err(|why| {
             bu_sys::eprintln!(
                 "sshd: forwarding for '{}' refused: {why}",
                 visit.account.name

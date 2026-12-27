@@ -26,7 +26,7 @@ use bu_accounts::{self as accounts, parse, parse::PasswordAge, Account, Database
 use bu_login::{
     input::{self, Held, Input, Modes, Stop},
     job,
-    launch::{self, Limits, Session, Start},
+    launch::{self, Ceilings, Limits, Session, Start},
     limits::Rules,
     session::{self, LoginDefs, Secret},
     su,
@@ -1406,15 +1406,21 @@ impl Call<'_> {
             Some(own) => callers | own,
         }
     }
-    /// The resource limits that the policy sets for a command.
-    fn ceilings(&self) -> Limits {
+    /// The resource limits that the policy sets for a command. Where the system refuses them, the
+    /// caller's hard limit is the most, as in the original.
+    fn ceilings(&self) -> Ceilings {
         let callers = |which| {
             let raised = self.limits.iter().find(|(own, _)| *own == which);
             raised.map(|(_, values)| *values).or_else(|| shell::limit(which).ok())
         };
-        let own = |&(which, ceiling): &(_, Ceiling)| match ceiling {
-            Ceiling::Caller => Some((which, callers(which)?)),
-            Ceiling::Own(values) => Some((which, values)),
+        let own = |&(which, ceiling): &(_, Ceiling)| {
+            let callers = callers(which)?;
+            let values = match ceiling {
+                Ceiling::Caller => callers,
+                Ceiling::Own(values) => values,
+            };
+            let lower = |hard: u64| values[0].map_or(hard, |soft| soft.min(hard));
+            Some((which, [values, [callers[1].map(lower).or(values[0]), callers[1]]]))
         };
         self.defaults.limits.iter().filter_map(own).collect()
     }

@@ -413,6 +413,10 @@ def test_runuser():
     assert refused.returncode == 1 and refused.stdout == b"", refused
 
 
+def records():
+    return [Path("/var/log", name).read_bytes() for name in ("wtmp", "lastlog")]
+
+
 def test_limits_of_sessions():
     """limits.conf(5). Debian's programs give the same limits."""
     shutil.copy(BINS / "runuser", "/bin/runuser")
@@ -441,9 +445,17 @@ def test_limits_of_sessions():
     t = Terminal("/bin/login", "-f", "ua").expect(b"$ ").send(show.encode() + b"\nexit\n")
     assert b"n=77:77 c=16 d=6000000 nice=3" in t.end(0)
     shutil.rmtree("/etc/security/limits.d")
-    # A session that cannot have its root directory does not start.
+    # A session that cannot have its root directory does not start, and is no login.
+    before = records()
+    assert before[0] and any(before[1])
     put("/etc/security/limits.conf", "ua - chroot /absent\n")
     assert shown() == (1, b"")
+    assert b"\nPermission denied" in Terminal("/bin/login", "-f", "ua").end(1).replace(b"\r", b"")
+    assert records() == before
+    # login looks at this one from outside, where the shell must not be left.
+    put("/etc/security/limits.conf", "ua - chroot /srv\n")
+    assert b"failed to execute /bin/sh" in Terminal("/bin/login", "-f", "ua").end(127)
+    assert len(records()[0]) > len(before[0])
     # Two logins on a terminal, and none for a third session of any kind.
     put("/etc/security/limits.conf", "ua - maxlogins 2\n")
     first = Terminal("/bin/login", "-f", "ua").expect(b"$ ")
@@ -469,15 +481,16 @@ def test_limits_of_sshd():
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", work / name], check=True)
     put(work / "keys", (work / "key.pub").read_bytes())
     put(work / "config", f"Port 2222\nListenAddress 127.0.0.1\nHostKey {work}/host\nPidFile none\n"
-        f"AuthorizedKeysFile {work}/keys\nSubsystem show ulimit -n\n")
+        f"AuthorizedKeysFile {work}/keys\nSubsystem show ulimit -n\nSubsystem sftp internal-sftp\n"
+        "Match User ub\nChrootDirectory /users/ub\n")
     shutil.copy(BINS / "sshd", work / "sshd")
     server = subprocess.Popen([work / "sshd", "-D", "-f", work / "config"], stderr=subprocess.DEVNULL)
 
-    def ask(*words):
+    def ask(*words, program="ssh", text=b""):
         options = ("StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "LogLevel=ERROR", "BatchMode=yes",
-                   "ConnectionAttempts=20")
-        done = subprocess.run(["ssh", "-F", "none", "-p", "2222", "-i", work / "key", *(f"-o{o}" for o in options), *words],
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+                   "ConnectionAttempts=20", "Port=2222")
+        done = subprocess.run([program, "-F", "none", "-i", work / "key", *(f"-o{o}" for o in options), *words],
+                              input=text, capture_output=True, timeout=60)
         return done.returncode, done.stdout, done.stderr
 
     try:
@@ -487,6 +500,20 @@ def test_limits_of_sshd():
         assert ask("ua@127.0.0.1", "id") == (254, b"There were too many logins for 'ua'.\n", b"")
         put("/etc/security/limits.conf", "ua - chroot /absent\n")
         assert ask("ua@127.0.0.1", "id") == (254, b"", b"")
+        # ChrootDirectory is a path in the other root directory, and need not be one outside of it.
+        put("/etc/security/limits.conf", "")
+        assert ask("-tt", "ua@127.0.0.1", "true")[0] == 0
+        before = records()
+        assert before[0] and any(before[1])
+        put("/srv/jail/users/ub/inner", "")
+        put("/etc/security/limits.conf", "ua - chroot /absent\nub - chroot /srv/jail\n")
+        assert not Path("/users").exists()
+        status, out, _ = ask("-b", "-", "ub@127.0.0.1", program="sftp", text=b"ls /\n")
+        assert status == 0 and out.splitlines()[-1].split() == [b"/inner"], out
+        # A session that cannot start leaves no record of a login.
+        put("/etc/security/limits.conf", "ua - chroot /absent\nub - chroot /home\n")
+        assert [ask("-tt", f"{user}@127.0.0.1", "true")[0] for user in ("ua", "ub")] == [254, 254]
+        assert records() == before
     finally:
         server.terminate()
         server.wait(20)

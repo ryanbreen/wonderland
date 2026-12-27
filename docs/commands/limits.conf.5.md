@@ -58,7 +58,7 @@ A number sign starts a comment. The case of a type and of an item does not matte
 - **`%`**, **`%GROUP`**, **`%:GID`**\
   Only for maxlogins: all users together, or all members of the group together.
 
-For root, only its name and the forms with a colon count.
+For root, only its name and the forms with a colon count. A line of a group and a dash alone, as below, is the exception: it holds for a root in that group too.
 
 ## Type
 

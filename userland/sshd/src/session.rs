@@ -69,8 +69,9 @@ impl Visit<'_> {
         self.config.word(name, Some(&self.to))
     }
     /// The directory of ChrootDirectory, where only root can change what the
-    /// account finds.
-    pub fn confinement(&self) -> Result<Option<PathBuf>, String> {
+    /// account finds. If limits.conf(5) gives the session another root directory, the path
+    /// is one in there, and `enter` looks at it.
+    pub fn confinement(&self, rules: Option<&Rules>) -> Result<Option<PathBuf>, String> {
         let Some(text) = self.config.given("chrootdirectory", Some(&self.to)) else {
             return Ok(None);
         };
@@ -83,7 +84,9 @@ impl Visit<'_> {
             home: &self.account.home,
         };
         let path = owner.path(text)?;
-        access::check_path(&path, [0, 0], true)?;
+        if rules.is_none_or(|rules| rules.root().is_none()) {
+            access::check_path(&path, [0, 0], true)?;
+        }
         if bu_sys::user_ids().1 != 0 {
             return Err("only a server of root's can do what ChrootDirectory asks for".into());
         }
@@ -230,7 +233,7 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
         _ => setting.variables,
     };
     let environment = variables(&visit.environment(client, more, last));
-    let confinement = visit.confinement()?;
+    let confinement = visit.confinement(visit.rules().map(|(rules, _)| rules))?;
     let plan = Plan::new(visit, program, confinement)?;
 
     let said = |what: &str| {
@@ -429,6 +432,17 @@ impl<'a> Plan<'a> {
         fresh_signals();
         // The session is the program's, whether it has a terminal or not.
         bu_sys::process::setsid().map_err(said("setsid"))?;
+        if let (Some(rules), Some(Ok(()))) = (self.rules, self.admitted) {
+            // A session that cannot start is no login, so this comes before the records.
+            let inside = || match &self.confinement {
+                Some(dir) => access::check_path(dir, [0, 0], true),
+                None => Ok(()),
+            };
+            if let Err(why) = rules.rehearse(inside) {
+                bu_sys::eprintln!("sshd: session for '{}' refused: {why}", account.name);
+                exit(REFUSED);
+            }
+        }
         let mut previous = bu_utmp::LastLogin::default();
         let ends = match ends {
             Theirs::Terminal(slave) => {
@@ -525,12 +539,9 @@ pub fn enter(
         if rules.apply().is_err() {
             exit(REFUSED);
         }
-        if let (Some(_), Some(dir)) = (rules.root(), confinement) {
-            // In that root directory the path names another one.
-            access::check_path(dir, [0, 0], true)?;
-        }
     }
     if let Some(dir) = confinement {
+        access::check_path(dir, [0, 0], true)?;
         let name =
             CString::new(dir.as_os_str().as_bytes()).map_err(|_| "a NUL in the root directory")?;
         let said = |error: io::Error| format!("chroot: {}", bu_diag::file_error(&error));
@@ -564,12 +575,10 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
     let user = String::from_utf8_lossy(user);
     // The names of -d come from the files outside of the directory.
     let task = sftp_server::read(options, &user);
-    let entered = access::check_path(dir, [0, 0], true)
-        .and_then(|()| session::validate(Path::new("/"), &user))
-        .and_then(|entry| {
-            let rules = Rules::read("sshd", &entry.account);
-            enter(&entry.account, Some(dir), Some(&rules))
-        });
+    let entered = session::validate(Path::new("/"), &user).and_then(|entry| {
+        let rules = Rules::read("sshd", &entry.account);
+        enter(&entry.account, Some(dir), Some(&rules))
+    });
     match entered {
         Ok(()) => crate::sftp_worker(task),
         Err(why) => {

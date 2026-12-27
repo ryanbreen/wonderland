@@ -318,8 +318,12 @@ impl Login<'_> {
             1
         };
         let rules = Rules::read(NAME, account);
-        if let Err(status) = launch::admit(NAME, &rules) {
-            let _ = log(NAME, &account.name, &account.name, self.tty, Some("too-many-logins"), "");
+        let begun = launch::admit(NAME, &rules).map_err(|status| (status, "too-many-logins"));
+        let begun = begun.and_then(|()| {
+            launch::rehearse(NAME, &rules).map_err(|status| (status, "no-session"))
+        });
+        if let Err((status, why)) = begun {
+            let _ = log(NAME, &account.name, &account.name, self.tty, Some(why), "");
             self.defs.fail_wait();
             return status;
         }

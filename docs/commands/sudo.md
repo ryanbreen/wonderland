@@ -89,7 +89,7 @@ A caller whose account has expired, or whose password is past its grace period, 
   Keep the caller's supplementary groups.
 
 - **`-b`**, **`--background`**\
-  Run COMMAND in the background. The password is read first. No shell can continue or stop the command as a job.
+  Run COMMAND in the background. The password is read first. No shell can continue or stop the command as a job. The status is 0 once the command is on its way, as in the original. When it then cannot start, for example because its user has too many logins, only a message says so.
 
 - **`-C`**, **`--close-from=NUM`**\
   Close the descriptors from NUM up before COMMAND runs, and not those from the policy's closefrom setting up. NUM is at least 3. A NUM other than that setting needs the `closefrom_override` setting.

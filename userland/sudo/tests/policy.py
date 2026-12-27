@@ -964,6 +964,17 @@ def test_limits_of_sessions():
         policy(f"Defaults {settings}\nua ALL=(ub) NOPASSWD: ALL\n")
         done = plain("-u", "ub", "sh", "-c", show, preexec_fn=callers)
         assert done == (0, expected + b"\n", b""), (settings, done)
+    # Without the right to raise a limit, the command runs with the lower one.
+    unable = ["setpriv", "--bounding-set", "-sys_resource", "--reuid", "2001", "--regid", "2001", "--clear-groups"]
+    refused = b"sudo: setrlimit(rlimit_nofile): Operation not permitted\n"
+    for own, setting, expected, err in ((77, "user", b"77 77", refused), (999, "2000", b"444 444", b""),
+                                        (999, '"300,infinity"', b"300 444", b"")):
+        put("/etc/security/limits.conf", f"ub - nofile {own}\n")
+        policy(f"Defaults rlimit_nofile={setting}\nua ALL=(ub) NOPASSWD: ALL\n")
+        done = subprocess.run([*unable, SUDO, "-u", "ub", "sh", "-c", "echo $(ulimit -Sn) $(ulimit -Hn)"], preexec_fn=callers,
+                              stdin=subprocess.DEVNULL, capture_output=True)
+        assert (done.returncode, done.stdout, done.stderr) == (0, expected + b"\n", err), (setting, done)
+    put("/etc/security/limits.conf", "ub - nofile 77\n")
     # The caller edits a file of ub's in a session of ub's.
     put("/srv/editor", "#!/bin/sh\nulimit -n > /srv/shown\n", 0o755)
     put("/srv/shown", "", 0o666)
@@ -974,6 +985,8 @@ def test_limits_of_sessions():
     refused = (1, b"", b"There were too many logins for 'ub'.\nsudo: pam_open_session: Permission denied\n"
                b"sudo: policy plugin failed session initialization\n")
     assert plain("-u", "ub", "id") == refused and plain("-u", "root", "id")[0] == 1
+    # As in the original, a command in the background is on its way before that.
+    assert plain("-b", "-u", "ub", "id") == (0, *refused[1:])
 
 
 def test_log_file():

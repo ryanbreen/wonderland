@@ -8,7 +8,7 @@ use bu_sys::{process, shell, shell::Limit};
 use std::{
     ffi::{CString, OsStr},
     fs, io,
-    os::unix::ffi::OsStrExt,
+    os::{fd::AsFd, unix::ffi::OsStrExt},
     path::{Path, PathBuf},
 };
 
@@ -125,9 +125,9 @@ fn integer(text: &[u8]) -> Option<i64> {
     Some(if negative { -n } else { n })
 }
 
-/// The name of a resource, what it is here, and how many of its units one of the
+/// The name of each resource, what it is here, and how many of its units one of the
 /// file's is.
-fn resource(item: &[u8]) -> Option<(&'static str, Limit, u64)> {
+fn resources() -> impl Iterator<Item = (&'static str, Limit, u64)> {
     let known = [
         ("core", Limit::Core, 1024),
         ("data", Limit::Data, 1024),
@@ -150,7 +150,13 @@ fn resource(item: &[u8]) -> Option<(&'static str, Limit, u64)> {
         ("nice", Limit::Nice, 1),
         ("rtprio", Limit::Realtime, 1),
     ];
-    known.into_iter().chain(more).find(|(name, ..)| item.eq_ignore_ascii_case(name.as_bytes()))
+    known.into_iter().chain(more)
+}
+fn resource(item: &[u8]) -> Option<(&'static str, Limit, u64)> {
+    resources().find(|(name, ..)| item.eq_ignore_ascii_case(name.as_bytes()))
+}
+pub(super) fn name(limit: Limit) -> &'static str {
+    resources().find(|(_, own, _)| *own == limit).map_or("", |(name, ..)| name)
 }
 
 impl Who<'_> {
@@ -446,6 +452,25 @@ impl Rules {
                 self.log(WRONG, &format!("{FILE}: cannot set {item} for {}: {why}", self.user));
             }
         }
+        self.begin()
+    }
+
+    /// Find out whether the session can start, before the records say that it did. `inside`
+    /// looks at the root directory of the session, which this process then leaves again.
+    pub fn rehearse(&self, inside: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let said = |error: io::Error| format!("/: {}", bu_diag::file_error(&error));
+        let outside = self.root.as_ref().map(|_| fs::File::open("/")).transpose().map_err(said)?;
+        self.begin()?;
+        inside()?;
+        outside.map_or(Ok(()), |outside| {
+            bu_sys::change_directory(outside.as_fd())?;
+            process::chroot(c".")
+        })
+        .map_err(said)
+    }
+
+    /// Set what a session cannot start without.
+    fn begin(&self) -> Result<(), String> {
         let failed = |what: &str, error: &io::Error| {
             let why = format!("{FILE}: cannot {what} for {}: {}", self.user, bu_diag::file_error(error));
             self.log(WRONG, &why);

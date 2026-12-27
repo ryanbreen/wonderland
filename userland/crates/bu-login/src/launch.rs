@@ -1,7 +1,14 @@
 //! Become the account, then replace this process with its program. Between
 //! the identity change and exec come the umask, the home directory, and the
 //! greeting, which must happen with the account's own rights.
-use super::{complain, config::Config, job, limits::Rules, proxy, session, taps::Theirs};
+use super::{
+    complain,
+    config::Config,
+    job,
+    limits::{self, Rules},
+    proxy, session,
+    taps::Theirs,
+};
 use bu_accounts::{self as accounts, Account};
 use bu_iolog::Tape;
 use bu_sys::{
@@ -30,6 +37,8 @@ use std::{
 pub type Env = BTreeMap<OsString, OsString>;
 /// Resource limits and their soft and hard values.
 pub type Limits = Vec<(Limit, [Option<u64>; 2])>;
+/// Resource limits, each with the values to take when the system refuses the first ones.
+pub type Ceilings = Vec<(Limit, [[Option<u64>; 2]; 2])>;
 
 /// For a set-user-ID program. A low limit must not stop an account file from
 /// being read or a refusal from being logged. The result has the caller's
@@ -85,7 +94,7 @@ pub struct Start<'a> {
     /// What limits.conf(5) says about the session, which counts for more.
     pub rules: Option<&'a Rules>,
     /// The limits that the program itself sets, which count for more than both.
-    pub ceilings: &'a [(Limit, [Option<u64>; 2])],
+    pub ceilings: &'a [(Limit, [[Option<u64>; 2]; 2])],
     /// Another root directory. The program starts in its `/`, unless what follows
     /// here says otherwise, and the paths of all that follows are in it.
     pub root: Option<&'a OsStr>,
@@ -121,6 +130,14 @@ pub struct Start<'a> {
 pub fn admit(program: &str, rules: &Rules) -> Result<(), u8> {
     rules.admit().map_err(|why| {
         bu_sys::eprintln!("{why}");
+        no_session(program);
+        1
+    })
+}
+/// The same for one whose priority or root directory cannot be set, for a program that
+/// records the session before it starts.
+pub fn rehearse(program: &str, rules: &Rules) -> Result<(), u8> {
+    rules.rehearse(|| Ok(())).map_err(|_| {
         no_session(program);
         1
     })
@@ -217,20 +234,23 @@ impl Start<'_> {
     }
     /// Returns only on failure, with the status a shell would report.
     pub(super) fn replace(&self, mut command: Command) -> u8 {
-        let set = |limits: &[(Limit, _)], what: &[u8]| {
-            let mut set = limits.iter().map(|&(limit, values)| shell::set_limit(limit, values));
-            let failed = set.find_map(Result::err);
-            failed.map(|e| complain(self.name, &[what, bu_diag::file_error(&e).as_bytes()]))
-        };
-        if set(self.limits, b"restore limits: ").is_some() {
-            return 1;
+        for &(limit, values) in self.limits {
+            if let Err(e) = shell::set_limit(limit, values) {
+                complain(self.name, &[b"restore limits: ", bu_diag::file_error(&e).as_bytes()]);
+                return 1;
+            }
         }
         if self.rules.is_some_and(|rules| rules.apply().is_err()) {
             no_session(self.name);
             return 1;
         }
-        if set(self.ceilings, b"set limits: ").is_some() {
-            return 1;
+        for &(limit, values) in self.ceilings {
+            let set = |values| shell::set_limit(limit, values);
+            // Without the right to raise a limit, the lower one of the rules stays, as in the original.
+            if let Err(e) = set(values[0]).or_else(|_| set(values[1])) {
+                let (item, why) = (limits::name(limit), bu_diag::file_error(&e));
+                complain(self.name, &[b"setrlimit(rlimit_", item.as_bytes(), b"): ", why.as_bytes()]);
+            }
         }
         let entered = self.enter_root().and_then(|()| {
             session::take_identity(self.account)?;
