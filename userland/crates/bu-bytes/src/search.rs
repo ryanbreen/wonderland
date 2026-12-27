@@ -66,6 +66,31 @@ pub fn find_byte(text: &[u8], byte: u8) -> Option<usize> {
     words(&text[at..]).map(|n| at + n)
 }
 
+/// Find the last of a byte in the same way, from the end.
+#[inline]
+pub fn find_last_byte(text: &[u8], byte: u8) -> Option<usize> {
+    const ONES: u64 = u64::MAX / 255;
+    let mut end = text.len();
+    let mut words = 0;
+    while let Some(chunk) = text[..end].last_chunk::<8>() {
+        let other = u64::from_be_bytes(*chunk) ^ (ONES * u64::from(byte));
+        // The high bit of the lowest byte that is zero, which is the last of the text.
+        let found = other.wrapping_sub(ONES) & !other & (ONES << 7);
+        if found != 0 {
+            return Some(end - 1 - found.trailing_zeros() as usize / 8);
+        }
+        end -= 8;
+        words += 1;
+        if words == 12 {
+            // A long text is quicker in blocks.
+            let blocks = text[..end].rchunks_exact(32);
+            let has = |chunk: &[u8]| chunk.iter().fold(false, |any, &b| any | (b == byte));
+            end -= 32 * blocks.take_while(|chunk| !has(chunk)).count();
+        }
+    }
+    text[..end].iter().rposition(|&b| b == byte)
+}
+
 /// A block whose count fits in one byte, so that many bytes are added at a time.
 const BLOCK: usize = 255;
 
@@ -141,6 +166,20 @@ fn a_byte_is_found_wherever_it_is() {
             text[at] = b'\n';
             text[len - 1] = b'\n';
             assert_eq!(find_byte(&text, b'\n'), Some(at));
+        }
+    }
+}
+
+#[test]
+fn a_last_byte_is_found_wherever_it_is() {
+    for len in 0..300 {
+        for at in 0..len {
+            let mut text = vec![b'\n' ^ 1; len];
+            text[..=at].fill(b'\n' | 0x80);
+            assert_eq!(find_last_byte(&text, b'\n'), None);
+            text[at] = b'\n';
+            text[0] = b'\n';
+            assert_eq!(find_last_byte(&text, b'\n'), Some(at));
         }
     }
 }

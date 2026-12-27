@@ -216,6 +216,7 @@ pub fn from_script(
         partitions: mode.wipe_partitions,
         terminal,
         editor: false,
+        protect_boot: false,
         quiet: mode.quiet,
     };
     let mut found = Found::new(f, old.as_ref(), manner)?;
@@ -306,11 +307,6 @@ pub fn from_script(
     if !mode.no_act {
         table.check(f)?;
         found.remove(&table)?;
-        // This also removes the boot code of the old table.
-        if mode.wipe == Wipe::Always && table.is_new() {
-            f.rewind()?;
-            f.write_all(&[0; 440])?;
-        }
     }
     write(&table, f, mode, out)?;
     if let Some(carry) = carry.filter(|_| mode.no_act && !mode.quiet) {

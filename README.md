@@ -511,14 +511,14 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 715 workspace members. Some commands are slower in `bu` than
-in a binary of their own: `grep` took about 9 times as long to search a 352 MB file for one
-pattern. Adding `--config profile.release.package.bu.opt-level=3` to the build of `bu` closed
-that gap, and made the program 3 MB larger.
+one, and `--workspace` builds the 715 workspace members. The commands in `bu` are as fast as in
+binaries of their own: `grep`, `wc`, `sort`, `gzip`, `shuf`, `tac`, and `xxd` took at most 5
+percent longer.
 
-To the system, all the commands in `bu` are one file. `start-stop-daemon --exec` and `killall`
-with a path go by the file, Debian's as well as ours, so with links to `bu` they take each of
-its processes for the command that you name, and can end them all.
+To the system, all the commands in `bu` are one file. Our `start-stop-daemon --exec` and `pidof`
+with a path tell its processes apart by the command that each one runs. `killall` with a path,
+ours too, and Debian's `start-stop-daemon --exec` go by the file alone, so with links to `bu` they
+take each of its processes for the command that you name, and can end them all.
 
 ### A static Linux binary
 
@@ -667,13 +667,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,652 cases. bcapture records the 14,383 marked
-`"source":"gnu"`, and the 1,269 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,009 rows, for 592 commands: 14,867 name a pinned reference
+The suites' manifests hold 15,697 cases. bcapture records the 14,430 marked
+`"source":"gnu"`, and the 1,267 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 15,056 rows, for 592 commands: 14,914 name a pinned reference
 program (539 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,652
-cases have no ORACLE row (681 of the 1,269 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 679 of 15,697
+cases have no ORACLE row (679 of the 1,267 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

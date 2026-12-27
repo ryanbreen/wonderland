@@ -81,7 +81,7 @@ pub fn contents(
 
 /// The kinds that `bu_probe` does not read, by their magic numbers alone, which is
 /// enough to ask before they are lost.
-fn unread(file: &File, from: u64) -> Result<Option<&'static str>> {
+pub fn unread(file: &File, from: u64) -> Result<Option<&'static str>> {
     // ZFS keeps its uberblocks from 128 KiB up to 256 KiB.
     let mut start = vec![0; 256 << 10];
     let mut length = 0;

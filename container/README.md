@@ -81,11 +81,10 @@ that made them.
   their packages are not installed, because they conflict with others here.
 - None of ours is set-user-ID. You are root in the container, so `su`, `sudo`, and `passwd`
   work, but another user cannot become root with them. That user cannot use `crontab` either.
-- `start-stop-daemon --exec PROGRAM` goes by the file that a process runs, and that is `bu`
-  for all commands without a program of their own. For one of those, such as `sleep`,
-  `--start` says that it is already running when any other one runs, and **`--stop` ends all of
-  them**. Use `--pidfile` or `--name` for them. The service scripts are not affected, because
-  the servers have their own programs.
+- `killall` with a path, and `debian-start-stop-daemon --exec PROGRAM`, go by the file that a
+  process runs, and that is `bu` for all commands without a program of their own. For one of
+  those, such as `/usr/bin/sleep`, **they end all of them**. Give `killall` the plain name. Our
+  `start-stop-daemon` and `pidof` tell them apart.
 - Our `sshd` has no PAM and no X11 forwarding, and warns about the lines in `sshd_config` that
   ask for them. `debian-sshd` has both. `ssh-keygen -A; service ssh start` starts ours. In this
   container you are root, who has no password and needs a key to log in: `ssh localhost` works
@@ -113,11 +112,8 @@ digest. Then [`install.py`](install.py) puts ours in their places. It takes the
 commands from the tables of [the README](../README.md#every-command). The finished image asks
 Debian's usual servers, so `apt update` and `apt upgrade` work as always.
 
-It differs from the static build in the README in one point: `bu` itself is built with
-`opt-level=3`. In one program, the commands lose the levels that their own packages have,
-and `grep` and `wc` were 2.7 to 9 times as slow as the separate programs. Built like this,
-they are within 5 percent, and `sort` and `gzip` within 6. Starting a command takes up to
-0.12 ms more than the separate program does.
+`bu` is the static build in the README. Its commands are as fast as separate programs, to
+within 5 percent, and starting one takes up to 0.12 ms more.
 
 To test the originals again after a new version of Debian, build the stage `originals`, and run
 `names.py` in a container of it, as root, with `README.md` and `userland/man/pages` copied

@@ -1,7 +1,7 @@
-//! setvtrgb(8): load the 16 console colours with PIO_CMAP (ioctl_kd(2) gives
+//! setvtrgb(1): load the 16 console colours with PIO_CMAP (ioctl_kd(2) gives
 //! the 48-byte record, red, green, and blue for each colour in turn). The
 //! colours come from `vga`, a file, or standard input, in the decimal or the
-//! hexadecimal form setvtrgb(8) describes. The file is read before the console
+//! hexadecimal form setvtrgb(1) describes. The file is read before the console
 //! is looked up. How the reference reads each form and words each error is
 //! recorded in suite/README.md; the parser below follows those observations.
 #![forbid(unsafe_code)]
@@ -32,7 +32,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 
-/// The VGA colours, as setvtrgb(8)'s hexadecimal example lists them.
+/// The VGA colours, as setvtrgb(1)'s hexadecimal example lists them.
 pub const VGA: [u8; PALETTE] = [
     0x00, 0x00, 0x00, 0xaa, 0x00, 0x00, 0x00, 0xaa, 0x00, 0xaa, 0x55, 0x00, //
     0x00, 0x00, 0xaa, 0xaa, 0x00, 0xaa, 0x00, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, //

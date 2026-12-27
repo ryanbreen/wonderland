@@ -1084,11 +1084,10 @@ fn start(argv: Vec<OsString>) -> io::Result<u8> {
 
 /// Go on in the background, in a session of its own.
 fn detach(args: &[OsString]) -> io::Result<()> {
-    use std::{os::unix::process::CommandExt, process::Stdio};
-    let mut again = std::process::Command::new(std::env::current_exe()?);
+    use std::process::Stdio;
+    let mut again = bu_sys::again("sendmail")?;
     // It comes first, because what follows -- is a recipient.
     again
-        .arg0("sendmail")
         .arg("-qf")
         .args(args)
         .stdin(Stdio::null())

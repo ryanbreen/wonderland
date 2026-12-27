@@ -30,9 +30,9 @@ use std::{
     ffi::{OsStr, OsString},
     io::{self, Read, Write},
     os::fd::AsFd,
-    os::unix::{ffi::OsStrExt, process::CommandExt},
+    os::unix::ffi::OsStrExt,
     path::PathBuf,
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
     time::{Duration, Instant},
 };
 
@@ -383,9 +383,9 @@ fn detach(choices: &Choices, args: &[OsString]) -> io::Result<ExitCode> {
     config::load(&choices.file, choices.named, &mut |text| {
         let _ = writeln!(io::stderr(), "ntpd: {text}");
     })?;
-    let mut child = Command::new(std::env::current_exe()?);
+    let mut child = bu_sys::again("ntpd")?;
     let output = if choices.wait.is_some() { Stdio::piped() } else { Stdio::null() };
-    child.arg0("ntpd").args(args).env(CHILD, "1");
+    child.args(args).env(CHILD, "1");
     child.stdin(Stdio::null()).stdout(output).stderr(Stdio::null());
     bu_sys::launch::new_session(&mut child, false);
     let mut child = child.spawn()?;

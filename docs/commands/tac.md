@@ -6,6 +6,9 @@ Reverse records within each file.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [20 test cases](../../userland/tac/suite).
 
+> [!NOTE]
+> **Limits:** With `-r`, the bytes of one character in UTF-8 stay together, also in the C locale, and an expression that matches nothing does not come between them. The original separates them in both cases, and its output is then no text any more.
+
 ## Examples
 
 Print the parts between commas in reverse order.

@@ -377,21 +377,36 @@ pub fn extent(delta: &[u8]) -> Result<usize> {
     let (_, used) = parse_lines(&mut input)?;
     Ok(input.lines[..used].iter().map(|s| s.len()).sum())
 }
+/// Whether a line that starts with a digit is a command where a hunk can begin. After a hunk
+/// of a unified or context diff, only one of an ed script is, which would change the text that
+/// the hunks give, and which no hunk can have. Any other number there is prose.
+fn commands(line: &[u8], first: bool, plain: bool) -> bool {
+    let line = line.strip_suffix(b"\n").unwrap_or(line);
+    let number = |b: &u8| b.is_ascii_digit() || *b == b',';
+    if !plain {
+        let digits = line.iter().take_while(|b| number(b)).count();
+        return matches!(&line[digits..], [b'a' | b'c' | b'd' | b'i']);
+    }
+    line.iter().all(|b| number(b) || b"acd".contains(b))
+        // A number above the first command is prose.
+        && (!first || line.iter().any(u8::is_ascii_lowercase))
+}
 fn parse_lines<'a>(input: &mut Input<'a>) -> Result<(Vec<Hunk<'a>>, usize)> {
     let mut used = 0;
     let mut hunks = Vec::new();
+    // Whether all hunks up to here are those of a normal diff.
+    let mut plain = true;
     while let Some(s) = input.peek() {
         let h = if s.starts_with(b"@@ ") {
+            plain = false;
             unified(input)?
         } else if s.starts_with(b"***************") {
             if input.at + 1 == input.lines.len() && hunks.is_empty() {
                 return Err(PatchError::Empty);
             }
+            plain = false;
             context(input)?
-        } else if s.first().is_some_and(u8::is_ascii_digit)
-            && s.iter()
-                .all(|b| b.is_ascii_digit() || b",acd\n".contains(b))
-        {
+        } else if s[0].is_ascii_digit() && commands(s, hunks.is_empty(), plain) {
             normal(input)?
         } else {
             // Skip surrounding prose, but never swallow another file,

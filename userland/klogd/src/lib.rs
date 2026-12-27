@@ -270,11 +270,9 @@ fn console_level(v: &OsStr) -> Option<u8> {
         .filter(|n| (1..=8).contains(n))
 }
 fn detach(args: &[OsString]) -> io::Result<()> {
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
-    let mut c = Command::new(std::env::current_exe()?);
-    c.arg0("klogd")
-        .arg("-n")
+    use std::process::Stdio;
+    let mut c = bu_sys::again("klogd")?;
+    c.arg("-n")
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

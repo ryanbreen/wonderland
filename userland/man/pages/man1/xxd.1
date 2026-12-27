@@ -46,6 +46,10 @@ size of a little-endian group is a power of 2.
 .B \-i, \-n NAME, \-C
 Produce a C array, specify its identifier, or capitalize the identifier. With
 -b the values are binary. -b, -e, -i, and -p do not combine otherwise.
+.TP
+.B \-t
+End the array of -i with a zero, for a string in C. The length does not count it. Without -i this
+changes nothing. The xxd of Debian 13 does not have this option yet.
 .SH EXIT STATUS
 1 for a mistake in the arguments, 2 for the input, 3 for the output, 4 for a
 position that the input cannot reach, 5 for an address that the output is

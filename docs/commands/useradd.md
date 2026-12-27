@@ -34,6 +34,8 @@ The next update puts back a set of files, those two among them, that a killed on
 
 A DATE is a number of days since 1970, a date such as 2031-01-31, 31 Jan 2031, or 1/31/2031, or words such as tomorrow or 90 days, in all the forms of [date(1)](date.md). It is a day of UTC, and a time in it does not count. A number after the name of a month and a day is a year here, where the original program takes the 2031 of `Jan 1 2031` for the time 20:31 of this year. A day that no calendar has, such as 2031-02-30, is refused, and so is a single letter, which [date(1)](date.md) takes for a time zone. An empty DATE, and `-1`, clear the field. An interval of `-1` is none.
 
+Next month, next year, next week, next day, and next Friday are one ahead, as [date(1)](date.md) and everybody else mean them. The original goes two ahead: on December 27, its next month is February 27. This difference is deliberate, because an account would otherwise stay open for longer than its administrator meant.
+
 The files of a new home come from `/etc/skel`, and then from `/usr/etc/skel` those that `/etc/skel` does not have. A link is copied as a link, and one that leads into the skeleton leads to the same place in the home.
 
 An ordinary account gets a range of subordinate user IDs and one of group IDs if `/etc/subuid` and `/etc/subgid` exist. It is the first free range of `SUB_UID_COUNT` or `SUB_GID_COUNT` IDs, 65536 unless login.defs(5) has another number, and a count of 0 gives none. Without a free range, or with a wrong number in login.defs(5), there is no account, and the exit status is 16 for user IDs and 18 for group IDs.

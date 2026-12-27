@@ -37,7 +37,7 @@ fn zone(root: &Path) -> bu_time::Zone {
 fn one<'a>(a: &'a Args) -> Result<&'a [u8]> {
     match a.0.operands.as_slice() {
         [login] => name(login.as_bytes()),
-        _ => Err(Kind::Combination.with("expected one name")),
+        _ => Err(Kind::Names.with("expected one name")),
     }
 }
 fn caller(db: &Db, uid: u32) -> Result<&Row> {
@@ -57,7 +57,7 @@ fn target<'a>(db: &'a Db, tool: &str, a: &Args, uid: u32) -> Result<&'a [u8]> {
                 &db.users[user_row(&db.users, login.as_bytes())?]
             }
         }
-        _ => return Err(Kind::Combination.with("expected one name")),
+        _ => return Err(Kind::Names.with("expected one name")),
     };
     if uid != 0 && number(&user[2])? != uid {
         let user = shown(&user[0]);
@@ -179,7 +179,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         // Only the password itself and the report have the caller as a default,
         // so that a name left out never changes the entry of root.
         "passwd" if passwords::updates(a) && a.0.operands.is_empty() => {
-            return Err(Kind::Combination.with("expected one name"));
+            return Err(Kind::Names.with("expected one name"));
         }
         "passwd" | "chfn" | "chsh" => target(&old, tool, a, uid)?,
         "chpasswd" | "chgpasswd" | "newusers" => b"-",

@@ -925,7 +925,14 @@ impl Visual {
         if !self.counted.is_empty() && question.is_none() && !self.message.is_empty() {
             // Which match it is comes at the right end of the room for messages.
             let room = ruler.as_ref().map_or(cols, |ruler| ruler.start(cols) + 1);
-            let end = room.saturating_sub(13);
+            let keys = if self.editor.flag("showcmd") {
+                13
+            } else if ruler.is_some() {
+                3
+            } else {
+                2
+            };
+            let end = room.saturating_sub(keys);
             let start = end.saturating_sub(self.counted.len());
             *status = one_row(status, 0, start);
             status.resize(status.len() + start - PLAIN.width(status), b' ');

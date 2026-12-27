@@ -12,6 +12,8 @@ pub(crate) enum Kind {
     Option,
     /// Options or operands that do not go together, or a wrong number of them.
     Combination,
+    /// Another number of names than the command takes, which its usage tells.
+    Names,
     /// A value that an option, or a field of an account, cannot have.
     Value,
     /// A name that a new account cannot have.
@@ -82,7 +84,7 @@ impl Kind {
             ("chage" | "chfn" | "chsh" | "passwd", Missing) => 1,
             ("gpasswd", Missing) => 3,
             ("useradd", Login) => 19,
-            (_, Option | Combination) => 2,
+            (_, Option | Combination | Names) => 2,
             (_, Value | Login) => 3,
             (_, IdTaken) => 4,
             (_, Missing) => 6,

@@ -4,7 +4,7 @@
 
 Apply text changes to files.
 
-Compared with **GNU patch 2.8**, the version in Debian 13, in 175 of its [203 test cases](../../userland/patch/suite).
+Compared with **GNU patch 2.8**, the version in Debian 13, in 179 of its [207 test cases](../../userland/patch/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -164,8 +164,14 @@ Some cases differ from GNU patch 2.8, which can lose text in them:
 - **Other commands in an ed script**\
   GNU patch passes over them, also over the s/^\\.// of its own diff3, and the text is then not what the script is for. After the first command, one without a line number is about the current line, so it is an error too.
 
+- **A normal diff that diff made with `--suppress-blank-empty`**\
+  A \< or > with nothing after it stands for an empty line. GNU patch refuses such a patch, or ends with status 0 and leaves the empty line out.
+
 - **Lines after a hunk**\
-  A hunk that follows text after a hunk of the same file still applies. A line there that starts with +, `-`, \<, >, \*, or ! is more than the hunk counts, and is an error. GNU patch passes over both.
+  A hunk that follows text after a hunk of the same file still applies. A line there that starts with +, `-`, \<, >, \*, or ! is more than the hunk counts, and is an error. GNU patch passes over both. Below a unified or context patch, a line of digits alone, or one such as 1a25, is text for both. But a line such as 5d or 1a is an error here: GNU patch runs it as an ed script, which deletes line 5 of the result without a word.
+
+- **Commands without a number**\
+  GNU patch takes a line with nothing but the letter d for an ed script, and deletes the last line of the file, also below other hunks. Here it is text. The other way around, 1d with a carriage return at its end is a command here, and text for GNU patch.
 
 - **A patch that ends in the names of a file, or in the line that starts a hunk**\
   The hunk is missing, so the exit status is 2. GNU patch passes over it, and ends with status 0 if an earlier hunk applied. A context hunk that is cut off after its old lines is an error too. GNU patch applies what is left of it.

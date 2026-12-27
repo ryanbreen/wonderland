@@ -4,7 +4,7 @@
 
 Change permission bits.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [16 test cases](../../userland/chmod/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [19 test cases](../../userland/chmod/suite).
 
 > [!NOTE]
 > **Limits:** With `-P` and without `-R`, chmod changes the file that a symbolic link leads to, and a MODE in letters starts from the mode of that file. The original starts from the mode of the link itself, which is 777 on Linux, so there chmod `-P` g+s makes any file 2777.

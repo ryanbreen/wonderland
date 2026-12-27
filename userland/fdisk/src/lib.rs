@@ -21,7 +21,7 @@ const HELP: &str = "Usage: fdisk [OPTIONS] DISK
        fdisk -s DISK...
 Show or edit the partition table of a disk, a block device or an image file.
   -b, --sector-size 512     The size of a sector; no other is supported
-  -B, --protect-boot        Keep the boot code, as is always done
+  -B, --protect-boot        Keep the boot code when a new table is written
       --bytes               Show sizes in bytes
   -c, --compatibility[=nondos]  Accepted; the DOS mode is not supported
   -L, --color[=WHEN]        Use colors: always, never, or auto, at a terminal only
@@ -119,6 +119,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
             "output" => view.output = o.value,
             "getsz" => sizes = true,
             "wipe" => manner.disk = Wipe::read(o.value)?,
+            "protect-boot" => manner.protect_boot = true,
             "wipe-partitions" => manner.partitions = Wipe::read(o.value)?,
             "type" => {
                 only = Some(match value {
@@ -162,7 +163,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
         return start(path, only, view, manner, lock, out, name).map(Some);
     }
     if p.operands.is_empty() {
-        return sfdisk::list_disks(name, view, out).map(|_| Some(0));
+        return sfdisk::list_disks(name, "list", view, out).map(|_| Some(0));
     }
     let mut status = 0;
     let mut shown = false;
