@@ -218,9 +218,9 @@ their own right:
   refuses an address for a while after repeated failed logins.
 - **`nginx`** serves files over HTTP and HTTPS by a configuration written for the original:
   servers by name, locations with regular expressions, rewrites, variables and maps, ranges,
-  compression, listings, passwords, rules by address, and logs in formats of your own. A new
-  configuration or certificate takes over without a dropped request, and a wrong one changes
-  nothing.
+  compression, listings, passwords, rules by address, and logs in formats of your own. No
+  connection is refused while a new configuration or certificate takes over, and a wrong one
+  changes nothing.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers.
 - **`ntpd`** keeps the clock by the servers that agree, serves the time to other hosts within

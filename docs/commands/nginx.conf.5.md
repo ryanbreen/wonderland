@@ -344,12 +344,12 @@ These stand in events.
 
 ## Https
 
-An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that server. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
+An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. The settings for TLS of that server come with it, `ssl_ciphers` among them, and of their own only `ssl_buffer_size` counts. A client names the server that it wants before anything else (SNI), and gets the certificate and its settings. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
 
 The master reads all of these files at the start and at a reload, before its workers give up their rights, so that only root needs to read a key. A reload takes a renewed certificate for new connections, and open ones end as they began. If a file is wrong, the reload changes nothing. Messages name a file with a key, and never show what is in it.
 
 - **`ssl_certificate FILE`**, **`ssl_certificate_key FILE`**\
-  A certificate with those of its issuers behind it, and its private key, both in PEM. FILE can have both. The key is one for RSA, ECDSA, or EdDSA. A server can have several pairs, for example one with RSA and one with ECDSA, and a client gets the first that it can use. A path that is not absolute starts at the directory of the configuration, as for all files here.
+  A certificate with those of its issuers behind it, and its private key, both in PEM. FILE can have both. The key is one for RSA, ECDSA, or EdDSA. A server can have several pairs, for example one with RSA and one with ECDSA. With TLS 1.3, a client gets the one for the first of its own signature schemes that a key here can sign with, whatever the order here. With TLS 1.2, the cipher suite decides between RSA and ECDSA, and of two for ECDSA, a client gets the first whose curve it knows. A path that is not absolute starts at the directory of the configuration, as for all files here.
 
 - **`ssl_password_file FILE`**\
   The passwords of the keys, one on each line, which are tried one after the other.
@@ -435,6 +435,8 @@ These are missing, and stop the start:
 - `charset_map`, `source_charset`, and `override_charset`
 
 TLS 1.1 and older versions are missing, and so are the suites with ARIA, Camellia, `CCM_8`, or PSK, those without a certificate, and those without encryption. LIST can have their names, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs `ssl_password_file`, since nothing asks for one. A certificate with a key below 2048 bits for RSA, or with a key that is not its own, is an error, also where the original takes the second.
+
+Of two certificates for ECDSA in one server, the original uses only the last. Here both count, as `ssl_certificate` says. A server with a certificate goes by its own `ssl_session_timeout`, where the original takes that of the server for unknown names, and by its own `ssl_session_tickets`, where the original gives no tickets with TLS 1.2 if either server has them off. A client that shuts down its half of the connection still gets the whole answer, where the original breaks it off.
 
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_buffer_size`, `client_body_temp_path`, `client_body_in_single_buffer`, and `client_body_timeout`, because no body is kept; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
 

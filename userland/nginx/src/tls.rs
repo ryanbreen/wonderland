@@ -321,7 +321,7 @@ impl Maker<'_> {
                 Some(Rc::new(site))
             };
             // One without a certificate shows that of the default server, even where that one
-            // rejects clients itself.
+            // rejects clients itself. The suites and the rest come with it, as in the original.
             let shared = own(first);
             let choose = |number: usize| {
                 let secure = &all[number];

@@ -97,14 +97,16 @@ fn tell(config: &Config, clock: &Clock, level: Level, text: &str) {
         text,
     );
 }
-/// Find the place of this process's name, which Linux shows only to those who may see the whole
-/// memory. With private keys in it that is nobody, so this is over before anything else begins.
+/// Find the place of this process's name. Each child of fork() has to, so this cannot come before
+/// the keys are read. With keys in its memory, Linux lets only root find it. Another user may for
+/// this moment, when other processes of that user could look in too: they can read the same files.
 fn title(config: &Config) -> bu_sys::Title {
-    if config.has_keys {
+    let is_barred = config.has_keys && bu_sys::user_ids().1 != 0;
+    if is_barred {
         let _ = bu_sys::privilege::set_dumpable(true);
     }
     let title = bu_sys::Title::new();
-    if config.has_keys {
+    if is_barred {
         let _ = tls::guard();
     }
     title
