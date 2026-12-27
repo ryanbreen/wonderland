@@ -23,7 +23,11 @@ pub enum Key<'a> {
 }
 
 fn hash(bits: usize, parts: &[&[u8]]) -> Vec<u8> {
-    let mut h = bu_hash::new("sha2", Some(bits)).unwrap();
+    let (name, length) = match bits {
+        160 => ("sha1", None),
+        _ => ("sha2", Some(bits)),
+    };
+    let mut h = bu_hash::new(name, length).unwrap();
     for part in parts {
         h.update(part);
     }
@@ -93,40 +97,28 @@ fn rsa(n: &[u8], e: u64, message: &[u8], sig: &[u8], bits: usize, pss: bool) -> 
     ct_eq(&em, &pkcs1(bits, &digest, em.len()))
 }
 
-/// The entire DigestInfo and its padding (RFC 8017 §9.2), for a hash of SHA-2.
+/// The entire DigestInfo and its padding (RFC 8017 §9.2), for a hash of SHA-2 or SHA-1.
 pub fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
-    let oid = match bits {
+    let last = match bits {
         224 => 4,
         256 => 1,
         384 => 2,
         _ => 3,
     };
-    let len = digest.len() as u8;
-    let mut want = vec![0xff; size - 20 - digest.len()];
+    let sha2 = [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, last];
+    let name: &[u8] = match bits {
+        160 => &[0x2b, 0x0e, 3, 2, 0x1a],
+        _ => &sha2,
+    };
+    let (named, len) = (name.len() as u8, digest.len() as u8);
+    let mut info = vec![0x30, 8 + named + len, 0x30, 4 + named, 6, named];
+    info.extend(name);
+    info.extend([5, 0, 4, len]);
+    info.extend(digest);
+    let mut want = vec![0xff; size - info.len()];
     want[..2].copy_from_slice(&[0, 1]);
-    want.extend([
-        0,
-        0x30,
-        17 + len,
-        0x30,
-        13,
-        6,
-        9,
-        0x60,
-        0x86,
-        0x48,
-        1,
-        0x65,
-        3,
-        4,
-        2,
-        oid,
-        5,
-        0,
-        4,
-        len,
-    ]);
-    want.extend(digest);
+    want[size - info.len() - 1] = 0;
+    want.extend(info);
     want
 }
 

@@ -16,36 +16,48 @@
 //! - A connection has LoginGraceTime to log in, and MaxStartups limits how many can be waiting to
 //!   (`door.rs`), and PerSourcePenalties how soon one can come again after a bad one
 //!   (`penalty.rs`).
+//! - At SIGHUP the server runs its program again in the same process, with the same arguments and in
+//!   the folder where it was started, and so it reads its configuration again. The connections that
+//!   wait for a login still count (`Door::hand_over`).
 //! - On Breenix, `--allow-peer ADDR [--lease-done PATH]` serves one peer in the foreground and
 //!   stops after 45 seconds, or once PATH exists.
 use crate::{
     config::Settings,
     connection::Connection,
-    door::{Door, Event, Limits},
+    door::{Door, Event, Limits, ENDS},
     file::Config,
     keys::{self, Loaded},
     log,
     login::{Ends, Failed, Gate, Login},
     note,
     penalty::{Cause, Penalties},
+    pid::PidFile,
     report,
     session::{origin, Visit},
     Exit,
 };
 use bu_ssh::{
+    algorithms::Family,
     certificate,
-    serve::{self, Server, Terms, EXCHANGES, MACS},
+    serve::{self, Server, Terms},
     Error, Key, Line,
 };
 use bu_sys::{
-    shell::{fork, Fork},
+    handlers::caught,
+    shell::{self, fork, Fork},
     signal::{self, Sigaction},
+    Signal, SignalSet,
 };
 use bu_utmp::session::Store;
 use std::{
-    io::{ErrorKind, PipeWriter, Write},
+    ffi::{CString, OsStr},
+    fs::File,
+    io::{self, ErrorKind, PipeWriter, Write},
     net::{SocketAddr, TcpStream},
-    os::{fd::AsFd, unix::process::ExitStatusExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, process::ExitStatusExt},
+    },
     path::{Path, PathBuf},
     process::{exit, ExitStatus},
     sync::Arc,
@@ -108,21 +120,19 @@ fn tell(key: &Key, how: &str) {
 /// What this server has for its clients, as the configuration says.
 fn terms(config: &Config, keys: &[(Arc<Key>, Option<Vec<u8>>)]) -> Terms {
     let list = |name| String::from_utf8_lossy(config.word(name, None)).into_owned();
-    let of = |name, ours: Vec<&'static str>| -> Vec<&'static str> {
+    let of = |name, ours: &[&'static str]| -> Vec<&'static str> {
         let list = list(name);
         let has = |own: &&str| list.split(',').any(|name| name == *own);
-        ours.into_iter().filter(has).collect()
+        ours.iter().copied().filter(has).collect()
     };
     let named = |(key, certificate): &(Arc<Key>, Option<Vec<u8>>)| {
-        let ours = serve::algorithms(key).split(',').collect();
         let own = (
             key.clone(),
             key.public().to_vec(),
-            of("hostkeyalgorithms", ours),
+            of("hostkeyalgorithms", serve::algorithms(key)),
         );
         let certified = certificate.as_ref().map(|certificate| {
-            let ours = serve::certified(key).to_vec();
-            let names = of("hostkeyalgorithms", ours);
+            let names = of("hostkeyalgorithms", serve::certified(key));
             (key.clone(), certificate.clone(), names)
         });
         [Some(own), certified].into_iter().flatten()
@@ -134,9 +144,9 @@ fn terms(config: &Config, keys: &[(Arc<Key>, Option<Vec<u8>>)]) -> Terms {
             .flat_map(named)
             .filter(|(.., names)| !names.is_empty())
             .collect(),
-        exchanges: of("kexalgorithms", EXCHANGES.to_vec()),
-        ciphers: of("ciphers", serve::ciphers()),
-        macs: of("macs", MACS.to_vec()),
+        exchanges: of("kexalgorithms", Family::EXCHANGE.ours),
+        ciphers: of("ciphers", Family::CIPHER.ours),
+        macs: of("macs", Family::MAC.ours),
         packed: config.says_yes("compression", None),
         limit: (limit > 0).then_some(limit),
         signatures: signatures(config.word("pubkeyacceptedalgorithms", None)),
@@ -158,28 +168,97 @@ pub fn signatures(list: &[u8]) -> String {
 /// the host key is ready, and the server continues in a new session at /,
 /// with /dev/null for its standard input, output, and error, so it keeps
 /// its starter's pipes and terminal open no longer, and a closed reader
-/// cannot stop it.
-fn detach() -> Result<(), Exit> {
+/// cannot stop it. A log that goes to a file goes on. A server that started itself again has done
+/// all of this but for the folder.
+fn detach(logged: bool, again: bool) -> Result<(), Exit> {
     let said = |what: &'static str| {
         move |error: std::io::Error| {
             let reason = bu_diag::file_error(&error);
             report(&[format!("sshd: {what}: {reason}").as_bytes()], 1)
         }
     };
-    let mut options = std::fs::OpenOptions::new();
+    let home = || std::env::set_current_dir("/").map_err(said("chdir"));
+    if again {
+        return home();
+    }
+    let mut options = File::options();
     let null = options.read(true).write(true).open("/dev/null");
     let null = null.map_err(said("/dev/null"))?;
     if let Fork::Parent(_) = fork().map_err(said("fork"))? {
         exit(0);
     }
     bu_sys::process::setsid().map_err(said("setsid"))?;
-    for stdio in 0..3 {
+    for stdio in 0..if logged { 1 } else { 3 } {
         bu_sys::launch::redirect(&null.as_fd(), stdio).map_err(said("dup2"))?;
     }
-    std::env::set_current_dir("/").map_err(said("chdir"))
+    home()
+}
+
+/// The variable with the process ID of a server that started itself again, and then what
+/// `Door::hand_over` says. Another process that has it from there has another number.
+const AGAIN: &str = "WONDERLAND_SSHD_AGAIN";
+fn started_again() -> Option<String> {
+    let text = std::env::var(AGAIN).ok()?;
+    let (own, waiting) = text.split_once(' ').unwrap_or((&text, ""));
+    (own == std::process::id().to_string()).then(|| waiting.into())
+}
+/// What the server starts again at SIGHUP, as it was when it started.
+struct Origin {
+    program: io::Result<PathBuf>,
+    /// The folder, in which the names of files in the arguments begin, when the server left it.
+    folder: Option<io::Result<PathBuf>>,
+}
+impl Origin {
+    /// Run the program again in this process. Every socket closes with that, and the connections
+    /// have processes of their own. This returns only when it cannot be done, and says why.
+    fn start(&self, waiting: &str) -> String {
+        let said = |what: &Path, error: &io::Error| {
+            format!("{}: {}", what.display(), bu_diag::file_error(error))
+        };
+        let program = match &self.program {
+            Ok(program) => program,
+            Err(error) => return said(Path::new("its program"), error),
+        };
+        match &self.folder {
+            Some(Ok(folder)) => {
+                if let Err(error) = std::env::set_current_dir(folder) {
+                    return said(folder, &error);
+                }
+            }
+            Some(Err(error)) => return said(Path::new("its folder"), error),
+            None => {}
+        }
+        // One more that comes before the new program is ready for it would end that. It waits.
+        let mut hangup = SignalSet::default();
+        hangup.insert(Signal::HUP);
+        let old = hangup.block();
+        let string = |bytes: &[u8]| CString::new(bytes).unwrap_or_default();
+        let words: Vec<_> = std::env::args_os()
+            .map(|word| string(word.as_bytes()))
+            .collect();
+        let variables = std::env::vars_os().filter(|(name, _)| name != AGAIN);
+        let mut variables: Vec<_> = variables
+            .map(|(name, value)| string(&[name.as_bytes(), b"=", value.as_bytes()].concat()))
+            .collect();
+        variables.push(string(
+            format!("{AGAIN}={}{waiting}", std::process::id()).as_bytes(),
+        ));
+        let path = string(program.as_os_str().as_bytes());
+        let error = shell::execute(&path, &words, &variables);
+        let _ = old.and_then(SignalSet::restore);
+        if self.folder.is_some() {
+            let _ = std::env::set_current_dir("/");
+        }
+        said(program, &error)
+    }
 }
 
 pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
+    let logged = settings.log.is_some();
+    if logged {
+        // The notes are a part of the log.
+        let _ = bu_sys::launch::redirect(&std::io::stderr(), 1);
+    }
     let addresses = settings.listen();
     let anywhere = settings.listens_anywhere();
     #[cfg(target_os = "breenix")]
@@ -199,6 +278,9 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         return Err(log(&[b"Cannot bind any address."], 255));
     };
     door.penalties = Penalties::new(&config, limits.bits);
+    let again = started_again();
+    door.heir = again.is_some();
+    door.take_over(again.as_deref().unwrap_or_default());
     // The listeners are bound before the host key is read or generated, which
     // can wait for the random pool: early clients queue in the backlog
     // rather than being refused. A detaching server prepares the key first,
@@ -206,17 +288,38 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     let keys = prepare(loaded)?;
     let certificates = keys::certificates(&config, &keys);
     let keys: Vec<_> = keys.into_iter().zip(certificates).collect();
+    let detaches = !settings.foreground && !leased;
+    let origin = Origin {
+        program: std::env::current_exe(),
+        folder: detaches.then(std::env::current_dir),
+    };
     // A session's SFTP server is this program again.
-    let own = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/sbin/sshd"));
+    let own = origin.program.as_deref();
+    let own = own.unwrap_or(Path::new("/usr/sbin/sshd")).to_path_buf();
     for address in door.addresses() {
         note!("sshd: listening on {address}");
     }
-    if !settings.foreground && !leased {
-        detach()?;
+    if detaches {
+        detach(logged, again.is_some())?;
     }
 
     // The end of a connection interrupts the wait for the next one.
     let _ = signal::sigaction(signal::SIGCHLD, Some(&Sigaction::counted()), None);
+    if !leased {
+        for end in ENDS {
+            let _ = signal::sigaction(end, Some(&Sigaction::counted()), None);
+        }
+        let mut mask = 0;
+        let _ = signal::sigprocmask(signal::SIG_BLOCK, None, Some(&mut mask));
+        mask &= !signal::sigmask(signal::SIGHUP);
+        let _ = signal::sigprocmask(signal::SIG_SETMASK, Some(&mask), None);
+    }
+    // Whoever reads the number can send a signal at once.
+    let write_pid = || {
+        let path = OsStr::from_bytes(config.word("pidfile", None));
+        PidFile::new(path.into())
+    };
+    let mut pid_file = write_pid();
     #[cfg(target_os = "breenix")]
     if let Some(lease) = &mut lease {
         lease.start();
@@ -232,6 +335,26 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         let (client, from) = match door.next(timeout) {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
+            Ok(Event::Stop(signal::SIGHUP)) => {
+                bu_sys::eprintln!("Received SIGHUP; restarting.");
+                let hangups = caught(signal::SIGHUP);
+                // The new configuration can have another one.
+                drop(pid_file.take());
+                let why = origin.start(&door.hand_over());
+                door.stay(hangups);
+                bu_sys::eprintln!(
+                    "sshd: cannot start again, and goes on with the old settings: {why}"
+                );
+                pid_file = write_pid();
+                continue;
+            }
+            Ok(Event::Stop(signal)) => {
+                bu_sys::eprintln!("Received signal {signal}; terminating.");
+                return match signal {
+                    signal::SIGTERM => Ok(()),
+                    _ => Err(Exit(255)),
+                };
+            }
             Ok(Event::Over(end)) => {
                 let from = end.peer;
                 if !end.known {
@@ -275,6 +398,8 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         };
         match fork() {
             Ok(Fork::Child) => {
+                // The file is the server's to remove.
+                std::mem::forget(pid_file);
                 drop((door, waiting));
                 let status = serve_client(client, from, &keys, &config, login, &own);
                 exit(status);
@@ -299,7 +424,9 @@ fn serve_client(
 ) -> i32 {
     // What the listener does at the end of a child is its own.
     let usual = Sigaction::default_action();
-    let _ = signal::sigaction(signal::SIGCHLD, Some(&usual), None);
+    for signal in ENDS.into_iter().chain([signal::SIGCHLD]) {
+        let _ = signal::sigaction(signal, Some(&usual), None);
+    }
     let end = match config.number("logingracetime", None) {
         0 => None,
         seconds => Some(Instant::now() + Duration::from_secs(seconds.into())),
@@ -415,7 +542,9 @@ fn reason(error: &Error) -> String {
         }
         Error::Io(error) => bu_diag::file_error(error).to_string(),
         Error::Cut => "connection closed by the client".into(),
-        Error::Foreign | Error::Version(_) => "the client does not speak SSH 2.0".into(),
+        Error::Foreign | Error::Version(_) | Error::Name(_) => {
+            "the client does not speak SSH 2.0".into()
+        }
         Error::Apart(what, _) => format!("no {what} that both sides have"),
         Error::Altered => "a packet was altered on its way".into(),
         Error::Wrong(what) => format!("the client sent {what}"),

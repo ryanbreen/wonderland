@@ -406,9 +406,11 @@ fn list(family: &Family, what: &str, word: &[u8]) -> Result<Vec<u8>, String> {
         ),
         _ => format!("Bad {what} '{shown}'."),
     })?;
+    // As in the original, - can take away all, and then there is nothing to agree on.
+    let nothing = names.is_empty() && word.starts_with(b"-");
     let ours = names.into_iter().filter(|name| family.has(name.as_bytes()));
     let ours: Vec<_> = ours.collect();
-    if ours.is_empty() {
+    if ours.is_empty() && !nothing {
         return Err(format!("no algorithm of '{shown}' is supported"));
     }
     Ok(ours.join(",").into_bytes())
@@ -684,7 +686,7 @@ pub fn check_words(name: &str, words: &[Vec<u8>]) -> Result<(), String> {
                 let shown = shown.to_ascii_lowercase();
                 let odd = |b: char| !b.is_ascii_alphanumeric() && b != '_';
                 let bad = |why| Err(format!("domain name \"{shown}\" {why}"));
-                if shown.starts_with(|b| odd(b) && b != '.') {
+                if shown.starts_with(odd) {
                     return bad("starts with invalid character");
                 }
                 if shown.contains(|b| odd(b) && !matches!(b, '-' | '.')) {

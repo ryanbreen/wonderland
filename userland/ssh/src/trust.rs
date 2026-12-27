@@ -3,7 +3,8 @@
 use crate::{
     ask::ask,
     config::absent,
-    log,
+    dns::{self, Said},
+    helper, log,
     options::{Exit, Plan},
     reach::Peer,
 };
@@ -31,6 +32,8 @@ struct Entry {
     at: usize,
     /// The file is one of the user's.
     own: bool,
+    /// The line is what KnownHostsCommand said about this name, and there is no file.
+    told: Option<String>,
 }
 /// What a server has beside the keys in the user's files: keys that it says it has, and lines
 /// about keys that it has no more.
@@ -51,6 +54,8 @@ pub struct Book {
     /// name alone.
     whole: String,
     bare: String,
+    /// The address of the host, in the same form, when CheckHostIP has it looked up too.
+    address: Option<String>,
     /// Where new keys go. "none" is no file.
     first: Option<PathBuf>,
 }
@@ -77,14 +82,17 @@ const SURE: Trusted = Trusted {
 };
 
 fn failed() -> Exit {
-    log::error("Host key verification failed.");
+    log::fatal("Host key verification failed.");
     Exit(255)
 }
-/// A fingerprint with the hash of FingerprintHash.
-pub fn print(plan: &Plan, key: &[u8]) -> String {
+/// The hash of FingerprintHash.
+fn hash(plan: &Plan) -> Print {
     let name = plan.settings.text("fingerprinthash");
-    let hash = Print::named(name.as_bytes()).unwrap_or(Print::USUAL);
-    hash.text(key)
+    Print::named(name.as_bytes()).unwrap_or(Print::USUAL)
+}
+/// A fingerprint with that hash.
+pub fn print(plan: &Plan, key: &[u8]) -> String {
+    hash(plan).text(key)
 }
 
 impl Book {
@@ -131,18 +139,50 @@ impl Book {
             entries,
             whole,
             bare,
+            address: None,
             first: own.into_iter().next(),
         }
+    }
+    /// Read the files again, for the same names.
+    pub fn again(&mut self, plan: &Plan) {
+        let address = self.address.take();
+        *self = Self::read(plan);
+        self.address = address;
+    }
+    /// Take the lines that KnownHostsCommand has about a name.
+    fn hear(&mut self, plan: &Plan, why: &str, name: &str, key: Option<&[u8]>) -> Result<(), Exit> {
+        if let Some((title, text)) = helper::ask(plan, why, name, key)? {
+            let mut lines = lines(Path::new(&title), false, &text);
+            lines
+                .iter_mut()
+                .for_each(|entry| entry.told = Some(name.into()));
+            self.entries.extend(lines);
+        }
+        Ok(())
     }
     /// The entries about a name, without those that only take keys away.
     fn about(&self, name: &str) -> Vec<&Entry> {
         let all = self.entries.iter();
-        all.filter(|entry| entry.line.mark != Mark::Revoked && entry.line.names(name))
+        all.filter(|entry| entry.line.mark != Mark::Revoked && self.names(entry, name))
             .collect()
+    }
+    /// Whether an entry is about a name. What the command says is about the one it was asked for.
+    fn names(&self, entry: &Entry, name: &str) -> bool {
+        entry.line.names(name) && entry.told.as_ref().is_none_or(|own| own == name)
     }
     /// The names of signatures in the order in which to ask for them: those first for which a key
     /// of the host is known, so that a host with several shows that one.
-    pub fn order(&self, all: Vec<&'static str>) -> Vec<&'static str> {
+    pub fn order(
+        &mut self,
+        plan: &Plan,
+        all: Vec<&'static str>,
+    ) -> Result<Vec<&'static str>, Exit> {
+        self.hear(plan, "ORDER", &self.whole.clone(), None)?;
+        let all = self.ordered(all);
+        self.entries.retain(|entry| entry.told.is_none());
+        Ok(all)
+    }
+    fn ordered(&self, all: Vec<&'static str>) -> Vec<&'static str> {
         let mut about = self.about(&self.whole);
         if about.is_empty() {
             about = self.about(&self.bare);
@@ -155,9 +195,7 @@ impl Book {
         let kinds: Vec<Kind> = plain.collect();
         let known = |name: &&str| match name.ends_with(certificate::MARK) {
             true => signs,
-            false => kinds
-                .iter()
-                .any(|kind| kind.algorithms().split(',').any(|own| own == *name)),
+            false => kinds.iter().any(|kind| kind.signatures().contains(name)),
         };
         let (mut first, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(known);
         first.extend(rest);
@@ -166,7 +204,7 @@ impl Book {
     /// Look for a key with this mark under one name.
     fn look(&self, name: &str, key: &[u8], mark: Mark) -> Found<'_> {
         let gone = |entry: &&Entry| {
-            entry.line.mark == Mark::Revoked && entry.line.key == key && entry.line.names(name)
+            entry.line.mark == Mark::Revoked && entry.line.key == key && self.names(entry, name)
         };
         if self.entries.iter().any(|entry| gone(&entry)) {
             return Found::Revoked;
@@ -200,13 +238,12 @@ impl Book {
             found => found,
         }
     }
-    /// Whether an entry of the user has the name of this host, and no pattern that others fit too.
-    fn exact(&self, entry: &Entry) -> bool {
-        let hosts = &entry.line.hosts;
-        let same = |name: &[u8]| name.eq_ignore_ascii_case(self.whole.as_bytes());
-        entry.own
-            && entry.line.names(&self.whole)
-            && (hosts.starts_with(b"|") || hosts.split(|b| *b == b',').any(same))
+    /// The names under which the user's file has the keys of this host.
+    fn own_names(&self) -> impl Iterator<Item = &str> + Clone {
+        [Some(&self.whole), self.address.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(|name| &name[..])
     }
     /// The other places where the files have this key.
     fn others(&self, plan: &Plan, key: &[u8]) -> Vec<String> {
@@ -226,9 +263,10 @@ impl Book {
         all.collect()
     }
 
-    /// Put keys behind the others in the user's first file. One write at its end does it: other
-    /// programs add their lines without our lock, and those stay.
-    pub fn add(&self, plan: &Plan, keys: &[&[u8]]) -> io::Result<()> {
+    /// Put keys behind the others in the user's first file, each for those of the names for which
+    /// it is not there yet. One write at its end does it: other programs add their lines without
+    /// our lock, and those stay.
+    pub fn add(&self, plan: &Plan, keys: &[&[u8]], names: &[&str]) -> io::Result<()> {
         let Some(file) = &self.first else {
             return Err(io::ErrorKind::NotFound.into());
         };
@@ -244,12 +282,13 @@ impl Book {
         }
         // Another ssh to this host can have been faster.
         let there = lines(file, true, &before);
-        let has = |key: &[u8]| {
-            let mut own = there.iter().filter(|entry| self.exact(entry));
-            own.any(|entry| entry.line.mark == Mark::None && entry.line.key == key)
-        };
-        for key in keys.iter().filter(|key| !has(key)) {
-            text.extend(self.entry(plan, key)?);
+        for key in keys {
+            let has = |name: &&&str| {
+                let mut own = there.iter().filter(|entry| entry.is_for(name));
+                own.any(|entry| entry.line.mark == Mark::None && entry.line.key == *key)
+            };
+            let names: Vec<&str> = names.iter().filter(|name| !has(name)).copied().collect();
+            text.extend(entry(plan, &names, key)?);
         }
         open.write_all(&text)
     }
@@ -260,13 +299,14 @@ impl Book {
         let good = |key: &&[u8]| {
             let kind = kind(key);
             let known = kind.is_some_and(|kind| {
-                let mut own = kind.algorithms().split(',');
-                own.any(|name| allowed.contains(&name))
+                let mut own = kind.signatures().iter();
+                own.any(|name| allowed.contains(name))
             });
             let revoked = matches!(self.search(key, Mark::None), Found::Revoked);
             known && !revoked && rsa_bits(key).is_none_or(|bits| bits >= least)
         };
-        let own = self.entries.iter().filter(|entry| self.exact(entry));
+        let own = self.entries.iter();
+        let own = own.filter(|entry| self.own_names().any(|name| entry.is_for(name)));
         // A mark of the user for this very host is about more than its keys of today.
         if own.clone().any(|entry| entry.line.mark != Mark::None) {
             return News {
@@ -274,7 +314,13 @@ impl Book {
                 gone: Vec::new(),
             };
         }
-        let has = |key: &[u8]| own.clone().any(|entry| entry.line.key == key);
+        let has = |key: &[u8]| {
+            let mut names = self.own_names();
+            names.all(|name| {
+                own.clone()
+                    .any(|entry| entry.line.key == key && entry.is_for(name))
+            })
+        };
         let mut keys: Vec<Vec<u8>> = Vec::new();
         for key in offered.iter().filter(|key| good(key) && !has(key)) {
             if !keys.iter().any(|own| own == key) {
@@ -282,7 +328,11 @@ impl Book {
             }
         }
         // A line that other hosts have too stays.
-        let alone = own.filter(|entry| !entry.line.hosts.contains(&b','));
+        let alone = own.filter(|entry| {
+            let mut names = entry.line.hosts.split(|b| *b == b',');
+            entry.line.hosts.starts_with(b"|")
+                || names.all(|name| self.own_names().any(|own| same(name, own)))
+        });
         let gone = alone.filter(|entry| !offered.contains(&&entry.line.key[..]));
         News {
             keys,
@@ -327,17 +377,51 @@ impl Book {
             return Ok(());
         }
         let keys: Vec<&[u8]> = news.keys.iter().map(|key| &key[..]).collect();
-        self.add(plan, &keys)
+        self.add(plan, &keys, &self.own_names().collect::<Vec<_>>())
     }
-    /// The line for a key.
-    fn entry(&self, plan: &Plan, key: &[u8]) -> io::Result<Vec<u8>> {
-        let name = match plan.settings.yes("hashknownhosts") {
-            true => hashed(&self.whole, &bu_cipher::random::<20>()?),
-            false => self.whole.clone(),
-        };
-        let kind = bu_ssh::wire::Fields(key).string().unwrap_or_default();
-        Ok([name.as_bytes(), b" ", kind, b" ", &encode(key), b"\n"].concat())
+}
+impl Entry {
+    /// Whether the user's file has this name in the line, and not only a pattern that others fit
+    /// too.
+    fn is_for(&self, name: &str) -> bool {
+        let hosts = &self.line.hosts;
+        self.own
+            && self.line.names(name)
+            && (hosts.starts_with(b"|") || hosts.split(|b| *b == b',').any(|own| same(own, name)))
     }
+}
+fn same(name: &[u8], own: &str) -> bool {
+    name.eq_ignore_ascii_case(own.as_bytes())
+}
+/// The line for a key. A hash has room for one name, so that each has a line of its own then.
+fn entry(plan: &Plan, names: &[&str], key: &[u8]) -> io::Result<Vec<u8>> {
+    let mut lines = Vec::new();
+    if !plan.settings.yes("hashknownhosts") {
+        lines.extend(Some(names.join(",")).filter(|names| !names.is_empty()));
+    } else {
+        for name in names {
+            lines.push(hashed(name, &bu_cipher::random::<20>()?));
+        }
+    }
+    let kind = bu_ssh::wire::Fields(key).string().unwrap_or_default();
+    let lines = lines
+        .iter()
+        .map(|name| [name.as_bytes(), b" ", kind, b" ", &encode(key), b"\n"].concat());
+    Ok(lines.collect::<Vec<_>>().concat())
+}
+/// The address of the host as the files have it, if CheckHostIP asks for a look at it.
+fn address(plan: &Plan, book: &Book, peer: &Peer) -> Option<String> {
+    let settings = &plan.settings;
+    let address = peer.address?.ip().to_canonical();
+    // Every machine has the same address for itself.
+    if !settings.yes("checkhostip") || address.is_loopback() {
+        return None;
+    }
+    let name = match settings.number("port") {
+        22 => address.to_string(),
+        port => format!("[{address}]:{port}"),
+    };
+    (name != book.whole).then_some(name)
 }
 
 fn lines(file: &Path, own: bool, text: &[u8]) -> Vec<Entry> {
@@ -348,6 +432,7 @@ fn lines(file: &Path, own: bool, text: &[u8]) -> Vec<Entry> {
             file: file.to_path_buf(),
             at: at + 1,
             own,
+            told: None,
         })
     })
     .collect()
@@ -376,7 +461,7 @@ fn flaw(plan: &Plan, book: &Book, certificate: &Certificate) -> Option<&'static 
 }
 
 /// Look at the key that a host signed the exchange with.
-pub fn check(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> Result<Trusted, Exit> {
+pub fn check(plan: &Plan, book: &mut Book, peer: &Peer, key: &[u8]) -> Result<Trusted, Exit> {
     let settings = &plan.settings;
     let certificate = match Certificate::is(key) {
         true => Some(Certificate::read(key).map_err(|_| failed())?),
@@ -423,6 +508,25 @@ pub fn check(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> Result<Truste
     }
     let strict = settings.word("stricthostkeychecking");
     let loose = strict == b"false";
+    let said = match settings.word("verifyhostkeydns") {
+        b"no" | b"false" => None,
+        _ => Some(dns::ask(plan, plain)),
+    };
+    book.hear(plan, "HOSTNAME", &book.whole.clone(), Some(key))?;
+    let mut near = address(plan, book, peer);
+    if let Some(near) = &near {
+        book.hear(plan, "ADDRESS", near, Some(key))?;
+    }
+    book.address.clone_from(&near);
+    let book = &*book;
+    // Unlike the original, this one does not let DNS bring back a key that the user has revoked.
+    let sure = said == Some(Said::Same { sure: true }) && settings.yes("verifyhostkeydns");
+    if sure && !matches!(book.search(plain, Mark::None), Found::Revoked) {
+        return Ok(SURE);
+    }
+    if said == Some(Said::Other) {
+        changed(plan, book, plain, None);
+    }
 
     let mut made = plain;
     if let Some(certificate) = &certificate {
@@ -440,6 +544,7 @@ pub fn check(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> Result<Truste
                         entry.file.display(),
                         entry.at
                     ));
+                    picture(plan, key);
                     return Ok(SURE);
                 }
                 None => {}
@@ -459,7 +564,16 @@ pub fn check(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> Result<Truste
     };
     let name = &book.whole;
     let kind = title(made);
+    // A host that is known by its bare name alone can be another one, whose address says nothing.
+    near = near.filter(|_| !matches!(found, Found::Known(entry) if !book.names(entry, name)));
+    let beside = near.as_deref().map(|near| match made == plain {
+        true => (near, book.look(near, plain, Mark::None)),
+        false => (near, Found::Revoked),
+    });
     match found {
+        Found::Known(_) | Found::Unknown if matches!(beside, Some((_, Found::Revoked))) => {
+            gone(plan, loose, kind, near.as_deref().unwrap_or_default())
+        }
         Found::Known(entry) => {
             log::debug(&format!(
                 "Host '{name}' is known and matches the {kind} host key."
@@ -469,42 +583,156 @@ pub fn check(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> Result<Truste
                 entry.file.display(),
                 entry.at
             ));
+            let shows = match &beside {
+                Some((near, Found::Unknown)) => {
+                    add_address(plan, book, plain, near, entry.told.is_some());
+                    false
+                }
+                Some((near, Found::Changed(other))) => {
+                    differs(plan, book, plain, near, other, Some(entry))?;
+                    true
+                }
+                _ => true,
+            };
+            if shows {
+                picture(plan, plain);
+            }
             Ok(Trusted {
                 sure: true,
-                updates: book.exact(entry),
+                updates: entry.is_for(name),
             })
         }
-        Found::Unknown => new(plan, book, peer, plain),
+        Found::Unknown => new(plan, book, peer, plain, said, beside),
         Found::Changed(entry) => {
-            changed(plan, book, plain, entry);
+            if let Some((near, other)) = &beside {
+                spoofed(book, kind, near, other, entry);
+            }
+            changed(plan, book, plain, Some(entry));
             untrusted(plan, loose, || {
                 format!("Host key for {name} has changed and you have requested strict checking.")
             })
         }
-        Found::Revoked => {
-            for line in [
-                BAR,
-                "@       WARNING: REVOKED HOST KEY DETECTED!               @",
-                BAR,
-                &format!("The {kind} host key for {name} is marked as revoked."),
-                "This could mean that a stolen key is being used to",
-                "impersonate this host.",
-            ] {
-                log::error(line);
+        Found::Revoked => gone(plan, loose, kind, name),
+    }
+}
+/// A key that somebody has marked as revoked for this name.
+fn gone(plan: &Plan, loose: bool, kind: &str, name: &str) -> Result<Trusted, Exit> {
+    for line in [
+        BAR,
+        "@       WARNING: REVOKED HOST KEY DETECTED!               @",
+        BAR,
+        &format!("The {kind} host key for {name} is marked as revoked."),
+        "This could mean that a stolen key is being used to",
+        "impersonate this host.",
+    ] {
+        log::error(line);
+    }
+    untrusted(plan, loose, || {
+        format!("{kind} host key for {name} was revoked and you have requested strict checking.")
+    })
+}
+/// The key of a host that is known, as a picture, for VisualHostKey.
+fn picture(plan: &Plan, key: &[u8]) {
+    if plan.settings.yes("visualhostkey") {
+        let print = print(plan, &bu_ssh::key::bare(key));
+        let art = hash(plan).art(key);
+        log::info(&format!(
+            "Host key fingerprint is {print}\n{}",
+            art.trim_end()
+        ));
+    }
+}
+/// The host is known, and its address is new.
+fn add_address(plan: &Plan, book: &Book, key: &[u8], near: &str, told: bool) {
+    let what = format!("{} host key for IP address '{near}'", title(key));
+    let file = book.first.as_ref().map(|file| file.display().to_string());
+    // Whoever has a command for the keys has no use for them in a file.
+    log::info(&if told {
+        format!("{what} not in list of known hosts.")
+    } else if book.add(plan, &[key], &[near]).is_ok() {
+        format!("Warning: Permanently added the {what} to the list of known hosts.")
+    } else {
+        let file = file.unwrap_or_default();
+        format!("Failed to add the {what} to the list of known hosts ({file}).")
+    });
+}
+/// The address has another key than the host: it was the address of another one, or this is
+/// another one.
+fn differs(
+    plan: &Plan,
+    book: &Book,
+    key: &[u8],
+    near: &str,
+    other: &Entry,
+    own: Option<&Entry>,
+) -> Result<(), Exit> {
+    let mut text = format!(
+        "Warning: the {} host key for '{}' differs from the key for the IP address '{near}'\n\
+         Offending key for IP in {}:{}",
+        title(key),
+        book.whole,
+        other.file.display(),
+        other.at
+    );
+    if let Some(own) = own {
+        let file = own.file.display();
+        text += &format!("\nMatching host key in {file}:{}", own.at);
+    }
+    match plan.settings.word("stricthostkeychecking") {
+        b"ask" if plan.settings.yes("batchmode") => Err(failed()),
+        b"ask" => {
+            let mut prompt = text + "\nAre you sure you want to continue connecting (yes/no)? ";
+            while let Some(answer) = ask(&prompt, true) {
+                match &answer.trim_ascii().to_ascii_lowercase()[..] {
+                    b"yes" => return Ok(()),
+                    b"no" | b"" => break,
+                    _ => prompt = "Please type 'yes' or 'no': ".into(),
+                }
             }
-            untrusted(plan, loose, || {
-                format!(
-                    "{kind} host key for {name} was revoked and you have requested strict checking."
-                )
-            })
+            Err(failed())
         }
+        b"false" => {
+            log::info(&text);
+            Ok(())
+        }
+        _ => {
+            log::info(&text);
+            log::error("Exiting, you have requested strict checking.");
+            Err(failed())
+        }
+    }
+}
+/// The key of the host has changed, and that of its address has not done the same.
+fn spoofed(book: &Book, kind: &str, near: &str, other: &Found, entry: &Entry) {
+    let state = match other {
+        Found::Changed(other) if other.line.key == entry.line.key => return,
+        Found::Changed(_) => "has a different value",
+        Found::Known(_) => "is unchanged",
+        _ => "is unknown",
+    };
+    for line in [
+        BAR,
+        "@       WARNING: POSSIBLE DNS SPOOFING DETECTED!          @",
+        BAR,
+        &format!("The {kind} host key for {} has changed,", book.whole),
+        &format!("and the key for the corresponding IP address {near}"),
+        &format!("{state}. This could either mean that"),
+        "DNS SPOOFING is happening or the IP address for the host",
+        "and its host key have changed at the same time.",
+    ] {
+        log::error(line);
+    }
+    if let Found::Changed(other) | Found::Known(other) = other {
+        let file = other.file.display();
+        log::error(&format!("Offending key for IP in {file}:{}", other.at));
+        log::error("  remove with:");
+        log::error(&format!("  ssh-keygen -f '{file}' -R '{near}'"));
     }
 }
 const BAR: &str = "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@";
 
-/// Tell the user that the host has another key now.
-fn changed(plan: &Plan, book: &Book, key: &[u8], entry: &Entry) {
-    let file = entry.file.display();
+/// Tell the user that the host has another key now than the file says, or than DNS does.
+fn changed(plan: &Plan, book: &Book, key: &[u8], entry: Option<&Entry>) {
     for line in [
         BAR,
         "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @",
@@ -518,12 +746,18 @@ fn changed(plan: &Plan, book: &Book, key: &[u8], entry: &Entry) {
             print(plan, key)
         ),
         "Please contact your system administrator.",
-        &format!("Add correct host key in {file} to get rid of this message."),
-        &format!(
-            "Offending {} key in {file}:{}",
-            title(&entry.line.key),
-            entry.at
-        ),
+    ] {
+        log::error(line);
+    }
+    let Some(entry) = entry else {
+        log::error("Update the SSHFP RR in DNS with the new host key to get rid of this message.");
+        return;
+    };
+    let (file, kind) = (entry.file.display(), title(&entry.line.key));
+    let first = book.first.as_ref().unwrap_or(&entry.file).display();
+    for line in [
+        &format!("Add correct host key in {first} to get rid of this message."),
+        &format!("Offending {kind} key in {file}:{}", entry.at),
         "  remove with:",
         &format!("  ssh-keygen -f '{file}' -R '{}'", book.whole),
     ] {
@@ -563,8 +797,15 @@ fn untrusted(plan: &Plan, loose: bool, why: impl Fn() -> String) -> Result<Trust
     Ok(Trusted::default())
 }
 
-/// A host that the files say nothing about.
-fn new(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> Result<Trusted, Exit> {
+/// A host that the files say nothing about. `beside` is what they say about its address.
+fn new(
+    plan: &Plan,
+    book: &Book,
+    peer: &Peer,
+    key: &[u8],
+    said: Option<Said>,
+    beside: Option<(&str, Found)>,
+) -> Result<Trusted, Exit> {
     let settings = &plan.settings;
     let (name, kind) = (&book.whole, title(key));
     let mut trusted = SURE;
@@ -576,7 +817,7 @@ fn new(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> Result<Trusted, Exi
             return Err(failed());
         }
         b"ask" => {
-            if settings.yes("batchmode") || !confirmed(plan, book, peer, key) {
+            if settings.yes("batchmode") || !confirmed(plan, book, peer, key, said) {
                 return Err(failed());
             }
             trusted.updates = true;
@@ -586,22 +827,39 @@ fn new(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> Result<Trusted, Exi
     let Some(file) = &book.first else {
         return Err(failed());
     };
-    match book.add(plan, &[key]) {
+    let mut names = vec![&name[..]];
+    if let Some((near, Found::Unknown)) = &beside {
+        names.push(near);
+    }
+    let differs = || match &beside {
+        Some((near, Found::Changed(other))) => differs(plan, book, key, near, other, None),
+        _ => Ok(()),
+    };
+    // Unlike the original, this one writes nothing about a host that it then turns away from.
+    let loose = settings.word("stricthostkeychecking") == b"false";
+    if !loose {
+        differs()?;
+    }
+    match book.add(plan, &[key], &names) {
         Ok(()) => log::info(&format!(
-            "Warning: Permanently added '{name}' ({kind}) to the list of known hosts."
+            "Warning: Permanently added '{}' ({kind}) to the list of known hosts.",
+            names.join(",")
         )),
         Err(_) => {
             trusted.updates = false;
-            log::error(&format!(
+            log::info(&format!(
                 "Failed to add the host to the list of known hosts ({}).",
                 file.display()
             ));
         }
     }
+    if loose {
+        differs()?;
+    }
     Ok(trusted)
 }
 /// Ask the user whether this is the key of the host.
-fn confirmed(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> bool {
+fn confirmed(plan: &Plan, book: &Book, peer: &Peer, key: &[u8], said: Option<Said>) -> bool {
     /// How many other names are shown.
     const SHOWN: usize = 8;
     if book.first.is_none() {
@@ -629,9 +887,18 @@ fn confirmed(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> bool {
             text
         }
     };
+    let drawn = match plan.settings.yes("visualhostkey") {
+        true => hash(plan).art(key),
+        false => String::new(),
+    };
+    let zone = match said {
+        None => "",
+        Some(Said::Same { .. }) => "Matching host key fingerprint found in DNS.\n",
+        Some(_) => "No matching host key fingerprint found in DNS.\n",
+    };
     let mut prompt = format!(
         "The authenticity of host '{} ({address})' can't be established.\n\
-         {} key fingerprint is {print}.\n{known}\
+         {} key fingerprint is {print}.\n{drawn}{zone}{known}\
          Are you sure you want to continue connecting (yes/no/[fingerprint])? ",
         book.whole,
         title(key)

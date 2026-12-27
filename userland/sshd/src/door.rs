@@ -3,14 +3,14 @@ use crate::{config::Startups, file::Config, patterns, penalty::Penalties};
 use bu_sys::{
     handlers::caught,
     shell::wait,
-    signal::SIGCHLD,
+    signal::{SIGCHLD, SIGHUP, SIGQUIT, SIGTERM},
     socket::{self, Kind, Setting},
 };
 use std::{
     collections::HashMap,
     io::{self, PipeReader, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
-    os::fd::AsFd,
+    os::fd::{AsFd, AsRawFd},
     process::ExitStatus,
     thread::sleep,
     time::{Duration, Instant},
@@ -66,8 +66,13 @@ pub struct Door {
     ended: Vec<End>,
     /// How many times SIGCHLD had come when all users were looked at.
     seen: u32,
+    /// The same of SIGHUP, when the server could not start itself again and went on.
+    stayed: u32,
     limits: Limits,
     pub penalties: Option<Penalties>,
+    /// Whether other children can end here: the connections from before the server started itself
+    /// again.
+    pub heir: bool,
     /// The listener to serve first, so that a busy one leaves room.
     turn: usize,
 }
@@ -75,6 +80,8 @@ struct Guest {
     pipe: PipeReader,
     peer: SocketAddr,
     pid: i32,
+    /// How it ended, when `inherit` was told before its pipe was read.
+    status: Option<ExitStatus>,
 }
 /// A connection whose process has ended.
 pub struct End {
@@ -89,7 +96,11 @@ pub enum Event {
     Over(End),
     /// Nothing within the time that the caller gave.
     Quiet,
+    /// One of `ENDS` has come.
+    Stop(i32),
 }
+/// The signals that end the server, or start it again.
+pub const ENDS: [i32; 3] = [SIGTERM, SIGQUIT, SIGHUP];
 
 impl Door {
     /// Listen on each address. One that cannot be had is reported, and is no
@@ -116,8 +127,10 @@ impl Door {
             users: HashMap::new(),
             ended: Vec::new(),
             seen: 0,
+            stayed: 0,
             limits,
             penalties: None,
+            heir: false,
             turn: 0,
         })
     }
@@ -127,7 +140,45 @@ impl Door {
     /// Keep a connection until its process ends. It counts as one without a login until that
     /// writes to the pipe.
     pub fn count(&mut self, pipe: PipeReader, peer: SocketAddr, pid: i32) {
-        self.guests.push(Guest { pipe, peer, pid });
+        self.guests.push(Guest {
+            pipe,
+            peer,
+            pid,
+            status: None,
+        });
+    }
+    /// The connections without a login, for the program that takes the place of this one in this
+    /// process. Their pipes stay open for it.
+    pub fn hand_over(&self) -> String {
+        let words = self.guests.iter().filter_map(|guest| {
+            let pipe = guest.pipe.as_raw_fd();
+            bu_sys::launch::inherit(pipe, false).ok()?;
+            Some(format!(" {pipe},{},{}", guest.pid, guest.peer))
+        });
+        words.collect()
+    }
+    /// Take them over from the one before.
+    pub fn take_over(&mut self, words: &str) {
+        for word in words.split_whitespace() {
+            let mut parts = word.splitn(3, ',');
+            let mut number = || parts.next()?.parse::<i32>().ok();
+            let (Some(pipe), Some(pid)) = (number(), number()) else {
+                continue;
+            };
+            let peer = parts.next().and_then(|peer| peer.parse().ok());
+            // The copy closes when a connection starts a program.
+            if let (Some(peer), Ok(own)) = (peer, bu_sys::shell::duplicate_number(pipe)) {
+                bu_sys::shell::close(pipe);
+                self.count(own.into(), peer, pid);
+            }
+        }
+    }
+    /// Go on after `hand_over`, because no other program came. The signals so far were for that.
+    pub fn stay(&mut self, hangups: u32) {
+        self.stayed = hangups;
+        for guest in &self.guests {
+            let _ = bu_sys::launch::inherit(guest.pipe.as_raw_fd(), true);
+        }
     }
     /// Stop listening. The connections go on, and another server can have the addresses.
     #[cfg(any(test, target_os = "breenix"))]
@@ -160,6 +211,24 @@ impl Door {
             });
             false
         });
+        if self.heir {
+            self.inherit();
+        }
+    }
+    /// Take the statuses of all other children too, so that no process stays because of them.
+    fn inherit(&mut self) {
+        while let Ok(Some((pid, status))) = wait(-1, false, false) {
+            let status = Some(status);
+            if let Some(guest) = self.guests.iter_mut().find(|guest| guest.pid == pid) {
+                guest.status = status;
+            } else if let Some(peer) = self.users.remove(&pid) {
+                self.ended.push(End {
+                    peer,
+                    known: true,
+                    status,
+                });
+            }
+        }
     }
     /// The limit that a new connection of this peer is over.
     fn full(&self, peer: SocketAddr) -> Option<&'static str> {
@@ -182,13 +251,18 @@ impl Door {
     /// when it is negative.
     pub fn next(&mut self, timeout: i32) -> io::Result<Event> {
         loop {
+            let known = |end| if end == SIGHUP { self.stayed } else { 0 };
+            if let Some(end) = ENDS.into_iter().find(|&end| caught(end) != known(end)) {
+                return Ok(Event::Stop(end));
+            }
             if self.seen != caught(SIGCHLD) {
                 self.look();
             }
             if let Some(end) = self.ended.pop() {
                 return Ok(Event::Over(end));
             }
-            let looks = timeout < 0 && !self.users.is_empty();
+            // A signal can come right before the wait, which does not see it then.
+            let looks = timeout < 0;
             let pipes = self.guests.iter().map(|guest| guest.pipe.as_fd());
             let sockets = self.listeners.iter().map(AsFd::as_fd);
             let all: Vec<_> = pipes.chain(sockets).collect();
@@ -221,7 +295,9 @@ impl Door {
                 return Ok(Event::Over(End {
                     peer: guest.peer,
                     known: false,
-                    status: status(guest.pid, true).unwrap_or(None),
+                    status: guest
+                        .status
+                        .or_else(|| status(guest.pid, true).unwrap_or(None)),
                 }));
             }
             let count = self.listeners.len();
@@ -420,6 +496,40 @@ mod tests {
             panic!("not over");
         };
         assert!(end.known && end.status.is_some_and(|status| status.success()));
+    }
+    #[test]
+    fn connections_without_a_login_count_after_a_new_start() {
+        let mut config = Config::default();
+        let text = b"PerSourceMaxStartups 1\nMaxStartups 2:100:2";
+        config.file(b"c", text).unwrap();
+        let open = || Door::open(&[FREE], false, Limits::new(&config)).unwrap();
+        let peers: [SocketAddr; 3] =
+            ["10.0.0.1:5", "[fe80::1%3]:6", "10.0.0.2:7"].map(|text| text.parse().unwrap());
+        let (mut before, mut after) = (open(), open());
+        let mut logins = Vec::new();
+        for (peer, pid) in peers.into_iter().zip([1, 2]) {
+            let (pipe, login) = io::pipe().unwrap();
+            before.count(pipe, peer, pid);
+            logins.push(login);
+        }
+        after.take_over(&before.hand_over());
+        // As after an exec, nobody has the old numbers.
+        std::mem::forget(before);
+        assert_eq!(after.full(peers[2]), Some("MaxStartups"));
+        assert_eq!(after.guests[1].peer, peers[1]);
+        // One that ends makes room, and the other still counts for its address.
+        logins.pop();
+        let over = after.next(5000).unwrap();
+        assert!(matches!(over, Event::Over(end) if end.peer == peers[1] && !end.known));
+        assert_eq!(after.full(peers[2]), None);
+        assert_eq!(after.full(peers[0]), Some("PerSourceMaxStartups"));
+        // A login still tells of itself.
+        logins[0].write_all(&[1]).unwrap();
+        assert!(matches!(
+            after.next(1).unwrap(),
+            Event::Quiet | Event::Over(_)
+        ));
+        assert_eq!(after.full(peers[0]), None);
     }
     #[test]
     fn one_source_can_be_limited_on_its_own() {

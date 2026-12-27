@@ -1,0 +1,43 @@
+cd is a shell builtin
+if is a shell keyword
+print is a function
+builtin
+1
+today is a function
+today
+cd
+0
+plain
+piped
+1
+2 mine
+cd is a shell builtin
+~
+~/one ~
+~/two ~/one ~
+ 0  ~/two
+ 1  ~/one
+ 2  ~
+~/one ~ ~/two
+~ ~/two
+~/two
+1
+~/one ~/one
+~/two
+one|two  three\n
+  kept|
+left
+xy
+1
+one two b-none
+~/two
+~
+5 q  r
+~/one
+1 []
+2
+*
+one two
+1
+a b
+1

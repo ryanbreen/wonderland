@@ -2,7 +2,6 @@
 //! describes under READLINE, and the built-in `bind`.
 use crate::{
     ast::Bytes,
-    builtins::usage,
     complete::Words,
     input::Input,
     pattern::Charset,
@@ -10,14 +9,11 @@ use crate::{
     shell::{Flow, Opt, Shell, Unwind},
     toggles::Toggle,
 };
-use bu_diag::{file_error, FAILURE};
 use bu_prompt::{
+    commands::{self, Binds},
     editor::{Editor, Step},
-    functions::{Function, FUNCTIONS},
     history::History,
     init::{self, Surroundings, Target},
-    keymap::Binding,
-    keys,
     screen::Screen,
     settings::Switch,
     terminal::{after_signal, ready, told_window, window, Drawing, Output, Raw},
@@ -255,7 +251,7 @@ impl Shell {
         }
         let limit = self
             .value(b"TMOUT")
-            .and_then(|limit| crate::builtins::seconds(&limit));
+            .and_then(|limit| bu_jobs::input::seconds(&limit));
         let limit = limit.filter(|limit| first && !limit.is_zero());
         let prompt = self.prompt(first);
         if first {
@@ -505,7 +501,7 @@ impl Shell {
                     // The terminal stays with the editor, so that keys that
                     // come in the meantime do not show.
                     let edited = self.terminal.edited.replace((normal, raw.modes));
-                    let found = self.programmed(&line, point, key, how);
+                    let found = self.completed(&line, point, key, how);
                     self.terminal.edited = edited;
                     self.lend(drawing.editor, list);
                     raw.set()?;
@@ -759,33 +755,7 @@ impl Shell {
         list: &mut History,
         command: Bytes,
     ) -> io::Result<()> {
-        let bytewise = editor.bytewise;
-        let count = |text: &[u8]| {
-            if bytewise {
-                text.len()
-            } else {
-                Charset::Utf8.units(text).count()
-            }
-        };
-        let place = |line: &[u8], value: Option<Bytes>| {
-            let value = value.and_then(|text| std::str::from_utf8(&text).ok()?.parse().ok());
-            let value: usize = value.unwrap_or(0);
-            if bytewise {
-                return value.min(line.len());
-            }
-            let units = Charset::Utf8.units(line).take(value);
-            units.map(|unit| unit.width()).sum()
-        };
-        let point = count(&editor.line[..editor.point]);
-        let mark = count(&editor.line[..editor.mark.min(editor.line.len())]);
-        let mut own = vec![
-            ("READLINE_LINE", editor.line.clone()),
-            ("READLINE_POINT", point.to_string().into()),
-            ("READLINE_MARK", mark.to_string().into()),
-        ];
-        let argument = editor.count.map(|count| count.to_string().into());
-        own.extend(argument.map(|count| ("READLINE_ARGUMENT", count)));
-        for (name, value) in own {
+        for (name, value) in editor.variables_of_line() {
             self.set_default(name, &value);
             self.variable(name.as_bytes()).export = true;
         }
@@ -796,13 +766,10 @@ impl Shell {
         self.levels -= 1;
         self.line = line;
         self.lend(editor, list);
-        let line = self.value(b"READLINE_LINE").unwrap_or_default();
-        let point = place(&line, self.value(b"READLINE_POINT"));
-        let mark = place(&line, self.value(b"READLINE_MARK"));
+        editor.take_back(|name| self.value(name.as_bytes()));
         for name in ["LINE", "POINT", "MARK", "ARGUMENT"] {
             self.variables.remove(format!("READLINE_{name}").as_bytes());
         }
-        editor.take_back(line, point, mark);
         if let Err(unwind @ (Unwind::Exit | Unwind::Interrupt)) = result {
             self.unwind = Some(unwind);
             return Err(io::ErrorKind::Interrupted.into());
@@ -860,175 +827,24 @@ enum Waited {
 
 // The built-in.
 
-const SYNOPSIS: &str = "[-lpsvPSVX] [-m keymap] [-f filename] [-q name] [-u name] [-r keyseq] \
-                        [-x keyseq:shell-command] [keyseq:readline-function or readline-command]";
+impl Binds for Shell {
+    fn with_editor<T>(&mut self, use_them: impl FnOnce(&mut Editor, &mut History) -> T) -> T {
+        use_them(&mut self.typing.editor, &mut self.past.list)
+    }
+
+    fn read_keys(&mut self, name: &[u8]) -> io::Result<()> {
+        self.read_bindings(name)
+    }
+}
 
 pub fn bind(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    let mut shown = Vec::new();
-    let mut named: Vec<(u8, Bytes)> = Vec::new();
-    let mut rest = &args[1..];
     if !shell.keeps_keys() {
         shell.error(b"bind: warning: line editing not enabled");
     }
-    while let Some(mut group) = rest.first().and_then(|word| word.strip_prefix(b"-")) {
-        if group.is_empty() {
-            break;
-        }
-        rest = &rest[1..];
-        if group == b"-" {
-            break;
-        }
-        while let Some((&letter, after)) = group.split_first() {
-            group = after;
-            if b"lpsvPSVX".contains(&letter) {
-                shown.push(letter);
-                continue;
-            }
-            if !b"mfqurx".contains(&letter) {
-                shell.error(&[b"bind: -", &[letter][..], b": invalid option"].concat());
-                return Ok(usage(shell, "bind", SYNOPSIS));
-            }
-            let value = if !group.is_empty() {
-                std::mem::take(&mut group).to_vec()
-            } else if let Some((value, after)) = rest.split_first() {
-                rest = after;
-                value.clone()
-            } else {
-                let reason = b": option requires an argument";
-                shell.error(&[b"bind: -", &[letter][..], reason].concat());
-                return Ok(usage(shell, "bind", SYNOPSIS));
-            };
-            named.push((letter, value));
-        }
-    }
     shell.prepare_keys();
-    let before = shell.typing.editor.target;
-    let result = bind_with(shell, &shown, &named, rest);
-    if named.iter().any(|(letter, _)| *letter == b'm') {
-        shell.typing.editor.target = before;
-    }
+    let result = commands::bind(shell, &args[1..]);
     if shell.keeps_keys() {
         shell.follow_mode();
     }
     result
-}
-
-fn bind_with(shell: &mut Shell, shown: &[u8], named: &[(u8, Bytes)], rest: &[Bytes]) -> Flow<i32> {
-    let value = |wanted| named.iter().rev().find(|(letter, _)| *letter == wanted);
-    let value = |wanted| value(wanted).map(|(_, value)| value);
-    let refuse = |shell: &Shell, start: &[u8], what: &[u8], reason: &str| {
-        shell.error(&[b"bind: ", start, what, reason.as_bytes()].concat());
-        Ok(i32::from(FAILURE))
-    };
-    if let Some(name) = value(b'm') {
-        match Target::named(name) {
-            Some(target) => shell.typing.editor.target = target,
-            None => return refuse(shell, b"`", name, "': invalid keymap name"),
-        }
-    }
-    let target = shell.typing.editor.target;
-    let convert = shell.typing.editor.settings.is(Switch::ConvertMeta);
-    let mut out = Vec::new();
-    for letter in *b"lpPsSvVX" {
-        if !shown.contains(&letter) {
-            continue;
-        }
-        let editor = &shell.typing.editor;
-        let limit = shell.past.list.limit().map_or(-1, |limit| limit as i64);
-        out.extend(match letter {
-            b'l' => {
-                let names = FUNCTIONS.iter().map(|(name, _)| format!("{name}\n"));
-                names.collect::<String>().into()
-            }
-            b'p' | b'P' => init::functions(editor, target, letter == b'p'),
-            b's' | b'S' => init::macros(editor, target, letter == b's'),
-            b'v' | b'V' => init::variables(editor, limit, letter == b'v'),
-            _ => init::commands(editor, target),
-        });
-    }
-    let mut status = crate::builtins::write_out(shell, b"bind", &out)?;
-    if let Some(name) = value(b'f') {
-        if let Err(error) = shell.read_bindings(name) {
-            let reason = format!(": cannot read: {}", file_error(&error));
-            return refuse(shell, b"", name, &reason);
-        }
-    }
-    if let Some(name) = value(b'q') {
-        let Some(function) = Function::named(name) else {
-            return refuse(shell, b"`", name, "': unknown function name");
-        };
-        let keys = shell.typing.editor.sequences(target, function);
-        let name = String::from_utf8_lossy(name);
-        let text = if keys.is_empty() {
-            status = 1;
-            format!("{name} is not bound to any keys.\n")
-        } else {
-            let more = if keys.len() > 5 { ", ..." } else { "." };
-            let keys: Vec<_> = keys
-                .iter()
-                .take(5)
-                .map(|keys| format!("\"{keys}\""))
-                .collect();
-            format!("{name} can be invoked via {}{more}\n", keys.join(", "))
-        };
-        status = status.max(crate::builtins::write_out(shell, b"bind", text.as_bytes())?);
-    }
-    if let Some(name) = value(b'u') {
-        let Some(function) = Function::named(name) else {
-            return refuse(shell, b"`", name, "': unknown function name");
-        };
-        let map = shell.typing.editor.map_mut(target.mode);
-        map.unbind_all(target.start, function);
-    }
-    if let Some(keys) = value(b'r') {
-        let keys = [target.start, &keys::parse(keys, convert)].concat();
-        shell.typing.editor.map_mut(target.mode).unbind(&keys);
-    }
-    for (_, text) in named.iter().filter(|(letter, _)| *letter == b'x') {
-        let text = text.trim_ascii_start();
-        let Some(quoted) = text.strip_prefix(b"\"") else {
-            return refuse(
-                shell,
-                b"",
-                text,
-                ": first non-whitespace character is not `\"'",
-            );
-        };
-        // Where a quote ends, past the characters after a backslash.
-        let closing = |text: &[u8], quote: u8| {
-            let mut end = 0;
-            while end < text.len() && text[end] != quote {
-                end += if text[end] == b'\\' { 2 } else { 1 };
-            }
-            Some(end).filter(|&end| end < text.len())
-        };
-        let Some(end) = closing(quoted, b'"') else {
-            return refuse(shell, b"no closing `\"' in ", text, "");
-        };
-        let (keys, after) = (&quoted[..end], quoted[end + 1..].trim_ascii_start());
-        let Some(command) = after.strip_prefix(b":") else {
-            return refuse(shell, b"", text, ": missing colon separator");
-        };
-        // The command can be in quotes, and what is inside stays as it is.
-        let mut command = command.trim_ascii_start();
-        if let Some((&quote @ (b'"' | b'\''), inside)) = command.split_first() {
-            let Some(end) = closing(inside, quote) else {
-                let reason = format!("no closing `{}' in ", char::from(quote));
-                return refuse(shell, reason.as_bytes(), text, "");
-            };
-            command = &inside[..end];
-        }
-        let command = command.to_vec();
-        let keys = [target.start, &keys::parse(keys, convert)].concat();
-        let map = shell.typing.editor.map_mut(target.mode);
-        map.bind(&keys, Binding::Command(command));
-    }
-    for word in rest {
-        let list = &mut shell.past.list;
-        let result = init::apply(&mut shell.typing.editor, list, word);
-        if let Err(message) = result {
-            shell.error_text(&[b"readline: ", &message[..], b"\n"].concat());
-        }
-    }
-    Ok(status)
 }

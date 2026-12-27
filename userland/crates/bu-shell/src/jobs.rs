@@ -1192,15 +1192,7 @@ impl Shell {
                 let text = format!("deleting stopped job {number} with process group {group}");
                 self.error(format!("warning: {text}").as_bytes());
             }
-            let job = self.jobs.list.remove(index);
-            self.jobs.recent.retain(|&n| n != number);
-            for Process { pid, state } in job.processes {
-                if let State::Ended(_) = state {
-                    self.jobs.keep(pid, state);
-                } else {
-                    self.jobs.gone.push(pid);
-                }
-            }
+            self.jobs.let_go(number);
         }
     }
 }

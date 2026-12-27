@@ -1,7 +1,7 @@
 //! The side of a server: the other half of each key exchange, and the messages above the
 //! transport, which come and go without waiting once a user is logged in.
 use super::{
-    certificate, cipher,
+    certificate,
     host::{self, Kind},
     kex,
     transport::{
@@ -15,11 +15,6 @@ use bu_cipher::dh;
 use std::{
     io::{Read, Write},
     sync::Arc,
-};
-
-pub use super::{
-    cipher::{CIPHERS, MACS},
-    kex::EXCHANGES,
 };
 
 const ODD: Error = Error::Wrong("something that a client does not send");
@@ -89,13 +84,9 @@ impl<S: Stream> Link<S> {
     }
 }
 
-/// The ciphers of this processor's order.
-pub fn ciphers() -> Vec<&'static str> {
-    cipher::ciphers()
-}
 /// The names of the signatures that a key can make, the best one first.
-pub fn algorithms(key: &Key) -> &'static str {
-    key.kind().algorithms()
+pub fn algorithms(key: &Key) -> &'static [&'static str] {
+    key.kind().signatures()
 }
 /// Those of the signatures that go with a certificate of the key.
 pub fn certified(key: &Key) -> &'static [&'static str] {
@@ -108,9 +99,7 @@ pub fn signed(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u8]) ->
 /// Whether signatures of this name are known here, with a certificate or without one.
 pub fn known(algorithm: &[u8]) -> bool {
     let algorithm = certificate::plain(algorithm);
-    let mut all = Kind::ALL
-        .iter()
-        .flat_map(|kind| kind.algorithms().split(','));
+    let mut all = Kind::ALL.iter().flat_map(|kind| kind.signatures());
     all.any(|name| name.as_bytes() == algorithm)
 }
 
@@ -122,7 +111,7 @@ pub(crate) fn answer<S: Read + Write>(
 ) -> Result<Made> {
     let mut message = line.next(agreed.bare)?;
     let (mut secret, mut group, mut first) = (None, Vec::new(), KEX_INIT);
-    if agreed.exchange == kex::THEIRS {
+    if kex::theirs(agreed.exchange) {
         if message[0] != GROUP_REQUEST {
             return Err(ODD);
         }

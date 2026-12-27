@@ -422,6 +422,7 @@ fn ask(name: &str, ty: u16, until: Instant) -> Option<bu_dns::Message> {
             timeout: patience(until),
             tcp: false,
             edns: false,
+            signed: false,
         };
         client.ask(name.as_bytes(), ty, true).ok()
     })

@@ -165,7 +165,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         names.extend(["cat", "env", "kill", "sleep"]);
     }
     if program == "bsh" {
-        names.extend(["cat", "echo", "env", "false", "head", "kill", "mkdir", "printf", "pwd", "sleep", "sort", "true", "wc"]);
+        names.extend(["bash", "cat", "echo", "env", "false", "head", "kill", "mkdir", "printf", "pwd", "sleep", "sort", "true", "wc"]);
     }
     for &name in candidates {
         if case.argv.iter().any(|arg| arg == name) {

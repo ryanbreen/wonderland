@@ -1,2 +1,0 @@
-{prog}: stdin:2:7: SyntaxError: expected ';', but found 'one'
-{prog}: stdin:7:11: SyntaxError: expected ',', but found 'three'

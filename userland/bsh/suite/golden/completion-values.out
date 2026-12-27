@@ -1,0 +1,47 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 14 8 visible true
+1|bsh /> complete('go', () => ['New York', 'x;y', 'other'])
+2|bsh /> complete('trash', ['My report']); complete('raw', ['a b'], 'noquote')
+3|bsh /> complete('-D', ['any']); complete('trash', null)
+4|bsh /> alias r=raw s=none
+5|bsh /> complete -C 'echo at work >&2; exec sleep 9; echo' slow
+6|bsh /> slow at work
+9|[1] + Stopped echo at work >&2; exec sleep 9; echo 'slow' '' 'slow'
+10|bsh /> slow
+11|bsh /> fg
+12|echo at work >&2; exec sleep 9; echo 'slow' '' 'slow'
+13|^C
+14|bsh />
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 15 1 visible true
+1|bsh /> complete('go', () => ['New York', 'x;y', 'other'])
+2|bsh /> complete('trash', ['My report']); complete('raw', ['a b'], 'noquote')
+3|bsh /> complete('-D', ['any']); complete('trash', null)
+4|bsh /> alias r=raw s=none
+5|bsh /> complete -C 'echo at work >&2; exec sleep 9; echo' slow
+6|bsh /> slow at work
+9|[1] + Stopped echo at work >&2; exec sleep 9; echo 'slow' '' 'slow'
+10|bsh /> slow
+11|bsh /> fg
+12|echo at work >&2; exec sleep 9; echo 'slow' '' 'slow'
+13|^C
+14|bsh /> exit 0

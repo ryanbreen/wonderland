@@ -178,30 +178,43 @@ impl<const N: usize> Curve<N> {
         low.truncate(8 * N);
         low.reverse();
         let mut scalar = Num::read(&low);
+        bu_sys::wipe(&mut low);
         scalar.0[0] &= !((1 << self.cofactor) - 1);
         scalar.0[N - 1] &= u64::MAX >> (63 - top % 64);
         scalar.0[N - 1] |= 1 << (top % 64);
         (scalar, prefix)
     }
     fn public(&self, seed: &[u8]) -> Vec<u8> {
-        self.encode(self.multiply(self.base(), self.secret(seed).0))
+        let (scalar, mut prefix) = self.secret(seed);
+        bu_sys::wipe(&mut prefix);
+        self.encode(self.multiply(self.base(), scalar))
     }
     fn sign(&self, seed: &[u8], message: &[u8]) -> Vec<u8> {
-        let (scalar, prefix) = self.secret(seed);
+        let (scalar, mut prefix) = self.secret(seed);
         let key = self.encode(self.multiply(self.base(), scalar));
         let n = &self.order;
-        let nonce = self.number(&(self.hash)(&[&prefix, message], false));
+        let mut hash = (self.hash)(&[&prefix, message], false);
+        let nonce = self.number(&hash);
+        [&mut hash, &mut prefix]
+            .into_iter()
+            .for_each(|own| bu_sys::wipe(own));
         let r = self.encode(self.multiply(self.base(), nonce));
         let k = self.number(&(self.hash)(&[&r, &key, message], false));
         // The scalar can be above the order, which it is reduced by first.
-        let scalar = self.number(&self.bytes(scalar));
+        let mut whole = self.bytes(scalar);
+        let scalar = self.number(&whole);
+        bu_sys::wipe(&mut whole);
         let s = n.add(nonce, n.mul(n.encode(k), scalar));
         [r, self.bytes(s)].concat()
     }
 }
 
 fn sha512(parts: &[&[u8]], _: bool) -> Vec<u8> {
-    super::hash(512, &parts.concat())
+    let mut all = super::joined(parts);
+    let hash = super::hash(512, &all);
+    // Each hash but that of a check has a secret in it.
+    bu_sys::wipe(&mut all);
+    hash
 }
 fn shake256(parts: &[&[u8]], private: bool) -> Vec<u8> {
     // Section 5.2: the name, no hash of the message, and no context.

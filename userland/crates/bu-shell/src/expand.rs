@@ -8,7 +8,7 @@ use crate::{
     input::{Host, Input},
     operations,
     parser::{is_name, Dialect, Parser},
-    pattern::{self, Charset, Paths, Pattern, Quick, Ranges, Rules},
+    pattern::{self, Paths, Pattern, Quick, Ranges, Rules},
     prompt::unprotected,
     quote,
     shell::{Flow, Opt, Shell, Value, Variable},
@@ -16,8 +16,8 @@ use crate::{
     variables::Own,
     variables::{split_reference, Key, BAD_SUBSCRIPT},
 };
-use bu_bytes::ByteSlice;
-use std::{borrow::Cow, ops::Range, rc::Rc};
+use bu_jobs::input::Separators;
+use std::{borrow::Cow, rc::Rc};
 
 pub use bu_glob::Text;
 use bu_glob::{QUOTED, SPLIT};
@@ -54,79 +54,6 @@ impl Output {
     }
     fn next_field(&mut self) {
         self.fields.push(std::mem::take(&mut self.text));
-    }
-}
-
-/// The characters of `IFS`.
-struct Separators {
-    blank: Bytes,
-    other: Vec<Bytes>,
-    /// Whether each byte can start a separator.
-    starts: [bool; 256],
-    charset: Charset,
-}
-
-impl Separators {
-    fn new(ifs: Option<&[u8]>, charset: impl Fn() -> Charset) -> Self {
-        let ifs = ifs.unwrap_or(b" \t\n");
-        let charset = if ifs.is_ascii() {
-            Charset::Bytes
-        } else {
-            charset()
-        };
-        let mut own = Self {
-            blank: Vec::new(),
-            other: Vec::new(),
-            starts: [false; 256],
-            charset,
-        };
-        for (start, unit) in charset.unit_indices(ifs) {
-            let text = &ifs[start..start + unit.width()];
-            own.starts[usize::from(text[0])] = true;
-            match text {
-                [b @ (b' ' | b'\t' | b'\n')] => own.blank.push(*b),
-                _ => own.other.push(text.to_vec()),
-            }
-        }
-        own
-    }
-    fn is_blank(&self, text: &Text, i: usize) -> bool {
-        text.flags.get(i) == Some(&SPLIT) && self.blank.contains(&text.bytes[i])
-    }
-    /// The length of the separator here that is not white space.
-    fn other(&self, text: &Text, i: usize) -> Option<usize> {
-        // Quoted bytes cannot complete a separator.
-        let found = self.other.iter().find(|s| {
-            let flags = text.flags[i..].iter().take(s.len());
-            text.bytes[i..].starts_with(s) && flags.into_iter().all(|&f| f == SPLIT)
-        })?;
-        // A lone byte in IFS does not match inside a character.
-        let whole =
-            text.bytes[i].is_ascii() || self.charset == Charset::Bytes || text.bytes.is_boundary(i);
-        whole.then_some(found.len())
-    }
-
-    fn split(&self, text: &Text, mut field: impl FnMut(Range<usize>)) {
-        let skip = |mut i| {
-            while self.is_blank(text, i) {
-                i += 1;
-            }
-            i
-        };
-        let len = text.bytes.len();
-        let mut i = skip(0);
-        while i < len {
-            let start = i;
-            let ends = |i| self.is_blank(text, i) || self.other(text, i).is_some();
-            while i < len && !(self.starts[usize::from(text.bytes[i])] && ends(i)) {
-                i += 1;
-            }
-            field(start..i);
-            i = skip(i);
-            if let Some(width) = self.other(text, i) {
-                i = skip(i + width);
-            }
-        }
     }
 }
 
@@ -1621,53 +1548,6 @@ impl Shell {
         message.extend(b"': not a valid identifier");
         self.error(&message);
         false
-    }
-
-    /// Split a line for `read` into at most `count` fields. The last one
-    /// keeps the separators inside it. `escaped` marks literal bytes.
-    pub fn split_line(&self, line: &[u8], escaped: &[bool], count: usize) -> Vec<Bytes> {
-        let ifs = self.value(b"IFS");
-        let separators = Separators::new(ifs.as_deref(), || self.charset());
-        let flags = escaped.iter().map(|&e| if e { QUOTED } else { SPLIT });
-        let text = Text {
-            bytes: line.to_vec(),
-            flags: flags.collect(),
-        };
-        let len = line.len();
-        let skip = |mut i| {
-            while separators.is_blank(&text, i) {
-                i += 1;
-            }
-            i
-        };
-        let mut fields = Vec::new();
-        let mut i = skip(0);
-        while i < len && fields.len() + 1 < count {
-            let start = i;
-            while i < len && !separators.is_blank(&text, i) && separators.other(&text, i).is_none()
-            {
-                i += 1;
-            }
-            fields.push(line[start..i].to_vec());
-            i = skip(i);
-            if let Some(width) = separators.other(&text, i) {
-                i = skip(i + width);
-            }
-        }
-        if i < len {
-            let mut end = len;
-            while end > i && separators.is_blank(&text, end - 1) {
-                end -= 1;
-            }
-            // One field with a final separator drops it, as splitting does.
-            let mut rest = Vec::new();
-            separators.split(&text.range(i..end), |range| rest.push(range));
-            if let [only] = &rest[..] {
-                end = i + only.len();
-            }
-            fields.push(line[i..end].to_vec());
-        }
-        fields
     }
 }
 

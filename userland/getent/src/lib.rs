@@ -309,7 +309,7 @@ fn name_of(ip: IpAddr, rules: &Resolver) -> Option<Vec<u8>> {
     let timeout = std::time::Duration::from_secs(rules.timeout.unwrap_or(5).clamp(1, 30));
     let attempts = rules.attempts.unwrap_or(2).min(5);
     let reply = (0..attempts).flat_map(|_| &rules.servers).find_map(|server| {
-        let client = bu_dns::Client { server: *server, timeout, tcp: false, edns: false };
+        let client = bu_dns::Client { server: *server, timeout, tcp: false, edns: false, signed: false };
         // No error (0), or no such name (3).
         client.ask(&question, 12, true).ok().filter(|reply| matches!(reply.flags & 15, 0 | 3))
     })?;

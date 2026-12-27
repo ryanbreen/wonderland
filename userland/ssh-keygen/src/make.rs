@@ -2,7 +2,7 @@
 use crate::{
     beside, fatal, named, new_passphrase,
     options::{Form, Options},
-    print, show, shown, why, Exit, Result, Secret,
+    print, shown, why, Exit, Result, Secret,
 };
 use bu_cipher::{locked, pem};
 use bu_ssh::{
@@ -112,7 +112,7 @@ pub fn one(options: &Options) -> Result<()> {
         public.display(),
         options.print.text(key.public()),
         shown(&comment),
-        show::art(options.print, key.public()),
+        options.print.art(key.public()),
     ))
 }
 /// Ask whether a file that is there may be lost. No answer is no.

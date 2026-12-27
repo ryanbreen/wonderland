@@ -5,13 +5,13 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **599 commands.** 596 stand in for programs from 91 existing packages. The other three are
+- **605 commands.** 602 stand in for programs from 91 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **869,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **910,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 15,300 test cases.** For more than 14,000 of them, the expected output was
+- **More than 15,500 test cases.** For more than 14,100 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -181,11 +181,13 @@ their own right:
 - **`bsh`** is a shell whose language is JavaScript, on an engine written here. A line at its
   prompt is a command, such as `ls -l | wc -l`, or an expression, such as
   `exec("ls").stdout.split("\n").length`. From JavaScript, it passes a program its words as
-  they are, so a file name with blanks needs no quotes. It has job control, history, and
-  completion of names and properties with Tab.
+  they are, so a file name with blanks needs no quotes. It has job control, history,
+  `pushd`, `read`, and `type`, and completes names, properties, and arguments with Tab, by
+  rules of `complete` whose words a function can give.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input,
-  arithmetic of any precision, profiles, editing in place, a sandbox mode, and warnings
-  about likely mistakes (`--lint`). `--posix` and `--traditional` turn its extensions off.
+  arithmetic of any precision, TCP and UDP connections, profiles, editing in place, a
+  sandbox mode, and warnings about likely mistakes (`--lint`). `--posix` and
+  `--traditional` turn its extensions off.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
@@ -224,7 +226,8 @@ their own right:
 - **`scp`** and **`sftp`** copy files and folders to and from servers, keep times and rights,
   and hold to a speed limit. `scp` also copies from one server to another, and speaks
   the older protocol to servers without SFTP. `sftp` also runs lists of commands, goes on
-  with copies that broke off, and at its prompt completes names with Tab, on both computers. **`sftp-server`** is the other end, for any SSH server.
+  with copies that broke off, and at its prompt completes names with Tab, on both computers.
+  **`sftp-server`** is the other end, for any SSH server.
 - **`ssh-keygen`** makes keys that OpenSSH takes too, changes their passphrases, converts them,
   signs certificates for users and servers, shows fingerprints and pictures, and looks after
   your known hosts. It also signs files and checks their signatures, as git does with
@@ -289,7 +292,7 @@ their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 606 manual pages come with the commands.
+  set that their language had before UTF-8. 614 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -310,7 +313,7 @@ And some things about the whole pile:
   we compared against does something risky, so we do something safer. For example, `tar`,
   `cpio`, and `unzip` won't write an archive member through an existing symbolic link.
 - **We test the commands together.** Nine [shell batteries](userland/batteries/README.md)
-  push data through 118 commands in 1,218 steps, and check the output, the exit status,
+  push data through 118 commands in 1,261 steps, and check the output, the exit status,
   and the files after each one.
 - **We run other people's scripts.** We took
   [100 scripts from 100 projects](userland/batteries/real-world/README.md) that use `curl`
@@ -329,14 +332,14 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 614 names, 586 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 622 names, 594 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
   6 with no original yet. The last three are `bsh`, `psh`, and
   `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 9,080 options and modes](tools/breplay/options.tsv), and
-  5,531 of them (60.9%) are used in at least one test. For the ones people use every day,
-  it's 91%. Without a test, an option may work, may be missing, or may be wrong.
+- **Options.** We've [listed 9,236 options and modes](tools/breplay/options.tsv), and
+  5,562 of them (60.2%) are used in at least one test. For the ones people use every day,
+  it's 89%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
 - **Hosts.** Linux gets the most, for [the reason above](#a-closer-look). The saved
@@ -375,6 +378,7 @@ either, it isn't here.
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
+| [`nc`](docs/commands/nc.md) | A user name for the proxy (`-P`), handing on the connected socket (`-F`), TCP MD5 signatures (`-S`), and DCCP (`-Z`). |
 | [`ftp`](docs/commands/ftp.md) | Line editing, history, and completion at the prompt. |
 | [`traceroute`](docs/commands/traceroute.md) | The names of the hops, and options for the first hop, the port, and the type of service. |
 | **Accounts** | |
@@ -490,7 +494,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 706 workspace members.
+one, and `--workspace` builds the 715 workspace members.
 
 ### A static Linux binary
 
@@ -633,13 +637,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,496 cases. bcapture records the 14,268 marked
-`"source":"gnu"`, and the 1,228 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,865 rows, for 592 commands: 14,723 name a pinned reference
-program (510 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 15,511 cases. bcapture records the 14,278 marked
+`"source":"gnu"`, and the 1,233 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,873 rows, for 592 commands: 14,731 name a pinned reference
+program (508 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 669 of 15,496
-cases have no ORACLE row (669 of the 1,228 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 676 of 15,511
+cases have no ORACLE row (676 of the 1,233 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

@@ -7,7 +7,7 @@ use crate::{
     shell::{write_all, Flow, Opt, Shell},
 };
 use bu_diag::{file_error, FAILURE};
-use bu_jobs::change_modes;
+use bu_jobs::input::Raw;
 use bu_lines::{
     command_line::{CommandLine, Host, Specials, Step},
     display::{sequence_len, Display},
@@ -18,10 +18,10 @@ use bu_prompt::{
 };
 use bu_sys::{
     screen::{poll_input, DISABLED},
-    set_terminal_attributes, shell as sys,
+    shell as sys,
     signal::SIGINT,
-    terminal::{cc, lflag, window_size, TCSADRAIN},
-    terminal_attributes, Termios,
+    terminal::{cc, lflag, window_size},
+    terminal_attributes,
 };
 use std::{
     ffi::OsStr,
@@ -51,43 +51,6 @@ pub struct Editing {
     open: bool,
     /// Whether the newest command in the history is the one that runs.
     pub current: bool,
-}
-
-/// The terminal while the editor has it. The old modes come back with the
-/// end of this value.
-struct Raw(Termios);
-
-impl Raw {
-    /// Turn some of the local modes off.
-    fn new(normal: Termios, off: u32) -> io::Result<Self> {
-        let mut modes = normal;
-        modes.c_lflag &= !off;
-        // A carriage return still becomes a newline. Typed ahead, it can be
-        // for a command that reads lines.
-        if off & lflag::ICANON != 0 {
-            (modes.c_cc[cc::VMIN], modes.c_cc[cc::VTIME]) = (1, 0);
-        }
-        set_terminal_attributes(io::stdin().as_fd(), TCSADRAIN, &modes)?;
-        Ok(Self(normal))
-    }
-
-    /// The same from the modes of now. tcsetattr(3) succeeds if it can make
-    /// any one of its changes, so look at the result.
-    fn checked(off: u32) -> io::Result<Self> {
-        let modes = || terminal_attributes(io::stdin().as_fd());
-        let raw = Self::new(modes()?, off)?;
-        if modes()?.c_lflag & off != 0 {
-            return Err(io::Error::other("the terminal kept its modes"));
-        }
-        Ok(raw)
-    }
-}
-
-impl Drop for Raw {
-    fn drop(&mut self) {
-        // If the terminal is gone, the next read says so.
-        let _ = change_modes(io::stdin().as_fd(), &self.0);
-    }
 }
 
 /// Why the editor stopped.

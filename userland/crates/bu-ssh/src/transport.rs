@@ -6,7 +6,7 @@ use super::{
     certificate::{Certificate, MARK},
     cipher::{self, Cipher, MACS, MOST},
     host::{self, Kind},
-    kex::{self, Common, Lists, Secret, EXCHANGES, SIZES, THEIRS},
+    kex::{self, Common, Lists, Secret, EXCHANGES, SIZES},
     wire::{names, Fields, Put},
     Error, Key, Result,
 };
@@ -296,17 +296,26 @@ impl<S: Read + Write> Transport<S> {
             let line = &self.room[self.from..self.from + end];
             let line = line.strip_suffix(b"\r").unwrap_or(line);
             if line.starts_with(b"SSH-") {
-                if !line.starts_with(b"SSH-2.0-") && !line.starts_with(b"SSH-1.99-") {
-                    let number = line[4..].split(|b| *b == b'.').next().unwrap_or_default();
-                    let number = str::from_utf8(number)
-                        .ok()
-                        .and_then(|text| text.parse().ok());
-                    let other = number.filter(|number| *number != 2);
-                    return Err(other.map_or(Error::Foreign, Error::Version));
+                let (error, said): (_, &[u8]) = match version(&line[4..]) {
+                    Some((2, _) | (1, 99)) => {
+                        self.versions[1 - own] = line.to_vec();
+                        self.from += end + 1;
+                        return Ok(());
+                    }
+                    Some((other, _)) => (
+                        Error::Version(other),
+                        b"Protocol major versions differ.\r\n",
+                    ),
+                    None => (
+                        Error::Name(String::from_utf8_lossy(line).into()),
+                        b"Invalid SSH identification string.\r\n",
+                    ),
+                };
+                if self.serves {
+                    self.out.extend(said);
+                    self.flush()?;
                 }
-                self.versions[1 - own] = line.to_vec();
-                self.from += end + 1;
-                return Ok(());
+                return Err(error);
             }
             self.from += end + 1;
         }
@@ -328,7 +337,10 @@ impl<S: Read + Write> Transport<S> {
             let (size, known) = self.gets.expects(&mut self.room[self.from..self.to])?;
             if known && self.to - self.from >= size {
                 let packet = &mut self.room[self.from..self.from + size];
-                let inside = self.gets.open(packet)?;
+                let inside = match self.gets.open(packet) {
+                    Err(_) if self.gets.waits() => continue,
+                    inside => inside?,
+                };
                 let payload = &packet[inside];
                 let payload = match &mut self.unpacks {
                     Some(unpacker) => {
@@ -651,12 +663,11 @@ impl<S: Read + Write> Transport<S> {
     /// The side of the client: send one half, get the other, and check that the
     /// server signed all of it. `begun` has both beginnings.
     fn ask(&mut self, agreed: &Agreed, begun: [&[u8]; 2]) -> Result<Made> {
-        let (secret, group, first) = match agreed.exchange {
-            THEIRS => {
-                let (secret, group) = self.group(agreed)?;
-                (secret, group, GROUP_INIT)
-            }
-            name => (Secret::new(name)?, Vec::new(), KEX_INIT),
+        let (secret, group, first) = if kex::theirs(agreed.exchange) {
+            let (secret, group) = self.group(agreed)?;
+            (secret, group, GROUP_INIT)
+        } else {
+            (Secret::new(agreed.exchange)?, Vec::new(), KEX_INIT)
         };
         let half = secret.public();
         let mut message = vec![first];
@@ -810,4 +821,15 @@ impl Agreed {
 pub(crate) struct Made {
     pub(crate) shared: Vec<u8>,
     pub(crate) hash: Vec<u8>,
+}
+
+/// The version in a name of either side, after its `SSH-`: two numbers with a period between them.
+fn version(name: &[u8]) -> Option<(u32, u32)> {
+    let end = name.iter().position(|b| *b == b'-')?;
+    let (major, minor) = str::from_utf8(&name[..end]).ok()?.split_once('.')?;
+    let number = |text: &str| {
+        let digits = text.bytes().all(|b| b.is_ascii_digit());
+        digits.then(|| text.parse().ok())?
+    };
+    Some((number(major)?, number(minor)?))
 }

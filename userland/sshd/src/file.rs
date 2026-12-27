@@ -275,7 +275,12 @@ impl Config {
                 return if counted { Ok(false) } else { Err(255) };
             }
         };
-        self.keep(place, &typed, keyword, values, &scope.blocks);
+        let words = Words {
+            typed: &typed,
+            all: &all,
+            raw: rest,
+        };
+        self.keep(place, &words, keyword, values, &scope.blocks);
         Ok(true)
     }
 
@@ -284,19 +289,31 @@ impl Config {
     fn keep(
         &mut self,
         place: &Place,
-        typed: &str,
+        words: &Words,
         keyword: &'static Keyword,
         values: Values,
         blocks: &Blocks,
     ) {
+        let typed = words.typed;
         let lacking = |why: &str| place.says(&format!("Unsupported option {typed}: {why}"));
         let verdict = keyword.verdict(&values);
-        let able = verdict == Verdict::Done;
+        let able = matches!(verdict, Verdict::Done | Verdict::Empty(_));
         let (warning, stop) = match verdict {
             Verdict::Done => (None, None),
             Verdict::Lacking(why) => {
                 self.said.push(lacking(why));
                 (Some(self.said.len() - 1), None)
+            }
+            // The original goes on with its defaults, and so with what the line takes away.
+            Verdict::Empty(_) if words.first().starts_with(b"-") => {
+                let line = format!("{typed} leaves no algorithm");
+                (None, Some(place.says(&line)))
+            }
+            Verdict::Empty(name) => {
+                let line = format!("assemble_algorithms: {name}: invalid argument");
+                // In a block for some clients, it keeps only those out.
+                let all = blocks.iter().all(|block| block.everyone());
+                (None, all.then(|| line.into_bytes()))
             }
             Verdict::Stop(why) => (None, Some(lacking(&why))),
         };

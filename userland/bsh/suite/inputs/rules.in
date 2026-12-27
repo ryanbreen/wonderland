@@ -1,0 +1,18 @@
+true
+complete -W 'start stop "two words"' svc
+complete('mk', (name, word) => ['alpha', 'beta'].filter(own => own.startsWith(word)))
+complete('-D', ['fallback'])
+complete(['x', 'y'], ['one', 'a b'], ['nosort'])
+complete -d -X '*.old' -o nospace rmdir
+complete -p
+complete('y', null)
+complete -r x; complete -p y; echo $?
+compgen -W 'start stop status' -- st
+compgen -W 'b a' -P '<' -S '>'
+print(compgen('-W', 'one two', '--', 't'))
+compgen -A nothing; echo $?
+compopt -o nospace svc; complete -p svc
+bind '"\C-g": "git status"'; bind -s
+bind -x '"\C-t": date'; bind -X
+bind -q no-such-function; echo $?
+complete | head -n 2

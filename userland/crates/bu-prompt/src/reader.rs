@@ -69,14 +69,22 @@ pub struct Reader {
 }
 /// Give the editor a byte that came. A paste goes there once all of it is here, and each of its
 /// lines is a command of its own, as if it was typed. No other newline ends a line: in a name, it
-/// would be text.
+/// would be text. In a search, all of it is text to look for, and only Enter runs what was found.
 fn take(editor: &mut Editor, paste: &mut Vec<u8>, byte: u8, marks: bool) {
     // The terminal makes a newline of Enter.
     let byte = if byte == b'\n' { b'\r' } else { byte };
     if editor.is_pasting() {
         paste.push(byte);
         if paste.ends_with(PASTE_END) {
-            let paste = std::mem::take(paste);
+            let mut paste = std::mem::take(paste);
+            if editor.is_searching() {
+                paste.truncate(paste.len() - PASTE_END.len());
+                while paste.pop_if(|last| *last == b'\r').is_some() {}
+                let blank = |byte| if byte == b'\r' { b' ' } else { byte };
+                let text: Vec<u8> = paste.into_iter().map(blank).collect();
+                editor.queue_all(&[&text[..], PASTE_END].concat());
+                return;
+            }
             let lines: Vec<&[u8]> = paste.split(|b| *b == b'\r').collect();
             // The editor keeps the lines after the first for the next prompts.
             editor.queue_all(&lines.join(&[PASTE_END, b"\r", PASTE].concat()[..]));

@@ -8,7 +8,7 @@ use bu_ssh::{
     key::{self, title},
     log, patterns,
     wire::{Fields, Put},
-    Agent, Key, Kind,
+    Agent, Key,
 };
 use std::{
     env, fs,
@@ -277,7 +277,7 @@ impl Authority {
         let Some(kind) = bu_ssh::kind(&self.public) else {
             return Err(fatal("the key of the authority is of no kind that signs"));
         };
-        let mut own = kind.algorithms().split(',');
+        let mut own = kind.signatures().iter().copied();
         let Some((wanted, name)) = &options.kind else {
             return own.next().ok_or(Exit(255));
         };
@@ -287,12 +287,9 @@ impl Authority {
             let text = format!("CA key type {own} doesn't match specified {name}");
             return Err(fatal(&text));
         }
-        own.find(|own| own == name).ok_or_else(|| {
-            fatal(&match (kind, &name[..]) {
-                (Kind::Rsa, "ssh-rsa") => "signatures with SHA-1 are not supported".to_owned(),
-                _ => format!("{name} is no name of a signature: {}", kind.algorithms()),
-            })
-        })
+        let all = kind.signatures().join(",");
+        own.find(|own| own == name)
+            .ok_or_else(|| fatal(&format!("{name} is no name of a signature: {all}")))
     }
     pub fn sign(&mut self, algorithm: &str, message: &[u8]) -> bu_ssh::Result<Vec<u8>> {
         let signature = match &mut self.by {
@@ -303,7 +300,7 @@ impl Authority {
         };
         // An agent can do something else than what it was asked for.
         let good = Fields(&signature).string()? == algorithm.as_bytes()
-            && bu_ssh::is_signed(&self.public, message, &signature);
+            && bu_ssh::is_signed_by(&self.public, algorithm.as_bytes(), message, &signature);
         match good {
             true => Ok(signature),
             false => Err(io::Error::other("the signature is wrong").into()),
@@ -432,10 +429,7 @@ pub fn show(options: &Options) -> Result<()> {
             continue;
         };
         let Some(algorithm) = own.algorithm() else {
-            wrong(match own.named() {
-                b"ssh-rsa" => "a signature with SHA-1 counts for nothing",
-                _ => "incorrect signature",
-            });
+            wrong("incorrect signature");
             continue;
         };
         let place = match at == 1 && !input {

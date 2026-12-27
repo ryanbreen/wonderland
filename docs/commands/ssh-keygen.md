@@ -232,7 +232,7 @@ A certificate is a public key that an authority has signed, which is a key itsel
   The private KEY is in your agent (see [ssh-agent(1)](ssh-agent.md)), and KEY names the file of its public one.
 
 - **`-t ALGORITHM`**\
-  How a key of RSA signs: rsa-sha2-512, which is usual, or rsa-sha2-256.
+  How a key of RSA signs: rsa-sha2-512, which is usual, rsa-sha2-256, or ssh-rsa, whose SHA-1 only old programs still take.
 
 - **`-L`**\
   Print what is in each certificate of a file, or of the standard input for `-f` `-`. A certificate whose signature is wrong is not shown.
@@ -349,10 +349,11 @@ This is missing. Each of these options ends ssh-keygen with an error that says s
 - Keys in hardware: security keys (ed25519-sk, ecdsa-sk, `-K`, and `-w`), and tokens and smart cards (`-D`).
 - `-O` without `-r`, `-s`, or `-Y`, and `-U` without `-s` or `-Y` sign.
 - Signatures of files by security keys. `-Y` does not check them either.
-- Certificates that are signed with SHA-1 (`-t` ssh-rsa). `-L` does not show them either, and nor does it show those of security keys.
+- Certificates of security keys. `-L` does not show them either.
 
 It differs from the original here:
 
+- `-Y` takes no certificate that its authority signed with SHA-1 (ssh-rsa). The original takes one.
 - `-i` reads only public keys. The original also reads a private key in the format of SSH2 that has no passphrase.
 - More than 10000 rounds of `-a` are refused, because no program of Wonderland opens such a key. A key of RSA has at most 8192 bits, and not 16384.
 - `-Z` none is refused, because it would write a key without its lock.

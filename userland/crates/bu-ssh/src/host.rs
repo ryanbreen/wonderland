@@ -1,9 +1,6 @@
 //! Public keys and their signatures: Ed25519 (RFC 8709), ECDSA (RFC 5656), and RSA
-//! with SHA-2 (RFC 8332). A signature with SHA-1 counts for nothing.
-use super::{
-    wire::{names, Fields},
-    Error, Result,
-};
+//! with SHA-2 (RFC 8332). One with SHA-1 (RFC 4253) counts only where a caller names it.
+use super::{wire::Fields, Error, Result};
 use bu_cipher::{ec, edwards, signature};
 
 /// A kind of host key.
@@ -29,7 +26,8 @@ impl Kind {
             _ => return None,
         })
     }
-    /// The signatures that a key of this kind can make, as a list of SSH.
+    /// The signatures that a key of this kind can make, as a list of SSH, but for the one that
+    /// others can forge.
     pub fn algorithms(self) -> &'static str {
         match self {
             Self::P256 => "ecdsa-sha2-nistp256",
@@ -37,6 +35,16 @@ impl Kind {
             Self::P521 => "ecdsa-sha2-nistp521",
             Self::Ed25519 => "ssh-ed25519",
             Self::Rsa => "rsa-sha2-512,rsa-sha2-256",
+        }
+    }
+    /// All of them, the best first.
+    pub fn signatures(self) -> &'static [&'static str] {
+        match self {
+            Self::P256 => &["ecdsa-sha2-nistp256"],
+            Self::P384 => &["ecdsa-sha2-nistp384"],
+            Self::P521 => &["ecdsa-sha2-nistp521"],
+            Self::Ed25519 => &["ssh-ed25519"],
+            Self::Rsa => &["rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"],
         }
     }
     /// The curve of ECDSA, and the bits of its hash (RFC 5656 section 6.2.1).
@@ -55,6 +63,15 @@ pub fn kind(key: &[u8]) -> Option<Kind> {
     Kind::named(Fields(key).string().ok()?)
 }
 
+/// The bits of the hash in a signature with RSA.
+pub(crate) fn rsa_hash(algorithm: &[u8]) -> usize {
+    match algorithm {
+        b"rsa-sha2-512" => 512,
+        b"rsa-sha2-256" => 256,
+        _ => 160,
+    }
+}
+
 /// The bits of the modulus of an RSA key, and None for a key of another kind.
 pub fn rsa_bits(key: &[u8]) -> Option<usize> {
     let mut fields = Fields(key);
@@ -66,10 +83,14 @@ pub fn rsa_bits(key: &[u8]) -> Option<usize> {
     Some(8 * n.len() - n.first()?.leading_zeros() as usize)
 }
 
-/// Whether a signature of any algorithm for this key is good.
+/// Whether a signature of any algorithm for this key is good, but for the one with SHA-1.
 pub fn is_signed(key: &[u8], message: &[u8], signature: &[u8]) -> bool {
-    let algorithm = Fields(signature).string();
-    algorithm.is_ok_and(|algorithm| check(key, algorithm, message, signature).is_ok())
+    let algorithm = Fields(signature).string().unwrap_or_default();
+    algorithm != b"ssh-rsa" && is_signed_by(key, algorithm, message, signature)
+}
+/// Whether a signature is good and of this algorithm, which is the caller's to allow.
+pub fn is_signed_by(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    check(key, algorithm, message, signature).is_ok()
 }
 /// Check the signature that a host or a user made with this public key.
 pub(crate) fn check(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u8]) -> Result<()> {
@@ -77,7 +98,10 @@ pub(crate) fn check(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u
     let mut signature = Fields(signature);
     // The signature is of the algorithm that both sides agreed on, and of one that
     // the key can make.
-    let fits = names(kind.algorithms().as_bytes()).any(|name| name == algorithm);
+    let fits = kind
+        .signatures()
+        .iter()
+        .any(|name| name.as_bytes() == algorithm);
     if signature.string()? != algorithm || !fits {
         return Err(Error::Wrong("a signature of another algorithm"));
     }
@@ -96,11 +120,7 @@ pub(crate) fn check(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u
                 return Err(Error::Wrong("an RSA key with a large exponent"));
             }
             let e = e.iter().fold(0, |all, b| all << 8 | u64::from(*b));
-            let bits = if algorithm.ends_with(b"512") {
-                512
-            } else {
-                256
-            };
+            let bits = rsa_hash(algorithm);
             // Some leave the zeros in front out.
             let missing = n.len().saturating_sub(own.0.len());
             let own = [&vec![0; missing][..], own.0].concat();

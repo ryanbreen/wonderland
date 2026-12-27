@@ -783,11 +783,14 @@ pub(crate) mod tests {
             ("new", Some("the certificate is not good yet")),
             (
                 "byrsa1",
-                Some("the certificate has no good signature that is known here"),
+                Some(
+                    "the certificate is signed with ssh-rsa, which is not in CASignatureAlgorithms",
+                ),
             ),
         ] {
             assert_eq!(kept("", &made(name)).as_deref(), why, "{name}");
         }
+        assert!(kept("CASignatureAlgorithms +ssh-rsa", &made("byrsa1")).is_none());
         let ok = made("ok");
         assert!(kept("CASignatureAlgorithms rsa-sha2-512", &ok).is_some());
         assert!(kept("PubkeyAcceptedAlgorithms ssh-ed25519", &ok).is_some());
