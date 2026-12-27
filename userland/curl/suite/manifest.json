@@ -1904,6 +1904,27 @@
       }
     },
     {
+      "id": "refused-meter-again",
+      "argv": [
+        "--retry",
+        "1",
+        "--retry-delay",
+        "1",
+        "--retry-connrefused",
+        "-A",
+        "t",
+        "-o",
+        "f",
+        "http://127.0.0.1:29380/"
+      ],
+      "fixture": "options",
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
       "id": "site-bar",
       "argv": [
         "-A",

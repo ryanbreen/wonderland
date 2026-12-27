@@ -30,7 +30,10 @@ struct Cookie {
     port: Option<u16>,
     /// Hosts below this one get the cookie too.
     subdomains: bool,
+    /// As the server or the file has it.
     path: Vec<u8>,
+    /// Where the path sends it.
+    scope: Vec<u8>,
     secure: bool,
     http_only: bool,
     /// Seconds since 1970, or None for a session cookie.
@@ -72,6 +75,21 @@ fn covers(scope: &[u8], path: &[u8]) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with(b"/") || scope.ends_with(b"/"))
 }
 
+/// Where a path sends a cookie. In curl, one for /a/ goes to /a too, and one that does not
+/// start with a slash goes everywhere.
+fn scope(path: &[u8], dialect: Dialect) -> Vec<u8> {
+    if dialect == Dialect::Wget {
+        return path.to_vec();
+    }
+    let path = path.strip_prefix(b"\"").unwrap_or(path);
+    let path = path.strip_suffix(b"\"").unwrap_or(path);
+    let path = path.strip_suffix(b"/").unwrap_or(path);
+    match path.starts_with(b"/") {
+        true => path.to_vec(),
+        false => b"/".to_vec(),
+    }
+}
+
 impl Cookie {
     /// RFC 6265 sections 5.2 and 5.3. None for one that has to be ignored. One without the
     /// URL of a reply comes from a file, and only its own domain tells where it goes.
@@ -100,18 +118,14 @@ impl Cookie {
             Some(Scheme::Ftp | Scheme::Ftps) => return None,
             None => 0,
         };
-        // The default path is the directory of the request.
-        let dir = url.map_or(&b"/"[..], Url::dir);
         let port = url.map(|url| url.port);
         let mut cookie = Self {
             host: url.map_or(Vec::new(), |url| url.host.clone()),
             port: port.filter(|p| dialect == Dialect::Wget && *p != own),
             subdomains: false,
-            path: dir
-                .strip_suffix(b"/")
-                .filter(|d| !d.is_empty())
-                .unwrap_or(b"/")
-                .to_vec(),
+            // The default is the directory of the request.
+            path: url.map_or(&b"/"[..], Url::dir).to_vec(),
+            scope: Vec::new(),
             secure: false,
             http_only: false,
             expires: None,
@@ -128,8 +142,15 @@ impl Cookie {
             match key.trim_ascii().to_ascii_lowercase().as_slice() {
                 b"secure" => cookie.secure = true,
                 b"httponly" => cookie.http_only = true,
-                b"path" if value.starts_with(b"/") && !value.iter().any(u8::is_ascii_control) => {
-                    cookie.path = value.to_vec()
+                b"path" if !value.iter().any(u8::is_ascii_control) => {
+                    let quoted = value.strip_prefix(b"\"");
+                    let bare = quoted.and_then(|v| v.strip_suffix(b"\"")).unwrap_or(value);
+                    match dialect {
+                        Dialect::Curl if value.is_empty() => cookie.path = b"/".to_vec(),
+                        Dialect::Curl => cookie.path = value.to_vec(),
+                        Dialect::Wget if bare.starts_with(b"/") => cookie.path = bare.to_vec(),
+                        Dialect::Wget => {}
+                    }
                 }
                 b"expires" => cookie.expires = date::parse(value).or(cookie.expires),
                 b"max-age" => {
@@ -164,10 +185,12 @@ impl Cookie {
         // Max-Age wins over Expires.
         cookie.expires = age.or(cookie.expires);
         if dialect == Dialect::Curl {
-            cookie.expires = cookie
-                .expires
-                .map(|at| at.min(now.saturating_add(400 * 86400)));
+            // What is over the bound ends at a whole minute.
+            let end = now.saturating_add(400 * 86400);
+            let full = end.saturating_add(30) / 60 * 60;
+            cookie.expires = cookie.expires.map(|at| if at > end { full } else { at });
         }
+        cookie.scope = scope(&cookie.path, dialect);
         // A plain connection cannot set, or replace, what only a secure one
         // may send. The two name prefixes promise more (RFC 6265bis), also when a server
         // that ignores the first equals sign would see them in the value.
@@ -216,17 +239,19 @@ impl Cookie {
         if host.is_empty() || nameless || !fits(name) || !fits(value) || !fits(path) {
             return None;
         }
+        let path = match path {
+            b"" => b"/",
+            path if dialect == Dialect::Wget && !path.starts_with(b"/") => b"/",
+            path => path,
+        };
         Some(Self {
             subdomains: subdomains.eq_ignore_ascii_case(b"TRUE")
                 && address(&host).is_none()
                 && !shared(&host),
             host,
             port,
-            path: if path.starts_with(b"/") {
-                path.to_vec()
-            } else {
-                b"/".to_vec()
-            },
+            path: path.to_vec(),
+            scope: scope(path, dialect),
             secure: secure.eq_ignore_ascii_case(b"TRUE"),
             http_only,
             expires: (expires > 0).then_some(expires),
@@ -238,7 +263,7 @@ impl Cookie {
     /// Whether one of the two takes the place of the other.
     fn same(&self, other: &Self) -> bool {
         self.name == other.name
-            && self.path == other.path
+            && self.scope == other.scope
             && self.host == other.host
             && self.port == other.port
     }
@@ -248,7 +273,7 @@ impl Cookie {
     fn applies(&self, url: &Url) -> bool {
         (self.host == url.host || self.subdomains && below(&url.host, &self.host))
             && self.port.is_none_or(|port| port == url.port)
-            && covers(&self.path, url.path())
+            && covers(&self.scope, url.path())
             && (!self.secure || secure(url))
     }
 }
@@ -429,6 +454,33 @@ mod tests {
     }
 
     #[test]
+    fn paths_with_a_slash_at_the_end() {
+        let fields = [
+            "a=1; Path=/x/",
+            "a=2; Path=/x",
+            "b=3",
+            "c=4; Path=\"/x/\"",
+            "d=5; Path=y",
+        ];
+        let curl = jar("http://shop.test/x/page", &fields, Dialect::Curl);
+        assert_eq!(sent(&curl, "http://shop.test/x"), "c=4; b=3; a=2; d=5");
+        assert_eq!(sent(&curl, "http://shop.test/xy"), "d=5");
+        assert_eq!(
+            String::from_utf8(curl.lines(true, 1000)).unwrap(),
+            "shop.test\tFALSE\ty\tFALSE\t0\td\t5\n\
+             shop.test\tFALSE\t\"/x/\"\tFALSE\t0\tc\t4\n\
+             shop.test\tFALSE\t/x/\tFALSE\t0\tb\t3\n\
+             shop.test\tFALSE\t/x\tFALSE\t0\ta\t2\n"
+        );
+        let wget = jar("http://shop.test/x/page", &fields, Dialect::Wget);
+        assert_eq!(sent(&wget, "http://shop.test/x"), "a=2");
+        assert_eq!(
+            sent(&wget, "http://shop.test/x/"),
+            "a=1; b=3; c=4; d=5; a=2"
+        );
+    }
+
+    #[test]
     fn wget_sends_the_deepest_path_first_and_then_goes_by_name() {
         let names = ["z", "a", "q", "B", "aa", "Z"];
         let mut fields = Vec::from(names.map(|name| format!("{name}=1; Path=/")));
@@ -489,7 +541,7 @@ mod tests {
         let text = curl.lines(true, 1000);
         assert_eq!(
             String::from_utf8(text.clone()).unwrap(),
-            "example.test\tFALSE\t/\tFALSE\t34561000\tfar\t3\n\
+            "example.test\tFALSE\t/\tFALSE\t34561020\tfar\t3\n\
              #HttpOnly_example.test\tFALSE\t/\tFALSE\t1050\tk\t2\n\
              example.test\tFALSE\t/\tFALSE\t0\ts\t1\n"
         );

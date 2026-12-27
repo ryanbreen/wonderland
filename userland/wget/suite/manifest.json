@@ -1644,6 +1644,25 @@
       }
     },
     {
+      "id": "site-kept-converted",
+      "argv": [
+        "-nv",
+        "-nc",
+        "-k",
+        "http://127.0.0.1:29417/files/digits"
+      ],
+      "source": "gnu",
+      "fixture": "local",
+      "tree": [
+        "digits",
+        "digits.2"
+      ],
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
       "id": "site-kept-about",
       "argv": [
         "-nv",

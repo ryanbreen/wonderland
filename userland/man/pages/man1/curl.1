@@ -277,8 +277,7 @@ sends and keeps none.
 .TP
 .B \-c, \-\-cookie-jar FILE
 Keep the cookies that replies set, and write them to FILE after each transfer. A dash
-selects standard output. A cookie returns only to the host or domain and the path it is for (one for /a/ not to /a,
-where the original sends it), and a
+selects standard output. A cookie returns only to the host or domain and the path it is for (one for /a/ also to /a), and a
 Secure one only over HTTPS or to this machine. No site can set a cookie for a domain that others share, such as
 co.uk or github.io. The command has the public suffix list of publicsuffix.org, as it was on March 28, 2025, which is the
 one in Debian 13. When /usr/share/publicsuffix/public_suffix_list.dat is newer, that file counts instead. Its line VERSION

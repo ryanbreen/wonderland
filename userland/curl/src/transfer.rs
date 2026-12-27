@@ -1097,15 +1097,16 @@ impl Try<'_, '_> {
             How::Resume(offset @ 1..) => Some(offset.to_string()),
             _ => None,
         };
-        if let Some(offset) = place {
+        let titled = self.info.retries == 0;
+        if let Some(offset) = place.filter(|_| titled) {
             let text = format!("** Resuming transfer from byte position {offset}\n");
             console::say(text.as_bytes());
         }
-        meter::begin(if self.opts.has("progress-bar") {
-            Look::Bar
-        } else {
-            Look::Table
-        });
+        let look = match self.opts.has("progress-bar") {
+            true => Look::Bar,
+            false => Look::Table,
+        };
+        meter::begin(look, titled);
     }
     /// Whether --hsts turns a URL into one over HTTPS.
     fn secured(&self, url: &mut Url) -> bool {
