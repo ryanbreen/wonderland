@@ -1,8 +1,13 @@
 #![forbid(unsafe_code)]
-use bu_bytes::ByteSlice;
+use bu_bytes::{find_byte, ByteSlice};
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use std::{io::Write, process::ExitCode};
+use std::{
+    ffi::OsStr,
+    fs::File,
+    io::{self, BufRead, BufReader, Write},
+    process::ExitCode,
+};
 const HELP: &str = r#"Usage: paste [OPTION]... [FILE]...
 Combine successive records from each input into a row.
   -d, --delimiters=LIST  Cycle separators (\0 omits one)
@@ -17,7 +22,41 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
-use std::io::BufRead;
+
+fn open(name: &OsStr) -> io::Result<Box<dyn BufRead>> {
+    if name == "-" {
+        return bu_io::stdin();
+    }
+    let file = File::open(name)?;
+    Ok(Box::new(BufReader::with_capacity(bu_io::PIECE, file)))
+}
+
+/// Give the next line to `each`, in parts and without its end, and tell whether there was one.
+/// An error of `each` is the outer one, and one of the input the inner one.
+fn line(
+    input: &mut dyn BufRead,
+    end: u8,
+    mut each: impl FnMut(&[u8]) -> io::Result<()>,
+) -> io::Result<io::Result<bool>> {
+    let mut any = false;
+    loop {
+        let ready = match input.fill_buf() {
+            Ok([]) => return Ok(Ok(any)),
+            Ok(ready) => ready,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Ok(Err(e)),
+        };
+        any = true;
+        let found = find_byte(ready, end);
+        each(&ready[..found.unwrap_or(ready.len())])?;
+        let used = found.map_or(ready.len(), |at| at + 1);
+        input.consume(used);
+        if found.is_some() {
+            return Ok(Ok(true));
+        }
+    }
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("paste");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -96,7 +135,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             stdin = Some(index);
         }
-        match bu_io::input(file) {
+        match open(file) {
             Ok(f) => {
                 inputs.push(Some(f));
                 slots.push(index);
@@ -110,60 +149,57 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     let result = bu_diag::stdout(|out| {
-        let mut line = Vec::new();
-        let mut row = Vec::new();
-        let sep =
-            |row: &mut Vec<u8>, i: usize| row.extend_from_slice(separators[i % separators.len()]);
+        let sep = |i: usize| separators[i % separators.len()];
         if serial {
-            'files: for file in files {
-                let Some(input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
+            for file in files {
+                let Some(mut input) = diag.input_result(file, open(file), &mut failed) else {
                     continue;
                 };
-                for (i, line) in input.split(term).enumerate() {
-                    let Some(line) = diag.input_result(file, line, &mut failed) else {
-                        out.write_all(&[term])?;
-                        continue 'files;
-                    };
-                    row.clear();
-                    if i > 0 {
-                        sep(&mut row, i - 1)
+                for i in 0.. {
+                    let mut first = i > 0;
+                    let read = line(&mut *input, term, |part| {
+                        if std::mem::take(&mut first) {
+                            out.write_all(sep(i - 1))?;
+                        }
+                        out.write_all(part)
+                    })?;
+                    if diag.input_result(file, read, &mut failed) != Some(true) {
+                        break;
                     }
-                    out.write_all(&row)?;
-                    out.write_all(&line)?
                 }
                 out.write_all(&[term])?
             }
         } else {
+            // The separators before a file that still has a line. Without one, there is no row.
+            let mut held = Vec::new();
             loop {
-                row.clear();
+                held.clear();
                 let mut any = false;
                 for (i, &index) in slots.iter().enumerate() {
-                    let Some(input) = &mut inputs[index] else {
-                        if i > 0 {
-                            sep(&mut row, i - 1)
-                        }
-                        continue;
-                    };
                     if i > 0 {
-                        sep(&mut row, i - 1)
+                        held.extend_from_slice(sep(i - 1))
                     }
-                    line.clear();
-                    let read = input.read_until(term, &mut line);
-                    // A file that cannot be read has ended for the others.
-                    let Some(n) = diag.input_result(files[i], read, &mut failed) else {
-                        inputs[index] = None;
+                    let Some(input) = &mut inputs[index] else {
                         continue;
                     };
-                    if n != 0 {
-                        any = true;
-                        row.extend_from_slice(line.strip_suffix(&[term]).unwrap_or(&line))
+                    let read = line(&mut **input, term, |part| {
+                        if !held.is_empty() {
+                            out.write_all(&held)?;
+                            held.clear();
+                        }
+                        out.write_all(part)
+                    })?;
+                    // A file that cannot be read has ended for the others.
+                    match diag.input_result(files[i], read, &mut failed) {
+                        Some(true) => any = true,
+                        _ => inputs[index] = None,
                     }
                 }
                 if !any {
                     break;
                 }
-                row.push(term);
-                out.write_all(&row)?
+                out.write_all(&held)?;
+                out.write_all(&[term])?
             }
         }
         Ok(())

@@ -1,7 +1,7 @@
 //! Build bounded argument vectors while reading stdin. The child's stdin
 //! belongs to it only when a separate argument file or tty was requested.
 #![forbid(unsafe_code)]
-use bu_collate::find;
+use bu_bytes::find_byte as find;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::{
@@ -469,9 +469,7 @@ impl Jobs<'_> {
                 };
             }
         }
-        if o.parallel.is_none() && !self.children.is_empty() {
-            self.reap(true, true)?;
-        }
+        // The command runs on while the next one is read, which waits for it.
         Ok(())
     }
 }
@@ -614,7 +612,8 @@ impl Batch<'_, '_> {
                     let (part, after) = rest.split_at(end.unwrap_or(rest.len()));
                     rest = after.get(1..).unwrap_or_default();
                     // A zero byte is left out.
-                    if end.is_some() && word.is_empty() && find(part, 0).is_none() {
+                    let is_plain = d == 0 || find(part, 0).is_none();
+                    if end.is_some() && word.is_empty() && is_plain {
                         if !self.item(part)? {
                             break 'input;
                         }

@@ -259,5 +259,11 @@ opt-level = 3
 [profile.release.package.b2sum]
 opt-level = 3
 
+[profile.release.package.paste]
+opt-level = 3
+
+[profile.release.package.split]
+opt-level = 3
+
 [profile.release.package.sum]
 opt-level = 3

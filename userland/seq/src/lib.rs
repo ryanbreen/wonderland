@@ -92,6 +92,21 @@ fn fixed(n: &Number, scale: usize) -> String {
     }
     s
 }
+/// Add to the decimal digits that begin at `start` and go on to the end.
+fn add(text: &mut Vec<u8>, start: usize, mut more: u64) {
+    for digit in text[start..].iter_mut().rev() {
+        if more == 0 {
+            return;
+        }
+        more += u64::from(*digit - b'0');
+        *digit = b'0' + (more % 10) as u8;
+        more /= 10;
+    }
+    while more > 0 {
+        text.insert(start, b'0' + (more % 10) as u8);
+        more /= 10;
+    }
+}
 fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, String> {
     let d = Diagnostics("seq");
     let args: Vec<_> = argv.skip(1).collect();
@@ -232,20 +247,20 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
                     step.parse::<u64>(),
                     last.parse::<u64>(),
                 ) {
-                    let mut n = a;
-                    while n <= z {
-                        if n != a {
-                            out.write_all(sep)?;
+                    if a > z {
+                        return Ok(());
+                    }
+                    // The next number comes from the digits of the last one, which is quicker
+                    // than to divide it into digits again.
+                    let mut text = [sep, format!("{a:0width$}").as_bytes()].concat();
+                    out.write_all(&text[sep.len()..])?;
+                    if b > 0 {
+                        for _ in 0..(z - a) / b {
+                            add(&mut text, sep.len(), b);
+                            out.write_all(&text)?;
                         }
-                        write!(out, "{n:0width$}")?;
-                        let Some(next) = n.checked_add(b) else {
-                            break;
-                        };
-                        n = next;
                     }
-                    if a <= z {
-                        out.write_all(b"\n")?;
-                    }
+                    out.write_all(b"\n")?;
                     return Ok(());
                 }
             }

@@ -263,19 +263,31 @@ fn hex_float(value: &dyn Real, precision: Option<usize>, alternate: bool) -> Str
     let high = significand / unit;
     let twice = (significand % unit) * 2;
     let rounded = high + u128::from(twice > unit || (twice == unit && high % 2 != 0));
-    let mut digits = format!("{rounded:0width$x}", width = keep + 1);
-    let leading = digits.remove(0);
+    let mut keep = keep;
+    let mut rounded = rounded;
     if precision.is_none() {
-        digits.truncate(digits.trim_end_matches('0').len());
-    } else {
-        digits.push_str(&"0".repeat(places - keep));
+        // Without the zeros at the end.
+        let zeros = (rounded.trailing_zeros() as usize / 4).min(keep);
+        rounded >>= 4 * zeros;
+        keep -= zeros;
     }
-    let dot = if alternate || !digits.is_empty() {
-        "."
+    let leading = rounded >> (4 * keep);
+    let mut text = format!("{leading:x}");
+    let more = if precision.is_some() {
+        places - keep
     } else {
-        ""
+        0
     };
-    format!("{leading}{dot}{digits}p{exponent:+}")
+    if alternate || keep + more > 0 {
+        text.push('.');
+    }
+    for place in (0..keep).rev() {
+        let digit = (rounded >> (4 * place)) as u8 & 15;
+        text.push(char::from(b"0123456789abcdef"[usize::from(digit)]));
+    }
+    text.extend(std::iter::repeat_n('0', more));
+    text.push_str(&format!("p{exponent:+}"));
+    text
 }
 
 fn integer(input: &str, signed: bool) -> Option<(bool, u64)> {
