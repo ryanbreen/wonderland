@@ -93,7 +93,7 @@ fn named(options: &Options, prompt: &str) -> Result<PathBuf> {
     };
     let usual = options.who.folder().join(name);
     print(&format!("{prompt} ({}): ", usual.display()))?;
-    let answer = ask::read_line().ok_or(Exit(1))?;
+    let answer = ask::read_line().map_err(|_| Exit(1))?;
     Ok(match answer.is_empty() {
         true => usual,
         false => bu_sys::os_str(&answer).into(),

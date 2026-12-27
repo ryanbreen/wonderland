@@ -83,8 +83,9 @@ fn usage() -> Exit {
 const VALUED: &[u8] = b"CDEFIMNOPRVYZabfmnrstwz";
 const PLAIN: &[u8] = b"ABHKLQUXceghiklopquvy";
 /// Options of the original that are missing here, and what they are for.
-const MISSING: [(&[u8], &str); 6] = [
-    (b"DKUw", "keys in hardware"),
+const MISSING: [(&[u8], &str); 7] = [
+    (b"DKw", "keys in hardware"),
+    (b"U", "certificates and signatures by a key in ssh-agent"),
     (b"M", "primes for a key exchange"),
     (b"IVhnsz", "making certificates"),
     (b"L", "showing certificates"),

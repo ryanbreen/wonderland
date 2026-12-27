@@ -48,7 +48,7 @@ pub fn comment(options: &Options) -> Result<()> {
         Some(new) => new.clone(),
         None => {
             print("New comment: ")?;
-            ask::read_line().ok_or(Exit(1))?
+            ask::read_line().map_err(|_| Exit(1))?
         }
     };
     if Some(&new[..]) == key.comment() {

@@ -199,7 +199,7 @@ Log in as USER.
 .TP
 .B \-M
 Let others share this connection, by the socket of \-S or ControlPath. With \-MM, the program of SSH_ASKPASS asks you about each
-session, each forwarding, and \-O stop and exit. As in the original, \-O cancel ends a forwarding without a question.
+session, each forwarding, and \-O stop and exit. Without DISPLAY and without force in SSH_ASKPASS_REQUIRE, the answer is no. As in the original, \-O cancel ends a forwarding without a question.
 .TP
 .BI \-m " MACS"
 The message authentication codes to offer, with commas between them.
@@ -294,8 +294,8 @@ then shows which one it was.
 The socket of the agent.
 .TP
 .BR SSH_ASKPASS ", " SSH_ASKPASS_REQUIRE
-A program that asks for passwords, and when it does: never, prefer, or force. Without the second one, it asks when
-there is no terminal and DISPLAY has a value.
+A program that asks for passwords, which is /usr/bin/ssh\-askpass otherwise, and when it does: never, prefer, or force. Without the
+second one, it asks when there is no terminal and DISPLAY or WAYLAND_DISPLAY has a value.
 .TP
 .B TERM
 The type of the terminal. The server gets it.

@@ -212,7 +212,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Log in as USER.
 
 - **`-M`**\
-  Let others share this connection, by the socket of `-S` or ControlPath. With `-MM`, the program of `SSH_ASKPASS` asks you about each session, each forwarding, and `-O` stop and exit. As in the original, `-O` cancel ends a forwarding without a question.
+  Let others share this connection, by the socket of `-S` or ControlPath. With `-MM`, the program of `SSH_ASKPASS` asks you about each session, each forwarding, and `-O` stop and exit. Without DISPLAY and without force in `SSH_ASKPASS_REQUIRE`, the answer is no. As in the original, `-O` cancel ends a forwarding without a question.
 
 - **`-m MACS`**\
   The message authentication codes to offer, with commas between them.
@@ -302,7 +302,7 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
   The socket of the agent.
 
 - **`SSH_ASKPASS`**, **`SSH_ASKPASS_REQUIRE`**\
-  A program that asks for passwords, and when it does: never, prefer, or force. Without the second one, it asks when there is no terminal and DISPLAY has a value.
+  A program that asks for passwords, which is `/usr/bin/ssh-askpass` otherwise, and when it does: never, prefer, or force. Without the second one, it asks when there is no terminal and DISPLAY or `WAYLAND_DISPLAY` has a value.
 
 - **`TERM`**\
   The type of the terminal. The server gets it.

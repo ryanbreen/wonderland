@@ -59,10 +59,10 @@ Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25
 ## Options
 
 - **`-c`**\
-  Let the agent ask you before each use of the keys. The program of `SSH_ASKPASS` asks, and the agent needs that variable when it starts.
+  Let the agent ask you before each use of the keys. The program of `SSH_ASKPASS` asks, and the agent needs that variable and DISPLAY when it starts: see [ssh-agent(1)](ssh-agent.md).
 
 - **`-t LIFE`**\
-  Let the agent forget the keys after this time: a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m. 0 is no limit.
+  Let the agent forget the keys after this time: a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m. With 0, the time of `-t` of ssh-agent counts, as without this option.
 
 - **`-C`**\
   Only the certificates of the FILEs, for adding and for removing.
@@ -134,7 +134,7 @@ A locked key in OpenSSH's own form needs one more program, bcrypt-pbkdf, from `h
   The socket of the agent.
 
 - **`SSH_ASKPASS`**, **`SSH_ASKPASS_REQUIRE`**\
-  A program that asks for passphrases, and when it does: never, prefer, or force. Without the second one, it asks when there is no terminal and DISPLAY has a value.
+  A program that asks for passphrases, which is `/usr/bin/ssh-askpass` otherwise, and when it does: never, prefer, or force. Without the second one, it asks when there is no terminal and DISPLAY or `WAYLAND_DISPLAY` has a value.
 
 - **`PATH`**\
   The folders where ssh-add looks for bcrypt-pbkdf.

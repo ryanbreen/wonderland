@@ -21,11 +21,15 @@ ssh-keygen \- make, show, change, and convert keys for SSH
 .RB [ \-P " OLD" ]
 .RB [ \-N " NEW" ]
 .RB [ \-m " FORM" ]
+.RB [ \-a " ROUNDS" ]
+.RB [ \-Z " CIPHER" ]
 .br
 .B ssh\-keygen \-c
 .RB [ \-f " FILE" ]
 .RB [ \-P " PASSPHRASE" ]
 .RB [ \-C " COMMENT" ]
+.RB [ \-a " ROUNDS" ]
+.RB [ \-Z " CIPHER" ]
 .br
 .BR "ssh\-keygen \-y" " | " \-B " | " \-l
 .RB [ \-v ]
@@ -48,6 +52,7 @@ ssh-keygen \- make, show, change, and convert keys for SSH
 .br
 .BI "ssh\-keygen \-r " HOST
 .RB [ \-g ]
+.RB [ "\-O hashalg=" HASH ]
 .RB [ \-f " FILE" ]
 .SH DESCRIPTION
 A key for ssh(1) is a pair of files. The private key, such as ~/.ssh/id_ed25519, stays with you. The public one has the
@@ -55,8 +60,8 @@ same name with .pub at its end, and you add its line to ~/.ssh/authorized_keys o
 .PP
 Without another task, ssh\-keygen makes a pair. It asks where to, and for a passphrase, which locks the
 private key: whoever gets the file then still needs the passphrase. ssh\-agent(1) keeps you from typing it each time. An empty
-passphrase leaves the file unlocked. When a question gets no answer, because you cancel it or because the program of SSH_ASKPASS fails, nothing is
-saved. Only a new key can do without one: it gets no passphrase when the standard input ends before the first answer.
+passphrase leaves the file unlocked. When a question gets no answer, because you cancel it, because the program of SSH_ASKPASS fails, or because the standard
+input cannot be read, nothing is saved. Only a new key can do without one: it gets no passphrase when the standard input ends before the first answer.
 .PP
 The private key gets the mode 0600, and the folder ~/.ssh the mode 0700. When the file is there already, ssh\-keygen asks before it
 writes over it, also with \-q. A file that another program puts there after that look stays, and ssh\-keygen ends with an error.
@@ -103,10 +108,11 @@ Say nothing.
 These take the file of \-f, or ask for one.
 .TP
 .B \-p
-Change the passphrase. It writes the file again, and so can change its form with \-m too.
+Change the passphrase. It writes the file again, and so can change its form with \-m, its rounds with \-a, and its cipher with \-Z too.
 .TP
 .B \-c
-Change the comment, in both files.
+Change the comment, in both files. The private one is written again in OpenSSH's form, with the rounds of \-a and the cipher of \-Z
+if it has a passphrase.
 .TP
 .BI \-P " PASSPHRASE"
 The passphrase that the key has, in place of the question.
@@ -170,12 +176,13 @@ secret that locks the key out of the passphrase. ssh\-keygen looks for it in the
 says so and ends with an error, and never writes the key without its lock. A key of ecdsa or rsa can have the form of
 PKCS8 instead, which needs no other program.
 .SH EXIT STATUS
-0 when all went well. 1 when it could not be done, or \-F found nothing. 255 for a wrong option or a key that cannot be read.
+0 when all went well. 1 when it could not be done, \-F found nothing, or an option does not exist. 255 for an option that is not
+supported or has a wrong value, and for a key that cannot be read.
 .SH ENVIRONMENT
 .TP
 .BR SSH_ASKPASS ", " SSH_ASKPASS_REQUIRE
-A program that asks for passphrases, and when it does: never, prefer, or force. Without the second one, it asks when there is no
-terminal and DISPLAY has a value.
+A program that asks for passphrases, which is /usr/bin/ssh\-askpass otherwise, and when it does: never, prefer, or force. Without the
+second one, it asks when there is no terminal and DISPLAY or WAYLAND_DISPLAY has a value.
 .TP
 .B PATH
 The folders where ssh\-keygen looks for bcrypt\-pbkdf.
@@ -219,19 +226,21 @@ ssh\-keygen \-p \-f ~/.ssh/id_ed25519
 .SH LIMITS
 This is missing. Each of these options ends ssh\-keygen with an error that says so.
 .IP \(bu 2
-Certificates: making them (\-s, with \-I, \-h, \-n, \-V, and \-z), and showing what is in one (\-L).
+Certificates: making them (\-s, with \-I, \-h, \-n, \-U, \-V, and \-z), and showing what is in one (\-L).
 .IP \(bu 2
 Lists of revoked keys (\-k, \-u, and \-Q).
 .IP \(bu 2
-Signatures of files (\-Y).
+Signatures of files (\-Y, also with \-U).
 .IP \(bu 2
 Primes for a key exchange (\-M).
 .IP \(bu 2
-Keys in hardware: security keys (ed25519\-sk, ecdsa\-sk, \-K, and \-w), and tokens and smart cards (\-D and \-U).
+Keys in hardware: security keys (ed25519\-sk, ecdsa\-sk, \-K, and \-w), and tokens and smart cards (\-D).
 .IP \(bu 2
 \-O without \-r.
 .PP
 It differs from the original here:
+.IP \(bu 2
+\-i reads only public keys. The original also reads a private key in the format of SSH2 that has no passphrase.
 .IP \(bu 2
 More than 10000 rounds of \-a are refused, because no program of Wonderland opens such a key. A key of RSA has at most 8192 bits, and not 16384.
 .IP \(bu 2
@@ -240,10 +249,12 @@ More than 10000 rounds of \-a are refused, because no program of Wonderland open
 A comment with a line end is refused. The line after it in the .pub file could be another key. When a private key has such a comment already, \-y, \-l, and what
 else shows it print \e012 for the line end. The original prints the line end.
 .IP \(bu 2
-\-p saves nothing when a question for the new passphrase gets no answer, and also when the standard input ends. Neither does a new key when you cancel the question. The
+\-p saves nothing when a question for the new passphrase gets no answer, and also when the standard input ends. Neither does a new key when you cancel the question, or when the
+standard input cannot be read. The
 original takes no answer for an empty passphrase then, and saves the key without a lock.
 .IP \(bu 2
-A new key, and \-A, leave a file that came after ssh\-keygen looked for it. The original writes over it.
+A new key, and \-A, leave a file that came after ssh\-keygen looked for it. The original writes over it. On a file system without locks,
+\-A can still write over a key that another program puts in the place of an empty file at the same moment.
 .IP \(bu 2
 A locked file of PKCS8 takes 100,000 rounds of PBKDF2 and AES-256, and not 2,048 and AES-128.
 .IP \(bu 2

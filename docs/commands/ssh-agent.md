@@ -83,7 +83,7 @@ The keys are never in a file. The agent writes no core dump, and does not let an
   End the agent whose process ID is in `SSH_AGENT_PID`, and print the lines that unset the two variables.
 
 - **`-t LIFE`**\
-  Forget each key after this time, if ssh-add gives no other one with `-t`. LIFE is a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m. 0 is no limit.
+  Forget each key after this time, if ssh-add gives no other one with `-t`, or gives 0. LIFE is a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m. 0 is no limit.
 
 - **`--help`**\
   Show a summary of the options.
@@ -102,8 +102,8 @@ SIGTERM, SIGINT, and SIGHUP end the agent, and take the socket away. SIGUSR1 rem
 - **`SSH_AUTH_SOCK`**, **`SSH_AGENT_PID`**\
   The socket and the process ID of the agent. The agent sets them for COMMAND.
 
-- **`SSH_ASKPASS`**\
-  The program that asks you before a key with `-c` is used. It gets the question as its argument. Its status 0 is a yes, unless it prints something else than yes. Without a program, the answer is no.
+- **`SSH_ASKPASS`**, **`SSH_ASKPASS_REQUIRE`**\
+  The program that asks you before a key with `-c` is used, which is `/usr/bin/ssh-askpass` otherwise. It gets the question as its argument. Its status 0 is a yes, unless it prints something else than yes. The answer is no without a program, when neither DISPLAY nor `WAYLAND_DISPLAY` has a value, and with never in `SSH_ASKPASS_REQUIRE`. With force there, the program asks without a display too.
 
 - **`TMPDIR`**\
   The folder for the folder of the socket.

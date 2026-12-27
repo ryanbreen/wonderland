@@ -98,21 +98,38 @@ pub fn replace(
 /// Put a file with this text and this mode at a path where none is. One that comes there in the
 /// meantime stays, and this is an error of the kind AlreadyExists then.
 pub fn create(path: &Path, text: &[u8], mode: u32) -> io::Result<()> {
-    put(path, text, mode, |new| match fs::hard_link(new, path) {
+    let there = |error: &io::Error| error.kind() == io::ErrorKind::AlreadyExists;
+    put(path, text, mode, |new| {
         // Unlike a new name, a second one never takes the place of a file.
-        Ok(()) => {
-            let _ = fs::remove_file(new);
-            Ok(())
+        match fs::hard_link(new, path) {
+            Err(error) if there(&error) => return Err(error),
+            // Some file systems have no second names.
+            Err(_) => match bu_sys::server::rename_exclusive(new, path) {
+                Err(error) if !there(&error) => written(path, text, mode)?,
+                done => return done,
+            },
+            Ok(()) => {}
         }
-        // Some file systems have no second names.
-        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
-            match path.symlink_metadata() {
-                Err(none) if none.kind() == io::ErrorKind::NotFound => fs::rename(new, path),
-                _ => Err(error),
-            }
-        }
-        Err(error) => Err(error),
+        let _ = fs::remove_file(new);
+        Ok(())
     })
+}
+/// Write a new file at its own path, for a system that cannot give a whole one a name that is free.
+fn written(path: &Path, text: &[u8], mode: u32) -> io::Result<()> {
+    let mut options = File::options();
+    let mut new = options
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    let done = new
+        .write_all(text)
+        .and_then(|()| new.set_permissions(Permissions::from_mode(mode)))
+        .and_then(|()| new.sync_all());
+    if done.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    done
 }
 /// Write a file beside a path, and let `name` give it that path.
 fn put(
@@ -224,11 +241,14 @@ fn a_new_file_takes_the_place_of_no_other() {
     let home = std::env::temp_dir().join(format!("bu-ssh-create-{}", std::process::id()));
     fs::create_dir_all(&home).unwrap();
     let file = home.join("key");
-    create(&file, b"one", 0o600).unwrap();
-    let error = create(&file, b"two", 0o600).unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
-    assert_eq!(fs::read(&file).unwrap(), b"one");
-    // Nothing else stays behind.
-    assert_eq!(fs::read_dir(&home).unwrap().count(), 1);
+    for create in [create, written] {
+        create(&file, b"one", 0o600).unwrap();
+        let error = create(&file, b"two", 0o600).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&file).unwrap(), b"one");
+        // Nothing else stays behind.
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 1);
+        fs::remove_file(&file).unwrap();
+    }
     fs::remove_dir_all(&home).unwrap();
 }

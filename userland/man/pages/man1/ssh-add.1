@@ -30,10 +30,12 @@ path of one that ended.
 .SH OPTIONS
 .TP
 .B \-c
-Let the agent ask you before each use of the keys. The program of SSH_ASKPASS asks, and the agent needs that variable when it starts.
+Let the agent ask you before each use of the keys. The program of SSH_ASKPASS asks, and the agent needs that variable and DISPLAY
+when it starts: see ssh\-agent(1).
 .TP
 .BI \-t " LIFE"
-Let the agent forget the keys after this time: a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m. 0 is no limit.
+Let the agent forget the keys after this time: a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m. With 0,
+the time of \-t of ssh\-agent counts, as without this option.
 .TP
 .B \-C
 Only the certificates of the FILEs, for adding and for removing.
@@ -88,8 +90,8 @@ it in the folders of PATH, as ssh(1) does. When there is none, it says so and go
 The socket of the agent.
 .TP
 .BR SSH_ASKPASS ", " SSH_ASKPASS_REQUIRE
-A program that asks for passphrases, and when it does: never, prefer, or force. Without the second one, it asks when there is no
-terminal and DISPLAY has a value.
+A program that asks for passphrases, which is /usr/bin/ssh\-askpass otherwise, and when it does: never, prefer, or force. Without the
+second one, it asks when there is no terminal and DISPLAY or WAYLAND_DISPLAY has a value.
 .TP
 .B PATH
 The folders where ssh\-add looks for bcrypt\-pbkdf.

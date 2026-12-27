@@ -92,7 +92,7 @@ pub fn one(options: &Options) -> Result<()> {
             "{} already exists.\nOverwrite (y/n)? ",
             file.display()
         ))?;
-        let answer = ask::read_line().ok_or(Exit(1))?;
+        let answer = ask::read_line().map_err(|_| Exit(1))?;
         if !answer
             .first()
             .is_some_and(|b| b.eq_ignore_ascii_case(&b'y'))

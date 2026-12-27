@@ -54,19 +54,19 @@ ssh-keygen -p -f ~/.ssh/id_ed25519
 ssh-keygen [-q] [-t KIND] [-b BITS] [-C COMMENT] [-f FILE] [-N PASSPHRASE] [-m FORM]
            [-a ROUNDS] [-Z CIPHER]
 ssh-keygen -A [-f FOLDER]
-ssh-keygen -p [-f FILE] [-P OLD] [-N NEW] [-m FORM]
-ssh-keygen -c [-f FILE] [-P PASSPHRASE] [-C COMMENT]
+ssh-keygen -p [-f FILE] [-P OLD] [-N NEW] [-m FORM] [-a ROUNDS] [-Z CIPHER]
+ssh-keygen -c [-f FILE] [-P PASSPHRASE] [-C COMMENT] [-a ROUNDS] [-Z CIPHER]
 ssh-keygen -y | -B | -l [-v] [-E HASH] [-f FILE]
 ssh-keygen -e | -i [-m FORM] [-f FILE]
 ssh-keygen -F HOST [-l] [-f FILE]
 ssh-keygen -R HOST [-f FILE]
 ssh-keygen -H [-f FILE]
-ssh-keygen -r HOST [-g] [-f FILE]
+ssh-keygen -r HOST [-g] [-O hashalg=HASH] [-f FILE]
 ```
 
 A key for [ssh(1)](ssh.md) is a pair of files. The private key, such as `~/.ssh/id_ed25519`, stays with you. The public one has the same name with `.pub` at its end, and you add its line to `~/.ssh/authorized_keys` on each server that you want to log in to.
 
-Without another task, ssh-keygen makes a pair. It asks where to, and for a passphrase, which locks the private key: whoever gets the file then still needs the passphrase. [ssh-agent(1)](ssh-agent.md) keeps you from typing it each time. An empty passphrase leaves the file unlocked. When a question gets no answer, because you cancel it or because the program of `SSH_ASKPASS` fails, nothing is saved. Only a new key can do without one: it gets no passphrase when the standard input ends before the first answer.
+Without another task, ssh-keygen makes a pair. It asks where to, and for a passphrase, which locks the private key: whoever gets the file then still needs the passphrase. [ssh-agent(1)](ssh-agent.md) keeps you from typing it each time. An empty passphrase leaves the file unlocked. When a question gets no answer, because you cancel it, because the program of `SSH_ASKPASS` fails, or because the standard input cannot be read, nothing is saved. Only a new key can do without one: it gets no passphrase when the standard input ends before the first answer.
 
 The private key gets the mode 0600, and the folder `~/.ssh` the mode 0700. When the file is there already, ssh-keygen asks before it writes over it, also with `-q`. A file that another program puts there after that look stays, and ssh-keygen ends with an error.
 
@@ -111,10 +111,10 @@ The other options look at a key that is there, change it, or look after files of
 These take the file of `-f`, or ask for one.
 
 - **`-p`**\
-  Change the passphrase. It writes the file again, and so can change its form with `-m` too.
+  Change the passphrase. It writes the file again, and so can change its form with `-m`, its rounds with `-a`, and its cipher with `-Z` too.
 
 - **`-c`**\
-  Change the comment, in both files.
+  Change the comment, in both files. The private one is written again in OpenSSH's form, with the rounds of `-a` and the cipher of `-Z` if it has a passphrase.
 
 - **`-P PASSPHRASE`**\
   The passphrase that the key has, in place of the question.
@@ -178,12 +178,12 @@ OpenSSH's own form needs one more program for a passphrase: bcrypt-pbkdf, from `
 
 ## Exit status
 
-0 when all went well. 1 when it could not be done, or `-F` found nothing. 255 for a wrong option or a key that cannot be read.
+0 when all went well. 1 when it could not be done, `-F` found nothing, or an option does not exist. 255 for an option that is not supported or has a wrong value, and for a key that cannot be read.
 
 ## Environment
 
 - **`SSH_ASKPASS`**, **`SSH_ASKPASS_REQUIRE`**\
-  A program that asks for passphrases, and when it does: never, prefer, or force. Without the second one, it asks when there is no terminal and DISPLAY has a value.
+  A program that asks for passphrases, which is `/usr/bin/ssh-askpass` otherwise, and when it does: never, prefer, or force. Without the second one, it asks when there is no terminal and DISPLAY or `WAYLAND_DISPLAY` has a value.
 
 - **`PATH`**\
   The folders where ssh-keygen looks for bcrypt-pbkdf.
@@ -203,20 +203,21 @@ OpenSSH's own form needs one more program for a passphrase: bcrypt-pbkdf, from `
 
 This is missing. Each of these options ends ssh-keygen with an error that says so.
 
-- Certificates: making them (`-s`, with `-I`, `-h`, `-n`, `-V`, and `-z`), and showing what is in one (`-L`).
+- Certificates: making them (`-s`, with `-I`, `-h`, `-n`, `-U`, `-V`, and `-z`), and showing what is in one (`-L`).
 - Lists of revoked keys (`-k`, `-u`, and `-Q`).
-- Signatures of files (`-Y`).
+- Signatures of files (`-Y`, also with `-U`).
 - Primes for a key exchange (`-M`).
-- Keys in hardware: security keys (ed25519-sk, ecdsa-sk, `-K`, and `-w`), and tokens and smart cards (`-D` and `-U`).
+- Keys in hardware: security keys (ed25519-sk, ecdsa-sk, `-K`, and `-w`), and tokens and smart cards (`-D`).
 - `-O` without `-r`.
 
 It differs from the original here:
 
+- `-i` reads only public keys. The original also reads a private key in the format of SSH2 that has no passphrase.
 - More than 10000 rounds of `-a` are refused, because no program of Wonderland opens such a key. A key of RSA has at most 8192 bits, and not 16384.
 - `-Z` none is refused, because it would write a key without its lock.
 - A comment with a line end is refused. The line after it in the `.pub` file could be another key. When a private key has such a comment already, `-y`, `-l`, and what else shows it print \\012 for the line end. The original prints the line end.
-- `-p` saves nothing when a question for the new passphrase gets no answer, and also when the standard input ends. Neither does a new key when you cancel the question. The original takes no answer for an empty passphrase then, and saves the key without a lock.
-- A new key, and `-A`, leave a file that came after ssh-keygen looked for it. The original writes over it.
+- `-p` saves nothing when a question for the new passphrase gets no answer, and also when the standard input ends. Neither does a new key when you cancel the question, or when the standard input cannot be read. The original takes no answer for an empty passphrase then, and saves the key without a lock.
+- A new key, and `-A`, leave a file that came after ssh-keygen looked for it. The original writes over it. On a file system without locks, `-A` can still write over a key that another program puts in the place of an empty file at the same moment.
 - A locked file of PKCS8 takes 100,000 rounds of PBKDF2 and AES-256, and not 2,048 and AES-128.
 - `-A` ends with status 255 when it could not write a key, and `-r` with a hash or an option that it does not know. The original ends with 0.
 - `-R` and `-H` wait for an ssh of Wonderland that is changing the file, and end with an error when another program has changed it in the meantime. The original writes over that change. Other programs do not wait for ssh-keygen: see [ssh(1)](ssh.md).

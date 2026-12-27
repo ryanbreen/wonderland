@@ -278,6 +278,7 @@ mod tests {
         fs::write(&program, "#!/bin/sh\nsleep 1.2\n").unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
         std::env::set_var("SSH_ASKPASS", &program);
+        std::env::set_var("SSH_ASKPASS_REQUIRE", "force");
         assert_eq!(add(&mut store, &[2]), [SUCCESS]);
         assert_eq!(store.answer(&sign)[0], SIGN_RESPONSE);
         assert_eq!(add(&mut store, &[2, 1, 0, 0, 0, 1]), [SUCCESS]);

@@ -1,6 +1,5 @@
 //! What only the user can say: passwords, passphrases, and whether a new host is the right one.
-//! An answer comes from the terminal, or from the program of SSH_ASKPASS, and never from the
-//! command line.
+//! An answer comes from the terminal, or from a program that asks, and never from the command line.
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
     handlers::caught,
@@ -18,6 +17,8 @@ use std::{
     time::Duration,
 };
 
+/// The program that asks when SSH_ASKPASS names none, as on Debian.
+const USUAL: &str = "/usr/bin/ssh-askpass";
 /// The longest answer. The buffer never grows, so that no copy of a secret stays behind.
 const MOST: usize = 4096;
 
@@ -40,7 +41,8 @@ impl Deref for Secret {
 pub enum Silence {
     /// Standard input ended before one.
     End,
-    /// The user did not want to, or nobody could be asked: the program failed, or the terminal.
+    /// The user did not want to, or nobody could be asked: the program failed, the terminal, or
+    /// standard input.
     Refused,
 }
 
@@ -54,12 +56,12 @@ pub fn ask_or_read(prompt: &str) -> Result<Secret, Silence> {
     asked(prompt, false, true).map(Secret)
 }
 fn asked(prompt: &str, shown: bool, reads: bool) -> Result<Vec<u8>, Silence> {
-    let set = |name: &str| env::var_os(name).filter(|value| !value.is_empty());
-    let wish = set("SSH_ASKPASS_REQUIRE").unwrap_or_default();
-    let forced = wish == "force";
-    let display = set("DISPLAY").is_some() || set("WAYLAND_DISPLAY").is_some();
-    let program = set("SSH_ASKPASS").filter(|_| forced || display && wish != "never");
-    if let Some(program) = program.as_ref().filter(|_| forced || wish == "prefer") {
+    let wish = env::var_os("SSH_ASKPASS_REQUIRE").unwrap_or_default();
+    let program = program();
+    if let Some(program) = program
+        .as_ref()
+        .filter(|_| wish == "force" || wish == "prefer")
+    {
         return other(program, prompt, None).ok_or(Silence::Refused);
     }
     let answer = match File::options().read(true).write(true).open("/dev/tty") {
@@ -68,25 +70,46 @@ fn asked(prompt: &str, shown: bool, reads: bool) -> Result<Vec<u8>, Silence> {
             Some(program) => other(&program, prompt, None),
             None if reads => {
                 let _ = io::stderr().write_all(prompt.as_bytes());
-                return read_line().ok_or(Silence::End);
+                return read_line();
             }
             None => None,
         },
     };
     answer.ok_or(Silence::Refused)
 }
+/// The program that asks, if there is a display for it, or if SSH_ASKPASS_REQUIRE wants it anyway.
+fn program() -> Option<OsString> {
+    let wish = env::var_os("SSH_ASKPASS_REQUIRE").unwrap_or_default();
+    let set = |name: &str| env::var_os(name).is_some_and(|value| !value.is_empty());
+    let display = set("DISPLAY") || set("WAYLAND_DISPLAY");
+    let asks = wish == "force" || display && wish != "never";
+    asks.then(|| env::var_os("SSH_ASKPASS").unwrap_or_else(|| USUAL.into()))
+}
 /// The next line of standard input, without its end, and none of what is behind it: the next one
-/// who reads can want that. None at the end of the input.
-pub fn read_line() -> Option<Vec<u8>> {
-    let input = io::stdin().as_fd().try_clone_to_owned().ok()?;
-    let mut input = File::from(input);
+/// who reads can want that. An input that cannot be read has not ended.
+pub fn read_line() -> Result<Vec<u8>, Silence> {
+    let input = io::stdin().as_fd().try_clone_to_owned();
+    let answer = input.and_then(|input| next_line(File::from(input)));
+    answer
+        .map_err(|error| {
+            let why = bu_diag::file_error(&error);
+            crate::log::error(&format!("standard input: {why}"));
+            Silence::Refused
+        })?
+        .ok_or(Silence::End)
+}
+fn next_line(mut input: impl Read) -> io::Result<Option<Vec<u8>>> {
     let mut answer = Vec::with_capacity(MOST);
     let mut key = [0];
     loop {
         match input.read(&mut key) {
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Ok(0) | Err(_) if answer.is_empty() => return None,
-            Ok(0) | Err(_) => break,
+            Err(e) => {
+                bu_sys::wipe(&mut answer);
+                return Err(e);
+            }
+            Ok(0) if answer.is_empty() => return Ok(None),
+            Ok(0) => break,
             Ok(_) if key[0] == b'\n' => break,
             Ok(_) if answer.len() < MOST => answer.push(key[0]),
             Ok(_) => {}
@@ -96,13 +119,12 @@ pub fn read_line() -> Option<Vec<u8>> {
     if answer.last() == Some(&b'\r') {
         answer.pop();
     }
-    Some(answer)
+    Ok(Some(answer))
 }
-/// Whether the user lets something happen, by the program of SSH_ASKPASS alone: whoever asks may
-/// have no terminal, or one that a session has. Without the program, that is a no.
+/// Whether the user lets something happen, by the program alone: whoever asks may have no
+/// terminal, or one that a session has. Without the program, or a display for it, that is a no.
 pub fn confirm(prompt: &str) -> bool {
-    let program = env::var_os("SSH_ASKPASS").filter(|value| !value.is_empty());
-    let answer = program.and_then(|program| other(&program, prompt, Some("confirm")));
+    let answer = program().and_then(|program| other(&program, prompt, Some("confirm")));
     answer.is_some_and(|answer| answer.is_empty() || answer.eq_ignore_ascii_case(b"yes"))
 }
 /// The answer of a program, which shows the prompt in its own way. `kind` tells it that the
@@ -214,4 +236,15 @@ fn line(
     }
     bu_sys::wipe(&mut key);
     Ok(Some(answer))
+}
+
+#[test]
+fn an_error_is_not_the_end_of_the_input() {
+    assert_eq!(next_line(&b"one\r\ntwo"[..]).unwrap().unwrap(), b"one");
+    assert_eq!(next_line(&b"one"[..]).unwrap().unwrap(), b"one");
+    assert!(next_line(&b""[..]).unwrap().is_none());
+    // A folder opens, and cannot be read.
+    let broken = || File::open("/").unwrap();
+    assert!(next_line(broken()).is_err());
+    assert!(next_line(b"one".chain(broken())).is_err());
 }
