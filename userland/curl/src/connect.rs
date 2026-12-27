@@ -833,6 +833,10 @@ pub(crate) fn introduce(
     };
     wire.write_all(&line).map_err(sending)
 }
+/// Whether each --resolve is well formed, which counts for a URL that needs no name too.
+pub(crate) fn check(opts: &Options) -> Result<()> {
+    given(opts, b"", 0).map(|_| ())
+}
 /// The addresses that --resolve gives a name. The last entry for a name or for
 /// the wildcard counts, and one for the name goes before the wildcard.
 fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
@@ -857,6 +861,9 @@ fn given(opts: &Options, name: &[u8], port: u16) -> Result<Vec<SocketAddr>> {
         let (number, list) = split(rest, b':');
         let known = std::str::from_utf8(number).ok().map(str::parse::<u16>);
         if !matches!(known, Some(Ok(_))) || !removes && list.is_empty() {
+            if removes {
+                continue;
+            }
             return Err(wrong());
         }
         // A wrong address counts, whoever it is for.
@@ -1667,6 +1674,10 @@ pub(crate) trait Stream: Read + Write {
     /// Whether some of what was written still waits for the network. That can
     /// be so only for HTTP/2, whose writes do not wait.
     fn waits(&mut self) -> bool;
+    /// Whether a tunnel has something to read that is no longer on the socket.
+    fn holds(&mut self) -> bool {
+        false
+    }
 }
 impl Stream for Connection {
     fn quiet(&mut self) -> bool {
@@ -1682,6 +1693,9 @@ impl Stream for h2::Tunnel<Wire> {
     }
     fn waits(&mut self) -> bool {
         h2::Tunnel::waits(self) || self.below().waits()
+    }
+    fn holds(&mut self) -> bool {
+        h2::Tunnel::holds(self)
     }
 }
 pub(crate) type Wire = Box<dyn Stream + Send>;
@@ -2300,14 +2314,20 @@ impl Line {
     }
     /// Keep the connection for the next request, or end it. One that others use
     /// goes on, and the last of them tells what becomes of it.
-    pub(crate) fn leave(self, lasts: bool, pool: &mut Pool) {
+    pub(crate) fn leave(mut self, lasts: bool, pool: &mut Pool) {
         let (id, name) = (self.id, String::from_utf8_lossy(&self.name).into_owned());
-        let lasts = match &self.talk {
+        let lasts = match &mut self.talk {
             Talk::One(_) if lasts && !self.stopped => {
                 pool.keep(self);
                 true
             }
-            Talk::One(_) => false,
+            Talk::One(input) => {
+                // The end of TLS would wait behind a body that a tunnel has no room for.
+                if input.get_mut().waits() {
+                    self.connection.until(Some(Instant::now()));
+                }
+                false
+            }
             Talk::Many(handle) => {
                 if !lasts {
                     handle.retire();
@@ -2839,6 +2859,12 @@ fn upload(
                     said = true;
                     continue;
                 }
+                // A tunnel has no room, and only what arrives can give it some.
+                if input.get_mut().waits() {
+                    connection.stand(false, None).map_err(silent)?;
+                    said = true;
+                    continue;
+                }
                 let ready = connection.room();
                 let (room, more) = ready.map_err(silent)?;
                 said = more;
@@ -2860,6 +2886,8 @@ fn upload(
             }
             return Err(silent(error));
         }
+        // It can have read a part of the reply while it looked for room.
+        said |= input.get_mut().holds() || input.get_mut().waits();
         if out.empty() {
             show(input.get_mut(), &mut lead).map_err(silent)?;
             out.show();

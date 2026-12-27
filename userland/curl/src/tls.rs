@@ -815,6 +815,9 @@ impl Stream for Client<Wire> {
     fn waits(&mut self) -> bool {
         self.get_mut().waits()
     }
+    fn holds(&mut self) -> bool {
+        self.get_mut().holds()
+    }
 }
 
 /// What the user leaves of the suites, the groups, and the signatures.

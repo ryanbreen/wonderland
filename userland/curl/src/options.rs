@@ -300,7 +300,9 @@ impl Parser {
                 }
             };
             let plain = matches!(rule.takes, Takes::Switch | Takes::Fixed);
-            if !on && rule.takes != Takes::Switch {
+            // The original takes these two, and they ask for nothing.
+            let idle = ["manual", "version"].contains(&rule.name);
+            if !on && rule.takes != Takes::Switch && !idle {
                 return Err(Fault::Fixed);
             }
             if plain {
@@ -316,7 +318,9 @@ impl Parser {
                         "--{name} is an insecure option, consider --ssl-reqd instead"
                     ));
                 }
-                return self.switch(rule, on, next).map(|()| false);
+                // The subject of a help that is over, in a file.
+                let taken = rule.name == "help" && next.is_some();
+                return self.switch(rule, on, next).map(|()| taken);
             }
             let mut value = next.ok_or(Fault::Bare)?;
             // With variables too, whose names go with the rest. The original leaves all of it.
@@ -413,8 +417,12 @@ impl Parser {
             }
             "trace-time" => trace::time(on),
             "trace-ids" => trace::ids(on),
-            // The files of the original never show it.
-            "version" if self.depth > 0 => return Ok(()),
+            // The files of the original never show these, and go on after the help.
+            "version" | "manual" if !on || self.depth > 0 => return Ok(()),
+            "help" if self.depth > 0 => {
+                super::help::show(name, next);
+                return Ok(());
+            }
             "help" | "version" | "manual" | "dump-ca-embed" => {
                 super::help::show(name, next);
                 return Err(Fault::Shown);

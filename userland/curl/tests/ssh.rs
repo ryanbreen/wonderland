@@ -1,4 +1,4 @@
-//! A server of SFTP that tells the size of a path, but not of an open file, while
+//! Keys that a passphrase locks, and a server of SFTP that tells the size of a path, but not of an open file, while
 //! another client puts a file in the place of the open one. No part may go missing
 //! without a word. The original leaves parts out here, so the safe results are
 //! written by hand.
@@ -117,4 +117,65 @@ fn a_download_ends_where_the_open_file_does() {
         let (status, _, out) = curl("part", b"", &["-r", part, &url]);
         assert_eq!((status, &out[..]), want, "{part}");
     }
+}
+
+/// A file of ssh-keygen, whose key needs a program that no computer has to have. The one here gives
+/// what bcrypt-pbkdf does for the passphrase `open sesame`, whatever it is asked.
+#[test]
+fn a_key_in_the_format_of_openssh_opens_with_its_passphrase() {
+    let all = include_str!("../../crates/bu-ssh/tests/data/sealed.txt");
+    let own = all
+        .split("\n\n")
+        .find_map(|one| one.trim_start().strip_prefix("aes256-ctr "));
+    let (made, text) = own.unwrap().split_once('\n').unwrap();
+    let file = bu_ssh::file::File::new(text.as_bytes().to_vec());
+    assert!(file.key().is_err());
+    let mut site = Site::new(vec![known_key(Kind::Ed25519).unwrap()]);
+    site.methods = "publickey";
+    site.lets = vec![bu_ssh::file::half(text.as_bytes()).unwrap().0];
+    let (_site, url) = reach(site);
+
+    let dir = std::env::temp_dir().join(format!("curl-ssh-sealed-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let dir = std::fs::canonicalize(&dir).unwrap();
+    std::fs::write(dir.join("key"), text).unwrap();
+    let bytes: String = (0..made.len())
+        .step_by(2)
+        .map(|at| {
+            format!(
+                "\\{:03o}",
+                u8::from_str_radix(&made[at..at + 2], 16).unwrap()
+            )
+        })
+        .collect();
+    let program = dir.join("bcrypt-pbkdf");
+    std::fs::write(&program, format!("#!/bin/sh\nprintf '{bytes}'\n")).unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::from_mode;
+    std::fs::set_permissions(&dir, mode(0o755)).unwrap();
+    std::fs::set_permissions(&program, mode(0o755)).unwrap();
+    let login = |args: &[&str], path: &std::path::Path| {
+        let out = Command::new(env!("CARGO_BIN_EXE_curl"))
+            .args(["-q", "-sS", "-k", "-m", "8", "--key", "key"])
+            .args(args)
+            .arg(&url)
+            .env_clear()
+            .env("PATH", path)
+            .current_dir(&dir)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let said = String::from_utf8(out.stderr).unwrap();
+        (out.status.code(), out.stdout, said)
+    };
+    let open = login(&["--pass", "open sesame"], &dir);
+    assert_eq!(open, (Some(0), OLD.to_vec(), String::new()));
+    let without = login(&[], &dir);
+    assert_eq!(
+        without,
+        (Some(67), Vec::new(), "curl: (67) Login denied\n".into())
+    );
+    let (status, _, said) = login(&["--pass", "open sesame"], "/nowhere".as_ref());
+    assert_eq!(status, Some(67));
+    assert!(said.contains("needs the program bcrypt-pbkdf"), "{said}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }

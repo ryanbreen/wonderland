@@ -17,8 +17,8 @@ use bu_http::{
     Paced,
 };
 use bu_ssh::{
-    key::{self, Shut},
-    scp,
+    file::{File, Stuck},
+    key, scp,
     sftp::{self, Attributes, Sftp},
     Agent, Key, Kind, Known, Login, Method, Offer, Session, Unproven, Verdict,
 };
@@ -34,6 +34,7 @@ use std::{
 pub(crate) const DENIED: Error = (67, "Login denied");
 const LAYER: Error = (79, "Error in the SSH layer");
 pub(crate) const UNTRUSTED: Error = (60, "SSL peer certificate or SSH remote key was not OK");
+const UNOPENED: Error = (2, "Failure establishing ssh session");
 const REVOKED: Error = (
     60,
     "The key of the server is revoked in the known_hosts file",
@@ -111,6 +112,10 @@ impl Drop for Kept {
 
 /// What a broken session comes to.
 fn broken(error: bu_ssh::Error) -> Error {
+    ended(LAYER, error)
+}
+/// The error `what`, with the reason that the session gave. A time limit stays one.
+fn ended((status, what): Error, error: bu_ssh::Error) -> Error {
     let why = match error {
         bu_ssh::Error::Io(error) => match transport(error) {
             (55 | 56, why) => why.to_string(),
@@ -118,7 +123,7 @@ fn broken(error: bu_ssh::Error) -> Error {
         },
         error => error.to_string(),
     };
-    message(LAYER.0, format!("{}: {why}", LAYER.1))
+    message(status, format!("{what}: {why}"))
 }
 /// The error of a request, whose text begins with what failed.
 fn refused(what: &str, error: sftp::Error) -> Error {
@@ -284,10 +289,7 @@ fn enter(
         offer.hosts = [kinds, others].concat();
     }
     offer.packed = opts.has("compressed-ssh");
-    let session = Unproven::open(cable, offer).map_err(|error| match error {
-        bu_ssh::Error::Io(error) => transport(error),
-        error => message(2, format!("Failure establishing ssh session: {error}")),
-    })?;
+    let session = Unproven::open(cable, offer).map_err(|error| ended(UNOPENED, error))?;
     let key = session.key();
     let verdict = known.map(|known| known.check(host, url.port, key));
     trusted(opts, key, sums, verdict)?;
@@ -366,6 +368,17 @@ fn trusted(
     }
 }
 
+/// The key of a file, with the password of --pass if it is locked.
+fn opened(text: Vec<u8>, password: Option<&[u8]>) -> std::result::Result<Key, Stuck> {
+    let mut file = File::new(text);
+    match (file.key(), password.filter(|own| !own.is_empty())) {
+        (Err(Stuck::Passphrase), Some(password)) => {
+            file.ready()?;
+            file.open(password)
+        }
+        (key, _) => key,
+    }
+}
 /// A private key for the login, from --key and --pubkey or from one of the usual
 /// places. The error is a text for the trace, and whether the user should know.
 fn private(opts: &Options) -> std::result::Result<Key, (String, bool)> {
@@ -410,18 +423,11 @@ fn private(opts: &Options) -> std::result::Result<Key, (String, bool)> {
         (text, false)
     };
     let text = std::fs::read(&path).map_err(|_| unread("Unable to open private key file"))?;
-    let key = Key::read(&text, opts.get("pass")).map_err(|shut| match shut {
-        Shut::Form | Shut::Locked => {
+    let key = opened(text, opts.get("pass")).map_err(|stuck| match stuck {
+        Stuck::Form | Stuck::Passphrase => {
             unread("Wrong passphrase or invalid/unrecognized private key file format")
         }
-        Shut::Sealed => {
-            let text = format!(
-                "the key {} is encrypted in the format of OpenSSH, which is not supported",
-                path.display()
-            );
-            (text, true)
-        }
-        Shut::Kind => unread("Unsupported private key file format"),
+        Stuck::Never(why) => (format!("the key {}: {why}", path.display()), true),
     })?;
     match wanted {
         Some(wanted) if wanted != key.public() => {
