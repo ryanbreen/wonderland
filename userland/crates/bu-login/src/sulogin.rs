@@ -226,6 +226,8 @@ fn run(parsed: &bu_opt::Parsed) -> Result<u8, Vec<u8>> {
             account: &account,
             umask: LoginDefs::read(root()).new_umask(),
             limits: &[],
+            rules: None,
+            ceilings: &[],
             enter_home: true,
             env,
             arg0: launch::arg0(&shell, has(parsed, "login-shell")),

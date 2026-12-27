@@ -150,8 +150,6 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 ## Limits
 
-The limits of `/etc/security/limits.conf` do not take effect. A session has those of the server, where Debian's sets the ones of the file.
-
 What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then takes none of it for 10 minutes loses the rest. The original waits without an end.
 
 The ssh of OpenSSH hides the rhythm of your typing with a server that offers a message for it, and this one offers none. Wonderland's ssh hides it with every server.
@@ -168,8 +166,11 @@ The ssh of OpenSSH hides the rhythm of your typing with a server that offers a m
 
 `/etc/ssh/sshd_config`, `/etc/ssh/ssh_host_ed25519_key`, `/etc/ssh/ssh_host_ecdsa_key`, `/etc/ssh/ssh_host_rsa_key`, `~/.ssh/authorized_keys`, `/etc/nologin`, `/etc/shells`, `/etc/environment`, `/etc/default/locale`, `/var/log/auth.log`
 
+- **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
+  The limits of each connection, also of one that only forwards ports, and how many sessions the user can have. A client with too many reads so on its standard output, and the session ends with the status 254. So does one whose priority or root directory cannot be set. Neither can forward anything, and sshd says in its log why. With another root directory from there, ChrootDirectory is a path in it, and so are those of forwarded Unix sockets and of the socket of the client's agent. SFTP starts there only if nobody but root can change that directory. Only a server that runs as root reads the files. See [limits.conf(5)](limits.conf.5.md).
+
 ## Related
 
-[ssh(1)](ssh.md), [ssh-keygen(1)](ssh-keygen.md), [login(1)](login.md), [sftp(1)](sftp.md), [sshd\_config(5)](sshd_config.5.md), [sftp-server(8)](sftp-server.md), utmp(5)
+[ssh(1)](ssh.md), [ssh-keygen(1)](ssh-keygen.md), [login(1)](login.md), [sftp(1)](sftp.md), [sshd\_config(5)](sshd_config.5.md), [limits.conf(5)](limits.conf.5.md), [sftp-server(8)](sftp-server.md), utmp(5)
 
 [Manual page](../../userland/man/pages/man8/sshd.8) · [All commands](README.md)

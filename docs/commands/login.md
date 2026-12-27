@@ -11,7 +11,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 1 of its [2 te
 > [!NOTE]
 > **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
 >
-> **Limits:** The limits of `/etc/security/limits.conf` do not take effect, nor do the other settings below `/etc/security`. A session has the limits of its caller.
+> **Limits:** The other files in `/etc/security` do not take effect.
 
 ## Usage
 
@@ -87,6 +87,9 @@ These items in `/etc/login.defs` change what login does.
 
 - **`/etc/environment`**, **`/etc/default/locale`**\
   Variables for each session, such as `LANG=en_US.UTF-8`, a line for each, as [su(1)](su.md) reads them. They count for more than the caller's and than what login itself sets, except MAIL.
+
+- **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
+  The limits of the session, and how many the user can have. With too many, login says so and ends with 1. See [limits.conf(5)](limits.conf.5.md).
 
 ## Where it works
 
