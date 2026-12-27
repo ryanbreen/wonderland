@@ -176,11 +176,23 @@ impl Words<'_> {
             ..Matches::default()
         }
     }
-    fn variables(&self, line: &[u8], start: usize) -> Matches {
+    fn variables(&mut self, line: &[u8], start: usize) -> Matches {
         let typed = &line[start..];
+        let mut own: Vec<_> = self
+            .vm
+            .variable_names()
+            .iter()
+            .map(|n| to_bytes(n))
+            .collect();
+        own.retain(|name| {
+            crate::words::is_name(name) && self.shell.own_variable(self.vm, name).is_some()
+        });
         let variables = self.shell.variables.borrow();
-        let names = variables.iter().map(|(name, _)| [b"$", &name[..]].concat());
-        let names: Vec<_> = names.filter(|name| name.starts_with(typed)).collect();
+        let names = variables.iter().map(|(name, _)| name).chain(&own);
+        let names = names.map(|name| [b"$", &name[..]].concat());
+        let mut names: Vec<_> = names.filter(|name| name.starts_with(typed)).collect();
+        names.sort_unstable();
+        names.dedup();
         let value = names.first().filter(|_| names.len() == 1);
         let value = value.and_then(|name| variables.get(&name[1..]));
         let slash = value.is_some_and(|value| is_directory(value));
