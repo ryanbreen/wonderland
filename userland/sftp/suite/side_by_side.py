@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""sftp, scp, and sftp-server: ours among Debian's, and Debian's among ours.
+
+    python3 side_by_side.py FOLDER-OF-OURS
+
+Run this as root in a container that you can throw away: it makes an account, keys, and a server.
+It does the same with Debian's programs, then with each of ours in the place of Debian's, and then
+with ours alone, and prints where a transcript differs from the first one. A transcript has what the
+programs say and which files are there at the end, with their rights, sizes, and times. The folder
+needs ssh and sshd too. It needs openssh-client and openssh-server.
+"""
+
+import difflib
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+WORK = Path("/work/files-side-by-side")
+HOME = Path("/home/una")
+PORT = 2298
+THEIRS = {name: f"/usr/bin/{name}" for name in ("sftp", "scp", "ssh")}
+THEIRS |= {"sshd": "/usr/sbin/sshd", "sftp-server": "/usr/lib/openssh/sftp-server"}
+OLD = "2001-02-03 04:05:06"
+
+BATCH = """\
+version
+pwd
+lpwd
+ls
+ls -l t
+ls -1a t
+ls "t/b c"
+ls t/[ab]*
+cd t
+get a
+get "b c" new
+get b\\ c
+get [ab]* .
+-get none
+-get d
+get -r d
+get -rp d kept
+get -R d kept
+put x
+put -p "y z"
+put x other
+-put none
+put -r here
+put -r here/. there
+reput large
+reget big
+mkdir m
+-mkdir m
+rename x m/x
+-rename none m
+ln other hard
+ln -s other soft
+chmod 600 other
+-chmod 9 other
+rm hard
+-rm none
+-rmdir d
+rm m/*
+rmdir m
+lcd here
+lpwd
+get a
+lcd
+@pwd
+-@cd none
+!echo shell
+-!false
+-nonsense
+-ls "a
+# a comment
+bye
+pwd
+"""
+
+
+def sh(*command, **more):
+    return subprocess.run([str(word) for word in command], check=True, **more)
+
+
+class Lab:
+    def __init__(self, programs):
+        self.programs = programs
+        self.said = []
+        shutil.rmtree(WORK / "bin", ignore_errors=True)
+        (WORK / "bin").mkdir()
+        for name in ("sftp", "scp", "ssh"):
+            (WORK / "bin" / name).symlink_to(programs[name])
+        self.server = subprocess.Popen(
+            [programs["sshd"], "-D", "-f", WORK / "sshd_config", "-o", f"Subsystem sftp {programs['sftp-server']}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        time.sleep(0.5)
+
+    def end(self):
+        self.server.terminate()
+        self.server.wait()
+
+    def fresh(self):
+        """The same files at both ends."""
+        for place in (WORK / "here", HOME / "t", HOME / "o"):
+            shutil.rmtree(place, ignore_errors=True)
+        there, here = HOME / "t", WORK / "here"
+        (there / "d/sub").mkdir(parents=True)
+        (here / "here/sub").mkdir(parents=True)
+        for path, text in (("a", "a\n"), ("b c", "blank\n"), ("*x", "star\n"), ("d/1", "1\n"), ("d/sub/s", "s\n"), ("no", "no\n"), ("large", "x" * 1000)):
+            (there / path).write_text(text)
+        for path, text in (("x", "x\n"), ("y z", "y\n"), ("here/1", "one\n"), ("here/sub/2", "two\n"), ("big", "\0" * 1000)):
+            (here / path).write_text(text)
+        (there / "big").write_bytes(bytes(3_000_000))
+        (here / "large").write_text("x" * 2_000_000)
+        (there / "d/ln").symlink_to("1")
+        (here / "here/ln").symlink_to("1")
+        (there / "d/1").chmod(0o640)
+        (there / "d/sub").chmod(0o500)
+        (here / "y z").chmod(0o751)
+        sh("chown", "-R", "una:", there)
+        sh("chown", "root:", there / "no")
+        (there / "no").chmod(0o600)
+        for path in [*there.rglob("*"), *here.rglob("*")]:
+            sh("touch", "-h", "-d", OLD, path)
+
+    def run(self, name, *words, text=""):
+        done = subprocess.run(
+            [name, "-F", str(WORK / "config"), *words],
+            cwd=WORK / "here",
+            env={"PATH": f"{WORK}/bin:/usr/bin:/bin", "HOME": "/root", "TZ": "UTC"},
+            input=text,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="backslashreplace",
+        )
+        self.said += [f"$ {name} {' '.join(words)}", *done.stdout.splitlines(), f"= {done.returncode}"]
+
+    def files(self):
+        for place in (WORK / "here", HOME / "t", HOME / "o"):
+            for path in sorted(place.rglob("*")) if place.exists() else []:
+                state = path.lstat()
+                when = "old" if state.st_mtime < 1_000_000_000 else "new"
+                self.said.append(f"{path} {state.st_mode:o} {state.st_uid} {0 if path.is_dir() else state.st_size} {when}")
+
+
+def copies(lab):
+    lab.fresh()
+    (HOME / "o").mkdir()
+    sh("chown", "una:", HOME / "o")
+    for words in (
+        ["h:t/a", "."], ["h:t/a", "h:t/big", "."], ["h:t/b c", "one"], ["h:t/\\*x", "."], ["h:t/[ab]*", "into"],
+        ["-r", "h:t/d", "."], ["-rp", "h:t/d", "exact"], ["-r", "h:t/d/.", "exact"], ["h:t/none", "h:t/a", "."],
+        ["h:t/no", "."], ["h:~/t/a", "two"], ["h:~una/t/a", "three"], ["x", "h:o"], ["-p", "y z", "h:o/named"],
+        ["x", "y z", "h:o"], ["x", "y z", "h:o/made"], ["-r", "here", "h:o"], ["-rp", "here", "h:o/exact"],
+        ["-r", "here/.", "h:o"], ["none", "h:o"], ["h:t/a", "h:o/copy"], ["-3", "-r", "h:t/d", "h:o/tree"],
+        ["-q", "-l", "100000", "-C", "large", "h:o"], ["x", "h:o/large"], ["scp://una@h:2298/t/b%20c", "four"],
+        ["x", "local"], ["x", "x"], ["-r", "here", "copied"], ["x", "x", "none"],
+    ):  # fmt: skip
+        lab.run("scp", *words)
+    lab.files()
+
+
+def commands(lab):
+    lab.fresh()
+    lab.run("sftp", "-b", "-", "h", text=BATCH)
+    lab.files()
+    lab.fresh()
+    lab.run("sftp", "h", text="get t/a\nget t/none\nput x t/x\nrm t/x\ncd t\ncd none\n")
+    lab.run("sftp", "h:t/a")
+    lab.run("sftp", "-r", "h:t/d", "tree")
+    lab.run("sftp", "h:t/none")
+    lab.run("sftp", "-b", "-", "h", text="pwd\nget none\npwd\n")
+    lab.run("sftp", "-q", "-D", lab.programs["sftp-server"], text="ls\n")
+    lab.files()
+
+
+def clean(line):
+    """What differs by its words or by its time alone, and not by what was done."""
+    line = re.sub(r"\b[A-Z][a-z]{2} [ 0-9]\d (\d\d:\d\d| \d{4})", "DATE", line)
+    line = re.sub(r"\r", "", line).replace(str(HOME) + "/", "")
+    failed = re.search(r"No such file|not found|Permission denied|not a regular file|no such user|Failure|same file|Not a dir", line)
+    if failed and not line.startswith("/"):
+        return "FAILED"
+    return re.sub(r"^(Entering .*)/$", r"\1", line)
+
+
+def transcript(programs):
+    lab = Lab(programs)
+    try:
+        copies(lab)
+        commands(lab)
+    finally:
+        lab.end()
+    lines = [clean(line) for line in lab.said]
+    # One program has a second line for the same failure.
+    return [line for at, line in enumerate(lines) if not (line == "FAILED" and at and lines[at - 1] == "FAILED") and not line.startswith("scp: failed to upload")]
+
+
+def main():
+    ours = Path(sys.argv[1]).resolve()
+    ours = {name: str(ours / name) for name in THEIRS}
+    shutil.rmtree(WORK, ignore_errors=True)
+    WORK.mkdir(parents=True)
+    Path("/run/sshd").mkdir(exist_ok=True)
+    if subprocess.run(["id", "una"], capture_output=True).returncode:
+        sh("useradd", "-m", "una")
+    sh("usermod", "-p", "*", "una")
+    for name in ("host", "key"):
+        sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", WORK / name)
+    (HOME / ".ssh").mkdir(mode=0o700, exist_ok=True)
+    shutil.copy(WORK / "key.pub", HOME / ".ssh/authorized_keys")
+    sh("chown", "-R", "una:", HOME)
+    kind, key, *_ = (WORK / "host.pub").read_text().split()
+    (WORK / "known").write_text(f"[127.0.0.1]:{PORT} {kind} {key}\n")
+    (WORK / "config").write_text(
+        f"Host h\n HostName 127.0.0.1\n Port {PORT}\n User una\n IdentityFile {WORK}/key\n IdentitiesOnly yes\n UserKnownHostsFile {WORK}/known\n"
+    )
+    (WORK / "sshd_config").write_text(f"Port {PORT}\nListenAddress 127.0.0.1\nHostKey {WORK}/host\nPidFile none\nPasswordAuthentication no\n")
+    first = transcript(THEIRS)
+    print(f"Debian's: {len(first)} lines")
+    different = False
+    for name, programs in [*((name, THEIRS | {name: ours[name]}) for name in THEIRS), ("all", ours)]:
+        lines = list(difflib.unified_diff(first, transcript(programs), "Debian's", f"ours: {name}", lineterm="", n=2))
+        print("\n".join(lines) if lines else f"ours: {name}: the same")
+        different |= bool(lines)
+    return different
+
+
+if __name__ == "__main__":
+    sys.exit(main())

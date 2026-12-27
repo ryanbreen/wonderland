@@ -2,12 +2,12 @@
 
 # ssh-keygen
 
-Make, show, change, and convert keys for SSH.
+Make, show, change, convert, and certify keys for SSH.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [30 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [32 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
-> **What's missing:** Making certificates, lists of revoked keys, signatures of files, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
+> **What's missing:** Lists of revoked keys, signatures of files, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -48,6 +48,15 @@ Give a key a new passphrase.
 ssh-keygen -p -f ~/.ssh/id_ed25519
 ```
 
+Give una a certificate for her key, for a week, with which she can log in as una on each server that trusts ca. Look at it, and give a server one for its key.
+
+```sh
+ssh-keygen -f ca -C 'the authority of example.com'
+ssh-keygen -s ca -I una@laptop -n una -V +1w id_ed25519.pub
+ssh-keygen -L -f id_ed25519-cert.pub
+ssh-keygen -s ca -I web -h -n web.example.com ssh_host_ed25519_key.pub
+```
+
 ## Usage
 
 ```
@@ -58,6 +67,9 @@ ssh-keygen -p [-f FILE] [-P OLD] [-N NEW] [-m FORM] [-a ROUNDS] [-Z CIPHER]
 ssh-keygen -c [-f FILE] [-P PASSPHRASE] [-C COMMENT] [-a ROUNDS] [-Z CIPHER]
 ssh-keygen -y | -B | -l [-v] [-E HASH] [-f FILE]
 ssh-keygen -e | -i [-m FORM] [-f FILE]
+ssh-keygen -s KEY -I ID [-hqU] [-n NAMES] [-V TIMES] [-z NUMBER] [-O LIMIT] [-t ALGORITHM]
+           [-P PASSPHRASE] FILE...
+ssh-keygen -L [-E HASH] [-f FILE]
 ssh-keygen -F HOST [-l] [-f FILE]
 ssh-keygen -R HOST [-f FILE]
 ssh-keygen -H [-f FILE]
@@ -146,6 +158,65 @@ These take the file of `-f`, or ask for one.
 - **`-O hashalg=HASH`**\
   Print only the record with this hash: sha1 or sha256.
 
+### Certificates
+
+A certificate is a public key that an authority has signed, which is a key itself. A server that trusts the authority, by TrustedUserCAKeys in [sshd\_config(5)](sshd_config.5.md) or a line with cert-authority in `authorized_keys`, lets in everyone who has a certificate of it. A client trusts each server that has one after a line with `@cert-authority` in `known_hosts`. So no server needs a list of keys, and no user is asked about a new server.
+
+- **`-s KEY`**\
+  Sign the public key of each FILE with the private KEY of an authority. The certificate of web.pub goes to web-cert.pub, where [ssh(1)](ssh.md) and [ssh-add(1)](ssh-add.md) look for it. A FILE that is a private key stands for its public one.
+
+- **`-I ID`**\
+  The name of the certificate, which servers write into their logs. `-s` needs it.
+
+- **`-n NAMES`**\
+  The users or the hosts that it is good for, with commas between them. [ssh(1)](ssh.md) and [sshd(8)](sshd.md) refuse a certificate without any, except where a line of `authorized_keys` names the authority.
+
+- **`-h`**\
+  Make a certificate for a host, and not for a user.
+
+- **`-V TIMES`**\
+  When it is good: START:END, or +TIME, which is from now on and for that long. It is good for ever otherwise. START and END can each be
+
+  - YYYYMMDD, YYYYMMDDHHMM, or YYYYMMDDHHMMSS, in the time of this computer, or in UTC with a Z at its end;
+  - `-TIME` or +TIME, before or after now, such as `-1h` or +4w2d, with s, m, h, d, and w;
+  - 0x and a hexadecimal number, the seconds since 1970;
+  - always as START, and forever as END.
+
+  A time in the summer is read as one of the winter: 20260701 in New York begins at 1:00 of that day. The original does so too. Z has no such doubt.
+
+- **`-z NUMBER`**\
+  The number of the certificate, which is 0 otherwise. With a + in front, each further FILE gets the next number.
+
+- **`-O LIMIT`**\
+  What the certificate allows. A user may do everything otherwise: open a terminal, and forward ports, the agent, and X11. Each `-O` changes that, from the first one to the last one:
+
+  - **`clear`**\
+    Allow nothing. What follows can allow some of it again.
+
+  - **`no-pty`**, **`no-port-forwarding`**, **`no-agent-forwarding`**, **`no-X11-forwarding`**, **`no-user-rc`**\
+    Allow no terminal, no forwarding of that kind, or no `~/.ssh/rc`. With permit in the place of no, allow it.
+
+  - **`force-command=COMMAND`**\
+    Run only this command.
+
+  - **`source-address=LIST`**\
+    Take the certificate only from these addresses and networks, such as 192.0.2.7,2001:db8::/32.
+
+  - **`verify-required`**, **`no-touch-required`**\
+    For security keys, which this ssh does not have.
+
+  - **`critical:NAME=VALUE`**, **`extension:NAME=VALUE`**\
+    Something else, with or without a value. A server that does not know NAME refuses the certificate for critical, and ignores extension.
+
+- **`-U`**\
+  The private KEY is in your agent (see [ssh-agent(1)](ssh-agent.md)), and KEY names the file of its public one.
+
+- **`-t ALGORITHM`**\
+  How a key of RSA signs: rsa-sha2-512, which is usual, or rsa-sha2-256.
+
+- **`-L`**\
+  Print what is in each certificate of a file, or of the standard input for `-f` `-`. A certificate whose signature is wrong is not shown.
+
 ### Known hosts
 
 These take `~/.ssh/known_hosts`, or the file of `-f`.
@@ -178,7 +249,7 @@ OpenSSH's own form needs one more program for a passphrase: bcrypt-pbkdf, from `
 
 ## Exit status
 
-0 when all went well. 1 when it could not be done, `-F` found nothing, or an option does not exist. 255 for an option that is not supported or has a wrong value, and for a key that cannot be read.
+0 when all went well. 1 when it could not be done, `-F` found nothing, or an option does not exist. 1 also when `-L` found no certificate. 255 for an option that is not supported or has a wrong value, and for a key that cannot be read.
 
 ## Environment
 
@@ -203,12 +274,12 @@ OpenSSH's own form needs one more program for a passphrase: bcrypt-pbkdf, from `
 
 This is missing. Each of these options ends ssh-keygen with an error that says so.
 
-- Certificates: making them (`-s`, with `-I`, `-h`, `-n`, `-U`, `-V`, and `-z`), and showing what is in one (`-L`).
 - Lists of revoked keys (`-k`, `-u`, and `-Q`).
-- Signatures of files (`-Y`, also with `-U`).
+- Signatures of files (`-Y`).
 - Primes for a key exchange (`-M`).
 - Keys in hardware: security keys (ed25519-sk, ecdsa-sk, `-K`, and `-w`), and tokens and smart cards (`-D`).
-- `-O` without `-r`.
+- `-O` without `-r` or `-s`, and `-U` without `-s`.
+- Certificates that are signed with SHA-1 (`-t` ssh-rsa). `-L` does not show them either, and nor does it show those of security keys.
 
 It differs from the original here:
 
@@ -217,6 +288,7 @@ It differs from the original here:
 - `-Z` none is refused, because it would write a key without its lock.
 - A comment with a line end is refused. The line after it in the `.pub` file could be another key. When a private key has such a comment already, `-y`, `-l`, and what else shows it print \\012 for the line end. The original prints the line end.
 - `-p` saves nothing when a question for the new passphrase gets no answer, and also when the standard input ends. Neither does a new key when you cancel the question, or when the standard input cannot be read. The original takes no answer for an empty passphrase then, and saves the key without a lock.
+- In a certificate, `-L` and `-s` print control characters as octal numbers, so that a name cannot look like another line. `-s` refuses the same critical: or extension: twice.
 - A new key, and `-A`, leave a file that came after ssh-keygen looked for it. The original writes over it. On a file system without locks, `-A` can still write over a key that another program puts in the place of an empty file at the same moment.
 - A locked file of PKCS8 takes 100,000 rounds of PBKDF2 and AES-256, and not 2,048 and AES-128.
 - `-A` ends with status 255 when it could not write a key, and `-r` with a hash or an option that it does not know. The original ends with 0.

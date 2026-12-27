@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "program": "scp",
+  "binary": "scp",
+  "cases": [
+    {
+      "id": "here",
+      "argv": [
+        "-r",
+        "-p",
+        "from/deep",
+        "./-a:b",
+        "to"
+      ],
+      "source": "gnu",
+      "fixture": "folder",
+      "tree": [
+        "to"
+      ]
+    }
+  ]
+}

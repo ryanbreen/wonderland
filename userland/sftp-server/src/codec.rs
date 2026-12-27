@@ -70,6 +70,79 @@ pub(super) enum Extension<'a> {
     /// The names of users and of groups, whose numbers stand one after the other.
     Names(&'a [u8], &'a [u8]),
 }
+/// The requests as -P and -p name them, and whether each changes something. An open does with
+/// the flags for it alone.
+pub(super) const REQUESTS: [(&str, bool); 29] = [
+    ("open", false),
+    ("close", false),
+    ("read", false),
+    ("write", true),
+    ("lstat", false),
+    ("fstat", false),
+    ("setstat", true),
+    ("fsetstat", true),
+    ("opendir", false),
+    ("readdir", false),
+    ("remove", true),
+    ("mkdir", true),
+    ("rmdir", true),
+    ("realpath", false),
+    ("stat", false),
+    ("rename", true),
+    ("readlink", false),
+    ("symlink", true),
+    ("posix-rename", true),
+    ("statvfs", false),
+    ("fstatvfs", false),
+    ("hardlink", true),
+    ("fsync", true),
+    ("lsetstat", true),
+    ("limits", false),
+    ("expand-path", false),
+    ("copy-data", true),
+    ("home-directory", false),
+    ("users-groups-by-id", false),
+];
+impl Request<'_> {
+    /// Its name, and whether it changes something. Nothing for one that is not known.
+    pub(super) fn name(&self) -> Option<(&'static str, bool)> {
+        let at = match self {
+            Self::Open(_, flags, _) => return Some(("open", flags & WRITE != 0)),
+            Self::Close(_) => 1,
+            Self::Read(..) => 2,
+            Self::Write(..) => 3,
+            Self::Stat(_, false) => 4,
+            Self::Fstat(_) => 5,
+            Self::Setstat(..) => 6,
+            Self::Fsetstat(..) => 7,
+            Self::Opendir(_) => 8,
+            Self::Readdir(_) => 9,
+            Self::Remove(_) => 10,
+            Self::Mkdir(..) => 11,
+            Self::Rmdir(_) => 12,
+            Self::Realpath(_) => 13,
+            Self::Stat(_, true) => 14,
+            Self::Rename(..) => 15,
+            Self::Readlink(_) => 16,
+            Self::Symlink(..) => 17,
+            Self::More(more) => match more {
+                Extension::Replace(..) => 18,
+                Extension::Space(_) => 19,
+                Extension::SpaceOf(_) => 20,
+                Extension::Hardlink(..) => 21,
+                Extension::Sync(_) => 22,
+                Extension::Setlink(..) => 23,
+                Extension::Limits => 24,
+                Extension::Expand(_) => 25,
+                Extension::Copy(..) => 26,
+                Extension::Home(_) => 27,
+                Extension::Names(..) => 28,
+            },
+            Self::Unsupported => return None,
+        };
+        Some(REQUESTS[at])
+    }
+}
 /// Their names and versions.
 const EXTENSIONS: [(&str, &str); 11] = [
     ("posix-rename@openssh.com", "1"),
@@ -120,6 +193,19 @@ pub(super) enum Status {
     Failure = 4,
     BadMessage = 5,
     Unsupported = 8,
+}
+impl Status {
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Ok => "Success",
+            Self::Eof => "End of file",
+            Self::NoSuchFile => "No such file",
+            Self::PermissionDenied => "Permission denied",
+            Self::Failure => "Failure",
+            Self::BadMessage => "Bad message",
+            Self::Unsupported => "Operation unsupported",
+        }
+    }
 }
 
 pub(super) struct Name {
@@ -173,7 +259,8 @@ fn write_frame(stream: &mut impl Write, mut frame: Vec<u8>) -> io::Result<()> {
     stream.flush()
 }
 
-pub(super) fn negotiate(stream: &mut (impl Read + Write), frame: &[u8]) -> io::Result<()> {
+/// The version in the client's INIT.
+pub(super) fn version(frame: &[u8]) -> io::Result<u32> {
     let offer = || {
         let (&1, mut fields) = frame.split_first()? else {
             return None;
@@ -183,12 +270,23 @@ pub(super) fn negotiate(stream: &mut (impl Read + Write), frame: &[u8]) -> io::R
             fields.string()?;
             fields.string()?;
         }
-        (version >= VERSION).then_some(())
+        (version >= VERSION).then_some(version)
     };
-    offer().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "expected SFTP v3 INIT"))?;
+    offer().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "expected SFTP v3 INIT"))
+}
+/// Answer it with the extensions that the client may use.
+pub(super) fn negotiate(
+    stream: &mut impl Write,
+    may: impl Fn(&str, bool) -> bool,
+) -> io::Result<()> {
     let mut version = vec![0, 0, 0, 0, 2];
     put_u32(&mut version, VERSION);
     for (name, value) in EXTENSIONS {
+        let own = name.split('@').next();
+        let request = REQUESTS.iter().find(|(known, _)| Some(*known) == own);
+        if !request.is_some_and(|(known, writes)| may(known, *writes)) {
+            continue;
+        }
         put_string(&mut version, name.as_bytes());
         put_string(&mut version, value.as_bytes());
     }
@@ -372,17 +470,8 @@ impl Reply {
         put_u32(&mut body, id);
         match self {
             Self::Status(status) => {
-                let message: &[u8] = match status {
-                    Status::Ok => b"Success",
-                    Status::Eof => b"End of file",
-                    Status::NoSuchFile => b"No such file",
-                    Status::PermissionDenied => b"Permission denied",
-                    Status::Failure => b"Failure",
-                    Status::BadMessage => b"Bad message",
-                    Status::Unsupported => b"Operation unsupported",
-                };
                 put_u32(&mut body, *status as u32);
-                put_string(&mut body, message);
+                put_string(&mut body, status.text().as_bytes());
                 put_string(&mut body, b"");
             }
             Self::Missing(why) => {

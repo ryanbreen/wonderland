@@ -36,6 +36,39 @@
       "fixture": "keys"
     },
     {
+      "id": "certificates",
+      "argv": [
+        "-L",
+        "-f",
+        "certificates"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "certify",
+      "argv": [
+        "-s",
+        "ed",
+        "-I",
+        "web 7",
+        "-n",
+        "una,root",
+        "-z",
+        "+7",
+        "-V",
+        "20260101Z:20270201120000Z",
+        "-O",
+        "no-pty",
+        "-O",
+        "force-command=ls -l",
+        "rsa.pub",
+        "ec.pub"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
       "id": "print-babble",
       "argv": [
         "-B",

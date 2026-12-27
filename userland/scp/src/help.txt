@@ -1,0 +1,28 @@
+Usage: scp [OPTION...] SOURCE... TARGET
+Copy files between this computer and others, over SSH. A SOURCE and the TARGET are paths on
+this computer, or [USER@]HOST:[PATH], or scp://[USER@]HOST[:PORT][/PATH]. A PATH begins in
+the user's home folder. In that of a SOURCE, *, ?, and [ ] are a pattern, and a \ takes
+such a meaning away. A path of this computer with a : in it needs a / in front, as in ./a:b
+
+  -r            copy folders with all that is in them, and follow symbolic links
+  -p            keep times and rights
+  -q            show no progress and no messages of ssh
+  -l LIMIT      copy no faster than LIMIT kilobits a second
+  -3            copy between two other computers by way of this one, which is the default
+  -P PORT       the port of the server
+  -i FILE       log in with the private key in FILE
+  -J HOST       go by way of HOST, or of several with commas between them
+  -o OPTION     an option of ssh_config, such as -oConnectTimeout=5
+  -F FILE       read this file in place of the user's ssh_config
+  -c CIPHER     the cipher
+  -C            compress
+  -B            ask for no password and no passphrase
+  -4, -6        use IPv4 only, or IPv6 only
+  -A            lend the server the agent
+  -v            say more of what ssh does
+  -S PROGRAM    run PROGRAM in place of ssh
+  -D COMMAND    talk to a server that COMMAND starts on this computer
+  -X NAME=VALUE buffer=SIZE bytes of a request, or nrequests=NUMBER of them on their way
+  -s, -T        accepted: SFTP is all that scp speaks, and names are always checked
+      --help     display this help and exit
+      --version  output version information and exit

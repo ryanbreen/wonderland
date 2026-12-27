@@ -37,6 +37,63 @@ pub struct Certificate<'a> {
     signature: &'a [u8],
 }
 impl<'a> Certificate<'a> {
+    /// One that this authority is still to sign: for a key, for ever, and without a name.
+    pub fn new(key: &[u8], authority: &'a [u8]) -> Self {
+        Self {
+            key: key.to_vec(),
+            serial: 0,
+            host: false,
+            user: true,
+            id: b"",
+            principals: Vec::new(),
+            after: 0,
+            before: u64::MAX,
+            limits: Vec::new(),
+            extensions: Vec::new(),
+            authority,
+            signed: b"",
+            signature: b"",
+        }
+    }
+    /// The bytes of a new certificate, which `sign` makes the signature of. No other one has the
+    /// same `nonce`, so that nobody can prepare for what gets signed.
+    pub fn write(
+        &self,
+        nonce: &[u8; 32],
+        sign: impl FnOnce(&[u8]) -> Result<Vec<u8>>,
+    ) -> Result<Vec<u8>> {
+        let mut key = Fields(&self.key);
+        let name = key.string()?;
+        let mut out = Vec::new();
+        out.string(&[name, MARK.as_bytes()].concat());
+        out.string(nonce);
+        out.extend(key.0);
+        out.long(self.serial);
+        out.number(if self.host { HOST } else { USER });
+        out.string(self.id);
+        let mut names = Vec::new();
+        self.principals.iter().for_each(|name| names.string(name));
+        out.string(&names);
+        out.long(self.after);
+        out.long(self.before);
+        for settings in [&self.limits, &self.extensions] {
+            // They stand in the order of their names.
+            let mut settings = settings.clone();
+            settings.sort_unstable();
+            let mut own = Vec::new();
+            for (name, data) in settings {
+                own.string(name);
+                own.string(data);
+            }
+            out.string(&own);
+        }
+        // Reserved.
+        out.string(b"");
+        out.string(self.authority);
+        let signature = sign(&out)?;
+        out.string(&signature);
+        Ok(out)
+    }
     /// Whether these bytes begin like a certificate of a kind that is known here.
     pub fn is(bytes: &[u8]) -> bool {
         Fields(bytes)
@@ -93,10 +150,14 @@ impl<'a> Certificate<'a> {
     pub fn names(&self, name: &[u8]) -> bool {
         self.principals.contains(&name)
     }
+    /// The algorithm that the signature names, whether it is good or not.
+    pub fn named(&self) -> &'a [u8] {
+        Fields(self.signature).string().unwrap_or_default()
+    }
     /// The algorithm of the authority's signature, when that signature is good. An authority that
     /// is a certificate itself has none.
     pub fn algorithm(&self) -> Option<&'a [u8]> {
-        let algorithm = Fields(self.signature).string().ok()?;
+        let algorithm = self.named();
         host::check(self.authority, algorithm, self.signed, self.signature).ok()?;
         Some(algorithm)
     }

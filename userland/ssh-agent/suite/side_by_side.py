@@ -160,14 +160,20 @@ def sessions(lab):
     for kind, options in kinds:
         lab.run("ssh-keygen", "-q", "-t", kind, *options, "-N", "", "-C", kind, "-f", kind)
     lab.run("ssh-keygen", "-q", "-t", "ed25519", "-N", "sesame", "-C", "sealed", "-f", "sealed")
-    for name in ("ca", "certified"):
+    for name in ("ca", "certified", "early", "nobody", "distant"):
         lab.run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", name)
-    sh(THEIRS["ssh-keygen"], "-q", "-s", "ca", "-I", "una", "-n", "una", "certified.pub")
+    names = ("-n", "root,una")
+    for name, *more in (("certified", *names, "-V", "-1h:+1h", "-O", "force-command=echo by certificate"), ("early", *names, "-V", "+1h:+2h"), ("nobody",),
+                        ("distant", *names, "-O", "clear", "-O", "source-address=192.0.2.0/24")):
+        lab.run("ssh-keygen", "-q", "-s", "ca", "-I", name, *more, name + ".pub")
+    lab.run("ssh-keygen", "-s", "ca", "-I", "web", "-h", "-n", "web.example.com", "-z", "+7", "etc/ssh/ssh_host_ed25519_key.pub", "etc/ssh/ssh_host_rsa_key.pub")
+    lab.run("ssh-keygen", "-L", "-f", "distant-cert.pub", TZ="UTC")
     allowed = Path("/home/una/.ssh/authorized_keys")
     allowed.write_text("".join(Path(name + ".pub").read_text() for name in ("ed25519", "ecdsa", "rsa", "sealed")))
-    config = ["Port " + str(PORT), "ListenAddress 127.0.0.1", "UsePAM no", "PidFile none", "PasswordAuthentication no", "PrintMotd no",
+    config = ["Port " + str(PORT), "ListenAddress 127.0.0.1", "UsePAM no", "PidFile none", "PasswordAuthentication no", "KbdInteractiveAuthentication no", "PrintMotd no",
               "PrintLastLog no", "PerSourcePenalties no", f"TrustedUserCAKeys {HOME}/ca.pub", "StrictModes yes"]
     config += [f"HostKey {HOME}/etc/ssh/ssh_host_{kind}_key" for kind, _ in kinds]
+    config += [f"HostCertificate {HOME}/etc/ssh/ssh_host_ed25519_key-cert.pub"]
     Path("sshd_config").write_text("\n".join(config) + "\n")
     server = subprocess.Popen([lab.programs["sshd"], "-D", "-f", HOME / "sshd_config"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -196,6 +202,17 @@ def sessions(lab):
         Path("ask").write_text("#!/bin/sh\necho sesame\n")
         Path("ask").chmod(0o755)
         lab.run("ssh", *base[:-2], *known, "-i", "sealed", "127.0.0.1", "echo in", SSH_ASKPASS=str(HOME / "ask"), SSH_ASKPASS_REQUIRE="force")
+        for name in ("certified", "early", "nobody", "distant"):
+            lab.run("ssh", *base, *known, "-i", name, "127.0.0.1", "echo in")
+        Path("known-ca").write_text("@cert-authority *.example.com " + Path("ca.pub").read_text())
+        authority = ("-o", "UserKnownHostsFile=known-ca", "-o", "StrictHostKeyChecking=yes", "-i", "rsa")
+        for name in ("web", "mail"):
+            lab.run("ssh", *base, *authority, "-o", f"HostKeyAlias={name}.example.com", "127.0.0.1", "echo in")
+        Path("ask").write_text('#!/bin/sh\ncase "$1" in Add*) echo "$1" >&2; echo yes ;; *) echo sesame ;; esac\n')
+        script = "ssh " + " ".join(map(str, (*base[:-2], *known))) + " -i sealed -o AddKeysToAgent={} 127.0.0.1 'echo in' && ssh-add -l; ssh-add -q -D"
+        for wish in ("yes", "ask", "1", "'confirm 1m'", "no"):
+            lab.run("ssh-agent", "sh", "-c", script.format(wish).replace("&&", "&& sleep 1.1 &&" if wish == "1" else "&&"), PATH=f"{HOME}/bin:/usr/local/bin:/usr/bin:/bin",
+                    SSH_ASKPASS=str(HOME / "ask"), SSH_ASKPASS_REQUIRE="force")
         lab.run("ssh-keygen", "-R", f"[127.0.0.1]:{PORT}", "-f", "known-ed25519")
         lab.run("ssh", *base, *known, "-i", "rsa", "127.0.0.1", "echo in")
     finally:

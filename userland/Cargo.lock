@@ -728,6 +728,7 @@ dependencies = [
  "sadc",
  "sadf",
  "sar",
+ "scp",
  "script",
  "scriptlive",
  "scriptreplay",
@@ -747,6 +748,8 @@ dependencies = [
  "setterm",
  "setvtrgb",
  "sfdisk",
+ "sftp",
+ "sftp-server",
  "sg",
  "sha1sum",
  "sha224sum",
@@ -1729,6 +1732,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-sftp"
+version = "0.1.0"
+dependencies = [
+ "bu-collate",
+ "bu-diag",
+ "bu-glob",
+ "bu-ssh",
+ "bu-sys",
+ "bu-time",
+ "bu-utmp",
+]
+
+[[package]]
 name = "bu-shadow"
 version = "0.1.0"
 dependencies = [
@@ -2316,6 +2332,7 @@ dependencies = [
  "sadc",
  "sadf",
  "sar",
+ "scp",
  "script",
  "scriptlive",
  "scriptreplay",
@@ -2335,6 +2352,8 @@ dependencies = [
  "setterm",
  "setvtrgb",
  "sfdisk",
+ "sftp",
+ "sftp-server",
  "sg",
  "sha1sum",
  "sha224sum",
@@ -6269,6 +6288,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "scp"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-glob",
+ "bu-sftp",
+ "bu-ssh",
+ "bu-sys",
+]
+
+[[package]]
 name = "script"
 version = "0.1.5"
 dependencies = [
@@ -6462,6 +6492,31 @@ dependencies = [
  "bu-probe",
  "bu-sys",
  "bu-uuid",
+]
+
+[[package]]
+name = "sftp"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-glob",
+ "bu-sftp",
+ "bu-ssh",
+ "bu-sys",
+ "bu-utmp",
+]
+
+[[package]]
+name = "sftp-server"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-sftp",
+ "bu-ssh",
+ "bu-sys",
+ "bu-syslog",
+ "bu-time",
+ "bu-utmp",
 ]
 
 [[package]]
@@ -6721,6 +6776,8 @@ dependencies = [
  "bu-diag",
  "bu-ssh",
  "bu-sys",
+ "bu-time",
+ "bu-utmp",
 ]
 
 [[package]]
@@ -6737,6 +6794,7 @@ dependencies = [
  "bu-time",
  "bu-utmp",
  "libbreenix",
+ "sftp-server",
 ]
 
 [[package]]

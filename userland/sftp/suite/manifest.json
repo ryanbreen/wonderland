@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "program": "sftp",
+  "binary": "sftp",
+  "cases": [
+    {
+      "id": "no-batch",
+      "argv": [
+        "-b",
+        "none",
+        "web"
+      ],
+      "source": "gnu"
+    }
+  ]
+}

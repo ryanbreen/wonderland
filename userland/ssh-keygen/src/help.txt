@@ -1,5 +1,6 @@
 Usage: ssh-keygen [OPTION...]
-Make a key for SSH, or show, change, or convert one, or look after known hosts.
+Make a key for SSH, show, change, convert, or certify one, or look after known
+hosts.
 Without another task, this makes a key, and asks where to and for a passphrase.
 
 New keys:
@@ -27,6 +28,19 @@ A key that is there, in the file of -f:
   -i            read a public key in the form of -m
   -r HOST       print its records for DNS; with -g, in the general form
   -O hashalg=HASH   the one hash of these records: sha1 or sha256
+
+Certificates:
+  -s KEY        sign the public key of each FILE with the KEY of an authority
+  -I ID         the name of the certificate, for the logs of servers
+  -n NAMES      the users or hosts that it is for, with commas between them
+  -h            make it for a host, and not for a user
+  -V TIMES      when it is good: START:END, or +TIME from now on, such as +1w
+  -z NUMBER     its number; with a + in front, each further FILE gets the next
+  -O LIMIT      what it allows: clear, no-pty, no-port-forwarding,
+                force-command=COMMAND, source-address=LIST, and more
+  -U            the private KEY is in ssh-agent
+  -t ALGORITHM  how a key of RSA signs: rsa-sha2-512 or rsa-sha2-256
+  -L            print what is in the certificates of a file
 
 Known hosts, in ~/.ssh/known_hosts or in the file of -f:
   -F HOST       print the lines of a host; with -l, the fingerprints

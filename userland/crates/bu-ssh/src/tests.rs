@@ -72,11 +72,15 @@ fn enter<S: Read + Write>(stream: S, offer: Offer) -> Session<S> {
     login.password(b"secret").unwrap();
     login.enter().unwrap()
 }
-fn whole<S: Read + Write>(sftp: &mut sftp::Sftp<S>, path: &[u8], size: Option<u64>) -> Vec<u8> {
+fn whole<S: Read + Write>(
+    sftp: &mut sftp::Sftp<Session<S>>,
+    path: &[u8],
+    size: Option<u64>,
+) -> Vec<u8> {
     part(sftp, path, 0, size)
 }
 fn part<S: Read + Write>(
-    sftp: &mut sftp::Sftp<S>,
+    sftp: &mut sftp::Sftp<Session<S>>,
     path: &[u8],
     from: u64,
     size: Option<u64>,

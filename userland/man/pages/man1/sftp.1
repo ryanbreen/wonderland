@@ -1,0 +1,247 @@
+.TH SFTP 1 "December 2026" "Wonderland"
+.SH NAME
+sftp \- copy and manage files on another computer
+.SH SYNOPSIS
+.B sftp
+.RB [ \-46AaCfNpqrv ]
+.RB [ \-B " SIZE" ]
+.RB [ \-b " FILE" ]
+.RB [ \-c " CIPHER" ]
+.RB [ \-D " COMMAND" ]
+.br
+.RB "     [" \-F " FILE]"
+.RB [ \-i " FILE" ]
+.RB [ \-J " HOST" ]
+.RB [ \-l " LIMIT" ]
+.RB [ \-o " OPTION" ]
+.br
+.RB "     [" \-P " PORT]"
+.RB [ \-R " NUMBER" ]
+.RB [ \-S " PROGRAM" ]
+.RB [ \-s " NAME" ]
+.br
+.RB "     [" \-X " NAME=VALUE] DESTINATION [TARGET]"
+.SH DESCRIPTION
+sftp copies files to and from another computer over SSH, and lists, renames, and removes files there. It starts ssh(1), which reads its configuration, logs in, and asks for
+passwords and new host keys as it always does.
+.PP
+DESTINATION is [USER@]HOST[:PATH] or sftp://[USER@]HOST[:PORT][/PATH]. An IPv6 address stands in [ ]. A PATH begins in the user's home folder, unless it begins with a slash.
+In an sftp:// address, that takes two slashes, and % with two digits stands for a byte.
+.IP \(bu 2
+Without a PATH, sftp reads commands. At a terminal it shows a prompt for each one.
+.IP \(bu 2
+With the PATH of a folder, it does the same, and begins there.
+.IP \(bu 2
+With the PATH of a file, or a pattern for several, it copies them to TARGET or to the current folder, and ends.
+.SH OPTIONS
+.TP
+.BI \-b " FILE"
+Read commands from FILE, or from standard input for \-, and ask no questions. sftp ends when a command fails, unless a \- is in front of it. An @ in front of a command keeps it from being shown.
+.TP
+.B \-r
+Copy folders with all that is in them. Symbolic links in them are left out.
+.TP
+.B \-p
+Keep times and rights. Without it, a file that is there keeps its own. A new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
+.TP
+.B \-a
+Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. A copy that broke off leaves nothing of an older file behind it, unless an error said that the file at the server can be a mix. Remove such a file first.
+.TP
+.B \-f
+Have each copy on the disk before the next one begins. A server has to support that for copies that go there.
+.TP
+.BI \-l " LIMIT"
+Copy no faster than LIMIT kilobits a second.
+.TP
+.B \-q
+Show no progress, and no messages of ssh.
+.TP
+.B \-N
+Show progress and the messages of sftp with \-b and \-q too, whichever comes first. With \-q, ssh stays silent all the same.
+.TP
+.B \-2
+This changes nothing: SSH has only its second version now, and \-1 is an error.
+.TP
+.BI \-P " PORT"
+The port of the server.
+.TP
+.BI \-i " FILE"
+Log in with the private key in FILE.
+.TP
+.BI \-J " HOST"
+Go by way of HOST, or of several with commas between them.
+.TP
+.BI \-o " OPTION"
+An option of ssh_config(5), such as \-oConnectTimeout=5.
+.TP
+.BI \-F " FILE"
+Read FILE in place of the user's ssh_config.
+.TP
+.BI \-c " CIPHER"
+The cipher.
+.TP
+.B \-C
+Compress what goes over the network.
+.TP
+.BR \-4 ", " \-6
+Use IPv4 only, or IPv6 only.
+.TP
+.B \-A
+Lend the server the agent of ssh\-agent(1).
+.TP
+.B \-v
+Say more of what ssh does. \-vv and \-vvv say still more.
+.TP
+.BI \-B " SIZE"
+Read and write SIZE bytes in one request, at most 524288, and never more than the server says that it takes. Without it, this is what the server says, up to 255 KiB, or else 32 KiB. A low \-l makes it smaller.
+.TP
+.BI \-R " NUMBER"
+Have at most NUMBER requests on their way, up to 1024. Without it, there are 32 large ones or 128 small ones.
+.TP
+.BI \-X " NAME=VALUE"
+buffer=SIZE is the same as \-B, and nrequests=NUMBER is the same as \-R.
+.TP
+.BI \-S " PROGRAM"
+Run PROGRAM in place of ssh, with the same options.
+.TP
+.BI \-s " NAME"
+The subsystem to ask the server for, in place of sftp. A NAME with a slash is the path of a program there.
+.TP
+.BI \-D " COMMAND"
+Talk to a server that COMMAND starts on this computer, such as sftp\-server(8), without a network.
+.TP
+.B \-\-help
+Show a summary of the options.
+.TP
+.B \-\-version
+Show the version.
+.SH COMMANDS
+Blanks separate the words of a command. A word with blanks in it needs quotes, or a \e in front of each. In the paths of chgrp, chmod, chown, get, ls, put, and rm, a *, a ?, and [ ] are
+a pattern, unless they are quoted. A # begins a comment. Remote paths begin in the folder that cd chose, and local ones in that of lcd.
+.TP
+.BR ls " [" \-1afhlnrSt "] [PATH]"
+List a folder, or the files that a pattern names. \-l shows rights, owners, sizes, and times. \-n shows the numbers of owners, \-h short sizes, \-a hidden files too, and \-1 one name on a line.
+\-t sorts by time, \-S by size, and \-f not at all. \-r turns the order around.
+.TP
+.BR get " [" \-afpR "] REMOTE [LOCAL]"
+Copy files here. When REMOTE is a pattern for several files, LOCAL has to be a folder. \-a, \-f, and \-p mean the same as the options above, and \-R and \-r copy folders.
+.TP
+.BR put " [" \-afpR "] LOCAL [REMOTE]"
+Copy files there, in the same way.
+.TP
+.BR mget ", " mput
+The same as get and put.
+.TP
+.BR reget ", " reput
+The same as get \-a and put \-a. A reput of a file that is not there yet copies all of it. It fails when the server does not tell the size of the one that is there.
+.TP
+.BR cd " [PATH], " lcd " [PATH]"
+Go to another folder there or here. Without PATH, that is the one where the session began, or your home folder.
+.TP
+.BR pwd ", " lpwd
+Show the current folder there or here.
+.TP
+.BR mkdir " PATH, " lmkdir " PATH, " rmdir " PATH"
+Make a folder there or here, or remove an empty one there.
+.TP
+.BR rm " PATH"
+Remove files.
+.TP
+.BR rename " OLD NEW"
+Give a file another name. Most servers replace a file that has it already.
+.TP
+.BR ln " [" \-s "] OLD NEW, " symlink " OLD NEW"
+Give a file a second name, or with \-s, and with symlink, make a symbolic link.
+.TP
+.BR cp " OLD NEW, " copy " OLD NEW"
+Copy a file at the server, if it supports that.
+.TP
+.BR chmod " [" \-h "] MODE PATH, " chown " [" \-h "] NUMBER PATH, " chgrp " [" \-h "] NUMBER PATH"
+Change the rights, in octal, or the owner or the group, by number. \-h changes a symbolic link itself.
+.TP
+.BR df " [" \-hi "] [PATH]"
+Show the space of a file system. \-h shows short sizes, and \-i counts files.
+.TP
+.BR lls " [PATH], " lumask " MASK, " ! "[COMMAND]"
+Run ls here, set the rights that new files do not get here, and run COMMAND or a shell here.
+.TP
+.B progress
+Show progress, or stop it.
+.TP
+.BR version ", " help ", " ?
+Show the version of the protocol, or the list of commands.
+.TP
+.BR bye ", " exit ", " quit
+End the session. The end of the input does the same.
+.PP
+^C ends the copy or the list that is going on, and what came of it stays. The session goes on. ^\e ends sftp, such as when a server answers no more.
+.SH EXIT STATUS
+0 when all went well. 1 when a file could not be copied, or with \-b when a command failed. 255 when the server could not be reached or the connection broke, and for a wrong value of an option, but for \-l. An unknown option and a wrong \-l are 1.
+In a session without \-b, a command that failed does not change the status.
+.SH EXAMPLES
+Look around on a server, and fetch a file.
+.EX
+sftp una@web.example.com
+sftp> ls \-l photos
+sftp> get "photos/a day at sea.jpg"
+sftp> bye
+.EE
+.PP
+Fetch one file or a folder, without a session.
+.EX
+sftp web.example.com:notes.txt
+sftp \-r web.example.com:photos backup
+.EE
+.PP
+Send a report every night, and find out when that fails.
+.EX
+printf 'cd reports\enput today.csv\en' | sftp \-b \- web.example.com
+.EE
+.PP
+Go on with a large file after the connection broke.
+.EX
+sftp \-a web.example.com:disk.img
+.EE
+.SH LIMITS
+The prompt has no history, and no names are completed with the Tab key: the terminal's own keys edit the line.
+A folder with more than about two million files is an error, so that a server without an end does not fill the memory.
+.PP
+It differs from the original here:
+.IP \(bu 2
+A command with more paths than it takes is an error, and does nothing. The original ignores the rest: get and put write over the second path, and chmod, rm, mkdir, and cd act on the first. ls lists only its first path, as in the original.
+.IP \(bu 2
+ls {a,b} finds nothing. The original lists both files.
+.IP \(bu 2
+put refuses a pipe with a name at once. The original waits until someone writes to it.
+.IP \(bu 2
+ls \-n shows the numbers of owners. The original shows names when the server sends them.
+.IP \(bu 2
+A put or a get of a file onto itself, as with a server on this computer, leaves it as it is. The original leaves an empty file.
+.IP \(bu 2
+A copy to a file of a server whose length cannot be set, such as the device /dev/null, is an error, unless the server tells the size of the copy for it. The original does not look.
+.IP \(bu 2
+Without \-p, a folder that is there already keeps its rights, and a new one gets those of the source less umask, there as here. The original gives it the rights of the source in some cases, past umask, so that others could then get into a folder that was private.
+.IP \(bu 2
+\-p gives folders the exact rights too. The original leaves out those that umask takes, and changes no folder here that it can write to.
+.IP \(bu 2
+A folder that a pattern has to go through and that cannot be read is an error, and what other folders have is copied all the same. The original shows it, and goes on as if nothing was missing.
+.IP \(bu 2
+\-B with more than the server takes is lowered to that. With a put, the original ends then, and leaves an empty file. \-B above 524288 and \-R above 1024 are errors. The original takes more for a get.
+.IP \(bu 2
+reput copies a file that is not there yet. The original fails.
+.IP \(bu 2
+cd without a PATH goes to where the session began. ^C ends a copy at once, where the original first waits for what is on its way.
+.IP \(bu 2
+A server that names a file ../x, or with a slash in it, gets an error, and nothing is written.
+.IP \(bu 2
+get \-r x/.. and put \-r x/.. copy what is in that folder into the target. The original writes into the folder above the target.
+.IP \(bu 2
+Some errors have other words.
+.PP
+What ssh(1) lacks is missing here too.
+.SH SECURITY
+This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has only the first part of the new one, and is empty if nothing arrived. If the connection to the server breaks, or a signal ends sftp, a file there can keep the rest of the old one behind that part. An error says so. Remove such a file before you go on with \-a.
+.SH SEE ALSO
+scp(1), ssh(1), ssh_config(5), sftp\-server(8), sshd(8)
+.PP
+The protocol is that of draft\-ietf\-secsh\-filexfer\-02.

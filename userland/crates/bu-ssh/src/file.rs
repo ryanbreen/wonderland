@@ -23,18 +23,19 @@ pub fn beside(file: &Path, more: &str) -> PathBuf {
 /// A public key, and its comment if the file has one.
 pub type Public = (Vec<u8>, Option<Vec<u8>>);
 /// The public key that goes with the name of a file: the one in the file .pub beside it, the one
-/// in it, or the public half of the private key in it.
+/// in it, or the public half of the private key in it. A key that is cut off is none.
 pub fn public(file: &Path) -> io::Result<Option<Public>> {
+    let whole = |own: &Public| key::is_whole(&own.0);
     let first = |text: &[u8]| {
         let (key, comment) = key::lines(text).find_map(key::entry)?;
-        Some((key, Some(comment.to_vec())))
+        Some((key, Some(comment.to_vec()))).filter(whole)
     };
     let own = fs::read(beside(file, ".pub")).ok();
     if let Some(found) = own.and_then(|text| first(&text)) {
         return Ok(Some(found));
     }
     let mut text = fs::read(file)?;
-    let found = first(&text).or_else(|| half(&text));
+    let found = first(&text).or_else(|| half(&text).filter(whole));
     bu_sys::wipe(&mut text);
     Ok(found)
 }

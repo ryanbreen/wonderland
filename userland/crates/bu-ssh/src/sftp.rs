@@ -9,6 +9,7 @@ use std::{
     collections::{HashMap, VecDeque},
     fmt,
     io::{Read, Write},
+    ops::Range,
 };
 
 pub(crate) mod number {
@@ -22,6 +23,7 @@ pub(crate) mod number {
     pub(crate) const LSTAT: u8 = 7;
     pub(crate) const FSTAT: u8 = 8;
     pub(crate) const SETSTAT: u8 = 9;
+    pub(crate) const FSETSTAT: u8 = 10;
     pub(crate) const OPENDIR: u8 = 11;
     pub(crate) const READDIR: u8 = 12;
     pub(crate) const REMOVE: u8 = 13;
@@ -54,9 +56,46 @@ pub const EMPTIES: u32 = 16;
 const END: u32 = 1;
 pub const MISSING: u32 = 2;
 
-/// An extension that servers name, and the numbers that they answer with, called as
-/// POSIX has them for statvfs().
-const SPACE: &[u8] = b"statvfs@openssh.com";
+/// What a server can do beyond version 3, if it says so. The fields and answers are those of
+/// `sftp-server/src/codec.rs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Extra {
+    /// Rename to a name that is taken.
+    Replace,
+    /// Tell about file systems.
+    Space,
+    Hardlink,
+    /// Put an open file on the disk.
+    Sync,
+    /// Set attributes of a link itself.
+    Setlink,
+    /// Tell how much a request can have.
+    Limits,
+    /// Find the home folder that ~ or ~NAME stands for.
+    Expand,
+    /// Copy between two of its files.
+    Copy,
+    /// Tell the names of users and groups.
+    Names,
+}
+impl Extra {
+    /// Its name and version.
+    pub fn name(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Replace => ("posix-rename@openssh.com", "1"),
+            Self::Space => ("statvfs@openssh.com", "2"),
+            Self::Hardlink => ("hardlink@openssh.com", "1"),
+            Self::Sync => ("fsync@openssh.com", "1"),
+            Self::Setlink => ("lsetstat@openssh.com", "1"),
+            Self::Limits => ("limits@openssh.com", "1"),
+            Self::Expand => ("expand-path@openssh.com", "1"),
+            Self::Copy => ("copy-data", "1"),
+            Self::Names => ("users-groups-by-id@openssh.com", "1"),
+        }
+    }
+}
+/// The numbers that servers answer with about a file system, called as POSIX has them for
+/// statvfs().
 pub const SPACES: [&str; 11] = [
     "f_bsize",
     "f_frsize",
@@ -71,14 +110,56 @@ pub const SPACES: [&str; 11] = [
     "f_namemax",
 ];
 
-/// What one request reads or writes. Each server has to take this much.
-const PIECE: usize = 32 << 10;
-/// How many requests can be on their way.
-const AHEAD: usize = 128;
 /// The most that a message can have.
 const MOST: usize = 1 << 20;
-/// The most that answers ahead of their turn can have together.
-const EARLY: usize = 2 * AHEAD * PIECE;
+
+/// How much is on its way at once.
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+    /// What one request reads or writes, below 1 MB.
+    pub piece: usize,
+    /// How many requests can be on their way.
+    pub ahead: usize,
+}
+impl Default for Pace {
+    /// Each server has to take pieces of this size.
+    fn default() -> Self {
+        Self {
+            piece: 32 << 10,
+            ahead: 128,
+        }
+    }
+}
+
+/// What the messages go through: a session of SSH, or the pipes of a program.
+pub trait Carrier {
+    /// What came in and is not read, after at least `least` bytes of it are there. It has fewer
+    /// only at the end.
+    fn wait(&mut self, least: usize) -> super::Result<&[u8]>;
+    /// So many bytes are read.
+    fn done(&mut self, size: usize) -> super::Result<()>;
+    /// Send bytes, or keep them for `flush` or for the next wait.
+    fn write(&mut self, bytes: &[u8]) -> super::Result<()>;
+    /// The same with what follows it, which can be large.
+    fn write_both(&mut self, bytes: &[u8], more: &[u8]) -> super::Result<()> {
+        self.write(&[bytes, more].concat())
+    }
+    fn flush(&mut self) -> super::Result<()>;
+}
+impl<S: Read + Write> Carrier for Session<S> {
+    fn wait(&mut self, least: usize) -> super::Result<&[u8]> {
+        self.wait(least)
+    }
+    fn done(&mut self, size: usize) -> super::Result<()> {
+        self.done(size)
+    }
+    fn write(&mut self, bytes: &[u8]) -> super::Result<()> {
+        self.write(bytes)
+    }
+    fn flush(&mut self) -> super::Result<()> {
+        self.flush()
+    }
+}
 
 /// Why a request failed.
 #[derive(Debug)]
@@ -230,8 +311,9 @@ impl Answer {
 #[derive(Clone, Debug)]
 pub struct Handle(Vec<u8>);
 
-pub struct Sftp<S> {
-    session: Session<S>,
+pub struct Sftp<C> {
+    carrier: C,
+    pub pace: Pace,
     last: u32,
     /// The answers that came ahead of the one that something waits for.
     early: HashMap<u32, Answer>,
@@ -239,82 +321,137 @@ pub struct Sftp<S> {
     waiting: usize,
     /// Whether the server takes the names of a new link the other way round than the
     /// draft has them. Those of OpenSSH do: the bytes that Debian 13's sftp sent, and what
-    /// its sftp-server made of them, show it (`sshd/src/sftp.rs`).
+    /// its sftp-server made of them, show it (`sftp-server/src/serve.rs`).
     swapped: bool,
-    /// Whether it tells about file systems.
-    spacious: bool,
+    /// The version of the protocol that it named.
+    pub version: u32,
+    extras: Vec<Extra>,
 }
-impl<S: Read + Write> Sftp<S> {
+impl<S: Read + Write> Sftp<Session<S>> {
     pub fn new(mut session: Session<S>) -> Result<Self> {
         session.subsystem("sftp")?;
+        let swapped = session.server().windows(7).any(|part| part == b"OpenSSH");
+        Self::over(session, swapped)
+    }
+    pub fn session(&mut self) -> &mut Session<S> {
+        &mut self.carrier
+    }
+    /// End the session.
+    pub fn bye(&mut self) {
+        self.carrier.bye();
+    }
+}
+impl<C: Carrier> Sftp<C> {
+    /// Begin with a server that waits for the first message. `swapped` says that it takes the
+    /// names of a new link as OpenSSH does.
+    pub fn over(mut carrier: C, swapped: bool) -> Result<Self> {
         let mut hello = vec![INIT];
         hello.number(3);
         let mut message = Vec::new();
         message.string(&hello);
-        session.write(&message)?;
-        let swapped = session.server().windows(7).any(|part| part == b"OpenSSH");
+        carrier.write(&message)?;
         let mut this = Self {
-            session,
+            carrier,
+            pace: Pace::default(),
             last: 0,
             early: HashMap::new(),
             waiting: 0,
             swapped,
-            spacious: false,
+            version: 0,
+            extras: Vec::new(),
         };
         let reply = this.message()?;
         let mut fields = Fields(&reply[1..]);
-        if reply[0] != VERSION || fields.number()? < 3 {
+        this.version = fields.number()?;
+        if reply[0] != VERSION || this.version < 3 {
             return Err(super::Error::Wrong("no version of SFTP that is known here").into());
         }
         // The extensions come as pairs of names and what goes with them (section 4).
         while !fields.0.is_empty() {
             let pair = (fields.string()?, fields.string()?);
-            this.spacious |= pair == (SPACE, b"2");
+            let known = [
+                Extra::Replace,
+                Extra::Space,
+                Extra::Hardlink,
+                Extra::Sync,
+                Extra::Setlink,
+                Extra::Limits,
+                Extra::Expand,
+                Extra::Copy,
+                Extra::Names,
+            ];
+            this.extras.extend(known.into_iter().filter(|extra| {
+                let (name, version) = extra.name();
+                pair == (name.as_bytes(), version.as_bytes())
+            }));
         }
         Ok(this)
     }
-    pub fn session(&mut self) -> &mut Session<S> {
-        &mut self.session
+    pub fn has(&self, extra: Extra) -> bool {
+        self.extras.contains(&extra)
+    }
+    pub fn carrier(&mut self) -> &mut C {
+        &mut self.carrier
     }
     /// The next message, which has at least a kind and a number.
     fn message(&mut self) -> Result<Vec<u8>> {
-        let start = self.session.wait(4)?;
+        let mut message = Vec::new();
+        self.read(&mut message)?;
+        Ok(message)
+    }
+    /// The same, with the memory of an earlier one.
+    fn read(&mut self, message: &mut Vec<u8>) -> Result<()> {
+        let start = self.carrier.wait(4)?;
         let head = start.first_chunk::<4>().ok_or(super::Error::Cut)?;
         let size = u32::from_be_bytes(*head) as usize;
         if !(5..=MOST).contains(&size) {
             return Err(super::Error::Wrong("a message of SFTP of a wrong size").into());
         }
-        let there = self.session.wait(4 + size)?;
-        let message = there.get(4..4 + size).ok_or(super::Error::Cut)?.to_vec();
-        self.session.done(4 + size)?;
-        Ok(message)
+        let there = self.carrier.wait(4 + size)?;
+        message.clear();
+        message.extend_from_slice(there.get(4..4 + size).ok_or(super::Error::Cut)?);
+        self.carrier.done(4 + size)?;
+        Ok(())
     }
     /// Send a request, and give its number.
     fn send(&mut self, kind: u8, fill: impl FnOnce(&mut Vec<u8>)) -> Result<u32> {
+        self.send_with(kind, fill, &[])
+    }
+    /// The same, with bytes that end it.
+    fn send_with(&mut self, kind: u8, fill: impl FnOnce(&mut Vec<u8>), end: &[u8]) -> Result<u32> {
         self.last = self.last.wrapping_add(1);
         let mut message = vec![0; 4];
         message.push(kind);
         message.number(self.last);
         fill(&mut message);
-        let size = message.len() as u32 - 4;
+        let size = (message.len() + end.len()) as u32 - 4;
         message[..4].copy_from_slice(&size.to_be_bytes());
-        self.session.write(&message)?;
+        match end {
+            [] => self.carrier.write(&message)?,
+            end => self.carrier.write_both(&message, end)?,
+        }
         Ok(self.last)
     }
     fn answer(&mut self, id: u32) -> Result<Answer> {
+        self.answer_in(id, Vec::new())
+    }
+    /// The same, with the memory of an earlier one.
+    fn answer_in(&mut self, id: u32, mut memory: Vec<u8>) -> Result<Answer> {
         if let Some(answer) = self.early.remove(&id) {
             self.waiting -= answer.0.len();
             return Ok(answer);
         }
         loop {
-            let message = self.message()?;
+            let mut message = std::mem::take(&mut memory);
+            self.read(&mut message)?;
             let number = Fields(&message[1..]).number()?;
             if number == id {
                 return Ok(Answer(message));
             }
             // No more can be early than are on their way, and none comes twice.
             self.waiting += message.len();
-            let much = self.early.len() > 2 * AHEAD || self.waiting > EARLY;
+            let most = 2 * self.pace.ahead.max(1);
+            let much = self.early.len() > most || self.waiting > most * self.pace.piece + MOST;
             if much || self.early.insert(number, Answer(message)).is_some() {
                 return Err(WRONG.into());
             }
@@ -337,6 +474,14 @@ impl<S: Read + Write> Sftp<S> {
         })?;
         let handle = answer.of(HANDLE)?.string()?.to_vec();
         Ok(Handle(handle))
+    }
+    /// Open a file to write to it, and say whether it is a new one. The question for that takes no
+    /// time of its own. A server that does not answer it leaves the file one that was there.
+    pub fn create(&mut self, path: &[u8], mode: Option<u32>) -> Result<(Handle, bool)> {
+        let id = self.send(STAT, |message| message.string(path))?;
+        let opened = self.open(path, WRITES | CREATES, mode);
+        let there = self.answer(id)?.of(ATTRS).map(drop);
+        Ok((opened?, matches!(there, Err(Error::Status(MISSING)))))
     }
     /// What the server tells about an open file, which can be nothing. The path of it
     /// can lead to another file by now, and counts only for what the server does not
@@ -396,6 +541,14 @@ impl<S: Read + Write> Sftp<S> {
         });
         answer?.fine()
     }
+    /// The same for an open file.
+    pub fn set_open(&mut self, handle: &Handle, attributes: &Attributes) -> Result<()> {
+        let answer = self.ask(FSETSTAT, |message| {
+            message.string(&handle.0);
+            attributes.write(message);
+        });
+        answer?.fine()
+    }
     pub fn remove(&mut self, path: &[u8]) -> Result<()> {
         self.ask(REMOVE, |message| message.string(path))?.fine()
     }
@@ -447,15 +600,92 @@ impl<S: Read + Write> Sftp<S> {
         one(&answer)
     }
 
-    /// What is known of the file system that a path is on, in the order of `SPACES`.
-    pub fn space(&mut self, path: &[u8]) -> Result<Vec<u64>> {
-        if !self.spacious {
+    fn extra(&mut self, extra: Extra, fill: impl FnOnce(&mut Vec<u8>)) -> Result<Answer> {
+        if !self.has(extra) {
             return Err(Error::Status(8));
         }
-        let answer = self.ask(EXTENDED, |message| {
-            message.string(SPACE);
+        self.ask(EXTENDED, |message| {
+            message.string(extra.name().0.as_bytes());
+            fill(message);
+        })
+    }
+    /// The path that one with ~ or ~NAME at its start stands for.
+    pub fn expand(&mut self, path: &[u8]) -> Result<Vec<u8>> {
+        one(&self.extra(Extra::Expand, |message| message.string(path))?)
+    }
+    /// Rename, and replace what has the new name.
+    pub fn replace(&mut self, from: &[u8], to: &[u8]) -> Result<()> {
+        let answer = self.extra(Extra::Replace, |message| {
+            message.string(from);
+            message.string(to);
+        });
+        answer?.fine()
+    }
+    pub fn hard_link(&mut self, from: &[u8], to: &[u8]) -> Result<()> {
+        let answer = self.extra(Extra::Hardlink, |message| {
+            message.string(from);
+            message.string(to);
+        });
+        answer?.fine()
+    }
+    /// Set the attributes of a link, and not of what it leads to.
+    pub fn set_link(&mut self, path: &[u8], attributes: &Attributes) -> Result<()> {
+        let answer = self.extra(Extra::Setlink, |message| {
             message.string(path);
+            attributes.write(message);
+        });
+        answer?.fine()
+    }
+    /// Copy all of an open file into another one.
+    pub fn copy(&mut self, from: &Handle, to: &Handle) -> Result<()> {
+        let answer = self.extra(Extra::Copy, |message| {
+            message.string(&from.0);
+            message.long(0);
+            message.long(0);
+            message.string(&to.0);
+            message.long(0);
+        });
+        answer?.fine()
+    }
+    /// The most that a message, a read, and a write can have, and the most open files. 0 is
+    /// for what the server does not know.
+    pub fn limits(&mut self) -> Result<[u64; 4]> {
+        let answer = self.extra(Extra::Limits, |_| {})?;
+        let mut fields = answer.of(EXTENDED_REPLY)?;
+        let mut limits = [0; 4];
+        for limit in &mut limits {
+            *limit = fields.long()?;
+        }
+        Ok(limits)
+    }
+    /// The names of users and of groups, which are empty for those without one.
+    pub fn names(&mut self, users: &[u32], groups: &[u32]) -> Result<[Vec<Vec<u8>>; 2]> {
+        let answer = self.extra(Extra::Names, |message| {
+            for ids in [users, groups] {
+                message.string(
+                    &ids.iter()
+                        .flat_map(|id| id.to_be_bytes())
+                        .collect::<Vec<_>>(),
+                );
+            }
         })?;
+        let mut fields = answer.of(EXTENDED_REPLY)?;
+        let mut lists = [Vec::new(), Vec::new()];
+        for list in &mut lists {
+            let mut names = Fields(fields.string()?);
+            while !names.0.is_empty() {
+                list.push(names.string()?.to_vec());
+            }
+        }
+        if lists[0].len() != users.len() || lists[1].len() != groups.len() {
+            return Err(WRONG.into());
+        }
+        Ok(lists)
+    }
+
+    /// What is known of the file system that a path is on, in the order of `SPACES`.
+    pub fn space(&mut self, path: &[u8]) -> Result<Vec<u64>> {
+        let answer = self.extra(Extra::Space, |message| message.string(path))?;
         let mut fields = answer.of(EXTENDED_REPLY)?;
         let numbers = SPACES.iter().map(|_| Ok(fields.long()?));
         numbers.collect()
@@ -463,7 +693,7 @@ impl<S: Read + Write> Sftp<S> {
 
     /// Open a file, and learn what is known of it. The first bytes from here on are
     /// on their way then, so that a small file takes no longer for it.
-    pub fn look(&mut self, path: &[u8], from: u64) -> Result<(Download<'_, S>, Attributes)> {
+    pub fn look(&mut self, path: &[u8], from: u64) -> Result<(Download<'_, C>, Attributes)> {
         let handle = self.open(path, READS, None)?;
         let id = self.send(FSTAT, |message| message.string(&handle.0))?;
         let mut file = Download {
@@ -476,23 +706,25 @@ impl<S: Read + Write> Sftp<S> {
             over: false,
             guessed: false,
         };
-        file.request(from, PIECE, false)?;
+        let piece = file.sftp.pace.piece;
+        file.request(from, piece, false)?;
+        file.next += piece as u64;
         let (known, guessed) = file.sftp.told(id, path)?;
         file.guessed = guessed;
         Ok((file, known))
     }
     /// Write a file from here on.
-    pub fn upload(&mut self, handle: Handle, from: u64) -> Upload<'_, S> {
+    pub fn upload(&mut self, handle: Handle, from: u64) -> Upload<'_, C> {
         Upload {
             sftp: self,
             handle,
             next: from,
             sent: VecDeque::new(),
+            arrived: from,
+            gap: false,
+            trimmed: false,
+            size: None,
         }
-    }
-    /// End the session.
-    pub fn bye(&mut self) {
-        self.session.bye();
     }
 }
 fn list(answer: &Answer) -> Result<Vec<Entry>> {
@@ -514,8 +746,8 @@ fn one(answer: &Answer) -> Result<Vec<u8>> {
 }
 
 /// A file on its way here.
-pub struct Download<'a, S> {
-    sftp: &'a mut Sftp<S>,
+pub struct Download<'a, C> {
+    sftp: &'a mut Sftp<C>,
     handle: Handle,
     /// Where the next request reads, and how much is left to ask for.
     next: u64,
@@ -529,7 +761,7 @@ pub struct Download<'a, S> {
     /// one can be by now.
     pub guessed: bool,
 }
-impl<S: Read + Write> Download<'_, S> {
+impl<C: Carrier> Download<'_, C> {
     fn request(&mut self, from: u64, size: usize, first: bool) -> Result<()> {
         let handle = &self.handle.0;
         let id = self.sftp.send(READ, |message| {
@@ -567,7 +799,7 @@ impl<S: Read + Write> Download<'_, S> {
     /// Read from here on, up to `size` bytes, or to the end. This comes ahead of the
     /// first piece.
     pub fn choose(&mut self, from: u64, size: Option<u64>) -> Result<()> {
-        let first = size.map_or(PIECE, |size| size.min(PIECE as u64) as usize);
+        let first = self.size(size);
         (self.next, self.left) = (from, size);
         match self.asked.front_mut() {
             Some((_, place, asked)) if *place == from && first > 0 => {
@@ -579,6 +811,11 @@ impl<S: Read + Write> Download<'_, S> {
             _ => self.drain(),
         }
     }
+    /// What the next request reads, with so much left.
+    fn size(&self, left: Option<u64>) -> usize {
+        let piece = self.sftp.pace.piece;
+        left.map_or(piece, |left| left.min(piece as u64) as usize)
+    }
     /// Wait for what is on its way, for which no one has a use.
     fn drain(&mut self) -> Result<()> {
         while let Some((id, ..)) = self.asked.pop_front() {
@@ -588,39 +825,46 @@ impl<S: Read + Write> Download<'_, S> {
     }
     /// The next bytes, or none at the end.
     pub fn piece(&mut self) -> Result<Vec<u8>> {
+        let mut memory = Vec::new();
+        let place = self.next(&mut memory)?;
+        memory.truncate(place.end);
+        memory.drain(..place.start);
+        Ok(memory)
+    }
+    /// The same as a part of `memory`, which holds the message then.
+    pub fn next(&mut self, memory: &mut Vec<u8>) -> Result<Range<usize>> {
         if !self.over {
             while self.asked.len() < self.ahead && self.left != Some(0) {
-                let size = self
-                    .left
-                    .map_or(PIECE, |left| left.min(PIECE as u64) as usize);
+                let size = self.size(self.left);
                 self.request(self.next, size, false)?;
                 self.next += size as u64;
                 self.left = self.left.map(|left| left - size as u64);
             }
             let Some((id, from, size)) = self.asked.pop_front() else {
                 self.over = true;
-                return Ok(Vec::new());
+                return Ok(0..0);
             };
-            self.ahead = (self.ahead * 2).min(AHEAD);
-            let answer = self.sftp.answer(id)?;
+            self.ahead = (self.ahead * 2).min(self.sftp.pace.ahead);
+            let answer = self.sftp.answer_in(id, std::mem::take(memory))?;
             if answer.status()? == Some(END) {
                 self.over = true;
-                return Ok(Vec::new());
+                return Ok(0..0);
             }
-            let mut bytes = answer.of(DATA)?;
-            let bytes = bytes.string()?;
-            if bytes.is_empty() || bytes.len() > PIECE {
+            let there = answer.of(DATA)?.string()?.len();
+            if there == 0 || there > self.sftp.pace.piece {
                 return Err(WRONG.into());
             }
+            *memory = answer.0;
             // The first request can have been for more than what was chosen.
-            let bytes = &bytes[..bytes.len().min(size)];
-            if bytes.len() < size {
+            let there = there.min(size);
+            if there < size {
                 // The rest of a short answer comes ahead of what follows it.
-                self.request(from + bytes.len() as u64, size - bytes.len(), true)?;
+                self.request(from + there as u64, size - there, true)?;
             }
-            return Ok(bytes.to_vec());
+            // In front of the bytes are the kind, the number, and their size.
+            return Ok(9..9 + there);
         }
-        Ok(Vec::new())
+        Ok(0..0)
     }
     /// Leave what is on its way, and close the file.
     pub fn close(mut self) -> Result<()> {
@@ -630,53 +874,171 @@ impl<S: Read + Write> Download<'_, S> {
 }
 
 /// A file on its way to the server.
-pub struct Upload<'a, S> {
-    sftp: &'a mut Sftp<S>,
+pub struct Upload<'a, C> {
+    sftp: &'a mut Sftp<C>,
     handle: Handle,
     next: u64,
-    /// The numbers of the requests on their way.
-    sent: VecDeque<u32>,
+    /// The numbers of the requests on their way, and what each is for.
+    sent: VecDeque<(u32, Job)>,
+    /// The end of what the server has without a gap, and whether it refused what comes there.
+    arrived: u64,
+    gap: bool,
+    trimmed: bool,
+    size: Option<u64>,
 }
-impl<S: Read + Write> Upload<'_, S> {
+enum Job {
+    /// Write what ends here.
+    Write(u64),
+    Trim,
+    Size,
+    Other,
+}
+impl<C: Carrier> Upload<'_, C> {
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        for piece in bytes.chunks(PIECE) {
-            if self.sent.len() >= AHEAD {
+        let Pace { piece, ahead } = self.sftp.pace;
+        for piece in bytes.chunks(piece) {
+            if self.sent.len() >= ahead {
                 // Half of them at once, so that few packets carry them.
-                self.settle(AHEAD / 2)?;
+                self.settle(ahead / 2)?;
             }
             let (handle, from) = (&self.handle.0, self.next);
-            let id = self.sftp.send(WRITE, |message| {
+            let start = |message: &mut Vec<u8>| {
                 message.string(handle);
                 message.long(from);
-                message.string(piece);
-            })?;
-            self.sent.push_back(id);
+                message.number(piece.len() as u32);
+            };
+            let id = self.sftp.send_with(WRITE, start, piece)?;
             self.next += piece.len() as u64;
+            self.sent.push_back((id, Job::Write(self.next)));
         }
         Ok(())
     }
     /// Send all of it now, as when the next bytes can take their time.
     pub fn flush(&mut self) -> Result<()> {
-        Ok(self.sftp.session.flush()?)
+        Ok(self.sftp.carrier.flush()?)
     }
     /// Wait until no more than `most` requests are on their way.
     fn settle(&mut self, most: usize) -> Result<()> {
         while self.sent.len() > most {
-            if let Some(id) = self.sent.pop_front() {
-                self.sftp.answer(id)?.fine()?;
-            }
+            self.take()?;
         }
         Ok(())
     }
-    /// Wait until the server has all of it, and close the file.
-    pub fn close(mut self) -> Result<()> {
-        let mut result = Ok(());
-        while let Some(id) = self.sent.pop_front() {
-            let one = self.sftp.answer(id)?.fine();
-            result = result.and(one);
+    /// Take the answer to the first request on its way.
+    fn take(&mut self) -> Result<()> {
+        let Some((id, job)) = self.sent.pop_front() else {
+            return Ok(());
+        };
+        let answer = self.sftp.answer(id)?;
+        if let Job::Size = job {
+            self.size = match answer.of(ATTRS) {
+                Ok(mut fields) => Attributes::read(&mut fields)?.size,
+                Err(Error::Status(_)) => None,
+                Err(error) => return Err(error),
+            };
+            return Ok(());
         }
-        let closed = self.sftp.close(self.handle);
-        result.and(closed)
+        let done = answer.fine();
+        match (job, &done) {
+            (Job::Write(end), Ok(())) if !self.gap => self.arrived = end,
+            (Job::Write(_), Err(_)) => self.gap = true,
+            (Job::Trim, Ok(())) => self.trimmed = true,
+            // The caller asks for this.
+            (Job::Trim, Err(Error::Status(_))) => return Ok(()),
+            _ => {}
+        }
+        done
+    }
+    /// Set attributes of the file.
+    pub fn set(&mut self, attributes: &Attributes) -> Result<()> {
+        let handle = &self.handle.0;
+        let id = self.sftp.send(FSETSTAT, |message| {
+            message.string(handle);
+            attributes.write(message);
+        })?;
+        self.sent.push_back((id, Job::Other));
+        Ok(())
+    }
+    /// Have the file end here, when there was one that can have been longer. That waits until the
+    /// server has all that was written, and fails if it does not.
+    pub fn trim(&mut self) -> Result<()> {
+        self.settle(0)?;
+        self.set(&Attributes {
+            size: Some(self.next),
+            ..Attributes::default()
+        })?;
+        if let Some((_, job)) = self.sent.back_mut() {
+            *job = Job::Trim;
+        }
+        // Only a server that refuses this has a use for the answer, but it costs no wait.
+        let handle = &self.handle.0;
+        let id = self.sftp.send(FSTAT, |message| message.string(handle))?;
+        self.sent.push_back((id, Job::Size));
+        Ok(())
+    }
+    /// Have the file end where the first gap is, or where the copy broke off, once all that is on
+    /// its way has an answer.
+    pub fn cut(&mut self) -> Result<()> {
+        while !self.sent.is_empty() {
+            if let Err(error @ Error::Ssh(_)) = self.take() {
+                return Err(error);
+            }
+        }
+        let end = Attributes {
+            size: Some(self.arrived),
+            ..Attributes::default()
+        };
+        match self.sftp.set_open(&self.handle, &end) {
+            Err(error @ Error::Ssh(_)) => Err(error),
+            done => {
+                self.trimmed = done.is_ok();
+                Ok(())
+            }
+        }
+    }
+    /// The end of what the server has without a gap.
+    pub fn arrived(&self) -> u64 {
+        self.arrived
+    }
+    /// Whether the server has something behind a gap.
+    pub fn has_gap(&self) -> bool {
+        self.arrived < self.next
+    }
+    /// Whether the file was made to end where the copy does.
+    pub fn trimmed(&self) -> bool {
+        self.trimmed
+    }
+    /// The size that the server told after `trim`.
+    pub fn size(&self) -> Option<u64> {
+        self.size
+    }
+    /// Have the server put it on its disk.
+    pub fn sync(&mut self) -> Result<()> {
+        let handle = &self.handle.0;
+        let id = self.sftp.send(EXTENDED, |message| {
+            message.string(Extra::Sync.name().0.as_bytes());
+            message.string(handle);
+        })?;
+        self.sent.push_back((id, Job::Other));
+        Ok(())
+    }
+    /// Close the file, and wait until the server has all of it.
+    pub fn close(mut self) -> Result<()> {
+        self.end()
+    }
+    /// The same for a caller who asks what became of the file. Nothing can be written after it.
+    pub fn end(&mut self) -> Result<()> {
+        let handle = &self.handle.0;
+        let id = self.sftp.send(CLOSE, |message| message.string(handle))?;
+        self.sent.push_back((id, Job::Other));
+        let mut result = Ok(());
+        while !self.sent.is_empty() {
+            match self.take() {
+                Err(error @ Error::Ssh(_)) => return Err(error),
+                one => result = result.and(one),
+            }
+        }
+        result
     }
 }
 
