@@ -97,8 +97,8 @@ impl Window {
                 passed[to] -= 1;
             }
         }
-        for pc in 0..count {
-            over += passed[pc];
+        for (pc, change) in passed.iter().enumerate().take(count) {
+            over += change;
             // An instruction that no jump passes over is on every path.
             if over > 0 || !consumes(p.insts[pc]) {
                 continue;

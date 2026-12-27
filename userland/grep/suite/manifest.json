@@ -966,6 +966,7 @@
     {"id": "reference-after-an-empty-round", "argv": ["-En", "^(([^,]*)*,){2}\\2$"], "source": "gnu"},
     {"id": "limit-only-context", "argv": ["-m1", "-A2", "-on", "b"], "source": "gnu"},
     {"id": "limit-only-invert-context", "argv": ["-m1", "-A3", "-ovn", "ab"], "source": "gnu"},
-    {"id": "limit-color-context", "argv": ["-m1", "-C2", "-n", "--color=always", "b"], "source": "gnu", "env": {"GREP_COLORS": "sl=1:cx=2"}}
+    {"id": "limit-color-context", "argv": ["-m1", "-C2", "-n", "--color=always", "b"], "source": "gnu", "env": {"GREP_COLORS": "sl=1:cx=2"}},
+    {"id": "context-after-binary", "argv": ["-A1", "x", "bin", "text"], "source": "gnu", "fixture": "binary-first"}
   ]
 }

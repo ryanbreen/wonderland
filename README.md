@@ -356,7 +356,6 @@ either, it isn't here.
 | [`bash`](docs/commands/bash.md) | `enable -f`, which loads a built-in from a file. |
 | [`vi`](docs/commands/vi.md) | Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. |
 | [`nano`](docs/commands/nano.md) | Your own key bindings, colors for the bars, and linters. |
-| [`hexedit`](docs/commands/hexedit.md) | Marking, copying, and pasting bytes, colors, and the help screen. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
 | [`info`](docs/commands/info.md) | More than one window, searching as you type, repeat counts, and settings files. |
