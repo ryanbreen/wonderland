@@ -146,7 +146,7 @@ pub struct Output {
     pub at: usize,
     pub body: Body,
     is_chunked: bool,
-    has_trailer: bool,
+    pub has_trailer: bool,
     packer: Option<GzipPacker>,
     block: usize,
     has_ended: bool,
@@ -180,7 +180,9 @@ fn keeps(x: &Exchange, settings: &Settings, is_ending: bool) -> bool {
     let (msie, safari) = settings.keepalive_disable;
     let is_barred = msie && x.request.method() == b"POST" && is_old_msie(agent)
         || safari && has(b"Safari/") && has(b"Mac OS X") && !has(b"Chrome/");
-    x.request.keeps
+    // A connection with many requests at once has other ways to say that it ends.
+    x.request.version != 20
+        && x.request.keeps
         && !x.closes
         && !is_ending
         && !is_barred
@@ -302,10 +304,11 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
             .add_trailer
             .iter()
             .any(|added| added.always || is_usual(status));
-    if has_trailer {
+    let has_frames = x.request.version == 20;
+    if has_trailer && !has_frames {
         reply.length = None;
     }
-    let is_chunked = reply.length.is_none() && !has_no_body && can_chunk;
+    let is_chunked = reply.length.is_none() && !has_no_body && can_chunk && !has_frames;
     // HTTP/0.9 has a body alone.
     let has_head = x.request.version != 9;
     let keeps = has_head
@@ -400,6 +403,7 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
         true => [first.as_bytes(), &head].concat(),
         false => Vec::new(),
     };
+    x.around = x.head.len() as u64;
 
     if has_no_body {
         reply.body = Body::default();
@@ -410,7 +414,11 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
         x.packed = Some((0, 0));
     }
     Output {
-        ready: x.head.clone(),
+        // A client with frames gets the head in one of them.
+        ready: match has_frames {
+            true => Vec::new(),
+            false => x.head.clone(),
+        },
         at: 0,
         body: reply.body,
         is_chunked,
@@ -422,7 +430,7 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
         packer,
         has_ended: false,
         keeps,
-        uses_sendfile: settings.sendfile && !is_chunked && !x.link.has_tls(),
+        uses_sendfile: settings.sendfile && !is_chunked && !has_frames && !x.link.has_tls(),
     }
 }
 fn silent() -> Output {
@@ -618,6 +626,38 @@ fn read(file: &File, at: u64, count: usize, out: &mut Vec<u8>) -> io::Result<()>
 }
 
 impl Output {
+    /// Whether nothing follows the head.
+    pub fn is_empty(&self) -> bool {
+        let is_empty = |piece: &Piece| match piece {
+            Piece::Bytes(bytes) => bytes.is_empty(),
+            Piece::File(start, end) => start == end,
+        };
+        self.packer.is_none() && self.body.pieces.iter().all(is_empty)
+    }
+    /// The fields behind the body, for a client that gets them in a frame of their own.
+    pub fn trailer(&self, x: &mut Exchange) -> Vec<u8> {
+        x.trailer = trailer(x);
+        x.trailer.clone()
+    }
+    /// Append at most so many bytes of a body without any frames of its own. True means that
+    /// it is over with them.
+    pub fn fill(&mut self, x: &mut Exchange, out: &mut Vec<u8>, most: usize) -> io::Result<bool> {
+        if self.is_empty() {
+            return Ok(true);
+        }
+        if self.packer.is_none() {
+            self.block = most;
+            self.gather(out)?;
+            return Ok(self.body.pieces.is_empty());
+        }
+        if self.at == self.ready.len() {
+            self.advance(x)?;
+        }
+        let end = self.ready.len().min(self.at + most);
+        out.extend(&self.ready[self.at..end]);
+        self.at = end;
+        Ok(self.has_ended && self.at == self.ready.len())
+    }
     /// Go on with the answer, once all that was ready is out.
     pub fn advance(&mut self, x: &mut Exchange) -> io::Result<Turn> {
         if self.has_ended {

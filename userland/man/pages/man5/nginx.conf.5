@@ -136,6 +136,7 @@ address, and stand at one of its listen lines only: backlog=NUMBER, bind, deferr
 ipv6only=on|off (default on), rcvbuf=SIZE, reuseport, sndbuf=SIZE, and
 so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]. With reuseport, each worker has a socket of its own, and the system
 shares the clients out. With ssl, clients have to use HTTPS there, for all servers with that address (see HTTPS below).
+http2 is an old form of the directive http2, for all servers with that address, and brings a warning.
 .TP
 .BR server_name " NAME ..."
 In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and
@@ -405,6 +406,33 @@ Without FILE, a certificate that names no responder is a warning, and one that d
 .TP
 .BR ssl_early_data " off, " ssl_verify_client " off, " ssl_stapling_verify " on|off"
 Are there for files that name them.
+.SH HTTP/2
+A client of HTTP/2 asks for many things at once over one connection, and the answers take turns. Browsers use it only with HTTPS, where client
+and server agree on it (ALPN). Without TLS, a client that begins with HTTP/2 gets it, as curl \-\-http2\-prior\-knowledge does, and
+an Upgrade field changes nothing. HTTP/1.1 stays there for everyone else.
+.TP
+.BR http2 " on|off"
+Speak HTTP/2 (default off). Clients choose it before they name a server, so that the server for unknown names decides for its
+address. A request over it for a server that has it off gets 421. In http and server, as the others here.
+.TP
+.BR http2_max_concurrent_streams " NUMBER"
+The requests at a time that a connection may have (default 128). One more is refused, and the client can ask again.
+.TP
+.BR http2_chunk_size " SIZE"
+How much of an answer goes out before another one has its turn (default 8k), also in location.
+.TP
+.BR http2_body_preread_size " SIZE"
+How much of the body of a request a client may send ahead (default 64k).
+.TP
+.BR http2_recv_buffer_size " SIZE"
+The buffer that each worker reads into, in http only. It never has less than 64k (the default).
+.PP
+Other settings count for HTTP/2 too: large_client_header_buffers for a field and for all fields of a request, client_header_timeout for a request that has begun,
+send_timeout for a client that gives an answer no room, keepalive_timeout for a connection without requests, keepalive_requests, keepalive_time, limit_rate for each
+answer, and limit_conn, which counts each request. The client learns ahead of the last answer that a connection ends, and a reload lets the answers that have begun end.
+.PP
+http2_push, http2_push_preload, and http2_max_concurrent_pushes bring a warning and nothing else, since browsers no longer take what they did not ask for. So do
+http2_idle_timeout, http2_recv_timeout, http2_max_field_size, http2_max_header_size, and http2_max_requests, whose places the settings above have.
 .SH LOGS
 .TP
 .BR access_log " FILE [FORMAT] [buffer=SIZE] [flush=TIME] [if=CONDITION]"
@@ -433,7 +461,9 @@ $https is on for HTTPS and empty without it. $ssl_protocol, $ssl_cipher, $ssl_ci
 and $ssl_session_reused (r for a session that was taken up, or else a dot) are about its handshake. $ssl_ciphers and $ssl_curves have the first 512
 that the client offers. $ssl_client_verify is NONE.
 .PP
-The variables of HTTP/2, of certificates of clients, of the PROXY protocol, of upstream servers, and of saved bodies ($http2, $ssl_client_*, $ssl_early_data, $proxy_protocol_*,
+$http2 is h2 for HTTP/2 over TLS, h2c for HTTP/2 without it, and empty for older versions.
+.PP
+The variables of certificates of clients, of the PROXY protocol, of upstream servers, and of saved bodies ($ssl_client_*, $ssl_early_data, $proxy_protocol_*,
 $upstream_*, and $request_body) are known and have no value, so that a log_format can have them.
 .SH EXAMPLES
 A site with pages that a program made, whose addresses have no ending, and with files that never change. Wonderland
@@ -479,7 +509,7 @@ http {
 .fi
 .RE
 .PP
-The same site over HTTPS, with the files that certbot writes. The first server sends everyone else there:
+The same site over HTTPS and HTTP/2, with the files that certbot writes. The first server sends everyone else there:
 .PP
 .RS
 .nf
@@ -492,6 +522,7 @@ server {
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
+    http2 on;
     server_name example.org;
     ssl_certificate /etc/letsencrypt/live/example.org/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/example.org/privkey.pem;
@@ -523,7 +554,7 @@ server {
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
-HTTP/2 and HTTP/3: http2, http2_*, http3, http3_*, quic_*, and the words http2, quic, and proxy_protocol of listen
+HTTP/3, and some of HTTP/2: http3, http3_*, quic_*, http2_pool_size, http2_streams_index_size, and the words quic and proxy_protocol of listen
 .IP \(bu 2
 certificates of clients, and more of TLS: ssl_verify_client except as off, ssl_verify_depth, ssl_client_certificate, ssl_trusted_certificate, ssl_crl, ssl_ocsp,
 ssl_ocsp_cache, ssl_ocsp_responder, ssl_stapling_responder, ssl_early_data except as off, ssl_conf_command, and variables, data:, engine:, and store: in ssl_certificate
@@ -558,6 +589,11 @@ Of two certificates for ECDSA in one server, the original uses only the last. He
 with a certificate goes by its own ssl_session_timeout, where the original takes that of the server for unknown names, and by its own
 ssl_session_tickets, where the original gives no tickets with TLS 1.2 if either server has them off. A client that shuts down its half
 of the connection still gets the whole answer, where the original breaks it off.
+.PP
+HTTP/2 is stricter than the original's where a client breaks its rules: a frame for a stream that never began, PUSH_PROMISE, or a field of the request line
+behind the others is an error. Each field counts with 32 bytes more than it has against large_client_header_buffers. A client that sends more
+than about a thousand frames that ask for nothing, such as PING, SETTINGS, and empty DATA, or that cancels some 250 requests, ahead of any answers that make up for them, loses the connection.
+The ranks that a client gives its requests do not count, since the protocol has given them up (RFC 9113). An answer to HTTP/2 goes through the memory of the worker, also with sendfile.
 .PP
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables (*_hash_max_size and *_hash_bucket_size), because
 tables grow as they need to; client_body_buffer_size, client_body_temp_path, client_body_in_single_buffer, and client_body_timeout, because

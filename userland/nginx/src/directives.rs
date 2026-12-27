@@ -82,7 +82,7 @@ table! {
 
     // Servers and locations.
     "server" HTTP, 0..0, Block(|r, s, _| r.server(s));
-    "listen" SERVER, 1..ANY, Simple(|r, _, w| r.listen(listen::parse(w)?));
+    "listen" SERVER, 1..ANY, Simple(listen);
     "server_name" SERVER, 1..ANY, Simple(server_name);
     "location" SERVER | LOCATION, 1..2, Block(location);
     "limit_except" LOCATION, 1..ANY, Block(limit_except);
@@ -160,6 +160,42 @@ table! {
         put(&mut r.said().limit_conn_log_level, "limit_conn_log_level", choice(&w[0], &LEVELS)?)
     });
     "limit_conn_dry_run" ALL_PLACES, 1..1, Flag(|s| &mut s.limit_conn_dry_run);
+    "http2" TOP, 1..1, Flag(|s| &mut s.http2);
+    "http2_max_concurrent_streams" TOP, 1..1, Simple(|r, _, w| {
+        let name = "http2_max_concurrent_streams";
+        let count = units::number(&w[0]).ok_or(format!("\"{name}\" directive invalid number"))?;
+        put(&mut r.said().http2_max_concurrent_streams, name, count as usize)
+    });
+    "http2_chunk_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("http2_chunk_size"))?;
+        if size == 0 {
+            return Err("the http2 chunk size cannot be zero".into());
+        }
+        put(&mut r.said().http2_chunk_size, "http2_chunk_size", size as usize)
+    });
+    "http2_body_preread_size" TOP, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("http2_body_preread_size"))?;
+        if size > i32::MAX as u64 {
+            return Err("the maximum body preread buffer size is 2147483647".into());
+        }
+        put(&mut r.said().http2_body_preread_size, "http2_body_preread_size", size as usize)
+    });
+    "http2_recv_buffer_size" HTTP, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("http2_recv_buffer_size"))?;
+        if size == 0 {
+            return Err("\"http2_recv_buffer_size\" directive value is too small".into());
+        }
+        put(&mut r.said().http2_recv_buffer_size, "http2_recv_buffer_size", size as usize)
+    });
+    // The original has other directives in their place too, or none.
+    "http2_idle_timeout" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_idle_timeout", "keepalive_timeout"));
+    "http2_recv_timeout" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_recv_timeout", "client_header_timeout"));
+    "http2_max_field_size" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_max_field_size", "large_client_header_buffers"));
+    "http2_max_header_size" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_max_header_size", "large_client_header_buffers"));
+    "http2_max_requests" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_max_requests", "keepalive_requests"));
+    "http2_push" ALL_PLACES, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_push", ""));
+    "http2_push_preload" ALL_PLACES, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_push_preload", ""));
+    "http2_max_concurrent_pushes" TOP, 1..1, Simple(|r, s, _| obsolete(r, s, "http2_max_concurrent_pushes", ""));
     "lingering_close" ALL_PLACES, 1..1, Simple(|r, _, w| {
         put(&mut r.said().lingering_close, "lingering_close", extent(&w[0])?)
     });
@@ -497,6 +533,26 @@ fn zone(
         (known, size) => zone.size = known.or(size),
     }
     Ok(place)
+}
+
+fn listen(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+    let listen = listen::parse(words)?;
+    if listen.has_h2 {
+        let text =
+            "the \"listen ... http2\" directive is deprecated, use the \"http2\" directive instead";
+        reader.warn(source, text);
+    }
+    reader.listen(listen)
+}
+/// One that the original takes with a warning, and does nothing for.
+fn obsolete(reader: &mut Reader<'_>, source: &Source, name: &str, other: &str) -> Outcome {
+    let end = match other {
+        "" => "ignored".into(),
+        other => format!("use the \"{other}\" directive instead"),
+    };
+    let text = format!("the \"{name}\" directive is obsolete, {end}");
+    reader.warn(source, &text);
+    Ok(())
 }
 
 /// The levels that a limit can have.

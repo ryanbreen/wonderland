@@ -134,6 +134,8 @@ pub struct Exchange {
     pub config: Rc<Config>,
     pub clock: Rc<Clock>,
     pub link: Rc<Link>,
+    /// Which of the requests of its connection it is.
+    pub number: usize,
     pub request: Request,
     pub server: usize,
     pub node: usize,
@@ -166,6 +168,8 @@ pub struct Exchange {
     pub head: Vec<u8>,
     pub trailer: Vec<u8>,
     pub sent: u64,
+    /// How much of that is around the body.
+    pub around: u64,
     /// The size of a packed body before and after.
     pub packed: Option<(u64, u64)>,
     /// The bytes of the request.
@@ -199,6 +203,7 @@ impl Exchange {
         Self {
             config,
             clock,
+            number: link.requests.get(),
             link,
             server,
             node,
@@ -224,6 +229,7 @@ impl Exchange {
             head: Vec::new(),
             trailer: Vec::new(),
             sent: 0,
+            around: 0,
             packed: None,
             is_complete: false,
             is_over: false,

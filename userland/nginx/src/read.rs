@@ -241,6 +241,7 @@ impl Reader<'_> {
                 options: Options::default(),
                 is_default: false,
                 has_tls: false,
+                has_h2: false,
             })?;
         }
         Ok(())
@@ -258,6 +259,7 @@ impl Reader<'_> {
                     names: ServerNames::default(),
                     has_tls: listen.has_tls,
                     tls: None,
+                    has_h2: listen.has_h2,
                 });
                 continue;
             };
@@ -275,6 +277,7 @@ impl Reader<'_> {
             }
             site.servers.push(server);
             site.has_tls |= listen.has_tls;
+            site.has_h2 |= listen.has_h2;
         }
         Ok(())
     }

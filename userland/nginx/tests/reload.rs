@@ -1,6 +1,7 @@
 //! Reloads: one to fewer sockets, and one that fails. A socket that stays open in any process
-//! still takes clients, and they then wait for an answer that nobody gives. And an upload that
-//! the server refuses over TLS.
+//! still takes clients, and they then wait for an answer that nobody gives. And clients that no
+//! shell has: one that sends on over TLS though the server refuses its upload, and one of HTTP/2
+//! that takes a while to read.
 use bu_tls::{Client, Settings, Trust};
 use std::{
     fs,
@@ -185,6 +186,55 @@ fn an_upload_that_is_too_large_gets_its_answer() {
     let mut answer = Vec::new();
     client.read_to_end(&mut answer).unwrap();
     assert!(answer.starts_with(b"HTTP/1.1 413 "));
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// What went out has to make room for more, also where nothing new could begin before.
+#[test]
+fn answers_go_on_for_a_client_that_was_slow() {
+    const SIZE: usize = 4_000_000;
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-slow-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; http2 on;
+        server {{ listen 127.0.0.1:{port}; root .; }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    fs::write(folder.join("big"), vec![7; SIZE]).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut input = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+    // Windows for all of it: of each stream, and of the connection.
+    input.extend(b"\0\0\x06\x04\0\0\0\0\0\0\x04\x7f\xff\xff\xff");
+    input.extend(b"\0\0\x04\x08\0\0\0\0\0\x7f\0\0\0");
+    for id in [1, 3, 5] {
+        input.extend(b"\0\0\x0b\x01\x05\0\0\0");
+        input.extend([id, 0x82, 0x86, 0x04, 4]);
+        input.extend(b"/big\x41\x01h");
+    }
+    stream.write_all(&input).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let (mut size, mut ended) = (0, 0);
+    while ended < 3 {
+        let mut head = [0; 9];
+        stream.read_exact(&mut head).expect("a frame");
+        let mut body = vec![0; u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize];
+        stream.read_exact(&mut body).expect("a whole frame");
+        if head[3] == 0 {
+            size += body.len();
+            ended += head[4] & 1;
+        }
+    }
+    assert_eq!(size, 3 * SIZE);
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

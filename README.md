@@ -217,11 +217,11 @@ their own right:
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
   refuses an address for a while after repeated failed logins.
-- **`nginx`** serves files over HTTP and HTTPS by a configuration written for the original:
-  servers by name, locations with regular expressions, rewrites, variables and maps, ranges,
-  compression, listings, passwords, rules by address, and logs in formats of your own. No
-  connection is refused while a new configuration or certificate takes over, and a wrong one
-  changes nothing.
+- **`nginx`** serves files over HTTP, HTTPS, and HTTP/2 by a configuration written for the
+  original: servers by name, locations with regular expressions, rewrites, variables and maps,
+  ranges, compression, listings, passwords, rules by address, limits on the requests and
+  connections of each client, and logs in formats of your own. No connection is refused while
+  a new configuration or certificate takes over, and a wrong one changes nothing.
 - **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from
   another authority that speaks ACME, and renews them before they end. It answers through a
   running web server or with a small one of its own. It and the original can each renew what the
@@ -346,7 +346,7 @@ either, it isn't here.
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
 | [`ssh`](docs/commands/ssh.md) | Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
-| [`nginx`](docs/commands/nginx.md) | HTTP/2, proxying, FastCGI, and caches. It refuses a directive that it lacks, and names its line. |
+| [`nginx`](docs/commands/nginx.md) | HTTP/3, proxying, FastCGI, and caches. It refuses a directive that it lacks, and names its line. |
 | [`certbot`](docs/commands/certbot.md) | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |

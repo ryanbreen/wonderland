@@ -370,7 +370,9 @@ fn connections_that_come_and_go() {
     assert_eq!(enter("a", 2), Err(Refusal::Limit));
     table.leave(first);
     assert_eq!(enter("a", 2), Ok(first));
-    [first, first].map(|place| table.leave(place));
+    for place in [first, first] {
+        table.leave(place);
+    }
     assert!(table.words.iter().all(|word| word.load(SeqCst) == 0));
     // No connection gets in uncounted where all places are taken.
     let results: Vec<_> = (0..200).map(|key| enter(&key.to_string(), 1)).collect();

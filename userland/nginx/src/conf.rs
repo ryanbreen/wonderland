@@ -217,6 +217,11 @@ settings! {
     limit_conn_status: u16 = 503;
     limit_conn_log_level: Level = Level::Error;
     limit_conn_dry_run: bool = false;
+    http2: bool = false;
+    http2_max_concurrent_streams: usize = 128;
+    http2_body_preread_size: usize = 65536;
+    http2_recv_buffer_size: usize = 0;
+    http2_chunk_size: usize = 8192;
     error_page: Rc<Vec<ErrorPage>> = Rc::default();
     recursive_error_pages: bool = false;
     log_not_found: bool = true;

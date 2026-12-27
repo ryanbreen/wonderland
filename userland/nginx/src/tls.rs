@@ -35,6 +35,7 @@ struct Secure {
     rejects: bool,
     versions: Vec<Version>,
     groups: Vec<u16>,
+    has_h2: bool,
 }
 
 /// Who answers at an address with TLS.
@@ -210,6 +211,7 @@ impl Maker<'_> {
             rejects: settings.ssl_reject_handshake,
             versions: settings.ssl_protocols.to_vec(),
             groups,
+            has_h2: settings.http2,
         };
         let (certificates, keys) = (&settings.ssl_certificate, &settings.ssl_certificate_key);
         if certificates.is_empty() {
@@ -312,24 +314,27 @@ impl Maker<'_> {
         let all = all.collect::<Result<Vec<_>, _>>()?;
         for site in sites.iter_mut().filter(|site| site.has_tls) {
             let number = site.default_server();
+            let has_h2 = site.has_h2;
             let first = &all[number];
             // The versions and the groups are settled before the name of the client counts.
-            let own = |own: &Secure| {
+            let own = |own: &Secure, speaks_h2: bool| {
                 let mut site = own.site.clone()?;
+                if has_h2 || speaks_h2 {
+                    site.protocols.insert(0, b"h2".to_vec());
+                }
                 site.versions.clone_from(&first.versions);
                 site.groups.clone_from(&first.groups);
                 Some(Rc::new(site))
             };
             // One without a certificate shows that of the default server, even where that one
             // rejects clients itself. The suites and the rest come with it, as in the original.
-            let shared = own(first);
             let choose = |number: usize| {
                 let secure = &all[number];
                 if secure.rejects {
                     return Ok(None);
                 }
                 let place = &servers[number].1;
-                match own(secure).or_else(|| shared.clone()) {
+                match own(secure, secure.has_h2).or_else(|| own(first, secure.has_h2)) {
                     None => fail(format!(
                         "no \"ssl_certificate\" is defined for the \"listen ... ssl\" directive{place}"
                     )),

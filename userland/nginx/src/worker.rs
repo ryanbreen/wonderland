@@ -98,8 +98,18 @@ impl Worker {
             last: None,
             config,
         };
+        worker.make_buffer();
         worker.accept_again()?;
         Ok(worker)
+    }
+    /// Take as large a buffer as the configuration asks for, if it asks for more.
+    fn make_buffer(&mut self) {
+        let servers = 0..self.config.servers.len();
+        let sizes = servers.map(|server| self.config.settings(server).http2_recv_buffer_size);
+        let size = sizes.max().unwrap_or(0).max(1 << 16);
+        if size > self.shared.room.len() {
+            self.shared.room = vec![0; size];
+        }
     }
     fn log(&self, level: Level, text: &str) {
         let logs = self.config.main.error_log.as_deref();
@@ -234,8 +244,7 @@ impl Worker {
             let Some(connection) = &mut self.slots[index].connection else {
                 continue;
             };
-            connection.is_last = true;
-            if connection.is_kept() {
+            if connection.leave() {
                 self.close(index);
             }
         }
@@ -258,6 +267,7 @@ impl Worker {
         self.let_go();
         self.before
             .push(std::mem::replace(&mut self.config, config));
+        self.make_buffer();
         self.is_accepting = true;
         self.resume = None;
         Ok(())
@@ -367,6 +377,9 @@ impl Worker {
         });
         let oldest = connections.min();
         if let Some((_, index)) = oldest {
+            if let Some(connection) = &mut self.slots[index].connection {
+                connection.leave();
+            }
             self.close(index);
         }
         oldest.is_some()

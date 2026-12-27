@@ -1,4 +1,6 @@
 //! One connection: its requests, one after the other, and their answers.
+mod h2;
+
 use crate::{
     body::Intake,
     channel::{Channel, Greeting},
@@ -45,6 +47,8 @@ enum State {
     Rest(Box<Exchange>),
     /// The answer said that the connection ends, and the client may still be sending.
     Linger,
+    /// Requests over HTTP/2.
+    Streams(Box<h2::Session>),
 }
 
 pub struct Connection {
@@ -137,7 +141,20 @@ impl Connection {
     }
     /// Whether it had requests, and waits for another.
     pub fn is_kept(&self) -> bool {
-        self.is_idle() && self.link.requests.get() != 0
+        let is_idle = match &self.state {
+            State::Streams(session) => session.is_idle(),
+            _ => self.is_idle(),
+        };
+        is_idle && self.link.requests.get() != 0
+    }
+    /// End behind the requests that are here. True means that there are none.
+    pub fn leave(&mut self) -> bool {
+        self.is_last = true;
+        if let State::Streams(session) = &mut self.state {
+            session.leave(&mut self.stream);
+            return session.is_idle();
+        }
+        self.is_kept()
     }
     /// Whether it waits for a request of which nothing is here.
     fn is_idle(&self) -> bool {
@@ -158,7 +175,11 @@ impl Connection {
                 State::Idle | State::Head => {
                     if self.is_fresh {
                         self.is_fresh = false;
-                        self.head(shared)?;
+                        match self.begins_h2() {
+                            Some(false) => self.head(shared)?,
+                            Some(true) => self.begin_h2(),
+                            None => (),
+                        }
                     } else if !self.may_read(&mut is_readable) || !self.receive(shared)? {
                         return Some(Interest::Read);
                     }
@@ -194,6 +215,7 @@ impl Connection {
                     }
                     return Some(self.held());
                 }
+                State::Streams(_) => return self.converse(Some(is_readable), shared),
                 State::Linger => {
                     if !std::mem::take(&mut is_readable) || !self.receive(shared)? {
                         return Some(Interest::Read);
@@ -227,6 +249,10 @@ impl Connection {
                     self.stream.set_size(self.settings.ssl_buffer_size);
                 }
                 self.begin_requests();
+                let agreed = self.link.agreed.get();
+                if agreed.is_some_and(|agreed| agreed.protocol.as_deref() == Some(b"h2")) {
+                    self.begin_h2();
+                }
                 return Some(None);
             }
             Greeting::Plain(count) => {
@@ -350,6 +376,9 @@ impl Connection {
         if std::mem::take(&mut self.is_paused) {
             return self.go(false, shared);
         }
+        if matches!(self.state, State::Streams(_)) {
+            return self.converse(None, shared);
+        }
         match std::mem::replace(&mut self.state, State::Linger) {
             State::Held(mut x) => {
                 let reply = x.go_on();
@@ -358,10 +387,7 @@ impl Connection {
             }
             state => self.state = state,
         }
-        let timed = format!(
-            "client timed out ({})",
-            cause(&io::Error::from_raw_os_error(TIMED_OUT))
-        );
+        let timed = timed_out();
         let settings = match &self.state {
             State::Answer(x, _) => x.settings(),
             _ => Rc::clone(&self.settings),
@@ -534,10 +560,7 @@ impl Connection {
         if settings.tcp_nopush && output.uses_sendfile && output.body.file.is_some() && is_net {
             self.cork(true);
         }
-        let mut size = |value: &crate::value::Value| units::size(&x.expand(value)).unwrap_or(0);
-        let (rate, after) = (size(&settings.limit_rate), size(&settings.limit_rate_after));
-        let rate = x.rate.unwrap_or(rate);
-        self.rate = (rate != 0).then_some((rate, after));
+        self.rate = pace(x);
     }
     /// Keep the end of the data back until there is more, or let it go: TCP_CORK of tcp(7).
     fn cork(&mut self, is_on: bool) {
@@ -673,13 +696,17 @@ impl Connection {
             return Some(());
         }
         let may_send = !self.intake.is_done() || !self.input.is_empty();
+        x.length = x.request.size + self.intake.size;
+        write_logs(&mut x);
+        self.part(&settings, may_send)
+    }
+    /// Say that nothing more comes, and wait for the client to see it.
+    fn part(&mut self, settings: &Settings, may_send: bool) -> Option<()> {
         let lingers = match settings.lingering_close {
             Extent::Off => false,
             Extent::On => may_send,
             Extent::Always => true,
         };
-        x.length = x.request.size + self.intake.size;
-        write_logs(&mut x);
         if !lingers {
             return None;
         }
@@ -719,6 +746,10 @@ impl Connection {
         match &mut state {
             State::Answer(..) => self.stream.break_off(),
             State::Held(x) => x.status = 499,
+            State::Streams(session) if !session.is_idle() => {
+                self.stream.break_off();
+                session.close(None);
+            }
             _ => (),
         }
         if let State::Answer(mut x, _) | State::Held(mut x) | State::Rest(mut x) = state {
@@ -728,6 +759,18 @@ impl Connection {
     }
 }
 
+fn timed_out() -> String {
+    let error = io::Error::from_raw_os_error(TIMED_OUT);
+    format!("client timed out ({})", cause(&error))
+}
+/// What limit_rate says of an answer: the bytes for each second, and how many go out ahead.
+fn pace(x: &mut Exchange) -> Option<(u64, u64)> {
+    let settings = x.settings();
+    let mut size = |value: &crate::value::Value| units::size(&x.expand(value)).unwrap_or(0);
+    let (rate, after) = (size(&settings.limit_rate), size(&settings.limit_rate_after));
+    let rate = x.rate.unwrap_or(rate);
+    (rate != 0).then_some((rate, after))
+}
 pub fn is_early(error: &io::Error) -> bool {
     matches!(
         error.kind(),
