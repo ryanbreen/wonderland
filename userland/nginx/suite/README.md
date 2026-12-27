@@ -8,7 +8,8 @@ file and the line that the message names. Most mistakes here are one directive i
 prints them all with `-T`.
 
 `-t` opens the port of the configuration, 18099, on loopback or on every address, and
-closes it again. The macOS profile of breplay allows that port.
+closes it again. The macOS profile of breplay allows that port. In `proxy`, no body can go to a
+file, because only Debian's package brings the folder for them, `/var/lib/nginx`.
 
 The messages are the reference's own, on standard error and in its form:
 `nginx: [emerg] TEXT in FILE:LINE`, where a command of the GNU project would say
@@ -41,5 +42,6 @@ over TLS while the client still sends it, the counts of `limit_req` and `limit_c
 worker that is killed, an error page that has to wait, and answers over HTTP/2 to a client that is
 slow to read. For proxying, they cover the heads of answers, addresses in `proxy_pass`, the choice of a server in a group,
 a body that is in memory and in a file, a conversation after an upgrade, a body that stops when
-the buffer is just full, and what a server gets of a body that comes late, is refused, or went to another one before. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
+the buffer is just full, and what a server gets of a body that comes late, is refused, or went to another one before, a 101 for another protocol, an upload over HTTP/2 that
+just fills the memory, and a start without the folder for bodies. What a client of HTTP/2 can get wrong, and what it can repeat for ever, is in the
 tests of `bu-http`.

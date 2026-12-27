@@ -223,7 +223,8 @@ impl Stream {
         let is_awaited = self.x.takes_body();
         if is_awaited {
             let held = u32::try_from(self.x.upload.held()).unwrap_or(u32::MAX);
-            server.grant(self.id, UPLOAD.saturating_sub(held));
+            // What is here may fill the memory just so, and goes to a file once more comes.
+            server.grant(self.id, UPLOAD.saturating_sub(held).max(PART as u32));
         }
         if matches!(self.work, Work::Fetch) {
             let limit = Instant::now() + self.x.settings().client_body_timeout;

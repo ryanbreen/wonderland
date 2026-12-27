@@ -320,6 +320,18 @@ impl Folder {
         Self(Rc::new(path.into()), false)
     }
 }
+impl Settings {
+    /// Whether proxying can write the body of a request to a file.
+    pub fn keeps_bodies(&self) -> bool {
+        // HTTP/1.0 needs the size of a body that comes in chunks.
+        self.proxy_request_buffering || self.proxy_http_version == 10
+    }
+    /// The same for that of an answer, where X-Accel-Buffering has a say.
+    pub fn keeps_answers(&self) -> bool {
+        let may_ask = self.proxy_ignore_headers & crate::proxy::ignored::BUFFERING == 0;
+        self.proxy_max_temp_file_size > 0 && (self.proxy_buffering || may_ask)
+    }
+}
 
 /// The browsers that gzip_disable is about.
 pub enum Browsers {

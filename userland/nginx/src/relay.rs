@@ -145,10 +145,7 @@ impl Exchange {
         };
         let settings = self.settings();
         let method = self.upstream_method(&settings);
-        let is_needed = !matches!(&method[..], b"GET" | b"HEAD")
-            && settings.proxy_pass_request_body
-            && settings.proxy_set_body.is_none();
-        if let Err(code) = self.have_body(is_needed) {
+        if let Err(code) = self.have_body(&method) {
             return Outcome::Status(code);
         }
         self.has_upload = true;
@@ -346,6 +343,26 @@ fn have_buffer(net: &Option<Rc<Net>>, buffer: &mut Vec<u8>) {
     if let Some(net) = net.as_ref().filter(|_| buffer.capacity() == 0) {
         *buffer = net.buffer();
     }
+}
+/// Whether an Upgrade field names a protocol, and none that the other one lacks: RFC 9110
+/// section 7.8.
+fn is_among(chosen: Option<&[u8]>, asked: Option<&[u8]>) -> bool {
+    let names = |list: Option<&[u8]>| -> Vec<Vec<u8>> {
+        let names = list.unwrap_or_default().split(|byte| *byte == b',');
+        let names = names.map(|name| name.trim_ascii().to_ascii_lowercase());
+        names.filter(|name| !name.is_empty()).collect()
+    };
+    let (chosen, asked) = (names(chosen), names(asked));
+    !chosen.is_empty() && chosen.iter().all(|name| asked.contains(name))
+}
+#[test]
+fn a_protocol_that_was_asked_for() {
+    let is_right =
+        |chosen: &str, asked: &str| is_among(Some(chosen.as_bytes()), Some(asked.as_bytes()));
+    assert!(is_right("WebSocket", "h2c, websocket"));
+    assert!(!is_right("h2c", "websocket"));
+    assert!(!is_right("websocket, h2c", "websocket"));
+    assert!(!is_right("", "websocket"));
 }
 /// Note something of the present attempt.
 fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
@@ -839,7 +856,7 @@ impl Relay {
         reply.has_ranges =
             settings.proxy_force_ranges && head.status == 200 && head.length.is_some();
         if head.status == 101 {
-            let is_asked = x.request.field("upgrade").is_some_and(|to| !to.is_empty());
+            let is_asked = is_among(head.field("upgrade"), x.request.field("upgrade"));
             if x.request.version != 11 || !is_asked || !self.upgrades {
                 let text = "upstream switched to a protocol that nobody asked for";
                 x.log(Level::Error, &(text.to_owned() + &doing));

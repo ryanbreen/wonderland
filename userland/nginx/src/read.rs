@@ -362,17 +362,17 @@ impl Reader<'_> {
         let (memory, has_keys) = furnished;
         Ok((memory, has_keys, groups))
     }
-    /// Make the folders for the bodies that are too large for memory. Without those of the
-    /// package only such a body fails.
+    /// Make the folders for the bodies that are too large for memory. Those that no directive
+    /// names are only there where proxying can write to them.
     fn make_folders(&self) -> Outcome {
         let mut done: Vec<Rc<Vec<u8>>> = Vec::new();
         for node in self.nodes.iter() {
-            let (bodies, answers) = (
-                &node.settings.client_body_temp_path,
-                &node.settings.proxy_temp_path,
-            );
-            for Folder(path, is_asked) in [bodies, answers] {
-                if done.contains(path) || !is_asked && node.pass.is_none() {
+            let settings = &node.settings;
+            let has_pass = node.pass.is_some();
+            let bodies = (&settings.client_body_temp_path, settings.keeps_bodies());
+            let answers = (&settings.proxy_temp_path, settings.keeps_answers());
+            for (Folder(path, is_asked), is_used) in [bodies, answers] {
+                if done.contains(path) || !is_asked && !(has_pass && is_used) {
                     continue;
                 }
                 done.push(Rc::clone(path));
@@ -383,7 +383,7 @@ impl Reader<'_> {
                     None => Ok(()),
                 });
                 match result {
-                    Err(error) if *is_asked && error.kind() != io::ErrorKind::AlreadyExists => {
+                    Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
                         let text = failure("mkdir()", path, &error);
                         return Err(Fault::Placed(Level::Emerg, text));
                     }

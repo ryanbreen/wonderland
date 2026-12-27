@@ -398,7 +398,15 @@ impl Exchange {
                     .split_at_checked(7)
                     .filter(|(scheme, _)| scheme.eq_ignore_ascii_case(b"http://"));
                 let Some((_, word)) = word else {
+                    let is_safe = text
+                        .get(..8)
+                        .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"https://"));
                     let text = crate::log::shown(&text);
+                    if is_safe {
+                        let why = "proxy_pass cannot use HTTPS to the server behind it yet";
+                        self.log(Level::Error, &format!("{why}: \"{text}\""));
+                        return Err(502);
+                    }
                     self.log(Level::Error, &format!("invalid URL prefix in \"{text}\""));
                     return Err(500);
                 };

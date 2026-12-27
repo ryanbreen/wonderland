@@ -346,6 +346,17 @@ fn a_server_behind_gets_a_conversation_and_a_body_that_fills_the_buffer() {
 
     let mut client = connect().unwrap();
     client.set_read_timeout(limit).unwrap();
+    let fields = "Host: x\r\nConnection: Upgrade\r\nUpgrade: echo\r\n";
+    write!(client, "GET /talk HTTP/1.1\r\n{fields}\r\n").unwrap();
+    let (mut other, _) = behind.accept().unwrap();
+    head(&mut other);
+    let fields = "Connection: Upgrade\r\nUpgrade: h2c\r\n";
+    write!(other, "HTTP/1.1 101 Switching Protocols\r\n{fields}\r\n").unwrap();
+    let answer = head(&mut client);
+    assert!(answer.starts_with("HTTP/1.1 502 "), "{answer}");
+
+    let mut client = connect().unwrap();
+    client.set_read_timeout(limit).unwrap();
     let body = [b'x'; 8192];
     write!(
         client,
@@ -367,6 +378,96 @@ fn a_server_behind_gets_a_conversation_and_a_body_that_fills_the_buffer() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// A client of HTTP/2 sends only what it has room for, so it needs more once all of that is in
+/// memory and just fits there.
+#[test]
+fn an_upload_over_http_2_gets_room_when_the_memory_is_full() {
+    const SIZE: usize = 1 << 18;
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-room-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; http2 on;
+        client_body_temp_path bodies; proxy_temp_path answers;
+        client_body_buffer_size 256k; http2_body_preread_size 256k;
+        server {{ listen 127.0.0.1:{port}; location / {{ proxy_pass http://127.0.0.1:1; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    let connect = || TcpStream::connect(("127.0.0.1", port));
+    wait_for("the start", || connect().is_ok());
+    let mut stream = connect().unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut input = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0".to_vec();
+    // POST / for the host x, and as much of its body as the window has room for.
+    input.extend(b"\0\0\x06\x01\x04\0\0\0\x01\x83\x86\x84\x41\x01x");
+    for _ in 0..SIZE >> 14 {
+        input.extend(b"\0\x40\0\0\0\0\0\0\x01");
+        input.extend([b'x'; 1 << 14]);
+    }
+    stream.write_all(&input).unwrap();
+    loop {
+        let mut head = [0; 9];
+        stream.read_exact(&mut head).expect("more room");
+        let mut body = vec![0; u32::from_be_bytes([0, head[0], head[1], head[2]]) as usize];
+        stream.read_exact(&mut body).expect("a whole frame");
+        // WINDOW_UPDATE for the request.
+        if head[3] == 8 && head[8] == 1 {
+            break;
+        }
+    }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Without a folder for them, only a large body would fail, long after the start.
+#[test]
+fn the_folder_for_bodies_has_to_be_there() {
+    if Path::new("/var/lib/nginx").exists() {
+        return;
+    }
+    let _turn = TURN.lock();
+    let [port] = ports();
+    let folder = std::env::temp_dir().join(format!("nginx-folder-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let check = |place: &str| {
+        let text = format!(
+            "pid pid; error_log error.log; events {{}} http {{ access_log off;
+            server {{ listen 127.0.0.1:{port}; location / {{ {place} }} }} }}"
+        );
+        fs::write(folder.join("nginx.conf"), text).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_nginx"))
+            .arg("-t")
+            .arg("-p")
+            .arg(&folder)
+            .arg("-c")
+            .arg(folder.join("nginx.conf"))
+            .output()
+            .unwrap();
+        (
+            output.status.success(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let pass = "proxy_pass http://127.0.0.1:1;";
+    let (is_right, text) = check(pass);
+    let has_said = text.contains("mkdir() \"/var/lib/nginx/body\" failed");
+    assert!(!is_right && has_said, "{text}");
+    let (is_right, text) = check(&format!("{pass} client_body_temp_path bodies;"));
+    let has_said = text.contains("mkdir() \"/var/lib/nginx/proxy\" failed");
+    assert!(!is_right && has_said, "{text}");
+    // Nothing goes to a file here.
+    let streams = "proxy_http_version 1.1; proxy_request_buffering off;";
+    let (is_right, text) = check(&format!("{pass} {streams} proxy_max_temp_file_size 0;"));
+    assert!(is_right, "{text}");
+    let (is_right, text) = check("return 204;");
+    assert!(is_right, "{text}");
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// What comes in between a request and its body, or in place of an answer, must not let a client
 /// make two requests of one, or have a server take an upload for an empty one.
 #[test]
@@ -381,13 +482,16 @@ fn a_server_behind_gets_requests_whole() {
     let text = format!(
         "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; http2 on;
         limit_req_zone $server_port zone=slow:1m rate=2r/s; client_max_body_size 1k;
-        client_body_temp_path bodies; proxy_set_header Host x; proxy_http_version 1.1;
+        client_body_temp_path bodies; proxy_temp_path answers; proxy_set_header Host x;
+        proxy_http_version 1.1;
         server {{ listen 127.0.0.1:{port}; root .; error_page 400 413 /page;
         location / {{ proxy_pass http://{to}; }}
         location /files {{ try_files $uri /app?q=$uri; }}
         location /slow {{ limit_req zone=slow burst=9; proxy_pass http://{to}; }}
         location /through {{ proxy_request_buffering off; error_page 502 = @other;
         proxy_pass http://{to}; }}
+        location /small {{ client_max_body_size 5; error_page 413 = @other; }}
+        location /wrong {{ return 400; error_page 400 = @other; }}
         location @other {{ proxy_pass http://{to}; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
@@ -466,6 +570,24 @@ fn a_server_behind_gets_requests_whole() {
     client.read_exact(&mut answer).unwrap();
     assert_eq!(&answer, b"HTTP/1.1 502 ");
     assert!(behind.accept().is_err(), "a request without its body");
+
+    // A server that has the page for a body that is too large would store an empty one.
+    let mut client = connect().unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let request = b"PUT /small HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nhellohello";
+    client.write_all(request).unwrap();
+    client.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 413 ");
+    assert!(behind.accept().is_err(), "a request without its body");
+    // One that is refused with its body still there is whole.
+    let request = b"PUT /wrong HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello";
+    let (_, got) = send(&[request], ok);
+    assert_eq!(
+        got,
+        format!("PUT /wrong {head}Content-Length: 5\r\n\r\nhello")
+    );
 
     // Two fields of cookies in frames, and an empty SETTINGS frame ahead of them.
     let mut frames = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0".to_vec();

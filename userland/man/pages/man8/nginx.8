@@ -112,10 +112,13 @@ wait for another request, and the others after their answer.
 .SH EXIT STATUS
 0 when the server started, the configuration is good, or the signal was sent; 1 for any error.
 .SH FILES
-/etc/nginx/nginx.conf, /var/log/nginx/access.log, /run/nginx.pid, /usr/share/nginx/html
+/etc/nginx/nginx.conf, /var/log/nginx/access.log, /run/nginx.pid, /usr/share/nginx/html, /var/lib/nginx/body, /var/lib/nginx/proxy
 .PP
 Wonderland brings no nginx.conf, no html directory, and no mime.types, which many configurations include. An include of
-a file that is not there stops the start. The example below needs none of them.
+a file that is not there stops the start. The first example needs none of them.
+.PP
+The last two are directories for bodies that are too large for memory, and the server makes them where there is a proxy_pass. Wonderland does not bring /var/lib/nginx, in which they are.
+Without it, such a configuration does not start: make it, or name other directories with client_body_temp_path and proxy_temp_path.
 .SH EXAMPLES
 Serve the directory /srv/site on port 8080 in the foreground, as any user, with this
 configuration in site.conf:

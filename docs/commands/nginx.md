@@ -141,9 +141,11 @@ With `master_process` off, the one process takes TERM, INT, QUIT, HUP, and USR1 
 
 ## Files
 
-`/etc/nginx/nginx.conf`, `/var/log/nginx/access.log`, `/run/nginx.pid`, `/usr/share/nginx/html`
+`/etc/nginx/nginx.conf`, `/var/log/nginx/access.log`, `/run/nginx.pid`, `/usr/share/nginx/html`, `/var/lib/nginx/body`, `/var/lib/nginx/proxy`
 
-Wonderland brings no nginx.conf, no html directory, and no mime.types, which many configurations include. An include of a file that is not there stops the start. The example below needs none of them.
+Wonderland brings no nginx.conf, no html directory, and no mime.types, which many configurations include. An include of a file that is not there stops the start. The first example needs none of them.
+
+The last two are directories for bodies that are too large for memory, and the server makes them where there is a `proxy_pass`. Wonderland does not bring `/var/lib/nginx`, in which they are. Without it, such a configuration does not start: make it, or name other directories with `client_body_temp_path` and `proxy_temp_path`.
 
 ## Limits
 

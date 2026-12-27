@@ -128,7 +128,7 @@ A size is a number of bytes, or one with k, m, or g behind it. A time has ms, s,
 
 A block takes the settings of the block around it, and what it says itself comes in place of them. Directives that can be there several times, such as `add_header`, `error_page`, allow, and `access_log`, come in place of all of those further out.
 
-A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Nothing is left out without a word.
+A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `proxy_send_lowat` is passed over, with a warning that it is not supported. Nothing is left out without a word.
 
 ### Blocks
 
@@ -418,10 +418,10 @@ nginx can give the requests of a location to another server that speaks HTTP, su
 - **`proxy_pass URL`**\
   In a location, an if in a location, and `limit_except`: give the requests to the server at URL, which is `http://HOST[:PORT][URI]`, `http://unix:PATH[:URI]`, or `http://GROUP`, a group of upstream (see below). The port is 80 without another. A HOST is looked up once, at the start, and all of its addresses take turns.
 
-  With a URI, even a single slash, that comes in place of the part of the request's URI that the location names. Without one, the server gets the URI as the client sent it, or as rewrite changed it. A location with a pattern, a location with a name, an if, and `limit_except` cannot have a URI. With variables, URL is worked out for each request, and a URI in it is the whole one. Its host is then a group, a server that stands elsewhere in the configuration, or an address in numbers.
+  With a URI, even a single slash, that comes in place of the part of the request's URI that the location names. Without one, the server gets the URI as the client sent it, or as rewrite changed it. A location with a pattern, a location with a name, an if, and `limit_except` cannot have a URI. With variables, URL is worked out for each request, and a URI in it is the whole one. Its host is then a group, a server that stands elsewhere in the configuration, or an address in numbers. With `$scheme` or another variable for the scheme, a request for which it is https gets 502.
 
 - **`proxy_set_header NAME VALUE`**\
-  Send this field to the server, or none if VALUE is empty. Without it, Host is `$proxy_host`, the name in URL, and Connection is close. The other fields of the client go on as they came, but for those that belong to its own connection.
+  Send this field to the server, or none if VALUE is empty. Without it, Host is `$proxy_host`, the name in URL with its port if it has one, and Connection is close. The other fields of the client go on as they came, but for those that belong to its own connection.
 
 - **`proxy_http_version 1.0|1.1`**\
   The version of HTTP for the server (default 1.0). keepalive and an upgrade need 1.1.
@@ -457,13 +457,13 @@ nginx can give the requests of a location to another server that speaks HTTP, su
   The room for the head of an answer (default 4k), and for the rest of it (default 8 4k). A longer head gets 502. The last one has to fit the others.
 
 - **`proxy_max_temp_file_size SIZE`**, **`proxy_temp_file_write_size SIZE`**, **`proxy_temp_path DIRECTORY [LEVEL ...]`**\
-  How much of an answer that does not fit goes to a file (default 1g, and 0 for none), and in which directory (default `/var/lib/nginx/proxy`). The files have no names, so that nothing stays there after a crash, and no LEVEL is needed.
+  How much of an answer that does not fit goes to a file (default 1g, and 0 for none), and in which directory (default `/var/lib/nginx/proxy`). The files have no names, so that nothing stays there after a crash, and no LEVEL is needed. `client_body_temp_path` says which directories have to be there.
 
 - **`proxy_request_buffering on|off`**\
   Take the whole body of a request before the server hears of it (default on). With off, it goes on as it comes, and what went on is gone: no other server gets the request then, and where `error_page` leads to one, that is for GET and HEAD alone, without the body.
 
 - **`client_body_buffer_size SIZE`**, **`client_body_temp_path DIRECTORY [LEVEL ...]`**, **`client_body_timeout TIME`**\
-  The room for such a body (default 16k), the directory for a longer one (default `/var/lib/nginx/body`), and how long a client may wait between two parts of it (default 60s, and then 408).
+  The room for such a body (default 16k), the directory for a longer one (default `/var/lib/nginx/body`), and how long a client may wait between two parts of it (default 60s, and then 408). At the start, the server makes the last directory of this path and of `proxy_temp_path`, but none above it. Wonderland does not bring `/var/lib/nginx`, so make that, or name other directories. Without it, a configuration with a `proxy_pass` whose bodies can go there does not start.
 
 - **`proxy_intercept_errors on|off`**\
   Let `error_page` answer for a status of 300 or more from the server (default off).
@@ -507,7 +507,7 @@ Each worker counts turns, failures, and connections for itself.
 
 ### Upgrades
 
-An application that speaks WebSocket needs `proxy_http_version` 1.1 and the fields Upgrade and Connection, as in the example below. When the server answers 101, both sides send what they like, until one of them ends it or `proxy_read_timeout` has passed without a word from either. Only a client of HTTP/1.1 that sends Upgrade can do that.
+An application that speaks WebSocket needs `proxy_http_version` 1.1 and the fields Upgrade and Connection, as in the example with a map. When the server answers 101, both sides send what they like, until one of them ends it or `proxy_read_timeout` has passed without a word from either. Only a client of HTTP/1.1 can do that, and only for a protocol that its own Upgrade field names.
 
 ## Https
 
@@ -607,7 +607,7 @@ Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for
 
 `$http2` is h2 for [Http/2](#http2) over TLS, h2c for [Http/2](#http2) without it, and empty for older versions.
 
-`$proxy_host` and `$proxy_port` are the name and the port in `proxy_pass`. `$upstream_addr`, `$upstream_status`, `$upstream_connect_time`, `$upstream_header_time`, `$upstream_response_time`, `$upstream_response_length`, `$upstream_bytes_received`, and `$upstream_bytes_sent` are about the other server, and have a value for each one that was asked, with a comma between them. `$upstream_http_NAME` and `$upstream_cookie_NAME` are a field and a cookie of the last answer. `$request_body` is a body that is in memory.
+`$proxy_host` is the name in `proxy_pass`, with the port if it has one there, and `$proxy_port` is the port alone. `$upstream_addr`, `$upstream_status`, `$upstream_connect_time`, `$upstream_header_time`, `$upstream_response_time`, `$upstream_response_length`, `$upstream_bytes_received`, and `$upstream_bytes_sent` are about the other server, and have a value for each one that was asked, with a comma between them, and a colon where the request went on to another URI, such as that of `error_page`. `$upstream_http_NAME` and `$upstream_cookie_NAME` are a field and a cookie of the last answer. `$request_body` is a body that is in memory.
 
 The variables of certificates of clients, of the PROXY protocol, of caches, and of files and trailers (`$ssl_client_*`, `$ssl_early_data`, `$proxy_protocol_*`, `$upstream_cache_status`, `$upstream_trailer_NAME`, and `$request_body_file`) are known and have no value, so that a `log_format` can have them.
 
@@ -617,10 +617,10 @@ These are missing, and stop the start:
 
 - HTTP/3, and some of [Http/2](#http2): http3, `http3_*`, `quic_*`, `http2_pool_size`, `http2_streams_index_size`, and the words quic and `proxy_protocol` of listen
 - certificates of clients, and more of TLS: `ssl_verify_client` except as off, `ssl_verify_depth`, `ssl_client_certificate`, `ssl_trusted_certificate`, `ssl_crl`, `ssl_ocsp`, `ssl_ocsp_cache`, `ssl_ocsp_responder`, `ssl_stapling_responder`, `ssl_early_data` except as off, `ssl_conf_command`, and variables, data:, engine:, and store: in `ssl_certificate` and `ssl_certificate_key`
-- of proxying: https:// in `proxy_pass` and `proxy_ssl_*`, `proxy_cache` and `proxy_store` except as off, `proxy_cache_*`, `proxy_no_cache`, `proxy_store_access`, `proxy_pass_trailers`, `proxy_allow_upstream`, `proxy_bind_dynamic`, `proxy_request_dynamic`, `proxy_socket_rcvbuf`, `proxy_socket_sndbuf`, and transparent in `proxy_bind`
+- of proxying: https:// in `proxy_pass` (where the scheme is a variable, the start works and the request gets 502) and `proxy_ssl_*`, `proxy_cache` and `proxy_store` except as off, `proxy_cache_*`, `proxy_no_cache`, `proxy_store_access`, `proxy_pass_trailers`, `proxy_allow_upstream`, `proxy_bind_dynamic`, `proxy_request_dynamic`, `proxy_socket_rcvbuf`, `proxy_socket_sndbuf`, and transparent in `proxy_bind`
 - of upstream: zone, random, sticky, state, queue, ntlm, `least_time`, and the words resolve, service, `slow_start`, route, and drain of server; and resolver and `resolver_timeout`, so that a name that is known only from a variable gets 502
 - other kinds of servers: `fastcgi_*`, `uwsgi_*`, `scgi_*`, `grpc_*`, and `memcached_*`; and mirror and `auth_request`
-- ssi, `sub_filter`, addition, dav, flv, mp4, slice, `secure_link`, geo, `split_clients`, userid, `valid_referers`, `random_index`, `stub_status`, `real_ip_*`, `image_filter`, xslt, and perl
+- ssi, `sub_filter`, addition, dav, flv, mp4, slice, `secure_link`, geo, `split_clients`, userid, `valid_referers` with `referer_hash_max_size` and `referer_hash_bucket_size`, `random_index`, `stub_status`, `real_ip_*`, `image_filter`, xslt, and perl
 - gunzip and `gunzip_buffers`, `empty_gif`, and `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
 - the blocks mail and stream, and `load_module`
 - aio, directio, `disable_symlinks`, `open_file_cache`, `open_log_file_cache`, and `pcre_jit`, except as off, and `accept_mutex`, except as off
@@ -635,9 +635,11 @@ Of two certificates for ECDSA in one server, the original uses only the last. He
 
 [Http/2](#http2) is stricter than the original's where a client breaks its rules: a frame for a stream that never began, `PUSH_PROMISE`, or a field of the request line behind the others is an error. Each field counts with 32 bytes more than it has against `large_client_header_buffers`. A client that sends more than about a thousand frames that ask for nothing, such as PING, SETTINGS, and empty DATA, or that cancels some 250 requests, ahead of any answers that make up for them, loses the connection. The ranks that a client gives its requests do not count, since the protocol has given them up (RFC 9113). An answer to [Http/2](#http2) goes through the memory of the worker, also with sendfile.
 
-A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_in_single_buffer`, because a body in memory is always in one piece; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
+A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`, but for those of `referer_hash`), because tables grow as they need to; `client_body_in_single_buffer`, because a body in memory is always in one piece; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
 
-Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that. A body of which one server got a part goes to no other: the client gets the error in place of the page of a server in `error_page`, unless that is asked with GET or HEAD. A kept connection serves only locations with the same `proxy_bind`. Where `proxy_method` makes HEAD of a request, the client gets an empty body, and no length of one that never comes. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or a 101 that the client did not ask for, gets 502. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type.
+Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that, and a body of which one server got a part goes to no other. A request that lost its body goes to a server only with GET or HEAD. With any other method, such as a PUT with `error_page` 413 = `@NAME`, the client gets the error in place of the page. The original sends that PUT on with an empty body, which can take the place of a file there. A kept connection serves only locations with the same `proxy_bind`. Where `proxy_method` makes HEAD of a request, the client gets an empty body, and no length of one that never comes. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or with a bare carriage return in its reason phrase, gets 502, and so does a 101 for a protocol that the client did not ask for. The original passes the last two on. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type.
+
+Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no `proxy_pass` can write there.
 
 Patterns are those of PCRE that grep `-P` has. One that takes too many steps for a text does not match it.
 
