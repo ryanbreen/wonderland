@@ -212,6 +212,8 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         off,
         ..
     } = parsed;
+    // The variable SHELLOPTS can turn it on too, but then no file belongs to it.
+    let names_history = shell.option(Opt::History);
     let keeps = shell.option(Opt::Privileged);
     shell.guarded_start |= keeps;
     if shell.bash {
@@ -248,6 +250,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         }
     }
     shell.start_environment();
+    let sizes_history = shell.bash && shell.option(Opt::History);
     let (input, label) = if has(b'c') {
         if words.is_empty() {
             complain(shell, b"-c: option requires an argument");
@@ -280,6 +283,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     let mut input = input;
     input.lone_ends = shell.bash && label.is_empty();
     input.own = true;
+    input.kept = !shell.from_string;
     shell.parameters = words;
     // `-O extdebug` came before they were there.
     shell.first_arguments.take();
@@ -323,9 +327,14 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     }
     // Without a history at the start, no file gets one that starts later. A startup file can
     // take the name away again, and a restricted shell keeps what it finds after them.
-    if shell.bash && shell.option(Opt::History) {
+    let named = names_history || shell.interactive && !off.contains(&(Opt::History as usize));
+    if shell.bash && named {
         shell.name_history();
     }
+    if sizes_history {
+        shell.size_history(names_history);
+    }
+    shell.past.begun = true;
     shell.starting = true;
     let mut ready = shell.run_startup_files(startup, login, named_sh);
     shell.starting = false;
@@ -346,8 +355,13 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
             return status;
         }
     }
-    if shell.bash && shell.option(Opt::History) {
-        shell.load_history();
+    // The commands of -c are not in the history, so a prompt alone reads the file.
+    if shell.bash && shell.interactive && !shell.from_string {
+        shell.size_history(false);
+        shell.follow_history(b"HISTSIZE");
+        if shell.option(Opt::History) {
+            shell.load_history();
+        }
     }
     let pretty = startup.pretty && !has(b'c');
     if pretty && shell.interactive {
@@ -418,6 +432,7 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
             shell.error_text(format!("Use \"{word}\" to leave the shell.\n").as_bytes());
             input = Input::stdin(input.line + 1);
             input.own = true;
+            input.kept = true;
             continue;
         }
         if shell.bash {
@@ -426,6 +441,7 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         if !shell.may_leave() {
             input = Input::stdin(input.line + 1);
             input.own = true;
+            input.kept = true;
             continue;
         }
         if !shell.bash {

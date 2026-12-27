@@ -1533,16 +1533,14 @@ impl Host for Shell {
             let Some(line) = self.script_line()? else {
                 return Ok(None);
             };
-            // Only `set -o history` and `set -H` let a script have these.
-            let kept = self.option(Opt::History) || self.option(Opt::HistExpand);
-            if !self.bash || !kept || self.interactive {
-                return Ok(Some(line));
-            }
-            if let Ok(line) = self.expand_events(starts, line) {
-                self.record_line(starts, &line);
+            if let Some(line) = self.keep_line(starts, line) {
                 return Ok(Some(line));
             }
         }
+    }
+
+    fn text_line(&mut self, starts: bool, line: Bytes) -> Option<Bytes> {
+        self.keep_line(starts, line)
     }
 
     fn repeat_line(&mut self, starts: bool, line: &[u8]) {

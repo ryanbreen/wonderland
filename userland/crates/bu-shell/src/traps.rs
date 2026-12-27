@@ -54,6 +54,9 @@ struct State {
 /// The signals that keys send. The terminal then drops what it has read.
 const KEYS: [i32; 3] = [SIGINT, SIGQUIT, SIGTSTP];
 
+/// The signals with which the terminal stops a job.
+const STOPS: [i32; 3] = [SIGTSTP, SIGTTIN, SIGTTOU];
+
 /// The kind of session, which decides what the untrapped signals do.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub struct Session {
@@ -74,6 +77,9 @@ pub struct Traps {
     pub passes: bool,
     states: [State; 65],
     session: Session,
+    /// Whether this shell runs a substitution of one with job control. It is in no job, and
+    /// neither it nor its programs stop for the keys that stop one.
+    pub apart: bool,
     /// A script cannot trap what it started with ignored.
     pub locked: bool,
     /// Whether the end of a child interrupts a wait.
@@ -195,6 +201,7 @@ impl Default for Traps {
             passes: false,
             states: [State::default(); 65],
             session: Session::default(),
+            apart: false,
             locked: true,
             children: false,
             window: false,
@@ -242,10 +249,11 @@ impl Traps {
         !self.numbers.is_empty()
     }
 
-    /// The signals that only the shell itself ignores, for a program that it starts.
-    /// This gives nothing if the system has no such start, or if the program must find
-    /// another signal in another way than execve(2) leaves it.
-    pub fn defaults(&mut self) -> Option<SignalSet> {
+    /// The signals that only the shell itself ignores, for a program that it starts. One
+    /// that is `apart` from the jobs does not stop either. This gives nothing if the system
+    /// has no such start, or if the program must find another signal in another way than
+    /// execve(2) leaves it.
+    pub fn defaults(&mut self, apart: bool) -> Option<SignalSet> {
         if !bu_sys::shell::STARTS {
             return None;
         }
@@ -258,6 +266,7 @@ impl Traps {
                 Some(_) if state.muted || self.starts_ignored(number) => return None,
                 Some(_) if number == SIGCHLD && self.actions.contains_key(&number) => return None,
                 Some(Action::Ignore) if self.actions.get(&number).is_some_and(ignored) => {}
+                Some(Action::Ignore) if (apart || self.apart) && STOPS.contains(&number) => {}
                 Some(Action::Ignore) => set.insert(Signal::from_number(number)?),
                 Some(Action::Catch) => {}
             }
@@ -292,7 +301,7 @@ impl Traps {
             SIGINT | SIGHUP if interactive => Action::Catch,
             SIGQUIT | SIGTERM if interactive => Action::Ignore,
             SIGQUIT if own => Action::Ignore,
-            SIGTSTP | SIGTTIN | SIGTTOU if interactive && control => Action::Ignore,
+            SIGTSTP | SIGTTIN | SIGTTOU if interactive && control || self.apart => Action::Ignore,
             SIGCHLD if self.children => Action::Catch,
             SIGWINCH if self.window => Action::Catch,
             _ if self.states[number as usize].muted || self.starts_ignored(number) => {
@@ -439,6 +448,9 @@ impl Traps {
         self.find_pseudo();
         self.inherit(own, bash);
         self.session = Session::default();
+        if self.apart {
+            self.apply_to(STOPS);
+        }
         self.children = false;
         self.window = false;
         self.keys = None;

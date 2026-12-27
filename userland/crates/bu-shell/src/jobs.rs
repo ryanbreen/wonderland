@@ -84,6 +84,9 @@ impl Shell {
         if job.as_ref().is_none_or(|(job, _)| job.processes.is_empty()) {
             self.poll_before_start();
         }
+        // The process of a substitution is in no job that `fg` could resume, so a key that
+        // stops jobs does not stop it.
+        let apart = job.is_none() && self.control;
         let mut muted = false;
         let mut place = None;
         if let Some((job, foreground)) = job {
@@ -134,6 +137,7 @@ impl Shell {
             Ok(Fork::Child) => {
                 self.jobs.own.clear();
                 self.jobs.early.clear();
+                self.traps.apart |= apart;
                 self.enter_child(muted);
             }
             Ok(Fork::Parent(pid)) => self.jobs.started(pid),
@@ -223,12 +227,21 @@ impl Shell {
             }
             // Its one result is the error of an interrupted call.
             let _ = old.suspend_without(handled);
+            self.wake_apart();
         };
         let _ = old.restore();
         if let Some((pid, State::Ended(Some(_)))) = result {
             self.jobs.count_end(pid);
         }
         result
+    }
+
+    /// Let Ctrl-C reach what stopped by itself in the shell's own group, as after
+    /// `x=$(kill -STOP $BASHPID)`. No job has it, so nobody could resume it.
+    pub fn wake_apart(&self) {
+        if self.interactive && self.control && self.traps.interrupting() == Some(SIGINT) {
+            let _ = send(0, SIGCONT);
+        }
     }
 
     /// Wait until something is new about this process, and note what is new about others.
@@ -565,6 +578,16 @@ impl Shell {
     pub fn job_count(&self) -> usize {
         let shown = |job: &&Job| !job.hidden && !job.ended();
         self.jobs.list.iter().filter(shown).count()
+    }
+
+    /// Whether this process, which is in no job, has ended. `wait_child` still finds it.
+    pub fn has_ended(&mut self, pid: i32) -> bool {
+        self.poll_jobs();
+        let ended = |state| matches!(state, State::Ended(_));
+        self.jobs
+            .early
+            .iter()
+            .any(|&(own, state)| own == pid && ended(state))
     }
 
     /// See which jobs have changed, without waiting.
@@ -1214,8 +1237,7 @@ impl Shell {
             return;
         };
         // Ending a background command with SIGTERM is routine.
-        let routine =
-            |state| matches!(state, State::Ended(Some(s)) if s.signal() == Some(SIGTERM));
+        let routine = |state| matches!(state, State::Ended(Some(s)) if s.signal() == Some(SIGTERM));
         if !routine(state) {
             self.report_death(state);
         }

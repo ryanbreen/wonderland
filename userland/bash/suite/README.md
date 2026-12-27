@@ -97,9 +97,13 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - At a prompt, a backslash at the very end of input from a pipe goes on with an empty line, and
   the shell then says `exit`. The reference leaves without a word. When `HISTFILE` is set and
   the history starts later than the shell, the file is read once, and in the reference twice.
-- With `-o history` or `set -o history`, the history of a script has the lines of a file that
-  it reads with `.` too, and of the one that `BASH_ENV` names. In the reference it has only
-  those after `set -o history` in the same file, and those of the script.
+- A startup file of a prompt that sets `HISTFILESIZE` and then `HISTFILE` leaves the default
+  history file as it is, and in the reference that file loses its old lines. With `-o history`
+  and a file that `BASH_ENV` names, both shorten it, as `history-kept` shows.
+- Ctrl-Z does not stop a command substitution, in the reference too. But there `x=$(exec sleep 9)`,
+  `x=$( (sleep 9; echo a) )`, or a process substitution inside `$( )` stops, and the prompt never
+  comes back. Here they go on. Ctrl-C also ends what stopped itself there, as in
+  `x=$(bash -c 'kill -STOP $$')`, for which the reference waits.
 - On a busy Mac, `prompt-stops` times out about once in 100 runs. A Ctrl-Z in the moment when
   `exec sleep 9` takes the place of the program is lost there, and the sleep runs on. The bash
   that comes with macOS shows the same.

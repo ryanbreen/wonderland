@@ -1021,20 +1021,39 @@ Read another file.
 .SH HISTORY
 A shell at a prompt keeps its commands, and reads and writes them in the file
 .BR HISTFILE ,
-which is .bash_history in the home directory unless the variable is set or unset.
+which is .bash_history in the home directory, or .sh_history in POSIX mode, unless the
+variable is set or unset.
 .B "set \-o history"
 does the same for a script, and for a shell that starts with
 .BR "+o history" ,
 if the variable is set.
 A script that starts with
 .B "\-o history"
-uses the file as a prompt does. A startup file that unsets
+adds its commands to the file, and does not read it. A startup file that unsets
 .B HISTFILE
 keeps the commands out of any file.
+.PP
+The history has the lines of the script or of the prompt. Those of
+.BR \-c ,
+of a startup file, of a file read with a period, and of
+.B eval
+come into it only after
+.B "set \-o history"
+in the same text.
 .TP
 .BR HISTSIZE ", " HISTFILESIZE
-How many commands to keep, and how many lines in the file: 500 and the same number. A
-negative number is no limit.
+How many commands to keep, and how many lines in the file: 500 and the same number, or 500
+for both after
+.BR "\-o history" .
+A negative number is no limit. A new value of
+.B HISTFILESIZE
+shortens the file at once. With
+.B "\-o history"
+it does that in the file that
+.B BASH_ENV
+names too, which has to change
+.B HISTFILE
+first if the old history is to stay.
 .TP
 .B HISTCONTROL
 Words with colons between:
@@ -1376,9 +1395,22 @@ In ~/.inputrc there is no difference.
 .IP \(bu 2
 With
 .B \-i
-and commands from a pipe,
-.B jobs
-lists a background job that has ended. The original lists nothing.
+and commands from a pipe, the line that tells that a background job is done comes on the
+standard error before the next command. The original does not write it.
+.IP \(bu 2
+While a prompt waits for a key, a child of another program that came to the shell and has
+ended stays a zombie until the next command. The original collects it at once.
+.IP \(bu 2
+A startup file of a prompt that sets
+.B HISTFILESIZE
+and then
+.B HISTFILE
+leaves the default history file as it is. The original shortens it.
+.IP \(bu 2
+Ctrl\-Z does not stop $( ), as in the original. There, a command after
+.B exec
+or in ( ) inside $( ) still stops, and no prompt comes back. Here it goes on, and Ctrl\-C
+also ends one that has stopped itself.
 .SH EXIT STATUS
 As in
 .BR psh (1).

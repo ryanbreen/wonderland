@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 278 of its [280 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 278 of its [282 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -450,10 +450,12 @@ The editor reads the file that `INPUTRC` names, or `.inputrc` in the home direct
 
 ## History
 
-A shell at a prompt keeps its commands, and reads and writes them in the file `HISTFILE`, which is `.bash_history` in the home directory unless the variable is set or unset. `set -o history` does the same for a script, and for a shell that starts with `+o history`, if the variable is set. A script that starts with `-o history` uses the file as a prompt does. A startup file that unsets `HISTFILE` keeps the commands out of any file.
+A shell at a prompt keeps its commands, and reads and writes them in the file `HISTFILE`, which is `.bash_history` in the home directory, or `.sh_history` in POSIX mode, unless the variable is set or unset. `set -o history` does the same for a script, and for a shell that starts with `+o history`, if the variable is set. A script that starts with `-o history` adds its commands to the file, and does not read it. A startup file that unsets `HISTFILE` keeps the commands out of any file.
+
+The history has the lines of the script or of the prompt. Those of `-c`, of a startup file, of a file read with a period, and of `eval` come into it only after `set -o history` in the same text.
 
 - **`HISTSIZE`**, **`HISTFILESIZE`**\
-  How many commands to keep, and how many lines in the file: 500 and the same number. A negative number is no limit.
+  How many commands to keep, and how many lines in the file: 500 and the same number, or 500 for both after `-o history`. A negative number is no limit. A new value of `HISTFILESIZE` shortens the file at once. With `-o history` it does that in the file that `BASH_ENV` names too, which has to change `HISTFILE` first if the old history is to stay.
 
 - **`HISTCONTROL`**\
   Words with colons between: `ignorespace` leaves out a line that starts with a space, `ignoredups` one that repeats the line before, `ignoreboth` is both, and `erasedups` removes older copies of the line.
@@ -575,7 +577,10 @@ Different from bash:
 - The last command of ( ), \$( ), or `bash -c` takes the place of the shell around it also when it has a redirection of its own. If a signal such as SEGV ends it, the line that tells of that names the whole ( ) or `bash -c`, and in \$( ) there can be none. The original names the command.
 - After `kill` of a stopped job, `jobs` and `wait` on the same line see that the job goes on and ends. The original still takes it for a stopped one there, with 148 from wait.
 - When `bind` turns horizontal-scroll-mode on at a prompt, a row shows one column less than the original's. In `~/.inputrc` there is no difference.
-- With `-i` and commands from a pipe, `jobs` lists a background job that has ended. The original lists nothing.
+- With `-i` and commands from a pipe, the line that tells that a background job is done comes on the standard error before the next command. The original does not write it.
+- While a prompt waits for a key, a child of another program that came to the shell and has ended stays a zombie until the next command. The original collects it at once.
+- A startup file of a prompt that sets `HISTFILESIZE` and then `HISTFILE` leaves the default history file as it is. The original shortens it.
+- `Ctrl-Z` does not stop \$( ), as in the original. There, a command after `exec` or in ( ) inside \$( ) still stops, and no prompt comes back. Here it goes on, and `Ctrl-C` also ends one that has stopped itself.
 
 ## Exit status
 

@@ -19,6 +19,10 @@ pub trait Host {
     fn read_line(&mut self, first: bool, starts: bool) -> io::Result<Option<Bytes>>;
     /// Read the next line of the script file that is running.
     fn read_script(&mut self, starts: bool) -> io::Result<Option<Bytes>>;
+    /// Take a line of a text whose commands run. Without a result, none of it is left.
+    fn text_line(&mut self, _starts: bool, line: Bytes) -> Option<Bytes> {
+        Some(line)
+    }
     /// A line of commands that `fc` runs again.
     fn repeat_line(&mut self, starts: bool, line: &[u8]);
     /// Show each line of input for `set -v`.
@@ -84,6 +88,10 @@ pub struct Input {
     pub lone_ends: bool,
     /// Whether these are the commands that the shell was started for.
     pub own: bool,
+    /// Whether these lines go in the history of bash, which `set -o history` in them changes.
+    pub kept: bool,
+    /// Whether the lines of this text are commands that run.
+    pub runs: bool,
     /// Whether the last line can lack its newline.
     pub exact: bool,
     /// Whether the text ended in such a backslash.
@@ -141,6 +149,8 @@ impl Input {
             ran: false,
             lone_ends: false,
             own: false,
+            kept: false,
+            runs: false,
             exact: false,
             cut: false,
             seen: false,
@@ -366,7 +376,7 @@ impl Input {
             Source::Script => host.read_script(starts)?,
             Source::Fragment(_) => None,
         };
-        let line = lines.map(|mut lines| {
+        let mut line = lines.map(|mut lines| {
             let end = lines.iter().position(|&b| b == b'\n');
             let len = end.map_or(lines.len(), |end| end + 1);
             let rest = lines[len..].split_inclusive(|&b| b == b'\n');
@@ -374,10 +384,17 @@ impl Input {
             lines.truncate(len);
             lines
         });
-        if let Some(line) = line.as_ref().filter(|_| self.again) {
-            host.repeat_line(starts, line);
+        if self.again {
+            line.iter().for_each(|line| host.repeat_line(starts, line));
+            return Ok(line);
         }
-        Ok(line)
+        let (Some(text), true, Source::Text { .. }) = (&mut line, self.runs, &self.source) else {
+            return Ok(line);
+        };
+        match host.text_line(starts, std::mem::take(text)) {
+            Some(line) => Ok(Some(line)),
+            None => self.next_line(host),
+        }
     }
 
     fn refill(&mut self, host: &mut dyn Host) -> bool {

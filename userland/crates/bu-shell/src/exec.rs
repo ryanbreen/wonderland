@@ -22,6 +22,7 @@ use crate::{
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
 pub use bu_jobs::path::{candidates, is_executable, search, Found};
 use bu_sys::{
+    screen::poll_input,
     shell::{self as sys, Fork},
     signal::{SignalSet, SIGCHLD, SIGINT},
 };
@@ -36,6 +37,7 @@ use std::{
     },
     path::Path,
     rc::Rc,
+    time::Duration,
 };
 
 /// sh(1p) gives this status when the shell cannot read its commands.
@@ -115,6 +117,14 @@ pub enum Lookup {
 impl Shell {
     /// Read and run commands to the end of the input.
     pub fn run(&mut self, input: &mut Input, label: &str) -> Flow {
+        input.runs = self.bash;
+        if !self.bash {
+            return self.run_input(input, label);
+        }
+        self.with_history(input, |shell, input| shell.run_input(input, label))
+    }
+
+    fn run_input(&mut self, input: &mut Input, label: &str) -> Flow {
         let typed = self.interactive && (input.is_stdin() || input.again);
         // The history of bash gets each line when it is read.
         let kept = typed && !self.bash;
@@ -802,7 +812,7 @@ impl Shell {
         if self.drops_errexit() && self.option(Opt::ErrExit) && exported(self) {
             return Ok(None);
         }
-        let Some(defaults) = self.traps.defaults() else {
+        let Some(defaults) = self.traps.defaults(self.control) else {
             return Ok(None);
         };
         // What a subshell finds is not remembered.
@@ -894,6 +904,7 @@ impl Shell {
                 }
                 self.levels += 1;
                 self.captured = true;
+                self.past.keeps = false;
                 self.substitutes = true;
                 self.nested = true;
                 self.finish_child(run)
@@ -933,7 +944,7 @@ impl Shell {
     fn finish_capture(&mut self, reader: OwnedFd, pid: i32, whole: bool) -> Flow<Bytes> {
         let mut text = Vec::new();
         // This fails if the text does not fit in memory, too.
-        let result = fs::File::from(reader).read_to_end(&mut text);
+        let result = self.read_capture(reader.into(), pid, &mut text);
         let status = self.wait_child(pid, whole)?;
         self.end_capture(status);
         if self.interactive && self.traps.interrupting().is_some() {
@@ -945,6 +956,37 @@ impl Shell {
             return Err(self.abort());
         }
         Ok(self.captured_text(text))
+    }
+
+    /// Read the output of the process of a substitution. After Ctrl-C, bash does not wait for
+    /// a command with `&` that still has the pipe when that process has ended.
+    fn read_capture(
+        &mut self,
+        mut reader: fs::File,
+        pid: i32,
+        text: &mut Bytes,
+    ) -> std::io::Result<()> {
+        if !self.interactive {
+            return reader.read_to_end(text).map(|_| ());
+        }
+        const PAUSE: Duration = Duration::from_millis(10);
+        let mut part = vec![0; 1 << 16];
+        loop {
+            if self.bash && self.traps.interrupting() == Some(SIGINT) {
+                let ended = self.has_ended(pid);
+                match poll_input(Some(reader.as_fd()), PAUSE) {
+                    Ok(true) => {}
+                    Ok(false) if ended => return Ok(()),
+                    _ => continue,
+                }
+            }
+            match reader.read(&mut part) {
+                Ok(0) => return Ok(()),
+                Ok(count) => text.extend_from_slice(&part[..count]),
+                Err(error) if error.kind() == ErrorKind::Interrupted => self.wake_apart(),
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     /// `$?` keeps the status of the last command of this shell, except in bash.
@@ -2453,7 +2495,7 @@ impl Shell {
         let mut redirects = redirects;
         if let (true, Found::Path(path)) = (stays, &found) {
             let direct = self.starts_directly(command, redirects)?;
-            if let Some(defaults) = direct.then(|| self.traps.defaults()).flatten() {
+            if let Some(defaults) = direct.then(|| self.traps.defaults(false)).flatten() {
                 let opened = self.redirect(redirects);
                 if !matches!(opened, Ok(true)) {
                     self.restore_apart(scope);
