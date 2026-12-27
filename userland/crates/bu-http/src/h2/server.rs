@@ -454,6 +454,11 @@ impl Server {
     /// Go on with the fields of a stream, as far as they are here.
     fn go_on(&mut self, block: Block, flags: u8, events: &mut Vec<Event>) -> Result<(), Failure> {
         let limits = self.limits;
+        let id = block.stream;
+        let known = self.last;
+        // A request that is refused counts as one that was seen: a client may send the others
+        // again by itself (section 6.8), and this one would only fail in the same way.
+        self.last = known.max(id);
         let fail_here = |code, why: &str| {
             Err(Failure {
                 code,
@@ -465,6 +470,7 @@ impl Server {
             return fail_here(ENHANCE_YOUR_CALM, "too large header");
         }
         if flags & END_HEADERS == 0 {
+            self.last = known;
             self.block = Some(block);
             return Ok(());
         }
@@ -481,9 +487,8 @@ impl Server {
         if fields.iter().any(is_large) {
             return fail_here(ENHANCE_YOUR_CALM, "too large header field");
         }
-        let id = block.stream;
         let has_ended = block.end;
-        if id <= self.last {
+        if id <= known {
             let Some(stream) = self.streams.get_mut(&id) else {
                 return self.spend(1);
             };
@@ -500,7 +505,6 @@ impl Server {
             });
             return Ok(());
         }
-        self.last = id;
         // The client learns, or knows already, that this one gets no answer.
         if self.end.is_some() {
             return self.spend(1);
@@ -913,8 +917,12 @@ mod tests {
                 .map(|(n, size)| (*n, "v".repeat(*size)))
                 .collect();
             let texts: Vec<_> = texts.iter().map(|(n, v)| (*n, &v[..])).collect();
-            let got = code(&mut begun(), HEADERS, 5, 1, &block(&texts));
+            let mut server = begun();
+            let got = code(&mut server, HEADERS, 5, 1, &block(&texts));
             assert_eq!(got, Some(ENHANCE_YOUR_CALM));
+            // The stream is named, or the client sends the same again over a new connection.
+            let goodbye = frames(&server.out).pop().unwrap();
+            assert_eq!(goodbye.3[..4], 1u32.to_be_bytes());
         }
     }
 

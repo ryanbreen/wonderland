@@ -160,6 +160,8 @@ pub struct Output {
     filter: Option<Filter>,
     packer: Option<GzipPacker>,
     block: usize,
+    /// The buffer that the last block had. A new one for each costs more than to fill it.
+    room: Vec<u8>,
     has_ended: bool,
     /// Whether the packer still has something of what went in.
     is_unflushed: bool,
@@ -466,7 +468,9 @@ pub fn finish(
     if !has("date") {
         line("Date", x.clock.now().header.as_bytes());
     }
-    if let Some(kind) = reply.kind.as_ref().filter(|_| status != 204) {
+    // Only another server gives an answer without a body a type.
+    let has_kind = status != 204 || reply.theirs.is_some();
+    if let Some(kind) = reply.kind.as_ref().filter(|_| has_kind) {
         let mut kind = kind.clone();
         if let Some(charset) = &x.charset {
             kind.extend([b"; charset=", &charset[..]].concat());
@@ -581,6 +585,7 @@ pub fn finish(
         body: reply.body,
         is_chunked,
         has_trailer,
+        room: Vec::new(),
         block: match packer {
             Some(_) => count.saturating_mul(buffer).clamp(4096, 1 << 20),
             None => 1 << 16,
@@ -930,7 +935,8 @@ impl Output {
             return self.plain(x);
         }
         loop {
-            let mut block = Vec::new();
+            let mut block = std::mem::take(&mut self.room);
+            block.clear();
             let mut is_dry = false;
             match self.body.is_open {
                 _ if self.unpacker.as_ref().is_some_and(|own| !own.is_done()) => (),
@@ -945,6 +951,7 @@ impl Output {
                 // Without buffers the client gets at once what the server sent.
                 let packer = self.packer.as_mut();
                 let Some(packer) = packer.filter(|_| self.is_unflushed && !x.is_buffered()) else {
+                    self.room = block;
                     return Ok(Turn::Wait);
                 };
                 block = packer.flush();
@@ -980,6 +987,7 @@ impl Output {
                 }
             }
             self.put(&block);
+            self.room = block;
             if is_last {
                 self.has_ended = true;
                 if self.is_chunked {

@@ -75,6 +75,8 @@ pub enum Var {
     Absent,
     /// The body of the request, where another server gets it and it is in memory.
     Body,
+    FastcgiScriptName,
+    FastcgiPathInfo,
     ProxyHost,
     ProxyPort,
     /// What there is to say of the servers that had the request.
@@ -123,6 +125,8 @@ const FIXED: &[(&str, Var)] = &[
     ("content_type", Var::ContentType),
     ("document_root", Var::DocumentRoot),
     ("document_uri", Var::Uri),
+    ("fastcgi_path_info", Var::FastcgiPathInfo),
+    ("fastcgi_script_name", Var::FastcgiScriptName),
     ("gzip_ratio", Var::GzipRatio),
     ("host", Var::Host),
     ("hostname", Var::Hostname),
@@ -425,6 +429,10 @@ impl Pattern {
     /// A pattern that runs into the matcher's limit does not match.
     pub fn captures(&self, text: &[u8]) -> Option<Captures> {
         self.regex.captures_bytes(text).ok().flatten()
+    }
+    /// How many groups it has.
+    pub fn count(&self) -> usize {
+        self.regex.group_count()
     }
     pub fn matches(&self, text: &[u8]) -> bool {
         self.regex.is_match_bytes(text).unwrap_or(false)

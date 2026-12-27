@@ -34,11 +34,19 @@ use talk::Talk;
 const NAME: &str = "waxseal";
 /// The original, whose name a link to this program can have.
 const ORIGINAL: &str = "certbot";
+const COMPATIBLE: &str = "certbot 4.0.0";
 /// The name that this program was called by. Scripts look for the original's at the start of a
 /// message, and it is the command that whoever reads advice can type.
 static CALLED: OnceLock<&str> = OnceLock::new();
 fn called() -> &'static str {
     CALLED.get_or_init(|| NAME)
+}
+/// The name of the program inside of a message, where the original has "Certbot".
+fn title() -> &'static str {
+    match called() {
+        ORIGINAL => "Certbot",
+        name => name,
+    }
 }
 const SERVER: &str = "https://acme-v02.api.letsencrypt.org/directory";
 const TEST_SERVER: &str = "https://acme-staging-v02.api.letsencrypt.org/directory";
@@ -167,7 +175,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         };
     }
     if options.on("version") {
-        return bu_diag::Diagnostics(NAME).version(env!("CARGO_PKG_VERSION"), 0);
+        let version = env!("CARGO_PKG_VERSION");
+        if called() == NAME {
+            return bu_diag::Diagnostics(NAME).version(version, 0);
+        }
+        let line = format_args!(
+            "{}: {NAME} (Wonderland) {version}, compatible with {COMPATIBLE}",
+            called()
+        );
+        return bu_sys::finish(called(), writeln!(bu_sys::stdout(), "{line}"));
     }
     let absolute = |path: &mut String| {
         if let Ok(own) = std::path::absolute(&*path) {
@@ -200,8 +216,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         if !matches!(failure, Failure::Stopped | Failure::Clear(_)) {
             let log = talk.log_path().map(|path| {
                 format!(
-                    " See the logfile {} or re-run {NAME} with -v for more details.",
-                    talk::shown(&path)
+                    " See the logfile {} or re-run {} with -v for more details.",
+                    talk::shown(&path),
+                    title()
                 )
             });
             talk.hint(&format!(
@@ -223,18 +240,21 @@ fn start(options: &Options, talk: &Talk) -> Result<(), Failure> {
     // These have nothing to do without a plug-in for a web server.
     let hopeless = match verb {
         "run" | "install" => Some(format!(
-            "{NAME} doesn't know how to automatically configure the web server on this system. \
+            "{} doesn't know how to automatically configure the web server on this system. \
              However, it can still get a certificate for you. Please run \"{} certonly\" to do \
              so. You'll need to manually configure your web server to use the resulting \
              certificate.",
+            title(),
             called()
         )),
         "enhance" => Some(format!(
-            "{NAME} has no plug-in for a web server that it could enhance."
+            "{} has no plug-in for a web server that it could enhance.",
+            title()
         )),
         "rollback" => Some(format!(
-            "{NAME} has no plug-in for a web server, so there is no change of its settings to \
-             take back."
+            "{} has no plug-in for a web server, so there is no change of its settings to take \
+             back.",
+            title()
         )),
         _ => None,
     };

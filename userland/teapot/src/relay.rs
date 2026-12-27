@@ -7,6 +7,7 @@ use crate::{
     conf::*,
     conn::is_missing,
     content::weigh,
+    fastcgi::{self, Records},
     inner::Inner,
     listen::Address,
     log::{cause, failure, shown},
@@ -93,6 +94,8 @@ pub struct Relay {
     target: Target,
     lookup: Option<Waiter>,
     settings: Rc<Settings>,
+    /// Those of them that are about a server of this kind.
+    onward: Rc<Onward>,
     choice: Choice,
     number: Option<usize>,
     socket: Option<Socket>,
@@ -132,9 +135,14 @@ pub struct Relay {
     is_cut: bool,
     /// What came and was not looked at.
     pub input: Vec<u8>,
+    /// Where an application puts that, and how many bytes came with the head.
+    records: Option<Records>,
+    head: u64,
     frames: Intake,
     /// Whether the end of the connection is the end of the answer.
     ends_with_it: bool,
+    /// Whether more came than the head says.
+    has_surplus: bool,
     may_keep: bool,
     pub spool: Spool,
     cache: Option<Caching>,
@@ -142,6 +150,8 @@ pub struct Relay {
     rate: u64,
     /// Whether the server ended a conversation.
     pub has_ended: bool,
+    /// The turn that this one had last, and how many bytes came in it.
+    turn: (u64, usize),
 }
 
 /// Why an attempt fails.
@@ -180,13 +190,13 @@ impl Exchange {
             Err(code) => return Outcome::Status(code),
         };
         let settings = self.settings();
-        let method = match self.have_body(&settings) {
+        let method = match self.have_body(&settings, pass.protocol) {
             Ok(method) => method.unwrap_or_default(),
             Err(code) => return Outcome::Status(code),
         };
         self.has_upload = true;
         self.upload.rewind();
-        let is_buffered = settings.proxy_buffering;
+        let onward = Rc::clone(settings.onward(pass.protocol));
         let now = Instant::now();
         self.upstream = Some(Box::new(Relay {
             net: None,
@@ -221,15 +231,20 @@ impl Exchange {
             is_all: false,
             is_cut: false,
             input: Vec::new(),
+            records: None,
+            head: 0,
             frames: Intake::default(),
             ends_with_it: false,
+            has_surplus: false,
             may_keep: false,
             spool: Spool::default(),
             cache: None,
-            is_buffered,
-            rate: settings.proxy_limit_rate,
+            is_buffered: onward.buffering,
+            rate: onward.limit_rate,
             has_ended: false,
+            turn: (0, 0),
             settings,
+            onward,
         }));
         // What came while limit_req let the request wait can be more than has room.
         match self.make_room() {
@@ -352,6 +367,15 @@ impl Exchange {
                 Err(500)
             }
         }
+    }
+    /// Whether the request goes on without its client. The server that has it now decides, and
+    /// that can be the one of auth_request.
+    pub fn goes_on_alone(&self) -> bool {
+        if let Some(question) = self.question() {
+            return question.goes_on_alone();
+        }
+        let upstream = self.upstream.as_deref();
+        upstream.is_some_and(|own| own.onward.ignore_client_abort)
     }
     /// What the server was asked for when the client went away.
     pub fn doing(&self) -> &'static str {
@@ -496,8 +520,8 @@ impl Relay {
             });
         }
         self.socket = None;
-        if x.is_inner && self.stage == Stage::Relay {
-            // The beginning of its answer was all that this server wanted.
+        if (x.is_inner || self.frames.is_done()) && self.stage == Stage::Relay {
+            // What came of its answer was all that this server wanted.
             self.settle_server();
         }
         if let Some(number) = self.number.take() {
@@ -508,8 +532,8 @@ impl Relay {
     /// Whether all of the body has to be here before the server gets any of it.
     fn needs_whole(&self, body: Length) -> bool {
         // HTTP/1.0 has no chunks, so that the size has to be known.
-        self.settings.proxy_request_buffering
-            || body == Length::Chunked && self.settings.proxy_http_version == 10
+        self.onward.request_buffering
+            || body == Length::Chunked && self.settings.needs_size(self.pass.protocol)
     }
     fn go(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> Option<Outcome> {
         if self.stage == Stage::Body {
@@ -577,7 +601,6 @@ impl Relay {
     }
     /// See what a cache has. Nothing means that the server gets the request.
     fn look(&mut self, x: &mut Exchange, net: &Rc<Net>) -> Option<Option<Outcome>> {
-        let settings = Rc::clone(&self.settings);
         if self.cache.is_none() {
             // $proxy_host is the same for all sockets.
             let name = &self.target.group.name;
@@ -585,27 +608,31 @@ impl Relay {
                 true => [&name[..], b":"].concat(),
                 false => x.proxy_host.clone().unwrap_or_default(),
             };
+            let protocol = self.target.protocol;
             let address = || [self.target.scheme(), &host, &self.target.uri].concat();
-            match x.caching(&settings, address) {
+            let address = || (protocol == Protocol::Http).then(address);
+            match x.caching(&self.onward, protocol, address) {
                 Ok(cache) => self.cache = cache,
                 Err(code) => return Some(Some(Outcome::Status(code))),
             }
         }
         let cache = self.cache.as_mut()?;
-        Some(match cache.look(x, &settings, &mut net.room.borrow_mut()) {
-            Step::Ask => return None,
-            Step::Wait(until) => {
-                self.until = Some(until);
-                None
-            }
-            Step::Give(kept, entry) => Some(self.give_kept(x, kept, *entry)),
-            Step::Update(claim, entry) => {
-                if let Some(update) = Inner::update(x, net, &self.pass, claim) {
-                    x.add_beside(update);
+        Some(
+            match cache.look(x, &self.onward, &mut net.room.borrow_mut()) {
+                Step::Ask => return None,
+                Step::Wait(until) => {
+                    self.until = Some(until);
+                    None
                 }
-                Some(self.give_kept(x, Kept::Stale, *entry))
-            }
-        })
+                Step::Give(kept, entry) => Some(self.give_kept(x, kept, *entry)),
+                Step::Update(claim, entry) => {
+                    if let Some(update) = Inner::update(x, net, &self.pass, claim) {
+                        x.add_beside(update);
+                    }
+                    Some(self.give_kept(x, Kept::Stale, *entry))
+                }
+            },
+        )
     }
     /// Answer with what a cache has.
     fn give_kept(&mut self, x: &mut Exchange, kept: Kept, entry: Entry) -> Outcome {
@@ -628,7 +655,7 @@ impl Relay {
     /// Answer with what a cache has although its time is over, if a failure may have that.
     fn stale(&mut self, x: &mut Exchange, kind: u16, is_code: bool) -> Option<Outcome> {
         let cache = self.cache.as_mut()?;
-        let entry = cache.stale(&self.settings, kind, is_code)?;
+        let entry = cache.stale(&self.onward, kind, is_code)?;
         self.settle_server();
         self.socket = None;
         Some(self.give_kept(x, Kept::Stale, *entry))
@@ -679,20 +706,26 @@ impl Relay {
         let settings = Rc::clone(&self.settings);
         // The key comes second, since a map in it can change what $1 stands for.
         if self.method.is_empty() {
-            self.method = x.upstream_method(&settings);
+            self.method = x.upstream_method(&settings, self.target.protocol);
         }
         // What a cache gets serves GET as well.
-        if self.cache.is_some() && settings.proxy_cache_convert_head && self.method == b"HEAD" {
+        let is_http = self.target.protocol == Protocol::Http;
+        let converts = is_http && settings.proxy_cache_convert_head;
+        if self.cache.is_some() && converts && self.method == b"HEAD" {
             self.method = b"GET".to_vec();
         }
         self.choice.key = x.choice_key(&self.target.group.way);
         self.is_idempotent = !matches!(&self.method[..], b"POST" | b"LOCK" | b"PATCH");
         self.is_head = self.method == b"HEAD";
-        let own = settings.proxy_set_body.as_ref().map(|body| x.expand(body));
+        let own = settings.proxy_set_body.as_ref().filter(|_| is_http);
+        let own = own.map(|body| x.expand(body));
         self.framing = match &own {
             Some(own) => Framing::Length(own.len() as u64),
-            None if !settings.proxy_pass_request_body => Framing::None,
-            None => framing(x.request.body, x.uploaded, x.is_uploaded),
+            None if !self.onward.pass_request_body => Framing::None,
+            None => match framing(x.request.body, x.uploaded, x.is_uploaded) {
+                Framing::Length(_) | Framing::Chunked if !is_http => Framing::Records,
+                framing => framing,
+            },
         };
         self.own_body = own;
         self.is_streamed = !x.is_uploaded;
@@ -731,8 +764,17 @@ impl Relay {
         x.upstream_fields.clear();
         let uri = &self.target.uri;
         let cache = self.cache.as_ref();
-        (self.out, self.upgrades) =
-            x.request_head(&settings, &self.method, uri, self.framing, cache);
+        (self.out, self.upgrades) = match self.target.protocol {
+            Protocol::Http => x.request_head(&settings, &self.method, uri, self.framing, cache),
+            Protocol::FastCgi => (x.fastcgi_head(&settings, cache), false),
+        };
+        self.records = None;
+        if self.target.protocol == Protocol::FastCgi {
+            self.records = Some(Records::default());
+            if self.framing == Framing::None {
+                fastcgi::end_stream(&mut self.out, fastcgi::STDIN);
+            }
+        }
         (self.gone, self.is_cut) = (0, false);
         self.is_all = matches!(self.framing, Framing::None | Framing::Length(0));
         if let Some(own) = &self.own_body {
@@ -741,9 +783,11 @@ impl Relay {
         }
         self.input.clear();
         (self.is_kept, self.stage) = (false, Stage::Connect);
-        self.until = Some(self.began + settings.proxy_connect_timeout);
+        self.until = Some(self.began + self.onward.connect_timeout);
         let wrong = |text| Failure::new(next::ERROR, Level::Error, text);
-        let ways = x.ways(&settings, self.target.is_safe).map_err(wrong)?;
+        let ways = x
+            .ways(&settings, self.target.protocol, self.target.is_safe)
+            .map_err(wrong)?;
         if let Some((socket, use_)) = group.kept(number, owner, &ways) {
             (self.socket, self.use_, self.is_kept) = (Some(socket), use_, true);
             return Ok(());
@@ -811,7 +855,7 @@ impl Relay {
                             left -= count;
                             x.upload.skip(count as u64);
                             self.is_all = x.upload.len() == 0;
-                            self.until = Some(Instant::now() + self.settings.proxy_send_timeout);
+                            self.until = Some(Instant::now() + self.onward.send_timeout);
                             note(x, |attempt| attempt.sent += count as u64);
                         }
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
@@ -830,7 +874,11 @@ impl Relay {
                 self.out.drain(..std::mem::take(&mut self.gone));
                 // Nobody asks again for a body that the server gets as it comes.
                 let is_passed = self.is_streamed && self.stage.has_request();
-                if self.framing == Framing::Chunked {
+                if self.framing == Framing::Records {
+                    let mut body = Vec::new();
+                    x.upload.read(&mut body, PART)?;
+                    fastcgi::stream(&mut self.out, fastcgi::STDIN, &body);
+                } else if self.framing == Framing::Chunked {
                     let mut body = Vec::new();
                     x.upload.read(&mut body, PART)?;
                     if !body.is_empty() {
@@ -841,8 +889,12 @@ impl Relay {
                     x.upload.read(&mut self.out, PART)?;
                 }
                 self.is_all = x.is_uploaded && x.upload.len() == 0;
-                if self.is_all && self.framing == Framing::Chunked {
-                    self.out.extend(b"0\r\n\r\n");
+                if self.is_all {
+                    match self.framing {
+                        Framing::Chunked => self.out.extend(b"0\r\n\r\n"),
+                        Framing::Records => fastcgi::end_stream(&mut self.out, fastcgi::STDIN),
+                        _ => (),
+                    }
                 }
                 if is_passed && x.upload.len() == 0 {
                     x.is_spent |= x.uploaded > 0;
@@ -873,7 +925,7 @@ impl Relay {
                         Stage::Connect | Stage::Greet => Stage::Talk,
                         stage => stage,
                     };
-                    self.until = Some(now + self.settings.proxy_send_timeout);
+                    self.until = Some(now + self.onward.send_timeout);
                     if self.gone == self.out.len() {
                         self.out.clear();
                         self.gone = 0;
@@ -895,7 +947,7 @@ impl Relay {
             if self.socket.as_ref().is_some_and(Socket::is_safe) && matches!(state, Some(Ok(true)))
             {
                 self.stage = Stage::Greet;
-                self.until = Some(Instant::now() + self.settings.proxy_connect_timeout);
+                self.until = Some(Instant::now() + self.onward.connect_timeout);
             }
         }
         if self.stage == Stage::Greet && !self.greet()? {
@@ -949,11 +1001,10 @@ impl Relay {
             let text = format!("{} while {doing}", timed_out());
             return Err(Failure::new(next::TIMEOUT, Level::Error, text));
         }
-        let settings = Rc::clone(&self.settings);
         if is_waiting {
             self.until = None;
         } else if is_sent && !std::mem::replace(&mut self.is_cut, true) {
-            self.until = Some(now + settings.proxy_read_timeout);
+            self.until = Some(now + self.onward.read_timeout);
         }
         self.watch(match is_sent || is_waiting {
             true => Interest::Read,
@@ -1004,20 +1055,31 @@ impl Relay {
         }
     }
     fn read_head(&mut self, x: &mut Exchange) -> Result<Option<Head>, Failure> {
-        let most = self.settings.proxy_buffer_size;
+        let most = self.onward.buffer_size;
         let wrong = |text: String| {
             let text = format!("{text} while {READS_HEAD}");
             Failure::new(next::INVALID, Level::Error, text)
         };
-        let mut has_more = false;
+        let caught = "FastCGI sent what fastcgi_catch_stderr names in stderr";
+        // Where in the answer the application said such a thing.
+        let mut caught_at = None;
         loop {
             if !self.input.is_empty() {
-                match Head::read(&self.input).map_err(wrong)? {
+                let head = match self.records {
+                    Some(_) => Head::of_cgi(&self.input),
+                    None => Head::read(&self.input),
+                };
+                match head.map_err(wrong)? {
+                    // Behind the head it is too late for another answer.
+                    Some((_, size)) if caught_at.is_some_and(|at| at < size) => {
+                        return Err(wrong(caught.into()));
+                    }
                     Some((_, size)) if size > most => {
                         return Err(wrong("upstream sent too big header".into()));
                     }
                     Some((head, size)) => {
                         self.input.drain(..size);
+                        self.head = size as u64 + 8;
                         // An interim answer says nothing that this side could not know.
                         if head.status >= 200 || head.status == 101 {
                             return Ok(Some(head));
@@ -1030,15 +1092,32 @@ impl Relay {
                     None => (),
                 }
             }
+            if caught_at.is_some() {
+                return Err(wrong(caught.into()));
+            }
+            if let Some(text) = self.records.as_ref().and_then(Records::no_head) {
+                return Err(wrong(text));
+            }
+            if self.has_turn_over() {
+                self.until = Some(Instant::now() + self.onward.read_timeout);
+                return Ok(None);
+            }
             let Some(socket) = &mut self.socket else {
                 return Ok(None);
             };
-            let start = self.input.len();
-            have_buffer(&self.net, &mut self.input);
-            let result = socket.read(&mut self.input, PART);
+            let room = match &mut self.records {
+                Some(records) => records.end(),
+                None => &mut self.input,
+            };
+            have_buffer(&self.net, room);
+            let result = socket.read(room, PART);
             let count = *result.as_ref().unwrap_or(&0);
             note(x, |attempt| attempt.received += count as u64);
-            let is_unused = self.is_kept && start == 0 && self.is_idempotent && !self.is_streamed;
+            let is_first = x
+                .attempts
+                .last()
+                .is_some_and(|own| own.received == count as u64);
+            let is_unused = self.is_kept && is_first && self.is_idempotent && !self.is_streamed;
             match result {
                 Ok(0) if is_unused => return Ok(self.connect_again(x)),
                 Ok(0) => {
@@ -1046,11 +1125,20 @@ impl Relay {
                     let text = format!("{text} while {READS_HEAD}");
                     return Err(Failure::new(next::ERROR, Level::Error, text));
                 }
-                Ok(_) => has_more = true,
+                Ok(_) => {
+                    self.turn.1 += count;
+                    let errors = self.take_records(x, READS_HEAD);
+                    let list = &self.settings.fastcgi_catch_stderr;
+                    let is_caught = |(_, text): &&(usize, Vec<u8>)| {
+                        let has = |own: &Vec<u8>| text.windows(own.len()).any(|part| part == own);
+                        list.iter().any(|own| !own.is_empty() && has(own))
+                    };
+                    caught_at = errors.iter().find(is_caught).map(|(at, _)| *at);
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    if has_more {
-                        self.until = Some(Instant::now() + self.settings.proxy_read_timeout);
+                    if self.turn.1 > 0 {
+                        self.until = Some(Instant::now() + self.onward.read_timeout);
                     }
                     return Ok(None);
                 }
@@ -1061,6 +1149,28 @@ impl Relay {
                 }
             }
         }
+    }
+    /// Whether others have their turn. Of what an application sends, much can be for nobody, so
+    /// that no buffer fills up, and small parts for the client can be in between.
+    fn has_turn_over(&mut self) -> bool {
+        let turn = self.net.as_ref().map_or(0, |net| net.turn.get());
+        if self.turn.0 != turn {
+            self.turn = (turn, 0);
+        }
+        self.records.is_some() && self.turn.1 as u64 >= TURN
+    }
+    /// Take what came of the records of an application apart, and log what it says of errors.
+    fn take_records(&mut self, x: &Exchange, doing: &str) -> Vec<(usize, Vec<u8>)> {
+        let Some(records) = &mut self.records else {
+            return Vec::new();
+        };
+        let errors = records.take(&mut self.input);
+        for (_, text) in &errors {
+            let text = shown(text.trim_ascii_end());
+            let text = format!("FastCGI sent in stderr: \"{text}\" while {doing}");
+            x.log(Level::Error, &text);
+        }
+        errors
     }
     /// The server closed a connection that was kept while the request was on its way there. That
     /// is no failure of the server, and the same one gets the request again.
@@ -1092,18 +1202,17 @@ impl Relay {
     }
     /// Give the request to the next server, if there is one and the configuration lets it.
     fn turn_to_next(&mut self, x: &mut Exchange, kind: u16, is_bad: bool, doing: &str) -> bool {
-        let settings = Rc::clone(&self.settings);
         let group = Rc::clone(&self.target.group);
         let is_sent = self.stage.has_request();
-        let may_go_on = settings.proxy_next_upstream & kind != 0
+        let may_go_on = self.onward.next_upstream & kind != 0
             && (self.is_idempotent
                 || !is_sent
-                || settings.proxy_next_upstream & next::NOT_IDEMPOTENT != 0)
+                || self.onward.next_upstream & next::NOT_IDEMPOTENT != 0)
             && (!self.is_streamed || !is_sent)
-            && (settings.proxy_next_upstream_tries == 0
-                || self.tries < settings.proxy_next_upstream_tries)
-            && (settings.proxy_next_upstream_timeout.is_zero()
-                || self.first.elapsed() < settings.proxy_next_upstream_timeout);
+            && (self.onward.next_upstream_tries == 0
+                || self.tries < self.onward.next_upstream_tries)
+            && (self.onward.next_upstream_timeout.is_zero()
+                || self.first.elapsed() < self.onward.next_upstream_timeout);
         let other = match may_go_on {
             true => group.pick(&mut self.choice),
             false => None,
@@ -1145,8 +1254,7 @@ impl Relay {
         if let Some((code, kind)) = kind {
             // The documentation takes these two for good answers in any case.
             let is_bad = !matches!(code, 403 | 404);
-            if settings.proxy_next_upstream & kind != 0
-                && self.turn_to_next(x, *kind, is_bad, &doing)
+            if self.onward.next_upstream & kind != 0 && self.turn_to_next(x, *kind, is_bad, &doing)
             {
                 return None;
             }
@@ -1156,10 +1264,15 @@ impl Relay {
         }
         self.until = None;
         if let Some(cache) = &mut self.cache {
-            if let Some(entry) = cache.renewed(x, &settings, &head) {
+            if let Some(entry) = cache.renewed(x, &self.onward, &head) {
                 self.frames = Intake::new(Length::Nothing);
-                self.may_keep = !head.closes;
+                self.may_keep = match self.records {
+                    Some(_) => settings.fastcgi_keep_conn,
+                    None => !head.closes,
+                };
                 self.unframe(x);
+                self.settle_server();
+                self.socket = None;
                 return Some(self.give_kept(x, Kept::Revalidated, *entry));
             }
         }
@@ -1194,14 +1307,17 @@ impl Relay {
         };
         self.ends_with_it = !has_none && !head.is_chunked && head.length.is_none();
         self.may_keep = !head.closes && !self.ends_with_it;
+        if self.records.is_some() {
+            (self.ends_with_it, self.may_keep) = (false, settings.fastcgi_keep_conn);
+        }
         if let Some(cache) = self.cache.as_mut().filter(|_| self.is_buffered) {
-            cache.begin(x, &settings, &head);
+            cache.begin(x, &self.onward, &head);
         }
         if !self.unframe(x) {
             self.break_off(x, BAD_CHUNKS);
         }
         if self.stage == Stage::Relay {
-            self.until = Some(Instant::now() + settings.proxy_read_timeout);
+            self.until = Some(Instant::now() + self.onward.read_timeout);
         }
         Some(match self.cache {
             // The server did not see the conditions of the client.
@@ -1214,7 +1330,7 @@ impl Relay {
     fn dress(&mut self, x: &mut Exchange, head: &Head) -> Result<Reply, Outcome> {
         let settings = Rc::clone(&self.settings);
         x.upstream_fields.clone_from(&head.fields);
-        let has_own_page = settings.proxy_intercept_errors
+        let has_own_page = self.onward.intercept_errors
             && head.status >= 300
             && settings
                 .error_page
@@ -1230,7 +1346,7 @@ impl Relay {
             return Err(Outcome::Status(head.status));
         }
         let accel = |name: &str, bit: u16| {
-            let is_ignored = settings.proxy_ignore_headers & bit != 0;
+            let is_ignored = self.onward.ignore_headers & bit != 0;
             head.field(name)
                 .filter(|value| !is_ignored && !value.is_empty())
         };
@@ -1277,7 +1393,7 @@ impl Relay {
             theirs.remove("accept-ranges");
         }
         reply.has_ranges =
-            (settings.proxy_force_ranges || is_ours) && head.status == 200 && head.length.is_some();
+            (self.onward.force_ranges || is_ours) && head.status == 200 && head.length.is_some();
         Ok(reply)
     }
     /// The server did its part, whatever becomes of the answer.
@@ -1305,17 +1421,40 @@ impl Relay {
             cache.put(x, &self.spool.end()[start..]);
         }
         let size = self.frames.size;
-        note(x, |attempt| attempt.length = size);
+        // Of an application the records count, except for what is about a body that is not there.
+        let head = self.records.is_some().then_some(match self.is_head {
+            true => u64::MAX,
+            false => self.head,
+        });
+        note(x, |attempt| {
+            attempt.length = head.map_or(size, |head| attempt.received.saturating_sub(head));
+        });
         if self.frames.is_done() {
             if !self.input.is_empty() {
                 self.may_keep = false;
             }
-            if !std::mem::take(&mut self.input).is_empty() && !self.is_head {
+            let has_more = !std::mem::take(&mut self.input).is_empty();
+            if has_more && !self.is_head && !std::mem::replace(&mut self.has_surplus, true) {
                 let text = "upstream sent more data than specified in \"Content-Length\" header \
                             while reading upstream";
                 x.log(Level::Warn, text);
             }
-            self.finish(x, Stage::Over);
+        }
+        let Some(records) = &self.records else {
+            if self.frames.is_done() {
+                self.finish(x, Stage::Over);
+            }
+            return result.is_ok();
+        };
+        // Whatever size the head has, the application says itself that the request is over.
+        let needs_more = !self.frames.is_done() && self.frames.left() != Some(u64::MAX);
+        match records.fault().map(str::to_owned) {
+            Some(text) => self.break_off(x, &text),
+            None if records.has_all() && needs_more => {
+                self.break_off(x, "upstream prematurely closed FastCGI request");
+            }
+            None if records.is_over() => self.finish(x, Stage::Over),
+            None => (),
         }
         result.is_ok()
     }
@@ -1333,6 +1472,7 @@ impl Relay {
         };
         self.target.group.leave(number, stage == Stage::Broken);
         let is_all_out = self.is_all && self.gone == self.out.len();
+        self.may_keep &= self.records.as_ref().is_none_or(Records::is_free);
         let is_out = |socket: &Socket| is_all_out && socket.flush().unwrap_or(false);
         if let Some(socket) = socket.filter(|own| self.may_keep && is_out(own)) {
             let use_ = Use {
@@ -1359,6 +1499,9 @@ impl Relay {
             (self.is_cut, self.may_keep) = (true, false);
         }
         while self.stage == Stage::Relay && self.spool.held() < most {
+            if self.has_turn_over() {
+                return self.wait_for_more(x);
+            }
             let mut part = (most - self.spool.held()).min(PART);
             if self.rate != 0 {
                 let got = self.frames.size;
@@ -1371,14 +1514,17 @@ impl Relay {
                 }
                 part = part.min((allowed - got) as usize);
             }
+            // Where the end of the output came, only that of the request is missing.
+            let has_all = self.records.as_ref().is_some_and(Records::has_all);
             let Some(socket) = &mut self.socket else {
                 return;
             };
             // Without chunks the bytes go right to their place.
-            let left = self.frames.left();
-            let room = match left {
-                Some(_) => self.spool.end(),
-                None => &mut self.input,
+            let left = self.frames.left().filter(|_| self.records.is_none());
+            let room = match (&mut self.records, left) {
+                (Some(records), _) => records.end(),
+                (None, Some(_)) => self.spool.end(),
+                (None, None) => &mut self.input,
             };
             let start = room.len();
             // One more byte than there should be tells of a server that sends too much.
@@ -1395,8 +1541,10 @@ impl Relay {
             note(x, |attempt| attempt.received += count as u64);
             match result {
                 Ok(0) if self.ends_with_it => self.finish(x, Stage::Over),
+                Ok(0) if has_all => self.finish(x, Stage::Over),
                 Ok(0) => self.break_off(x, "upstream prematurely closed connection"),
                 Ok(count) => {
+                    self.turn.1 += count;
                     self.until = None;
                     if let Some(left) = left {
                         let own = (count as u64).min(left);
@@ -1407,6 +1555,7 @@ impl Relay {
                         self.frames.skip(own);
                         self.input.resize(count - own as usize, 0);
                     }
+                    self.take_records(x, "reading upstream");
                     if !self.unframe(x) {
                         self.break_off(x, BAD_CHUNKS);
                     }
@@ -1418,15 +1567,8 @@ impl Relay {
                     if until.is_some_and(|until| until <= now) {
                         return self.break_off(x, &timed_out());
                     }
-                    self.is_paused = false;
-                    self.until = until.or(Some(now + self.settings.proxy_read_timeout));
-                    let is_out = self.is_cut || self.is_out(x);
-                    self.watch(if is_out {
-                        Interest::Read
-                    } else {
-                        Interest::Both
-                    });
-                    return;
+                    (self.is_paused, self.until) = (false, until);
+                    return self.wait_for_more(x);
                 }
                 Err(error) => {
                     let text = format!("recv() failed ({})", trouble(&error));
@@ -1439,10 +1581,20 @@ impl Relay {
             (self.until, self.is_paused) = (None, false);
         }
     }
+    /// Have the server go on, and give it time for that.
+    fn wait_for_more(&mut self, x: &Exchange) {
+        let next = Instant::now() + self.onward.read_timeout;
+        self.until.get_or_insert(next);
+        let is_out = self.is_cut || self.is_out(x);
+        self.watch(match is_out {
+            true => Interest::Read,
+            false => Interest::Both,
+        });
+    }
     /// How much of the answer is in memory at most.
     fn most(&self) -> usize {
-        let (count, size) = self.settings.proxy_buffers;
-        let first = self.settings.proxy_buffer_size.max(1024);
+        let (count, size) = self.onward.buffers;
+        let first = self.onward.buffer_size.max(1024);
         match self.is_buffered {
             true => count.saturating_mul(size).saturating_add(first).max(PART),
             false => first,
@@ -1479,14 +1631,13 @@ impl Relay {
             // The file of a cache has it anyway, unless the cache just gave it up.
             let largest = match self.is_storing() {
                 true => u64::MAX,
-                false => self.settings.proxy_max_temp_file_size,
+                false => self.onward.max_temp_file_size,
             };
             // A part of what is in memory may still fit into the file.
             if !self.is_buffered || self.spool.filed() >= largest {
                 return self.watch(Interest::Nothing);
             }
-            let folder = Rc::clone(&self.settings);
-            let folder = &folder.proxy_temp_path.0;
+            let folder = &self.onward.temp_path.0;
             match self.spool.spill(folder, largest) {
                 Ok(Some(path)) => {
                     let text = "an upstream response is buffered to a temporary file";
@@ -1508,13 +1659,16 @@ impl Relay {
         self.socket.as_mut()
     }
     pub fn tunnel_time(&self) -> Duration {
-        self.settings.proxy_read_timeout
+        self.onward.read_timeout
     }
 }
 impl Drop for Relay {
     fn drop(&mut self) {
         if let Some(net) = &self.net {
             net.give_back(std::mem::take(&mut self.input));
+            if let Some(records) = &mut self.records {
+                net.give_back(std::mem::take(records.end()));
+            }
             net.give_back(std::mem::take(self.spool.end()));
         }
         if let Some(number) = self.number {

@@ -52,6 +52,7 @@ pub enum To {
 }
 pub struct Pass {
     pub to: To,
+    pub protocol: Protocol,
     /// Whether it begins with `https://`. One with variables tells only then.
     pub is_safe: bool,
     /// The word of the directive.
@@ -78,6 +79,21 @@ impl Url {
         let url = Self::parse(&word[7 + usize::from(is_safe)..])?;
         Ok(Self { is_safe, ..url })
     }
+    /// A path of a socket, with a URI behind it. The error is what is wrong with it.
+    fn local(path: &[u8], uri: &[u8]) -> Result<Self, &'static str> {
+        if path.is_empty() {
+            return Err("no path in the unix domain socket");
+        }
+        if path.len() > 107 {
+            return Err("too long path in the unix domain socket");
+        }
+        Ok(Self {
+            host: [b"unix:", path].concat(),
+            port: None,
+            uri: Some(uri.to_vec()).filter(|uri| !uri.is_empty()),
+            is_safe: false,
+        })
+    }
     /// The port, or that of the scheme.
     pub fn port(&self) -> u16 {
         self.port.unwrap_or(if self.is_safe { 443 } else { 80 })
@@ -92,18 +108,7 @@ impl Url {
                 Some(end) => (&rest[..end], &rest[end + 1..]),
                 None => (rest, &b""[..]),
             };
-            if path.is_empty() {
-                return fail("no path in the unix domain socket");
-            }
-            if path.len() > 107 {
-                return fail("too long path in the unix domain socket");
-            }
-            return Ok(Self {
-                host: [b"unix:", path].concat(),
-                port: None,
-                uri: Some(uri.to_vec()).filter(|uri| !uri.is_empty()),
-                is_safe: false,
-            });
+            return Self::local(path, uri).or_else(fail);
         }
         let end = word.iter().position(|byte| b"/?#".contains(byte));
         let (authority, uri) = word.split_at(end.unwrap_or(word.len()));
@@ -171,6 +176,19 @@ impl Url {
         }
         (!list.is_empty()).then_some(list)
     }
+    /// Read the address of an application, which has a port and no URI, or is a path, colons
+    /// and all. The port of a name can miss, since it can be that of a group.
+    pub fn of_program(word: &[u8]) -> Result<Self, String> {
+        let fail = |what: &str| {
+            let shown = String::from_utf8_lossy(word);
+            Err(format!("{what} in upstream \"{shown}\""))
+        };
+        match word.strip_prefix(b"unix:") {
+            Some(path) => Self::local(path, b"").or_else(fail),
+            None if word.contains(&b'/') => fail("invalid host"),
+            None => Self::parse(word),
+        }
+    }
     /// The values of $proxy_host and $proxy_port.
     pub fn names(&self) -> (Vec<u8>, Vec<u8>) {
         if self.is_local() {
@@ -205,14 +223,16 @@ pub struct Target {
     pub group: Rc<Group>,
     pub uri: Vec<u8>,
     pub is_safe: bool,
+    pub protocol: Protocol,
     /// Who knows the addresses that the group does not have yet.
     pub unknown: Option<(Rc<Resolver>, Url)>,
 }
 impl Target {
     pub fn scheme(&self) -> &'static [u8] {
-        match self.is_safe {
-            true => b"https://",
-            false => b"http://",
+        match (self.protocol, self.is_safe) {
+            (Protocol::Http, true) => b"https://",
+            (Protocol::Http, false) => b"http://",
+            (Protocol::FastCgi, _) => b"fastcgi://",
         }
     }
 }
@@ -225,6 +245,8 @@ pub struct Head {
     pub fields: Vec<(Vec<u8>, Vec<u8>)>,
     pub length: Option<u64>,
     pub is_chunked: bool,
+    /// Whether a program wrote it, which has no status line.
+    pub is_of_program: bool,
     /// Whether the server closes the connection behind this answer.
     pub closes: bool,
     /// What the log says of fields that came again.
@@ -290,7 +312,7 @@ impl Head {
         let is_bad = |byte: &u8| b"\0\r".contains(byte);
         (!self.reason.iter().any(is_bad)).then_some(())
     }
-    fn line(&mut self, line: &[u8]) -> Result<(), Wrong> {
+    pub fn line(&mut self, line: &[u8]) -> Result<(), Wrong> {
         let size = line.iter().take_while(|byte| **byte != b':').count();
         let bad = |byte: &u8| *byte <= b' ' || *byte == 0x7f;
         let wrong = match line[..size].iter().position(bad) {
@@ -337,7 +359,9 @@ impl Head {
                     ));
                 }
             }
-            b"content-type" | b"etag" | b"location" | b"last-modified" => {
+            b"content-type" | b"etag" | b"location" | b"last-modified" | b"status"
+                if lower != b"status" || self.is_of_program =>
+            {
                 if let Some((known, old)) = before {
                     let (new, old) = (shown(name, value), shown(known, old));
                     self.again.push(format!(
@@ -368,6 +392,8 @@ pub enum Framing {
     None,
     Length(u64),
     Chunked,
+    /// In records of FastCGI.
+    Records,
 }
 
 /// A value whose bytes cannot end the line that it is on.
@@ -386,6 +412,7 @@ impl Exchange {
     /// Find out where a request goes. The error is the code of the answer to one that goes
     /// nowhere.
     pub fn target(&mut self, pass: &Pass) -> Result<Target, u16> {
+        let is_http = pass.protocol == Protocol::Http;
         let is_as_it_came = self.path == self.request.path && self.args == self.request.args;
         let args = self.args.clone().filter(|args| !args.is_empty());
         let behind = |mut path: Vec<u8>| {
@@ -427,13 +454,17 @@ impl Exchange {
                     let start = text.get(..scheme.len());
                     start.is_some_and(|start| start.eq_ignore_ascii_case(scheme))
                 };
-                is_safe = starts(b"https://");
-                if !is_safe && !starts(b"http://") {
+                is_safe = is_http && starts(b"https://");
+                if is_http && !is_safe && !starts(b"http://") {
                     let text = crate::log::shown(&text);
                     self.log(Level::Error, &format!("invalid URL prefix in \"{text}\""));
                     return Err(500);
                 }
-                let url = match Url::behind(&text, is_safe) {
+                let url = match is_http {
+                    true => Url::behind(&text, is_safe),
+                    false => Url::of_program(&text),
+                };
+                let url = match url {
                     Ok(url) => url,
                     Err(text) => {
                         self.log(Level::Error, &text);
@@ -442,6 +473,11 @@ impl Exchange {
                 };
                 let mut resolver = None;
                 let known = self.config.groups.iter().find(|group| group.is(&url));
+                if !is_http && known.is_none() && url.port.is_none() && !url.is_local() {
+                    let text = crate::log::shown(&text);
+                    self.log(Level::Error, &format!("no port in upstream \"{text}\""));
+                    return Err(500);
+                }
                 let group = match (known, url.addresses(false)) {
                     (Some(group), _) => Rc::clone(group),
                     (None, Some(addresses)) => Rc::new(Group::of(
@@ -464,7 +500,9 @@ impl Exchange {
                         let host = crate::log::shown(&url.host);
                         let text = format!("no resolver defined to resolve {host}");
                         self.log(Level::Error, &text);
-                        (self.proxy_host, self.proxy_port) = named(&url);
+                        if is_http {
+                            (self.proxy_host, self.proxy_port) = named(&url);
+                        }
                         return Err(502);
                     }
                 };
@@ -474,12 +512,19 @@ impl Exchange {
                 (group, host, port, uri)
             }
         };
-        let uri = only_plain(uri);
-        (self.proxy_host, self.proxy_port) = (Some(host), Some(port));
+        let uri = match is_http {
+            true => only_plain(uri),
+            // The parameters say what is asked for.
+            false => Vec::new(),
+        };
+        if is_http {
+            (self.proxy_host, self.proxy_port) = (Some(host), Some(port));
+        }
         Ok(Target {
             group,
             uri,
             is_safe,
+            protocol: pass.protocol,
             unknown,
         })
     }
@@ -492,8 +537,14 @@ impl Exchange {
         }
     }
     /// How a connection to a server begins.
-    pub fn ways(&mut self, settings: &Settings, is_safe: bool) -> Result<Ways, String> {
-        let from = match &settings.proxy_bind {
+    pub fn ways(
+        &mut self,
+        settings: &Settings,
+        protocol: Protocol,
+        is_safe: bool,
+    ) -> Result<Ways, String> {
+        let onward = settings.onward(protocol);
+        let from = match &onward.bind {
             Some(value) => {
                 let text = self.expand(value);
                 match text.is_empty() {
@@ -504,8 +555,9 @@ impl Exchange {
             None => None,
         };
         Ok(Ways {
+            protocol,
             from,
-            keeps_alive: settings.proxy_socket_keepalive,
+            keeps_alive: onward.socket_keepalive,
             safety: match is_safe {
                 true => Some(self.safety(settings)?),
                 false => None,
@@ -588,7 +640,7 @@ impl Exchange {
                 line(name, value);
             }
         }
-        if settings.proxy_pass_request_headers {
+        if settings.proxy.pass_request_headers {
             // HTTP/2 lets a client cut its cookies up, and before HTTP/2 there is one field of
             // them: RFC 9113 section 8.2.3.
             let mut cookies: Vec<&[u8]> = Vec::new();
@@ -619,8 +671,9 @@ impl Exchange {
         head.extend(b"\r\n");
         (head, upgrades)
     }
-    pub fn upstream_method(&mut self, settings: &Settings) -> Vec<u8> {
+    pub fn upstream_method(&mut self, settings: &Settings, protocol: Protocol) -> Vec<u8> {
         let method = settings.proxy_method.as_ref();
+        let method = method.filter(|_| protocol == Protocol::Http);
         let method = method.map(|method| self.expand(method));
         let is_right = |method: &Vec<u8>| bu_http::token(method);
         method
@@ -635,24 +688,24 @@ impl Exchange {
             length: head.length,
             ..Reply::default()
         };
+        let onward = settings.onward(pass.protocol);
+        let is_http = pass.protocol == Protocol::Http;
         let mut fields = Vec::with_capacity(head.fields.len());
         for (name, value) in &head.fields {
             let lower = name.to_ascii_lowercase();
             let shows = |list: &[Vec<u8>]| list.iter().any(|own| own.eq_ignore_ascii_case(name));
             let is_hidden = matches!(
                 &lower[..],
-                b"date"
-                    | b"server"
-                    | b"x-pad"
-                    | b"x-accel-expires"
+                b"x-accel-expires"
                     | b"x-accel-redirect"
                     | b"x-accel-limit-rate"
                     | b"x-accel-buffering"
                     | b"x-accel-charset"
-            );
-            if is_hidden && !shows(&settings.proxy_pass_header)
-                || shows(&settings.proxy_hide_header)
-            {
+            ) || match is_http {
+                true => matches!(&lower[..], b"date" | b"server" | b"x-pad"),
+                false => lower == b"status",
+            };
+            if is_hidden && !shows(&onward.pass_header) || shows(&onward.hide_header) {
                 continue;
             }
             match &lower[..] {
@@ -666,8 +719,8 @@ impl Exchange {
                 b"content-encoding" => reply.is_packed = !value.is_empty(),
                 b"last-modified" => reply.modified = bu_http::date::parse(value),
                 b"etag" => reply.etag = String::from_utf8(value.clone()).ok(),
-                b"accept-ranges" if settings.proxy_force_ranges => continue,
-                b"location" => {
+                b"accept-ranges" if onward.force_ranges => continue,
+                b"location" if is_http => {
                     if let Some(to) = self.redirected(value, pass, settings) {
                         // A path that came of a change names this server, as one of its own does.
                         if to.starts_with(b"/") && settings.absolute_redirect {
@@ -678,7 +731,7 @@ impl Exchange {
                         continue;
                     }
                 }
-                b"refresh" => {
+                b"refresh" if is_http => {
                     let place = value
                         .windows(4)
                         .position(|part| part.eq_ignore_ascii_case(b"url="));
@@ -689,7 +742,7 @@ impl Exchange {
                         }
                     }
                 }
-                b"set-cookie" => {
+                b"set-cookie" if is_http => {
                     fields.push((name.clone(), self.cookie(value, settings)));
                     continue;
                 }
@@ -976,5 +1029,11 @@ fn addresses_of_servers() {
     assert_eq!(parse("a?b"), url("a", None, Some("/?b")));
     for bad in ["", "a:", "a:0", "a:65536", "[::1", "[::1]x", "unix:", ":1"] {
         assert!(parse(bad).is_err(), "{bad}");
+    }
+    let program = |word: &str| Url::of_program(word.as_bytes());
+    assert_eq!(program("unix:/a:8.4"), url("unix:/a:8.4", None, None));
+    assert_eq!(program("a:1"), url("a", Some(1), None));
+    for bad in ["a:1/b", "unix:"] {
+        assert!(program(bad).is_err(), "{bad}");
     }
 }

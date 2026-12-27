@@ -4,7 +4,7 @@ use crate::{
     conf::*,
     directives::{
         self,
-        proxy::{Draft, Wanted},
+        proxy::{self, Draft, Wanted},
         Does,
     },
     lex::{End, Source},
@@ -328,6 +328,7 @@ impl Reader<'_> {
         let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;
         let is_outward = |node: &&mut Node| {
             let pass = node.pass.as_ref();
+            let pass = pass.filter(|pass| pass.protocol == Protocol::Http);
             pass.is_some_and(|pass| pass.is_safe || matches!(pass.to, To::Open(_)))
         };
         let has_keys = has_keys
@@ -372,15 +373,32 @@ impl Reader<'_> {
         self.check_referers()?;
         let groups = self.gather_groups()?;
         for node in self.nodes.iter().filter(|node| node.is_place) {
-            self.check_buffers(&node.settings, &self.http_end)?;
+            let settings = &node.settings;
+            for (settings, prefix) in [(&settings.proxy, "proxy"), (&settings.fastcgi, "fastcgi")] {
+                proxy::check_buffers(settings, prefix, &self.http_end)?;
+            }
         }
         let is_made = |name: &Vec<u8>| self.caches.iter().any(|(plan, _)| plan.name == *name);
-        let missing = |zone: &&Declared| zone.kind == Use::Cache && !is_made(&zone.name);
+        let missing = |zone: &&Declared| matches!(zone.kind, Use::Cache(_)) && !is_made(&zone.name);
         if let Some(zone) = self.zones.iter().find(missing) {
             let (name, place) = (crate::log::shown(&zone.name), &self.http_end);
-            return fail(&format!(
-                "\"proxy_cache\" zone \"{name}\" is unknown{place}"
-            ));
+            let own = match zone.kind {
+                Use::Cache(Protocol::FastCgi) => "fastcgi_cache",
+                _ => "proxy_cache",
+            };
+            return fail(&format!("\"{own}\" zone \"{name}\" is unknown{place}"));
+        }
+        for node in self.nodes.iter().filter(|node| node.is_place) {
+            let settings = &node.settings;
+            let has_cache = settings
+                .fastcgi
+                .cache
+                .as_ref()
+                .is_some_and(|name| !name.0.is_empty());
+            if has_cache && settings.fastcgi.cache_key.is_none() {
+                let text = "no \"fastcgi_cache_key\" for \"fastcgi_cache\"";
+                (self.tell)(Level::Warn, &(text.to_owned() + &self.http_end));
+            }
         }
         self.name_sites();
         let furnished = self.furnish(before)?;
@@ -408,11 +426,21 @@ impl Reader<'_> {
         let mut done: Vec<Rc<Vec<u8>>> = Vec::new();
         for node in self.nodes.iter() {
             let settings = &node.settings;
-            let has_pass = node.pass.is_some();
-            let bodies = (&settings.client_body_temp_path, settings.keeps_bodies());
-            let answers = (&settings.proxy_temp_path, settings.keeps_answers());
-            for (Folder(path, is_asked), is_used) in [bodies, answers] {
-                if done.contains(path) || !is_asked && !(has_pass && is_used) {
+            let own = node.pass.as_ref().map(|pass| pass.protocol);
+            let keeps_bodies = own.is_some_and(|own| settings.keeps_bodies(own));
+            let bodies = (&settings.client_body_temp_path, keeps_bodies);
+            let answers = [Protocol::Http, Protocol::FastCgi].map(|protocol| {
+                let onward = settings.onward(protocol);
+                let is_used = own == Some(protocol) && onward.keeps_answers();
+                (&onward.temp_path, is_used)
+            });
+            // No request goes to these, but they are there as the directives say.
+            let others = [&settings.scgi_temp_path, &settings.uwsgi_temp_path];
+            let others = others.into_iter().flatten().map(|folder| (folder, false));
+            for (Folder(path, is_asked), is_used) in
+                [bodies].into_iter().chain(answers).chain(others)
+            {
+                if done.contains(path) || !is_asked && !is_used {
                     continue;
                 }
                 done.push(Rc::clone(path));
@@ -551,8 +579,7 @@ pub fn invalid(name: &str) -> String {
 /// Carry out one directive of a block of settings.
 fn directive(reader: &mut Reader<'_>, source: &mut Source, words: &[Vec<u8>], end: End) -> Outcome {
     let name = String::from_utf8_lossy(&words[0]).into_owned();
-    let mut known = directives::ALL.iter().filter(|known| known.name == name);
-    if known.clone().next().is_none() {
+    if directives::named(&name).next().is_none() {
         return Err(match refused::DIRECTIVES.binary_search(&&*name) {
             Ok(_) => format!("\"{name}\" directive is not supported"),
             Err(_) => format!("unknown directive \"{name}\""),
@@ -560,7 +587,8 @@ fn directive(reader: &mut Reader<'_>, source: &mut Source, words: &[Vec<u8>], en
         .into());
     }
     // The same name can mean something else in another place.
-    let Some(first) = known.find(|known| known.places & reader.place != 0) else {
+    let is_here = |(known, _): &(&directives::Directive, _)| known.places & reader.place != 0;
+    let Some((first, protocol)) = directives::named(&name).find(is_here) else {
         return Err(format!("\"{name}\" directive is not allowed here").into());
     };
     let is_block = matches!(first.does, Does::Block(_));
@@ -574,7 +602,11 @@ fn directive(reader: &mut Reader<'_>, source: &mut Source, words: &[Vec<u8>], en
     if !(first.least..=first.most).contains(&words.len()) {
         return Err(wrong_count(&name).into());
     }
-    first.carry_out(reader, source, words)
+    let of = directives::Of {
+        name: &name,
+        protocol,
+    };
+    first.carry_out(reader, source, words, &of)
 }
 
 /// The paths that a pattern with *, ?, and [] matches, sorted as sort(1) has them.
