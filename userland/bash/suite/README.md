@@ -100,6 +100,9 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - With `-o history` or `set -o history`, the history of a script has the lines of a file that
   it reads with `.` too, and of the one that `BASH_ENV` names. In the reference it has only
   those after `set -o history` in the same file, and those of the script.
+- On a busy Mac, `prompt-stops` times out about once in 100 runs. A Ctrl-Z in the moment when
+  `exec sleep 9` takes the place of the program is lost there, and the sleep runs on. The bash
+  that comes with macOS shows the same.
 - A trap for CHLD runs once for each child of the shell, also for one that ends while the action
   runs, but not for the children of the action. The reference can lose the first, and the
   second count there too, when the next command ends. The case `child-in-trap` shows it.
