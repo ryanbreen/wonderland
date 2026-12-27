@@ -1,0 +1,8 @@
+127.9.0.0/16 dev test0 table 77 proto static scope link metric 9 
+127.9.0.0/16 dev test0 table 77 scope link metric 9 
+9:	from 127.9.0.0/16 lookup 77
+9:	from 127.9.0.0/16 lookup 77
+127.5.0.9 from 127.5.0.1 dev test0 uid 0 
+    cache 
+103: test3: <BROADCAST,NOARP> mtu 1500 qdisc noop state DOWN group default 
+    link/ether 02:00:00:00:00:05 brd ff:ff:ff:ff:ff:ff

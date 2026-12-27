@@ -1,0 +1,19 @@
+route add 198.51.100.0/24 dev test0 rtt 20 rttv 9 reord 5 real 1/2
+route add 203.0.113.0/24 nexthop dev test0 rea 3
+route add 2001:db8:3::/64 dev test0 pre low
+route add bl 10.1.0.0/16
+route add to uni 10.2.0.0/16 dev test0
+route show mark 0
+route show mark 5
+route show type bl
+route show table all 2001:db8:3::/64
+rule add pref 9 unr
+rule add pref 8 type xr
+rule add pref 7 nat 192.0.2.7
+rule add pref 5 blackhole table 5
+rule show
+nexthop add id 5 dev test0 prot 77
+nexthop show pro 77
+addr add 192.0.2.9/24 br + me 9 dev test0
+addr show test0 to 192.0.2.9
+rule add pref 6 nat

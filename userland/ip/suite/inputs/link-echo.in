@@ -1,0 +1,8 @@
+route test 127.5.0.0/24 dev test0 proto kernel scope link src 127.5.0.1
+route test 127.9.0.0/16 dev test0
+route add 127.9.0.0/16 dev test0 ta 77 m 9 pro static
+route show t all p static
+rule add p 9 from 127.9.0.0/16 ta 77
+rule show ta 77
+route get 127.5.0.9/24 f 127.5.0.1 o test0
+link add name test3 index 103 address 02:00:00:00:00:05 type dummy

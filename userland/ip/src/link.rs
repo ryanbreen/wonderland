@@ -4,7 +4,7 @@ use crate::args::*;
 use crate::names::{self, Set};
 use crate::out::{Json, Paint, Row};
 use crate::{extra, kinds};
-use crate::{help, vf, Ip};
+use crate::{help, netns, vf, Ip};
 use bu_netcfg::kernel::{
     strerror, word, Attrs, Message, Netlink, Request, CREATE, DUMP, EXCLUSIVE, REPLACE,
 };
@@ -440,6 +440,7 @@ impl Ip<'_> {
         let l = Link::parse(m)?;
         let mut row = self.out.row();
         if m.kind == DELETE {
+            row.put("deleted", true);
             row.text("Deleted ")
         }
         let queue = l.attrs.0.iter().position(|a| a.0 == QUEUE);
@@ -470,6 +471,25 @@ impl Ip<'_> {
         }
         self.link_alternatives(&mut row, &l)?;
         self.out.emit(self.w, row)
+    }
+
+    /// Ask for a change of links, and print what the kernel tells of it with
+    /// -echo. It tells of a new link and of one that goes, and not of the
+    /// settings of one that stays.
+    fn link_change(&mut self, mut request: Request) -> Result<()> {
+        if !self.opt.echo {
+            return self.ask(request).map(drop);
+        }
+        request.echo();
+        let told = self.ask(request)?;
+        for m in &told {
+            self.link_event(m)?
+        }
+        if told.is_empty() && self.out.json {
+            let row = self.out.row();
+            self.out.emit(self.w, row)?
+        }
+        self.out.close(self.w)
     }
 
     /// `NAME`, or `NAME@PARENT` for a link that has one.
@@ -893,7 +913,7 @@ impl Ip<'_> {
                 r.name(KIND, k);
             });
         }
-        self.ask(r).map(drop)
+        self.link_change(r)
     }
 
     fn link_property(&mut self, mut words: Words) -> Result<()> {
@@ -960,7 +980,7 @@ impl Ip<'_> {
         if let Some(n) = c.index {
             r.u32(NEW_INDEX, n);
         }
-        self.ask(r).map(drop)
+        self.link_change(r)
     }
 
     fn link_add(&mut self, flags: u16, mut words: Words) -> Result<()> {
@@ -977,7 +997,7 @@ impl Ip<'_> {
         }
         let index = c.index.unwrap_or(0);
         let r = c.request(flags, index)?;
-        self.ask(r).map(drop)
+        self.link_change(r)
     }
 }
 
@@ -1067,12 +1087,11 @@ const SHORTENED: [&str; 16] = [
 ];
 /// The whole word that `key` stands for.
 fn whole(key: &[u8]) -> &[u8] {
-    let long = |s: &&&str| !key.is_empty() && s.as_bytes().starts_with(key);
     // Two words are the start of others.
     if matches!(key, b"brd" | b"link" | b"link-netns") {
         return key;
     }
-    SHORTENED.iter().find(long).map_or(key, |s| s.as_bytes())
+    crate::args::whole(key, &SHORTENED)
 }
 /// The options that say in which namespace a link's own link is.
 const LINK_NAMESPACE: &str = "link-netns/link-netnsid";
@@ -1232,16 +1251,17 @@ impl<'a> Changes<'a> {
                 }
                 b"netns" => {
                     let word = words.value()?;
-                    if let Some(pid) = number(word) {
-                        self.attrs.push((NAMESPACE_PID, pid.to_ne_bytes().into()))
-                    } else {
+                    // A name may look like the number of a process.
+                    if let Ok(file) = std::fs::File::open(netns::named(ip.net, word)) {
                         use std::os::fd::AsRawFd;
-                        let path = crate::netns::file(word);
-                        let file = std::fs::File::open(crate::netns::under(ip.net, &path))
-                            .map_err(|_| wrong(word, "Invalid \"netns\" value\n"))?;
                         self.attrs
                             .push((NAMESPACE_FD, file.as_raw_fd().to_ne_bytes().into()));
                         self.namespace = Some(file)
+                    } else {
+                        let digits = word.strip_prefix(b"+").unwrap_or(word);
+                        let pid = number(digits).filter(|&pid| netns::runs(ip.net, pid));
+                        let pid = pid.ok_or_else(|| wrong(word, "Invalid \"netns\" value\n"))?;
+                        self.attrs.push((NAMESPACE_PID, pid.to_ne_bytes().into()))
                     }
                 }
                 b"link" => parent = Some(words.value()?),

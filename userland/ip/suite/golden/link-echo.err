@@ -1,0 +1,5 @@
+RTNETLINK answers: File exists
+Command failed -:1
+RTNETLINK answers: No such file or directory
+Command failed -:2
+Warning: /24 as prefix is invalid, only /32 (or none) is supported.

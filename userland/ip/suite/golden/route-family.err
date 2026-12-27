@@ -1,0 +1,2 @@
+Warning: /0 as prefix is invalid, only /128 (or none) is supported.
+Error: inet prefix is expected rather than "2001:db8:1::/64".

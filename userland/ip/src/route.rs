@@ -37,6 +37,7 @@ const ENCAP: u16 = 22;
 const USER: u16 = 25;
 /// The labels that take the place of a packet's label, and whether the TTL goes on.
 const LABELS: u16 = 19;
+const FLOW_LABEL: u16 = 31;
 const PROPAGATE: u16 = 26;
 const NEXT_HOP: u16 = 30;
 
@@ -82,7 +83,7 @@ const CACHED: [(u32, &str); 5] = [
     (0x0100_0000, "redirect"),
     (0x1_0000, "notify"),
 ];
-const TYPES: [&str; 11] = [
+const TYPES: [&str; 12] = [
     "none",
     "unicast",
     "local",
@@ -94,6 +95,7 @@ const TYPES: [&str; 11] = [
     "prohibit",
     "throw",
     "nat",
+    "xresolve",
 ];
 pub fn kind_name(kind: u8, numeric: bool) -> String {
     match TYPES.get(kind as usize).filter(|_| !numeric) {
@@ -101,7 +103,13 @@ pub fn kind_name(kind: u8, numeric: bool) -> String {
         None => kind.to_string(),
     }
 }
+/// The number of a type. The words in SHORT may be cut short, in this order.
 pub fn kind_number(word: &[u8]) -> Option<u8> {
+    const SHORT: [&str; 8] = [
+        "broadcast", "anycast", "multicast", "prohibit", "unreachable", "blackhole", "unicast",
+        "xresolve",
+    ];
+    let word = if word == b"brd" { b"broadcast" } else { whole(word, &SHORT) };
     let i = TYPES.iter().position(|t| t.as_bytes() == word);
     i.filter(|&i| i > 0).map(|i| i as u8)
 }
@@ -261,6 +269,8 @@ struct Wanted {
     scope: Option<u8>,
     tos: Option<u8>,
     metric: Option<u32>,
+    /// No route has a mark, so every number but 0 leaves all of them out.
+    mark: u32,
     via: Option<Prefix>,
     source: Option<Prefix>,
     device: Option<u32>,
@@ -270,6 +280,48 @@ struct Wanted {
     /// The cached routes, in place of the ones they came from.
     cached: bool,
 }
+/// The words that choose routes and may be cut short, in the order in which a shorter one is
+/// looked for. The same for `ip route get`, and for a route to add.
+const CHOOSING: [&str; 13] = [
+    "table", "protocol", "scope", "type", "dsfield", "vrf", "realms", "root", "metric", "priority",
+    "from", "cloned", "cached",
+];
+const GETTING: [&str; 12] = [
+    "from",
+    "fibmatch",
+    "iif",
+    "ipproto",
+    "oif",
+    "mark",
+    "uid",
+    "vrf",
+    "notify",
+    "sport",
+    "dport",
+    "connected",
+];
+const ADDING: [&str; 18] = [
+    "table",
+    "metric",
+    "priority",
+    "protocol",
+    "dsfield",
+    "window",
+    "initcwnd",
+    "initrwnd",
+    "quickack",
+    "cwnd",
+    "congctl",
+    "features",
+    "ssthresh",
+    "fastopen_no_cookie",
+    "reordering",
+    "realms",
+    "rttvar",
+    "help",
+];
+/// How a route's prefix must lie to the one given.
+const HOW: [&str; 3] = ["root", "match", "exact"];
 /// The length of an address alone, for `inside`: longer than any prefix.
 const WHOLE: u8 = u8::MAX;
 /// Whether a route's prefix, of a family and a length, lies within a filter's.
@@ -310,6 +362,7 @@ impl Wanted {
         Ok(matches!(r.family, INET | INET6 | MPLS)
             && (self.family == 0 || self.family == r.family)
             && self.cached == (r.flags & CLONED != 0)
+            && self.mark == 0
             && self.table.is_none_or(|t| t == r.table)
             && inside(&self.root, r.family, r.to_len, to)
             && around(&self.within, r.family, r.to_len, to)
@@ -349,6 +402,9 @@ impl Ip<'_> {
             self.route_change(NEW, REPLACE, words)
         } else if is("replace") {
             self.route_change(NEW, CREATE | REPLACE, words)
+        } else if is("test") {
+            // Not in ip-route(8): whether the kernel has the route.
+            self.route_change(NEW, EXCLUSIVE, words)
         } else if is("delete") {
             self.route_change(DELETE, 0, words)
         } else if is("list") || is("show") || matches!(command, b"lst" | b"ls") {
@@ -416,7 +472,7 @@ impl Ip<'_> {
             ..Wanted::default()
         };
         while let Some(key) = words.next() {
-            match key {
+            match whole(key, &CHOOSING) {
                 b"table" => {
                     let word = words.value()?;
                     if word == b"cache" {
@@ -464,6 +520,7 @@ impl Ip<'_> {
                 b"metric" | b"priority" | b"preference" => {
                     wanted.metric = Some(words.number("\"metric\" value is invalid\n")?)
                 }
+                b"mark" => wanted.mark = words.number("invalid mark value")?,
                 b"dev" | b"oif" => wanted.device = Some(self.index(words.value()?)?),
                 b"iif" => wanted.input = Some(self.index(words.value()?)?),
                 b"via" => {
@@ -480,7 +537,8 @@ impl Ip<'_> {
                 }
                 b"from" => {
                     let mut word = words.value()?;
-                    let how = matches!(word, b"root" | b"match" | b"exact").then_some(word);
+                    let how =
+                        Some(whole(word, &HOW)).filter(|w| HOW.iter().any(|h| h.as_bytes() == *w));
                     if how.is_some() {
                         word = words.value()?
                     }
@@ -495,7 +553,8 @@ impl Ip<'_> {
                 b"help" => return Err(help::of(help::Object::Route)),
                 _ => {
                     let mut word = if key == b"to" { words.value()? } else { key };
-                    let how = matches!(word, b"root" | b"match" | b"exact").then_some(word);
+                    let how =
+                        Some(whole(word, &HOW)).filter(|w| HOW.iter().any(|h| h.as_bytes() == *w));
                     if how.is_some() {
                         word = words.value()?
                     }
@@ -838,23 +897,26 @@ impl Ip<'_> {
     }
 
     fn route_get(&mut self, mut words: Words) -> Result<()> {
-        let family = self.route_family();
+        let mut family = self.route_family();
         let (mut to, mut from) = (None, None);
         let (mut input, mut output) = (None, None);
         let (mut mark, mut uid, mut protocol) = (None, None, None);
         let (mut sport, mut dport) = (None, None);
+        let (mut label, mut out) = (None, None);
         let (mut tos, mut flags, mut connected) = (0, LOOKUP_TABLE, false);
         let port = |words: &mut Words, name: &str| -> Result<[u8; 2]> {
             let word = words.value()?;
             let n = number(word).and_then(|n| u16::try_from(n).ok());
-            Ok(
-                n.ok_or_else(|| wrong(word, &format!("invalid \"{name}\"\n")))?
-                    .to_be_bytes(),
-            )
+            Ok(n.ok_or_else(|| wrong(word, &format!("invalid {name}\n")))?
+                .to_be_bytes())
         };
         while let Some(key) = words.next() {
-            match key {
-                b"from" => from = Some(Prefix::parse(words.value()?, family)?),
+            match whole(key, &GETTING) {
+                b"from" => {
+                    let source = settled(Prefix::parse(words.value()?, family)?, &mut family);
+                    // Every source, of a family that is not known, says nothing.
+                    from = Some(source).filter(|s| s.family != 0)
+                }
                 b"iif" => input = Some(self.index(words.value()?)?),
                 b"oif" | b"dev" => output = Some(self.index(words.value()?)?),
                 b"vrf" => output = Some(self.vrf(&mut words, "Invalid VRF\n")?),
@@ -871,6 +933,8 @@ impl Ip<'_> {
                     protocol = Some(n?)
                 }
                 b"sport" => sport = Some(port(&mut words, "sport")?),
+                b"flowlabel" => label = Some(words.number("invalid flowlabel\n")?),
+                b"as" if family == MPLS => out = Some(Change::labels(&mut words)?),
                 b"dport" => dport = Some(port(&mut words, "dport")?),
                 b"fibmatch" => flags |= FIB_MATCH,
                 b"connected" => connected = true,
@@ -878,12 +942,26 @@ impl Ip<'_> {
                 b"help" => return Err(help::of(help::Object::Route)),
                 _ => {
                     let word = if key == b"to" { words.value()? } else { key };
-                    let known = to.as_ref().map_or(0, |p: &Prefix| p.family);
-                    to = Some(Prefix::parse(word, family.max(known))?)
+                    let mut place = settled(Prefix::parse(word, family)?, &mut family);
+                    let most = place.bytes.len() as u8 * 8;
+                    if !matches!(place.family, 0 | MPLS) && place.len != most {
+                        bu_sys::eprintln!(
+                            "Warning: /{} as prefix is invalid, only /{most} (or none) is supported.",
+                            place.len
+                        );
+                        place.len = most
+                    }
+                    to = Some(place)
                 }
             }
         }
-        let to = to.ok_or_else(|| say(&[b"need at least a destination address"], 1))?;
+        let mut to = to.ok_or_else(|| say(&[b"need at least a destination address"], 1))?;
+        if to.family == 0 {
+            // Every destination, which stands for one that is not known. A
+            // source after it may have settled the family.
+            to.family = if family == 0 { INET } else { family };
+            to.bytes.clear()
+        }
         if !self.net.netlink() {
             return Err(unsupported());
         }
@@ -896,7 +974,15 @@ impl Ip<'_> {
         let mut header = vec![to.family, to.len, from_len, tos, 0, 0, 0, 0];
         header.extend(flags.to_ne_bytes());
         let mut r = Request::new(GET, 0, &header);
-        r.attr(TO, &to.bytes);
+        if !to.bytes.is_empty() {
+            r.attr(TO, &to.bytes);
+        }
+        if let Some(label) = label {
+            r.attr(FLOW_LABEL, &label.to_be_bytes());
+        }
+        if let Some(out) = out {
+            r.attr(LABELS, &out.bytes);
+        }
         if let Some(f) = &from {
             r.attr(FROM, &f.bytes);
         }
@@ -938,18 +1024,7 @@ impl Ip<'_> {
             Some(p) => p,
             None => return Err(help::of(help::Object::Route)),
         };
-        let family = [Some(to.family), c.via.as_ref().map(|v| v.family)]
-            .into_iter()
-            .chain([
-                Some(self.route_family()),
-                c.hops
-                    .first()
-                    .and_then(|h| h.via.as_ref())
-                    .map(|v| v.family),
-            ])
-            .flatten()
-            .find(|&f| f != 0)
-            .unwrap_or(INET);
+        let family = if c.family == 0 { INET } else { c.family };
         let bytes = if to.len == 0 && family == INET6 {
             vec![0; 16]
         } else {
@@ -1205,9 +1280,19 @@ struct NextHop<'a> {
     encap: Option<(u16, Vec<u8>)>,
     labels: Option<Prefix>,
 }
+/// `p`, whose family is from now on that of the whole command, unless another
+/// address settled it before. A link's address settles none.
+fn settled(p: Prefix, family: &mut u8) -> Prefix {
+    if *family == 0 && p.family != LINK {
+        *family = p.family
+    }
+    p
+}
 /// What a route command's arguments ask for.
 #[derive(Default)]
 struct Change<'a> {
+    /// The family that the first address of a known one settled, or 0.
+    family: u8,
     to: Option<Prefix>,
     from: Option<Prefix>,
     via: Option<Prefix>,
@@ -1277,8 +1362,10 @@ impl<'a> Change<'a> {
         Prefix::address(word, MPLS)
     }
     fn read(&mut self, ip: &mut Ip, words: &mut Words<'a>) -> Result<()> {
-        let family = ip.route_family();
+        self.family = ip.route_family();
         while let Some(key) = words.next() {
+            let family = self.family;
+            let key = if key == b"rtt" { key } else { whole(key, &ADDING) };
             if let Some(&(attr, name, _, unit)) =
                 METRIC_NAMES.iter().find(|m| m.1.as_bytes() == key)
             {
@@ -1287,12 +1374,17 @@ impl<'a> Change<'a> {
             }
             match key {
                 b"via" => {
-                    // The destination, when it came first, settles the family.
-                    let known = self.to.as_ref().map_or(0, |p| p.family);
-                    self.via = Some(Self::gateway(words, family.max(known))?)
+                    let gateway = Self::gateway(words, family)?;
+                    self.via = Some(settled(gateway, &mut self.family))
                 }
-                b"src" => self.source = Some(Prefix::address(words.value()?, family)?),
-                b"from" => self.from = Some(Prefix::parse(words.value()?, family)?),
+                b"src" => {
+                    let source = Prefix::address(words.value()?, family)?;
+                    self.source = Some(settled(source, &mut self.family))
+                }
+                b"from" => {
+                    let from = Prefix::parse(words.value()?, family)?;
+                    self.from = Some(settled(from, &mut self.family))
+                }
                 b"dev" | b"oif" => self.dev = Some(words.value()?),
                 b"table" => {
                     let why = "\"table\" value is invalid\n";
@@ -1320,7 +1412,7 @@ impl<'a> Change<'a> {
                 }
                 b"realms" | b"realm" => self.realms = Some(ip.realms(words.value()?, REALM)?.0),
                 b"expires" => self.expires = Some(words.number("\"expires\" value is invalid\n")?),
-                b"pref" => {
+                b"pre" | b"pref" => {
                     let word = words.value()?;
                     self.preference = Some(match word {
                         b"low" => 3,
@@ -1330,6 +1422,7 @@ impl<'a> Change<'a> {
                     })
                 }
                 b"onlink" => self.flags |= ONLINK,
+                b"help" => return Err(help::of(help::Object::Route)),
                 b"encap" => self.encap = Some(crate::encap::read(ip, words)?),
                 b"as" if family == MPLS => self.labels = Some(Self::labels(words)?),
                 b"ttl-propagate" => {
@@ -1349,8 +1442,11 @@ impl<'a> Change<'a> {
                             return Err(say(&[why], 255));
                         }
                         while let Some(key) = words.next() {
-                            match key {
-                                b"via" => h.via = Some(Self::gateway(words, family)?),
+                            match whole(key, &["realms"]) {
+                                b"via" => {
+                                    let gateway = Self::gateway(words, self.family)?;
+                                    h.via = Some(settled(gateway, &mut self.family))
+                                }
                                 b"dev" => h.dev = Some(words.value()?),
                                 b"weight" => {
                                     let word = words.value()?;
@@ -1383,15 +1479,13 @@ impl<'a> Change<'a> {
                     let mut word = if key == b"to" { words.value()? } else { key };
                     if let Some(kind) = kind_number(word).filter(|_| self.kind.is_none()) {
                         self.kind = Some(kind);
-                        if key != b"to" {
-                            continue;
-                        }
                         word = words.value()?
                     }
                     if self.to.is_some() {
                         return Err(garbage("to", word));
                     }
-                    self.to = Some(Prefix::parse(word, family)?)
+                    let to = Prefix::parse(word, family)?;
+                    self.to = Some(settled(to, &mut self.family))
                 }
             }
         }

@@ -9,6 +9,11 @@ pub const LINK: u8 = 17;
 pub const BRIDGE: u8 = 7;
 pub const MPLS: u8 = 28;
 
+/// The word that `key` stands for: the first of `words` that starts with it, or `key` itself.
+pub fn whole<'k>(key: &'k [u8], words: &[&'static str]) -> &'k [u8] {
+    let long = |s: &&&str| !key.is_empty() && s.as_bytes().starts_with(key);
+    words.iter().find(long).map_or(key, |s| s.as_bytes())
+}
 /// A command line, read one word at a time.
 #[derive(Clone)]
 pub struct Words<'a>(pub &'a [&'a [u8]]);

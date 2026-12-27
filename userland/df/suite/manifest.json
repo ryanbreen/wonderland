@@ -64,6 +64,7 @@
     {"id": "block-unit", "argv": ["-B1M", "/dev"], "source": "gnu", "stdout_prefix_bytes": 24},
     {"id": "mebibytes", "argv": ["-m", "/dev"], "source": "gnu", "stdout_prefix_bytes": 24},
     {"id": "kibibytes", "argv": ["-k", "/dev"], "source": "gnu", "stdout_prefix_bytes": 24},
+    {"id": "decimal-unit", "argv": ["-B3000", "/dev"], "source": "gnu", "stdout_prefix_bytes": 25},
     {"id": "portable", "argv": ["-P", "/dev"], "source": "gnu", "stdout_prefix_bytes": 26},
     {"id": "powers-of-ten", "argv": ["-H", "/dev"], "source": "gnu", "stdout_prefix_bytes": 24},
     {"id": "synced", "argv": ["--sync", "--output=file", "."], "source": "gnu"},
