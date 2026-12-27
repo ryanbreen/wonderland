@@ -132,7 +132,8 @@ Show this text before the login (default none).
 .B CASignatureAlgorithms LIST *
 The signatures of the authorities that sshd takes, written like
 PubkeyAcceptedAlgorithms: ssh\-ed25519, ecdsa\-sha2\-nistp256,
-ecdsa\-sha2\-nistp384, ecdsa\-sha2\-nistp521, rsa\-sha2\-512, and rsa\-sha2\-256.
+ecdsa\-sha2\-nistp384, ecdsa\-sha2\-nistp521, rsa\-sha2\-512, and rsa\-sha2\-256,
+and ssh\-rsa when LIST names it.
 .TP
 .B ChannelTimeout TYPE=TIME ... *
 Close a channel of this type when nothing came or went for this long (default
@@ -266,7 +267,9 @@ The signatures that a client may log in with. + in front of LIST adds to
 OpenSSH's defaults, \- takes away from them, and ^ puts LIST first. sshd takes
 ssh\-ed25519, ecdsa\-sha2\-nistp256, ecdsa\-sha2\-nistp384, ecdsa\-sha2\-nistp521,
 rsa\-sha2\-256, and rsa\-sha2\-512, and for certificates each of them with
-\-cert\-v01@openssh.com after it. \-T prints none when no key can log in.
+\-cert\-v01@openssh.com after it. When LIST names them, it also takes ssh\-rsa and
+ssh\-rsa\-cert\-v01@openssh.com, whose hash SHA-1 is broken. \-T prints none when no
+key can log in.
 .TP
 .B PubkeyAuthentication yes|no *
 With no, no login can succeed.
@@ -329,16 +332,24 @@ authorized_keys, as sshd(8) says.
 End a connection that has had no session for this long (default none).
 .TP
 .BR Ciphers ", " MACs ", " KexAlgorithms ", " HostKeyAlgorithms " LIST"
-What a client can choose from, written like PubkeyAcceptedAlgorithms. sshd uses
-those of a list that it has: the ciphers chacha20\-poly1305@openssh.com,
-aes128\-gcm@openssh.com, aes256\-gcm@openssh.com, aes128\-ctr, aes192\-ctr, and
-aes256\-ctr; the MACs hmac\-sha2\-256 and hmac\-sha2\-512, and the \-etm@openssh.com
-form of both; the exchanges mlkem768x25519\-sha256, curve25519\-sha256,
-ecdh\-sha2\-nistp256, ecdh\-sha2\-nistp384, and ecdh\-sha2\-nistp521, and, when a list
-names them, diffie\-hellman\-group14\-sha256 and
-diffie\-hellman\-group\-exchange\-sha256; and the signatures of
-PubkeyAcceptedAlgorithms. It has no sntrup761x25519\-sha512, no UMAC, and no
-hmac\-sha1, which OpenSSH offers by default.
+What a client can choose from, written like PubkeyAcceptedAlgorithms. The defaults
+are the ciphers chacha20\-poly1305@openssh.com, aes128\-gcm@openssh.com,
+aes256\-gcm@openssh.com, aes128\-ctr, aes192\-ctr, and aes256\-ctr; the MACs
+umac\-64@openssh.com, umac\-128@openssh.com, hmac\-sha2\-256, hmac\-sha2\-512, and
+hmac\-sha1, and the \-etm@openssh.com form of each; the exchanges
+mlkem768x25519\-sha256, sntrup761x25519\-sha512, curve25519\-sha256,
+ecdh\-sha2\-nistp256, ecdh\-sha2\-nistp384, and ecdh\-sha2\-nistp521; and the signatures
+of PubkeyAcceptedAlgorithms.
+.IP
+When a list names them, sshd also has the exchanges
+diffie\-hellman\-group\-exchange\-sha256, diffie\-hellman\-group14\-sha256,
+diffie\-hellman\-group16\-sha512, and diffie\-hellman\-group18\-sha512, and for old
+clients some that are weak: the ciphers aes128\-cbc, aes192\-cbc, aes256\-cbc, and
+3des\-cbc; the MACs hmac\-sha1\-96, hmac\-md5, and hmac\-md5\-96, and the
+\-etm@openssh.com form of each; the exchanges diffie\-hellman\-group14\-sha1,
+diffie\-hellman\-group\-exchange\-sha1, and diffie\-hellman\-group1\-sha1; and the
+signature ssh\-rsa. The group of an exchange that leaves it to the server is one of
+RFC 7919.
 .PP
 HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does, and so
 always hold: there are no logins by host, and none with the keys of security devices,
@@ -386,7 +397,7 @@ sshd also warns about the keywords that OpenSSH calls deprecated or unsupported,
 such as UsePrivilegeSeparation, and leaves Protocol out without a word.
 .SH LINES THAT STOP THE START
 .TP
-.BR Ciphers ", " MACs ", " KexAlgorithms ", " HostKeyAlgorithms
+.B HostKeyAlgorithms
 A list without any algorithm that sshd has. The message names those.
 .TP
 .B AuthenticationMethods

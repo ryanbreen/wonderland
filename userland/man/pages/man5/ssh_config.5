@@ -393,13 +393,25 @@ The usual lists:
 .IP \(bu 2
 Ciphers: chacha20\-poly1305@openssh.com, aes128\-gcm@openssh.com, aes256\-gcm@openssh.com, aes128\-ctr, aes192\-ctr, and aes256\-ctr
 .IP \(bu 2
-MACs: hmac\-sha2\-256\-etm@openssh.com, hmac\-sha2\-512\-etm@openssh.com, hmac\-sha2\-256, and hmac\-sha2\-512
+MACs: umac\-64\-etm@openssh.com, umac\-128\-etm@openssh.com, hmac\-sha2\-256\-etm@openssh.com, hmac\-sha2\-512\-etm@openssh.com,
+hmac\-sha1\-etm@openssh.com, umac\-64@openssh.com, umac\-128@openssh.com, hmac\-sha2\-256, hmac\-sha2\-512, and hmac\-sha1
 .IP \(bu 2
-KexAlgorithms: mlkem768x25519\-sha256, which also holds against quantum computers, curve25519\-sha256, ecdh\-sha2\-nistp256, ecdh\-sha2\-nistp384,
-ecdh\-sha2\-nistp521, diffie\-hellman\-group\-exchange\-sha256, and diffie\-hellman\-group14\-sha256
+KexAlgorithms: mlkem768x25519\-sha256 and sntrup761x25519\-sha512, which also hold against quantum computers, curve25519\-sha256,
+ecdh\-sha2\-nistp256, ecdh\-sha2\-nistp384, ecdh\-sha2\-nistp521, diffie\-hellman\-group\-exchange\-sha256,
+diffie\-hellman\-group16\-sha512, diffie\-hellman\-group18\-sha512, and diffie\-hellman\-group14\-sha256
 .IP \(bu 2
 Keys: ssh\-ed25519, ecdsa\-sha2\-nistp256, ecdsa\-sha2\-nistp384, ecdsa\-sha2\-nistp521, rsa\-sha2\-512, and rsa\-sha2\-256, and certificates of
 each
+.PP
+Old servers and devices can need one of these. Each is weak, so name it only in the block of the host that has nothing better:
+.IP \(bu 2
+Ciphers: aes128\-cbc, aes192\-cbc, aes256\-cbc, and 3des\-cbc
+.IP \(bu 2
+MACs: hmac\-sha1\-96, hmac\-md5, and hmac\-md5\-96, and the \-etm@openssh.com form of each
+.IP \(bu 2
+KexAlgorithms: diffie\-hellman\-group14\-sha1, diffie\-hellman\-group\-exchange\-sha1, and diffie\-hellman\-group1\-sha1
+.IP \(bu 2
+Keys: ssh\-rsa, which is a signature with SHA-1 by a key of RSA, and ssh\-rsa\-cert\-v01@openssh.com
 .SH TOKENS
 In a value, these stand for something else:
 .PP
@@ -435,6 +447,15 @@ Match exec, RemoteCommand, RevokedHostKeys, and UserKnownHostsFile. User has the
 ProxyCommand has %h, %n, %p, and %r. The same values, other than HostName, ProxyCommand, LocalCommand, RemoteCommand, and
 Match exec, can have ${NAME} for a variable of the environment. ~ at the start of a path is your home directory, and ~NAME that of another user.
 .SH EXAMPLES
+An old device that knows only algorithms from before 2010:
+.EX
+Host switch
+    KexAlgorithms +diffie\-hellman\-group14\-sha1
+    HostKeyAlgorithms +ssh\-rsa
+    PubkeyAcceptedAlgorithms +ssh\-rsa
+    Ciphers +aes128\-cbc
+.EE
+.PP
 A short name for a server that is behind another one:
 .EX
 Host db

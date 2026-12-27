@@ -486,9 +486,21 @@ pub mod tests {
     #[test]
     fn a_line_stops_the_start_only_when_it_counts() {
         for (args, text, line) in [
-            (&["-oMACs=+hmac-md5"][..], "MACs hmac-md5", None),
-            (&[], "MACs hmac-sha2-256\nMACs hmac-md5", None),
-            (&[], "MACs hmac-md5\nMACs hmac-sha2-256", Some(1)),
+            (
+                &["-oHostKeyAlgorithms=+ssh-rsa"][..],
+                "HostKeyAlgorithms sk-*",
+                None,
+            ),
+            (
+                &[],
+                "HostKeyAlgorithms ssh-rsa\nHostKeyAlgorithms sk-*",
+                None,
+            ),
+            (
+                &[],
+                "HostKeyAlgorithms sk-*\nHostKeyAlgorithms ssh-rsa",
+                Some(1),
+            ),
             (
                 &[],
                 "ForceCommand internal-sftp -x\nMatch all\nForceCommand x",
@@ -564,9 +576,13 @@ pub mod tests {
         let expected = shown("")
             .replace(",aes128-gcm@openssh.com,aes256-gcm@openssh.com", "")
             .replace(",aes128-ctr,aes192-ctr,aes256-ctr", "")
-            .replace(",hmac-sha2-512\n", "\n")
+            .replace(",hmac-sha2-512,", ",")
             .replace("macs ", "macs hmac-sha2-512,")
             .replace("p521\ncasig", "p521,diffie-hellman-group14-sha256\ncasig")
+            .replace(
+                &format!("hostkeyalgorithms {}", crate::keywords::KEYS),
+                &format!("hostkeyalgorithms {},ssh-rsa", crate::keywords::KEYS),
+            )
             // A pattern gives its algorithms in the order of the original's own list.
             .replace(
                 &format!("pubkeyacceptedalgorithms {}", crate::keywords::KEYS),

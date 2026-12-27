@@ -370,11 +370,6 @@ Keys that
 of OpenSSH limits to some hosts. ssh does not tell the agent which host it is connected to, so the agent refuses to
 sign.
 .IP \(bu 2
-Algorithms with SHA-1, MD5, 3DES, CBC, or UMAC, the key exchange sntrup761x25519, and the groups 16 and 18 of
-Diffie-Hellman. \-Q lists those that ssh has. A list with some that it lacks counts without them, and one with no other is an error.
-.IP \(bu 2
-A server that asks for a new password. The login fails, and says why.
-.IP \(bu 2
 The keywords that ssh_config(5) names under LIMITS.
 .PP
 It differs from the original here:
@@ -421,7 +416,10 @@ it, and someone who gives you an address could add options with it.
 A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or
 ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
 .IP \(bu 2
-\-G shows a list of algorithms without those that ssh lacks.
+\-G shows a list of algorithms without those that ssh lacks, which are the ones for security devices.
+.IP \(bu 2
+When a server wants a new password, the end of the input (ctrl\-D) in place of that password ends the request. The original then sends an
+empty one, although it says that this is how to quit.
 .IP \(bu 2
 A program that reads nothing for 10 minutes from a forwarded connection that the server has closed loses the rest. The original
 waits without an end.

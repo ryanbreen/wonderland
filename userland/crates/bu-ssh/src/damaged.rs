@@ -3,7 +3,7 @@ use super::{
     cipher::Cipher,
     fixture::{inside, known_key, serve, Node, Site},
     host::{self, Kind},
-    kex::{Lists, THEIRS},
+    kex::Lists,
     scp, sftp,
     transport::Transport,
     wire::Put,
@@ -169,7 +169,7 @@ fn damaged_exchanges() {
         let _ = Unproven::open(Script(bytes), offer());
     });
     let grouped = || Offer {
-        exchanges: vec![THEIRS],
+        exchanges: vec!["diffie-hellman-group-exchange-sha256"],
         ..offer()
     };
     let good = [recorded(grouped())];

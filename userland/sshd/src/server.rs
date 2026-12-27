@@ -33,8 +33,9 @@ use crate::{
     Exit,
 };
 use bu_ssh::{
+    algorithms::Family,
     certificate,
-    serve::{self, Server, Terms, EXCHANGES, MACS},
+    serve::{self, Server, Terms},
     Error, Key, Line,
 };
 use bu_sys::{
@@ -108,21 +109,19 @@ fn tell(key: &Key, how: &str) {
 /// What this server has for its clients, as the configuration says.
 fn terms(config: &Config, keys: &[(Arc<Key>, Option<Vec<u8>>)]) -> Terms {
     let list = |name| String::from_utf8_lossy(config.word(name, None)).into_owned();
-    let of = |name, ours: Vec<&'static str>| -> Vec<&'static str> {
+    let of = |name, ours: &[&'static str]| -> Vec<&'static str> {
         let list = list(name);
         let has = |own: &&str| list.split(',').any(|name| name == *own);
-        ours.into_iter().filter(has).collect()
+        ours.iter().copied().filter(has).collect()
     };
     let named = |(key, certificate): &(Arc<Key>, Option<Vec<u8>>)| {
-        let ours = serve::algorithms(key).split(',').collect();
         let own = (
             key.clone(),
             key.public().to_vec(),
-            of("hostkeyalgorithms", ours),
+            of("hostkeyalgorithms", serve::algorithms(key)),
         );
         let certified = certificate.as_ref().map(|certificate| {
-            let ours = serve::certified(key).to_vec();
-            let names = of("hostkeyalgorithms", ours);
+            let names = of("hostkeyalgorithms", serve::certified(key));
             (key.clone(), certificate.clone(), names)
         });
         [Some(own), certified].into_iter().flatten()
@@ -134,9 +133,9 @@ fn terms(config: &Config, keys: &[(Arc<Key>, Option<Vec<u8>>)]) -> Terms {
             .flat_map(named)
             .filter(|(.., names)| !names.is_empty())
             .collect(),
-        exchanges: of("kexalgorithms", EXCHANGES.to_vec()),
-        ciphers: of("ciphers", serve::ciphers()),
-        macs: of("macs", MACS.to_vec()),
+        exchanges: of("kexalgorithms", Family::EXCHANGE.ours),
+        ciphers: of("ciphers", Family::CIPHER.ours),
+        macs: of("macs", Family::MAC.ours),
         packed: config.says_yes("compression", None),
         limit: (limit > 0).then_some(limit),
         signatures: signatures(config.word("pubkeyacceptedalgorithms", None)),

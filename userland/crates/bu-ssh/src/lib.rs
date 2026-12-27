@@ -49,7 +49,7 @@ pub mod wire;
 
 pub use agent::Agent;
 pub use channel::Session;
-pub use host::{is_signed, kind, rsa_bits, Kind};
+pub use host::{is_signed, is_signed_by, kind, rsa_bits, Kind};
 pub use key::{Key, Shut};
 pub use known::{Known, Verdict};
 pub use line::Line;

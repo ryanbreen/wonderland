@@ -194,9 +194,7 @@ impl Book {
         let kinds: Vec<Kind> = plain.collect();
         let known = |name: &&str| match name.ends_with(certificate::MARK) {
             true => signs,
-            false => kinds
-                .iter()
-                .any(|kind| kind.algorithms().split(',').any(|own| own == *name)),
+            false => kinds.iter().any(|kind| kind.signatures().contains(name)),
         };
         let (mut first, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(known);
         first.extend(rest);
@@ -300,8 +298,8 @@ impl Book {
         let good = |key: &&[u8]| {
             let kind = kind(key);
             let known = kind.is_some_and(|kind| {
-                let mut own = kind.algorithms().split(',');
-                own.any(|name| allowed.contains(&name))
+                let mut own = kind.signatures().iter();
+                own.any(|name| allowed.contains(name))
             });
             let revoked = matches!(self.search(key, Mark::None), Found::Revoked);
             known && !revoked && rsa_bits(key).is_none_or(|bits| bits >= least)

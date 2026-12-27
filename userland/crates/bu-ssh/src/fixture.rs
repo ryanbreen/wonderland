@@ -3,7 +3,7 @@
 use super::{
     channel::{ASK, CLOSE, EOF, OPEN, OPENED, WINDOW, YES},
     host::{self, Kind},
-    login::{ANSWER, ASKED, FAILURE, KEY_FITS, REQUEST, SUCCESS},
+    login::{ANSWER, ASKED, CHANGE, FAILURE, KEY_FITS, REQUEST, SUCCESS},
     sftp::{self, number as sftp_number, Attributes},
     transport::{
         number::{EXT_INFO, SERVICE_ACCEPT, SERVICE_REQUEST},
@@ -43,6 +43,10 @@ pub struct Site {
     pub keys: Vec<Arc<Key>>,
     pub user: Vec<u8>,
     pub password: Vec<u8>,
+    /// Another password, which is good for nothing but to change it to that one, and what the
+    /// server says about that.
+    pub old: Vec<u8>,
+    pub wish: &'static [u8],
     /// The public keys that log the user in.
     pub lets: Vec<Vec<u8>>,
     /// The methods that the server names.
@@ -71,6 +75,8 @@ impl Site {
             keys: keys.into_iter().map(Arc::new).collect(),
             user: b"user".to_vec(),
             password: b"secret".to_vec(),
+            old: Vec::new(),
+            wish: b"",
             lets: Vec::new(),
             methods: "publickey,password,keyboard-interactive",
             home: b"home/user".to_vec(),
@@ -180,8 +186,18 @@ fn login<S: Read + Write>(line: &mut Transport<S>, site: &Site) -> Result<bool> 
         let good = match method {
             _ if !named => false,
             b"password" => {
-                fields.flag()?;
-                fields.string()? == site.password
+                let changes = fields.flag()?;
+                let given = fields.string()?;
+                let old = !site.old.is_empty() && given == site.old;
+                let fresh = if changes { fields.string()? } else { b"" };
+                if old && fresh != site.password {
+                    let mut reply = vec![CHANGE];
+                    reply.string(site.wish);
+                    reply.string(b"");
+                    line.send(&reply)?;
+                    continue;
+                }
+                old || !changes && given == site.password
             }
             b"keyboard-interactive" => {
                 let mut ask = vec![ASKED];

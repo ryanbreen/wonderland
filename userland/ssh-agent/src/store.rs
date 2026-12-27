@@ -165,8 +165,8 @@ impl Store {
         let algorithm = match entry.key.kind() {
             Kind::Rsa if flags & SHA_256 != 0 => "rsa-sha2-256",
             Kind::Rsa if flags & SHA_512 != 0 => "rsa-sha2-512",
-            // The usual hash for this is one that others can forge a signature for.
-            Kind::Rsa => return Err(Error::Refused("a signature with SHA-1")),
+            // Without a flag, a program asks for the old kind, which has SHA-1.
+            Kind::Rsa => "ssh-rsa",
             kind => kind.algorithms(),
         };
         if entry.confirm {

@@ -63,7 +63,7 @@ fn rsa() -> Rc<Identity> {
 fn both() -> Site {
     let mut site = Site::new(vec![(rsa(), None), (curved(), None)]);
     site.protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
-    let field = dh::Secret::fourteenth().unwrap();
+    let field = dh::Secret::numbered(14).unwrap();
     site.field = Some(field.field().map(<[u8]>::to_vec));
     site
 }

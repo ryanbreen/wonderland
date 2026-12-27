@@ -24,6 +24,8 @@ pub mod poly1305;
 pub mod private;
 pub mod rsa;
 pub mod signature;
+pub mod sntrup;
+pub mod umac;
 pub mod x25519;
 pub mod x448;
 

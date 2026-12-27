@@ -90,6 +90,16 @@ function that turns a passphrase into the secret of such a file is a port of the
 lives outside this repository, in [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf).
 [CLEAN-ROOM.md](../CLEAN-ROOM.md) says why.
 
+## Algorithms and records of SSH
+
+The names and the messages are those of RFC 4250 to RFC 4254, and each algorithm in
+`userland/crates/bu-ssh/src/kex.rs` and `cipher.rs` names its own document. The newer ones are RFC 8268 for
+the larger groups of Diffie-Hellman, whose primes are in RFC 3526,
+draft-ietf-sshm-ntruprime-ssh with the third version of the NTRU Prime submission to NIST for
+sntrup761x25519, and RFC 4418 with draft-miller-secsh-umac for UMAC. The tests hold the vectors of
+those documents, and for sntrup761 the first known answer of the submission. The code that came in the same archive was deleted unread. The keys of
+hosts in DNS are in the form of RFC 4255, RFC 6594, and RFC 7479, and an answer counts as signed by RFC 6840.
+
 ## Signatures of files with SSH keys
 
 `ssh-keygen -Y` makes and checks them with `userland/ssh-keygen/src/sign.rs`. The form is that of

@@ -1,12 +1,14 @@
-//! The key exchanges: X25519 (RFC 8731), ECDH (RFC 5656), X25519 together with
-//! ML-KEM (RFC 10042), and for older servers Diffie-Hellman in a group of theirs
-//! (RFC 4419) or in a fixed one (RFC 8268), and the keys that come out of them.
+//! The key exchanges: X25519 (RFC 8731), ECDH (RFC 5656), X25519 together with ML-KEM (RFC 10042)
+//! or with Streamlined NTRU Prime (draft-ietf-sshm-ntruprime-ssh), and for older servers
+//! Diffie-Hellman in a group of theirs (RFC 4419) or in a fixed one (RFC 8268 and RFC 4253), and
+//! the keys that come out of them.
 use super::{
     wire::{Fields, Put},
     Error, Result,
 };
-use bu_cipher::{ct_eq, dh, ec, hash, mlkem, random, x25519};
+use bu_cipher::{ct_eq, dh, ec, hash, mlkem, random, sntrup, x25519};
 
+/// Those that a program offers when its user has no say in it.
 pub const EXCHANGES: [&str; 8] = [
     "mlkem768x25519-sha256",
     "curve25519-sha256",
@@ -14,11 +16,13 @@ pub const EXCHANGES: [&str; 8] = [
     "ecdh-sha2-nistp256",
     "ecdh-sha2-nistp384",
     "ecdh-sha2-nistp521",
-    THEIRS,
+    "diffie-hellman-group-exchange-sha256",
     "diffie-hellman-group14-sha256",
 ];
-/// The exchange in a group that the server chooses.
-pub(crate) const THEIRS: &str = "diffie-hellman-group-exchange-sha256";
+/// Whether the server chooses the group of this exchange.
+pub(crate) fn theirs(name: &str) -> bool {
+    name.starts_with("diffie-hellman-group-exchange")
+}
 /// The least, the best, and the largest size of such a group in bits. The best one is what
 /// NIST SP 800-57 part 1 has for keys of 128 bits.
 pub(crate) const SIZES: [u32; 3] = [2048, 3072, 8192];
@@ -27,8 +31,20 @@ pub(crate) fn bits(name: &str) -> usize {
     match name {
         "ecdh-sha2-nistp384" => 384,
         "ecdh-sha2-nistp521" => 512,
+        _ if name.contains("sha512") => 512,
+        _ if name.ends_with("sha1") => 160,
         _ => 256,
     }
+}
+/// The fixed group of an exchange. That of the name "group1" is the second one of RFC 2409.
+fn group(name: &str) -> Option<u32> {
+    let number = name.strip_prefix("diffie-hellman-group")?.split('-').next();
+    Some(match number? {
+        "1" => 2,
+        "16" => 16,
+        "18" => 18,
+        _ => 14,
+    })
 }
 fn curve(name: &str) -> Option<ec::Name> {
     Some(match name {
@@ -43,8 +59,45 @@ fn curve(name: &str) -> Option<ec::Name> {
 pub(crate) enum Secret {
     X25519([u8; 32]),
     Curve(Box<dyn ec::Scalar>),
-    Hybrid(Box<mlkem::Private>, [u8; 32]),
+    Hybrid(Box<dyn Kem>, [u8; 32]),
     Group(dh::Secret),
+}
+/// The half of a hybrid exchange that is safe from a quantum computer.
+pub(crate) trait Kem: Send {
+    /// The bits of the hash that joins both secrets.
+    fn bits(&self) -> usize;
+    fn public(&self) -> &[u8];
+    /// The bytes of a ciphertext.
+    fn size(&self) -> usize;
+    fn open(&self, sealed: &[u8]) -> Option<[u8; 32]>;
+}
+impl Kem for mlkem::Private {
+    fn bits(&self) -> usize {
+        256
+    }
+    fn public(&self) -> &[u8] {
+        self.public()
+    }
+    fn size(&self) -> usize {
+        self.size()
+    }
+    fn open(&self, sealed: &[u8]) -> Option<[u8; 32]> {
+        self.open(sealed)
+    }
+}
+impl Kem for sntrup::Private {
+    fn bits(&self) -> usize {
+        512
+    }
+    fn public(&self) -> &[u8] {
+        self.public()
+    }
+    fn size(&self) -> usize {
+        sntrup::SEALED
+    }
+    fn open(&self, sealed: &[u8]) -> Option<[u8; 32]> {
+        self.open(sealed)
+    }
 }
 /// What X25519 makes of both halves, which is 0 for a bad one (RFC 8731 section 3).
 fn joined(own: &[u8; 32], peer: &[u8]) -> Result<[u8; 32]> {
@@ -61,21 +114,26 @@ fn number(digits: &[u8]) -> Vec<u8> {
     out.integer(digits);
     out
 }
-/// The secret of the exchange that has two (RFC 10042 section 2.4).
-fn both(one: &[u8], two: &[u8]) -> Vec<u8> {
+/// The secret of an exchange that has two (RFC 10042 section 2.4).
+fn both(bits: usize, one: &[u8], two: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.string(&hash(256, &[one, two].concat()));
+    out.string(&hash(bits, &[one, two].concat()));
     out
 }
 impl Secret {
     pub(crate) fn new(name: &str) -> Result<Self> {
-        Ok(match curve(name) {
-            Some(curve) => Self::Curve(curve.secret(&random()?)),
-            None if name.starts_with("diffie") => Self::Group(dh::Secret::fourteenth()?),
-            None if name.starts_with("mlkem") => {
-                Self::Hybrid(Box::new(mlkem::Private::new(3, &random()?)), random()?)
-            }
-            None => Self::X25519(random()?),
+        if let Some(curve) = curve(name) {
+            return Ok(Self::Curve(curve.secret(&random()?)));
+        }
+        if let Some(group) = group(name) {
+            return Ok(Self::Group(dh::Secret::numbered(group)?));
+        }
+        Ok(if name.starts_with("mlkem") {
+            Self::Hybrid(Box::new(mlkem::Private::new(3, &random()?)), random()?)
+        } else if name.starts_with("sntrup") {
+            Self::Hybrid(Box::new(sntrup::Private::new()?), random()?)
+        } else {
+            Self::X25519(random()?)
         })
     }
     /// In a group of the server, whose size is one of those that it was asked for.
@@ -105,7 +163,7 @@ impl Secret {
                 let halves = reply.split_at_checked(kem.size());
                 let (sealed, peer) = halves.ok_or(BAD)?;
                 let classic = joined(own, peer)?;
-                both(&kem.open(sealed).ok_or(BAD)?, &classic)
+                both(kem.bits(), &kem.open(sealed).ok_or(BAD)?, &classic)
             }
             // A number with this bit first is below zero.
             Self::Group(_) if reply.first().is_none_or(|first| *first > 127) => return Err(BAD),
@@ -115,16 +173,21 @@ impl Secret {
 }
 /// What a server answers, and the secret.
 pub(crate) fn answer(name: &str, half: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
-    if !name.starts_with("mlkem") {
+    let prime = name.starts_with("sntrup");
+    if !prime && !name.starts_with("mlkem") {
         let own = Secret::new(name)?;
         return Ok((own.public(), own.shared(half)?));
     }
     const BAD: Error = Error::Wrong("a bad half of a key exchange");
     let halves = half.len().checked_sub(32).ok_or(BAD)?;
     let (kem, peer) = half.split_at(halves);
-    let (secret, sealed) = mlkem::seal(3, kem, &random()?).ok_or(BAD)?;
+    let sealed = match prime {
+        true => sntrup::seal(kem)?,
+        false => mlkem::seal(3, kem, &random()?),
+    };
+    let (secret, sealed) = sealed.ok_or(BAD)?;
     let own = random()?;
-    let shared = both(&secret, &joined(&own, peer)?);
+    let shared = both(bits(name), &secret, &joined(&own, peer)?);
     Ok((
         [&sealed[..], &x25519::x25519_basepoint(&own)].concat(),
         shared,

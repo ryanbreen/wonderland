@@ -6,7 +6,7 @@ use super::{
     certificate::{Certificate, MARK},
     cipher::{self, Cipher, MACS, MOST},
     host::{self, Kind},
-    kex::{self, Common, Lists, Secret, EXCHANGES, SIZES, THEIRS},
+    kex::{self, Common, Lists, Secret, EXCHANGES, SIZES},
     wire::{names, Fields, Put},
     Error, Key, Result,
 };
@@ -328,7 +328,10 @@ impl<S: Read + Write> Transport<S> {
             let (size, known) = self.gets.expects(&mut self.room[self.from..self.to])?;
             if known && self.to - self.from >= size {
                 let packet = &mut self.room[self.from..self.from + size];
-                let inside = self.gets.open(packet)?;
+                let inside = match self.gets.open(packet) {
+                    Err(_) if self.gets.waits() => continue,
+                    inside => inside?,
+                };
                 let payload = &packet[inside];
                 let payload = match &mut self.unpacks {
                     Some(unpacker) => {
@@ -651,12 +654,11 @@ impl<S: Read + Write> Transport<S> {
     /// The side of the client: send one half, get the other, and check that the
     /// server signed all of it. `begun` has both beginnings.
     fn ask(&mut self, agreed: &Agreed, begun: [&[u8]; 2]) -> Result<Made> {
-        let (secret, group, first) = match agreed.exchange {
-            THEIRS => {
-                let (secret, group) = self.group(agreed)?;
-                (secret, group, GROUP_INIT)
-            }
-            name => (Secret::new(name)?, Vec::new(), KEX_INIT),
+        let (secret, group, first) = if kex::theirs(agreed.exchange) {
+            let (secret, group) = self.group(agreed)?;
+            (secret, group, GROUP_INIT)
+        } else {
+            (Secret::new(agreed.exchange)?, Vec::new(), KEX_INIT)
         };
         let half = secret.public();
         let mut message = vec![first];

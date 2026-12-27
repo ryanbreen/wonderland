@@ -149,9 +149,12 @@ const LOG: &str = "the log goes to standard error, with one level of detail";
 /// The algorithms of the server that it offers without a line, in the original's order.
 const CIPHERS: &str = "chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,\
     aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr";
-const MACS: &str = "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,\
-    hmac-sha2-256,hmac-sha2-512";
-const EXCHANGES: &str = "mlkem768x25519-sha256,curve25519-sha256,curve25519-sha256@libssh.org,\
+const MACS: &str = "umac-64-etm@openssh.com,umac-128-etm@openssh.com,\
+    hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,\
+    umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1";
+const EXCHANGES: &str = "mlkem768x25519-sha256,\
+    sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,\
+    curve25519-sha256,curve25519-sha256@libssh.org,\
     ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521";
 pub const KEYS: &str = "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,\
     ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,\
@@ -382,14 +385,9 @@ pub const TABLE: &[Keyword] = &[
         "ciphers",
         Algorithms(&Family::CIPHER, CIPHER_SPEC),
         CIPHERS,
-        Judge(ciphers),
+        Every,
     ),
-    global(
-        "macs",
-        Algorithms(&Family::MAC, MAC_SPEC),
-        MACS,
-        Judge(macs),
-    ),
+    global("macs", Algorithms(&Family::MAC, MAC_SPEC), MACS, Every),
     matched("banner", File, "none", Every),
     matched("forcecommand", Rest, "none", Judge(force)),
     matched(
@@ -442,7 +440,7 @@ pub const TABLE: &[Keyword] = &[
         "kexalgorithms",
         Algorithms(&Family::EXCHANGE, KEX_SPEC),
         EXCHANGES,
-        Judge(exchanges),
+        Every,
     ),
     matched(
         "casignaturealgorithms",
@@ -774,23 +772,12 @@ fn absolute(value: &[u8]) -> Vec<u8> {
 }
 
 /// Stop at a list with none of the names that the server has: no client could connect.
-fn some(values: &[Vec<u8>], family: &Family) -> Verdict {
+fn host_keys(values: &[Vec<u8>]) -> Verdict {
+    let family = Family::KEY;
     match values[0].split(|b| *b == b',').any(|name| family.has(name)) {
         true => Verdict::Done,
         false => Verdict::Stop(format!("this server has only {}", family.ours.join(", "))),
     }
-}
-fn ciphers(values: &[Vec<u8>]) -> Verdict {
-    some(values, &Family::CIPHER)
-}
-fn macs(values: &[Vec<u8>]) -> Verdict {
-    some(values, &Family::MAC)
-}
-fn exchanges(values: &[Vec<u8>]) -> Verdict {
-    some(values, &Family::EXCHANGE)
-}
-fn host_keys(values: &[Vec<u8>]) -> Verdict {
-    some(values, &Family::KEY)
 }
 
 fn port(words: &Words) -> Result<Values, Fault> {

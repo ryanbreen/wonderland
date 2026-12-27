@@ -19,6 +19,7 @@ pub(crate) const BANNER: u8 = 53;
 /// These have one number: which one it is depends on the method.
 pub(crate) const KEY_FITS: u8 = 60;
 pub(crate) const ASKED: u8 = 60;
+pub(crate) const CHANGE: u8 = 60;
 pub(crate) const ANSWER: u8 = 61;
 
 /// A way to log in.
@@ -83,7 +84,8 @@ impl<S: Read + Write> Login<S> {
         if self.line.recv()?[0] != SERVICE_ACCEPT {
             return Err(Error::Refused("a login"));
         }
-        self.ask("none", |_| {})
+        self.line.send(&self.request("none"))?;
+        self.verdict().map(|_| ())
     }
     pub fn inside(&self) -> bool {
         self.inside
@@ -106,15 +108,18 @@ impl<S: Read + Write> Login<S> {
         message.string(method.as_bytes());
         message
     }
-    /// Ask for a method that takes one message.
-    fn ask(&mut self, method: &str, rest: impl Fn(&mut Vec<u8>)) -> Result<()> {
-        let mut message = self.request(method);
-        rest(&mut message);
+    /// Ask for a login with a password, or with an old one and a new one.
+    fn ask(&mut self, flag: u8, secrets: &[&[u8]]) -> Result<Option<Vec<u8>>> {
+        let mut message = self.request("password");
+        // Without room, a secret would stay where the message was before.
+        let size: usize = secrets.iter().map(|secret| secret.len() + 4).sum();
+        message.reserve_exact(size + 1);
+        message.push(flag);
+        secrets.iter().for_each(|secret| message.string(secret));
         let sent = self.line.send(&message);
-        // It can have a password.
         bu_sys::wipe(&mut message);
         sent?;
-        self.verdict().map(|_| ())
+        self.verdict()
     }
     /// What the server says to a request, or the message that is not about its end.
     fn verdict(&mut self) -> Result<Option<Vec<u8>>> {
@@ -169,7 +174,7 @@ impl<S: Read + Write> Login<S> {
         let kind = kind(certificate.as_ref().map_or(shown, |own| &own.key))?;
         let own: Vec<_> = match certificate {
             Some(_) => certificate::algorithms(kind).to_vec(),
-            None => kind.algorithms().split(',').collect(),
+            None => kind.signatures().to_vec(),
         };
         let mut own = own.into_iter().filter(|name| accepted.contains(name));
         let best = own.next()?;
@@ -222,12 +227,28 @@ impl<S: Read + Write> Login<S> {
     }
     /// Log in with a password. A server that asks for a new one gets none.
     pub fn password(&mut self, password: &[u8]) -> Result<()> {
-        self.ask("password", |message| {
-            // Without room, the password would stay where the message was before.
-            message.reserve(password.len() + 8);
-            message.push(0);
-            message.string(password);
-        })
+        self.password_or(password, &mut |_| None)
+    }
+    /// The same, with what gives the old password and the new one if the server asks for that, and
+    /// says why (RFC 4252 section 8).
+    pub fn password_or(
+        &mut self,
+        password: &[u8],
+        renew: &mut dyn FnMut(&[u8]) -> Option<[Vec<u8>; 2]>,
+    ) -> Result<()> {
+        let mut answer = self.ask(0, &[password])?;
+        while let Some(message) = answer {
+            if message[0] != CHANGE {
+                return Err(Error::Wrong("something that is not about the login"));
+            }
+            let Some(mut both) = renew(Fields(&message[1..]).string()?) else {
+                break;
+            };
+            let next = self.ask(1, &[&both[0], &both[1]]);
+            both.iter_mut().for_each(|own| bu_sys::wipe(own));
+            answer = next?;
+        }
+        Ok(())
     }
     /// Answer what the server asks.
     pub fn interactive(&mut self, answer: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<()> {

@@ -2,7 +2,7 @@
 //! the fields that the agent protocol gives a key (RFC 9987 section 3.2).
 use super::{
     certificate::{self, Certificate, MARK},
-    host::{kind, rsa_bits, Kind},
+    host::{kind, rsa_bits, rsa_hash, Kind},
     sealed,
     wire::{Fields, Put},
     Result,
@@ -228,7 +228,7 @@ impl Key {
                 own
             }),
             None => {
-                let bits = if algorithm.ends_with("512") { 512 } else { 256 };
+                let bits = rsa_hash(algorithm.as_bytes());
                 self.private.sign(Algorithm::Pkcs1(bits), message)?
             }
         };

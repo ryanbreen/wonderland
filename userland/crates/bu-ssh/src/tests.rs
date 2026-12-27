@@ -1,9 +1,9 @@
 //! The client against the server of the fixture.
 use super::{
-    cipher::{Cipher, CIPHERS, MACS},
+    algorithms::Family,
+    cipher::{Cipher, MACS, MOST},
     fixture::{known_key, serve, Node, Site},
     host::{self, Kind},
-    kex::EXCHANGES,
     key, scp, sftp,
     transport::{Own, Transport},
     Agent, Error, Key, Known, Method, Offer, Session, Shut, Unproven, Verdict,
@@ -103,27 +103,39 @@ fn part<S: Read + Write>(
 /// and new keys in the middle of a transfer in both directions.
 #[test]
 fn each_way_to_agree() {
-    let site = Arc::new(site());
+    let mut site = site();
+    site.offer = || Offer {
+        exchanges: Family::EXCHANGE.ours.to_vec(),
+        ciphers: Family::CIPHER.ours.to_vec(),
+        macs: Family::MAC.ours.to_vec(),
+        ..Offer::default()
+    };
+    let site = Arc::new(site);
     let bytes: Vec<u8> = (0..400_000u32)
         .map(|n| (n.wrapping_mul(n) >> 7) as u8)
         .collect();
     let mut ways: Vec<Offer> = Vec::new();
-    for name in EXCHANGES {
+    for name in Family::EXCHANGE.ours {
         ways.push(Offer {
             exchanges: vec![name],
             ..Offer::default()
         });
     }
-    for name in CIPHERS {
-        for mac in MACS {
-            if mac == MACS[0] || !Cipher::whole(name) {
+    for name in Family::CIPHER.ours {
+        for mac in Family::MAC.ours {
+            // Each MAC with one cipher, and each cipher with a MAC of both places.
+            // Triple DES has a test of its own, as it takes half a minute here.
+            if *name != "3des-cbc" && (MACS.contains(mac) || *name == "aes128-ctr") {
                 ways.push(Offer {
                     ciphers: vec![name],
                     macs: vec![mac],
                     limit: 100_000,
-                    packed: mac == MACS[0],
+                    packed: *mac == MACS[0],
                     ..Offer::default()
                 });
+            }
+            if Cipher::whole(name) {
+                break;
             }
         }
     }
@@ -158,6 +170,41 @@ fn each_way_to_agree() {
         sftp.bye();
         drop(sftp);
         server.join().unwrap().unwrap();
+    }
+}
+
+/// With a cipher in CBC mode, a wrong length and a wrong MAC look alike from outside: more of the
+/// packet seems to be due, up to the most that one can have.
+#[test]
+fn nothing_shows_through_a_chain() {
+    let pair = |cipher, mac| {
+        let make = |letter: u8, size| vec![letter; size];
+        [0; 2].map(|_| Cipher::new(cipher, mac, 0, make))
+    };
+    for mac in MACS {
+        let [mut sends, mut gets] = pair("3des-cbc", mac);
+        for size in 1..20 {
+            let (mut packet, text) = (Vec::new(), vec![7; size]);
+            sends.seal(&text, &mut packet).unwrap();
+            let whole = (packet.len(), true);
+            assert_eq!(gets.expects(&mut packet).unwrap(), whole);
+            let inside = gets.open(&mut packet).unwrap();
+            assert_eq!(packet[inside], text);
+        }
+    }
+    for (cipher, at) in [("aes128-cbc", 0), ("aes128-cbc", 40), ("3des-cbc", 1)] {
+        let [mut sends, mut gets] = pair(cipher, "hmac-sha2-256");
+        let mut packet = Vec::new();
+        sends.seal(&[7; 50], &mut packet).unwrap();
+        packet[at] ^= 1;
+        packet.resize(MOST, 0);
+        let (size, known) = gets.expects(&mut packet).unwrap();
+        assert!(known);
+        if size < MOST {
+            assert!(gets.open(&mut packet[..size]).is_err() && gets.waits());
+        }
+        assert_eq!(gets.expects(&mut packet).unwrap(), (MOST, true));
+        assert!(gets.open(&mut packet).is_err() && !gets.waits());
     }
 }
 
@@ -353,6 +400,30 @@ fn logins() {
     }
 }
 
+/// A server that takes a password only to change it, and asks once more when the new one is not
+/// to its liking.
+#[test]
+fn a_new_password() {
+    let mut site = site();
+    site.old = b"stale".to_vec();
+    site.wish = b"expired";
+    let site = Arc::new(site);
+    let given = |fresh: &'static [&'static [u8]]| {
+        let (stream, _) = reach(&site);
+        let mut login = Unproven::open(stream, Offer::default()).unwrap().accept();
+        login.begin(b"user").unwrap();
+        let mut fresh = fresh.iter();
+        let mut renew = |why: &[u8]| {
+            assert_eq!(why, b"expired");
+            fresh.next().map(|new| [b"stale".to_vec(), new.to_vec()])
+        };
+        login.password_or(b"stale", &mut renew).unwrap();
+        login.inside()
+    };
+    assert!(given(&[b"weak", b"secret"]));
+    assert!(!given(&[b"weak"]));
+}
+
 /// The files of ssh-keygen, whose public halves are in the lines after them.
 #[test]
 fn files_of_keys() {
@@ -363,14 +434,16 @@ fn files_of_keys() {
         let line = text.lines().last().unwrap().as_bytes();
         assert_eq!(key::line(line).unwrap(), key.public());
         assert_eq!(host::kind(key.public()), Some(kind));
-        for algorithm in kind.algorithms().split(',') {
+        for algorithm in kind.signatures() {
             let own = key.sign(algorithm, b"text").unwrap();
             let check = |algorithm: &str, text: &[u8], own: &[u8]| {
                 host::check(key.public(), algorithm.as_bytes(), text, own).is_ok()
             };
             assert!(check(algorithm, b"text", &own));
             assert!(!check(algorithm, b"test", &own));
-            assert!(!check("ssh-rsa", b"text", &own));
+            // Where nobody asks for SHA-1, it counts for nothing.
+            let good = host::is_signed(key.public(), b"text", &own);
+            assert_eq!(good, *algorithm != "ssh-rsa");
             let mut wrong = own;
             *wrong.last_mut().unwrap() ^= 1;
             assert!(!check(algorithm, b"text", &wrong));
