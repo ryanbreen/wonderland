@@ -41,6 +41,7 @@ fn arguments_and_environment_keep_distinct_bytes() {
 #[test]
 fn character_offsets_and_format_precision_share_unit_boundaries() {
     let result = Command::new(env!("CARGO_BIN_EXE_gawk"))
+        .env("LC_ALL", "C.UTF-8")
         .arg(
             r#"BEGIN {
             s="\303\251\377z"
