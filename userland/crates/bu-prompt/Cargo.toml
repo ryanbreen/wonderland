@@ -6,7 +6,10 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-bytes = { path = "../bu-bytes" }
 bu-color = { path = "../bu-color" }
+bu-diag = { path = "../bu-diag" }
+bu-glob = { path = "../bu-glob" }
 bu-locale = { path = "../bu-locale" }
 bu-sys = { path = "../bu-sys" }
 bu-terminfo = { path = "../bu-terminfo" }

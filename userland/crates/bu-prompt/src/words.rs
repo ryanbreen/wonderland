@@ -1,6 +1,9 @@
 //! The words of a command line for the completion: where the one before the cursor starts, its
 //! text without quotes, a text with them, and the names of files.
-use crate::settings::{Settings, Switch};
+use crate::{
+    complete::Matches,
+    settings::{Settings, Switch},
+};
 use std::{
     ffi::OsStr,
     fs,
@@ -295,4 +298,89 @@ pub fn kinds(path: &[u8], follows: bool) -> Vec<&'static str> {
     };
     let fits = kinds.iter().filter(|(fits, _)| *fits);
     fits.map(|(_, kind)| *kind).collect()
+}
+
+/// How a word of a line can be completed.
+pub struct Word<'a> {
+    pub line: &'a [u8],
+    pub place: Place,
+    /// The part after the last slash, without its quotes.
+    pub typed: Bytes,
+    pub settings: &'a Settings,
+}
+
+impl<'a> Word<'a> {
+    pub fn new(line: &'a [u8], place: Place, settings: &'a Settings) -> Self {
+        let typed = match place.quote {
+            // A quote from before the last slash is still open there.
+            Some((quote, at)) if at < place.tail => {
+                unquoted(&[&[quote][..], &line[place.tail..]].concat())
+            }
+            _ => unquoted(&line[place.tail..]),
+        };
+        Self {
+            line,
+            place,
+            typed,
+            settings,
+        }
+    }
+
+    pub fn raw(&self) -> &[u8] {
+        &self.line[self.place.start..]
+    }
+
+    /// Whether the word is one name without a slash.
+    pub fn is_simple(&self) -> bool {
+        self.place.tail == self.place.start
+    }
+
+    /// Whether the sign before the name of a host comes before the word.
+    pub fn follows_at(&self) -> bool {
+        self.line[..self.place.start].ends_with(b"@")
+    }
+
+    /// Matches that replace the last part of the word, or all of a word that
+    /// has no slash.
+    pub fn matches(&self, names: Vec<Bytes>, suffix: &[u8]) -> Matches {
+        let Place {
+            start, quote, tail, ..
+        } = self.place;
+        Matches {
+            start,
+            head: self.line[start..tail].to_vec(),
+            typed: self.typed.len(),
+            quote: quote.map(|(quote, _)| quote),
+            opens: quote.is_some_and(|(_, at)| at >= tail),
+            names,
+            suffix: suffix.to_vec(),
+            ..Matches::default()
+        }
+    }
+
+    /// Matches that replace all of the word.
+    pub fn whole(&self, names: Vec<Bytes>) -> Matches {
+        Matches {
+            start: self.place.start,
+            quote: self.place.quote.map(|(quote, _)| quote),
+            opens: true,
+            names,
+            suffix: b" ".to_vec(),
+            ..Matches::default()
+        }
+    }
+
+    /// Give a directory its slash.
+    pub fn finish(&self, found: &mut Matches) {
+        let [name] = &found.names[..] else {
+            return;
+        };
+        let path = [&found.directory[..], name].concat();
+        found.suffix = if name.ends_with(b"/") {
+            Vec::new()
+        } else {
+            let slash = slash_of(&path, *name == self.typed, self.settings);
+            slash.unwrap_or(b" ").to_vec()
+        };
+    }
 }

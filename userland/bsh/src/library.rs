@@ -2,6 +2,7 @@
 use crate::{
     lines,
     programs::{open_input, open_output, Broken, From, Order, Run, Stage, To},
+    rules,
     session::{path, Shell},
     text::{from_js, shown, to_js, Bytes},
     traps::{trap_name, trap_number, Action},
@@ -71,7 +72,7 @@ fn elements(vm: &mut Vm, v: Value) -> Res<Vec<Value>> {
     (0..len).map(|i| vm.get(o, Key::Idx(i as u32))).collect()
 }
 /// The arguments that a value stands for. An array gives one for each element.
-fn arguments(vm: &mut Vm, v: Value, out: &mut Vec<Bytes>) -> Res<()> {
+pub fn arguments(vm: &mut Vm, v: Value, out: &mut Vec<Bytes>) -> Res<()> {
     if vm.is_list(v) {
         for v in elements(vm, v)? {
             // Only the outer one has elements of its own.
@@ -589,12 +590,10 @@ pub fn install(shell: &Rc<Shell>, vm: &mut Vm) {
     files(shell, vm);
     session(shell, vm);
     console(shell, vm);
-    if shell.interactive.get() {
-        for name in vm.variable_names() {
-            let v = vm.variable(&name).filter(|v| vm.is_callable(*v));
-            if let Some(v) = v.filter(|_| !before.contains(&name)) {
-                shell.given.borrow_mut().insert(name, vm.keep(v));
-            }
+    for name in vm.variable_names() {
+        let v = vm.variable(&name).filter(|_| !before.contains(&name));
+        if let Some(v) = v {
+            shell.given.borrow_mut().insert(name, vm.keep(v));
         }
     }
     let own = shell.clone();
@@ -909,6 +908,12 @@ fn session(shell: &Rc<Shell>, vm: &mut Vm) {
         let was = shell.aliases.borrow_mut().remove(&name);
         Ok(was.is_some().into())
     });
+    for name in ["complete", "compgen", "compopt", "bind"] {
+        method(shell, vm, global, name, 1, move |shell, vm, c| {
+            let args = c.args(vm);
+            rules::function(shell, vm, name, args)
+        });
+    }
     method(shell, vm, global, "umask", 1, |_, vm, c| {
         let v = c.arg(vm, 0);
         let mode = match v {

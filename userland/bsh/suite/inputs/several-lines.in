@@ -1,0 +1,17 @@
+true
+eval "$(printf 'echo rm old\necho cp new old\n')"
+eval "$(printf '# where\n\nexport ROOT=/x # root\nexport BIN="$ROOT/bin" N=$(echo 2)$ROOT\nunset ROOT\ncd /\n')"
+echo "$BIN $N [$ROOT]"; pwd; cd ~
+eval "$(printf 'export C=1\nfor i in 1 2; do C=$C$i; done\ncd /')"; echo "$C"; pwd; cd ~
+eval "$(printf '\n# a script\nlet n = 1\nprint(n + 1)')"
+pushd +x && echo ran; echo $?; popd +x; echo $?; dirs x; echo $?
+cd "$(mkdir made; pwd)" | cat; echo $?
+cd $(mkdir made; pwd) &
+dirs $(echo -c) | cat
+mkdir a b; set -f; X=1 echo *; for f in *; do echo "$f"; done; echo $(echo *); eval 'X=1; echo *'
+export Y="$(echo *)"; echo "$Y"; set +f; echo *
+export OLD=$PATH PATH=/none
+[[ a > notes && -d made ]]
+export PATH=$OLD; echo *
+set -o vi; set -o emacs; bind '"\C-t": "typed"'; bind -m emacs -s; bind -m vi-insert -s
+trap "$(printf 'echo one\necho two')" EXIT

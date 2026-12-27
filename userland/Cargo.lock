@@ -1405,7 +1405,9 @@ dependencies = [
 name = "bu-jobs"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-glob",
  "bu-prompt",
  "bu-sys",
 ]
@@ -1658,7 +1660,10 @@ dependencies = [
 name = "bu-prompt"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
  "bu-color",
+ "bu-diag",
+ "bu-glob",
  "bu-locale",
  "bu-sys",
  "bu-terminfo",

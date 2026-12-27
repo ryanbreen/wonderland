@@ -1,0 +1,27 @@
+true
+mkdir -p d/one d/two; cd d; export HOME=$PWD
+type cd if nothing print
+type -t cd nothing; echo $?
+function today() { return 1; }
+type today; command -v today cd nothing; echo $?
+command echo plain; echo piped | command cat; command -p ls; echo $?
+let set = new Set([1, 2]), type = 'mine'
+print(set.size, type)
+set
+type cd | cat; dirs | cat
+pushd one; pushd ../two; dirs -v; pushd +1; popd; popd; popd; echo $?
+cd ../one; pushd ../two > /dev/null; cd ~1; dirs; cd ~-; dirs -c; dirs
+read -r first rest
+one two  three\n
+echo "$first|$rest"; read
+  kept
+echo "$REPLY|"; read -d , part
+left,echo "$part"; read -n 2 two
+xyecho "$two"; read 1x; echo $?
+export A=$(echo one two) B=`echo b`-${NONE:-none}; echo "$A $B"
+cd "$(echo ~)/two"; dirs; cd $(echo ..); dirs
+eval "$(printf 'E1=5; export E2="q  r"\ncd one\nf() { :; }\n')"; echo "$E1 $E2"; dirs
+eval 'unset E1; false'; echo "$? [$E1]"; eval 'print(1 + 1)'
+set -f; echo *; set +f; cd ..; echo *; set -e; echo $?
+set -x; echo 'a b' 2> /dev/null; set +x
+sleep 1 > /dev/null 2>&1 & disown; jobs; disown; echo $?

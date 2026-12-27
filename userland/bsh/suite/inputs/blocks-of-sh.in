@@ -1,10 +1,9 @@
 {
-touch one
-touch two
+echo a > one
+echo b > two
 }
 (
-  cd /
-  { touch three; }
+  cd / && echo "$PWD"
 )
 {
   let whole = "yes"

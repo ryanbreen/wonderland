@@ -40,7 +40,6 @@ mod operations;
 mod options;
 mod parser;
 mod printer;
-mod programmed;
 mod prompt;
 mod quote;
 mod redirect;
