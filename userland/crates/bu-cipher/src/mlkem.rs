@@ -48,25 +48,33 @@ fn minus(a: &Poly, b: &Poly) -> Poly {
 }
 /// 17 to the power of the seven bits of `i` in reverse, or of twice that and one
 /// more (appendix A).
-fn zeta(i: usize, odd: bool) -> u32 {
-    let reversed = (i as u8).reverse_bits() >> 1;
-    let exponent = if odd {
-        2 * u32::from(reversed) + 1
-    } else {
-        u32::from(reversed)
-    };
-    (0..exponent).fold(1, |x, _| x * 17 % Q)
+const fn zeta(i: usize, odd: bool) -> u32 {
+    let mut exponent = (i as u8).reverse_bits() >> 1;
+    if odd {
+        exponent = 2 * exponent + 1;
+    }
+    let mut x = 1;
+    while exponent > 0 {
+        x = x * 17 % Q;
+        exponent -= 1;
+    }
+    x
 }
 struct Tables {
     zetas: [u32; 128],
     odd: [u32; 128],
 }
+static TABLES: Tables = Tables::new();
 impl Tables {
-    fn new() -> Self {
-        Self {
-            zetas: std::array::from_fn(|i| zeta(i, false)),
-            odd: std::array::from_fn(|i| zeta(i, true)),
+    const fn new() -> Self {
+        let (mut zetas, mut odd) = ([0; 128], [0; 128]);
+        let mut i = 0;
+        while i < 128 {
+            zetas[i] = zeta(i, false);
+            odd[i] = zeta(i, true);
+            i += 1;
         }
+        Self { zetas, odd }
     }
     /// Algorithm 9.
     fn ntt(&self, mut f: Poly) -> Poly {
@@ -168,14 +176,17 @@ fn uniform(seed: &[u8; 32], column: usize, row: usize) -> Poly {
     stream.update(&[column as u8, row as u8]);
     let mut out = [0; 256];
     let mut found = 0;
+    // As much as the function gives at once.
+    let mut bytes = [0; 168];
     while found < 256 {
-        let mut bytes = [0; 3];
         stream.read(&mut bytes);
-        let [a, b, c] = bytes.map(u16::from);
-        for x in [a | (b & 15) << 8, b >> 4 | c << 4] {
-            if u32::from(x) < Q && found < 256 {
-                out[found] = x;
-                found += 1;
+        for part in bytes.as_chunks::<3>().0 {
+            let [a, b, c] = part.map(u16::from);
+            for x in [a | (b & 15) << 8, b >> 4 | c << 4] {
+                if u32::from(x) < Q && found < 256 {
+                    out[found] = x;
+                    found += 1;
+                }
             }
         }
     }
@@ -209,7 +220,7 @@ fn halves(parts: &[&[u8]]) -> ([u8; 32], [u8; 32]) {
 
 /// Algorithm 14.
 fn encrypt(size: Size, key: &[u8], message: &[u8; 32], seed: &[u8; 32]) -> Vec<u8> {
-    let tables = Tables::new();
+    let tables = &TABLES;
     let (raw, rho) = key.split_at(384 * size.rank);
     let rho: [u8; 32] = std::array::from_fn(|i| rho[i]);
     let t: Vec<Poly> = raw.chunks_exact(384).map(|raw| decode(12, raw)).collect();
@@ -244,7 +255,7 @@ impl Private {
     /// Algorithms 13 and 16.
     pub fn new(rank: usize, seed: &[u8; 64]) -> Self {
         let size = Size::new(rank);
-        let tables = Tables::new();
+        let tables = &TABLES;
         let (d, z) = seed.split_at(32);
         let (rho, sigma) = halves(&[d, &[rank as u8]]);
         let part = |i| tables.ntt(small(size.eta, &sigma, i));
@@ -276,7 +287,7 @@ impl Private {
         if ciphertext.len() != self.size() {
             return None;
         }
-        let tables = Tables::new();
+        let tables = &TABLES;
         let (first, last) = ciphertext.split_at(32 * size.du * size.rank);
         let u: Vec<Poly> = first
             .chunks_exact(32 * size.du)

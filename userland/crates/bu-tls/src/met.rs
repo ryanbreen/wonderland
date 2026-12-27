@@ -21,8 +21,6 @@ impl Met {
     /// The names of what the two sides agreed on: the suite, the group of the
     /// key exchange, and the kind of the server's signature.
     pub fn agreed(&self) -> (&'static str, &'static str, &'static str) {
-        let suite = self.session.suite.id;
-        let own = names::SUITES.iter().find(|(_, _, id)| *id == suite);
         let kind = match self.scheme {
             Some(0x303 | 0x403 | 0x503 | 0x603 | 0x81a..=0x81c) => "id-ecPublicKey",
             Some(0x804..=0x806 | 0x809..=0x80b) => "RSASSA-PSS",
@@ -31,7 +29,7 @@ impl Met {
             Some(_) => "rsaEncryption",
             None => "UNDEF",
         };
-        let suite = own.map_or("", |(name, ..)| *name);
+        let suite = names::suite(self.session.suite.id).unwrap_or_default();
         (suite, names::group(self.session.group), kind)
     }
     /// The certificates that the server showed, now or when the session began.

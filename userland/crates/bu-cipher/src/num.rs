@@ -186,12 +186,8 @@ impl<const N: usize> Field<N> {
         if self.p256 {
             return self.lowered(product(a, b, Num::ZERO));
         }
-        // (2^64-1)^2 + 2(2^64-1) fits exactly. Explicit wrapping
-        // operations keep overflow checks out of the secret path.
-        fn mac(a: u64, b: u64, c: u64, carry: u128) -> u128 {
-            (u128::from(a) * u128::from(b))
-                .wrapping_add(u128::from(c))
-                .wrapping_add(carry)
+        if N >= 8 {
+            return self.columns(|sum, from, to| sum.add(&a.0[from..to], &b.0[from..to]));
         }
         let mut t = [0u64; N];
         let mut high = 0u128;
@@ -221,7 +217,41 @@ impl<const N: usize> Field<N> {
         if self.p256 {
             return self.lowered(squared(a));
         }
-        self.mul(a, a)
+        self.columns(|sum, from, to| {
+            // The products of two different limbs count twice.
+            let count = to - from;
+            let mut own = Sum::default();
+            own.add(&a.0[from..from + count / 2], &a.0[to - count / 2..to]);
+            sum.twice(own);
+            if count % 2 == 1 {
+                let middle = a.0[from + count / 2];
+                sum.add(&[middle], &[middle]);
+            }
+        })
+    }
+    /// A Montgomery product, one column of its limbs after the other: `add` has the products of a
+    /// column, which are those of the limbs from one to another with the same limbs in reverse.
+    /// The multiples of m that clear the lower half go along. A column waits for no carry of the
+    /// one before until its end, which a processor with several multipliers makes use of.
+    fn columns(&self, add: impl Fn(&mut Sum, usize, usize)) -> Num<N> {
+        let mut sum = Sum::default();
+        let mut quotient = [0; N];
+        for i in 0..N {
+            add(&mut sum, 0, i + 1);
+            sum.add(&quotient[..i], &self.m.0[1..=i]);
+            quotient[i] = (sum.low as u64).wrapping_mul(self.factor);
+            sum.add(&[quotient[i]], &[self.m.0[0]]);
+            sum.next();
+        }
+        let mut out = [0; N];
+        for i in 0..N {
+            if i + 1 < N {
+                add(&mut sum, i + 1, N);
+                sum.add(&quotient[i + 1..], &self.m.0[i + 1..]);
+            }
+            out[i] = sum.next();
+        }
+        Num(out).reduce(sum.low as u64, self.m)
     }
     /// A product divided by R, for P-256. The modulus is 2^256 - 2^224 + 2^192 + 2^96 - 1,
     /// so the lowest limb is what clears itself, and its multiple takes shifts and one product.
@@ -336,6 +366,59 @@ impl<const N: usize> Field<N> {
 pub fn same(a: u64, b: u64) -> u64 {
     let differs = a ^ b;
     1 ^ (differs | differs.wrapping_neg()) >> 63
+}
+
+/// What the products of a column add up to, below 2^192.
+#[derive(Default)]
+struct Sum {
+    low: u128,
+    high: u64,
+}
+impl Sum {
+    /// Add the products of limbs, the first with the last one.
+    #[inline(always)]
+    fn add(&mut self, a: &[u64], b: &[u64]) {
+        let ((fours, rest), (start, others)) = (a.as_chunks::<4>(), b.as_rchunks::<4>());
+        for ([a0, a1, a2, a3], [b0, b1, b2, b3]) in fours.iter().zip(others.iter().rev()) {
+            self.one(*a0, *b3);
+            self.one(*a1, *b2);
+            self.one(*a2, *b1);
+            self.one(*a3, *b0);
+        }
+        for (a, b) in rest.iter().zip(start.iter().rev()) {
+            self.one(*a, *b);
+        }
+    }
+    #[inline(always)]
+    fn one(&mut self, a: u64, b: u64) {
+        let (low, over) = self.low.overflowing_add(u128::from(a) * u128::from(b));
+        self.low = low;
+        self.high = self.high.wrapping_add(over.into());
+    }
+    /// Add another sum twice.
+    #[inline(always)]
+    fn twice(&mut self, other: Self) {
+        let (low, over) = self.low.overflowing_add(other.low << 1);
+        self.low = low;
+        let high = other.high << 1 | (other.low >> 127) as u64;
+        self.high = self.high.wrapping_add(high).wrapping_add(over.into());
+    }
+    /// The lowest limb. The others go down by one.
+    #[inline(always)]
+    fn next(&mut self) -> u64 {
+        let out = self.low as u64;
+        self.low = self.low >> 64 | u128::from(self.high) << 64;
+        self.high = 0;
+        out
+    }
+}
+
+/// (2^64-1)^2 + 2(2^64-1) fits exactly. Explicit wrapping operations keep overflow checks out of
+/// the secret path.
+fn mac(a: u64, b: u64, c: u64, carry: u128) -> u128 {
+    (u128::from(a) * u128::from(b))
+        .wrapping_add(u128::from(c))
+        .wrapping_add(carry)
 }
 
 /// The highest limb of the modulus of P-256.

@@ -1,14 +1,41 @@
-//! A reload to fewer sockets. One that stays open in any process still takes clients, and they
-//! then wait for an answer that nobody gives.
+//! Reloads: one to fewer sockets, and one that fails. A socket that stays open in any process
+//! still takes clients, and they then wait for an answer that nobody gives. And an upload that
+//! the server refuses over TLS.
+use bu_tls::{Client, Settings, Trust};
 use std::{
     fs,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
+    path::Path,
     process::{Child, Command, Stdio},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
+/// One test at a time, since each takes ports that are free for the moment.
+static TURN: Mutex<()> = Mutex::new(());
+
 struct Server(Child);
+impl Server {
+    /// Start one with nginx.conf of a folder.
+    fn new(folder: &Path) -> Self {
+        let server = Command::new(env!("CARGO_BIN_EXE_nginx"))
+            .arg("-p")
+            .arg(folder)
+            .arg("-c")
+            .arg(folder.join("nginx.conf"))
+            // The paths of Unix sockets begin there.
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .spawn();
+        Self(server.unwrap())
+    }
+    fn reload(&self) {
+        let pid = self.0.id().to_string();
+        let sent = Command::new("kill").args(["-HUP", &pid]).status();
+        assert!(sent.unwrap().success());
+    }
+}
 impl Drop for Server {
     fn drop(&mut self) {
         let _ = Command::new("kill").arg(self.0.id().to_string()).status();
@@ -16,6 +43,11 @@ impl Drop for Server {
     }
 }
 
+/// Ports that nobody has.
+fn ports<const N: usize>() -> [u16; N] {
+    let sockets = [0; N].map(|_| TcpListener::bind("127.0.0.1:0").unwrap());
+    sockets.map(|socket| socket.local_addr().unwrap().port())
+}
 /// The body of an answer, or nothing where no connection comes about.
 fn ask(port: u16) -> Option<String> {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
@@ -37,10 +69,10 @@ fn wait_for(what: &str, is_so: impl Fn() -> bool) {
 
 #[test]
 fn sockets_that_a_reload_drops_are_closed() {
+    let _turn = TURN.lock();
     let folder = std::env::temp_dir().join(format!("nginx-reload-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
-    let ports = [0; 2].map(|_| TcpListener::bind("127.0.0.1:0").unwrap());
-    let [port, other] = ports.map(|socket| socket.local_addr().unwrap().port());
+    let [port, other] = ports();
     let configure = |workers: u8, more: &str, text: &str| {
         let text = format!(
             "daemon off; pid pid; error_log error.log; worker_processes {workers}; events {{}}
@@ -49,25 +81,110 @@ fn sockets_that_a_reload_drops_are_closed() {
         fs::write(folder.join("nginx.conf"), text).unwrap();
     };
     configure(4, &format!("listen 127.0.0.1:{other};"), "old");
-    let server = Command::new(env!("CARGO_BIN_EXE_nginx"))
-        .arg("-p")
-        .arg(&folder)
-        .arg("-c")
-        .arg(folder.join("nginx.conf"))
-        .stdin(Stdio::null())
-        .spawn();
-    let server = Server(server.unwrap());
+    let server = Server::new(&folder);
     wait_for("the start", || ask(other).as_deref() == Some("old"));
     configure(1, "", "new");
-    let pid = server.0.id().to_string();
-    let sent = Command::new("kill").args(["-HUP", &pid]).status();
-    assert!(sent.unwrap().success());
+    server.reload();
     // The old workers close theirs a moment after the new one serves.
     wait_for("the end of the other listener", || ask(other).is_none());
     std::thread::sleep(Duration::from_millis(300));
     for _ in 0..40 {
         assert_eq!(ask(port).as_deref(), Some("new"));
     }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// The name of a Unix socket that a failed reload left there would keep all later ones from
+/// that address.
+#[test]
+fn a_reload_that_fails_leaves_nothing_behind() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-failed-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let configure = |more: &str, pid: &str| {
+        let text = format!(
+            "daemon off; pid {pid}; error_log error.log; {more} events {{}} http {{ access_log off;
+            server {{ listen 127.0.0.1:{port}; listen unix:socket; return 200 up; }} }}"
+        );
+        fs::write(folder.join("nginx.conf"), text).unwrap();
+    };
+    let has_said = |text: &str| {
+        let log = fs::read_to_string(folder.join("error.log"));
+        log.is_ok_and(|log| log.contains(text))
+    };
+    let is_there = |name: &str| fs::symlink_metadata(folder.join(name)).is_ok();
+    // No worker can begin in a folder that is not there.
+    configure("working_directory /nowhere;", "pid");
+    let server = Server::new(&folder);
+    wait_for("the end of the workers", || {
+        has_said("all addresses are closed")
+    });
+    configure("working_directory /nowhere/else;", "other");
+    server.reload();
+    wait_for("the failure", || {
+        has_said("going on with the old configuration")
+    });
+    wait_for("the end of what it made", || {
+        !is_there("socket") && !is_there("other")
+    });
+    assert!(is_there("pid"));
+    configure("", "other");
+    server.reload();
+    wait_for("the reload", || ask(port).as_deref() == Some("up"));
+    wait_for("the end of the old pid file", || !is_there("pid"));
+    assert!(is_there("socket") && is_there("other"));
+    drop(server);
+    assert!(!is_there("socket") && !is_there("other"));
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A connection that closed while the client still sends would be reset, and the client could
+/// lose the answer.
+#[test]
+fn an_upload_that_is_too_large_gets_its_answer() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-upload-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        ssl_certificate one.pem; ssl_certificate_key one.key; client_max_body_size 10;
+        server {{ listen 127.0.0.1:{port} ssl; location / {{ return 200 up; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let certificate = include_bytes!("../../batteries/web-server/input/one.pem");
+    let key = include_bytes!("../../batteries/web-server/input/one.key");
+    fs::write(folder.join("one.pem"), certificate).unwrap();
+    fs::write(folder.join("one.key"), key).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let settings = Settings {
+        trust: Trust::Anyone,
+        ..Settings::default()
+    };
+    let mut client = Client::connect(stream, b"one.test", &settings).unwrap();
+    client
+        .write_all(b"POST / HTTP/1.1\r\nHost: one.test\r\nContent-Length: 4000000\r\n\r\n")
+        .unwrap();
+    client.flush().unwrap();
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(20));
+        client
+            .write_all(&[b'x'; 50_000])
+            .expect("an open connection");
+        client.flush().expect("an open connection");
+    }
+    let mut answer = Vec::new();
+    client.read_to_end(&mut answer).unwrap();
+    assert!(answer.starts_with(b"HTTP/1.1 413 "));
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

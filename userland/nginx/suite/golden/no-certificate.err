@@ -1,0 +1,2 @@
+{prog}: [emerg] no "ssl_certificate" is defined for the "listen ... ssl" directive in ./no-certificate:5
+{prog}: configuration file ./no-certificate test failed

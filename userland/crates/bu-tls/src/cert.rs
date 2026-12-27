@@ -246,6 +246,10 @@ pub(crate) fn naming(chain: &[Vec<u8>], host: &[u8]) -> Naming {
     let leaf = chain.first().and_then(|raw| Certificate::parse(raw));
     leaf.map_or(Naming::Nameless, |leaf| leaf.naming(host))
 }
+/// Whether a certificate names a server that knows its status.
+pub(crate) fn has_responder(raw: &[u8]) -> bool {
+    Certificate::parse(raw).is_some_and(|own| own.asks)
+}
 /// What is wrong with a chain when nobody is trusted.
 pub(crate) fn verdict(chain: &[Vec<u8>], now: i64, short: bool) -> u8 {
     path::judge(chain, &[], None, now, short, false, true).map_or_else(|code| code, |_| path::FINE)
@@ -283,6 +287,8 @@ struct Certificate<'a> {
     strict: bool,
     /// Where the lists are that could revoke it.
     points: Option<&'a [u8]>,
+    /// Whether it names a server that knows its status (RFC 5280 section 4.2.2.1).
+    asks: bool,
 }
 
 impl<'a> Certificate<'a> {
@@ -339,6 +345,7 @@ impl<'a> Certificate<'a> {
             short: false,
             strict: false,
             points: None,
+            asks: false,
         };
         if v3 && tbs.peek() == Some(0xa3) {
             c.extensions(Der::sequence(tbs.read(0xa3)?)?)?;
@@ -398,6 +405,7 @@ impl<'a> Certificate<'a> {
                 }
                 [85, 29, 17] => self.san = Some(Der::sequence(value)?.0),
                 [85, 29, 31] => self.points = Some(Der::sequence(value)?.0),
+                b"\x2b\x06\x01\x05\x05\x07\x01\x01" => self.asks = asks(value),
                 [85, 29, 30 | 33 | 36 | 54] => self.strange = true,
                 _ if critical => self.strange = true,
                 _ => {}
@@ -405,6 +413,12 @@ impl<'a> Certificate<'a> {
         }
         Some(())
     }
+}
+
+/// Whether the ways to information about an authority have one to ask by OCSP.
+fn asks(value: &[u8]) -> bool {
+    let mut ways = Der::sequence(value).unwrap_or(Der(&[]));
+    std::iter::from_fn(|| ways.seq()?.oid()).any(|way| way == b"\x2b\x06\x01\x05\x05\x07\x30\x01")
 }
 
 const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01";

@@ -72,6 +72,15 @@ curl -sS -d x -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/read/guide.
 cat refused.txt
 curl -sS -d 0123456789 -w '%{http_code}\n' http://127.0.0.1:18099/small/
 curl -sS -d 0123456789a -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/small/
+# The same over TLS, each name with its own certificate.
+curl -sS --unix-socket tls.sock --cacert one.pem https://one.test/about
+curl -sS --unix-socket tls.sock --cacert one.pem https://one.test/secure
+curl -sS --unix-socket tls.sock --cacert one.pem --tls-max 1.2 https://one.test/secure
+curl -sS --unix-socket tls.sock --cacert two.pem https://a.two.test/guide
+curl -s --unix-socket tls.sock --cacert one.pem https://a.two.test/
+curl -sS --unix-socket tls.sock --cacert one.pem -o none.txt -w '%{http_code} %{redirect_url}\n' https://one.test/docs
+curl -sS --unix-socket tls.sock --cacert one.pem https://one.test/files/letters.txt https://one.test/say/anna
+curl -sS -i --unix-socket tls.sock http://one.test/about | grep -v '^Date'
 # Requests that curl does not make.
 nc 127.0.0.1 18099 < old-version.req | grep -v '^Date'
 nc 127.0.0.1 18099 < no-host.req | grep -v '^Date'
@@ -87,7 +96,10 @@ cp wrong.conf servers.conf
 nginx -t -p . -e error.log -c site.conf
 nginx -s reload -p . -e error.log -c site.conf
 cp changed.conf servers.conf
+cp renewed.pem one.pem
+cp renewed.key one.key
 nginx -s reload -p . -e error.log -c site.conf | sleep 0.5
+curl -sS --unix-socket tls.sock --cacert renewed.pem https://one.test/about
 curl -sS -o none.txt -w '%{http_code} %{redirect_url}\n' http://127.0.0.1:18099/old
 # The logs.
 cat requests.txt

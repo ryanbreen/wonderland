@@ -103,6 +103,8 @@ pub type Mode = os::abi::Mode;
 mod children;
 pub use children::{children, Child};
 pub mod front;
+mod common;
+pub use common::Common;
 mod conceal;
 pub use conceal::{conceal, Title};
 mod found;

@@ -285,13 +285,67 @@
       "path": "unsupported-word",
       "kind": "file",
       "mode": "0644",
-      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 127.0.0.1:18099 ssl; }\n}\n"
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 127.0.0.1:18099 quic; }\n}\n"
     },
     {
       "path": "unsupported-value",
       "kind": "file",
       "mode": "0644",
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        disable_symlinks on;\n    }\n}\n"
+    },
+    {
+      "path": "one.pem",
+      "kind": "file",
+      "mode": "0644",
+      "text": "-----BEGIN CERTIFICATE-----\nMIIBkzCCATigAwIBAgIUcy3e81zsvyMcoXLr+SdfCCjzpWcwCgYIKoZIzj0EAwIw\nEzERMA8GA1UEAwwIb25lLnRlc3QwIBcNMjYxMjI3MDAwMzM5WhgPMjEyNjEyMDMw\nMDAzMzlaMBMxETAPBgNVBAMMCG9uZS50ZXN0MFkwEwYHKoZIzj0CAQYIKoZIzj0D\nAQcDQgAECE/0cKAkMMO1cpn8+HdV6Ixuj3uiLydhQBsfGX3W9sP5Lzc48GPAu9WX\nV/IYy5fPlyuyICuyLDxNHYklSzv/KqNoMGYwHQYDVR0OBBYEFEcyweziAlxAmotB\nzCSd7uEMndasMB8GA1UdIwQYMBaAFEcyweziAlxAmotBzCSd7uEMndasMA8GA1Ud\nEwEB/wQFMAMBAf8wEwYDVR0RBAwwCoIIb25lLnRlc3QwCgYIKoZIzj0EAwIDSQAw\nRgIhANBUH3fo3/WXt/4SdS4zHLqG/DvfeyUzdrYvHReN3S49AiEA3xX1SbXXjPl7\nfaz7seYavBhdeyAmb/HEouP3l65ImBo=\n-----END CERTIFICATE-----\n"
+    },
+    {
+      "path": "one.key",
+      "kind": "file",
+      "mode": "0600",
+      "text": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgRTLZgUllVqv1Ug+y\nXlj7JOOcxx++CG4Iid15NAlroSihRANCAAQIT/RwoCQww7Vymfz4d1XojG6Pe6Iv\nJ2FAGx8Zfdb2w/kvNzjwY8C71ZdX8hjLl8+XK7IgK7IsPE0diSVLO/8q\n-----END PRIVATE KEY-----\n"
+    },
+    {
+      "path": "secure",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_prefer_server_ciphers off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n        ssl_session_cache shared:le_nginx_SSL:10m;\n        ssl_session_timeout 1440m;\n        ssl_session_tickets off;\n        ssl_ciphers \"ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:ALL:!aNULL\";\n        ssl_ecdh_curve X25519:prime256v1;\n        ssl_stapling on;\n        ssl_buffer_size 4k;\n    }\n}\n"
+    },
+    {
+      "path": "no-certificate",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        server_name a.test;\n    }\n}\n"
+    },
+    {
+      "path": "no-certificate-to-share",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_reject_handshake on;\n    }\n    server {\n        listen 127.0.0.1:18099 ssl;\n        server_name a.test;\n    }\n}\n"
+    },
+    {
+      "path": "no-certificate-key",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_certificate one.pem;\n    }\n}\n"
+    },
+    {
+      "path": "unknown-protocol",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n        ssl_protocols TLSv1.3 TLSv1.4;\n    }\n}\n"
+    },
+    {
+      "path": "small-cache",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n        ssl_session_cache shared:one:1k;\n    }\n}\n"
+    },
+    {
+      "path": "sizes-of-one-cache",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    ssl_session_cache shared:one:1m;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_certificate one.pem;\n        ssl_certificate_key one.key;\n        ssl_session_cache shared:one:2m;\n    }\n}\n"
     }
   ]
 }

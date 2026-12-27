@@ -3,10 +3,14 @@ use crate::{
     listen::Listener,
     log::{Format, LogFile},
     names::ServerNames,
+    owned::Owned,
+    sessions::Memory,
+    tls::Cache,
     value::{Names, Pattern, Value, Var},
 };
 use bu_time::Zone;
-use std::{collections::HashMap, net::IpAddr, rc::Rc, time::Duration};
+use bu_tls::Version;
+use std::{cell::RefCell, collections::HashMap, net::IpAddr, rc::Rc, time::Duration};
 
 /// Where a directive may stand, and what a block is.
 pub mod place {
@@ -141,6 +145,8 @@ impl Kinds {
 }
 
 pub type Types = HashMap<Vec<u8>, Vec<u8>>;
+/// Files that a directive names, which can come more than once.
+pub type Paths = Rc<Vec<Vec<u8>>>;
 
 macro_rules! settings {
     ($($name:ident: $type:ty = $default:expr;)*) => {
@@ -231,6 +237,22 @@ settings! {
     gzip_vary: bool = false;
     gzip_disable: Rc<Vec<Browsers>> = Rc::default();
     gzip_types: Rc<Kinds> = kinds(&["text/html"]);
+    ssl_certificate: Paths = Rc::default();
+    ssl_certificate_key: Paths = Rc::default();
+    ssl_password_file: Option<Vec<u8>> = None;
+    ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
+    ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"HIGH:!aNULL:!MD5".to_vec());
+    ssl_prefer_server_ciphers: bool = false;
+    ssl_ecdh_curve: Rc<Vec<u8>> = Rc::new(b"auto".to_vec());
+    ssl_dhparam: Option<Vec<u8>> = None;
+    ssl_buffer_size: usize = 16384;
+    ssl_reject_handshake: bool = false;
+    ssl_session_cache: Cache = Cache::None;
+    ssl_session_tickets: bool = true;
+    ssl_session_ticket_key: Paths = Rc::default();
+    ssl_session_timeout: Duration = seconds(300);
+    ssl_stapling: bool = false;
+    ssl_stapling_file: Option<Vec<u8>> = None;
     access_log: Rc<Vec<AccessLog>> = Rc::default();
     error_log: Rc<Vec<(LogFile, Level)>> = Rc::default();
     rewrite_log: bool = false;
@@ -400,6 +422,8 @@ impl Node {
 pub struct Server {
     pub node: usize,
     pub names: Vec<Vec<u8>>,
+    /// Where its block begins, for messages.
+    pub place: String,
 }
 impl Server {
     /// The value of $server_name.
@@ -450,7 +474,8 @@ pub struct User {
     pub groups: Vec<u32>,
 }
 
-/// A configuration that was read, with its open files and sockets.
+/// A configuration that was read, with its open files and sockets. All that a reload makes is in
+/// here, so that one that fails is undone when this goes away.
 pub struct Config {
     pub main: Main,
     pub nodes: Vec<Node>,
@@ -460,8 +485,26 @@ pub struct Config {
     /// What the variables with a prefix stand for, by their numbers.
     pub stands: Vec<Option<Var>>,
     pub listeners: Vec<Listener>,
+    /// What the clients of TLS can come back to.
+    pub memory: Memory,
+    /// Whether there are private keys in the memory of this process.
+    pub has_keys: bool,
+    /// The pid file, once it is written.
+    pub pid: RefCell<Option<Rc<Owned>>>,
     pub logs: crate::log::Files,
     pub prefix: Vec<u8>,
     pub zone: Zone,
     pub hostname: Vec<u8>,
+}
+impl Config {
+    /// The settings of a server, outside of its locations.
+    pub fn settings(&self, server: usize) -> Rc<Settings> {
+        Rc::clone(&self.nodes[self.servers[server].node].settings)
+    }
+    /// Give up the sockets and the pid file, though requests may still go on under this
+    /// configuration. What another one shares stays.
+    pub fn close(&self) {
+        self.listeners.iter().for_each(Listener::close);
+        self.pid.take();
+    }
 }

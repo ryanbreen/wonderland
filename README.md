@@ -217,10 +217,11 @@ their own right:
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
   refuses an address for a while after repeated failed logins.
-- **`nginx`** serves files by a configuration written for the original: servers by name,
-  locations with regular expressions, rewrites, variables and maps, ranges, compression,
-  listings, passwords, rules by address, and logs in formats of your own. A new
-  configuration takes over without a dropped request, and a wrong one changes nothing.
+- **`nginx`** serves files over HTTP and HTTPS by a configuration written for the original:
+  servers by name, locations with regular expressions, rewrites, variables and maps, ranges,
+  compression, listings, passwords, rules by address, and logs in formats of your own. No
+  connection is refused while a new configuration or certificate takes over, and a wrong one
+  changes nothing.
 - **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from
   another authority that speaks ACME, and renews them before they end. It answers through a
   running web server or with a small one of its own. It and the original can each renew what the
@@ -345,7 +346,7 @@ either, it isn't here.
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
 | [`ssh`](docs/commands/ssh.md) | Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
-| [`nginx`](docs/commands/nginx.md) | HTTPS, HTTP/2, proxying, FastCGI, caches, and limits on the rate of requests. It refuses a directive that it lacks, and names its line. |
+| [`nginx`](docs/commands/nginx.md) | HTTP/2, proxying, FastCGI, caches, and limits on the rate of requests. It refuses a directive that it lacks, and names its line. |
 | [`certbot`](docs/commands/certbot.md) | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
@@ -609,12 +610,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,321 cases. bcapture records the 14,183 marked
+The suites' manifests hold 15,328 cases. bcapture records the 14,190 marked
 `"source":"gnu"`, and the 1,138 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,771 rows, for 584 commands: 14,629 name a pinned reference
+ORACLE files hold 14,778 rows, for 584 commands: 14,636 name a pinned reference
 program (499 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 588 of 15,321
+no reference (`none`): Breenix-only cases with no reference golden. 588 of 15,328
 cases have no ORACLE row (588 of the 1,138 marked `manual`).
 <!-- goldens: end -->
 
