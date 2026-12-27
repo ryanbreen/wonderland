@@ -99,3 +99,14 @@ bash: line 1: 7: Bad file descriptor
 + eval ': in'
 ++ : in
 = 0
++ : after
++ set +x
+
+= 0
++ : after
++ set +x
+
+= 0
++ : after
++ set +x
+= 0

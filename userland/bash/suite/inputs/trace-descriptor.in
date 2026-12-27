@@ -24,3 +24,7 @@ for d in 'declare BASH_XTRACEFD' : 'export BASH_XTRACEFD'; do
   b "$d; exec 7>a"'; f() { local BASH_XTRACEFD=7; set -x; : in; }; f; : out; set +x; echo on >&7; cat a'
 done
 b 'declare BASH_XTRACEFD; exec 7>a; set -x; BASH_XTRACEFD=7 eval ": in"; : out; set +x; echo on >&7; cat a'
+# After a command that closed the file of its own BASH_XTRACEFD, the trace goes where it went before.
+b 'exec 7>a 8>b; BASH_XTRACEFD=7; BASH_XTRACEFD=8 command true 8>&-; set -x; : after; set +x; cat a; echo; cat b'
+b 'exec 7>a 8>b; BASH_XTRACEFD=7; BASH_XTRACEFD=8 command /usr/bin/true 8>&-; set -x; : after; set +x; cat a; echo; cat b'
+b 'exec 8>b; BASH_XTRACEFD=8 command /usr/bin/true 8>&-; set -x; : after; set +x; cat b'

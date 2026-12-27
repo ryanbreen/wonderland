@@ -1183,6 +1183,10 @@ impl Shell {
                 return;
             }
         }
+        // What a redirection had closed before this value no longer counts.
+        for saved in &mut self.saved {
+            saved.traced = false;
+        }
         // Standard error has a way of its own.
         let new = file.filter(|file| *file != 2);
         // The end of the variable closes the old one, and another number leaves it open. By
