@@ -4,6 +4,7 @@
 use crate::patterns;
 use bu_ssh::certificate::{value, Certificate};
 use bu_ssh::config::{port_number, shown};
+use bu_ssh::granted;
 use std::net::IpAddr;
 
 /// HOST:PORT, where a `*` stands for any host or port.
@@ -185,7 +186,7 @@ impl Grant {
     /// whose limits are not known is no key.
     pub fn read(text: &[u8]) -> Option<Self> {
         let mut this = Self::default();
-        for (name, value) in options(text)? {
+        for (name, value) in granted::options(text).ok()? {
             let name = name.to_ascii_lowercase();
             match (&name[..], value) {
                 (b"restrict", None) => {
@@ -241,61 +242,6 @@ fn time(text: &[u8]) -> Option<(String, bool)> {
     let (digits, utc) = (digits.unwrap_or(text), digits.is_some());
     let fits = matches!(digits.len(), 8 | 12 | 14) && digits.bytes().all(|b| b.is_ascii_digit());
     fits.then(|| (format!("{digits:0<14}"), utc))
-}
-
-type Pair = (Vec<u8>, Option<Vec<u8>>);
-/// NAME and NAME="VALUE", with commas between. A quote in a value has a backslash.
-fn options(text: &[u8]) -> Option<Vec<Pair>> {
-    let mut found = Vec::new();
-    let mut rest = text;
-    loop {
-        let end = rest
-            .iter()
-            .position(|b| b"=,".contains(b))
-            .unwrap_or(rest.len());
-        let name = rest[..end].to_vec();
-        rest = &rest[end..];
-        let mut value = None;
-        if let Some(quoted) = rest.strip_prefix(b"=\"") {
-            let mut bytes = Vec::new();
-            let mut at = 0;
-            loop {
-                match quoted.get(at)? {
-                    b'\\' if quoted.get(at + 1) == Some(&b'"') => {
-                        bytes.push(b'"');
-                        at += 1;
-                    }
-                    b'"' => break,
-                    byte => bytes.push(*byte),
-                }
-                at += 1;
-            }
-            value = Some(bytes);
-            rest = &quoted[at + 1..];
-        }
-        if name.is_empty() {
-            return None;
-        }
-        found.push((name, value));
-        match rest {
-            [] => return Some(found),
-            [b',', more @ ..] => rest = more,
-            _ => return None,
-        }
-    }
-}
-/// Where the options of a line end: at the first space outside of quotes.
-pub fn split(line: &[u8]) -> (&[u8], &[u8]) {
-    let mut quoted = false;
-    let mut before = 0;
-    let end = line.iter().position(|b| {
-        if *b == b'"' && before != b'\\' {
-            quoted = !quoted;
-        }
-        before = *b;
-        !quoted && b.is_ascii_whitespace()
-    });
-    line.split_at(end.unwrap_or(line.len()))
 }
 
 #[cfg(test)]
@@ -363,13 +309,5 @@ mod tests {
             let grant = grant(&format!("expiry-time=\"{time}\""));
             assert_eq!(grant.refusal(None, now).is_none(), good, "{time}");
         }
-    }
-
-    #[test]
-    fn options_end_at_a_space_outside_of_quotes() {
-        let line = br#"command="a \" b",pty ssh-ed25519 AAAA x"#;
-        let (options, rest) = split(line);
-        assert_eq!(options, br#"command="a \" b",pty"#);
-        assert_eq!(rest, b" ssh-ed25519 AAAA x");
     }
 }

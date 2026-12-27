@@ -719,7 +719,9 @@ Locales, time zones, and system queries.
 - [`ssh`](ssh.md): Log in on another computer, and run commands there
 - [`ssh-add`](ssh-add.md): Give private keys to the agent, and list or remove those that it has
 - [`ssh-agent`](ssh-agent.md): Keep private keys in memory, and sign with them for ssh
-- [`ssh-keygen`](ssh-keygen.md): Make, show, change, convert, and certify keys for SSH
+- [`ssh-copy-id`](ssh-copy-id.md): Let your keys log in to an account on another computer
+- [`ssh-keygen`](ssh-keygen.md): Make, show, change, convert, and certify keys for SSH, and sign files
+- [`ssh-keyscan`](ssh-keyscan.md): Ask SSH servers for their host keys
 - [`sshd`](sshd.md): Serve SSH logins, commands, file transfers, and forwarding
 
 ### iproute2

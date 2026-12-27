@@ -23,6 +23,7 @@ pub mod door;
 pub mod file;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
+pub mod granted;
 mod host;
 mod kex;
 pub mod key;
@@ -40,6 +41,7 @@ pub mod scp;
 pub mod sealed;
 pub mod serve;
 pub mod sftp;
+pub mod sshfp;
 #[cfg(test)]
 mod tests;
 mod transport;

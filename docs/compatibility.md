@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-26. The original's own version decides, so the revision of
-Debian's package can differ. The 620 installed names stand like this:
+Debian's package can differ. The 622 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 592 | Debian stable's version, in every recorded case |
+| 594 | Debian stable's version, in every recorded case |
 | 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 15 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,8 +21,8 @@ Debian's package can differ. The 620 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 620 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 611 of them have such records,
+expected output, or that read ours back, and its version. 622 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 613 of them have such records,
 from 91 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
@@ -112,7 +112,7 @@ the one that these cases were run from.
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 233 | `wget` |
 | [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 65 | `nginx` |
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `certbot` |
-| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 102 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-keygen sshd` |
+| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 111 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 233 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 57 | `arping clockdiff ping6 tracepath` |
@@ -328,7 +328,7 @@ version. Their cases were written by hand.
 
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
-version for 53 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
+version for 55 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
 own manuals' options, and `psh` has no original manual. For the other 562 names the
 version is unknown.
 
@@ -345,7 +345,7 @@ version is unknown.
 | man-db | 2.13.1 | `accessdb apropos catman lexgrog man-recode manconv mandb manpath whatis zsoelim` |
 | GNU groff | 1.23.0 | `nroff` |
 | GNU Accounting Utilities | 6.6.4 | `dump-utmp` |
-| OpenSSH | 10.0p1 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-keygen` |
+| OpenSSH | 10.0p1 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan` |
 
 ## Shared suites and batteries
 

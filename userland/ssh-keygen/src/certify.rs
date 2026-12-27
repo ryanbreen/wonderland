@@ -157,6 +157,13 @@ pub fn times(text: &[u8]) -> Result<(u64, u64)> {
     }
     Ok((from, to))
 }
+/// A date, or a date and a time, as a file of allowed signers has it.
+pub fn moment(text: &[u8]) -> Option<u64> {
+    let first = text.first().filter(|b| b.is_ascii_digit());
+    first?;
+    let plain = !text.starts_with(b"0x");
+    plain.then(|| time(text, 0, &bu_utmp::zone())).flatten()
+}
 /// A time as an end of -V has it.
 fn time(text: &[u8], now: i64, zone: &bu_time::Zone) -> Option<u64> {
     let text_of = |text| std::str::from_utf8(text).ok();
@@ -199,13 +206,15 @@ fn time(text: &[u8], now: i64, zone: &bu_time::Zone) -> Option<u64> {
     };
     u64::try_from(time).ok()
 }
+/// A time in words.
+pub fn told(time: u64) -> String {
+    match i64::try_from(time) {
+        Ok(time) if time < 1 << 40 => bu_utmp::date(&bu_utmp::zone(), time, "%Y-%m-%dT%H:%M:%S"),
+        _ => format!("0x{time:x}"),
+    }
+}
 /// When a certificate is good, in words.
 fn valid(after: u64, before: u64) -> String {
-    let zone = bu_utmp::zone();
-    let told = |time: u64| match i64::try_from(time) {
-        Ok(time) if time < 1 << 40 => bu_utmp::date(&zone, time, "%Y-%m-%dT%H:%M:%S"),
-        _ => format!("0x{time:x}"),
-    };
     match (after, before) {
         (0, u64::MAX) => "forever".into(),
         (after, u64::MAX) => format!("after {}", told(after)),
@@ -215,13 +224,20 @@ fn valid(after: u64, before: u64) -> String {
 }
 
 /// Who signs.
-struct Authority {
-    public: Vec<u8>,
-    by: By,
+pub struct Authority {
+    /// The key, without a certificate.
+    pub public: Vec<u8>,
+    pub by: By,
 }
-enum By {
-    Key(Key),
-    Agent(Agent<UnixStream>),
+pub enum By {
+    Key(Box<Key>),
+    /// An agent, and the name that it has for the key: the key itself, or a certificate of it.
+    Agent(Agent<UnixStream>, Vec<u8>),
+}
+/// The user's agent, if there is one.
+pub fn agent() -> Option<io::Result<Agent<UnixStream>>> {
+    let socket = env::var_os("SSH_AUTH_SOCK").filter(|path| !path.is_empty())?;
+    Some(UnixStream::connect(socket).map(Agent))
 }
 impl Authority {
     fn new(options: &Options) -> Result<Self> {
@@ -233,18 +249,15 @@ impl Authority {
             let (key, _) = load(path, options.old.as_deref(), &prompt, &failed)?;
             return Ok(Self {
                 public: key.public().to_vec(),
-                by: By::Key(key),
+                by: By::Key(Box::new(key)),
             });
         }
         let name = path.display();
         let public = public(path, &format!("Cannot load CA public key {name}"))?.0;
         let none = "Cannot use public key for CA signature";
-        let socket = env::var_os("SSH_AUTH_SOCK").filter(|path| !path.is_empty());
-        let socket = socket.ok_or_else(|| fatal(&format!("{none}: agent not present")))?;
-        let mut agent = Agent(
-            UnixStream::connect(socket)
-                .map_err(|error| fatal(&format!("{none}: the agent: {}", why(&error))))?,
-        );
+        let mut agent = agent()
+            .ok_or_else(|| fatal(&format!("{none}: agent not present")))?
+            .map_err(|error| fatal(&format!("{none}: the agent: {}", why(&error))))?;
         let keys = agent.keys().map_err(|error| fatal(&error.to_string()))?;
         if keys.is_empty() {
             return Err(fatal(
@@ -255,8 +268,8 @@ impl Authority {
             return Err(fatal(&format!("CA key {name} not found in agent")));
         }
         Ok(Self {
+            by: By::Agent(agent, public.clone()),
             public,
-            by: By::Agent(agent),
         })
     }
     /// The name of the signatures that this key is to make: the best one, or the one of -t.
@@ -281,11 +294,11 @@ impl Authority {
             })
         })
     }
-    fn sign(&mut self, algorithm: &str, message: &[u8]) -> bu_ssh::Result<Vec<u8>> {
+    pub fn sign(&mut self, algorithm: &str, message: &[u8]) -> bu_ssh::Result<Vec<u8>> {
         let signature = match &mut self.by {
             By::Key(key) => key.sign(algorithm, message)?,
-            By::Agent(agent) => agent
-                .sign(&self.public, algorithm, message)?
+            By::Agent(agent, name) => agent
+                .sign(name, algorithm, message)?
                 .ok_or_else(|| io::Error::other("agent refused operation"))?,
         };
         // An agent can do something else than what it was asked for.

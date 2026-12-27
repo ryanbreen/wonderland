@@ -3,7 +3,7 @@ use crate::{beside, fatal, options::Options, print, shown, wanted, why, Result};
 use bu_ssh::{
     file,
     key::{self, title, Print},
-    log, Kind,
+    log, sshfp,
 };
 use std::{
     fs,
@@ -218,22 +218,14 @@ pub fn words(bytes: &[u8]) -> String {
 
 /// The records of DNS (RFC 4255) that let others check the keys of a host.
 pub fn records(options: &Options, host: &str) -> Result<()> {
-    let mut hashes = vec![1, 2];
+    let mut hashes = sshfp::HASHES.to_vec();
     for option in &options.extras {
         let text = shown(option);
         let Some(name) = option.strip_prefix(b"hashalg=") else {
             return Err(fatal(&format!("Invalid option \"{text}\"")));
         };
-        hashes = match &name.to_ascii_lowercase()[..] {
-            b"sha1" => vec![1],
-            b"sha256" => vec![2],
-            _ => {
-                return Err(fatal(&format!(
-                    "Unsupported hash algorithm \"{}\"",
-                    shown(name)
-                )))
-            }
-        };
+        let unknown = || fatal(&format!("Unsupported hash algorithm \"{}\"", shown(name)));
+        hashes = vec![sshfp::hash(name).ok_or_else(unknown)?];
     }
     let files: Vec<PathBuf> = match &options.file {
         Some(file) => vec![file.clone()],
@@ -256,25 +248,21 @@ pub fn records(options: &Options, host: &str) -> Result<()> {
                 file.display()
             )));
         };
-        let key = key::bare(&key);
-        // The numbers of RFC 4255, RFC 6594, and RFC 7479.
-        let kind = match bu_ssh::kind(&key) {
-            Some(Kind::Rsa) => 1,
-            Some(Kind::Ed25519) => 4,
-            Some(_) => 3,
-            None => return Err(fatal("the key is of a kind that DNS has no number for")),
-        };
         for hash in &hashes {
-            let sum = bu_cipher::hash(if *hash == 1 { 160 } else { 256 }, &key);
-            let hex: String = sum.iter().map(|byte| format!("{byte:02x}")).collect();
-            print(&match options.generic {
-                // Any type of record can stand like this (RFC 3597).
-                true => format!(
-                    "{host} IN TYPE44 \\# {} {kind:02x} {hash:02x} {hex}\n",
-                    sum.len() + 2
-                ),
-                false => format!("{host} IN SSHFP {kind} {hash} {hex}\n"),
-            })?;
+            let Some((kind, sum)) = sshfp::record(&key, *hash) else {
+                return Err(fatal("the key is of a kind that DNS has no number for"));
+            };
+            // Any type of record can stand in the generic form (RFC 3597).
+            let line = options.generic.then(|| {
+                let size = sum.len() + 2;
+                let hex = sshfp::hex(&sum);
+                format!("{host} IN TYPE44 \\# {size} {kind:02x} {hash:02x} {hex}\n")
+            });
+            print(
+                &line
+                    .or_else(|| sshfp::line(host, &key, *hash))
+                    .unwrap_or_default(),
+            )?;
         }
     }
     Ok(())

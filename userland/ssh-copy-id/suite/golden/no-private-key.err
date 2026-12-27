@@ -1,0 +1,3 @@
+
+{prog}: ERROR: failed to open ID file './new': No such file
+	(to install the contents of 'new.pub' anyway, look at the -f option)

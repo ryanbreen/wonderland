@@ -62,6 +62,11 @@ taken out and written again by agents that had seen neither that source nor the 
 [#419](https://github.com/ryanbreen/wonderland/pull/419), and each of those says what was seen.
 There may be cases that we have not found.
 
+Debian's `ssh-copy-id` is a shell script. When ours was finished and was compared with it
+([#547](https://github.com/ryanbreen/wonderland/pull/547)), a checker ran the script once with the
+shell's trace on, and saw many of its steps. Ours was written before that, without a look at the
+script. The checker wrote no code, passed on none of what the trace showed, and works on `ssh-copy-id` no more.
+
 ## One function that lives outside
 
 The function that turns the passphrase of an OpenSSH key into its secret, bcrypt_pbkdf, has
@@ -73,7 +78,9 @@ manual and never its source.
 What OpenSSH's own documents say about its key files, its agent, and its additions to the
 protocol (PROTOCOL.key, PROTOCOL.agent, and PROTOCOL) was read by one agent, which answered
 written questions about them. The agents that write `ssh`, `sshd`, `ssh-keygen`,
-`ssh-agent`, `ssh-add`, `sftp-server`, `sftp`, and `scp` had those answers and not the documents.
+`ssh-agent`, `ssh-add`, `sftp-server`, `sftp`, and `scp` had those answers and not the documents. Signatures of
+files (`ssh-keygen -Y`) come from a published draft, draft-josefsson-sshsig-format. Debian's `ssh-copy-id` is a script.
+The agents that write ours did not read it. A checker saw a part of it later, as told above.
 
 ## Black-box references
 
@@ -105,25 +112,25 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,445 cases. bcapture records the 14,233 marked
-`"source":"gnu"`, and the 1,212 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 15,454 cases. bcapture records the 14,240 marked
+`"source":"gnu"`, and the 1,214 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 14,828 rows, for 590 commands.
+The ORACLE files hold 14,837 rows, for 592 commands.
 
-- 14,686 rows name a pinned reference program:
-  - 14,685 by a container image's SHA-256 ID (`sha256:...`);
+- 14,695 rows name a pinned reference program:
+  - 14,694 by a container image's SHA-256 ID (`sha256:...`);
   - 1 by a Homebrew package.
 
-  507 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 14,179 name the reference without a note.
+  510 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 14,185 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 26 of 14,828 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
+- 26 of 14,837 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
   `ed`, `funzip`, `unzip`, `vi`, and `zip`), name the reference `none`. They are
   Breenix-only cases with no reference golden, so their goldens are not a reference's
   output. 26 of 26 say why after `manual:`.
 
-655 of 15,445 cases have no ORACLE row (655 of the 1,212 marked `manual`).
+655 of 15,454 cases have no ORACLE row (655 of the 1,214 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

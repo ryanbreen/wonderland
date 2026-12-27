@@ -1,6 +1,6 @@
 Usage: ssh-keygen [OPTION...]
-Make a key for SSH, show, change, convert, or certify one, or look after known
-hosts.
+Make a key for SSH, show, change, convert, or certify one, sign files with it,
+or look after known hosts.
 Without another task, this makes a key, and asks where to and for a passphrase.
 
 New keys:
@@ -41,6 +41,21 @@ Certificates:
   -U            the private KEY is in ssh-agent
   -t ALGORITHM  how a key of RSA signs: rsa-sha2-512 or rsa-sha2-256
   -L            print what is in the certificates of a file
+
+Signatures of files, for a use that -n names, such as file or git:
+  -Y sign -f KEY -n USE [FILE...]
+                sign each FILE into FILE.sig, or standard input
+  -Y verify -f SIGNERS -I NAME -n USE -s SIGNATURE
+                check standard input, and that SIGNERS allows NAME this key
+  -Y check-novalidate -n USE -s SIGNATURE
+                check standard input, whoever signed it
+  -Y find-principals -f SIGNERS -s SIGNATURE
+                print for whom the signer may sign
+  -Y match-principals -f SIGNERS -I NAME
+                print the entries of SIGNERS that are about NAME
+  -O OPTION     hashalg=sha256 or sha512 to sign; verify-time=TIME or
+                print-pubkey to check
+  -r FILE       keys that are not good any more, for verify
 
 Known hosts, in ~/.ssh/known_hosts or in the file of -f:
   -F HOST       print the lines of a host; with -l, the fingerprints

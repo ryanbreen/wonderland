@@ -90,6 +90,13 @@ function that turns a passphrase into the secret of such a file is a port of the
 lives outside this repository, in [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf).
 [CLEAN-ROOM.md](../CLEAN-ROOM.md) says why.
 
+## Signatures of files with SSH keys
+
+`ssh-keygen -Y` makes and checks them with `userland/ssh-keygen/src/sign.rs`. The form is that of
+draft-josefsson-sshsig-format, and the form of the certificates in them that of draft-ietf-sshm-cert. The lines of 70
+characters, the words of the messages, and what the list of allowed signers can have come from the
+manual page and from runs of Debian's `ssh-keygen`.
+
 ## Order
 
 The tar checksum is checked first, then JSON, CSV, and the properties of compound

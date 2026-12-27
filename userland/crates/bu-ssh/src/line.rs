@@ -39,6 +39,11 @@ impl Line {
         self.end.set(None);
         self.patience.set(patience);
     }
+    /// When all of it has to be over, however patient each wait is: a peer can always send something
+    /// that is of no use.
+    pub fn end_at(&self, end: Instant) {
+        self.end.set(Some(end));
+    }
     /// Ask this during each wait, and after each signal that comes in one. A yes ends the wait with
     /// `ConnectionAborted`.
     pub fn watch(&self, enough: impl FnMut() -> bool + 'static) {
