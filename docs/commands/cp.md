@@ -110,8 +110,6 @@ With `-rl`, a symbolic link gets another name itself. The original makes a link 
 
 `--parents` replaces an existing file at the top of DEST. The original refuses to after an earlier source for which it made a directory there. An empty DEST is an error, and the original copies the contents of a directory into the current one then.
 
-Where DEST is a symbolic link that leads nowhere, `-n` and `--update=none` leave it alone and cp ends with status 0. The original leaves it alone too, but gives an error and ends with 1.
-
 On Linux, `-u` can copy a file that changed within a few milliseconds of DEST, where the original finds the two times the same and skips it.
 
 Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.

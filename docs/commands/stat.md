@@ -6,6 +6,9 @@ Show file metadata or filesystem statistics.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 19 of its [20 test cases](../../userland/stat/suite).
 
+> [!NOTE]
+> **Limits:** With `QUOTING_STYLE=escape`, %N puts a backslash before a space, as [ls(1)](ls.md) does. The original leaves the space alone.
+
 ## Examples
 
 Print the name, the size, and the time of the last change.
@@ -40,6 +43,9 @@ Inspect the named entry, including a link itself. Use a dash for standard input 
 
 - **`LC_ALL`**, **`LC_NUMERIC`**, **`LANG`**\
   The first one that is not empty names the locale. A time with a precision, as in %.2Y, has its decimal mark. The flag ', as in %'s, puts its marks between groups of digits. [locale(1)](locale.md) says where the files of a locale are. If they are not installed, numbers are those of the C locale.
+
+- **`QUOTING_STYLE`**\
+  How %N quotes a name: literal, shell, shell-always, shell-escape, shell-escape-always, c, c-maybe, escape, locale, or clocale. Another value gives a warning, and %N quotes as shell-escape-always.
 
 ## Related
 

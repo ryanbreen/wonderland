@@ -95,6 +95,16 @@ Start with the given paths or . and visit their descendants. Adjacent tests mean
 
 On a terminal, `-print`, and %f, %h, %l, %p, and %P of `-printf`, show a question mark for each character of a name that does not print, so that no name can send commands to it. Elsewhere, and with `-print0`, a name is as it is.
 
+## Limits
+
+%i of a file that is gone is an error. The original takes the number from the folder.
+
+A test that cannot look at a file ends the expression for that file. In the original the test is false, so that ! makes it true. It also takes every file for one without an owner if the accounts cannot be read, so that `-nouser` `-delete` removes them all.
+
+The original looks at a starting point before the batch of `-execdir` for the one before it runs. So a test can speak of a file as it was before the command changed it, and `-empty` `-delete` can remove what the command wrote there.
+
+An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
+
 ## Environment
 
 - **`LC_ALL`**, **`LC_CTYPE`**, **`LANG`**\
@@ -105,18 +115,6 @@ On a terminal, `-print`, and %f, %h, %l, %p, and %P of `-printf`, show a questio
 
 - **`LC_ALL`**, **`LC_TIME`**, **`LANG`**\
   The first one that is not empty names the locale, and its language is that of the names and formats of dates that `-printf` and `-ls` write. Under C, POSIX, or a locale that is not installed, they are in English. [locale(1)](locale.md) says where the files of a locale are.
-
-## Limits
-
-%i of a file that is gone is an error. The original takes the number from the folder.
-
-An age is a decimal number. The original also reads one with an exponent, in hexadecimal, or as inf, and one with a second sign, such as +-1.
-
-A test that cannot look at a file ends the expression for that file. In the original the test is false, so that ! makes it true. It also takes every file for one without an owner if the accounts cannot be read, so that `-nouser` `-delete` removes them all.
-
-The original looks at a starting point before the batch of `-execdir` for the one before it runs. So a test can speak of a file as it was before the command changed it, and `-empty` `-delete` can remove what the command wrote there.
-
-An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
 
 ## Related
 

@@ -69,7 +69,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("separate-dirs", Some('S'), Arg::Flag),
     Spec::new("si", None, Arg::Flag),
     Spec::new("summarize", Some('s'), Arg::Flag),
-    Spec::new("threshold", Some('t'), Arg::Required),
+    Spec::new("threshold", None, Arg::Required),
+    Spec::short_value("-t", 't'),
     Spec::new("time", None, Arg::Optional),
     Spec::new("time-style", None, Arg::Required),
     Spec::new("exclude-from", Some('X'), Arg::Required),
@@ -377,21 +378,33 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Err(e) => return DIAG.error(e, 1),
                 }
             }
-            "threshold" => {
-                let mag = value.strip_prefix('-').unwrap_or(value);
-                let amount = if mag == "0" && value == "0" {
-                    0
-                } else if let Some(BlockSize::Fixed(n, _)) = bu_human::parse(mag) {
-                    n.get()
+            "threshold" | "-t" => {
+                let name = if opt.name == "-t" {
+                    "-t"
                 } else {
-                    // The value without its sign says what is wrong with it.
-                    let problem = bu_human::size("-t", OsStr::new(mag)).err();
-                    let problem = problem.unwrap_or_else(|| "invalid -t argument".into());
-                    let start = problem.split(" argument").next().unwrap_or_default();
-                    let shown = bu_quote::diagnostic(raw);
-                    return DIAG.error(format!("{start} argument {shown}"), 1);
+                    "--threshold"
                 };
-                settings.threshold = Some((value.starts_with('-'), amount));
+                let (negative, count) = match value.strip_prefix('-') {
+                    Some(count) => (true, count),
+                    None => (false, value),
+                };
+                let is_zero = !count.is_empty() && count.bytes().all(|b| b == b'0');
+                let size = bu_human::size(name, OsStr::new(count));
+                let amount = match size.map(|units| units.size) {
+                    _ if is_zero && !negative => 0,
+                    Ok(BlockSize::Fixed(n, _)) => n.get(),
+                    problem => {
+                        let problem = match problem {
+                            Err(problem) if !is_zero => problem,
+                            Err(_) => format!("invalid --threshold argument '{count}'"),
+                            Ok(_) => format!("invalid {name} argument '{count}'"),
+                        };
+                        // The value without its sign says what is wrong with it.
+                        let (count, shown) = (format!("'{count}'"), bu_quote::diagnostic(raw));
+                        return DIAG.error(problem.replacen(&count, &shown, 1), 1);
+                    }
+                };
+                settings.threshold = Some((negative, amount));
             }
             "exclude" => settings.patterns.push(raw.to_owned()),
             "exclude-from" => {

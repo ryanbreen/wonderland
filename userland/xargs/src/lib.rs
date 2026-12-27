@@ -611,18 +611,18 @@ impl Batch<'_, '_> {
                     let end = find(rest, d);
                     let (part, after) = rest.split_at(end.unwrap_or(rest.len()));
                     rest = after.get(1..).unwrap_or_default();
-                    // A zero byte is left out.
-                    let is_plain = d == 0 || find(part, 0).is_none();
-                    if end.is_some() && word.is_empty() && is_plain {
-                        if !self.item(part)? {
+                    // No argument can hold a zero byte, so it ends there.
+                    let whole = |word| if d == 0 { word } else { before_zero(word) };
+                    if end.is_some() && word.is_empty() {
+                        if !self.item(whole(part))? {
                             break 'input;
                         }
                     } else {
-                        word.extend(part.iter().filter(|&&b| b != 0));
+                        word.extend_from_slice(part);
                         if end.is_none() {
                             break;
                         }
-                        if !self.item(&word)? {
+                        if !self.item(whole(&word))? {
                             break 'input;
                         }
                         word.clear();

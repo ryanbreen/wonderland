@@ -312,6 +312,14 @@ impl<'a> Field<'a> {
         })
     }
     fn number(&self, n: u64, base: char) -> Vec<u8> {
+        if self.layout.is_empty() {
+            return match base {
+                'x' => format!("{n:x}"),
+                'o' => format!("{n:o}"),
+                _ => n.to_string(),
+            }
+            .into_bytes();
+        }
         let numbers = if base == 'u' {
             self.numbers
         } else {
@@ -654,6 +662,21 @@ impl Format<'_> {
     }
 }
 
+/// The style that QUOTING_STYLE names, or a part of whose name it is.
+fn quoting_style() -> Option<Style> {
+    let value = std::env::var_os("QUOTING_STYLE")?;
+    let names: Vec<_> = Style::NAMES.iter().map(|(name, _)| [*name]).collect();
+    let choices: Vec<_> = names.iter().map(|name| name.as_slice()).collect();
+    match bu_choice::choose("QUOTING_STYLE", &value, &choices) {
+        Ok(name) => Style::parse(name),
+        Err(_) => {
+            let text = "ignoring invalid value of environment variable QUOTING_STYLE";
+            DIAG.error(format!("{text}: {}", bu_quote::locale(&value)), 0);
+            None
+        }
+    }
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
         return DIAG.error(e, 1);
@@ -671,10 +694,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         escapes: false,
         numbers: Numbers::current(),
         zone: Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc()),
-        quote: std::env::var("QUOTING_STYLE")
-            .ok()
-            .as_deref()
-            .and_then(Style::parse),
+        quote: None,
     };
     for option in parsed.options {
         let value = option.value.and_then(|s| s.to_str()).unwrap_or_default();
@@ -701,6 +721,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     if parsed.operands.is_empty() {
         return DIAG.usage("missing operand", 1);
+    }
+    // Only %N quotes, and only it reads the variable.
+    if format
+        .custom
+        .is_some_and(|f| f.windows(2).any(|w| w == b"%N"))
+    {
+        format.quote = quoting_style();
     }
     let mut failed = false;
     let result = bu_diag::stdout(|out| {

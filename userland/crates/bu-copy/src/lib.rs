@@ -840,6 +840,23 @@ impl Engine {
         }
         let mut backup = None;
         if let Some(target) = &old {
+            let through = target.is_symlink()
+                && !opts.remove_destination
+                && matches!(opts.operation, Operation::Copy | Operation::AttributesOnly)
+                && opts.opens(m)
+                && first.is_none()
+                && matches!(opts.backup, Backup::None);
+            // What the link leads to, which a copy would write to.
+            let resolve = || {
+                let name = || format!("not writing through dangling symlink {}", self.shown(dst));
+                fs::metadata(dst).map_err(|e| match e.kind() {
+                    io::ErrorKind::NotFound => said(e.kind(), name()),
+                    _ => cannot("stat", &self.name(dst))(e),
+                })
+            };
+            if through && matches!(opts.overwrite, Overwrite::NoClobber | Overwrite::Refuse) {
+                resolve()?;
+            }
             match opts.overwrite {
                 Overwrite::NoClobber => return Ok(self.skipped(src, dst)),
                 Overwrite::Refuse => {
@@ -861,21 +878,7 @@ impl Engine {
                 }
                 return Err(just_created(src, &self.name(dst)));
             }
-            let through = target.is_symlink()
-                && !opts.remove_destination
-                && matches!(opts.operation, Operation::Copy | Operation::AttributesOnly)
-                && opts.opens(m)
-                && first.is_none()
-                && matches!(opts.backup, Backup::None);
-            let resolved = if through {
-                let name = || format!("not writing through dangling symlink {}", self.shown(dst));
-                Some(fs::metadata(dst).map_err(|e| match e.kind() {
-                    io::ErrorKind::NotFound => said(e.kind(), name()),
-                    _ => cannot("stat", &self.name(dst))(e),
-                })?)
-            } else {
-                None
-            };
+            let resolved = if through { Some(resolve()?) } else { None };
             let dest = resolved.as_ref().unwrap_or(target);
             if let Operation::Install { mode, owner, group } = opts.operation {
                 if opts.compare

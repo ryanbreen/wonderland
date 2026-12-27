@@ -155,9 +155,6 @@ symbolic link does not take the place of an existing file, and in the original i
 source for which it made a directory there. An empty DEST is an error, and the original
 copies the contents of a directory into the current one then.
 .PP
-Where DEST is a symbolic link that leads nowhere, -n and --update=none leave it alone and cp
-ends with status 0. The original leaves it alone too, but gives an error and ends with 1.
-.PP
 On Linux, -u can copy a file that changed within a few milliseconds of DEST, where the original
 finds the two times the same and skips it.
 .PP

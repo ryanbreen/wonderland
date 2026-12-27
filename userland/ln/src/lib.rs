@@ -277,10 +277,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 reports.line(format_args!("{prefix}{} {arrow} {}", q(&dst), q(&source)))
             }
             Err(e) => {
-                if !symbolic
-                    && e.kind() == io::ErrorKind::NotFound
-                    && source.symlink_metadata().is_err()
-                {
+                let is_gone = match logical {
+                    true => source.metadata().is_err(),
+                    false => source.symlink_metadata().is_err(),
+                };
+                if !symbolic && e.kind() == io::ErrorKind::NotFound && is_gone {
                     status = diag.error(
                         format!("failed to access {}: {}", q(src), bu_diag::file_error(&e)),
                         1,

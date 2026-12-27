@@ -102,6 +102,8 @@
     {"id": "missing-file", "argv": ["missing"], "source": "gnu"},
     {"id": "hyphen-in-input", "argv": ["-b", "--files0-from=-"], "fixture": "hyphen-in-input", "source": "gnu"},
     {"id": "locale-size", "argv": ["--apparent-size", "-h", "f", "g"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
-    {"id": "locale-groups", "argv": ["--apparent-size", "--block-size='1", "--time", "--time-style=+%A %B", "f", "g"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY", "LC_NUMERIC": "xx_YY"}}
+    {"id": "locale-groups", "argv": ["--apparent-size", "--block-size='1", "--time", "--time-style=+%A %B", "f", "g"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY", "LC_NUMERIC": "xx_YY"}},
+    {"id": "bad-long-threshold", "argv": ["--threshold=5X", "root"], "fixture": "sizes", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "large-threshold", "argv": ["-t", "99999999999999999999999", "root"], "fixture": "sizes", "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }
