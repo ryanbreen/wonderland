@@ -1057,7 +1057,7 @@ impl Editor {
             return 0;
         }
         if result == Err("Unexpected end of file") && !self.options.ex {
-            return 2;
+            return if self.options.loose { 0 } else { 2 };
         }
         u8::from(refused || result.is_err() || self.failed && !self.options.loose)
     }

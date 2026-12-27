@@ -160,6 +160,7 @@ These are found and repaired:
 - a name that stands twice in a block of a directory: one of the two gets a \~ and a number at its end
 - a damaged index of a directory: the index is taken away, and the names stay
 - a damaged or missing root directory, journal, resize inode, or list of orphans, which are made again
+- garbage in an inode among the first 10 that the volume does not use, also a type alone: the inode is cleared wherever the original clears it. The one for a boot loader may have blocks.
 - files and directories that no directory names, which go to *lost+found* with # and their number as the name, a missing *lost+found*, and one that is no directory. When a file there has the name already, \~ and a number follow. The original makes a second entry with the same name.
 - a file with a count of links of zero that a directory names: it gets its count back, as [Link counts of zero](#link-counts-of-zero) says
 - wrong counts of links, wrong maps of blocks and inodes, and wrong totals and checksums of a group or of the volume
@@ -247,6 +248,10 @@ When a name leads to an inode that its group says was never used, the check begi
 When a journal is there that the superblock does not know of, but says has to be replayed, it is replayed. The original takes it away, with the changes in it. When inodes have blocks of attributes and the superblock says that there are none, its flag is set again. The original clears the attributes.
 
 The options `-d`, `-F`, and `-j` are missing, and are refused. So are the words fragcheck, `optimize_extents`, and `ea_ver=1` of `-E`.
+
+An inode above 10 that has blocks, although the superblock counts it among the reserved ones, ends the check with status 4: that count may be what is wrong. The original clears or changes such an inode, which can be a file.
+
+When the directories in the only table of inodes say that they have other numbers, the descriptor leads to the wrong place, and the check ends with status 4 and repairs nothing. It ends in the same way when no directory shows that the table is in its place, and a reserved inode looks like a file. The original clears the reserved inodes there, which can be files. When the root is the only directory, a wrong number in it is repaired, unless the root is found where that number says that it is.
 
 A damaged block that the volume needs for itself, such as one of its maps, is told and not listed. The original lists it, and does not move what is in it either. When such a block, or a block of pointers or extents, cannot be read at all, the check ends with status 8, and nothing is changed. The original also packs directories and trees of extents without being asked, when it finds a long directory without an index or a tree with more levels than it needs. This check leaves them, and `-D` gives no index to a directory that has none.
 

@@ -258,6 +258,21 @@ impl std::fmt::Display for Unwritten {
     }
 }
 impl std::error::Error for Unwritten {}
+/// Refuse a header that the original does not take, and give back what was read for that. In
+/// a .lzma file nothing else tells of damage to it, and the decoder, which other programs
+/// give headers of their own, takes any dictionary.
+fn recognized(input: &mut impl Read, cmd: &Command) -> io::Result<io::Cursor<Vec<u8>>> {
+    let mut head = Vec::new();
+    if cmd.opt.format == Format::Lzma && !cmd.opt.passthrough {
+        input.take(13).read_to_end(&mut head)?;
+        let tested = bu_xz::Options {
+            passthrough: true,
+            ..cmd.opt
+        };
+        bu_xz::check_format(&head[..], tested)?;
+    }
+    Ok(io::Cursor::new(head))
+}
 fn convert(
     input: impl Read + Send + 'static,
     output: impl Write,
@@ -284,7 +299,8 @@ fn convert(
     } else if compress {
         bu_xz::encode_blocks(&mut r, &mut w, cmd.opt, &cmd.intervals())?
     } else {
-        bu_xz::decode(&mut r, &mut w, cmd.opt, meter)?
+        let head = recognized(&mut r, cmd)?;
+        bu_xz::decode(head.chain(&mut r), &mut w, cmd.opt, meter)?
     }
     w.flush()?;
     if cmd.verbose > 0 {
@@ -394,7 +410,9 @@ fn process(path: &Path, cmd: &Command, meter: &mut Meter, only: &mut Only) -> io
     };
     let dest = match target(path, cmd) {
         Err(warning) if cmd.mode == Mode::Decode => {
-            bu_xz::check_format(File::open(path)?, cmd.opt)?;
+            let mut file = File::open(path)?;
+            let head = recognized(&mut file, cmd)?;
+            bu_xz::check_format(head.chain(file), cmd.opt)?;
             return Err(warning);
         }
         result => result?,

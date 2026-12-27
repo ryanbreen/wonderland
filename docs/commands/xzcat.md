@@ -30,7 +30,7 @@ A dash or no operands selects standard input. File output normally requires a ne
   Compress, decompress, test by decoding without writing, or list XZ indexes. The last mode option takes effect.
 
 - **`-c`**, **`--stdout`**\
-  Use standard output and retain the input.
+  Use standard output and retain the input. From damaged input, all that comes before the damage is written, and then an error. Code from a filter such as `--x86` has its true addresses up to there, where the reference writes some that the filter did not change back. A file that is cut off in such code lacks the last bytes before the cut, as with the reference: up to 4 with `--x86`, 3 with `--arm64`, and 15 with `--ia64`.
 
 - **`-k`**, **`--keep`**\
   Retain the input after writing a file.

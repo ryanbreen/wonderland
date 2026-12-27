@@ -320,6 +320,13 @@ impl Output {
     }
 }
 
+fn finish(hosts: Vec<Forward>, limit: Duration) -> Vec<String> {
+    let end = Instant::now() + limit;
+    let left = || end.saturating_duration_since(Instant::now());
+    let news = hosts.into_iter().flat_map(|host| host.finish(left()));
+    news.collect()
+}
+
 impl Outputs {
     pub fn load(options: Options) -> io::Result<(Self, Vec<String>)> {
         let mut outputs = Self {
@@ -366,6 +373,8 @@ impl Outputs {
             };
             self.hosts.push(host);
         }
+        // The others are named no more. What waits for them is sent now or never.
+        wrong.extend(finish(old, Duration::from_millis(100)));
         if self.options.debug {
             for output in &self.all {
                 show(format_args!(
@@ -436,12 +445,15 @@ impl Outputs {
         held.map(|o| o.wait.saturating_sub(o.since.elapsed())).min()
     }
 
-    /// Send what waits to the hosts whose address is known, for no longer than this.
-    pub fn finish(self, limit: Duration) {
-        let end = Instant::now() + limit;
-        for host in self.hosts {
-            host.finish(end.saturating_duration_since(Instant::now()));
-        }
+    /// What went wrong with the other hosts since the last time.
+    pub fn news(&self) -> Vec<String> {
+        self.hosts.iter().flat_map(Forward::news).collect()
+    }
+
+    /// Send what waits to the hosts whose address is known, for no longer than this, and
+    /// nothing after that. The result is what went wrong with them.
+    pub fn finish(&mut self, limit: Duration) -> Vec<String> {
+        finish(std::mem::take(&mut self.hosts), limit)
     }
 }
 

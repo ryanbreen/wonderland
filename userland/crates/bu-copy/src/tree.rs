@@ -80,19 +80,6 @@ struct Frame {
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
-/// Rename unless there is something at `to`.
-pub(super) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    match bu_sys::server::rename_exclusive(from, to) {
-        // Not every file system can do this in one step, so look once more there.
-        Err(e) if attributes::unsupported(&e) || e.kind() == io::ErrorKind::InvalidInput => {
-            match lookup(to)? {
-                Some(_) => Err(io::ErrorKind::AlreadyExists.into()),
-                None => fs::rename(from, to),
-            }
-        }
-        renamed => renamed,
-    }
-}
 /// How many directories of the copy stay open, the innermost ones of a tree. The
 /// others are opened again for what comes after the directories in them. A low
 /// limit of descriptors (ulimit -n) has to be enough for the files too.
@@ -249,7 +236,7 @@ impl Engine {
                     }
                     if let Some(old) = existing.as_ref().filter(|old| !old.is_dir()) {
                         // A backup makes room for a directory.
-                        if let Some(saved) = self.options.backup.name(&out)? {
+                        if let Some(saved) = self.backup_name(&out)? {
                             if path == src
                                 && !matches!(self.options.backup, Backup::Numbered)
                                 && self.destinations.contains(&entry(&out)?)
@@ -271,8 +258,17 @@ impl Engine {
                                 traversal.failed.set(true);
                                 return Ok(());
                             }
-                            let moved = self.at(&out).rename(&self.at(&saved));
-                            moved.map_err(cannot("backup", &out))?;
+                            let mut saved = saved;
+                            loop {
+                                let backups = &self.options.backup;
+                                match backups.set_aside_in(self.directory(), &out, &saved) {
+                                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                                        saved = self.backup_name(&out)?.unwrap_or(saved)
+                                    }
+                                    moved => break moved.map_err(cannot("backup", &out))?,
+                                }
+                            }
+                            self.made.set(None);
                             existing = None;
                             backup = Some(saved);
                         }
@@ -294,14 +290,17 @@ impl Engine {
                         }
                         Some(_) => return Err(directory_conflict(path, &out, true)),
                         None => {
-                            let made = self.create_directory(path, &out, &m).or_else(|e| {
-                                if let Some(saved) = &backup {
-                                    self.put_back(saved, &out, &e)?
+                            let made = match self.create_directory(path, &out, &m) {
+                                Ok(made) => made,
+                                Err(e) => {
+                                    if let Some(saved) = &backup {
+                                        self.give_back(saved, &out)?;
+                                    }
+                                    return Err(self.cannot_create(path, &out, &m, e));
                                 }
-                                Err(self.cannot_create(path, &out, &m, e))
-                            })?;
+                            };
                             if let Some(saved) = backup {
-                                self.backups.insert(entry(&saved)?);
+                                self.backups.insert(self.entry(&saved)?);
                             }
                             created.insert(made.id);
                             (Some(made.mode), made.id, Some(made.dir))
@@ -495,4 +494,26 @@ impl Engine {
         fs::remove_dir(&stage)?;
         Ok(true)
     }
+}
+
+/// Another program took the place of a directory before it was made. The backup is then the
+/// only copy of what was there, and the next source leaves it alone.
+#[test]
+fn a_backup_that_does_not_go_back_is_kept() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-kept-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [next, out, saved] = ["next", "x", "x~"].map(|name| dir.join(name));
+    for (path, text) in [(&next, "second"), (&out, "theirs"), (&saved, "old")] {
+        fs::write(path, text).unwrap();
+    }
+    let mut engine = Engine::new(Options {
+        backup: Backup::Simple("~".into()),
+        ..Options::recursive()
+    });
+    engine.give_back(&saved, &out).unwrap();
+    let result = engine.run(&next, &out, |_| Ok(true));
+    let found = [&out, &saved].map(|path| fs::read_to_string(path).unwrap());
+    fs::remove_dir_all(&dir).unwrap();
+    assert!(result.is_err());
+    assert_eq!(found, ["theirs", "old"]);
 }

@@ -63,6 +63,7 @@ three files. When mv -v had named the files of a directory already, a message sa
 copy is removed. The original replaces a file that comes during the move. FreeBSD and some file
 systems, such as NFS, cannot rename a file only where the new name is free. There mv looks at
 DEST once more just before it renames, and replaces a file that comes after that look.
+Numbered backups that several programs make of one name at the same moment get a number each.
 .PP
 A move to another file system copies into a new directory beside DEST, whose name begins with
 .IR .bu\-copy\- ,

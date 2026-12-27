@@ -737,7 +737,7 @@ impl<'a> Volume<'a> {
     }
     /// Whether the descriptor of a group, which has no checksum or a wrong one,
     /// leads to the right places. Its copies tell, or else the checksums of
-    /// the inodes that lie there.
+    /// the inodes that lie there, or the directories among them.
     fn misled(&mut self, g: usize) -> Result<Word> {
         if self.looks() {
             return Ok(Word::Right);
@@ -780,8 +780,15 @@ impl<'a> Volume<'a> {
         if other {
             return Ok(Word::Wrong("names other bitmaps or inodes than its copy"));
         }
-        if !self.disk.has_sums() || !self.disk.places(g, group.table, self.disk.table) {
+        if !self.disk.places(g, group.table, self.disk.table) {
             return Ok(Word::Nothing);
+        }
+        if !self.disk.has_sums() {
+            let (own, others) = self.directories(g)?;
+            return Ok(match others > own {
+                true => Word::Wrong("leads to the inodes of other files"),
+                false => Word::Nothing,
+            });
         }
         let table = self.run(group.table, self.disk.table)?;
         let inodes = table.chunks_exact(self.disk.inode_bytes());
@@ -801,6 +808,55 @@ impl<'a> Volume<'a> {
         } else {
             Word::Nothing
         })
+    }
+    /// How many directories in the table of a group say that they have the number of their
+    /// place there, and how many that they have another one. A few are enough to tell.
+    pub(super) fn directories(&mut self, g: usize) -> Result<(usize, usize)> {
+        const FEW: usize = 64;
+        let table = self.run(self.group(g).table, self.disk.table)?;
+        let (mut own, mut others) = (0, 0);
+        let inodes = table.chunks_exact(self.disk.inode_bytes());
+        for (i, inode) in inodes.take(self.disk.ipg).enumerate() {
+            if own + others == FEW {
+                break;
+            }
+            let n = g * self.disk.ipg + i + 1;
+            match self.own_number(n, inode) {
+                Some(named) if named == n => own += 1,
+                // In the root it can be the entry that is wrong.
+                Some(named) if n != 2 || self.root_is_before(named) => others += 1,
+                _ => {}
+            }
+        }
+        Ok((own, others))
+    }
+    /// The number that a directory gives itself, if it can be one.
+    fn own_number(&mut self, n: usize, inode: &[u8]) -> Option<usize> {
+        if kind_of(inode) != 2 || word(inode, 26) == 0 {
+            return None;
+        }
+        // A damaged one can lead anywhere, and says nothing.
+        let parts = self.disk.map(self.f, n, inode).ok()?;
+        let first = |run: &&files::Run| matches!(run.place, files::Use::Data(0));
+        let first = parts.iter().find(first)?.block;
+        let block = self.block(first).ok()?;
+        let named = long(&block, 0);
+        let sound = word(&block, 4) == 12 && block[6] == 1 && block[8] == b'.';
+        (sound && (1..=self.inodes()).contains(&named)).then_some(named)
+    }
+    /// Whether the root lies where it must be if the inode in its place has another number.
+    fn root_is_before(&mut self, named: usize) -> bool {
+        let bytes = self.disk.inode_bytes();
+        let place = self.group(0).table * self.disk.size + 3 * bytes;
+        let Some(at) = place.checked_sub(named * bytes) else {
+            return false;
+        };
+        let Ok(block) = self.block(at / self.disk.size) else {
+            return false;
+        };
+        let inode = block.get(at % self.disk.size..).unwrap_or_default();
+        let inode = inode.get(..bytes).map(<[u8]>::to_vec);
+        inode.is_some_and(|inode| self.own_number(2, &inode) == Some(2))
     }
     /// A time that is still to come was set by a clock that was wrong.
     fn times(&mut self) -> Result<()> {
@@ -952,6 +1008,52 @@ pub(super) mod tests {
         assert!(repair(&mut f).unwrap().repaired);
         assert!(!repair(&mut f).unwrap().repaired);
         (f, node, root + 44 + 7)
+    }
+
+    /// Nothing but the directories shows that the one descriptor of a small volume leads to
+    /// the wrong inodes. Those of files would then be the reserved ones, which are cleared.
+    #[test]
+    fn a_table_of_inodes_in_the_wrong_place_costs_no_file() {
+        for (inode, folder) in [(128, true), (128, false), (256, true), (256, false)] {
+            let options = Format {
+                inode,
+                ..Format::default()
+            };
+            let (mut f, _, _) = volume_of("elsewhere", options);
+            let table = long(&read(&mut f, 2048, 32).unwrap(), 8);
+            if !folder {
+                let mode = 0o100644_u16.to_le_bytes();
+                write(&mut f, table * 1024 + 10 * inode as usize, &mode).unwrap();
+            }
+            write(&mut f, 2048 + 8, &(table as u32 + 1).to_le_bytes()).unwrap();
+            let before = all(&mut f);
+            let error = repair(&mut f).err().expect("no repair").to_string();
+            assert!(all(&mut f) == before, "{inode} {folder} {error}");
+            assert_eq!(error.contains("inodes of other files"), folder, "{error}");
+        }
+    }
+
+    /// A wrong number in the only directory is no sign that the table lies elsewhere.
+    #[test]
+    fn the_root_gets_its_own_number_back() {
+        for inode in [128, 256] {
+            let options = Format {
+                inode,
+                ..Format::default()
+            };
+            let (mut f, _, _) = volume_of("number", options);
+            let table = long(&read(&mut f, 2048, 32).unwrap(), 8);
+            let size = inode as usize;
+            write(&mut f, table * 1024 + 10 * size, &vec![0; size]).unwrap();
+            let root = read(&mut f, table * 1024 + size + 40, 4).unwrap();
+            let root = long(&root, 0) * 1024;
+            for named in [12, 10] {
+                write(&mut f, root, &[named]).unwrap();
+                assert!(repair(&mut f).unwrap().modified);
+                assert_eq!(read(&mut f, root, 1).unwrap(), [2]);
+                assert!(!repair(&mut f).unwrap().repaired);
+            }
+        }
     }
 
     /// A new volume of 4 MiB.
