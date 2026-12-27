@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in 139 of its [140 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [140 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

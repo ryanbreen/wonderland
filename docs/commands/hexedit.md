@@ -4,11 +4,9 @@
 
 Edit bytes in a file or a device.
 
-Compared with **hexedit 1.6**, the version in Debian 13, in 10 of its [15 test cases](../../userland/hexedit/suite).
+Compared with **hexedit 1.6**, the version in Debian 13, in 13 of its [15 test cases](../../userland/hexedit/suite).
 
 > [!NOTE]
-> **What's missing:** Marking, copying, and pasting bytes, colors, and the help screen.
->
 > **Limits:** F1 shows a list of the keys, and the original its manual page. A region that is copied or filled can have at most 256 MiB, since it is in memory. The copied bytes cannot replace the file that is on the screen.
 
 ## Examples

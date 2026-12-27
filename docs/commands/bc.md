@@ -4,7 +4,7 @@
 
 Evaluate decimal calculator statements.
 
-Compared with **GNU bc 1.07.1**, the version in Debian 13, in 58 of its [64 test cases](../../userland/bc/suite).
+Compared with **GNU bc 1.07.1**, the version in Debian 13, in 60 of its [64 test cases](../../userland/bc/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
