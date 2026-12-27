@@ -171,17 +171,55 @@ pub fn deliver(
     })
 }
 
-fn write(file: &mut File, sender: &[u8], message: &mut Saved) -> io::Result<()> {
-    let sender = if sender.is_empty() {
+/// The line that begins a message in a mailbox, and what a program gets first.
+pub fn envelope_line(out: &mut dyn Write, sender: &[u8]) -> io::Result<()> {
+    out.write_all(&[b"From ", known(sender), b" "].concat())?;
+    writeln!(out, "{}", crate::now("%a %b %e %H:%M:%S %Y")?)
+}
+fn known(sender: &[u8]) -> &[u8] {
+    if sender.is_empty() {
         b"MAILER-DAEMON"
     } else {
         sender
-    };
+    }
+}
+
+/// Add the message to a file that an alias or a .forward file names, all of it or nothing.
+pub fn add(path: &Path, sender: &[u8], message: &mut Saved) -> io::Result<()> {
+    let wrong = |what| Err(io::Error::new(io::ErrorKind::InvalidInput, what));
+    let flags = (bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32;
+    let mut file = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .custom_flags(flags)
+        .mode(0o640)
+        .open(path)?;
+    let known = file.metadata()?;
+    if !known.is_file() || known.nlink() != 1 {
+        return wrong("not a plain file with one name");
+    }
+    // Text that a stranger chooses must not become a program.
+    if known.mode() & 0o6111 != 0 {
+        return wrong("the file is a program");
+    }
+    let start = Instant::now();
+    while let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
+        if e.kind() != io::ErrorKind::WouldBlock || start.elapsed() > WAIT {
+            return Err(e);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let end = file.metadata()?.len();
+    let written = write(&mut file, sender, message).and_then(|()| file.sync_all());
+    written.inspect_err(|_| {
+        let _ = file.set_len(end);
+    })
+}
+
+fn write(file: &mut File, sender: &[u8], message: &mut Saved) -> io::Result<()> {
     let mut out = BufWriter::new(file);
-    out.write_all(b"From ")?;
-    out.write_all(sender)?;
-    writeln!(out, " {}", crate::now("%a %b %e %H:%M:%S %Y")?)?;
-    out.write_all(&[b"Return-Path: <", sender, b">\n"].concat())?;
+    envelope_line(&mut out, sender)?;
+    out.write_all(&[b"Return-Path: <", known(sender), b">\n"].concat())?;
     let mut text = message.text()?;
     let (mut continued, mut inside) = (false, false);
     while let Some(line) = message::line(&mut text, true, &mut continued, 65536)? {

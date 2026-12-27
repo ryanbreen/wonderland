@@ -138,11 +138,31 @@ Send to the caller too when an alias names the caller, which is always done.
 Each line of /etc/mail/aliases, or of /etc/aliases if that does not exist, has a name, a
 colon, and addresses with commas between them. A line that starts with a blank continues
 the one before, and # starts a comment. An address can be a name that has aliases of its
-own, a name after a backslash, which has none, an address on another host, /dev/null, or
-:include: and the absolute path of a file with more addresses, at most 1 MiB of them.
+own, a name after a backslash, which means the mailbox of that name, an address on another
+host, /dev/null, or :include: and the absolute path of a file with more addresses, at most
+1 MiB of them.
 .PP
-A list that does not exist or is no plain file is reported to the sender, and the other
-members get the message. If the aliases or a list cannot be read for another reason, nobody
+An absolute path names a file that the message is added to, as to a mailbox. A new one has
+the mode 640. The file must be plain, with one link and no permission to execute. A
+vertical bar and a command, in quotation marks if there are blanks, name a program:
+.PP
+.nf
+    tickets: "|/usr/local/bin/ticket \-\-queue mail", /var/log/tickets.mbox
+.fi
+.PP
+/bin/sh starts the command, and the message is its standard input. Its environment has only
+AGENT, PATH, and PWD. Exit status 0 means that it took the message. After 71, 74, 75, and a
+signal the message waits in the queue. Any other status returns the message to the sender,
+with the end of what the program wrote.
+.PP
+The files and programs of /etc/mail/aliases get the rights of the user mail, or else of
+nobody, and start in the folder /. Those of a list that belongs to another user than root
+get the rights of that user, who needs a shell that /etc/shells names. If its group can
+write the list, its files and programs get nothing. Only root can take these rights: when
+another user sends the message, it waits until root runs the queue.
+.PP
+A list that does not exist, is no plain file, or can be written by everybody is reported to
+the sender, and the other members get the message. If the aliases or a list cannot be read for another reason, nobody
 of the alias gets the message, and all of it waits in the queue. Whoever got the message at
 another address of it by then gets no second copy.
 .PP
@@ -152,6 +172,22 @@ took, as they were at that time, and those get no second copy. If one of these a
 could not be read then, it counts as it is later, and the others wait until it can be
 read. When the server answers again, it gets the recipient, and may send a member of two
 aliases a copy for each.
+.SH FORWARDING
+The file .forward in the home folder of a user has addresses as an alias does, with commas
+or line ends between them. They get the messages for the user in place of the mailbox. The
+user's own name stands for the mailbox there, so this keeps a copy, and sends one on:
+.PP
+.nf
+    \eann, ann@example.org
+.fi
+.PP
+Files, programs, and lists have the rights of the user there, and programs start in the home
+folder. A file called .forward.HOST, with the name of this host up to its first period, is
+read in place of .forward. The file counts only if it is a plain file of the user or of root
+that nobody else can write, in a folder that not everybody can write. Otherwise, and when
+it has no address, the message goes to the mailbox. \-n does not leave the file out, and a
+backslash before the recipient does. When somebody else who is not root sends the message,
+it waits until root runs the queue.
 .SH MAILBOXES
 A message is added to /var/mail/NAME in the mbox format, with >From for a line that starts
 with From and a blank. A lock file, NAME.lock, and flock(2) keep other writers out. A lock
@@ -184,11 +220,10 @@ of the original are refused.
 .SH LIMITS
 Refused with an error: the modes \-ba, \-bd, \-bD, \-bh, \-bH, \-bP, \-bs, and \-bt, \-N delay,
 \-qp, \-qG, \-qQ, the options \-c, \-C, \-d, \-D, \-e, \-M, \-p, \-P, \-Q, \-s, \-T, \-U, and
-\-X, and all other names and letters of \-O and \-o. Aliases that name a file or a program
-are refused, with a report to the sender.
+\-X, and all other names and letters of \-O and \-o.
 .PP
 Mail does not go straight to the mail servers of other domains: a relay has to do that. The
-relay is spoken to without encryption and without a password. A .forward file is not read.
+relay is spoken to without encryption and without a password.
 Addresses in the message's own fields get a domain and are otherwise sent as written.
 .PP
 A message waits for at most five days, and then the sender gets it back. A report that
@@ -200,6 +235,9 @@ refused, with a report to the sender.
 Headers may occupy 64 KiB. Header lines hold up to 998 bytes. Body lines split at 998 bytes.
 A bare carriage return ends a line. The envelope accepts 1024 recipients of up to 254 bytes
 each.
+.PP
+An alias called owner-NAME does not get the reports about the list NAME: they go to the
+sender.
 .PP
 While it is sent, the message is in a file without a name in TMPDIR, or /tmp.
 .SH EXIT STATUS

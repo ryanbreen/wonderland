@@ -78,6 +78,10 @@ impl Saved {
         Self::new(true, |out| out.write_all(text))
     }
 
+    pub fn into_file(self) -> File {
+        self.file
+    }
+
     pub fn text(&mut self) -> io::Result<BufReader<&File>> {
         self.file.rewind()?;
         Ok(BufReader::new(&self.file))

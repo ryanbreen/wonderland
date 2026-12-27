@@ -9,8 +9,9 @@ mod options;
 mod queue;
 mod relay;
 mod report;
+mod rights;
 mod saved;
-use address::{Found, Place, Recipient, Site};
+use address::{Found, Place, Recipient, Rights, Site, Stop};
 use message::{addresses, invalid};
 use options::{Mode, Options, Run};
 use queue::{Envelope, Had, Queue};
@@ -151,6 +152,14 @@ struct Service {
     open: RefCell<Option<Relay>>,
 }
 
+/// Where a message goes. The envelope can grow to the size `room`, and `led` is the size that a
+/// note can have about whom a mail server of this host sent it to.
+struct Plan {
+    found: Vec<Stop>,
+    led: usize,
+    room: usize,
+}
+
 /// What became of a message.
 #[derive(Default)]
 struct Outcome {
@@ -262,88 +271,100 @@ impl Service {
     }
 
     /// Whom the recipients lead to, if no mail server of this host takes them. Nobody who
-    /// has the message is among them. The number is the size that the envelope can grow to.
-    fn expand(&self, envelope: &Envelope) -> (Found, usize) {
-        let mut theirs = Vec::new();
+    /// has the message is among them.
+    fn expand(&self, envelope: &Envelope) -> Plan {
+        let mut theirs = Found::default();
         for address in &envelope.had.server {
             let recipient = Recipient::new(address.clone(), false);
             self.site.resolve(&recipient, &mut theirs);
         }
+        let theirs = theirs.stops;
         // While an alias that the server took cannot be read, nobody knows whom it led to,
         // and the others wait.
         let unknown = theirs.iter().find_map(|(to, place)| match place {
             Err(reply) if reply.later() && !to.direct => Some(reply.clone()),
             _ => None,
         });
-        let mut found = Vec::new();
+        let mut found = Found::default();
         let mut led = BTreeSet::new();
         for recipient in &envelope.recipients {
             let recipient = Recipient {
                 direct: recipient.direct || !self.aliases,
                 ..recipient.clone()
             };
-            let mut places = Vec::new();
+            let mut places = Found::default();
             self.site.resolve(&recipient, &mut places);
-            if !recipient.direct {
-                led.extend(places.iter().filter_map(address::person).cloned());
-            }
+            let names = places.stops.iter().filter_map(address::person);
+            led.extend(names.filter(|name| *name != recipient.address));
             match &unknown {
-                Some(reply) if !recipient.direct => found.push((recipient, Err(reply.clone()))),
-                _ if found.is_empty() => found = places,
+                Some(reply) if !recipient.direct => found.add(recipient, Err(reply.clone())),
                 _ => {
-                    for (to, place) in places {
-                        address::add(&mut found, to, place);
+                    for (to, place) in places.stops {
+                        found.add(to, place);
                     }
                 }
             }
         }
-        let theirs = theirs.iter().filter_map(address::person);
-        let known = envelope.had.ours.iter().chain(&envelope.had.led);
-        let had: BTreeSet<_> = known.chain(theirs).collect();
-        found.retain(|(to, place)| {
-            !matches!(place, Ok(Place::Mailbox(_) | Place::Away)) || !had.contains(&to.address)
-        });
-        led.retain(|address| !had.contains(address));
-        let led = led.iter().map(|address| address.len() + 2).sum();
+        let known = envelope.had.ours.iter().chain(&envelope.had.led).cloned();
+        let had: BTreeSet<_> = known
+            .chain(theirs.iter().filter_map(address::person))
+            .collect();
+        let mut found = found.stops;
+        found.retain(|stop| address::known(stop).is_none_or(|name| !had.contains(&name)));
+        led.retain(|name| !had.contains(name));
+        let led = led.iter().map(|name| name.len() + 2).sum();
         let room = envelope.room(&found, led);
         if room as u64 > queue::LIMIT {
             // The queue could not note who of them has the message.
             let reply = Reply::ours(554, "5.5.3 Too many recipients");
             let all = envelope.recipients.iter();
-            let found = all.map(|r| (r.clone(), Err(reply.clone()))).collect();
+            let found: Vec<_> = all.map(|r| (r.clone(), Err(reply.clone()))).collect();
             let room = envelope.room(&found, 0);
-            return (found, room);
+            return Plan {
+                found,
+                led: 0,
+                room,
+            };
         }
-        (found, room)
+        Plan { found, led, room }
     }
 
     /// What to note about the recipients that a mail server of this host took. It goes
     /// through the aliases as they are at that moment, and they can change before the
-    /// others get the message.
-    fn taken(&self, envelope: &Envelope, sent: &[(Recipient, Option<Fate>)]) -> Had {
+    /// others get the message. `most` is the size that the names of all of them may have.
+    fn taken(&self, envelope: &Envelope, sent: &[(Recipient, Option<Fate>)], most: usize) -> Had {
         let mut had = Had::default();
         for (recipient, _) in sent {
-            let mut led = Vec::new();
+            let mut led = Found::default();
             self.site.resolve(recipient, &mut led);
-            let waits = |(to, place): &(Recipient, Result<Place, Reply>)| {
+            let waits = |(to, place): &address::Stop| {
                 !to.direct && matches!(place, Err(reply) if reply.later())
             };
-            if led.iter().any(waits) {
+            if led.stops.iter().any(waits) {
                 had.server.push(recipient.address.clone());
             } else {
-                had.led
-                    .extend(led.iter().filter_map(address::person).cloned());
+                had.led.extend(led.stops.iter().filter_map(address::person));
             }
         }
         had.led.sort();
         had.led.dedup();
         // One note about each of them is enough.
         let known: BTreeSet<_> = envelope.had.ours.iter().chain(&envelope.had.led).collect();
-        had.led.retain(|address| !known.contains(address));
+        had.led.retain(|name| !known.contains(name));
+        let own: BTreeSet<_> = sent.iter().map(|(r, _)| &r.address).collect();
+        let new = had.led.iter().filter(|name| !own.contains(name));
+        if new.map(|name| name.len() + 2).sum::<usize>() > most {
+            // The aliases lead to more than there is room for. A note about each recipient
+            // always fits, because it takes the place of the recipient.
+            let (direct, other): (Vec<_>, Vec<_>) = sent.iter().partition(|(r, _)| r.direct);
+            let address = |(r, _): &(Recipient, Option<Fate>)| r.address.clone();
+            had.led = direct.into_iter().map(address).collect();
+            had.server = other.into_iter().map(address).collect();
+        }
         had
     }
 
-    fn deliver(&self, envelope: &Envelope, found: Found, message: &mut Saved) -> Outcome {
+    fn deliver(&self, envelope: &Envelope, plan: Plan, message: &mut Saved) -> Outcome {
         let mut outcome = Outcome::default();
         let mut closed = None;
         // A mail server would send the message again to those who have it, and does not
@@ -356,7 +377,7 @@ impl Service {
                 Ok(relay) => {
                     self.relay(relay, envelope, to, message, &mut outcome);
                     if !outcome.refused.is_empty() {
-                        outcome.had = self.taken(envelope, &outcome.sent);
+                        outcome.had = self.taken(envelope, &outcome.sent, plan.led);
                     }
                     return outcome;
                 }
@@ -365,24 +386,50 @@ impl Service {
         }
         // Without a mail server of this host, its mailboxes are ours to fill.
         let (mut away, mut nowhere) = (Vec::new(), Vec::new());
-        for (recipient, place) in found {
-            match place {
+        for stop in plan.found {
+            let name = address::person(&stop);
+            let (recipient, place) = stop;
+            let sender = &envelope.sender;
+            let done = match place {
+                Err(reply) => Err(reply),
+                Ok(Place::Away) => {
+                    away.push(recipient);
+                    continue;
+                }
+                Ok(Place::Nowhere) => {
+                    nowhere.push((recipient, Some(Fate::Delivered)));
+                    continue;
+                }
+                Ok(Place::Mailbox(account)) => {
+                    match self.mailbox(&account, recipient.last, envelope, message) {
+                        Err(local::Trouble::Denied(_)) if closed.is_none() => {
+                            away.push(recipient);
+                            continue;
+                        }
+                        Err(local::Trouble::Denied(reply) | local::Trouble::Other(reply)) => {
+                            Err(reply)
+                        }
+                        Ok(()) => Ok(()),
+                    }
+                }
+                Ok(Place::File(path, Rights { user, .. })) => {
+                    rights::append(&user, &path, sender, message)
+                }
+                Ok(Place::Program(command, Rights { user, folder })) => {
+                    rights::run(&user, &command, &folder, sender, message)
+                }
+            };
+            match done {
+                Ok(()) => {
+                    self.talk(std::slice::from_ref(&recipient), "Sent");
+                    outcome.had.ours.extend(name);
+                    outcome.sent.push((recipient, Some(Fate::Delivered)));
+                }
                 Err(reply) => outcome.refused.push((recipient, reply)),
-                Ok(Place::Away) => away.push(recipient),
-                Ok(Place::Nowhere) => nowhere.push((recipient, Some(Fate::Delivered))),
-                Ok(Place::Mailbox(name)) => match self.mailbox(&name, envelope, message) {
-                    Ok(()) => {
-                        self.talk(std::slice::from_ref(&recipient), "Sent");
-                        outcome.sent.push((recipient, Some(Fate::Delivered)));
-                    }
-                    Err(local::Trouble::Denied(_)) if closed.is_none() => away.push(recipient),
-                    Err(local::Trouble::Denied(reply) | local::Trouble::Other(reply)) => {
-                        outcome.refused.push((recipient, reply));
-                    }
-                },
             }
         }
         if !away.is_empty() {
+            let before = outcome.sent.len();
             match closed.map_or_else(|| self.connect(&away), Err) {
                 Ok(relay) => self.relay(relay, envelope, away, message, &mut outcome),
                 Err(reply) => {
@@ -390,12 +437,12 @@ impl Service {
                     outcome.refused.extend(refused);
                 }
             }
+            let sent = outcome.sent[before..].iter();
+            outcome
+                .had
+                .ours
+                .extend(sent.map(|(r, _)| r.address.clone()));
         }
-        outcome.had.ours = outcome
-            .sent
-            .iter()
-            .map(|(r, _)| r.address.clone())
-            .collect();
         nowhere.retain(|one| !outcome.had.ours.contains(&one.0.address));
         outcome.sent.append(&mut nowhere);
         outcome
@@ -411,9 +458,14 @@ impl Service {
     fn mailbox(
         &self,
         name: &[u8],
+        last: bool,
         envelope: &Envelope,
         message: &mut Saved,
     ) -> Result<(), local::Trouble> {
+        // A group can write the mailboxes of others, and does not see where they want it.
+        if !last {
+            rights::unforwarded(name, &self.site.host).map_err(local::Trouble::Denied)?;
+        }
         let gone = || local::Trouble::Other(Reply::ours(451, "4.3.0 the account is gone"));
         let uid = bu_sys::acl::user_id(name).ok_or_else(gone)?;
         let account = bu_sys::identity::session::account_by_uid(Path::new("/"), uid);
@@ -432,8 +484,8 @@ impl Service {
 
     /// Try to deliver, and keep the message for those who can still get it later. What is
     /// left are the recipients that do not get it, and whether some of them wait.
-    fn attempt(&self, envelope: &Envelope, found: Found, message: &mut Saved) -> Settled {
-        let outcome = self.deliver(envelope, found, message);
+    fn attempt(&self, envelope: &Envelope, plan: Plan, message: &mut Saved) -> Settled {
+        let outcome = self.deliver(envelope, plan, message);
         for (recipient, _) in &outcome.sent {
             self.log(&envelope.id, &recipient.address, "Sent");
         }
@@ -506,11 +558,11 @@ impl Service {
             reason: String::new(),
         };
         loop {
-            let settled = self.attempt(&own, self.expand(&own).0, &mut text);
+            let settled = self.attempt(&own, self.expand(&own), &mut text);
             // An alias can lead to several people, and one of them is enough.
             let mut told = !settled.sent.is_empty();
             if !settled.later.is_empty() {
-                own.wait_for(&settled.later, &settled.had);
+                own.wait_for(&self.site, &settled.later, settled.noted());
                 told |= self.queue.keep(&own, &mut text).is_ok();
             }
             if told {
@@ -731,11 +783,11 @@ impl Service {
                 ..Settled::default()
             }
         } else {
-            self.attempt(&envelope, self.expand(&envelope).0, &mut message)
+            self.attempt(&envelope, self.expand(&envelope), &mut message)
         };
         if !settled.later.is_empty() {
             let mut waiting = envelope.clone();
-            waiting.wait_for(&settled.later, &settled.had);
+            waiting.wait_for(&self.site, &settled.later, settled.noted());
             if self.queue.keep(&waiting, &mut message).is_err() {
                 // The caller hears that nobody keeps the message for these.
                 settled.never.append(&mut settled.later);
@@ -810,16 +862,16 @@ impl Service {
 
     fn again(&self, envelope: Envelope, mut message: Saved) -> io::Result<()> {
         // The queue has to know who got the message, or they would get it again.
-        let (found, room) = self.expand(&envelope);
-        let room = self.queue.reserve(&envelope, room)?;
-        let settled = self.attempt(&envelope, found, &mut message);
+        let plan = self.expand(&envelope);
+        let room = self.queue.reserve(&envelope, plan.room)?;
+        let settled = self.attempt(&envelope, plan, &mut message);
         let left = [&settled.later[..], &settled.never].concat();
         if left.is_empty() {
             self.queue.remove(&envelope.id)?;
             return self.tell(&envelope, &mut message, &settled).map(drop);
         }
         let mut waiting = envelope.clone();
-        waiting.wait_for(&left, &settled.had);
+        waiting.wait_for(&self.site, &left, settled.had.clone());
         self.queue.replace(room, &waiting)?;
         let told = self.tell(&envelope, &mut message, &settled)?;
         if told == Told::Nobody && envelope.old() {
@@ -834,7 +886,7 @@ impl Service {
         if settled.later.is_empty() {
             return self.queue.remove(&envelope.id);
         }
-        waiting.wait_for(&settled.later, &Had::default());
+        waiting.wait_for(&self.site, &settled.later, settled.noted());
         self.queue.write(&waiting)
     }
 
@@ -907,9 +959,10 @@ impl Service {
                 status = 64;
                 continue;
             }
-            let mut found = Vec::new();
+            let mut found = Found::default();
             let recipient = Recipient::new(address.clone(), !self.aliases);
             self.site.resolve(&recipient, &mut found);
+            let found = found.stops;
             // A name that leads to itself is shown as it was given.
             let one = found.len() == 1;
             for (recipient, place) in found {
@@ -931,6 +984,16 @@ impl Service {
                     }
                     Ok(Place::Nowhere) => {
                         bu_sys::println!("/dev/null... deliverable: mailer *file*, user /dev/null");
+                    }
+                    Ok(Place::File(path, _)) => {
+                        let path = shown(&path);
+                        bu_sys::println!("{path}... deliverable: mailer *file*, user {path}");
+                    }
+                    Ok(Place::Program(command, _)) => {
+                        let command = shown(&command);
+                        bu_sys::println!(
+                            "\"|{command}\"... deliverable: mailer prog, user \"|{command}\""
+                        );
                     }
                     Ok(Place::Away) => bu_sys::println!(
                         "{name}... deliverable: mailer relay, host {}, user {name}",
@@ -959,6 +1022,17 @@ struct Settled {
     later: Vec<(Recipient, Reply)>,
     never: Vec<(Recipient, Reply)>,
 }
+impl Settled {
+    /// Who has the message. When a list that waits leads to them again, those who get none
+    /// count too, because the sender hears of them only once.
+    fn noted(&self) -> Had {
+        let mut had = self.had.clone();
+        if self.later.iter().any(|(r, _)| r.source.is_some()) {
+            had.ours.extend(self.never.iter().map(|(r, _)| r.told()));
+        }
+        had
+    }
+}
 
 /// Whether somebody has a report, or keeps it.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -976,13 +1050,27 @@ impl Envelope {
     }
 
     /// Keep it for these, while others have had it.
-    fn wait_for(&mut self, later: &[(Recipient, Reply)], had: &Had) {
-        self.recipients = later.iter().map(|(r, _)| r.clone()).collect();
-        self.had.ours.extend_from_slice(&had.ours);
-        self.had.server.extend_from_slice(&had.server);
-        self.had.led.extend_from_slice(&had.led);
-        // Only an alias leads to somebody who has it.
-        if self.recipients.iter().all(|r| r.direct) {
+    fn wait_for(&mut self, site: &Site, later: &[(Recipient, Reply)], had: Had) {
+        self.recipients.clear();
+        for (recipient, _) in later {
+            // Several who wait can have one alias or one .forward file to thank for it.
+            let known = recipient.source.is_some();
+            if !known || !self.recipients.contains(recipient.waiting()) {
+                self.recipients.push(recipient.waiting().clone());
+            }
+        }
+        self.had.ours.extend(had.ours);
+        self.had.server.extend(had.server);
+        self.had.led.extend(had.led);
+        for names in [&mut self.had.ours, &mut self.had.server, &mut self.had.led] {
+            names.sort();
+            names.dedup();
+        }
+        // Only an alias or a .forward file leads to somebody who has it.
+        let leads = |r: &Recipient| {
+            r.failed.is_none() && !r.last && (!r.direct || site.local(&r.address).is_some())
+        };
+        if !self.recipients.iter().any(leads) {
             self.had = Had::default();
         }
         self.reason = later
