@@ -83,7 +83,7 @@ fn ratio(size: u64, plain: u64, overhead: u64) -> String {
     };
     format!(
         "{}{}.{:01}",
-        if tenths < 0 { "-" } else { "" },
+        if saved < 0 && plain != 0 { "-" } else { "" },
         tenths.abs() / 10,
         tenths.abs() % 10
     )
@@ -880,7 +880,7 @@ pub fn run_with_args(
         }
     }
     let t = &state.totals;
-    if several && t.files > 0 && !state.opts.quiet && !state.broken {
+    if several && t.plain > 0 && !state.opts.quiet && !state.broken {
         if state.opts.verbose {
             let _ = bu_sys::Stdout.write_all(b"                            ");
         }

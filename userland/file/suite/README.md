@@ -25,7 +25,8 @@ These rows are manual:
 - `own-more`. The reference calls an Office file that `zip -r` packed again, or one with the
   sizes of ZIP64, a plain ZIP file, and a ZIP64 file that holds only `word/notes.txt` a Word document. It shows
   the bytes behind the first name in an IPA file as the name of the program. It does not look for a language in
-  the lines of EBCDIC text.
+  the lines of EBCDIC text. It calls assembly that starts with `.include` a BSD makefile, and shows one byte of
+  each Chinese character in the name of a font.
 - `own-uncompress-text`. The reference takes text that starts with `HKG`, `x^2`, or `BZh`
   for damaged zlib or bzip2 data.
 - `uncompress-compress`. The reference gives the answer for a `.Z` file twice.

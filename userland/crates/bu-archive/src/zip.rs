@@ -20,7 +20,7 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{self, IsTerminal, Read, Result, Seek, Write},
-    os::unix::ffi::OsStringExt,
+    os::{fd::AsFd, unix::ffi::OsStringExt},
     process::ExitCode,
     sync::OnceLock,
 };
@@ -38,9 +38,15 @@ impl std::fmt::Display for Exit {
 }
 impl std::error::Error for Exit {}
 
+/// No more fits where the output goes.
+fn is_full(err: &io::Error) -> bool {
+    use io::ErrorKind::{FileTooLarge, QuotaExceeded, StorageFull};
+    matches!(err.kind(), FileTooLarge | QuotaExceeded | StorageFull)
+}
+
 /// Write `lines` to `out` and end the command with `status`.
-fn fail(mut out: impl Write, lines: &[&[u8]], status: u8) -> io::Error {
-    let text = lines.concat();
+fn fail(mut out: impl Write + AsFd, lines: &[&[u8]], status: u8) -> io::Error {
+    let text = harmless(lines.concat(), out.as_fd().is_terminal());
     // The status stands also when nobody can read why.
     let _ = out.write_all(&text).and_then(|()| out.flush());
     io::Error::other(Exit(status))
@@ -183,6 +189,16 @@ fn remark(text: &[u8], terminal: bool) -> Vec<u8> {
         out.extend_from_slice(end);
     }
     out
+}
+
+/// Text of ours with names in it that others chose. A terminal gets the lines, and an escape
+/// for each other control character.
+fn harmless(text: Vec<u8>, terminal: bool) -> Vec<u8> {
+    if terminal {
+        remark(&text, true)
+    } else {
+        text
+    }
 }
 
 #[test]

@@ -370,6 +370,10 @@ pub(super) fn run(args: impl Iterator<Item = Vec<u8>>) -> Result<u8> {
         _ => first(io::stdin().lock(), out, password),
     }
     .map(|()| 0)
+    .map_err(|err| match is_full(&err) {
+        true => stop("out of space on stdout", 9),
+        false => err,
+    })
 }
 
 /// A member that zip wrote to a pipe has a descriptor with sizes of 64 bits.

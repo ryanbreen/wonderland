@@ -173,8 +173,7 @@ fn unopened(name: &[u8]) -> Error {
 }
 /// Say that an archive has no such member. The script goes on.
 fn missing(name: &[u8]) -> io::Result<()> {
-    let text = [b"No entry ", name, b" in archive.\n"].concat();
-    bu_sys::messages().lock().write_all(&text)
+    super::tell(&[b"No entry ", name, b" in archive."].concat())
 }
 
 impl Options {
@@ -258,8 +257,7 @@ impl Options {
                     match File::create(OsStr::from_bytes(&to)) {
                         Ok(file) => out = Box::new(file),
                         Err(_) => {
-                            let text = [&b"Can't open file "[..], &to, b"\n"].concat();
-                            bu_sys::messages().lock().write_all(&text)?;
+                            super::tell(&[&b"Can't open file "[..], &to].concat())?;
                         }
                     }
                 }

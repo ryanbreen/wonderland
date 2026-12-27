@@ -36,8 +36,8 @@ Print the usual file name extensions, with a slash between them. Print ??? for
 a format that has none here.
 .TP
 .B \-\-apple
-Print the creator and type codes of classic Mac OS. Only GIF and JPEG have them
-here. Print UNKNUNKN for the rest.
+Print the creator and type codes of classic Mac OS, for the pictures, fonts, documents,
+and archives that have them here. Print UNKNUNKN for the rest.
 .TP
 .B \-k, \-\-keep\-going
 Print every answer that holds, not only the first.
@@ -162,8 +162,8 @@ Each format is recognized from its published specification:
 System V Application Binary Interface, with the processor supplements for Arm,
 Power, and RISC-V
 .TP
-.B PE and COFF
-Microsoft, PE Format
+.B PE, COFF, and NE
+Microsoft, PE Format, and Executable-File Header Format, with the marks of Wine
 .TP
 .B Mach-O
 Apple, OS X ABI Mach-O File Format Reference
@@ -212,7 +212,7 @@ JAR, APK, IPA, XPI, wheel, NuGet, and others that name themselves
 .B Pictures
 TIFF and camera raw, BMP, icons, WebP, JPEG 2000, JPEG XL, HEIF, AVIF, Photoshop,
 GIMP, DjVu, OpenEXR, Radiance, DDS, KTX, QOI, FITS, DICOM, DPX, Netpbm, PCX, TGA,
-SGI, Sun raster, XWD, XBM, XPM, SVG, metafiles, and others
+SGI, Sun raster, XWD, XBM, XPM, SVG, metafiles, ICC color profiles, and others
 .TP
 .B Video
 MP4 and QuickTime, Matroska and WebM, AVI, MPEG, Ogg, Flash, ASF, IVF, NUT, MXF, DV,
@@ -224,7 +224,7 @@ CAF, MIDI, trackers, and others
 .TP
 .B Archives and packages
 7z, RAR, ar, deb, RPM, CAB, WIM, xar, ARJ, LHA, ARC, ACE, CRX, git packs, indexes,
-and bundles, StuffIt, lz4, lzip, LZMA, lzop, compress, zlib, Snappy, and others
+and bundles, StuffIt, lz4, lzip, LZMA, LZFSE, lzop, compress, zlib, Snappy, WARC, phar, and others
 .TP
 .B Databases and tables
 SQLite, MySQL, Berkeley DB, GDBM, HDF, NetCDF, Matlab, NumPy, Avro, Parquet, ORC, property
@@ -232,19 +232,23 @@ lists, pcap and pcapng, gettext catalogs, files of a locale, terminfo entries, t
 .TP
 .B Compiled programs
 Java classes, Python byte code, Lua, WebAssembly, LLVM bitcode, Android DEX, Erlang,
-and others
+debugging symbols of Microsoft's compilers, type libraries, AppleScript, and others
 .TP
 .B Fonts
-OpenType, TrueType, WOFF, Type 1, PCF, and PSF
+OpenType, TrueType, collections of them, WOFF, EOT, Type 1, PCF, and PSF
 .TP
 .B Disk images and file systems
 ISO 9660, UDF, FAT, NTFS, partition tables of a master boot record, ext2 to ext4, XFS, Btrfs, F2FS, EROFS,
 SquashFS, cramfs, romfs, Minix, JFFS2, UBI, JFS, ReiserFS, UFS, HFS, HFS+, APFS, swap, LUKS, LVM, RAID,
 QCOW, VMDK, VDI, VHD, and VHDX
 .TP
+.B Files of systems and libraries
+Bills of materials, keychains, and typed streams of macOS, translations of Qt, type
+libraries of GObject introspection, OpenFst data, and scenes of USD
+.TP
 .B Keys
-OpenPGP keys, signatures, and messages, X.509 certificates and requests, PEM, OpenSSH,
-and GnuPG key boxes
+OpenPGP keys, signatures, and messages, X.509 certificates and requests, PKCS #7 signed data,
+PEM, OpenSSH, and GnuPG key boxes
 .TP
 .B #! scripts
 execve(2), with names for common shells, awk, Lua, Node.js, Perl, PHP, Python,
@@ -254,7 +258,8 @@ Ruby, and Tcl/Tk
 JSON, CSV, XML, HTML, SGML, SVG, PHP, mail, news, diffs, commits and trees of git, shell archives, C, C++, Objective-C, Java,
 JavaScript, Python, Perl, Ruby, Pascal, Fortran, Lisp, Tcl, shell, awk, M4, Makefiles,
 assembler, TeX, LaTeX, Texinfo, BibTeX, troff, PostScript, DOS batch files, INF files,
-gettext sources, calendars, contacts, subtitles, uuencoded files, and others. A
+gettext sources, calendars, contacts, subtitles, uuencoded files, printer descriptions,
+affix files of Hunspell, manifests of JAR files, tests of PHP, and others. A
 language is told by lines that its grammar has and prose does not, so a short piece
 can stay plain text.
 .TP
@@ -273,7 +278,9 @@ another reason, if a pattern is wrong, or if the arguments are wrong.
 .SH NOTES
 Every format that is not known is called data, or text if it is made of characters.
 Among them are SIMH tapes, fax pages, Lotus Word Pro and WinHelp files, ZFS, Zoo archives,
-and gcov and perf data.
+gcov and perf data, resource forks and DiskCopy images of old Macs, programs of OS/2 2.0,
+precompiled headers of GCC, the cache files of locales and gconv, and compiled databases
+of patterns.
 .PP
 Text that starts with commit, tree, or blob is an object of git only if a name of
 at least four hexadecimal digits comes next, so that a note such as "commit all
