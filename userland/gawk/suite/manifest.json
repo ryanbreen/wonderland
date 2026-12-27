@@ -799,6 +799,9 @@
     {"id": "begin-file-record", "argv": ["BEGINFILE { print \"[\" $0 \"]\", NF } ENDFILE { print $0 } END { print }", "a", "b"], "source": "gnu", "fixture": "files"},
     {"id": "function-table-missing", "argv": ["BEGIN { print FUNCTAB[\"length\"]; print FUNCTAB[\"none\"] }"], "source": "gnu"},
     {"id": "include-error", "argv": ["-f", "first.awk"], "source": "gnu", "fixture": "lint"},
-    {"id": "time-library", "argv": ["@load \"time\"\nBEGIN { print sleep(0) }"], "source": "gnu"}
+    {"id": "time-library", "argv": ["@load \"time\"\nBEGIN { print sleep(0) }"], "source": "gnu"},
+    {"id": "include-twice-error", "argv": ["-f", "twice.awk", "-f", "third.awk"], "source": "gnu", "fixture": "lint"},
+    {"id": "lint-old-file-rules", "argv": ["-t", "END { print 1 } BEGINFILE { print 2 }", "/dev/null"], "source": "gnu"},
+    {"id": "lint-shift-negative", "argv": ["-M", "--lint", "BEGIN { print lshift(-1, 2.5) }"], "source": "gnu"}
   ]
 }

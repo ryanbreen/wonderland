@@ -34,6 +34,16 @@
       "path": "third.awk",
       "kind": "file",
       "text": "BEGIN { print (}\n"
+    },
+    {
+      "path": "twice.awk",
+      "kind": "file",
+      "text": "@include \"once.awk\"\n@include \"once.awk\"\n"
+    },
+    {
+      "path": "once.awk",
+      "kind": "file",
+      "text": "function g() { return 1 }\n"
     }
   ]
 }

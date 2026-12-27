@@ -1779,7 +1779,7 @@ impl<'a> Parser<'a> {
                         return Err(format!("{} {ACTION}", self.action));
                     }
                 }
-                if self.cfg.lint == Lint::Old && !self.action.is_empty() {
+                if self.cfg.lint == Lint::Old && matches!(self.action, "BEGIN" | "END") {
                     let same = if self.action == "BEGIN" {
                         Pattern::Begin
                     } else {

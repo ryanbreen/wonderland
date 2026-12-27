@@ -521,7 +521,10 @@ impl Sources {
                     self.load(&name, &gawk, &format!("{next}: "))
                 } else {
                     self.from = (file > 0).then_some(place);
-                    self.library(OsStr::from_bytes(&name), depth + 1)
+                    let read = self.library(OsStr::from_bytes(&name), depth + 1);
+                    // One that is loaded already was not read.
+                    self.from = None;
+                    read
                 };
                 read.map_err(|e| {
                     let at = format!("{}: error: ", self.place(file, place.1));

@@ -175,8 +175,14 @@ impl Vm {
             }
             Builtin::Atan2 => two(numberless, "numeric"),
             Builtin::Lshift | Builtin::Rshift if self.exact.is_none() => two(numberless, "numeric"),
-            Builtin::Lshift | Builtin::Rshift => (0..args.len())
-                .try_for_each(|i| self.whole_argument(&word, i, &args[i]).map(|_| ())),
+            Builtin::Lshift | Builtin::Rshift => {
+                for (i, v) in args.iter().enumerate() {
+                    if !self.whole_argument(&word, i, v)? {
+                        break;
+                    }
+                }
+                Ok(())
+            }
             // These take the last one first.
             Builtin::And | Builtin::Or | Builtin::Xor => {
                 for i in (0..args.len()).rev() {
