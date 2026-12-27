@@ -2,13 +2,14 @@
 //! the public keys that it finds for one.
 use crate::{
     file::{Config, Connection},
-    grant::{self, Grant},
+    grant::Grant,
     keys::{encode, fingerprint, rsa_bits},
     patterns,
 };
 use bu_ssh::{
     certificate::{plain, Certificate},
     config::shown,
+    granted,
     key::{self, lines},
     revoked,
     wire::Fields,
@@ -142,7 +143,7 @@ fn granted(line: &[u8]) -> Option<(Vec<u8>, Grant)> {
     if let Some(key) = key::line(line) {
         return Some((key, Grant::default()));
     }
-    let (options, rest) = grant::split(line);
+    let (options, rest) = granted::split(line);
     Some((key::line(rest)?, Grant::read(options)?))
 }
 

@@ -1,6 +1,6 @@
 .TH SSH-KEYGEN 1 "December 2026" "Wonderland"
 .SH NAME
-ssh-keygen \- make, show, change, convert, and certify keys for SSH
+ssh-keygen \- make, show, change, convert, and certify keys for SSH, and sign files
 .SH SYNOPSIS
 .B ssh\-keygen
 .RB [ \-q ]
@@ -68,6 +68,15 @@ ssh-keygen \- make, show, change, convert, and certify keys for SSH
 .RB [ \-g ]
 .RB [ "\-O hashalg=" HASH ]
 .RB [ \-f " FILE" ]
+.br
+.BI "ssh\-keygen \-Y " TASK
+.RB [ \-O " OPTION" ]
+.RB [ \-f " FILE" ]
+.RB [ \-n " USE" ]
+.RB [ \-I " NAME" ]
+.RB [ \-s " SIGNATURE" ]
+.RB [ \-r " FILE" ]
+.RI [ FILE ...]
 .SH DESCRIPTION
 A key for ssh(1) is a pair of files. The private key, such as ~/.ssh/id_ed25519, stays with you. The public one has the
 same name with .pub at its end, and you add its line to ~/.ssh/authorized_keys on each server that you want to log in to.
@@ -80,7 +89,7 @@ input cannot be read, nothing is saved. Only a new key can do without one: it ge
 The private key gets the mode 0600, and the folder ~/.ssh the mode 0700. When the file is there already, ssh\-keygen asks before it
 writes over it, also with \-q. A file that another program puts there after that look stays, and ssh\-keygen ends with an error.
 .PP
-The other options look at a key that is there, change it, or look after files of known hosts.
+The other options look at a key that is there, change it, sign with it, or look after files of known hosts.
 .SH OPTIONS
 .SS New keys
 .TP
@@ -228,6 +237,39 @@ How a key of RSA signs: rsa\-sha2\-512, which is usual, or rsa\-sha2\-256.
 .TP
 .B \-L
 Print what is in each certificate of a file, or of the standard input for \-f \-. A certificate whose signature is wrong is not shown.
+.SS Signatures of files
+A signature shows who made a file, and that nobody changed it since. The key can be any one of these, also with a certificate, and git
+uses them when gpg.format is ssh. Each signature is for one use, which \-n names: one that was made for file is no good for git.
+.TP
+.BI "\-Y sign \-f " KEY " \-n " USE " \fR[\fPFILE\fR...]\fP"
+Sign each FILE, and put the signature into FILE.sig. Without a FILE, or with \-, sign the standard input, and print the signature. KEY is a private key, or a
+public key or a certificate. Then its private half is in your agent (see ssh\-agent(1)), or in the file with the same name without .pub or \-cert.pub. With \-U, it
+has to be in the agent. ssh\-keygen asks before it writes over a signature.
+.TP
+.BI "\-Y verify \-f " SIGNERS " \-I " NAME " \-n " USE " \-s " SIGNATURE
+Check the signature of the standard input, and that the key belongs to NAME by the file SIGNERS, which ALLOWED SIGNERS describes. The status is 0 only when all
+of this is right. With \-q, only the status tells.
+.TP
+.BI "\-Y check\-novalidate \-n " USE " \-s " SIGNATURE
+Check the signature alone. This does not tell who made it: compare the fingerprint that it prints.
+.TP
+.BI "\-Y find\-principals \-f " SIGNERS " \-s " SIGNATURE
+Print the names in SIGNERS that the key of the signature may sign for. This does not check the signature.
+.TP
+.BI "\-Y match\-principals \-f " SIGNERS " \-I " NAME
+Print the names of each line in SIGNERS that is about NAME.
+.TP
+.BI "\-O hashalg=" HASH
+With sign: hash the file with sha512, which is usual, or sha256.
+.TP
+.BI "\-O verify\-time=" TIME
+Check the times in SIGNERS and in certificates for this time, and not for now: YYYYMMDD, YYYYMMDDHHMM, or YYYYMMDDHHMMSS, with a Z at the end for UTC.
+.TP
+.B \-O print\-pubkey
+Print the public key of the signer too, for verify and check\-novalidate.
+.TP
+.BI \-r " FILE"
+With verify: refuse the keys in FILE, which has a public key on each line, or is a list of revoked keys in OpenSSH's form (KRL).
 .SS Known hosts
 These take ~/.ssh/known_hosts, or the file of \-f.
 .TP
@@ -258,10 +300,32 @@ OpenSSH's own form needs one more program for a passphrase: bcrypt\-pbkdf, from 
 secret that locks the key out of the passphrase. ssh\-keygen looks for it in the folders of PATH, as ssh(1) does. Without it, ssh\-keygen
 says so and ends with an error, and never writes the key without its lock. A key of ecdsa or rsa can have the form of
 PKCS8 instead, which needs no other program.
+.SH ALLOWED SIGNERS
+The file for \-Y has a line for each key. Empty lines, and lines that begin with #, do not count. A line has these parts, with blanks between them:
+.IP \(bu 2
+the names that the key may sign for, such as una@example.com, with commas between them. In a name, * stands for any text, and ? for one character. A
+name with ! in front is left out;
+.IP \(bu 2
+options, if any, with commas between them;
+.IP \(bu 2
+the public key, as it is in a .pub file.
+.PP
+The options are these:
+.TP
+.B cert\-authority
+The key is that of an authority. It does not sign itself, but whoever has a certificate of it can, for the names that are both in the
+certificate and in this line.
+.TP
+.BI namespaces=\(dq USES \(dq
+Take the key only for these uses. The list can have * and !, as the names can.
+.TP
+.BI valid\-after=\(dq TIME "\(dq, " valid\-before=\(dq TIME \(dq
+Take the key only from this time on, or until this time.
 .SH EXIT STATUS
 0 when all went well. 1 when it could not be done, \-F found nothing, or an option does not exist. 1 also when \-L found no
 certificate. 255 for an option that is not
-supported or has a wrong value, and for a key that cannot be read.
+supported or has a wrong value, for a key that cannot be read, and for a signature that is not good. For \-Y match\-principals, the original has numbers of its own, which are the same here:
+210 when no line is about NAME, 232 when the file cannot be read, and 246 or 252 for a line that is wrong.
 .SH ENVIRONMENT
 .TP
 .BR SSH_ASKPASS ", " SSH_ASKPASS_REQUIRE
@@ -315,18 +379,34 @@ ssh\-keygen \-s ca \-I una@laptop \-n una \-V +1w id_ed25519.pub
 ssh\-keygen \-L \-f id_ed25519\-cert.pub
 ssh\-keygen \-s ca \-I web \-h \-n web.example.com ssh_host_ed25519_key.pub
 .EE
+.PP
+Sign a file, and check it on another computer, whose file of signers has the public key.
+.EX
+ssh\-keygen \-Y sign \-f ~/.ssh/id_ed25519 \-n file notes.txt
+echo "una@example.com $(cat id_ed25519.pub)" >>signers
+ssh\-keygen \-Y verify \-f signers \-I una@example.com \-n file \-s notes.txt.sig <notes.txt
+.EE
+.PP
+Let git sign each commit, and check the signatures.
+.EX
+git config gpg.format ssh
+git config user.signingkey ~/.ssh/id_ed25519.pub
+git config gpg.ssh.allowedSignersFile ~/.ssh/signers
+git commit \-S \-m 'Say more'
+git log \-\-show\-signature
+.EE
 .SH LIMITS
 This is missing. Each of these options ends ssh\-keygen with an error that says so.
 .IP \(bu 2
 Lists of revoked keys (\-k, \-u, and \-Q).
 .IP \(bu 2
-Signatures of files (\-Y).
-.IP \(bu 2
 Primes for a key exchange (\-M).
 .IP \(bu 2
 Keys in hardware: security keys (ed25519\-sk, ecdsa\-sk, \-K, and \-w), and tokens and smart cards (\-D).
 .IP \(bu 2
-\-O without \-r or \-s, and \-U without \-s.
+\-O without \-r, \-s, or \-Y, and \-U without \-s or \-Y sign.
+.IP \(bu 2
+Signatures of files by security keys. \-Y does not check them either.
 .IP \(bu 2
 Certificates that are signed with SHA-1 (\-t ssh\-rsa). \-L does not show them either, and nor does it show those of security keys.
 .PP
@@ -358,8 +438,22 @@ A locked file of PKCS8 takes 100,000 rounds of PBKDF2 and AES-256, and not 2,048
 \-R and \-H wait for an ssh of Wonderland that is changing the file, and end with an error when another program has changed it in the
 meantime. The original writes over that change. Other programs do not wait for ssh\-keygen: see ssh(1).
 .IP \(bu 2
+\-Y verify refuses a signer whose certificate has a critical option that ssh\-keygen does not know, as draft\-ietf\-sshm\-cert asks, or whose certificate the authority did not sign. The original takes the first kind.
+.IP \(bu 2
+\-Y sign makes no use of \-t: a key of RSA signs with the hash of \-O hashalg. The original ignores \-t there too.
+.IP \(bu 2
+\-Y sign asks before it writes over a FILE.sig that is a link to nothing.
+.IP \(bu 2
+\-Y sign takes a locked key of PEM or PKCS8 without its .pub file. The original ends with an error.
+.IP \(bu 2
+\-Y find\-principals leaves out a name of a certificate that the line takes out with !, as \-Y verify does. The original prints it.
+.IP \(bu 2
+\-Y prints control characters in names as octal numbers, and tells why the list of \-r cannot be read. The original refuses the signer then without a word.
+.IP \(bu 2
 A file of PEM or PKCS8 that cannot be read has an "invalid format" where the original names its library of ciphers.
 .SH SECURITY
 This program has had no outside audit. Do not rely on it to protect secrets.
 .SH SEE ALSO
-ssh(1), ssh\-add(1), ssh\-agent(1), sshd(8)
+ssh(1), ssh\-add(1), ssh\-agent(1), ssh\-copy\-id(1), ssh\-keyscan(1), git(1), sshd(8)
+.PP
+The form of the signatures is that of draft\-josefsson\-sshsig\-format.

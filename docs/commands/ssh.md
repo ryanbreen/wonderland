@@ -369,6 +369,6 @@ Each ssh of Wonderland waits for the others before it changes the file, if the f
 
 ## Related
 
-[curl(1)](curl.md), [ftp(1)](ftp.md), [ssh-add(1)](ssh-add.md), [ssh-agent(1)](ssh-agent.md), [ssh-keygen(1)](ssh-keygen.md), [telnet(1)](telnet.md), [ssh\_config(5)](ssh_config.5.md), [sshd(8)](sshd.md)
+[curl(1)](curl.md), [ftp(1)](ftp.md), [ssh-add(1)](ssh-add.md), [ssh-agent(1)](ssh-agent.md), [ssh-copy-id(1)](ssh-copy-id.md), [ssh-keygen(1)](ssh-keygen.md), [ssh-keyscan(1)](ssh-keyscan.md), [telnet(1)](telnet.md), [ssh\_config(5)](ssh_config.5.md), [sshd(8)](sshd.md)
 
 [Manual page](../../userland/man/pages/man1/ssh.1) · [All commands](README.md)

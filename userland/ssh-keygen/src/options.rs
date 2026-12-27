@@ -1,7 +1,7 @@
 //! The command line.
 use crate::{
     certify::{self, Wish},
-    fatal, Exit, Result, Secret,
+    fatal, sign, Exit, Result, Secret,
 };
 use bu_ssh::{derive, key::Print, letters, log, own::Who, sealed::Lock, Kind};
 use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
@@ -30,6 +30,8 @@ pub enum Task {
     Certify,
     /// Print what is in certificates.
     Show,
+    /// Make or check the signature of a file.
+    Signature(sign::Task),
 }
 /// The form of a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,9 +56,11 @@ pub struct Options {
     pub cipher: Vec<u8>,
     pub rounds: u32,
     pub print: Print,
-    /// What -O says: the one hash of a record, or what a certificate allows.
+    /// What -O says: the one hash of a record, what a certificate allows, or how to sign.
     pub extras: Vec<Vec<u8>>,
     pub wish: Wish,
+    /// The file of revoked keys.
+    pub revoked: Option<PathBuf>,
     pub generic: bool,
     pub quiet: bool,
     pub loud: bool,
@@ -86,6 +90,14 @@ usage: ssh-keygen [-q] [-a rounds] [-b bits] [-C comment] [-f output_keyfile]
                   [-z serial_number] file ...
        ssh-keygen -L [-f input_keyfile]
        ssh-keygen -A [-a rounds] [-f prefix_path]
+       ssh-keygen -Y find-principals -s signature_file -f allowed_signers_file
+                  [-O option]
+       ssh-keygen -Y match-principals -I signer_identity -f allowed_signers_file
+       ssh-keygen -Y check-novalidate -n namespace -s signature_file [-O option]
+       ssh-keygen -Y sign -f key_file -n namespace [-U] [-P passphrase]
+                  [-O option] [file ...]
+       ssh-keygen -Y verify -f allowed_signers_file -I signer_identity
+                  -n namespace -s signature_file [-r revocation_file] [-O option]
 ";
 fn usage() -> Exit {
     log::raw(USAGE.as_bytes());
@@ -95,11 +107,10 @@ fn usage() -> Exit {
 const VALUED: &[u8] = b"CDEFIMNOPRVYZabfmnrstwz";
 const PLAIN: &[u8] = b"ABHKLQUXceghiklopquvy";
 /// Options of the original that are missing here, and what they are for.
-const MISSING: [(&[u8], &str); 4] = [
+const MISSING: [(&[u8], &str); 3] = [
     (b"DKw", "keys in hardware"),
     (b"M", "primes for a key exchange"),
     (b"Qku", "lists of revoked keys"),
-    (b"Y", "signatures of files"),
 ];
 
 /// The kind of a new key by its name, and by its bits where they choose it.
@@ -162,6 +173,7 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         print: Print::USUAL,
         extras: Vec::new(),
         wish: Wish::default(),
+        revoked: None,
         generic: false,
         quiet: false,
         loud: false,
@@ -184,6 +196,7 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
     let mut level = 0;
     let mut tasks = [false; 256];
     let mut host = None;
+    let mut signature = None;
     for one in &given {
         let text = || bu_ssh::config::shown(one.value);
         let own = one.value.to_vec();
@@ -229,6 +242,7 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
             b'f' => options.file = Some(bu_sys::os_str(one.value).into()),
             b'F' | b'R' | b'r' => {
                 host = Some(String::from_utf8_lossy(one.value).into_owned());
+                options.revoked = Some(bu_sys::os_str(one.value).into());
                 tasks[usize::from(one.letter)] = true;
             }
             b'g' => options.generic = true,
@@ -270,6 +284,7 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
             }
             b't' => options.kind = Some((kind(one.value)?, text())),
             b'v' => level += 1,
+            b'Y' => signature = Some(one.value),
             b'Z' => {
                 // A file without a cipher would hold the key as it is.
                 if !matches!(Lock::new(one.value, 1), Ok(Some(_))) {
@@ -291,10 +306,10 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         _ => log::Level::Debug3,
     });
     options.loud = level > 0;
-    if tasks[usize::from(b's')] {
+    if tasks[usize::from(b's')] || signature.is_some() {
         let files = words[rest..].iter();
         options.wish.files = files.map(|name| bu_sys::os_str(name).into()).collect();
-        if options.wish.files.is_empty() {
+        if options.wish.files.is_empty() && signature.is_none() {
             log::error("Too few arguments.");
             return Err(usage());
         }
@@ -306,6 +321,18 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
     if has(b'p') && has(b'c') {
         log::error("Can only have one of -p and -c.");
         return Err(usage());
+    }
+    if let Some(name) = signature {
+        let task = sign::Task::named(name).ok_or_else(|| {
+            let name = bu_ssh::config::shown(name);
+            log::error(&format!("Unsupported operation for -Y: \"{name}\""));
+            usage()
+        })?;
+        if options.wish.kept && !matches!(task, sign::Task::Sign) {
+            return Err(fatal("-U is not supported without -s or -Y sign"));
+        }
+        options.task = Task::Signature(task);
+        return Ok(options);
     }
     options.prints = has(b'l');
     options.hashes = has(b'H');
@@ -329,10 +356,10 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
     };
     let extras = matches!(options.task, Task::Records(_) | Task::Certify);
     if !extras && !options.extras.is_empty() {
-        return Err(fatal("-O is not supported without -r or -s"));
+        return Err(fatal("-O is not supported without -r, -s, or -Y"));
     }
     if options.wish.kept && !has(b's') {
-        return Err(fatal("-U is not supported without -s"));
+        return Err(fatal("-U is not supported without -s or -Y sign"));
     }
     Ok(options)
 }

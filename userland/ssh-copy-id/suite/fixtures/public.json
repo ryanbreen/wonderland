@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "new.pub",
+      "mode": "0644",
+      "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M una@web\n"
+    }
+  ]
+}

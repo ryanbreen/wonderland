@@ -87,18 +87,8 @@ pub fn one(options: &Options) -> Result<()> {
         }
     }
     let fresh = file.symlink_metadata().is_err();
-    if !fresh {
-        print(&format!(
-            "{} already exists.\nOverwrite (y/n)? ",
-            file.display()
-        ))?;
-        let answer = ask::read_line().map_err(|_| Exit(1))?;
-        if !answer
-            .first()
-            .is_some_and(|b| b.eq_ignore_ascii_case(&b'y'))
-        {
-            return Err(Exit(1));
-        }
+    if !fresh && !overwrite(&file)? {
+        return Err(Exit(1));
     }
     let asked;
     let secret: &[u8] = match (&options.new, &options.old) {
@@ -124,6 +114,14 @@ pub fn one(options: &Options) -> Result<()> {
         shown(&comment),
         show::art(options.print, key.public()),
     ))
+}
+/// Ask whether a file that is there may be lost. No answer is no.
+pub fn overwrite(file: &Path) -> Result<bool> {
+    let name = file.display();
+    print(&format!("{name} already exists.\nOverwrite (y/n)? "))?;
+    let answer = ask::read_line().unwrap_or_default();
+    let first = answer.first();
+    Ok(first.is_some_and(|b| b.eq_ignore_ascii_case(&b'y')))
 }
 /// Ask twice for the passphrase of a new key, until both answers are the same.
 fn asked_for(file: &Path) -> Result<Secret> {
@@ -210,6 +208,13 @@ fn text(
         }
     };
     text.map(|text| Secret(text.into_bytes())).ok_or_else(none)
+}
+/// Put a file that others can read where none is, or where the user gave one up.
+pub fn put(file: &Path, text: &[u8], fresh: bool) -> io::Result<()> {
+    match fresh {
+        true => own::create(file, text, new_mode(0o644)),
+        false => write(file, text, 0o644),
+    }
 }
 /// Write a file. One that is there keeps its mode, as far as `most` allows that, and is lost only
 /// once the new one is whole. A name that is a link stays one.

@@ -2,17 +2,17 @@
 
 # ssh-keygen
 
-Make, show, change, convert, and certify keys for SSH.
+Make, show, change, convert, and certify keys for SSH, and sign files.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [32 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [39 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
-> **What's missing:** Lists of revoked keys, signatures of files, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
+> **What's missing:** Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Allowed signers](#allowed-signers) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -57,6 +57,24 @@ ssh-keygen -L -f id_ed25519-cert.pub
 ssh-keygen -s ca -I web -h -n web.example.com ssh_host_ed25519_key.pub
 ```
 
+Sign a file, and check it on another computer, whose file of signers has the public key.
+
+```sh
+ssh-keygen -Y sign -f ~/.ssh/id_ed25519 -n file notes.txt
+echo "una@example.com $(cat id_ed25519.pub)" >>signers
+ssh-keygen -Y verify -f signers -I una@example.com -n file -s notes.txt.sig <notes.txt
+```
+
+Let git sign each commit, and check the signatures.
+
+```
+git config gpg.format ssh
+git config user.signingkey ~/.ssh/id_ed25519.pub
+git config gpg.ssh.allowedSignersFile ~/.ssh/signers
+git commit -S -m 'Say more'
+git log --show-signature
+```
+
 ## Usage
 
 ```
@@ -74,6 +92,8 @@ ssh-keygen -F HOST [-l] [-f FILE]
 ssh-keygen -R HOST [-f FILE]
 ssh-keygen -H [-f FILE]
 ssh-keygen -r HOST [-g] [-O hashalg=HASH] [-f FILE]
+ssh-keygen -Y TASK [-O OPTION] [-f FILE] [-n USE] [-I NAME] [-s SIGNATURE] [-r FILE]
+           [FILE...]
 ```
 
 A key for [ssh(1)](ssh.md) is a pair of files. The private key, such as `~/.ssh/id_ed25519`, stays with you. The public one has the same name with `.pub` at its end, and you add its line to `~/.ssh/authorized_keys` on each server that you want to log in to.
@@ -82,7 +102,7 @@ Without another task, ssh-keygen makes a pair. It asks where to, and for a passp
 
 The private key gets the mode 0600, and the folder `~/.ssh` the mode 0700. When the file is there already, ssh-keygen asks before it writes over it, also with `-q`. A file that another program puts there after that look stays, and ssh-keygen ends with an error.
 
-The other options look at a key that is there, change it, or look after files of known hosts.
+The other options look at a key that is there, change it, sign with it, or look after files of known hosts.
 
 ## Options
 
@@ -217,6 +237,37 @@ A certificate is a public key that an authority has signed, which is a key itsel
 - **`-L`**\
   Print what is in each certificate of a file, or of the standard input for `-f` `-`. A certificate whose signature is wrong is not shown.
 
+### Signatures of files
+
+A signature shows who made a file, and that nobody changed it since. The key can be any one of these, also with a certificate, and git uses them when gpg.format is ssh. Each signature is for one use, which `-n` names: one that was made for file is no good for git.
+
+- **`-Y sign -f KEY -n USE [FILE...]`**\
+  Sign each FILE, and put the signature into FILE.sig. Without a FILE, or with `-`, sign the standard input, and print the signature. KEY is a private key, or a public key or a certificate. Then its private half is in your agent (see [ssh-agent(1)](ssh-agent.md)), or in the file with the same name without `.pub` or `-cert.pub`. With `-U`, it has to be in the agent. ssh-keygen asks before it writes over a signature.
+
+- **`-Y verify -f SIGNERS -I NAME -n USE -s SIGNATURE`**\
+  Check the signature of the standard input, and that the key belongs to NAME by the file SIGNERS, which [Allowed signers](#allowed-signers) describes. The status is 0 only when all of this is right. With `-q`, only the status tells.
+
+- **`-Y check-novalidate -n USE -s SIGNATURE`**\
+  Check the signature alone. This does not tell who made it: compare the fingerprint that it prints.
+
+- **`-Y find-principals -f SIGNERS -s SIGNATURE`**\
+  Print the names in SIGNERS that the key of the signature may sign for. This does not check the signature.
+
+- **`-Y match-principals -f SIGNERS -I NAME`**\
+  Print the names of each line in SIGNERS that is about NAME.
+
+- **`-O hashalg=HASH`**\
+  With sign: hash the file with sha512, which is usual, or sha256.
+
+- **`-O verify-time=TIME`**\
+  Check the times in SIGNERS and in certificates for this time, and not for now: YYYYMMDD, YYYYMMDDHHMM, or YYYYMMDDHHMMSS, with a Z at the end for UTC.
+
+- **`-O print-pubkey`**\
+  Print the public key of the signer too, for verify and check-novalidate.
+
+- **`-r FILE`**\
+  With verify: refuse the keys in FILE, which has a public key on each line, or is a list of revoked keys in OpenSSH's form (KRL).
+
 ### Known hosts
 
 These take `~/.ssh/known_hosts`, or the file of `-f`.
@@ -247,9 +298,28 @@ These take `~/.ssh/known_hosts`, or the file of `-f`.
 
 OpenSSH's own form needs one more program for a passphrase: bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. It makes the secret that locks the key out of the passphrase. ssh-keygen looks for it in the folders of PATH, as [ssh(1)](ssh.md) does. Without it, ssh-keygen says so and ends with an error, and never writes the key without its lock. A key of ecdsa or rsa can have the form of PKCS8 instead, which needs no other program.
 
+## Allowed signers
+
+The file for `-Y` has a line for each key. Empty lines, and lines that begin with #, do not count. A line has these parts, with blanks between them:
+
+- the names that the key may sign for, such as `una@example.com`, with commas between them. In a name, \* stands for any text, and ? for one character. A name with ! in front is left out;
+- options, if any, with commas between them;
+- the public key, as it is in a `.pub` file.
+
+The options are these:
+
+- **`cert-authority`**\
+  The key is that of an authority. It does not sign itself, but whoever has a certificate of it can, for the names that are both in the certificate and in this line.
+
+- **`namespaces="USES"`**\
+  Take the key only for these uses. The list can have \* and !, as the names can.
+
+- **`valid-after="TIME"`**, **`valid-before="TIME"`**\
+  Take the key only from this time on, or until this time.
+
 ## Exit status
 
-0 when all went well. 1 when it could not be done, `-F` found nothing, or an option does not exist. 1 also when `-L` found no certificate. 255 for an option that is not supported or has a wrong value, and for a key that cannot be read.
+0 when all went well. 1 when it could not be done, `-F` found nothing, or an option does not exist. 1 also when `-L` found no certificate. 255 for an option that is not supported or has a wrong value, for a key that cannot be read, and for a signature that is not good. For `-Y` match-principals, the original has numbers of its own, which are the same here: 210 when no line is about NAME, 232 when the file cannot be read, and 246 or 252 for a line that is wrong.
 
 ## Environment
 
@@ -275,10 +345,10 @@ OpenSSH's own form needs one more program for a passphrase: bcrypt-pbkdf, from `
 This is missing. Each of these options ends ssh-keygen with an error that says so.
 
 - Lists of revoked keys (`-k`, `-u`, and `-Q`).
-- Signatures of files (`-Y`).
 - Primes for a key exchange (`-M`).
 - Keys in hardware: security keys (ed25519-sk, ecdsa-sk, `-K`, and `-w`), and tokens and smart cards (`-D`).
-- `-O` without `-r` or `-s`, and `-U` without `-s`.
+- `-O` without `-r`, `-s`, or `-Y`, and `-U` without `-s` or `-Y` sign.
+- Signatures of files by security keys. `-Y` does not check them either.
 - Certificates that are signed with SHA-1 (`-t` ssh-rsa). `-L` does not show them either, and nor does it show those of security keys.
 
 It differs from the original here:
@@ -293,10 +363,18 @@ It differs from the original here:
 - A locked file of PKCS8 takes 100,000 rounds of PBKDF2 and AES-256, and not 2,048 and AES-128.
 - `-A` ends with status 255 when it could not write a key, and `-r` with a hash or an option that it does not know. The original ends with 0.
 - `-R` and `-H` wait for an ssh of Wonderland that is changing the file, and end with an error when another program has changed it in the meantime. The original writes over that change. Other programs do not wait for ssh-keygen: see [ssh(1)](ssh.md).
+- `-Y` verify refuses a signer whose certificate has a critical option that ssh-keygen does not know, as draft-ietf-sshm-cert asks, or whose certificate the authority did not sign. The original takes the first kind.
+- `-Y` sign makes no use of `-t`: a key of RSA signs with the hash of `-O` hashalg. The original ignores `-t` there too.
+- `-Y` sign asks before it writes over a FILE.sig that is a link to nothing.
+- `-Y` sign takes a locked key of PEM or PKCS8 without its `.pub` file. The original ends with an error.
+- `-Y` find-principals leaves out a name of a certificate that the line takes out with !, as `-Y` verify does. The original prints it.
+- `-Y` prints control characters in names as octal numbers, and tells why the list of `-r` cannot be read. The original refuses the signer then without a word.
 - A file of PEM or PKCS8 that cannot be read has an "invalid format" where the original names its library of ciphers.
 
 ## Related
 
-[ssh(1)](ssh.md), [ssh-add(1)](ssh-add.md), [ssh-agent(1)](ssh-agent.md), [sshd(8)](sshd.md)
+[ssh(1)](ssh.md), [ssh-add(1)](ssh-add.md), [ssh-agent(1)](ssh-agent.md), [ssh-copy-id(1)](ssh-copy-id.md), [ssh-keyscan(1)](ssh-keyscan.md), git(1), [sshd(8)](sshd.md)
+
+The form of the signatures is that of draft-josefsson-sshsig-format.
 
 [Manual page](../../userland/man/pages/man1/ssh-keygen.1) · [All commands](README.md)

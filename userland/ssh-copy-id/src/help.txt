@@ -1,0 +1,17 @@
+Usage: ssh-copy-id [OPTION...] [USER@]HOST
+Let your public keys log in to an account on another computer: ssh-copy-id adds them to its
+~/.ssh/authorized_keys. It asks for the password of the account, unless you can log in already.
+Without -i, it takes the keys of ssh-agent(1), and without an agent the newest ~/.ssh/id*.pub.
+
+  -i [FILE]     the key in FILE.pub, or the newest ~/.ssh/id*.pub when no FILE comes with it
+  -f            add the keys without a test whether they log in already, and also when
+                there is no private key
+  -n            only show which keys would be added
+  -s            use sftp(1), for an account that cannot run commands
+  -t PATH       add them to this file there, and not to .ssh/authorized_keys
+  -p PORT       the port of the server
+  -F FILE       the configuration that ssh(1) reads
+  -o OPTION     an option for ssh(1), as in its configuration
+  -x            show each ssh(1) and sftp(1) that runs
+      --help    show this help and exit
+      --version show version information and exit

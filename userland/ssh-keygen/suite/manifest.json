@@ -404,6 +404,113 @@
       ],
       "source": "manual",
       "fixture": "keys"
+    },
+    {
+      "id": "sign",
+      "argv": [
+        "-Y",
+        "sign",
+        "-n",
+        "file",
+        "-O",
+        "hashalg=sha256",
+        "-f",
+        "rsa"
+      ],
+      "source": "gnu",
+      "fixture": "signatures"
+    },
+    {
+      "id": "verify-certificate",
+      "argv": [
+        "-Y",
+        "verify",
+        "-f",
+        "allowed",
+        "-I",
+        "una",
+        "-n",
+        "file",
+        "-s",
+        "cert.sig",
+        "-O",
+        "verify-time=20260601Z"
+      ],
+      "source": "gnu",
+      "fixture": "signatures"
+    },
+    {
+      "id": "verify-other-use",
+      "argv": [
+        "-Y",
+        "verify",
+        "-f",
+        "allowed",
+        "-I",
+        "due@web",
+        "-n",
+        "mail",
+        "-s",
+        "ed.sig"
+      ],
+      "source": "gnu",
+      "fixture": "signatures"
+    },
+    {
+      "id": "find-signers",
+      "argv": [
+        "-Y",
+        "find-principals",
+        "-f",
+        "allowed",
+        "-s",
+        "ed.sig",
+        "-O",
+        "verify-time=20260601Z"
+      ],
+      "source": "gnu",
+      "fixture": "signatures"
+    },
+    {
+      "id": "match-signers",
+      "argv": [
+        "-Y",
+        "match-principals",
+        "-f",
+        "allowed",
+        "-I",
+        "due@web"
+      ],
+      "source": "gnu",
+      "fixture": "signatures"
+    },
+    {
+      "id": "sign-locked",
+      "argv": [
+        "-Y",
+        "sign",
+        "-n",
+        "file",
+        "-P",
+        "open sesame",
+        "-f",
+        "pem"
+      ],
+      "source": "manual",
+      "fixture": "keys"
+    },
+    {
+      "id": "find-excluded",
+      "argv": [
+        "-Y",
+        "find-principals",
+        "-f",
+        "excluded",
+        "-s",
+        "cert.sig"
+      ],
+      "source": "manual",
+      "fixture": "signatures"
     }
   ]
 }

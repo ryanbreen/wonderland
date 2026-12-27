@@ -460,7 +460,7 @@ nginx can give the requests of a location to another server that speaks HTTP, su
   How much of an answer that does not fit goes to a file (default 1g, and 0 for none), and in which directory (default `/var/lib/nginx/proxy`). The files have no names, so that nothing stays there after a crash, and no LEVEL is needed.
 
 - **`proxy_request_buffering on|off`**\
-  Take the whole body of a request before the server hears of it (default on). With off, it goes on as it comes.
+  Take the whole body of a request before the server hears of it (default on). With off, it goes on as it comes, and what went on is gone: no other server gets the request then, and where `error_page` leads to one, that is for GET and HEAD alone, without the body.
 
 - **`client_body_buffer_size SIZE`**, **`client_body_temp_path DIRECTORY [LEVEL ...]`**, **`client_body_timeout TIME`**\
   The room for such a body (default 16k), the directory for a longer one (default `/var/lib/nginx/body`), and how long a client may wait between two parts of it (default 60s, and then 408).
@@ -492,7 +492,7 @@ nginx can give the requests of a location to another server that speaks HTTP, su
   In http: several servers for one `proxy_pass`. They take turns, each by its weight. These directives stand in it.
 
 - **`server ADDRESS[:PORT]|unix:PATH [WORD ...]`**\
-  A server, with `weight=NUMBER` (default 1), `max_conns=NUMBER` (default 0 for any number), `max_fails=NUMBER` and `fail_timeout=TIME` (after 1 failure within 10s it gets nothing for 10s, and 0 never leaves it out), backup (only when no other one is left), and down (not at all). A failure is an error, a time that ran out, or a head that is wrong. A status is one where `proxy_next_upstream` names it, but 403 and 404 never are.
+  A server, with `weight=NUMBER` (default 1), `max_conns=NUMBER` (default 0 for any number), `max_fails=NUMBER` and `fail_timeout=TIME` (after 1 failure within 10s it gets nothing for 10s, and 0 never leaves it out), backup (only when no other one is left), and down (not at all). A failure is an error, a time that ran out, or a head that is wrong. A status is one where `proxy_next_upstream` names it and another server gets the request, but 403 and 404 never are. An answer that goes to the client is none, whatever its status.
 
 - **`least_conn`**, **`ip_hash`**, **`hash KEY [consistent]`**\
   Choose the server with the fewest connections for its weight, or always the same one for a client's network (the first three parts of an IPv4 address) or for KEY, a text with variables. With consistent, few keys move when a server comes or goes.
@@ -507,7 +507,7 @@ Each worker counts turns, failures, and connections for itself.
 
 ### Upgrades
 
-An application that speaks WebSocket needs `proxy_http_version` 1.1 and the fields Upgrade and Connection, as in the example below. When the server answers 101, both sides send what they like, until one of them ends it or `proxy_read_timeout` has passed without a word from the server. Only a client of HTTP/1.1 can do that.
+An application that speaks WebSocket needs `proxy_http_version` 1.1 and the fields Upgrade and Connection, as in the example below. When the server answers 101, both sides send what they like, until one of them ends it or `proxy_read_timeout` has passed without a word from either. Only a client of HTTP/1.1 that sends Upgrade can do that.
 
 ## Https
 
@@ -637,7 +637,7 @@ Of two certificates for ECDSA in one server, the original uses only the last. He
 
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_in_single_buffer`, because a body in memory is always in one piece; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
 
-Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or a 101 that the client did not ask for, gets 502. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type.
+Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that. A body of which one server got a part goes to no other: the client gets the error in place of the page of a server in `error_page`, unless that is asked with GET or HEAD. A kept connection serves only locations with the same `proxy_bind`. Where `proxy_method` makes HEAD of a request, the client gets an empty body, and no length of one that never comes. `proxy_set_header` cannot give Content-Length or Transfer-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or a 101 that the client did not ask for, gets 502. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and `ip_hash` give a key to a server in a way of their own, so that this server and the original send the same client to different ones. X-Accel-Charset counts for text of any type.
 
 Patterns are those of PCRE that grep `-P` has. One that takes too many steps for a text does not match it.
 

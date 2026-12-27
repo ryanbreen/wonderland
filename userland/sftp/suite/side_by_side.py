@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sftp, scp, and sftp-server: ours among Debian's, and Debian's among ours.
+"""sftp, scp, sftp-server, ssh-copy-id, and ssh-keyscan: ours among Debian's, and Debian's among ours.
 
     python3 side_by_side.py FOLDER-OF-OURS
 
@@ -21,7 +21,8 @@ from pathlib import Path
 WORK = Path("/work/files-side-by-side")
 HOME = Path("/home/una")
 PORT = 2298
-THEIRS = {name: f"/usr/bin/{name}" for name in ("sftp", "scp", "ssh")}
+CLIENTS = ("sftp", "scp", "ssh", "ssh-copy-id", "ssh-keyscan")
+THEIRS = {name: f"/usr/bin/{name}" for name in CLIENTS}
 THEIRS |= {"sshd": "/usr/sbin/sshd", "sftp-server": "/usr/lib/openssh/sftp-server"}
 OLD = "2001-02-03 04:05:06"
 
@@ -91,7 +92,7 @@ class Lab:
         self.said = []
         shutil.rmtree(WORK / "bin", ignore_errors=True)
         (WORK / "bin").mkdir()
-        for name in ("sftp", "scp", "ssh"):
+        for name in CLIENTS:
             (WORK / "bin" / name).symlink_to(programs[name])
         self.server = subprocess.Popen(
             [programs["sshd"], "-D", "-f", WORK / "sshd_config", "-o", f"Subsystem sftp {programs['sftp-server']}"],
@@ -128,9 +129,9 @@ class Lab:
         for path in [*there.rglob("*"), *here.rglob("*")]:
             sh("touch", "-h", "-d", OLD, path)
 
-    def run(self, name, *words, text=""):
+    def run(self, name, *words, text="", config=True):
         done = subprocess.run(
-            [name, "-F", str(WORK / "config"), *words],
+            [name, *(["-F", str(WORK / "config")] if config else []), *words],
             cwd=WORK / "here",
             env={"PATH": f"{WORK}/bin:/usr/bin:/bin", "HOME": "/root", "TZ": "UTC"},
             input=text,
@@ -180,10 +181,47 @@ def commands(lab):
     lab.files()
 
 
+def copied_keys(lab):
+    """The first of them finds the key there. With one that is not there, ours differs: the key that
+    logs in is in the configuration, and Debian's takes that for the other one."""
+    lab.fresh()
+    own = HOME / ".ssh/authorized_keys"
+    first = own.read_bytes()
+    new = str(WORK / "new")
+    for words in (
+        ["-i", str(WORK / "key"), "h"], ["-n", "-f", "-i", new, "h"], ["-f", "-i", new, "h"], ["-sf", "-i", new, "h"],
+        ["-t", "o/a b/keys", "-f", "-i", new, "h"], ["-t", "o/keys", "-sf", "-i", new, "h"],
+        ["-p", str(PORT), "-sf", "-i", new, "h"],
+    ):  # fmt: skip
+        # Neither file ends its last line.
+        own.write_bytes(first.strip())
+        start = len(lab.said)
+        lab.run("ssh-copy-id", *words)
+        # Debian's shows what its sftp does, leaves the key out of its advice with -f, and names the port first.
+        shown = [line for line in lab.said[start:] if not re.match(r'sftp> |File "|remote mkdir', line)]
+        shown = [re.sub(r"^(Now try .*) -i (/\S+ )?", r"\1 ", line) for line in shown]
+        lab.said[start:] = [re.sub(r"(-F \S+) (-P \S+)", r"\2 \1", line) for line in shown]
+        lab.said += own.read_text().splitlines()
+    lab.files()
+    own.write_bytes(first)
+
+
+def host_keys(lab):
+    for words in (
+        ["127.0.0.1"], ["127.0.0.1/32"], ["127.0.0.1 a,b"], ["-t", "ed25519", "127.0.0.1"], ["-t", "rsa", "127.0.0.1"], ["-D", "127.0.0.1"],
+        ["-c", "-t", "ed25519", "127.0.0.1"], ["none.invalid,127.0.0.1"],
+    ):  # fmt: skip
+        start = len(lab.said) + 1
+        lab.run("ssh-keyscan", "-p", str(PORT), *words, config=False)
+        # Debian's says the same for each kind of key, in the order in which the answers came.
+        lab.said[start:] = sorted(set(lab.said[start:]))
+
+
 def clean(line):
     """What differs by its words or by its time alone, and not by what was done."""
     line = re.sub(r"\b[A-Z][a-z]{2} [ 0-9]\d (\d\d:\d\d| \d{4})", "DATE", line)
     line = re.sub(r"\r", "", line).replace(str(HOME) + "/", "")
+    line = re.sub(r"SSH-2\.0-.*", "SSH-2.0", re.sub(r"^/\S+/(ssh-copy-id: )", r"\1", line))
     failed = re.search(r"No such file|not found|Permission denied|not a regular file|no such user|Failure|same file|Not a dir", line)
     if failed and not line.startswith("/"):
         return "FAILED"
@@ -195,6 +233,8 @@ def transcript(programs):
     try:
         copies(lab)
         commands(lab)
+        copied_keys(lab)
+        host_keys(lab)
     finally:
         lab.end()
     lines = [clean(line) for line in lab.said]
@@ -211,7 +251,7 @@ def main():
     if subprocess.run(["id", "una"], capture_output=True).returncode:
         sh("useradd", "-m", "una")
     sh("usermod", "-p", "*", "una")
-    for name in ("host", "key"):
+    for name in ("host", "key", "new"):
         sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", WORK / name)
     (HOME / ".ssh").mkdir(mode=0o700, exist_ok=True)
     shutil.copy(WORK / "key.pub", HOME / ".ssh/authorized_keys")
@@ -221,7 +261,7 @@ def main():
     (WORK / "config").write_text(
         f"Host h\n HostName 127.0.0.1\n Port {PORT}\n User una\n IdentityFile {WORK}/key\n IdentitiesOnly yes\n UserKnownHostsFile {WORK}/known\n"
     )
-    (WORK / "sshd_config").write_text(f"Port {PORT}\nListenAddress 127.0.0.1\nHostKey {WORK}/host\nPidFile none\nPasswordAuthentication no\n")
+    (WORK / "sshd_config").write_text(f"Port {PORT}\nListenAddress 127.0.0.1\nHostKey {WORK}/host\nPidFile none\nPasswordAuthentication no\nPerSourcePenalties no\n")
     first = transcript(THEIRS)
     print(f"Debian's: {len(first)} lines")
     different = False
