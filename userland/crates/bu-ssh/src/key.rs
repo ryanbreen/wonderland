@@ -347,6 +347,58 @@ impl Print {
         let print = self.text(&bare);
         format!("{} {print} {comment} ({})", bits(&bare), title(key))
     }
+    /// The walk of "The drunken bishop" (Loss, Limmer, and von Gernler, 2009), who goes over the tiles
+    /// of a room as the bits of a fingerprint tell. A mark shows how often each tile was walked on.
+    pub fn art(self, key: &[u8]) -> String {
+        const WIDE: usize = 17;
+        const HIGH: usize = 9;
+        const MARKS: &[u8] = b" .o+=*BOX@%&#/^";
+        let plain = bare(key);
+        let mut tiles = [[0usize; WIDE]; HIGH];
+        let start = (WIDE / 2, HIGH / 2);
+        let (mut x, mut y) = start;
+        for byte in self.digest(&plain) {
+            for pair in [0, 2, 4, 6].map(|at| byte >> at & 3) {
+                x = if pair & 1 != 0 {
+                    x + 1
+                } else {
+                    x.saturating_sub(1)
+                }
+                .min(WIDE - 1);
+                y = if pair & 2 != 0 {
+                    y + 1
+                } else {
+                    y.saturating_sub(1)
+                }
+                .min(HIGH - 1);
+                tiles[y][x] += 1;
+            }
+        }
+        let edge = |name: &str| {
+            let left = (WIDE - name.len()) / 2;
+            let right = WIDE - name.len() - left;
+            format!("+{}{name}{}+\n", "-".repeat(left), "-".repeat(right))
+        };
+        let mut name = format!("[{} {}]", title(key), bits(&plain));
+        if name.len() > WIDE {
+            name = format!("[{}]", title(key));
+        }
+        let mut out = edge(&name);
+        for (at, row) in tiles.iter().enumerate() {
+            out.push('|');
+            out.extend(row.iter().enumerate().map(|(column, count)| {
+                if (column, at) == (x, y) {
+                    'E'
+                } else if (column, at) == start {
+                    'S'
+                } else {
+                    char::from(MARKS[(*count).min(MARKS.len() - 1)])
+                }
+            }));
+            out += "|\n";
+        }
+        out + &edge(&format!("[{}]", self.0))
+    }
 }
 /// A public key as the logs name it.
 pub fn fingerprint(key: &[u8]) -> String {

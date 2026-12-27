@@ -274,6 +274,10 @@ Connect the standard input and output with HOST from the server, and run no comm
 .B \-x
 Forward no windows of X. They are never forwarded.
 .TP
+.B \-y
+Send messages to the log of the system, which journalctl or /var/log shows, and not to the terminal. SyslogFacility in ssh_config(5) says where in it they go. What
+ssh says about its options, and all questions, stay on the terminal. \-E is an error with it.
+.TP
 .B \-\-help
 Show a summary of the options.
 .SH KEYS WITH A PASSPHRASE
@@ -355,8 +359,7 @@ This is missing. Each of these options ends ssh with an error that says so.
 .IP \(bu 2
 \-X and \-Y, when DISPLAY has a value. Without a display they do nothing, as with the original.
 .IP \(bu 2
-Logins with Kerberos (\-K), keys of a token or a smart card (\-I), tunnels (\-w), and messages for the system log
-(\-y).
+Logins with Kerberos (\-K), keys of a token or a smart card (\-I), and tunnels (\-w).
 .PP
 These are missing too:
 .IP \(bu 2

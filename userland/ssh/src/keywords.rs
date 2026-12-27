@@ -684,7 +684,7 @@ pub fn check_words(name: &str, words: &[Vec<u8>]) -> Result<(), String> {
                 let shown = shown.to_ascii_lowercase();
                 let odd = |b: char| !b.is_ascii_alphanumeric() && b != '_';
                 let bad = |why| Err(format!("domain name \"{shown}\" {why}"));
-                if shown.starts_with(|b| odd(b) && b != '.') {
+                if shown.starts_with(odd) {
                     return bad("starts with invalid character");
                 }
                 if shown.contains(|b| odd(b) && !matches!(b, '-' | '.')) {

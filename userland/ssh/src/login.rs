@@ -96,7 +96,7 @@ pub fn enter(
     let method = this.go(sure).map_err(lost)?;
     let Some(method) = method else {
         let names = shown(this.login.names());
-        log::error(&format!("{}: Permission denied ({names}).", this.who));
+        log::fatal(&format!("{}: Permission denied ({names}).", this.who));
         return Err(Exit(255));
     };
     let way = match peer.address {

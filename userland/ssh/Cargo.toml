@@ -8,9 +8,11 @@ publish.workspace = true
 [dependencies]
 bu-cipher = { path = "../crates/bu-cipher" }
 bu-diag = { path = "../crates/bu-diag" }
+bu-dns = { path = "../crates/bu-dns" }
 bu-inet = { path = "../crates/bu-inet" }
 bu-ssh = { path = "../crates/bu-ssh" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-syslog = { path = "../crates/bu-syslog" }
 
 [lints]
 workspace = true

@@ -1,7 +1,9 @@
 //! ssh_config(5): the lines of the command line and of the files, and what they come to for one
 //! host.
 use crate::{
+    canonical,
     keywords::{self, own_words, row_of, value, Form, Found, Row, TABLE},
+    log,
     place::{target, Forward, Target, Way},
     tokens::{at_home, Tokens},
 };
@@ -159,11 +161,26 @@ impl<'a> Reader<'a> {
     /// Read the files: the one of -F, or that of the user and that of the system.
     pub fn files(&mut self, own: Option<&Path>) -> Result<(), String> {
         self.pass(own)?;
-        if self.again {
+        let whole = !matches!(self.settings.word("canonicalizehostname"), b"no" | b"false");
+        if whole || self.again {
             // Host and Match look at the name that the first look led to.
             self.last = true;
-            let host = self.settings.host(self.facts);
-            self.settings.set("hostname", host);
+            let mut host = self.settings.host(self.facts);
+            if whole {
+                let found = canonical::find(&self.settings, &host.to_ascii_lowercase());
+                host = found.map_err(|why| {
+                    log::fatal(&why);
+                    String::new()
+                })?;
+                log::debug("hostname canonicalisation enabled, will re-parse configuration");
+            }
+            // From here on it has no letters after a %.
+            let mut kept = Vec::with_capacity(host.len());
+            for byte in host {
+                kept.extend([byte; 2].iter().take(1 + usize::from(byte == b'%')));
+            }
+            self.settings.set("hostname", kept);
+            log::debug("re-parsing configuration");
             self.pass(own)?;
         }
         Ok(())
@@ -226,6 +243,7 @@ impl<'a> Reader<'a> {
         }
         let mut text = Vec::new();
         file.read_to_end(&mut text)?;
+        log::debug(&format!("Reading configuration data {name}"));
         let mut on = active;
         let mut wrong = 0;
         for (at, line) in text.split(|b| *b == b'\n').enumerate() {
@@ -349,6 +367,14 @@ impl<'a> Reader<'a> {
                         fits = !out;
                         if out {
                             break;
+                        }
+                        if limit {
+                            log::debug(&format!(
+                                "{} line {}: Applying options for {}",
+                                at.name,
+                                at.line,
+                                shown(pattern)
+                            ));
                         }
                     }
                 }
@@ -554,7 +580,17 @@ impl<'a> Reader<'a> {
                     // `none` for ChannelTimeout and the like is the usual value.
                     (_, [one]) if none(one) => vec![b"none".to_vec()],
                     ("canonicaldomains", _) => {
-                        list.iter().map(|word| word.to_ascii_lowercase()).collect()
+                        let bare = |word: &Vec<u8>| {
+                            word.strip_suffix(b".").unwrap_or(word).to_ascii_lowercase()
+                        };
+                        list.iter().map(bare).collect()
+                    }
+                    ("canonicalizePermittedcnames", _) => {
+                        let whole = |word: &Vec<u8>| match &word[..] {
+                            b"*" => b"*:*".to_vec(),
+                            _ => word.clone(),
+                        };
+                        list.iter().map(whole).collect()
                     }
                     _ => list.clone(),
                 }
@@ -794,7 +830,7 @@ pub fn absent(error: &io::Error) -> bool {
     )
 }
 fn log(line: &str) {
-    crate::log::say(line);
+    log::say(line);
 }
 
 /// Why a line or a file does not count.

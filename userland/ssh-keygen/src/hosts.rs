@@ -1,5 +1,5 @@
 //! The files of known hosts: which lines are about a host, and what becomes of them.
-use crate::{beside, fatal, options::Options, print, show, shown, why, Exit, Result};
+use crate::{beside, fatal, options::Options, print, shown, why, Exit, Result};
 use bu_ssh::{
     key::title,
     known::{hashed, Line, Mark},
@@ -165,7 +165,7 @@ pub fn find(options: &Options, host: &str) -> Result<()> {
         };
         crate::print(&format!("{host} {} {print}{note}\n", title(&own.key)))?;
         if options.loud {
-            crate::print(&show::art(options.print, &own.key))?;
+            crate::print(&options.print.art(&own.key))?;
         }
     }
     found.then_some(()).ok_or(Exit(1))

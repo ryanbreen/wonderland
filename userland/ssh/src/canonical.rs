@@ -1,0 +1,94 @@
+//! CanonicalizeHostname: the whole name of a host of which the user writes the first part.
+use crate::{
+    config::Settings,
+    log::{self, Level},
+    reach::family,
+};
+use bu_ssh::{config::shown, patterns};
+
+/// Look for the whole name. An error says why the host cannot be reached under any.
+pub fn find(settings: &Settings, name: &[u8]) -> Result<Vec<u8>, String> {
+    // Numbers and dots are an address, or are meant to be one.
+    let number = name.contains(&b':')
+        || bu_inet::inet_aton(name).is_some()
+        || !name.iter().any(|b| !matches!(b, b'0'..=b'9' | b'.'));
+    let indirect = settings.some("proxycommand").or(settings.some("proxyjump"));
+    let always = settings.word("canonicalizehostname") == b"always";
+    // A name that only the host in between knows is not one to look up here.
+    if number || (indirect.is_some() && !always) {
+        return Ok(name.to_vec());
+    }
+    let whole = name.strip_suffix(b".");
+    let dots = name.iter().filter(|b| **b == b'.').count();
+    let short = whole.is_none() && dots <= settings.number("canonicalizemaxdots") as usize;
+    let domains = settings.all("canonicaldomains").iter();
+    let domains = domains.filter(|domain| *domain != b"none");
+    let tried: Vec<Vec<u8>> = match whole {
+        Some(whole) => vec![whole.to_vec()],
+        None if short => domains.map(|own| [name, b".", own].concat()).collect(),
+        None => Vec::new(),
+    };
+    for one in tried {
+        // The dot at the end keeps the search list of resolv.conf(5) out of it.
+        match look(settings, &[&one[..], b"."].concat()) {
+            Ok(found) => {
+                let own = alias(settings, one.clone(), found);
+                if own == one {
+                    let (name, one) = (shown(name), shown(&one));
+                    log::debug(&format!("Canonicalized hostname \"{name}\" => \"{one}\""));
+                }
+                return Ok(own);
+            }
+            Err(why) => {
+                let one = shown(&one);
+                log::debug(&format!("ssh: Could not resolve hostname {one}.: {why}"));
+            }
+        }
+    }
+    if (short || whole.is_some()) && !settings.yes("canonicalizefallbacklocal") {
+        return Err(format!("ssh: Could not resolve host \"{}\"", shown(name)));
+    }
+    if rules(settings).next().is_none() {
+        return Ok(name.to_vec());
+    }
+    let found = look(settings, name).map_err(|why| {
+        let name = shown(name);
+        format!("ssh: Could not resolve hostname {name}: {why}")
+    })?;
+    Ok(alias(settings, name.to_vec(), found))
+}
+/// The canonical name that belongs to a name, if there is a host behind that.
+fn look(settings: &Settings, name: &[u8]) -> Result<Vec<u8>, String> {
+    let why = |error| bu_inet::lookup_reason(&error).to_string();
+    let (mut found, _) = bu_inet::named_endpoints(name, 0, family(settings)).map_err(why)?;
+    // Some systems give the name back that was asked for, unless the question is for that alone.
+    if found == name && rules(settings).next().is_some() {
+        if let Ok((own, _)) = bu_inet::host(name) {
+            found = own;
+        }
+    }
+    Ok(found.strip_suffix(b".").unwrap_or(&found).to_vec())
+}
+/// The pairs of CanonicalizePermittedCNAMEs.
+fn rules(settings: &Settings) -> impl Iterator<Item = (&[u8], &[u8])> {
+    let all = settings.all("canonicalizePermittedcnames").iter();
+    all.filter_map(|rule| {
+        let at = rule.iter().position(|b| *b == b':')?;
+        Some((&rule[..at], &rule[at + 1..]))
+    })
+}
+/// The name that this one is an alias of, if the user lets it be one for that.
+fn alias(settings: &Settings, name: Vec<u8>, found: Vec<u8>) -> Vec<u8> {
+    let mut rules = rules(settings);
+    let fits = rules.any(|(from, to)| patterns::host(from, &name) && patterns::host(to, &found));
+    if !fits || found.eq_ignore_ascii_case(&name) {
+        return name;
+    }
+    let line = format!(
+        "Canonicalized DNS aliased hostname \"{}\" => \"{}\"",
+        shown(&name),
+        shown(&found)
+    );
+    log::at(Level::Verbose, &line);
+    found.to_ascii_lowercase()
+}

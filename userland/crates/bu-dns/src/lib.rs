@@ -125,6 +125,9 @@ pub struct Client {
     pub timeout: Duration,
     pub tcp: bool,
     pub edns: bool,
+    /// Have the server say with the AD flag whether it checked the signatures (RFC 6840
+    /// section 5.7).
+    pub signed: bool,
 }
 impl Client {
     /// Ask the servers in turn, each of them `attempts` times.
@@ -155,7 +158,10 @@ impl Client {
     pub fn ask(&self, name: &[u8], ty: u16, rd: bool) -> Result<Message> {
         use std::hash::{BuildHasher, RandomState};
         let id = RandomState::new().hash_one((name, ty)) as u16;
-        let q = query(id, name, ty, rd, self.edns)?;
+        let mut q = query(id, name, ty, rd, self.edns)?;
+        if self.signed {
+            q[3] |= 0x20;
+        }
         let timeout = Some(self.timeout);
         if !self.tcp {
             let sock = bu_inet::udp(self.server, timeout)?;
@@ -194,6 +200,7 @@ pub fn find_name(ip: IpAddr, timeout: Duration) -> Result<Option<Vec<u8>>> {
                     timeout,
                     tcp: false,
                     edns: false,
+                    signed: false,
                 };
                 // No error (0), or no such name (3).
                 let reply = client.ask(&question, 12, true).ok();

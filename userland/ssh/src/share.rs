@@ -544,7 +544,7 @@ pub fn question(one: &Forward, host: &str) -> String {
 pub fn order(plan: &Plan, order: &str) -> std::result::Result<u8, Exit> {
     let settings = &plan.settings;
     let fail = |text: &str| {
-        log::error(text);
+        log::fatal(text);
         Exit(255)
     };
     let path = settings.some("controlpath");

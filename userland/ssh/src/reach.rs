@@ -1,6 +1,6 @@
 //! The way to the host: a connection over TCP, or a program that carries the data.
 use crate::{
-    config::{shell, tokens},
+    config::{shell, tokens, Settings},
     keywords::TRAFFIC,
     log,
     options::{Exit, Plan},
@@ -69,8 +69,8 @@ impl Drop for Peer {
     }
 }
 
-pub fn family(plan: &Plan) -> Family {
-    match plan.settings.word("addressfamily") {
+pub fn family(settings: &Settings) -> Family {
+    match settings.word("addressfamily") {
         b"inet" => Family::V4,
         b"inet6" => Family::V6,
         _ => Family::Any,
@@ -213,12 +213,12 @@ fn tcp(plan: &Plan, limit: Option<Duration>) -> Result<(OwnedFd, SocketAddr), Ex
     let host = settings.word("hostname");
     let port = settings.number("port") as u16;
     let name = shown(host);
-    let found = bu_inet::endpoints_of(host, port, family(plan)).map_err(|error| {
+    let found = bu_inet::endpoints_of(host, port, family(settings)).map_err(|error| {
         let why = bu_inet::lookup_reason(&error);
         fail(&format!("ssh: Could not resolve hostname {name}: {why}"))
     })?;
     // The next address starts while one that says nothing still has its time.
-    let found = family(plan).order(&found);
+    let found = family(settings).order(&found);
     let mut last = String::from("failure");
     for attempt in 0..settings.number("connectionattempts") {
         if attempt > 0 {

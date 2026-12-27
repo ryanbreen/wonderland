@@ -1048,7 +1048,7 @@ impl<'a> Client<'a> {
             return Ok(());
         }
         // The user can have added a key by now, here or by another ssh.
-        self.book = Book::read(self.plan);
+        self.book.again(self.plan);
         let news = self.book.news(self.plan, &offered);
         if news.keys.is_empty() {
             if !news.is_empty() {

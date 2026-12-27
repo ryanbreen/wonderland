@@ -4,6 +4,7 @@ use crate::{
     keywords::{self, row_of, value},
     log::{self, Level},
     place::{target, Forward, Place, Target, Way},
+    system,
     tokens::{at_home, Tokens},
 };
 use bu_ssh::{config::shown, own::Who};
@@ -85,6 +86,8 @@ struct Line<'a> {
     query: Option<Vec<u8>>,
     config: Option<PathBuf>,
     log: Option<PathBuf>,
+    /// The log goes to that of the system.
+    system: bool,
     level: u32,
     quiet: bool,
     masters: u32,
@@ -122,6 +125,7 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         query: None,
         config: None,
         log: None,
+        system: false,
         level: 0,
         quiet: false,
         masters: 0,
@@ -172,6 +176,9 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
             if line.terminals > 1 { "force" } else { "true" },
         );
     }
+    if line.system && line.log.is_some() {
+        return Err(fail("Can't specify both -y and -E"));
+    }
     if let Some(name) = &line.log {
         let file = File::options().append(true).create(true).open(name);
         let file = file.map_err(|error| {
@@ -187,6 +194,7 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
     }
     let led = settings.has("proxyjump");
     log::set(Level::named(settings.word("loglevel")));
+    line.listen();
     log::debug(&format!("{}, {}", crate::VERSION, std::env::consts::OS));
     let (config, level) = (line.config.take(), line.level);
     line.reader
@@ -196,6 +204,7 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
             false => fail(&why),
         })?;
     log::set(Level::named(line.reader.settings.word("loglevel")));
+    line.listen();
 
     let mut handed: Vec<OsString> = Vec::new();
     if let Some(config) = config {
@@ -307,6 +316,16 @@ fn split(words: &[Vec<u8>]) -> Result<Option<Split>, Exit> {
 }
 
 impl Line<'_> {
+    /// Bring the log to where it goes, as far as the settings are known.
+    fn listen(&self) {
+        let settings = &self.reader.settings;
+        if settings.some("logverbose").is_some() {
+            log::watch(settings.all("logverbose"));
+        }
+        if self.system {
+            system::open(settings.word("syslogfacility"));
+        }
+    }
     fn target(&mut self, target: Option<&Target>) {
         let Some(target) = target else { return };
         let settings = &mut self.reader.settings;
@@ -368,7 +387,7 @@ impl Line<'_> {
                 }
             }
             b'x' => settings.set("forwardx11", "no"),
-            b'y' => self.refused = refuse("the log goes to standard error, or to the file of -E"),
+            b'y' => self.system = true,
             b'B' => settings.set("bindinterface", text),
             b'b' => settings.set("bindaddress", text),
             b'c' => {
@@ -655,16 +674,6 @@ impl Plan {
         let no = |what: &str, why: &str| Some(format!("ssh: {what} is not supported: {why}"));
         for (name, shown, why) in [
             (
-                "canonicalizehostname",
-                "CanonicalizeHostname",
-                "write the whole name of the host",
-            ),
-            (
-                "checkhostip",
-                "CheckHostIP",
-                "only names of hosts are looked up",
-            ),
-            (
                 "gssapikeyexchange",
                 "GSSAPIKeyExchange",
                 "there is no GSSAPI",
@@ -679,16 +688,6 @@ impl Plan {
                 "ProxyUseFdpass",
                 "ProxyCommand has to carry the data",
             ),
-            (
-                "verifyhostkeydns",
-                "VerifyHostKeyDNS",
-                "keys of hosts are not looked up in DNS",
-            ),
-            (
-                "visualhostkey",
-                "VisualHostKey",
-                "keys are shown by their fingerprints",
-            ),
             ("tunnel", "Tunnel", "use -L, -R, or -D"),
         ] {
             if !matches!(settings.word(name), b"no" | b"false") {
@@ -702,22 +701,8 @@ impl Plan {
                 "logins do not name the key of the host",
             );
         }
-        for (name, shown, why) in [
-            (
-                "pkcs11provider",
-                "PKCS11Provider",
-                "use an agent for the keys of a token",
-            ),
-            (
-                "knownhostscommand",
-                "KnownHostsCommand",
-                "use a file of known hosts",
-            ),
-            ("logverbose", "LogVerbose", "use -vvv"),
-        ] {
-            if settings.some(name).is_some() {
-                return no(shown, why);
-            }
+        if settings.some("pkcs11provider").is_some() {
+            return no("PKCS11Provider", "use an agent for the keys of a token");
         }
         if settings.word("securitykeyprovider") != b"internal" {
             return no(
