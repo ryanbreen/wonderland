@@ -820,7 +820,7 @@ pub fn lonely([groups, accounts]: [&Path; 2], group: u32, owner: &[u8]) -> bool 
     !all.is_empty() && all.iter().all(|name| name == owner)
 }
 /// Whether nobody but the owner can change a file, or a group that is the owner's alone.
-fn tight(status: &fs::Metadata) -> bool {
+pub fn tight(status: &fs::Metadata) -> bool {
     match status.mode() & 0o22 {
         0 => true,
         0o20 => {

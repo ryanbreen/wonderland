@@ -47,6 +47,7 @@ impl News {
     }
 }
 /// All that the files say.
+#[derive(Default)]
 pub struct Book {
     entries: Vec<Entry>,
     /// The name of the host in the files, with its port unless that is the usual one, and the
