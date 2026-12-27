@@ -580,6 +580,8 @@
     {"id": "chains", "argv": ["-c", "--filters1=x86:start=16 lzma2=preset=1", "--filters2=delta:dist=4--lzma2", "--block-list=1:1000,2:500,0:0"], "source": "gnu", "cross_decode": true},
     {"id": "robot-branches", "argv": ["--robot", "-lvv", "five.xz"], "source": "gnu", "fixture": "branches"},
     {"id": "bad-filters", "argv": ["--filters=x86:start=4KiB arm:start=4k,start=x lzma2"], "source": "gnu"},
-    {"id": "header-room", "argv": ["-c"], "source": "gnu"}
+    {"id": "header-room", "argv": ["-c"], "source": "gnu"},
+    {"id": "damaged-code", "argv": ["-dc"], "source": "gnu"},
+    {"id": "cut-code", "argv": ["-dc"], "source": "gnu"}
   ]
 }
