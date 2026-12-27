@@ -1007,6 +1007,8 @@ impl Editor {
                 let disk = Disk::now(&name);
                 let reading = self.read(&name, false, pipe, out)?;
                 self.count(reading.size, out)?;
+                // Measured: x has nothing to put into the next text.
+                self.buffer.registers.clear();
                 self.load(&name, &reading.data, Form::default());
                 self.notice(&name, pipe);
                 self.disk = disk;
@@ -1028,6 +1030,7 @@ impl Editor {
                     self.name = name.clone();
                     self.disk = Disk::unreadable(&name);
                 }
+                self.start_over();
                 let reading = self.read(&name, false, pipe, out)?;
                 if self.disk == Disk::Refused && self.name == name {
                     self.disk = Disk::Unread;
@@ -1049,6 +1052,9 @@ impl Editor {
                 }
                 let gone = usize::from(instead && count > 0);
                 self.buffer.replace(at, gone, lines);
+                if !self.options.ex && count == 0 {
+                    self.buffer.dot = at;
+                }
                 self.warn_read_only();
                 self.count(reading.size, out)?;
                 if self.ask && self.buffer.len() > at {

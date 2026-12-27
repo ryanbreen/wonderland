@@ -51,7 +51,12 @@ fn update(
     link: bool,
 ) -> Result<(), (&'static str, io::Error)> {
     if path == Path::new("-") {
-        return bu_sys::datetime::set_fd_times(1, a, m).map_err(|e| ("setting times of", e));
+        return match bu_sys::stdout_ready() {
+            // As in the original, one that is closed is a file that is not there.
+            Err(_) if no_create => Ok(()),
+            ready => ready.and_then(|()| bu_sys::datetime::set_fd_times(1, a, m)),
+        }
+        .map_err(|e| ("setting times of", e));
     }
     match bu_sys::set_file_times(path, a, m, link) {
         Ok(()) => return Ok(()),

@@ -1,7 +1,7 @@
 //! What the reader's window shows: a page in rows, and the cursor in it.
 use crate::{
     library::{Library, Place, Source},
-    manual::{Manual, Page},
+    manual::{in_ascii, Manual, Page},
 };
 use std::{ops::Range, rc::Rc};
 
@@ -11,14 +11,19 @@ pub struct Row {
     pub cells: Vec<u8>,
 }
 
-/// How a character looks in a column, and its width.
-pub fn shown(c: char, bytes: &[u8], column: usize) -> (Vec<u8>, usize) {
+/// How a character looks in a column, in ASCII if the page is `plain`, and its width.
+pub fn shown(c: char, bytes: &[u8], column: usize, plain: bool) -> (Vec<u8>, usize) {
     match c {
         '\t' => {
             let width = 8 - column % 8;
             (vec![b' '; width], width)
         }
         '\0'..='\x1f' | '\x7f' => (vec![b'^', c as u8 ^ 0x40], 2),
+        _ if plain => {
+            let form = in_ascii(c, bytes);
+            let width = form.len();
+            (form, width)
+        }
         _ => match bu_locale::wcwidth(c) {
             width @ 0.. => (bytes.to_vec(), width as usize),
             _ => (b"?".to_vec(), 1),
@@ -28,7 +33,7 @@ pub fn shown(c: char, bytes: &[u8], column: usize) -> (Vec<u8>, usize) {
 
 /// Break the text into rows. A line that is too long goes on in the next row,
 /// after a backslash in the last column.
-pub fn layout(text: &[u8], width: usize) -> Vec<Row> {
+pub fn layout(text: &[u8], width: usize, plain: bool) -> Vec<Row> {
     let room = width.saturating_sub(1).max(1);
     let mut rows = Vec::new();
     let mut at = 0;
@@ -40,7 +45,7 @@ pub fn layout(text: &[u8], width: usize) -> Vec<Row> {
         };
         let mut column = 0;
         for (c, bytes) in bu_locale::units(content) {
-            let (mut look, mut wide) = shown(c, bytes, column);
+            let (mut look, mut wide) = shown(c, bytes, column, plain);
             if column + wide > room && column > 0 {
                 row.cells.resize(row.cells.len() + room - column, b' ');
                 row.cells.push(b'\\');
@@ -53,7 +58,7 @@ pub fn layout(text: &[u8], width: usize) -> Vec<Row> {
                     },
                 ));
                 column = 0;
-                (look, wide) = shown(c, bytes, 0);
+                (look, wide) = shown(c, bytes, 0, plain);
             }
             row.cells.extend(look);
             row.bytes.end += bytes.len();
@@ -98,7 +103,7 @@ pub fn clipped(line: &[u8], width: usize) -> Vec<u8> {
     let mut out = Vec::new();
     let mut column = 0;
     for (c, bytes) in bu_locale::units(line) {
-        let (look, wide) = shown(c, bytes, column);
+        let (look, wide) = shown(c, bytes, column, false);
         if column + wide > width {
             break;
         }
@@ -106,6 +111,14 @@ pub fn clipped(line: &[u8], width: usize) -> Vec<u8> {
         out.extend(look);
     }
     out
+}
+
+/// The columns that a line takes, from the first one on.
+pub fn columns(line: &[u8], plain: bool) -> usize {
+    let units = bu_locale::units(line);
+    units.fold(0, |column, (c, bytes)| {
+        column + shown(c, bytes, column, plain).1
+    })
 }
 
 impl View {
@@ -118,7 +131,7 @@ impl View {
             .page(library),
             Subject::Made { text, .. } => Page::new(text.clone(), false),
         };
-        let rows = layout(&page.text, width);
+        let rows = layout(&page.text, width, page.plain);
         Self {
             subject,
             page,
@@ -161,8 +174,8 @@ impl View {
 
     pub fn column(&self) -> usize {
         let start = self.rows[self.row(self.point)].bytes.start;
-        let units = bu_locale::units(&self.page.text[start..self.point.max(start)]);
-        units.fold(0, |column, (c, bytes)| column + shown(c, bytes, column).1)
+        let before = &self.page.text[start..self.point.max(start)];
+        columns(before, self.page.plain)
     }
 
     /// Move the point to the start of a row that is in the window.
@@ -184,7 +197,15 @@ impl View {
             self.top = row;
         } else if row == self.top + height {
             self.top += 1;
-        } else if row < self.top || row > self.top + height {
+        } else {
+            self.center_point(height);
+        }
+    }
+
+    /// Put the cursor's row in the middle, unless the window has it.
+    pub fn center_point(&mut self, height: usize) {
+        let row = self.row(self.point);
+        if !(self.top..self.top + height).contains(&row) {
             self.top = row.saturating_sub((height - 1) / 2);
         }
     }

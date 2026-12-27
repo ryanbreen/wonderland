@@ -1,0 +1,83 @@
+#!/bin/bash
+# hosts: one script over ssh, across four web servers, two with Debian's sshd and two with ours
+. /usr/lib/wonderland/demos/lib.sh
+demos=/usr/lib/wonderland/demos
+[ "$(id -u)" = 0 ] || { echo "hosts: it needs root, to start SSH servers" >&2; exit 1; }
+
+names=(web1 web2 web3 web4) kinds=(debian debian wonderland wonderland) port=22
+if [ -n "${MEETING:-}" ]; then
+    where="They are in four containers, made from this image by compose.yaml."
+    addresses=("${names[@]}")
+else
+    # Without compose, the four are in this container, each at an address of its own.
+    where="They are in this container, each at an address of its own, behind a relay that
+asks for TCP segments as short as those between machines."
+    addresses=(127.0.1.1 127.0.1.2 127.0.1.3 127.0.1.4) port=2222
+    export MEETING=$room/meeting
+    mkdir "$MEETING"
+    cp /etc/hosts hosts.before
+    for i in 0 1 2 3; do echo "${addresses[i]} ${names[i]}" >> /etc/hosts; done
+    trap 'cat "$room/hosts.before" > /etc/hosts; leave' EXIT
+    for i in 0 1 2 3; do
+        "$demos/host" "${names[i]}" "${kinds[i]}" "${addresses[i]}" "$port" relay &
+        started+=($!)
+    done
+fi
+
+# The keys are made now, and are gone with this folder. Only the public ones go to the hosts.
+ssh-keygen -q -t ed25519 -N '' -C desk -f key
+cp key.pub "$MEETING/desk.new" && mv "$MEETING/desk.new" "$MEETING/desk.pub"
+rm -f "$MEETING"/web?.pub
+for i in 0 1 2 3; do
+    for try in {1..200}; do [ -s "$MEETING/${names[i]}.pub" ] && break; sleep 0.05; done
+    [ -s "$MEETING/${names[i]}.pub" ] || { echo "${names[i]} did not start" >&2; exit 1; }
+    where_key=${names[i]}
+    if [ "$port" != 22 ]; then where_key="[${names[i]}]:$port"; fi
+    echo "$where_key $(cut -d ' ' -f 1,2 "$MEETING/${names[i]}.pub")" >> known
+done
+printf '%s\n' "User webmaster" "Port $port" "IdentityFile $room/key" "IdentitiesOnly yes" \
+    "UserKnownHostsFile $room/known" "StrictHostKeyChecking yes" "BatchMode yes" > config
+
+echo "web1 and web2 have Debian's sshd, and web3 and web4 have ours."
+echo "$where"
+echo "One script takes the logs of all four. These are some of its lines, and all of"
+echo "it is in $demos/gather"
+echo
+grep -E '^ *(ssh|tar|scp|curl)' "$demos/gather" | sed 's/^ */  /' | fold -s -w 76 | sed 's/^[^ ]/      &/'
+echo
+for run in 1 2 3; do
+    for side in theirs ours; do
+        mkdir "$side$run"
+        cp config "$side$run/"
+    done
+done
+run=0
+table "gather web1 web2 web3 web4"
+their_runs=() our_runs=()
+for run in 1 2 3; do
+    for side in $([ $((run % 2)) = 1 ] && echo theirs ours || echo ours theirs); do
+        path=$PATH shell=/bin/sh
+        [ "$side" = ours ] || path=$originals:$PATH
+        clock "$side$run.said" "cd $side$run && PATH=$path $shell $demos/gather ${names[*]}; status=\$?; cd ..; (exit \$status)" ||
+            fail "gather with $side ended with an error"
+        if [ "$side" = theirs ]; then their_runs+=("$took"); else our_runs+=("$took"); fi
+    done
+done
+awk -v a="$(middle "${their_runs[@]}")" -v b="$(middle "${our_runs[@]}")" 'BEGIN {
+    printf "%-36s %7.0f ms %7.0f ms   %.2f\n", "  the middle time of three", a, b, b / a }'
+for file in all.log pages.tsv titles.tsv report.txt visitors.txt received.txt web{1,2,3,4}/about.txt; do
+    cmp "theirs1/$file" "ours1/$file" || fail "$file"
+done
+[ "$(sort -u ours1/received.txt | wc -l)" = 1 ] || fail "the report did not arrive the same everywhere"
+
+echo
+echo "The report, the same from both:"
+head -n 5 ours1/report.txt | sed 's/^/  /'
+echo
+table "One login: ssh HOST true"
+for i in 0 1 2 3; do
+    kind="Debian's sshd"
+    [ "${kinds[i]}" = debian ] || kind="our sshd"
+    race 7 "  ${names[i]}, $kind" "debian-ssh -F config ${names[i]} true" "ssh -F config ${names[i]} true"
+done
+ending

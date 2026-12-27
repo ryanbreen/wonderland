@@ -1,0 +1,43 @@
+# The demo `hosts` over four containers, on a network that leads nowhere else. From a checkout:
+#
+#     docker compose -f container/demos/compose.yaml run --rm desk
+#     docker compose -f container/demos/compose.yaml down --volumes
+#
+# The keys are made when it starts. `meeting` is a folder in memory for the public ones.
+name: wonderland-hosts
+
+x-host: &host
+  image: ${IMAGE:-wonderland-debian}
+  init: true
+  networks: [inside]
+  volumes: [meeting:/meeting]
+
+services:
+  web1:
+    <<: *host
+    command: [/usr/lib/wonderland/demos/host, web1, debian, 0.0.0.0, "22"]
+  web2:
+    <<: *host
+    command: [/usr/lib/wonderland/demos/host, web2, debian, 0.0.0.0, "22"]
+  web3:
+    <<: *host
+    command: [/usr/lib/wonderland/demos/host, web3, wonderland, 0.0.0.0, "22"]
+  web4:
+    <<: *host
+    command: [/usr/lib/wonderland/demos/host, web4, wonderland, 0.0.0.0, "22"]
+  desk:
+    <<: *host
+    command: [hosts]
+    environment:
+      MEETING: /meeting
+    depends_on: [web1, web2, web3, web4]
+
+networks:
+  inside:
+    internal: true
+
+volumes:
+  meeting:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs

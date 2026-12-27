@@ -116,7 +116,7 @@ A repair keeps text that can still be read, where the reference loses some of it
 - Before an entry, a label, or an end mark is written, the FAT has to say that the cluster belongs to that directory alone. Where a file or another directory has it too, the directory gets its own copy of the entries in it, or leaves the cluster if it has none there. If neither can be done, a line says so, nothing is written there, and the status is 1. A file that has too few clusters in one FAT counts with those of the other.
 - The end of a chain behind the size of its file becomes a file FSCKnnnn.REC. Where files got shorter, lost clusters are kept in this way also without `-a` and `-f`.
 - A free cluster at the end of a chain stays as the last one of the file. An unreadable one (`-t`) is replaced by an empty one, so that what follows keeps its place.
-- A cluster that is marked as bad keeps the mark. Its text is copied to a good one. Without room for that, it stays where it is, and the status is 1. A mark that only the FAT not chosen has is kept where the other says that the cluster is free. Where that one has it in a file, the mark goes, as with the reference.
+- A cluster that is marked as bad keeps the mark. Its text is copied to a good one. Without room for that, or for an empty one in place of an unreadable one, it stays where it is, and the status is 1. A mark that only the FAT not chosen has is kept where the other says that the cluster is free. Where that one has it in a file, the mark goes, as with the reference.
 - Where the copies of the FAT differ, `-a` takes the one with fewer faults, and links and text that only the other one has are used too.
 - A directory whose clusters hold no entries becomes a file. Single clusters without entries are taken out of a directory, and kept as files.
 - A file whose name is replaced keeps its long name. Of two files with the same short and long names, the renamed one loses the long name.
@@ -136,7 +136,11 @@ Lost clusters become files, also those of a directory whose entry is gone. In a 
 
 A FAT32 volume whose boot sector has a number of entries for a root directory in front of the clusters is refused, because the clusters may not be where they seem to be. The reference goes on, and its repairs can be written over files.
 
-The FAT of an Atari floppy disk has entries of 12 bits, and that of a larger volume has 16, but not always. Where both fit, the files say which: if there is nothing wrong with the other width, it is taken, and if there is much more wrong, the usual one. In between, the check ends with an error and writes nothing, and `--variant=atari12`, `--variant=atari16`, or `-F` has to say it.
+The FAT of an Atari floppy disk has entries of 12 bits, and that of a larger volume has 16, but not always. Where both fit, the files say which: if there is nothing wrong with the other width, it is taken, and if there is much more wrong, and no file of two clusters or more is whole with that other width, the usual one is taken. In between, the check ends with an error and writes nothing, and `--variant=atari12`, `--variant=atari16`, or `-F` has to say it.
+
+Where a full volume has an unreadable directory cluster (`-t`) whose directory cannot be changed either, because files share its clusters, the check ends with an error.
+
+The time for a directory whose clusters hold no entries grows with the square of its length.
 
 Volumes with more than two copies of the FAT, with no reserved sector, or with clusters whose size is no power of two are refused.
 

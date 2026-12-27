@@ -119,7 +119,7 @@ Without `/etc/syslog.conf` and with nothing in the directory, everything goes to
   Write the lines to a named pipe, which has to be there. A line for which there is no reader or no room is lost.
 
 - **`@HOST`**\
-  Send the messages to port 514 of a host. Up to 1024 messages, and 1 MiB of them, wait for a host that has no address yet, and it is looked up again every 30 seconds. A host with an address is looked up again too, when a message comes 30 seconds or more after the last time, so that messages follow it to a new address. Until there is an answer, and if there is none, they go to the old one. An IPv4 address is preferred.
+  Send the messages to port 514 of a host. Up to 1024 messages, and 1 MiB of them, wait for a host that has no address yet, and it is looked up again every 30 seconds. The log says when messages beyond that are dropped, and how many did not reach the host: when others go out again, and when the program ends. A host with an address is looked up again too, when a message comes 30 seconds or more after the last time, so that messages follow it to a new address. Until there is an answer, and if there is none, they go to the old one. An IPv4 address is preferred.
 
 - **`USER,USER...`**\
   Write the lines to the terminals of these users. \* is for everybody who is logged in. Control characters appear as `^X` or M-^X, so that a message cannot act on a terminal.

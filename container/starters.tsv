@@ -1,0 +1,112 @@
+# Which of Debian's programs debian-NAME starts by a starter, and why. Written by names.py.
+# NAME, what it needs (name, path, which is both, or fixed, which no starter helps), and what showed it
+addgroup	path	addgroup text other: another status; starts groupadd logger; starts from a place of its own: logger
+adduser	path	starts find gpasswd groupadd logger useradd usermod; starts from a place of its own: logger
+apropos	name	apropos --version: another output
+bzcmp	fixed	starts from a place of its own: bzip2 cmp mktemp rm sed
+bzdiff	fixed	starts from a place of its own: bzip2 diff mktemp rm sed
+bzegrep	fixed	starts from a place of its own: bzip2 egrep grep sed
+bzfgrep	fixed	starts from a place of its own: bzip2 fgrep grep sed
+bzgrep	fixed	starts from a place of its own: bzip2 grep sed
+bzless	fixed	starts from a place of its own: bzip2 less sed stty
+bzmore	fixed	starts from a place of its own: bzip2 more sed stty
+cal	name	cal: another output
+captoinfo	name	captoinfo: another messages
+catman	fixed	starts from a place of its own: man
+delgroup	fixed	starts from a place of its own: groupdel logger
+deluser	fixed	starts from a place of its own: crontab find gpasswd groupadd logger useradd userdel usermod
+diff	fixed	starts from a place of its own: pr
+diff3	path	starts diff
+dnsdomainname	name	dnsdomainname: another status
+domainname	name	domainname: another output
+e2label	name	e2label --version: another output
+egrep	path	starts grep
+ex	name	ex: another status
+fgrep	path	starts grep
+gunzip	path	starts gzip
+gzexe	path	starts cat cp dirname gzip ln mktemp mv sed
+halt	name	halt --version: another messages
+hd	name	hd < FILE: another output
+ifdown	name	ifdown --version: another status; starts from a place of its own: ip run-parts
+ifquery	name	ifquery --version: another status
+ifup	name	ifup --version: another status; starts from a place of its own: ip run-parts
+info	path	starts gzip
+infotocap	name	infotocap text: another output
+killall5	name	killall5: pidof is the same program
+ldd	fixed	starts from a place of its own: bash
+linux32	name	linux32: another messages
+linux64	name	linux64: another status
+localedef	name	localedef --help: another output
+logrotate	fixed	starts from a place of its own: gzip
+lzcmp	path	starts cmp xz
+lzdiff	path	starts diff xz
+lzegrep	path	starts grep xz
+lzfgrep	path	starts grep xz
+lzgrep	path	starts grep xz
+lzless	path	starts less xz
+lzmore	path	starts more stty xz
+mac2unix	name	mac2unix --version: another output
+man	path	starts apropos col; starts from a place of its own: apropos
+man-recode	name	man-recode --no-such-option: another messages
+mkfs	path	starts mkfs.ext4 mkfs.vfat
+nisdomainname	name	nisdomainname: another status
+nroff	path	starts locale
+patch	path	starts ed
+pidof	name	pidof: as debian-pidof it is killall5, which ends every process
+pidwait	name	pidwait --help: another output
+pkill	name	pkill --help: another output
+psfaddtable	name	psfaddtable --version: another messages
+psfgettable	name	psfgettable --version: another status
+psfstriptable	name	psfstriptable --version: another messages
+reboot	name	reboot --version: another messages
+red	path	red --version: another status; starts sed
+rnano	name	rnano --help: another output
+route	name	route: another status
+sa1	fixed	starts from a place of its own: sadc
+sa2	path	starts bash date; starts from a place of its own: bash
+sar	fixed	starts from a place of its own: sadc
+scp	fixed	starts from a place of its own: ssh
+sdiff	path	starts diff
+setarch	name	setarch --help: another output
+sftp	fixed	starts from a place of its own: ssh
+shar	path	starts gzip wc
+skill	name	skill --version: another status
+snice	name	snice --version: another status
+ssh-copy-id	path	starts basename cat chmod dirname expr grep head ls mktemp rm sed ssh tr
+sudo	fixed	starts from a place of its own: sendmail
+sudoedit	name	sudoedit --version: another messages; starts from a place of its own: sendmail
+tar	path	tar: another messages; starts bzip2 gzip lzop xz zstd
+traceroute	name	traceroute --no-such-option: another messages
+tzselect	path	starts bash cat date gawk sort tr; starts from a place of its own: bash
+uncompress	path	starts gzip
+unicode_start	fixed	starts from a place of its own: tty
+unicode_stop	fixed	starts from a place of its own: tty
+unix2mac	name	unix2mac --version: another output
+unshar	path	starts chmod egrep gettext grep md5sum mkdir rm sed shar touch
+unzstd	name	unzstd: another status
+updatedb	path	starts chmod find mv rm sed sort; starts from a place of its own: find sort
+view	name	view < FILE: another status
+vigr	name	vigr --version: another messages
+xzcmp	path	starts cmp xz
+xzdiff	path	starts diff xz
+xzegrep	path	starts grep xz
+xzfgrep	path	starts grep xz
+xzgrep	path	starts grep xz
+xzless	path	starts less xz
+xzmore	path	starts more stty xz
+ypdomainname	name	ypdomainname: another status
+zcat	path	starts gzip
+zcmp	path	starts cmp gzip zdiff
+zdiff	path	starts diff gzip
+zegrep	path	starts grep gzip zgrep
+zfgrep	path	starts grep gzip zgrep
+zforce	path	starts grep gzip mv
+zgrep	path	starts grep gzip
+zip	path	starts unzip
+zipinfo	name	zipinfo --version: another messages
+zless	path	starts gzip less
+zmore	path	starts gzip more
+znew	path	starts gzip sed
+zstdcat	name	zstdcat --version: another output
+zstdgrep	path	starts grep zstdcat
+zstdless	path	starts less zstd

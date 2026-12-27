@@ -302,16 +302,23 @@ impl Editor {
         let re = self.regex(&sub.pattern, sub.icase)?;
         sub.pattern.clone_from(&self.last_pattern);
         self.last_sub = Some(sub.clone());
+        self.start_over();
         let mut changes = Vec::new();
         for row in lo..=hi {
             self.checkpoint()?;
             let data = self.buffer.line(row).unwrap_or_default();
             if let Some(text) = sub.apply_ed(&re, data)? {
                 changes.push((row, row, text));
+                // Measured: a line that g changed gets no turn of its own any more.
+                self.pass(row, row);
             }
         }
         if changes.is_empty() && !self.in_global {
             return Err(NO_MATCH);
+        }
+        if let Some(&(row, ..)) = changes.last() {
+            // Measured: x puts back the last line that changed.
+            self.buffer.yank(row, row, None, false);
         }
         self.replace_lines(changes);
         Ok(sub.print)

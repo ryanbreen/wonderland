@@ -487,14 +487,21 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
 #[cfg(target_os = "linux")]
 fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
     const RENAME_EXCHANGE: u32 = 2;
-    rename_as(old, new, RENAME_EXCHANGE)
+    rename_as((HERE, old), (HERE, new), RENAME_EXCHANGE)
 }
 
-/// renameat2(2) with `flags`.
+/// AT_FDCWD, the working directory.
+#[cfg(target_os = "linux")]
+pub(crate) const HERE: i32 = -100;
+/// RENAME_NOREPLACE.
+#[cfg(target_os = "linux")]
+pub(crate) const NOREPLACE: u32 = 1;
+
+/// renameat2(2) with `flags`, for names in open directories.
 #[cfg(target_os = "linux")]
 pub(crate) fn rename_as(
-    old: &std::ffi::CStr,
-    new: &std::ffi::CStr,
+    (from, old): (i32, &std::ffi::CStr),
+    (to, new): (i32, &std::ffi::CStr),
     flags: u32,
 ) -> io::Result<()> {
     extern "C" {
@@ -504,18 +511,9 @@ pub(crate) fn rename_as(
     const SYS_RENAMEAT2: i64 = 316;
     #[cfg(target_arch = "aarch64")]
     const SYS_RENAMEAT2: i64 = 276;
-    const AT_FDCWD: i64 = -100;
+    let (from, to) = (i64::from(from), i64::from(to));
     // SAFETY: both terminated names outlive the call, which only reads them.
-    let ret = unsafe {
-        syscall(
-            SYS_RENAMEAT2,
-            AT_FDCWD,
-            old.as_ptr(),
-            AT_FDCWD,
-            new.as_ptr(),
-            flags,
-        )
-    };
+    let ret = unsafe { syscall(SYS_RENAMEAT2, from, old.as_ptr(), to, new.as_ptr(), flags) };
     if ret < 0 {
         return Err(io::Error::last_os_error());
     }

@@ -595,7 +595,7 @@ fn keep(group: &mut Vec<Row>, count: &mut usize, row: &mut Row) {
     std::mem::swap(&mut group[*count], row);
     *count += 1;
 }
-/// How many bytes of the rows on the left with one key wait for the last of them.
+/// How many bytes of the rows on the left with one key are written together.
 const WAITING: usize = 1 << 20;
 /// Join the rows of both files.
 fn pair(
@@ -641,7 +641,7 @@ fn pair(
             }
             let others = &others[..count];
             // With --check-order, nothing is written of a key whose rows end out of
-            // order. So those on the left wait, unless they are too many.
+            // order. So all of those on the left wait, and otherwise a part of them.
             let (mut count, mut size, mut is_more) = (0, 0, true);
             while is_more {
                 left.advance()?;
@@ -653,7 +653,7 @@ fn pair(
                     // The original reads the left first, so its message is the first.
                     left.check(mine[..count].last(), check, unpaired)?;
                     right.check(others.last(), check, unpaired)?;
-                } else if size < WAITING {
+                } else if size < WAITING || check == Some(true) {
                     continue;
                 }
                 if paired {

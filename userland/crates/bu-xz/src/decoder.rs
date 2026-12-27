@@ -226,6 +226,18 @@ impl<'a, W: Write> Window<'a, W> {
     fn finish(&mut self) -> Result<()> {
         self.pass(true)
     }
+    /// Write what is left after `result`. The filters hold back the start of what can be an
+    /// instruction. Before damage it goes out as it is, and before a missing end it does not,
+    /// both as in the original.
+    fn close(&mut self, result: Result<()>) -> Result<()> {
+        self.flush()?;
+        match result {
+            Err(e) if e.kind() == io::ErrorKind::InvalidData && e.to_string() != EOF => {
+                self.finish().and(Err(e))
+            }
+            result => result.and_then(|()| self.finish()),
+        }
+    }
     fn pass(&mut self, end: bool) -> Result<()> {
         let raw = &self.history[self.done..self.at];
         if raw.is_empty() && (!end || self.stages.is_empty()) {
@@ -493,8 +505,7 @@ fn payload(
     }
     let data = i.pos;
     let result = window.chunks(i);
-    window.flush()?;
-    let result = result.and_then(|()| window.finish());
+    let result = window.close(result);
     if whole.is_some() {
         *kept = std::mem::take(&mut window.history);
         kept.truncate(window.at);
@@ -926,9 +937,7 @@ fn raw(i: &mut Input<impl Read>, out: &mut impl Write, o: Options) -> Result<()>
     } else {
         w.chunks(i)
     };
-    w.flush()?;
-    result?;
-    w.finish()?;
+    w.close(result)?;
     require(o.single || i.maybe()?.is_none())
 }
 

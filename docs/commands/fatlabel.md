@@ -55,7 +55,7 @@ In the code pages of East Asia, the second byte of a character can be that of on
 
 The label on the command line, and the one that is shown, are UTF-8 in every locale. Characters that move the cursor, are not seen, or change the direction of the text are shown as \\ooo, one for each byte.
 
-A label is not written to a cluster of the root directory of FAT32 that a file has too, or another directory. To know that, every directory is read first. [fsck.fat(8)](fsck.fat.md) gives each its own clusters.
+A label is not written to a cluster of the root directory of FAT32 that a file has too, or another directory. To know that, every directory is read first, and one that is unreadable stops the change. [fsck.fat(8)](fsck.fat.md) gives each its own clusters.
 
 A boot sector with a volume ID but no label, as DOS 3.4 made it, keeps the ID when it gets a label, and `-i` shows it. The reference shows 0, and writes 0. Entries of deleted files behind the end of the root directory stay out of sight when a label is added there.
 
