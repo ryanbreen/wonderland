@@ -42,7 +42,7 @@ the one that these cases were run from.
 
 | Project | Version | Debian 13 | Package it was run from | Cases | Commands |
 |---|---|---|---|---|---|
-| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 2,061 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
+| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 2,086 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 218 | `egrep fgrep grep` |
 | [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-2+deb13u1 | 140 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 376 | `awk gawk` |
@@ -106,12 +106,12 @@ the one that these cases were run from.
 | [debianutils](https://tracker.debian.org/pkg/debianutils) | 5.23.2 | same | debianutils 5.23.2 | 15 | `run-parts` |
 | [watchdog](https://sourceforge.net/projects/watchdog/files/watchdog/) | 5.16 | same | watchdog 5.16-1.1 | 13 | `watchdog` |
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 5 | `adjtimex` |
-| [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 142 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
+| [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 148 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 107 | `envsubst gettext ngettext` |
-| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 1,067 | `curl` |
-| [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 239 | `wget` |
-| [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 84 | `nginx` |
-| [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `certbot` |
+| [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 1,071 | `curl` |
+| [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 240 | `wget` |
+| [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 84 | `teapot` |
+| [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `waxseal` |
 | [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 112 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 243 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
@@ -260,7 +260,7 @@ written by hand.
 | `colcrt` | none | 12 | `motion raw grouped-help` |
 | `crond` | none | 1 | `startup` |
 | `deallocvt` | kbd 2.7.1 | 1 | `release unused busy bad-number` |
-| `dircolors` | none | 12 | `bterm` |
+| `dircolors` | none | 15 | `bterm` |
 | `dnsdomainname` | hostname 3.25 | 4 | `refuse` |
 | `dumpkeys` | kbd 2.7.1 | 1 | `long compose` |
 | `ed` | none | 69 | `cve-2008-3916-long-name` |

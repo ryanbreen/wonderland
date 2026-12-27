@@ -8,7 +8,7 @@ use super::{
     output::{How, FULL},
     request::{self, Ask},
     route, sign, talk, trace,
-    transfer::{held, now, Try},
+    transfer::{held, now, Fate, Try},
     Error, Payload, Result, BAD,
 };
 use bu_http::{
@@ -157,13 +157,19 @@ pub(crate) fn ws(this: &mut Try, url: &Url, name: &'static str) -> Result<()> {
     }
     let id = line.id;
     if reply.status != 101 {
-        this.tell(&headers[..headers.len() - 2], (true, false), false);
+        this.tell(
+            &headers[..headers.len() - 2],
+            &Fate {
+                over: true,
+                ..Fate::default()
+            },
+        );
         let text = format!("Refused WebSockets upgrade: {}", reply.status);
         let error = talk::failed(22, text);
         trace::answered(b"\r\n");
         return Err(over(this, id, error));
     }
-    this.tell(&headers, (false, false), false);
+    this.tell(&headers, &Fate::default());
     // Neither a length nor a coding means anything here.
     this.info.expected = None;
     meter::expect(None);

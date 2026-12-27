@@ -1,4 +1,4 @@
-use bu_case::{first_difference, normalize_stderr, Case, Goldens};
+use bu_case::{first_difference, normalize_stderr, renamed, Case, Goldens};
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::ExitStatus;
@@ -68,9 +68,14 @@ pub fn check(
             );
         }
     }
+    if let Some(program) = binary.file_name().and_then(|name| name.to_str()) {
+        for text in [&mut goldens.out, &mut goldens.err] {
+            *text = renamed::expected(program, std::mem::take(text));
+        }
+    }
     // These commands print canonical paths. Require the exact case root
     // in place of the capture container's private working directory.
-    if ["partprobe", "mount", "sudo", "sudoedit", "certbot"]
+    if ["partprobe", "mount", "sudo", "sudoedit", "waxseal"]
         .iter()
         .any(|name| binary.ends_with(name))
     {

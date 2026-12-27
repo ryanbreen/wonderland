@@ -4,7 +4,7 @@
 
 Choose a time zone for the TZ variable.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in 1 of its [7 test cases](../../userland/tzselect/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [7 test cases](../../userland/tzselect/suite).
 
 > [!NOTE]
 > **Limits:** The nearest places come in the order of their true distance. In the original the order is only roughly that.

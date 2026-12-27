@@ -703,11 +703,11 @@ Locales, time zones, and system queries.
 
 ### nginx
 
-- [`nginx`](nginx.md): Serve files over HTTP, and give requests to other servers
+- [`teapot`](teapot.md): Web server compatible with nginx: serve files over HTTP, and give requests to other servers
 
 ### Certbot
 
-- [`certbot`](certbot.md): Get, renew, and revoke certificates for web sites
+- [`waxseal`](waxseal.md): Get, renew, and revoke certificates for web sites, compatible with Certbot
 
 ### OpenSSH
 
@@ -991,10 +991,10 @@ Commands of our own, with no counterpart package.
 - [`limits.conf`](limits.conf.5.md): The limits of sessions, for each user
 - [`magic`](magic.5.md): Pattern files for [file(1)](file.md)
 - [`manpath`](manpath.5.md): Configuration of the manual page path
-- [`nginx.conf`](nginx.conf.5.md): Settings of the web server
 - [`passwd`](passwd.5.md): Account names and login settings
 - [`ssh_config`](ssh_config.5.md): Settings of the SSH client
 - [`sshd_config`](sshd_config.5.md): Settings of the SSH server
 - [`sudoers`](sudoers.5.md): The sudo policy
 - [`sysstat`](sysstat.5.md): Settings of the daily activity files
+- [`teapot.conf`](teapot.conf.5.md): Settings of the web server teapot, which are those of nginx.conf
 - [`watchdog.conf`](watchdog.conf.5.md): The settings of watchdog

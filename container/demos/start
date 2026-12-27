@@ -7,7 +7,8 @@ if [ -t 1 ]; then
 This is Debian $(cat /etc/debian_version), with $count commands of Wonderland, written in Rust, in
 place of its own. Use them as you always do. Debian's are here too, as debian-ls,
 debian-tar, and so on. Type demos to see what there is to try, or man ls for a
-manual page.
+manual page. nginx and certbot run teapot and waxseal, which are ours and
+compatible with them.
 Nobody outside the project has audited Wonderland, so keep no secrets in here.
 
 END

@@ -4,7 +4,7 @@
 
 Change file ownership.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 16 of its [17 test cases](../../userland/chown/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 18 of its [19 test cases](../../userland/chown/suite).
 
 ## Examples
 

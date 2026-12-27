@@ -2,7 +2,7 @@
 # fetch: curl and wget, Debian's and ours, against a web server in this machine
 . /usr/lib/wonderland/demos/lib.sh
 
-# The server is Debian's nginx, or ours with: fetch nginx
+# The server is Debian's nginx, or ours, which is teapot, with: fetch nginx
 server=${1:-debian-nginx}
 case $server in
     nginx | debian-nginx) ;;

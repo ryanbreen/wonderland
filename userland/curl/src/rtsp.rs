@@ -83,6 +83,7 @@ pub(crate) fn rtsp(this: &mut Try, url: &Url) -> Result<()> {
         let status = reply.status;
         let again =
             status == 401 && !signs && door.refused(&mut shake, &all, &reply, lasts(&reply));
+        super::door::complain(door.failed.take());
         if again {
             trace::info("Ignoring the response-body");
         }

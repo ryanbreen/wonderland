@@ -151,8 +151,12 @@ def sections(source):
 
 # ---- Writing Markdown.
 
+# What Markdown would take for its own: an & does only as the start of a character's name or number.
+MARK = re.compile(r"[\\`*_\[<~$]|&(?=#|\w+;)")
+
+
 def escaped(text):
-    return re.sub(r"[\\`*_\[<~$]|&(?=#|\w+;)", r"\\\g<0>", text)
+    return MARK.sub(r"\\\g<0>", text)
 
 
 def code(text):
@@ -319,7 +323,7 @@ class Page:
                 result += code(run)
                 at += len(run)
             else:
-                result += "\\\n" if char == "\n" else escaped(char)
+                result += "\\\n" if char == "\n" else "\\" * bool(MARK.match(text, at)) + char
                 at += 1
         return re.sub(r"^([-+#>=]|\d+(?=[.)]))", r"\\\1" if not text[:1].isdigit() else r"\1\\",
                       result.strip())

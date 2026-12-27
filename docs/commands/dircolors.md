@@ -4,7 +4,7 @@
 
 Translate file color rules into shell commands.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 12 of its [13 test cases](../../userland/dircolors/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 15 of its [16 test cases](../../userland/dircolors/suite).
 
 ## Examples
 

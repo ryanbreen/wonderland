@@ -10,9 +10,9 @@ bu \- Run any Wonderland command from one program
 .br
 .B bu \-\-version
 .br
-.B bu \-\-install DIR [\-\-symlink|\-\-hardlink] [\-\-privileged] [\-\-object\-tools]
+.B bu \-\-install DIR [\-\-symlink|\-\-hardlink] [\-\-privileged] [\-\-object\-tools] [\-\-original\-names]
 .SH DESCRIPTION
-bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after, whatever name the program that starts it gives, as with exec \-a in a shell. sh and ash are other names for psh. They are not in the list, so \-\-install does not put another sh ahead of the system's. rbash is another name for bash, which starts it as a restricted shell. \-\-install links it, though it is not in the list either.
+bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after, whatever name the program that starts it gives, as with exec \-a in a shell. sh and ash are other names for psh. They are not in the list, so \-\-install does not put another sh ahead of the system's. rbash is another name for bash, which starts it as a restricted shell. \-\-install links it, though it is not in the list either. nginx and certbot are other names for teapot and waxseal, which \-\-original\-names links.
 .SH OPTIONS
 .TP
 .B \-\-list
@@ -40,6 +40,10 @@ With \-\-install, link the privileged names too: chage, chfn, chsh, crontab, exp
 .TP
 .B \-\-object\-tools
 With \-\-install on macOS, link the object tools too: ar, nm, objcopy, objdump, ranlib, readelf, size, and strip. They handle ELF files. Apple's linker rejects the archives that ar and ranlib write, and none of them reads macOS object files, so with DIR first in PATH they break builds of C code, those that cargo runs included. On other systems these names are always linked, and the option changes nothing.
+.TP
+.B \-\-original\-names
+With \-\-install, also link nginx, which leads to teapot, and certbot, which leads to waxseal. These two commands have names of their own, and are compatible
+with nginx and Certbot. bu runs them by both names in any case. In the manual pages' directory, links such as nginx.8 to teapot.8 do the same for man(1).
 .SH SECURITY
 Never make bu, or a link to it, set\-user\-ID or set\-group\-ID. The bit belongs to the file, so it would cover every command in it, and any user could read and replace root's files. bu refuses to run when its real and effective user or group IDs differ. It does not detect file capabilities, so do not give it any.
 .PP

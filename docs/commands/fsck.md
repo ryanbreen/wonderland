@@ -4,7 +4,7 @@
 
 Check file systems, each with the program for its type.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 16 of its [17 test cases](../../userland/fsck/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [17 test cases](../../userland/fsck/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
