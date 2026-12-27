@@ -367,7 +367,7 @@ These limits count by a KEY, a text with variables in it, such as `$binary_remot
   The answer for requests that are too many, of 400 to 599 (default 503), for example 429.
 
 - **`limit_req_log_level LEVEL`**, **`limit_conn_log_level LEVEL`**\
-  The level of the message about those: info, notice, warn, or error (the default). A request that waits has a message one level below.
+  The level of the message about those: info, notice, warn, or error (the default). A request that waits has a message one level below, or at info where that is the level.
 
 - **`limit_req_dry_run on|off`**, **`limit_conn_dry_run on|off`**\
   Count and log, but let every request go on, to try out a limit (default off).
@@ -501,7 +501,7 @@ These are missing, and stop the start:
 
 TLS 1.1 and older versions are missing, and so are the suites with ARIA, Camellia, `CCM_8`, or PSK, those without a certificate, and those without encryption. LIST can have their names, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs `ssl_password_file`, since nothing asks for one. A certificate with a key below 2048 bits for RSA, or with a key that is not its own, is an error, also where the original takes the second.
 
-Of two certificates for ECDSA in one server, the original uses only the last. Here both count, as `ssl_certificate` says. A server with a certificate goes by its own `ssl_session_timeout`, where the original takes that of the server for unknown names, and by its own `ssl_session_tickets`, where the original gives no tickets with TLS 1.2 if either server has them off. A client that shuts down its half of the connection still gets the whole answer, where the original breaks it off.
+Of two certificates for ECDSA in one server, the original uses only the last. Here both count, as `ssl_certificate` says. A server with a certificate goes by its own `ssl_session_timeout`, where the original takes that of the server for unknown names, and by its own `ssl_session_tickets`, where the original gives no tickets with TLS 1.2 if either server has them off. A client that shuts down its half of the connection still gets the whole answer over HTTP/1.1 and older versions, where the original breaks it off. Over [Http/2](#http2) the answer breaks off here too.
 
 [Http/2](#http2) is stricter than the original's where a client breaks its rules: a frame for a stream that never began, `PUSH_PROMISE`, or a field of the request line behind the others is an error. Each field counts with 32 bytes more than it has against `large_client_header_buffers`. A client that sends more than about a thousand frames that ask for nothing, such as PING, SETTINGS, and empty DATA, or that cancels some 250 requests, ahead of any answers that make up for them, loses the connection. The ranks that a client gives its requests do not count, since the protocol has given them up (RFC 9113). An answer to [Http/2](#http2) goes through the memory of the worker, also with sendfile.
 

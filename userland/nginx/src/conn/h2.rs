@@ -96,23 +96,14 @@ impl Session {
         let mut is_all = true;
         while is_all && self.gone < self.server.out.len() {
             match stream.write(&self.server.out[self.gone..]) {
-                Ok(count) => {
-                    // Nothing is written while anything of before still waits.
-                    self.out = self.gone;
-                    self.gone += count;
-                    if !stream.is_stuck() {
-                        self.out = self.gone;
-                    }
-                }
+                Ok(count) => self.gone += count,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => is_all = false,
                 Err(error) => return Err(error),
             }
         }
         is_all = is_all && stream.flush()?;
-        if is_all {
-            self.out = self.gone;
-        }
+        self.out = self.gone - stream.waiting();
         let mut index = 0;
         while let Some(stream) = self.streams.get(index) {
             if matches!(stream.work, Work::Done(end) if end <= self.out) {
@@ -135,6 +126,13 @@ impl Session {
             self.out = 0;
         }
         Ok(is_all)
+    }
+    /// When to go on even if the client does nothing.
+    fn deadline(&self) -> Option<Instant> {
+        let times = self.streams.iter().filter_map(|stream| stream.until);
+        // The rest of a head has its time also while an answer waits for the client.
+        let limit = self.stuck.into_iter().chain(self.head).min();
+        times.chain(limit.or(self.idle)).min()
     }
     fn position(&self, id: u32) -> Option<usize> {
         self.streams.iter().position(|stream| stream.id == id)
@@ -350,11 +348,8 @@ impl Connection {
         };
         match self.go_on(&mut session, event, shared) {
             Next::Wait(interest) => {
-                let times = session.streams.iter().filter_map(|stream| stream.until);
                 let far = Duration::from_secs(1 << 20);
-                let limit = session.stuck.or(session.head).or(session.idle);
-                let next = times.chain(limit).min();
-                self.deadline = next.unwrap_or_else(|| Instant::now() + far);
+                self.deadline = session.deadline().unwrap_or_else(|| Instant::now() + far);
                 self.state = State::Streams(session);
                 Some(interest)
             }
@@ -408,6 +403,15 @@ impl Connection {
             }
         }
         self.look_at_times(session);
+        session.head = session.head.filter(|_| session.server.is_in_request());
+        if session.head.is_some_and(|limit| limit <= Instant::now()) {
+            let text = timed_out() + " while reading client request headers" + &self.whom();
+            self.tell(shared, &text);
+            self.log_none(408, shared);
+            session.server.leave(PROTOCOL_ERROR);
+            let _ = session.flush(&mut self.stream);
+            return Next::End;
+        }
         let mut left = TURN;
         loop {
             let has_any = session.fill();
@@ -436,7 +440,7 @@ impl Connection {
                 return Next::Wait(Interest::Write);
             }
         }
-        self.rest_h2(session, shared)
+        self.rest_h2(session)
     }
 
     /// Take what the client sent. False means that the connection is over.
@@ -454,7 +458,7 @@ impl Connection {
                 .max(1),
         };
         let is_unsent =
-            |stream: &&Stream| matches!(stream.work, Work::Done(end) if end > session.gone);
+            |stream: &&Stream| matches!(stream.work, Work::Done(end) if end > session.out);
         let unsent = session.streams.iter().filter(is_unsent).count();
         session.server.allow(left, unsent);
         let was_in_head = session.server.is_in_request();
@@ -620,19 +624,9 @@ impl Connection {
         }
     }
     /// What to wait for where nothing can go out.
-    fn rest_h2(&mut self, session: &mut Session, shared: &mut Shared) -> Next {
+    fn rest_h2(&mut self, session: &mut Session) -> Next {
         let now = Instant::now();
-        let is_late = |limit: Option<Instant>| limit.is_some_and(|limit| limit <= now);
-        session.head = session.head.filter(|_| session.server.is_in_request());
         if session.head.is_some() {
-            if is_late(session.head) {
-                let text = timed_out() + " while reading client request headers" + &self.whom();
-                self.tell(shared, &text);
-                self.log_none(408, shared);
-                session.server.leave(PROTOCOL_ERROR);
-                let _ = session.flush(&mut self.stream);
-                return Next::End;
-            }
             return Next::Wait(Interest::Read);
         }
         if !session.is_idle() {
@@ -642,7 +636,7 @@ impl Connection {
         if session.server.is_ending() {
             return Next::End;
         }
-        if is_late(session.idle) {
+        if session.idle.is_some_and(|limit| limit <= now) {
             session.leave(&mut self.stream);
             return Next::Gone;
         }
@@ -676,4 +670,19 @@ impl Session {
             stream.end(false);
         }
     }
+}
+
+#[test]
+fn the_earlier_time_counts() {
+    let mut session = Session::new(&Said::default().settle());
+    let [early, late] = [1, 2].map(|count| Instant::now() + Duration::from_secs(count));
+    session.idle = Some(early);
+    assert_eq!(session.deadline(), Some(early));
+    // A client in the middle of something is not idle.
+    session.stuck = Some(late);
+    assert_eq!(session.deadline(), Some(late));
+    session.head = Some(early);
+    assert_eq!(session.deadline(), Some(early));
+    (session.stuck, session.head) = (Some(early), Some(late));
+    assert_eq!(session.deadline(), Some(early));
 }

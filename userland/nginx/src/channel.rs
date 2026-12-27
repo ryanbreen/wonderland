@@ -14,6 +14,8 @@ struct Tls {
     size: usize,
     /// How much of what goes out did.
     gone: usize,
+    /// Where each record with data ends there, and how much data it has.
+    records: Vec<(usize, usize)>,
     /// Whether the system has no room for the rest.
     is_stuck: bool,
     /// Whether anything came yet.
@@ -65,6 +67,7 @@ impl Tls {
         }
         (self.gone, self.is_stuck) = (0, false);
         self.server.out.clear();
+        self.records.clear();
         Ok(true)
     }
 }
@@ -77,6 +80,7 @@ impl Channel {
                 server: Server::default(),
                 size: 16384,
                 gone: 0,
+                records: Vec::new(),
                 is_stuck: false,
                 has_begun: false,
                 is_broken: false,
@@ -190,7 +194,10 @@ impl Channel {
         }
         let mut count = 0;
         for part in bytes.chunks(PART) {
-            tls.server.send(part, tls.size)?;
+            for data in part.chunks(tls.size.min(16384)) {
+                tls.server.send(data, data.len())?;
+                tls.records.push((tls.server.out.len(), data.len()));
+            }
             count += part.len();
             if !tls.flush(&mut self.stream)? {
                 break;
@@ -198,9 +205,14 @@ impl Channel {
         }
         Ok(count)
     }
-    /// Whether a part of what was written waits here.
-    pub fn is_stuck(&self) -> bool {
-        self.tls.as_ref().is_some_and(|tls| tls.is_stuck)
+    /// How many of the last bytes that were written wait here. A client can use none of a record
+    /// before it has all of it.
+    pub fn waiting(&self) -> usize {
+        let Some(tls) = &self.tls else {
+            return 0;
+        };
+        let records = tls.records.iter().filter(|(end, _)| *end > tls.gone);
+        records.map(|(_, size)| size).sum()
     }
     /// Whether nothing waits to go out any more.
     pub fn flush(&mut self) -> io::Result<bool> {
@@ -213,6 +225,7 @@ impl Channel {
     pub fn rest(&mut self) {
         if let Some(tls) = &mut self.tls {
             tls.server.out.shrink_to(IDLE);
+            tls.records.shrink_to(4);
         }
     }
     /// Say that nothing more comes, while the client may still send.
@@ -243,4 +256,69 @@ impl Drop for Channel {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+#[test]
+fn records_that_wait_for_the_client() {
+    use bu_tls::{Client, Identity, Settings, Trust};
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixStream,
+        sync::mpsc,
+    };
+    struct One(Rc<Site>);
+    impl Sites for One {
+        fn site(&self, _: Option<&[u8]>) -> Option<Rc<Site>> {
+            Some(Rc::clone(&self.0))
+        }
+    }
+    let certificate = include_bytes!("../../batteries/web-server/input/one.pem");
+    let key = include_bytes!("../../batteries/web-server/input/one.key");
+    let own = Rc::new(Identity::read(certificate, key).unwrap());
+    let site = One(Rc::new(Site::new(vec![(own, None)])));
+
+    let (mut near, far) = UnixStream::pair().unwrap();
+    let (ask, asked) = mpsc::channel::<usize>();
+    let (tell, told) = mpsc::channel();
+    let client = std::thread::spawn(move || {
+        let settings = Settings {
+            trust: Trust::Anyone,
+            ..Settings::default()
+        };
+        let time = std::time::Duration::from_secs(10);
+        far.set_read_timeout(Some(time)).unwrap();
+        let mut client = Client::connect(far, b"one.test", &settings).unwrap();
+        for size in asked {
+            client.read_exact(&mut vec![0; size]).unwrap();
+            tell.send(()).unwrap();
+        }
+    });
+    let mut server = Server::default();
+    let mut room = [0; 4096];
+    while !server.is_open() {
+        let count = near.read(&mut room).unwrap();
+        assert!(count > 0);
+        server.take(&room[..count], &site).unwrap();
+        near.write_all(&server.out).unwrap();
+        server.out.clear();
+    }
+    near.set_nonblocking(true).unwrap();
+    let mut channel = Channel::new(Stream::Local(near), true);
+    channel.tls.as_mut().unwrap().server = server;
+
+    let count = channel.write(&vec![7; 64 * PART]).unwrap();
+    let waiting = channel.waiting();
+    assert!(count < 64 * PART && (1..=PART).contains(&waiting));
+    // The client can have all the others, and those only once they went out.
+    ask.send(count - waiting).unwrap();
+    told.recv().unwrap();
+    assert_eq!(channel.waiting(), waiting);
+    ask.send(waiting).unwrap();
+    while !channel.flush().unwrap() {
+        std::thread::yield_now();
+    }
+    assert_eq!(channel.waiting(), 0);
+    told.recv().unwrap();
+    drop(ask);
+    client.join().unwrap();
 }

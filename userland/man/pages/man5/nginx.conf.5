@@ -327,7 +327,7 @@ and so does a client for which the memory has no room.
 The answer for requests that are too many, of 400 to 599 (default 503), for example 429.
 .TP
 .BR limit_req_log_level " LEVEL, " limit_conn_log_level " LEVEL"
-The level of the message about those: info, notice, warn, or error (the default). A request that waits has a message one level below.
+The level of the message about those: info, notice, warn, or error (the default). A request that waits has a message one level below, or at info where that is the level.
 .TP
 .BR limit_req_dry_run " on|off, " limit_conn_dry_run " on|off"
 Count and log, but let every request go on, to try out a limit (default off).
@@ -592,7 +592,8 @@ the original takes the second.
 Of two certificates for ECDSA in one server, the original uses only the last. Here both count, as ssl_certificate says. A server
 with a certificate goes by its own ssl_session_timeout, where the original takes that of the server for unknown names, and by its own
 ssl_session_tickets, where the original gives no tickets with TLS 1.2 if either server has them off. A client that shuts down its half
-of the connection still gets the whole answer, where the original breaks it off.
+of the connection still gets the whole answer over HTTP/1.1 and older versions, where the original breaks it off. Over HTTP/2 the answer
+breaks off here too.
 .PP
 HTTP/2 is stricter than the original's where a client breaks its rules: a frame for a stream that never began, PUSH_PROMISE, or a field of the request line
 behind the others is an error. Each field counts with 32 bytes more than it has against large_client_header_buffers. A client that sends more
