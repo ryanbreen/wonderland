@@ -477,15 +477,17 @@ impl Worker {
         let Some(interest) = next else {
             return self.close(index);
         };
-        if interest != connection.interest {
-            let before = std::mem::replace(&mut connection.interest, interest);
+        // The end of a client that is gone would be news without an end.
+        let is_watched = !connection.is_gone || interest != Interest::Nothing;
+        if interest != connection.interest || is_watched != connection.is_watched {
+            connection.interest = interest;
+            let before = std::mem::replace(&mut connection.is_watched, is_watched);
             let (mut poller, fd) = (self.shared.net.poller.borrow_mut(), connection.stream.fd());
-            // The end of a client that is gone would be news without an end.
-            let is_quiet = |interest| connection.is_gone && interest == Interest::Nothing;
-            let result = match (is_quiet(before), is_quiet(interest)) {
-                (_, true) => poller.remove(fd),
-                (true, false) => poller.add(fd, token, interest),
-                (false, false) => poller.change(fd, token, interest),
+            let result = match (before, is_watched) {
+                (true, false) => poller.remove(fd),
+                (false, true) => poller.add(fd, token, interest),
+                (true, true) => poller.change(fd, token, interest),
+                (false, false) => Ok(()),
             };
             drop(poller);
             if result.is_err() {

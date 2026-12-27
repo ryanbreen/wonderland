@@ -10,6 +10,7 @@ use bu_tls::{
     Client, Identity, Settings, Trust,
 };
 use std::{
+    cell::RefCell,
     fs,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
@@ -741,11 +742,18 @@ fn a_server_that_ends_tls_behind_its_answer_gets_no_other_request_there() {
     let site = One(Rc::new(Site::new(vec![(own, None)])));
     let limit = Some(Duration::from_secs(10));
     let mut open = Vec::new();
+    behind.set_nonblocking(true).unwrap();
     for _ in 0..2 {
         let mut client = connect().unwrap();
         client.set_read_timeout(limit).unwrap();
         write!(client, "POST / HTTP/1.0\r\nContent-Length: 1\r\n\r\nx").unwrap();
-        let (mut other, _) = behind.accept().unwrap();
+        let other = RefCell::new(None);
+        wait_for("a connection of its own", || {
+            *other.borrow_mut() = behind.accept().ok();
+            other.borrow().is_some()
+        });
+        let (mut other, _) = other.into_inner().unwrap();
+        other.set_nonblocking(false).unwrap();
         other.set_read_timeout(limit).unwrap();
         let (mut tls, mut room) = (server::Server::default(), [0; 4096]);
         while !tls.plain.ends_with(b"\r\n\r\nx") {

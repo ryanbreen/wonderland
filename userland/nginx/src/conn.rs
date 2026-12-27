@@ -1,5 +1,6 @@
 //! One connection: its requests, one after the other, and their answers.
 mod h2;
+mod tunnel;
 
 use crate::{
     body::Intake,
@@ -25,6 +26,7 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
+use tunnel::{Held, Side, Tunnel};
 
 /// What the connections of a worker share.
 pub struct Shared {
@@ -93,6 +95,8 @@ pub struct Connection {
     pub token: u64,
     /// What the poller watches it for, and when the worker looks at the deadline next.
     pub interest: Interest,
+    /// Whether the poller has it at all.
+    pub is_watched: bool,
     pub alarm: Option<Instant>,
     /// Whether it ends behind the present answer: the worker ends, or has other settings now.
     pub is_last: bool,
@@ -150,6 +154,7 @@ impl Connection {
             is_gone: false,
             token: 0,
             interest: Interest::Read,
+            is_watched: true,
             alarm: None,
             is_last: false,
         }
@@ -1024,7 +1029,7 @@ impl Connection {
     }
     fn tunnel(
         &mut self,
-        is_readable: bool,
+        mut is_readable: bool,
         shared: &mut Shared,
     ) -> Result<Option<Interest>, (&'static str, io::Error)> {
         let State::Tunnel(x) = &mut self.state else {
@@ -1033,7 +1038,6 @@ impl Connection {
         let Some(mut upstream) = x.upstream.take() else {
             return Ok(None);
         };
-        let mut is_readable = is_readable || self.stream.is_over();
         let was_over = self.is_gone || upstream.has_ended;
         let mut has_moved = false;
         // Whether the server has all that TLS sealed for it.
@@ -1092,8 +1096,6 @@ impl Connection {
             }
             (upstream.input, upstream.has_ended) = (back, has_ended);
             if has_ended {
-                // Nobody waits for what the client says now, and the client still gets the rest.
-                self.input.clear();
                 (failed, is_flushed) = (None, true);
             }
             if let Some(failed) = failed {
@@ -1110,25 +1112,33 @@ impl Connection {
                     Err(error) => break Err(("recv()", error)),
                 }
             }
+            // The end of TLS can come along with the last words, and is no news after that.
+            self.is_gone |= self.stream.is_over();
+            if has_ended {
+                // Nobody waits for what the client says now, and the client still gets the rest.
+                self.input.clear();
+            }
             has_moved |= moved > 0;
             left = left.saturating_sub(moved);
             if moved == 0 || left == 0 {
-                let writes = !upstream.input.is_empty() || !self.stream.flush().unwrap_or(true);
-                // It is over once the other side has all that came before the end.
-                let is_heard = self.is_gone && self.input.is_empty() && is_flushed;
-                if moved == 0 && (is_heard || has_ended && !writes) {
-                    break Ok(None);
-                }
-                // The end of a client would be news again and again.
-                if self.is_gone {
-                    break Ok(Some(Interest::Nothing));
-                }
-                break Ok(Some(match (self.input.len() < 1 << 16, writes) {
-                    (true, true) => Interest::Both,
-                    (false, true) => Interest::Write,
-                    (true, false) => Interest::Read,
-                    (false, false) => Interest::Nothing,
-                }));
+                // What TLS has here of the server, when the turn ends, is no news later.
+                let is_unread = moved > 0
+                    && !has_ended
+                    && upstream.tunnel_socket().is_some_and(|own| own.has_input());
+                let is_stuck = !self.stream.flush().unwrap_or(true);
+                break Ok(Tunnel {
+                    client: Side {
+                        is_open: !self.is_gone,
+                        held: Held::new(
+                            self.input.len() >= 1 << 16,
+                            !self.input.is_empty() || !is_flushed,
+                        ),
+                    },
+                    server: Side {
+                        is_open: !has_ended,
+                        held: Held::new(!upstream.input.is_empty(), is_stuck || is_unread),
+                    },
+                });
             }
         };
         // What is left behind an end gets this time once.
@@ -1137,17 +1147,13 @@ impl Connection {
             self.stuck = Some(Instant::now() + upstream.tunnel_time());
         }
         self.deadline = self.stuck.unwrap_or(self.deadline);
-        let has_none = self.input.is_empty() && is_flushed;
-        let interest = match (upstream.input.is_empty(), has_none) {
-            _ if upstream.has_ended => Interest::Nothing,
-            (true, true) => Interest::Read,
-            (true, false) => Interest::Both,
-            (false, false) => Interest::Write,
-            (false, true) => Interest::Nothing,
-        };
-        if let Some(socket) = upstream.tunnel_socket() {
-            let _ = socket.watch(interest);
-        }
+        let result = result.map(|tunnel| {
+            let [client, server] = tunnel.interests();
+            if let Some(socket) = upstream.tunnel_socket() {
+                let _ = socket.watch(server);
+            }
+            (!tunnel.is_over()).then_some(client)
+        });
         x.upstream = Some(upstream);
         result
     }

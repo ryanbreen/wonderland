@@ -188,7 +188,10 @@ log names the process that sent a signal only where the system tells it.
 Workers have names of their own in the list of processes on Linux and Breenix only. They never write a
 core file on Linux, because they gave up the rights of root, so worker_rlimit_core matters only
 to a server that another user started. Where a server has a private key, neither the master nor a worker writes one on
-any system, no other process of the same user can look into them on Linux and Breenix, and worker_rlimit_core is ignored with a warning.
+any system, and worker_rlimit_core is ignored with a warning. On Linux and Breenix, no other process of the same
+user can look into them either, except for a moment when the master or a worker of a server that root did not start
+begins: it opens its memory while it looks for the place of its name in the list of processes. A process that looks
+in then can read the keys, and go on reading. A server that root started never has that moment.
 .PP
 Only Linux and Breenix have what sendfile, tcp_nopush, and the parameters deferred and fastopen of listen need. Elsewhere, files
 go through the memory of the worker, tcp_nopush has no effect, and the two parameters are refused. Breenix takes fastopen, but never uses TCP Fast Open, as Linux does where it is turned off.

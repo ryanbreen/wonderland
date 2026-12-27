@@ -459,10 +459,11 @@ impl Relay {
     /// Settle what goes out, and what chooses the server, now that variables have the body.
     fn begin(&mut self, x: &mut Exchange) {
         let settings = Rc::clone(&self.settings);
-        self.choice.key = x.choice_key(&self.target.group.way);
+        // The key comes second, since a map in it can change what $1 stands for.
         if self.method.is_empty() {
             self.method = x.upstream_method(&settings);
         }
+        self.choice.key = x.choice_key(&self.target.group.way);
         self.is_idempotent = !matches!(&self.method[..], b"POST" | b"LOCK" | b"PATCH");
         self.is_head = self.method == b"HEAD";
         let own = settings.proxy_set_body.as_ref().map(|body| x.expand(body));

@@ -519,7 +519,7 @@ Each worker counts turns, failures, and connections for itself.
 
 ### Upgrades
 
-An application that speaks WebSocket needs `proxy_http_version` 1.1 and the fields Upgrade and Connection, as in the example with a map. When the server answers 101, both sides send what they like, until one of them ends it or `proxy_read_timeout` has passed without a word from either. What a side said before it ended still goes to the other one, for at most `proxy_read_timeout`. Only a client of HTTP/1.1 can do that, and only for a protocol that its own Upgrade field names.
+An application that speaks WebSocket needs `proxy_http_version` 1.1 and the fields Upgrade and Connection, as in the example with a map. When the server answers 101, both sides send what they like, until one of them ends it or `proxy_read_timeout` has passed without a word from either. What a side said before it ended still goes to the other one, for at most `proxy_read_timeout`. As in the original, the last of it can be lost when the other one is still sending at that moment. Only a client of HTTP/1.1 can do that, and only for a protocol that its own Upgrade field names.
 
 ### Servers with TLS
 
