@@ -1,0 +1,4 @@
+Saving debug log to /work/logs/letsencrypt.log
+An unexpected error occurred:
+Requesting 127.0.0.1/dir: Connection refused
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /work/logs/letsencrypt.log or re-run Certbot with -v for more details.

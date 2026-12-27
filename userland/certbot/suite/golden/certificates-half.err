@@ -1,0 +1,3 @@
+Saving debug log to /work/logs/letsencrypt.log
+Renewal configuration file /work/etc/renewal/half.test.conf produced an unexpected error: renewal config file /work/etc/renewal/half.test.conf is missing a required file reference. Skipping.
+Renewal configuration file /work/etc/renewal/words.test.conf produced an unexpected error: error parsing /work/etc/renewal/words.test.conf. Skipping.

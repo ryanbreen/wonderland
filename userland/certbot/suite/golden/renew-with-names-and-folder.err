@@ -1,0 +1,3 @@
+Saving debug log to /work/logs/letsencrypt.log
+Currently, the renew verb is capable of either renewing all installed certificates that are due to be renewed or renewing a single certificate specified by its name. If you would like to renew specific certificates by their domains, use the certonly command instead. The renew verb may provide other options for selecting certificates to renew in the future.
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /work/logs/letsencrypt.log or re-run Certbot with -v for more details.

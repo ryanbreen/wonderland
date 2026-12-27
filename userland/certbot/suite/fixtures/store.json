@@ -1,0 +1,207 @@
+{
+  "entries": [
+    {
+      "path": "etc",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/accounts",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "etc/accounts/127.0.0.1:29494",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "etc/accounts/127.0.0.1:29494/dir",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "etc/accounts/127.0.0.1:29494/dir/d911d85335af612e63c4be357214aa59",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "etc/accounts/127.0.0.1:29494/dir/d911d85335af612e63c4be357214aa59/meta.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\"creation_dt\": \"2026-12-26T23:20:53Z\", \"creation_host\": \"site.test\"}"
+    },
+    {
+      "path": "etc/accounts/127.0.0.1:29494/dir/d911d85335af612e63c4be357214aa59/private_key.json",
+      "kind": "file",
+      "mode": "0400",
+      "text": "{\"n\": \"npxeNbGbO1gP7kI_6PgFlITHkt-uFxsJhKLWekzhiOaqtRzvGURWFVgA63__GxGsqvgJn8yTEe4OBs0U3FFNAqqnUJkVpo_57pyNQ6y2loERNhzwAO9_SxOVS7LwfuxsPDqKS92yZ_Z4BRAAY5S0FxUQ0k8GTIoP9iZVTaqh0klYetBEJTbVxCTnTSX4DteOv-uFzcu4bmj2IquhJFBeiYjTCjiyxSdh64z51vs-ICu-E7oc6eC9OtSTZjqvVm0BNkPvtzLql1-F_Wn1sOT4WGlCbcTAUzmulVbqr-JWhdQegzY4knxLDGlHiHWdzj52axVKCATYb6QSL98LP_GBgQ\", \"e\": \"AQAB\", \"d\": \"Be3uj69OEE_geJW9ceYjv0OfelwmU_LMzkqQHg5VuBp3c0HbpmQpm66oiiVE0iw8-j8_jNvG-7qch6CPERVw_ZKHorm2V322aDcuCMOiJ8o3bIB0cHSDm7jlsejEmNoZyb6egOuOydgq8HWCrjZW7S36bQJLR_05T4hrU_X3CrdoH0cM14I4JBAABR9BSghjQbg2pqRDortygyVUy6IpjnrIKjay2m_cvs-FOSwz4_-U1Lf6RNpcM1UqmxmPXbw_e2-zNBIeoeChVyUIZaCTZb-vT3VpNX2jMp7oa9XWSXxPpDhS_CpW8_ntux3BMgVcuVdOYxdCxJZdEQcFLqy56Q\", \"p\": \"1-DGxFPJR4krKi4ZGMLvM079V8J4QtBaBNVErA8wsJQhP6IiRCQLkYxFTwlHe54QqJ7QqEVeweayVv5kk1uoJSodqIEddLMAwP8LFHGbwg1Z1Ksp9B-a6WSIBeWrutjkZdGpq_t7tf-ILj0wQ8yRm-RcR3QD-RZCeY7RkBevWks\", \"q\": \"vBbiaFqd3dJ4lKvE8LdbXsYKWnew2CbTq9vxTtfK6x9fxrYn3_yRIw7Lh59eYpDKHz9UJBlC-AReozIcfJoNP44C5M5KrUWfbQloVPPzoeI_l6VFrFevaqzuVzupiLqqo_L2lbvablsnjjaiu5-bAzQsL60eJPSI66hbnha2s-M\", \"dp\": \"Qa3Ga4beTyBhfJTH1-u-4Mpgc6nb8t_28097dCmu85otv3FxoW-iAWc-0vwMvoRppxOigf-RA8dPbP461UZmkuAMY-7calvnl9BAq7ig3do4AWcN_ZL8C5Qlej3VEKTaYEv4pjV9_vI-mWrOW2JKzrYciTS33Lm0Ac283m0GUZ8\", \"dq\": \"S04iQcOeFxTQYD3RcMsIkw5ZUNVBAZmx_8nkeDufq7l5ADcoCd62QUIILPmasX3k3tPdHULb9C7TsSU8EIshKMPz1qXdcjhA10f_9JtjfPn3mgB6v8Cvo9cu6dAiVXLfJRr-rP50OuDWGnM3fkUtq_-0fTYjrooVU7ypSccwSR8\", \"qi\": \"M2NLs4yWw2G2SukPIQRAlyF5pg3BQw8HgLhTT6QRRgKfP_KR1ttyNAfxeVtBgatE6J41-RDUUiklKwVUMXpmrrfhPKGwAC9Xs_IlgmHJt7Uyro0tlEGxwnVmJiS_lEuBI7qaUlJeEv5het1J6vnfH_wUjnCvOehaHyy4mF8iULo\", \"kty\": \"RSA\"}"
+    },
+    {
+      "path": "etc/accounts/127.0.0.1:29494/dir/d911d85335af612e63c4be357214aa59/regr.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\"body\": {}, \"uri\": \"http://127.0.0.1:29494/account/1\"}"
+    },
+    {
+      "path": "etc/archive",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "etc/archive/old.test",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/archive/old.test/cert1.pem",
+      "kind": "file",
+      "mode": "0644",
+      "text": "-----BEGIN CERTIFICATE-----\nMIIBRjCB7aADAgECAgIQADAKBggqhkjOPQQDAjAMMQowCAYDVQQDDAFUMB4XDTIw\nMDEwMTAwMDAwMFoXDTIwMDMzMTAwMDAwMFowEzERMA8GA1UEAwwIb2xkLnRlc3Qw\nWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQIBfUnhIcx+EAqbORKWYFkv07XvoTQ\nEObeuoG/xSO5GOFks/AGr0C7ARSQVzRjWxysy7W2SmmT2cboa9LMvxRFozgwNjAT\nBgNVHREEDDAKgghvbGQudGVzdDAfBgNVHSMEGDAWgBQBAQEBAQEBAQEBAQEBAQEB\nAQEBATAKBggqhkjOPQQDAgNIADBFAiEA/FXl90Jn+kL5b1wZXmnmAVNPxERaSSJQ\nlDun5o84GH8CIBNgpkjqXiy0GAnNwnTnstavHsUfO36DCswhpOUiQSig\n-----END CERTIFICATE-----\n"
+    },
+    {
+      "path": "etc/archive/old.test/chain1.pem",
+      "kind": "file",
+      "mode": "0644",
+      "text": "-----BEGIN CERTIFICATE-----\nMIIBNTCB3KADAgECAgEBMAoGCCqGSM49BAMCMAwxCjAIBgNVBAMMAVQwHhcNMjAw\nMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAMMQowCAYDVQQDDAFUMFkwEwYHKoZI\nzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiY\nwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9aMvMC0wDwYDVR0TAQH/\nBAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZIzj0EAwID\nSAAwRQIgaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpYCIQCmxwh69Puq\n92JqlWCl+0RhUKTopiC8f04qimobb6LVgA==\n-----END CERTIFICATE-----\n"
+    },
+    {
+      "path": "etc/archive/old.test/fullchain1.pem",
+      "kind": "file",
+      "mode": "0644",
+      "text": "-----BEGIN CERTIFICATE-----\nMIIBRjCB7aADAgECAgIQADAKBggqhkjOPQQDAjAMMQowCAYDVQQDDAFUMB4XDTIw\nMDEwMTAwMDAwMFoXDTIwMDMzMTAwMDAwMFowEzERMA8GA1UEAwwIb2xkLnRlc3Qw\nWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQIBfUnhIcx+EAqbORKWYFkv07XvoTQ\nEObeuoG/xSO5GOFks/AGr0C7ARSQVzRjWxysy7W2SmmT2cboa9LMvxRFozgwNjAT\nBgNVHREEDDAKgghvbGQudGVzdDAfBgNVHSMEGDAWgBQBAQEBAQEBAQEBAQEBAQEB\nAQEBATAKBggqhkjOPQQDAgNIADBFAiEA/FXl90Jn+kL5b1wZXmnmAVNPxERaSSJQ\nlDun5o84GH8CIBNgpkjqXiy0GAnNwnTnstavHsUfO36DCswhpOUiQSig\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIBNTCB3KADAgECAgEBMAoGCCqGSM49BAMCMAwxCjAIBgNVBAMMAVQwHhcNMjAw\nMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAMMQowCAYDVQQDDAFUMFkwEwYHKoZI\nzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiY\nwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9aMvMC0wDwYDVR0TAQH/\nBAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZIzj0EAwID\nSAAwRQIgaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpYCIQCmxwh69Puq\n92JqlWCl+0RhUKTopiC8f04qimobb6LVgA==\n-----END CERTIFICATE-----\n"
+    },
+    {
+      "path": "etc/archive/old.test/privkey1.pem",
+      "kind": "file",
+      "mode": "0600",
+      "text": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgOu2DB5HLLVCQKWJs\n7rt0fiJJJOgItk64mR8fLQ6qw0ChRANCAAQIBfUnhIcx+EAqbORKWYFkv07XvoTQ\nEObeuoG/xSO5GOFks/AGr0C7ARSQVzRjWxysy7W2SmmT2cboa9LMvxRF\n-----END PRIVATE KEY-----\n"
+    },
+    {
+      "path": "etc/archive/one.test",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/archive/one.test/cert1.pem",
+      "kind": "file",
+      "mode": "0644",
+      "text": "-----BEGIN CERTIFICATE-----\nMIIBVTCB+6ADAgECAgIQADAKBggqhkjOPQQDAjAMMQowCAYDVQQDDAFUMB4XDTIw\nMDEwMTAwMDAwMFoXDTQ5MTIzMTAwMDAwMFowEzERMA8GA1UEAwwIb25lLnRlc3Qw\nWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAShI4E7FsAN/U4M1w+y/UTqU8G6UMPs\nq3m4WQwyV5NMPgzOHW9ghwhEiTsRSU4tiz4Qx0jSca35A0sCpU0DL/Ueo0YwRDAh\nBgNVHREEGjAYgghvbmUudGVzdIIMd3d3Lm9uZS50ZXN0MB8GA1UdIwQYMBaAFAEB\nAQEBAQEBAQEBAQEBAQEBAQEBMAoGCCqGSM49BAMCA0kAMEYCIQCApjYl7TBiSS84\n1+EvuDo7q24CEwShxAlD4YMBW14YyAIhAKzHBdOUCf4Fkm5hifU2JzA6NB0/o8WT\ndswP/4k4v3/4\n-----END CERTIFICATE-----\n"
+    },
+    {
+      "path": "etc/archive/one.test/chain1.pem",
+      "kind": "file",
+      "mode": "0644",
+      "text": "-----BEGIN CERTIFICATE-----\nMIIBNTCB3KADAgECAgEBMAoGCCqGSM49BAMCMAwxCjAIBgNVBAMMAVQwHhcNMjAw\nMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAMMQowCAYDVQQDDAFUMFkwEwYHKoZI\nzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiY\nwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9aMvMC0wDwYDVR0TAQH/\nBAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZIzj0EAwID\nSAAwRQIgaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpYCIQCmxwh69Puq\n92JqlWCl+0RhUKTopiC8f04qimobb6LVgA==\n-----END CERTIFICATE-----\n"
+    },
+    {
+      "path": "etc/archive/one.test/fullchain1.pem",
+      "kind": "file",
+      "mode": "0644",
+      "text": "-----BEGIN CERTIFICATE-----\nMIIBVTCB+6ADAgECAgIQADAKBggqhkjOPQQDAjAMMQowCAYDVQQDDAFUMB4XDTIw\nMDEwMTAwMDAwMFoXDTQ5MTIzMTAwMDAwMFowEzERMA8GA1UEAwwIb25lLnRlc3Qw\nWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAShI4E7FsAN/U4M1w+y/UTqU8G6UMPs\nq3m4WQwyV5NMPgzOHW9ghwhEiTsRSU4tiz4Qx0jSca35A0sCpU0DL/Ueo0YwRDAh\nBgNVHREEGjAYgghvbmUudGVzdIIMd3d3Lm9uZS50ZXN0MB8GA1UdIwQYMBaAFAEB\nAQEBAQEBAQEBAQEBAQEBAQEBMAoGCCqGSM49BAMCA0kAMEYCIQCApjYl7TBiSS84\n1+EvuDo7q24CEwShxAlD4YMBW14YyAIhAKzHBdOUCf4Fkm5hifU2JzA6NB0/o8WT\ndswP/4k4v3/4\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIBNTCB3KADAgECAgEBMAoGCCqGSM49BAMCMAwxCjAIBgNVBAMMAVQwHhcNMjAw\nMTAxMDAwMDAwWhcNNDkxMjMxMjM1OTU5WjAMMQowCAYDVQQDDAFUMFkwEwYHKoZI\nzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiY\nwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9aMvMC0wDwYDVR0TAQH/\nBAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZIzj0EAwID\nSAAwRQIgaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpYCIQCmxwh69Puq\n92JqlWCl+0RhUKTopiC8f04qimobb6LVgA==\n-----END CERTIFICATE-----\n"
+    },
+    {
+      "path": "etc/archive/one.test/privkey1.pem",
+      "kind": "file",
+      "mode": "0600",
+      "text": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgL5nj6WwpnOYiX+zM\ndb7wBNzYeSetlRD04IZyUaZgJaChRANCAAShI4E7FsAN/U4M1w+y/UTqU8G6UMPs\nq3m4WQwyV5NMPgzOHW9ghwhEiTsRSU4tiz4Qx0jSca35A0sCpU0DL/Ue\n-----END PRIVATE KEY-----\n"
+    },
+    {
+      "path": "etc/live",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": "etc/live/old.test",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/live/old.test/cert.pem",
+      "kind": "symlink",
+      "target": "../../archive/old.test/cert1.pem"
+    },
+    {
+      "path": "etc/live/old.test/chain.pem",
+      "kind": "symlink",
+      "target": "../../archive/old.test/chain1.pem"
+    },
+    {
+      "path": "etc/live/old.test/fullchain.pem",
+      "kind": "symlink",
+      "target": "../../archive/old.test/fullchain1.pem"
+    },
+    {
+      "path": "etc/live/old.test/privkey.pem",
+      "kind": "symlink",
+      "target": "../../archive/old.test/privkey1.pem"
+    },
+    {
+      "path": "etc/live/one.test",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/live/one.test/cert.pem",
+      "kind": "symlink",
+      "target": "../../archive/one.test/cert1.pem"
+    },
+    {
+      "path": "etc/live/one.test/chain.pem",
+      "kind": "symlink",
+      "target": "../../archive/one.test/chain1.pem"
+    },
+    {
+      "path": "etc/live/one.test/fullchain.pem",
+      "kind": "symlink",
+      "target": "../../archive/one.test/fullchain1.pem"
+    },
+    {
+      "path": "etc/live/one.test/privkey.pem",
+      "kind": "symlink",
+      "target": "../../archive/one.test/privkey1.pem"
+    },
+    {
+      "path": "etc/renewal",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/renewal-hooks",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/renewal-hooks/deploy",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/renewal-hooks/post",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/renewal-hooks/pre",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "etc/renewal/old.test.conf",
+      "kind": "file",
+      "mode": "0644",
+      "text": "# renew_before_expiry = 30 days\nversion = 4.0.0\narchive_dir = etc/archive/old.test\ncert = etc/live/old.test/cert.pem\nprivkey = etc/live/old.test/privkey.pem\nchain = etc/live/old.test/chain.pem\nfullchain = etc/live/old.test/fullchain.pem\n\n# Options used in the renewal process\n[renewalparams]\naccount = d911d85335af612e63c4be357214aa59\nconfig_dir = etc\nwork_dir = work\nlogs_dir = logs\nserver = http://127.0.0.1:29494/dir\nauthenticator = webroot\nwebroot_path = www,\nkey_type = ecdsa\n[[webroot_map]]\n"
+    },
+    {
+      "path": "etc/renewal/one.test.conf",
+      "kind": "file",
+      "mode": "0644",
+      "text": "# renew_before_expiry = 30 days\nversion = 4.0.0\narchive_dir = etc/archive/one.test\ncert = etc/live/one.test/cert.pem\nprivkey = etc/live/one.test/privkey.pem\nchain = etc/live/one.test/chain.pem\nfullchain = etc/live/one.test/fullchain.pem\n\n# Options used in the renewal process\n[renewalparams]\naccount = d911d85335af612e63c4be357214aa59\nhttp01_port = 29495\nconfig_dir = etc\nwork_dir = work\nlogs_dir = logs\nserver = http://127.0.0.1:29494/dir\nauthenticator = standalone\nkey_type = ecdsa\n"
+    },
+    {
+      "path": "www",
+      "kind": "directory",
+      "mode": "0755"
+    }
+  ]
+}

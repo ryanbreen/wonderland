@@ -1,14 +1,59 @@
 //! Files of keys and certificates as text (RFC 7468), and their base64.
 
+const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// The digits of base64, without those that only fill the last four up.
+fn digits(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for part in bytes.chunks(3) {
+        let word =
+            part.iter().fold(0, |word, b| word << 8 | u32::from(*b)) << (8 * (3 - part.len()));
+        let digit = |i: usize| DIGITS[(word >> (18 - 6 * i)) as usize & 63] as char;
+        out.extend((0..=part.len()).map(digit));
+    }
+    out
+}
+/// A block of a PEM file, with lines of 64 digits.
+pub fn encode(label: &str, bytes: &[u8]) -> String {
+    let mut text = digits(bytes);
+    while text.len() % 4 != 0 {
+        text.push('=');
+    }
+    let mut out = format!("-----BEGIN {label}-----\n");
+    let mut rest = &text[..];
+    while !rest.is_empty() {
+        let (line, more) = rest.split_at(rest.len().min(64));
+        out += line;
+        out.push('\n');
+        rest = more;
+    }
+    out + "-----END " + label + "-----\n"
+}
+/// The base64 of RFC 7515 section 2, which can stand in a URL.
+pub fn encode_url(bytes: &[u8]) -> String {
+    digits(bytes).replace('+', "-").replace('/', "_")
+}
+/// The bytes of such digits.
+pub fn decode_url(text: &str) -> Option<Vec<u8>> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    let mut text = text.trim_end_matches('=').to_owned();
+    if !text.chars().all(plain) || text.len() % 4 == 1 {
+        return None;
+    }
+    while text.len() % 4 != 0 {
+        text.push('=');
+    }
+    decode(text.replace('-', "+").replace('_', "/").as_bytes())
+}
+
 /// What each digit of base64 stands for, and 64 for what is none. The time to look
 /// one up can depend on it, which matters only for the file of a private key, and
 /// that is read once.
 const VALUES: [u8; 256] = {
-    let digits = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut values = [64; 256];
     let mut i = 0;
     while i < 64 {
-        values[digits[i] as usize] = i as u8;
+        values[DIGITS[i] as usize] = i as u8;
         i += 1;
     }
     values
@@ -108,4 +153,29 @@ fn lines_of_base64() {
         text.replace_range(40..41, "-");
         assert_eq!(decode(text.as_bytes()), None);
     }
+}
+
+/// The vectors of RFC 4648 section 10, and digits that a URL has in place of others.
+#[test]
+fn both_ways() {
+    for (bytes, text) in [
+        ("", ""),
+        ("f", "Zg"),
+        ("fo", "Zm8"),
+        ("foo", "Zm9v"),
+        ("foob", "Zm9vYg"),
+    ] {
+        assert_eq!(encode_url(bytes.as_bytes()), text);
+        assert_eq!(decode_url(text), Some(bytes.into()));
+    }
+    assert_eq!(encode_url(&[255, 239, 254]), "_-_-");
+    assert_eq!(decode_url("_-_-"), Some(vec![255, 239, 254]));
+    assert_eq!(decode_url("/-_-"), None);
+    let bytes: Vec<u8> = (0..100).collect();
+    let text = encode("THING", &bytes);
+    assert_eq!(
+        text.lines().map(str::len).collect::<Vec<_>>(),
+        [21, 64, 64, 8, 19]
+    );
+    assert_eq!(blocks(text.as_bytes()), [(&b"THING"[..], Some(bytes))]);
 }
