@@ -434,7 +434,8 @@ impl Vm {
             }
             *holes = 0;
         };
-        for i in 0..len {
+        let mut i = 0;
+        while i < len {
             if parts.len() >= MOST_ITEMS {
                 empty(parts, &mut holes);
                 parts.push(format!("... {} more", len - i));
@@ -450,10 +451,17 @@ impl Vm {
                     });
                 }
             }
+            i += 1;
             // A sparse array can have billions of holes.
             if holes > 1 << 16 {
-                holes += len - i - 1;
-                break;
+                let keys = self.own_keys(o).unwrap_or_default();
+                let later = keys.into_iter().filter_map(|key| match key {
+                    Key::Idx(at) if at >= i && at < len => Some(at),
+                    _ => None,
+                });
+                let next = later.min().unwrap_or(len);
+                holes += next - i;
+                i = next;
             }
         }
         empty(parts, &mut holes);

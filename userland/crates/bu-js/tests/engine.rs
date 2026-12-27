@@ -528,6 +528,7 @@ fn values_are_shown() {
         ("'héé'[Symbol.iterator]()", "String Iterator { 'h', 'é', 'é' }"),
         ("(function* walk() { yield 1 })()", "Generator { <not done: [...it] has the rest> }"),
         ("[1, , , 4]", "[1, <2 empty>, 4]"),
+        ("let far = []; far[70000] = 42; far[200000] = 1; far", "[<70000 empty>, 42, <129999 empty>, 1]"),
         ("let o = {name: 'o'}; o.self = o; o", "{ name: 'o', self: [Circular] }"),
         ("({get a() { log('ran'); }, set b(x) {}})", "{ a: [Getter], b: [Setter] }"),
         ("new Proxy([1], {get() { log('ran') }})", "Proxy [1]"),
