@@ -1,0 +1,50 @@
+{
+  "entries": [
+    {
+      "path": "lib",
+      "kind": "directory"
+    },
+    {
+      "path": "lib/m.js",
+      "kind": "file",
+      "mode": "0644",
+      "text": "export const twice = x => 2 * x;\nexport default \"d\";\n"
+    },
+    {
+      "path": "lib/once.js",
+      "kind": "file",
+      "mode": "0644",
+      "text": "print(\"once\");\nexport const own = {};\n"
+    },
+    {
+      "path": "lib/main.js",
+      "kind": "file",
+      "mode": "0644",
+      "text": "import d, { twice } from \"./m.js\";\nprint(d, twice(4), args);\nconst a = await import(\"./once.js\");\ncd(\"/\");\nconst b = await import(\"./once.js\");\nprint((await import(\"./m.js\")).twice(3), a.own === b.own);\n"
+    },
+    {
+      "path": "set.js",
+      "kind": "file",
+      "mode": "0644",
+      "text": "const shared = \"shared\";\nfunction twice(x) { return 2 * x }\n"
+    },
+    {
+      "path": "script.js",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/usr/bin/env bsh\nprint(args.length, ...args);\nconst { stdout } = await exec(\"echo\", \"hi\");\nprint(stdout.trim());\nexit(5);\n"
+    },
+    {
+      "path": "throws.js",
+      "kind": "file",
+      "mode": "0644",
+      "text": "print(\"before\");\nfunction deep(value) {\n  value.x;\n}\n\ndeep();\n"
+    },
+    {
+      "path": "wrong.js",
+      "kind": "file",
+      "mode": "0644",
+      "text": "print(\"never\");\nlet a = ;\n"
+    }
+  ]
+}

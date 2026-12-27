@@ -477,6 +477,10 @@ pub fn parse(
                     continue;
                 }
                 now.background = sign == "&";
+                if now.background && now.link != Link::Always {
+                    // Only a second shell can wait for the first of them in the background.
+                    return Err(Stop::Shell("&".into()));
+                }
                 out.push(std::mem::take(&mut now));
                 now.link = match sign {
                     "&&" => Link::And,
@@ -513,7 +517,33 @@ pub fn needs_shell(line: &[u8]) -> bool {
     has_signs(line, b";&|<>()$`*?[\n", b"$`")
 }
 
-/// The same for a line that starts with `exit`, whose argument is JavaScript.
+/// A line for sh that is one list and stays in the background as a whole, without its last sign.
+pub fn stays_behind(line: &[u8]) -> Option<&[u8]> {
+    let own = line.trim_ascii_end().strip_suffix(b"&")?;
+    if own.ends_with(b"&") || own.ends_with(b"\\") || own.ends_with(b">") {
+        return None;
+    }
+    // More lists than one, or a quote or a comment that has the sign.
+    let mut rest = own.to_vec();
+    while let Some(at) = rest.windows(2).position(|two| two == b"&&") {
+        rest.drain(at..at + 2);
+    }
+    let marked = [&rest[..], b"\n"].concat();
+    let ends = has_signs(&marked, b"\n", b"");
+    (ends && !has_signs(&rest, b";&#\n", b"")).then_some(own)
+}
+
+/// Whether a line of `bsh -c` calls a function of JavaScript, as `print(1)` does. For sh that is
+/// never right: there only `)` can follow, and then a function is defined.
+pub fn is_call(line: &[u8]) -> bool {
+    let line = line.trim_ascii();
+    let known = |b: &u8| b.is_ascii_alphanumeric() || b"_.".contains(b);
+    let len = line.iter().position(|b| !known(b)).unwrap_or(line.len());
+    let args = line[len..].strip_prefix(b"(").map(<[u8]>::trim_ascii);
+    name_length(line) > 0 && args.is_some_and(|args| !args.is_empty() && !args.starts_with(b")"))
+}
+
+/// The same as `needs_shell` for a line that starts with `exit`, whose argument is JavaScript.
 pub fn exit_needs_shell(line: &[u8]) -> bool {
     let mut depth = 0;
     let mut quote = None;
@@ -637,7 +667,7 @@ mod tests {
             words("a 2 >f <g 3>>h &>i"),
             ["a", "2", "1Writef", "0Readg", "3Appendh", "1Both(false)i"]
         );
-        let list = parse(vec![Piece::Text(b"a && b || c & d;")], &none).unwrap();
+        let list = parse(vec![Piece::Text(b"a && b || c ; d & e;")], &none).unwrap();
         let links: Vec<_> = list
             .iter()
             .map(|p| (p.link, p.background, p.place.clone()))
@@ -647,8 +677,9 @@ mod tests {
             [
                 (Link::Always, false, 0..1),
                 (Link::And, false, 5..6),
-                (Link::Or, true, 10..11),
-                (Link::Always, false, 14..15),
+                (Link::Or, false, 10..11),
+                (Link::Always, true, 14..15),
+                (Link::Always, false, 18..19),
             ]
         );
     }
@@ -738,6 +769,28 @@ mod tests {
             "x --y=1",
         ] {
             assert!(!needs_shell(line.as_bytes()), "{line}");
+        }
+        for (line, call) in [
+            ("print(1)", true),
+            ("console.log('a'); print(2)", true),
+            ("f() { a; }", false),
+            ("(a)", false),
+            ("a (b)", false),
+        ] {
+            assert_eq!(is_call(line.as_bytes()), call, "{line}");
+        }
+        for (line, own) in [
+            ("a && b &", Some("a && b ")),
+            ("a & b &", None),
+            ("a; b &", None),
+            ("a &&", None),
+            ("a 'b &", None),
+        ] {
+            assert_eq!(
+                stays_behind(line.as_bytes()),
+                own.map(str::as_bytes),
+                "{line}"
+            );
         }
         for (line, needs) in [
             ("exit (0 || 37)", false),

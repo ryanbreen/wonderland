@@ -46,7 +46,7 @@ impl Vm {
 
 fn new_promise(vm: &mut Vm, c: &Call) -> Res {
     if !c.is_new() {
-        return vm.type_error("Promise needs new");
+        return vm.type_error("Promise() needs new: write new Promise()");
     }
     let f = c.arg(vm, 0);
     if !vm.is_callable(f) {

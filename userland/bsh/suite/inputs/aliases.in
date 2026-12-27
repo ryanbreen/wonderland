@@ -1,0 +1,10 @@
+alias say='echo said'
+alias("ll", "say long")
+alias
+print(alias("ll"))
+unalias say
+alias say
+print(Object.keys(alias()))
+unalias("ll")
+print(alias("ll"))
+say "two"

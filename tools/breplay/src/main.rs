@@ -164,6 +164,9 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         // Scripts name these in their input, not in argv.
         names.extend(["cat", "env", "kill", "sleep"]);
     }
+    if program == "bsh" {
+        names.extend(["cat", "echo", "env", "false", "head", "kill", "mkdir", "printf", "pwd", "sleep", "sort", "true", "wc"]);
+    }
     for &name in candidates {
         if case.argv.iter().any(|arg| arg == name) {
             names.push(name);
@@ -270,6 +273,8 @@ const SNICE_CHANGE: i32 = 18;
 
 fn path_shell(program: &str, case: &Case) -> bool {
     matches!(program, "timeout" | "nohup") && case.argv.iter().any(|a| a == "sh")
+        // The cases run sh for what it says, and the sessions start in it.
+        || program == "bsh"
         || matches!(
             (program, case.id.as_str()),
             ("vi", "filter-lines")

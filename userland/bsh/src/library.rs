@@ -136,7 +136,16 @@ fn options(shell: &Shell, vm: &mut Vm, v: Value, order: &mut Order) -> Res<bool>
             }
             "stdout" => order.output = place(vm, v, false)?,
             "stderr" => order.errors = place(vm, v, true)?,
-            "cwd" => order.directory = Some(system_text(vm, v, "cwd")?),
+            "cwd" => {
+                let own = system_text(vm, v, "cwd")?;
+                // Later it would look as if the program were not there.
+                if let Err(error) = fs::read_dir(path(&own)) {
+                    if !matches!(error.kind(), io::ErrorKind::PermissionDenied) {
+                        return denied(vm, &own, &error);
+                    }
+                }
+                order.directory = Some(own);
+            }
             "env" => {
                 let Value::Obj(env) = v else {
                     return vm.type_error("env has to be an object");
@@ -157,15 +166,18 @@ fn options(shell: &Shell, vm: &mut Vm, v: Value, order: &mut Order) -> Res<bool>
                 order.variables = Some(shell.variables.borrow().changed(&changes));
             }
             _ => {
-                raw = match &*vm.to_text(v)? {
-                    "bytes" => true,
-                    "utf8" | "utf-8" => false,
-                    _ => return vm.type_error("encoding has to be \"utf8\" or \"bytes\""),
-                }
+                raw = wants_bytes(vm, v)?;
             }
         }
     }
     Ok(raw)
+}
+fn wants_bytes(vm: &mut Vm, v: Value) -> Res<bool> {
+    match &*vm.to_text(v)? {
+        "bytes" => Ok(true),
+        "utf8" | "utf-8" => Ok(false),
+        _ => vm.type_error("encoding has to be \"utf8\" or \"bytes\""),
+    }
 }
 /// Where output goes: `inherit`, `ignore`, `pipe`, or a file.
 fn place(vm: &mut Vm, v: Value, errors: bool) -> Res<To> {
@@ -695,7 +707,11 @@ fn files(shell: &Rc<Shell>, vm: &mut Vm) {
     method(shell, vm, global, "readFile", 1, |_, vm, c| {
         let name = name_of(vm, c, "the name of the file")?;
         let how = c.arg(vm, 1);
-        let raw = !how.is_undefined() && vm.to_text(how)? == "bytes";
+        let how = match how {
+            Value::Obj(o) => vm.get_name(o, "encoding")?,
+            how => how,
+        };
+        let raw = !how.is_undefined() && wants_bytes(vm, how)?;
         let read = open_input(&name).and_then(|file| {
             let mut bytes = Bytes::new();
             io::Read::read_to_end(&mut fs::File::from(file), &mut bytes)?;

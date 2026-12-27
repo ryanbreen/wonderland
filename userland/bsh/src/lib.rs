@@ -192,7 +192,9 @@ impl Shell {
             .position(|b| b" \t".contains(b))
             .unwrap_or(own.len());
         let name = &own[..name];
-        if matches!(name, b"exit" | b"logout") && !words::exit_needs_shell(own) {
+        if matches!(name, b"exit" | b"logout") && !words::exit_needs_shell(own)
+            || words::is_call(own)
+        {
             return None;
         }
         let list = match words::needs_shell(line) {
@@ -264,6 +266,7 @@ impl Shell {
         let mut whole = Bytes::new();
         let mut ahead: Option<std::vec::IntoIter<Bytes>> = None;
         let mut first = true;
+        let mut lines = 0;
         loop {
             let line = match &mut ahead {
                 Some(lines) => lines.next(),
@@ -302,6 +305,8 @@ impl Shell {
             if kind == lines::Line::Unfinished && !ends {
                 continue;
             }
+            self.above.set(lines);
+            lines += 1 + whole.iter().filter(|b| **b == b'\n').count();
             let result = self.run_line(vm, "stdin", &std::mem::take(&mut whole));
             let result = result.and_then(|_| self.drive(vm, None));
             self.conclude(vm, result.map(|()| None));

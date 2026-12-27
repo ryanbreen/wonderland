@@ -1,0 +1,4 @@
+sleep 0.1 && echo later &
+echo now
+wait
+jobs

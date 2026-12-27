@@ -85,17 +85,22 @@ impl Shell {
             let _ = self.with_job(run, |job| job.resume());
             return Ok(None);
         }
-        self.error_text(&[&text[..], b"\n"].concat());
         let modes = self.with_job(run, |job| job.modes.take()).flatten();
         self.terminal.borrow().set_modes(modes);
         self.bring_forward(run);
+        // Whoever sees this can type for the job.
+        self.error_text(&[&text[..], b"\n"].concat());
         self.with_job(run, |job| {
             if let State::Stopped(_) = job.state() {
                 let _ = job.resume();
             }
         });
-        self.wait_for(run)?;
-        self.with_job(run, |job| job.changed = false);
+        let result = self.wait_for(run);
+        if run.is_done() {
+            // The user saw it end.
+            self.with_job(run, |job| job.changed = false);
+        }
+        result?;
         let status = run.ended.borrow().as_ref().map(|ended| ended.status);
         if run.promise.borrow().is_none() {
             self.forget(run);

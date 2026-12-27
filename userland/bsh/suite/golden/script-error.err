@@ -1,0 +1,3 @@
+{prog}: throws.js:3:9: TypeError: cannot read property x of undefined
+    at deep (throws.js:3:9)
+    at throws.js:6:1

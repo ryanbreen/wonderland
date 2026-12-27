@@ -168,7 +168,13 @@ impl Shell {
             return !calls;
         }
         // A name that nobody knows is that of a command, as one with words after it is.
-        !calls && word.contains(&b'=') && !self.reads(vm, line)
+        let has_dashes = word.contains(&b'-')
+            && word
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(b))
+            && word.last() != Some(&b'-');
+        has_dashes && !name.is_empty() && !calls
+            || !calls && word.contains(&b'=') && !self.reads(vm, line)
             || whole
                 && !name.is_empty()
                 && (rest.is_empty() && next.is_none() || !self.reads(vm, line))
@@ -229,7 +235,8 @@ impl Shell {
         match self.read_line(vm, line) {
             Line::Nothing => Ok(None),
             Line::Script | Line::Unfinished => {
-                let mut text = to_js(line);
+                // An error names the line of the input.
+                let mut text = to_js(&[&vec![b'\n'; self.above.get()][..], line].concat());
                 if trim(line).starts_with(b"{") {
                     // An object, and no block.
                     let own = to_js(&[b"(", trim(line), b"\n)"].concat());
@@ -261,7 +268,13 @@ impl Shell {
                 let words = [&b"/bin/sh"[..], b"-c", &line].map(<[u8]>::to_vec);
                 let mut order = Order::new(vec![Stage::new(words.into())]);
                 order.text = line;
-                self.run_order(order)?;
+                match words::stays_behind(&order.text) {
+                    Some(own) => {
+                        order.stages[0].words[2] = own.to_vec();
+                        self.run_behind(order);
+                    }
+                    None => self.run_order(order)?,
+                }
                 Ok(None)
             }
             Line::Wrong(message) => {
@@ -344,19 +357,28 @@ impl Shell {
         order.input = input;
         order.text = text;
         if background {
-            order.front = false;
-            order.background = true;
-            let run = match self.start(order) {
-                Ok(run) => run,
-                Err(message) => return Ok(failed(message)),
-            };
-            if self.interactive.get() {
-                self.announce(&run);
-            }
-            self.status.set(0);
+            self.run_behind(order);
             return Ok(());
         }
         self.run_order(order)
+    }
+    /// Run programs in the background.
+    fn run_behind(&self, mut order: Order) {
+        order.front = false;
+        order.background = true;
+        let status = match self.start(order) {
+            Ok(run) => {
+                if self.interactive.get() {
+                    self.announce(&run);
+                }
+                0
+            }
+            Err(message) => {
+                self.complain(&message);
+                1
+            }
+        };
+        self.status.set(status);
     }
     /// Run programs that have the terminal, and take their status.
     fn run_order(&self, order: Order) -> Res<()> {
@@ -581,7 +603,10 @@ impl Shell {
                 }
                 if args.is_empty() {
                     let all = self.runs.borrow();
-                    runs.extend(all.iter().filter(|run| run.number.get() != 0).cloned());
+                    let behind = |run: &&std::rc::Rc<crate::programs::Run>| {
+                        run.background || run.number.get() != 0
+                    };
+                    runs.extend(all.iter().filter(behind).cloned());
                 }
                 for run in runs {
                     if let Err(broken) = self.wait_quietly(&run) {

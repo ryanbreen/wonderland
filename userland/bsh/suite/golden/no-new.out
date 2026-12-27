@@ -1,0 +1,6 @@
+TypeError: Map() needs new: write new Map()
+TypeError: Set() needs new: write new Set()
+TypeError: Promise() needs new: write new Promise()
+TypeError: this is no Date
+Map Iterator { 'a', 'b' } ['a', 'b'] Array Iterator { 1, 2 }
+{ value: 'a', done: false } 2

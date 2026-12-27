@@ -1,0 +1,5 @@
+print(pipe("printf 'b\\na\\nc\\n'", "sort -r", "head -n 2").stdout);
+print(pipe("echo x", "false").exitCode, pipe("false", "echo x").exitCode);
+print(pipe(["echo", "a  b"], ["cat"]).stdout);
+print((await pipe("cat", "wc -c", { input: "12345" })).stdout.trim());
+print(pipe("echo x", "no-such-program").exitCode);

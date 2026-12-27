@@ -160,6 +160,8 @@ pub struct Shell {
     pub clocks: RefCell<BTreeMap<String, Instant>>,
     /// Copies of the standard descriptors, for a program that starts with others.
     pub standard: OnceCell<Option<[std::os::fd::OwnedFd; 3]>>,
+    /// How many lines of the input are before the one that runs.
+    pub above: Cell<usize>,
     /// What programs write goes through here.
     pub room: RefCell<Bytes>,
     seen: Cell<u32>,
@@ -200,6 +202,7 @@ impl Shell {
             counts: RefCell::default(),
             clocks: RefCell::default(),
             standard: OnceCell::new(),
+            above: Cell::new(0),
             room: RefCell::default(),
             seen: Cell::new(caught(SIGINT)),
             begun: Instant::now(),

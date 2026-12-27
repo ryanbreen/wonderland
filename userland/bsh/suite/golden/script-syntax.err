@@ -1,0 +1,1 @@
+{prog}: wrong.js:2:9: SyntaxError: expected an expression, but found ';'
