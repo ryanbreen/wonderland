@@ -6,6 +6,9 @@ Copy bytes over TCP, UDP, and Unix sockets.
 
 Compared with **OpenBSD netcat 1.229**, the version in Debian 13, in all of its [38 test cases](../../userland/nc/suite).
 
+> [!NOTE]
+> **What's missing:** A user name for the proxy (`-P`), handing on the connected socket (`-F`), TCP MD5 signatures (`-S`), and DCCP (`-Z`).
+
 ## Examples
 
 Wait for a connection, and save what arrives.
