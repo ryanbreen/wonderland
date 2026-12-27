@@ -1,0 +1,23 @@
+[package]
+name = "waxseal"
+version = "0.1.1"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-cipher = { path = "../crates/bu-cipher" }
+bu-diag = { path = "../crates/bu-diag" }
+bu-hash = { path = "../crates/bu-hash" }
+bu-http = { path = "../crates/bu-http" }
+bu-inet = { path = "../crates/bu-inet" }
+bu-json = { path = "../crates/bu-json" }
+bu-sys = { path = "../crates/bu-sys" }
+bu-time = { path = "../crates/bu-time" }
+bu-tls = { path = "../crates/bu-tls" }
+
+[dev-dependencies]
+bu-fixture = { path = "../crates/bu-fixture" }
+
+[lints]
+workspace = true

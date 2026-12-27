@@ -1,0 +1,1 @@
+--rsa-key-size 1024: waxseal makes keys of 2048 to 8192 bits, in steps of 8

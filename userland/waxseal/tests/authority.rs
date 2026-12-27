@@ -1,0 +1,309 @@
+//! What a whole run leaves on the disk, with a small authority of our own that reads the
+//! answers to its challenges from the folder of a web server. A name that begins with
+//! `gone` has no answers once there is a file with the name "gone".
+use bu_fixture::acme::Authority;
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    net::{Ipv4Addr, TcpListener},
+    os::unix::fs::{symlink, MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::{Arc, Mutex},
+    thread,
+};
+
+struct Place {
+    root: PathBuf,
+    server: String,
+    /// The mode of each answer that the authority read.
+    read: Arc<Mutex<Vec<u32>>>,
+}
+
+impl Place {
+    fn new(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("waxseal-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("www")).unwrap();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let read = Arc::new(Mutex::new(Vec::new()));
+        let (www, seen) = (root.join("www"), read.clone());
+        let gone = root.join("gone");
+        let fetch = move |name: &str, path: &str| {
+            if name.starts_with("gone") && gone.exists() {
+                return Err(std::io::ErrorKind::ConnectionRefused.into());
+            }
+            let file = www.join(path.trim_start_matches('/'));
+            let mode = fs::metadata(&file)?.permissions().mode();
+            seen.lock().unwrap().push(mode & 0o777);
+            fs::read(file)
+        };
+        let authority = Arc::new(Authority::new(port, Box::new(fetch)));
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let authority = authority.clone();
+                thread::spawn(move || authority.serve(stream));
+            }
+        });
+        let server = format!("http://{}:{port}/dir", Ipv4Addr::LOCALHOST);
+        Self { root, server, read }
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        self.bare(&[args, &["--server", &self.server]].concat())
+    }
+    /// Without the server.
+    fn bare(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_waxseal"));
+        command.args(args).arg("-n");
+        for part in ["config", "work", "logs"] {
+            command
+                .arg(format!("--{part}-dir"))
+                .arg(self.root.join(part));
+        }
+        command.env("HOME", &self.root);
+        command
+    }
+    /// Get a certificate through the folder of the web server.
+    fn get(&self, args: &[&str]) -> Output {
+        let www = self.root.join("www");
+        let first = ["certonly", "--agree-tos", "--webroot", "-w"];
+        self.run(&[&first[..], &[www.to_str().unwrap()], args].concat())
+    }
+    fn renew(&self, args: &[&str]) -> Output {
+        self.run(&[&["renew", "--no-random-sleep-on-renew"], args].concat())
+    }
+    fn read(&self, path: &str) -> String {
+        fs::read_to_string(self.root.join("config").join(path)).unwrap()
+    }
+    /// The version that a link of a certificate leads to.
+    fn link(&self, path: &str) -> String {
+        let path = fs::read_link(self.root.join("config/live").join(path)).unwrap();
+        path.file_name().unwrap().to_str().unwrap().into()
+    }
+    fn mode(&self, path: &str) -> u32 {
+        let found = fs::metadata(self.root.join("config").join(path));
+        found.unwrap().permissions().mode() & 0o7777
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn good(output: Output) {
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+}
+fn bad(output: Output, why: &str) {
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && text.contains(why), "{text}");
+}
+
+fn names(folder: &Path) -> usize {
+    fs::read_dir(folder).map_or(0, |names| names.count())
+}
+
+#[test]
+fn a_certificate_comes_through_a_web_server_and_renews() {
+    let place = Place::new("webroot");
+    let www = place.root.join("www");
+    good(place.get(&["-d", "site.test,www.site.test"]));
+    // Anybody may read an answer while it is there, and it goes again with its folders.
+    assert_eq!(*place.read.lock().unwrap(), [0o644, 0o644]);
+    assert_eq!(names(&www), 0);
+    for (path, mode) in [
+        ("accounts", 0o700),
+        ("archive", 0o700),
+        ("live", 0o700),
+        ("archive/site.test", 0o755),
+        ("archive/site.test/privkey1.pem", 0o600),
+        ("archive/site.test/fullchain1.pem", 0o644),
+        ("renewal/site.test.conf", 0o644),
+    ] {
+        assert_eq!(place.mode(path), mode, "{path}");
+    }
+    let live = place.root.join("config/live/site.test");
+    let old = fs::read(live.join("privkey.pem")).unwrap();
+    let folder = fs::metadata(&live).unwrap().ino();
+    // The settings remember the folder, and the key is a new one.
+    good(place.run(&["renew", "--force-renewal", "--no-random-sleep-on-renew"]));
+    let link = fs::read_link(live.join("privkey.pem")).unwrap();
+    assert_eq!(link, Path::new("../../archive/site.test/privkey2.pem"));
+    assert_ne!(fs::read(live.join("privkey.pem")).unwrap(), old);
+    let whole = [
+        fs::read(live.join("cert.pem")),
+        fs::read(live.join("chain.pem")),
+    ];
+    let whole = whole.map(Result::unwrap).concat();
+    assert_eq!(fs::read(live.join("fullchain.pem")).unwrap(), whole);
+    // A container that has the folder mounted sees the new links in it.
+    assert_eq!(fs::metadata(&live).unwrap().ino(), folder);
+    assert_eq!(names(&place.root.join("config/live")), 2);
+}
+
+#[test]
+fn a_limit_says_when_to_come_back() {
+    let place = Place::new("limit");
+    let output = place.get(&["-d", "limit.test"]);
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        text.contains("Too many certificates for this name"),
+        "{text}"
+    );
+    assert!(text.contains("which is in 60 minutes"), "{text}");
+    assert_eq!(names(&place.root.join("config/live")), 0);
+}
+
+#[test]
+fn a_link_in_the_webroot_leads_nowhere() {
+    let place = Place::new("links");
+    let known = place.root.join("www/.well-known");
+    let other = place.root.join("other");
+    fs::create_dir_all(&known).unwrap();
+    fs::create_dir(&other).unwrap();
+    symlink(&other, known.join("acme-challenge")).unwrap();
+    // Somebody else could have put it there.
+    fs::set_permissions(&known, fs::Permissions::from_mode(0o777)).unwrap();
+    bad(place.get(&["-d", "site.test"]), "another user can change");
+    assert_eq!(place.read.lock().unwrap().len(), 0);
+    // Nobody but this user can.
+    fs::set_permissions(&known, fs::Permissions::from_mode(0o755)).unwrap();
+    good(place.get(&["-d", "site.test"]));
+    assert_eq!((place.read.lock().unwrap().len(), names(&other)), (1, 0));
+}
+
+#[test]
+fn a_mistaken_archive_costs_no_other_certificate() {
+    let place = Place::new("delete");
+    for name in ["one.test", "two.test"] {
+        good(place.get(&["-d", name]));
+    }
+    let conf = place.root.join("config/renewal/one.test.conf");
+    let text = place.read("renewal/one.test.conf");
+    fs::write(&conf, text.replace("/archive/one.test", "/archive")).unwrap();
+    // A file of somebody else's stays with its folder.
+    let live = place.root.join("config/live");
+    fs::write(live.join("one.test/dhparam.pem"), "x").unwrap();
+    good(place.bare(&["delete", "--cert-name", "one.test"]));
+    assert!(!conf.exists());
+    assert_eq!(names(&live.join("one.test")), 1);
+    assert_eq!(names(&place.root.join("config/archive")), 1);
+    assert!(place
+        .read("live/two.test/privkey.pem")
+        .contains("PRIVATE KEY"));
+}
+
+#[test]
+fn a_certificate_beside_another_is_revoked_alone() {
+    let place = Place::new("revoke");
+    for name in ["one.test", "two.test"] {
+        good(place.get(&["-d", name]));
+    }
+    let live = place.root.join("config/live");
+    let guest = live.join("one.test/guest.pem");
+    fs::copy(live.join("two.test/cert.pem"), &guest).unwrap();
+    good(place.get(&["-d", "two.test", "--force-renewal"]));
+    let path = guest.to_str().unwrap();
+    good(place.run(&["revoke", "--cert-path", path, "--delete-after-revoke"]));
+    for name in ["one.test", "two.test"] {
+        assert!(place
+            .read(&format!("live/{name}/privkey.pem"))
+            .contains("PRIVATE KEY"));
+    }
+}
+
+#[test]
+fn a_renewal_does_what_the_settings_say() {
+    let place = Place::new("settings");
+    good(place.get(&["-d", "site.test,gone.test"]));
+    let refused = place.bare(&["renew", "--force-renewal", "--staging"]);
+    bad(refused, "--break-my-certs");
+    assert_eq!(place.link("site.test/cert.pem"), "cert1.pem");
+
+    let change = [
+        "reconfigure",
+        "--cert-name",
+        "site.test",
+        "--key-type",
+        "rsa",
+    ];
+    good(place.run(&change));
+    fs::write(place.root.join("gone"), "").unwrap();
+    let out = place.root.join("names");
+    let hook = format!(
+        "--post-hook=echo \"$RENEWED_DOMAINS\" > '{}'",
+        out.display()
+    );
+    good(place.renew(&["--force-renewal", "--allow-subset-of-names", &hook]));
+    assert_eq!(fs::read_to_string(out).unwrap(), "site.test\n");
+    let listed = place.bare(&["certificates"]);
+    let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+    assert!(listed.contains("Key Type: RSA"), "{listed}");
+
+    // The links of a run that was cut off lead to one version again, long before the end.
+    let live = place.root.join("config/live/site.test");
+    fs::remove_file(live.join("privkey.pem")).unwrap();
+    symlink(
+        "../../archive/site.test/privkey1.pem",
+        live.join("privkey.pem"),
+    )
+    .unwrap();
+    good(place.renew(&[]));
+    assert_eq!(place.link("site.test/privkey.pem"), "privkey2.pem");
+}
+
+#[test]
+fn a_profile_that_is_required_has_to_be_offered() {
+    let place = Place::new("profile");
+    let output = place.get(&["-d", "site.test", "--required-profile", "short"]);
+    bad(output, "does not offer the required profile \"short\"");
+}
+
+#[test]
+fn a_proxy_gets_its_login_over_tls() {
+    let place = Place::new("proxy");
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let proxy = thread::spawn(move || {
+        let site = bu_tls::fixture::Site::default();
+        let stream = listener.accept().unwrap().0;
+        let mut stream = BufReader::new(bu_tls::fixture::accept(stream, &site).unwrap());
+        let mut head = String::new();
+        while !head.ends_with("\r\n\r\n") {
+            assert!(stream.read_line(&mut head).unwrap() > 0);
+        }
+        stream
+            .get_mut()
+            .write_all(b"HTTP/1.1 407 No\r\n\r\n")
+            .unwrap();
+        head
+    });
+    let mut command = place.command(&["register", "--agree-tos", "--no-verify-ssl"]);
+    command.args([
+        "--register-unsafely-without-email",
+        "--server",
+        &place.server,
+    ]);
+    let address = format!("https://me:a%40b@{}:{port}", Ipv4Addr::LOCALHOST);
+    command
+        .env("http_proxy", address)
+        .env_remove("no_proxy")
+        .env_remove("NO_PROXY");
+    bad(
+        command.output().unwrap(),
+        "the proxy answered with status 407",
+    );
+    let head = proxy.join().unwrap();
+    assert!(head.starts_with("CONNECT "), "{head}");
+    assert!(
+        head.contains("Proxy-Authorization: Basic bWU6YUBi\r\n"),
+        "{head}"
+    );
+}

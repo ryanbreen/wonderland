@@ -6,6 +6,7 @@
 mod fixture;
 mod fuzz;
 mod golden;
+pub mod renamed;
 pub use bu_json as json;
 mod steps;
 mod tree;

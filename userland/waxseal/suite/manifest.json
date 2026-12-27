@@ -1,0 +1,2233 @@
+{
+  "format": 1,
+  "program": "waxseal",
+  "binary": "waxseal",
+  "cases": [
+    {
+      "id": "bad-option",
+      "argv": [
+        "certificates",
+        "--nope",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "bad-word",
+      "argv": [
+        "certificates",
+        "more",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "bad-command",
+      "argv": [
+        "certificate",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "bad-size",
+      "argv": [
+        "certonly",
+        "--rsa-key-size",
+        "words",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "small-key",
+      "argv": [
+        "certonly",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "a.test",
+        "--key-type",
+        "rsa",
+        "--rsa-key-size",
+        "1024",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "bad-curve",
+      "argv": [
+        "certonly",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "a.test",
+        "--elliptic-curve",
+        "secp999",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "bad-key-type",
+      "argv": [
+        "certonly",
+        "--key-type",
+        "dsa",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "bad-plugin",
+      "argv": [
+        "certonly",
+        "-n",
+        "-a",
+        "words",
+        "-d",
+        "a.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "missing-value",
+      "argv": [
+        "certonly",
+        "-d",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "bad-names",
+      "argv": [
+        "certonly",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "a..test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "bad-challenge",
+      "argv": [
+        "certonly",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "a.test",
+        "--preferred-challenges",
+        "http,words,more",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "subset-with-star",
+      "argv": [
+        "certonly",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "a.test,*.a.test",
+        "--allow-subset-of-names",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "address-as-name",
+      "argv": [
+        "certonly",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "10.0.0.1",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "url-as-name",
+      "argv": [
+        "certonly",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "https://a.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "settings-missing",
+      "argv": [
+        "certificates",
+        "-c",
+        "nothing",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "certificates-none",
+      "argv": [
+        "certificates",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty"
+    },
+    {
+      "id": "certificates-old",
+      "argv": [
+        "certificates",
+        "--cert-name",
+        "old.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store"
+    },
+    {
+      "id": "certificates-by-name",
+      "argv": [
+        "certificates",
+        "-d",
+        "old.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store"
+    },
+    {
+      "id": "certificates-other",
+      "argv": [
+        "certificates",
+        "-d",
+        "other.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store"
+    },
+    {
+      "id": "certificates-broken",
+      "argv": [
+        "certificates",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "broken"
+    },
+    {
+      "id": "certificates-half",
+      "argv": [
+        "certificates",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "half"
+    },
+    {
+      "id": "delete",
+      "argv": [
+        "delete",
+        "-n",
+        "--cert-name",
+        "old.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "tree": [
+        "etc/live",
+        "etc/renewal/one.test.conf",
+        "etc/archive"
+      ]
+    },
+    {
+      "id": "delete-missing",
+      "argv": [
+        "delete",
+        "-n",
+        "--cert-name",
+        "words.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store"
+    },
+    {
+      "id": "delete-unnamed",
+      "argv": [
+        "delete",
+        "-n",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store"
+    },
+    {
+      "id": "reconfigure-unnamed",
+      "argv": [
+        "reconfigure",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store"
+    },
+    {
+      "id": "reconfigure-with-map",
+      "argv": [
+        "reconfigure",
+        "-n",
+        "--cert-name",
+        "one.test",
+        "--webroot-map",
+        "{\"one.test\": \"www\"}",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store"
+    },
+    {
+      "id": "delete-asked",
+      "argv": [
+        "delete",
+        "--cert-name",
+        "old.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "store",
+      "steps": [
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 200
+        },
+        {
+          "wait": "(Y)es",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "send": "y\r"
+        },
+        {
+          "exit": true,
+          "output": true
+        }
+      ]
+    },
+    {
+      "id": "renew-none",
+      "argv": [
+        "renew",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty"
+    },
+    {
+      "id": "renew-missing",
+      "argv": [
+        "renew",
+        "--cert-name",
+        "words.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty"
+    },
+    {
+      "id": "renew-with-names",
+      "argv": [
+        "renew",
+        "-d",
+        "a.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty"
+    },
+    {
+      "id": "renew-with-names-and-folder",
+      "argv": [
+        "renew",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "a.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty"
+    },
+    {
+      "id": "renew-later",
+      "argv": [
+        "renew",
+        "--cert-name",
+        "one.test",
+        "--no-random-sleep-on-renew",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store"
+    },
+    {
+      "id": "renew-broken",
+      "argv": [
+        "renew",
+        "--cert-name",
+        "words.test",
+        "--no-random-sleep-on-renew",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "broken"
+    },
+    {
+      "id": "revoke-missing",
+      "argv": [
+        "revoke",
+        "-n",
+        "--cert-name",
+        "words.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty"
+    },
+    {
+      "id": "revoke-unnamed",
+      "argv": [
+        "revoke",
+        "-n",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty"
+    },
+    {
+      "id": "refused-server",
+      "argv": [
+        "register",
+        "-n",
+        "--agree-tos",
+        "--register-unsafely-without-email",
+        "--server",
+        "http://127.0.0.1:29380/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "unregister-none",
+      "argv": [
+        "unregister",
+        "-n",
+        "--server",
+        "http://127.0.0.1:29380/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty"
+    },
+    {
+      "id": "acme-register",
+      "argv": [
+        "register",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "-m",
+        "web@site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-register-without-mail",
+      "argv": [
+        "register",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--register-unsafely-without-email",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-register-refused",
+      "argv": [
+        "register",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "-m",
+        "web@example.com",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-register-again",
+      "argv": [
+        "register",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "-m",
+        "web@site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-register-without-terms",
+      "argv": [
+        "register",
+        "-n",
+        "-m",
+        "web@site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-register-without-choice",
+      "argv": [
+        "register",
+        "-n",
+        "--agree-tos",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-show-account",
+      "argv": [
+        "show_account",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-show-account-none",
+      "argv": [
+        "show_account",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-update-account",
+      "argv": [
+        "update_account",
+        "-n",
+        "-m",
+        "web@site.test,more@site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-update-account-none",
+      "argv": [
+        "update_account",
+        "-n",
+        "-m",
+        "web@site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-unregister",
+      "argv": [
+        "unregister",
+        "-n",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/accounts"
+      ]
+    },
+    {
+      "id": "acme-unregister-asked",
+      "argv": [
+        "unregister",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "steps": [
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 200
+        },
+        {
+          "wait": "(D)eactivate",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "send": "d\r"
+        },
+        {
+          "exit": true,
+          "output": true
+        }
+      ]
+    },
+    {
+      "id": "acme-standalone",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "-m",
+        "web@site.test",
+        "--standalone",
+        "--http-01-port",
+        "29495",
+        "--http-01-address",
+        "127.0.0.1",
+        "-d",
+        "site.test",
+        "-d",
+        "www.site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-standalone-quietly",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "-q",
+        "-m",
+        "web@site.test",
+        "--standalone",
+        "--http-01-port",
+        "29495",
+        "--http-01-address",
+        "127.0.0.1",
+        "-d",
+        "site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "empty",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/site.test/cert.pem",
+        "etc/live/site.test/chain.pem",
+        "etc/live/site.test/fullchain.pem",
+        "etc/live/site.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-staple",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--standalone",
+        "--http-01-port",
+        "29495",
+        "--http-01-address",
+        "127.0.0.1",
+        "-d",
+        "site.test",
+        "--key-type",
+        "rsa",
+        "--rsa-key-size",
+        "2048",
+        "--must-staple",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-unanswered",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "www",
+        "etc/live"
+      ]
+    },
+    {
+      "id": "acme-two-unanswered",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "site.test,www.site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-dry-run",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--dry-run",
+        "--standalone",
+        "--http-01-port",
+        "29495",
+        "--http-01-address",
+        "127.0.0.1",
+        "-d",
+        "site.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live"
+      ]
+    },
+    {
+      "id": "acme-renew-hook-certonly",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--dry-run",
+        "--run-deploy-hooks",
+        "--disable-hook-validation",
+        "--deploy-hook",
+        "echo $RENEWED_LINEAGE $RENEWED_DOMAINS",
+        "--standalone",
+        "--http-01-port",
+        "29495",
+        "--http-01-address",
+        "127.0.0.1",
+        "-d",
+        "old.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-named",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "sure.test",
+        "--cert-name",
+        "words",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/words/cert.pem",
+        "etc/live/words/chain.pem",
+        "etc/live/words/fullchain.pem",
+        "etc/live/words/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-settings",
+      "argv": [
+        "certonly",
+        "-q",
+        "-c",
+        "settings",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "sure.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-expand",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "--expand",
+        "-d",
+        "old.test,sure.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/old.test/cert.pem",
+        "etc/live/old.test/chain.pem",
+        "etc/live/old.test/fullchain.pem",
+        "etc/live/old.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-second-name",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "--duplicate",
+        "--cert-name",
+        "second",
+        "-d",
+        "sure.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/second/cert.pem",
+        "etc/live/second/chain.pem",
+        "etc/live/second/fullchain.pem",
+        "etc/live/second/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-renew-hook-first",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "--disable-hook-validation",
+        "--renew-hook",
+        ": > www/ran",
+        "-d",
+        "sure.first.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "www"
+      ]
+    },
+    {
+      "id": "acme-expand-unasked",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "old.test,sure.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/old.test/cert.pem",
+        "etc/live/old.test/chain.pem",
+        "etc/live/old.test/fullchain.pem",
+        "etc/live/old.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-other-names",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "--cert-name",
+        "old.test",
+        "-d",
+        "sure.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/old.test/cert.pem",
+        "etc/live/old.test/chain.pem",
+        "etc/live/old.test/fullchain.pem",
+        "etc/live/old.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-kept",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "one.test,www.one.test",
+        "--keep-until-expiring",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/one.test/cert.pem",
+        "etc/live/one.test/chain.pem",
+        "etc/live/one.test/fullchain.pem",
+        "etc/live/one.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-forced",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--standalone",
+        "--http-01-port",
+        "29495",
+        "--http-01-address",
+        "127.0.0.1",
+        "-d",
+        "one.test,www.one.test",
+        "--force-renewal",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/one.test/cert.pem",
+        "etc/live/one.test/chain.pem",
+        "etc/live/one.test/fullchain.pem",
+        "etc/live/one.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-renew",
+      "argv": [
+        "renew",
+        "-n",
+        "--no-random-sleep-on-renew",
+        "--preconfigured-renewal",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/old.test/cert.pem",
+        "etc/live/old.test/chain.pem",
+        "etc/live/old.test/fullchain.pem",
+        "etc/live/old.test/privkey.pem",
+        "etc/live/one.test/cert.pem",
+        "etc/live/one.test/chain.pem",
+        "etc/live/one.test/fullchain.pem",
+        "etc/live/one.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-renew-quietly",
+      "argv": [
+        "renew",
+        "-q",
+        "--no-random-sleep-on-renew",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/old.test/cert.pem",
+        "etc/live/old.test/chain.pem",
+        "etc/live/old.test/fullchain.pem",
+        "etc/live/old.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-renew-dry-run",
+      "argv": [
+        "renew",
+        "-n",
+        "--dry-run",
+        "--no-random-sleep-on-renew",
+        "--cert-name",
+        "old.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/old.test/cert.pem",
+        "etc/live/old.test/chain.pem",
+        "etc/live/old.test/fullchain.pem",
+        "etc/live/old.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-renew-hooks",
+      "argv": [
+        "renew",
+        "-n",
+        "--no-random-sleep-on-renew",
+        "--disable-hook-validation",
+        "--pre-hook",
+        "echo first",
+        "--post-hook",
+        "echo last; echo wrong >&2",
+        "--deploy-hook",
+        "echo $RENEWED_LINEAGE $RENEWED_DOMAINS",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-renew-hook-words",
+      "argv": [
+        "renew",
+        "-n",
+        "--no-random-sleep-on-renew",
+        "--disable-hook-validation",
+        "--pre-hook=echo first of all",
+        "--deploy-hook=echo $RENEWED_LINEAGE is new",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-renew-hook-folders",
+      "argv": [
+        "renew",
+        "-n",
+        "--no-random-sleep-on-renew",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "hooks",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-renew-hook-fails",
+      "argv": [
+        "renew",
+        "-n",
+        "--no-random-sleep-on-renew",
+        "--disable-hook-validation",
+        "--deploy-hook",
+        "echo no; exit 3",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/old.test/cert.pem",
+        "etc/live/old.test/chain.pem",
+        "etc/live/old.test/fullchain.pem",
+        "etc/live/old.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-renew-broken",
+      "argv": [
+        "renew",
+        "-n",
+        "--no-random-sleep-on-renew",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "broken",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-stale-nonce",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "stale.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/stale.test/cert.pem",
+        "etc/live/stale.test/chain.pem",
+        "etc/live/stale.test/fullchain.pem",
+        "etc/live/stale.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-slow",
+      "argv": [
+        "certonly",
+        "-q",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "slow.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/slow.test/cert.pem",
+        "etc/live/slow.test/chain.pem",
+        "etc/live/slow.test/fullchain.pem",
+        "etc/live/slow.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-not-allowed",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "never.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-cut-answer",
+      "argv": [
+        "certonly",
+        "-n",
+        "--agree-tos",
+        "--preconfigured-renewal",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "brief.test",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "account",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live"
+      ]
+    },
+    {
+      "id": "acme-revoke",
+      "argv": [
+        "revoke",
+        "-n",
+        "--cert-name",
+        "old.test",
+        "--reason",
+        "superseded",
+        "--delete-after-revoke",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live",
+        "etc/archive"
+      ]
+    },
+    {
+      "id": "acme-revoke-kept",
+      "argv": [
+        "revoke",
+        "-n",
+        "--cert-path",
+        "etc/live/old.test/cert.pem",
+        "--no-delete-after-revoke",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000,
+      "tree": [
+        "etc/live/old.test/cert.pem",
+        "etc/live/old.test/chain.pem",
+        "etc/live/old.test/fullchain.pem",
+        "etc/live/old.test/privkey.pem"
+      ]
+    },
+    {
+      "id": "acme-reconfigure",
+      "argv": [
+        "reconfigure",
+        "-n",
+        "--cert-name",
+        "one.test",
+        "--webroot",
+        "-w",
+        "www",
+        "--force-renewal",
+        "--server",
+        "http://127.0.0.1:29494/dir",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "acme-reconfigure-own-server",
+      "argv": [
+        "reconfigure",
+        "-n",
+        "--cert-name",
+        "one.test",
+        "--reuse-key",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "store",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      },
+      "timeout_ms": 30000
+    },
+    {
+      "id": "version",
+      "argv": [
+        "--version"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "help",
+      "argv": [
+        "--help"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "unsupported-command",
+      "argv": [
+        "rollback",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "unsupported-option",
+      "argv": [
+        "certonly",
+        "--manual",
+        "-d",
+        "a.test",
+        "--manual-auth-hook",
+        "true",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "unsupported-plugin",
+      "argv": [
+        "certonly",
+        "--nginx",
+        "-d",
+        "a.test",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    },
+    {
+      "id": "bad-cert-name",
+      "argv": [
+        "certonly",
+        "-n",
+        "--webroot",
+        "-w",
+        "www",
+        "-d",
+        "a.test",
+        "--cert-name",
+        "a/b",
+        "--config-dir",
+        "etc",
+        "--work-dir",
+        "work",
+        "--logs-dir",
+        "logs",
+        "--max-log-backups",
+        "0"
+      ],
+      "source": "manual",
+      "fixture": "empty"
+    }
+  ]
+}

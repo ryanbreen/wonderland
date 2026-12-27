@@ -9,10 +9,10 @@ cron
 crond
 inetd
 klogd
-nginx
 ntpd
 sendmail
 sshd
 syslogd
+teapot
 tftpd
 watchdog

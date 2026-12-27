@@ -1,6 +1,7 @@
 //! Run a battery's steps in one fresh work directory and record each.
 use crate::record::{escape, Step};
 use crate::script::Script;
+use bu_case::renamed;
 use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
@@ -99,8 +100,12 @@ impl Entry {
     }
 }
 
-fn sha256(path: &Path) -> io::Result<String> {
+fn sha256(path: &Path, is_teapot: bool) -> io::Result<String> {
     let mut hash = bu_hash::new("sha256", None).ok_or_else(|| io::Error::other("no sha256"))?;
+    if is_teapot {
+        hash.update(&renamed::as_nginx(&fs::read(path)?));
+        return Ok(hash.finish().iter().map(|b| format!("{b:02x}")).collect());
+    }
     let mut file = File::open(path)?;
     let mut buffer = vec![0; 1 << 16];
     loop {
@@ -120,8 +125,9 @@ type Tree = BTreeMap<Vec<u8>, Entry>;
 /// times (`cp -p`, `touch -r`, an extractor), so metadata cannot show that
 /// the contents are unchanged. A file whose name ends in one of `encoded`,
 /// or that is below a folder there, gets the digest `encoded`,
-/// and a named pipe, a socket, or a device the digest `special`.
-fn snapshot(root: &Path, encoded: &[String]) -> Result<Tree, String> {
+/// and a named pipe, a socket, or a device the digest `special`. What teapot sent counts as
+/// nginx would have sent it.
+fn snapshot(root: &Path, encoded: &[String], is_teapot: bool) -> Result<Tree, String> {
     let mut tree = Tree::new();
     let mut pending = vec![(root.to_path_buf(), Vec::new())];
     while let Some((dir, prefix)) = pending.pop() {
@@ -148,7 +154,7 @@ fn snapshot(root: &Path, encoded: &[String]) -> Result<Tree, String> {
                 } else if encoded.iter().any(|s| key.ends_with(s.as_bytes()) || s.ends_with('/') && key.starts_with(s.as_bytes())) {
                     "encoded".into()
                 } else {
-                    sha256(&path).map_err(context(path.display()))?
+                    sha256(&path, is_teapot).map_err(context(path.display()))?
                 };
                 Entry::File { mode, sha }
             };
@@ -242,6 +248,34 @@ fn status_text(status: std::process::ExitStatus) -> String {
     }
 }
 
+/// The steps call each program by the original's name. Where PATH has one of ours that has another
+/// name, a link in `folder` leads there, and comes first. The PATH of the steps, and ours in it.
+fn originals<'a>(
+    script: &'a Script,
+    path: &OsString,
+    folder: &Path,
+) -> Result<(OsString, Vec<&'a str>), String> {
+    let mut linked = Vec::new();
+    for original in &script.commands {
+        let ours = renamed::ours(original);
+        let Some(program) = crate::find(path, ours).filter(|_| ours != original) else {
+            continue;
+        };
+        fs::create_dir_all(folder).map_err(context(folder.display()))?;
+        let program = std::path::absolute(&program).map_err(context(program.display()))?;
+        let link = folder.join(original);
+        std::os::unix::fs::symlink(program, &link).map_err(context(link.display()))?;
+        linked.push(ours);
+    }
+    if linked.is_empty() {
+        return Ok((path.clone(), linked));
+    }
+    let mut folders = folder.as_os_str().to_owned();
+    folders.push(":");
+    folders.push(path);
+    Ok((folders, linked))
+}
+
 pub fn run(battery: &Path, script: &Script, setup: &Setup, root: &Path) -> Result<Outcome, String> {
     fs::create_dir(root).map_err(context(root.display()))?;
     fs::set_permissions(root, fs::Permissions::from_mode(0o700)).map_err(context(root.display()))?;
@@ -262,8 +296,10 @@ pub fn run(battery: &Path, script: &Script, setup: &Setup, root: &Path) -> Resul
         }
         None => None,
     };
+    let (path, linked) = originals(script, &setup.path, &root.join("names"))?;
+    let is_teapot = linked.contains(&"teapot");
     let mut env: Vec<(&str, OsString)> = vec![
-        ("PATH", setup.path.clone()),
+        ("PATH", path),
         ("HOME", work.clone().into_os_string()),
         ("TMPDIR", tmp.into_os_string()),
         ("TZ", "UTC".into()),
@@ -272,7 +308,7 @@ pub fn run(battery: &Path, script: &Script, setup: &Setup, root: &Path) -> Resul
     if script.fixture.is_some() {
         env.push(("FIXTURE_HOST", host.clone().into()));
     }
-    let mut tree = snapshot(&work, &script.encoded)?;
+    let mut tree = snapshot(&work, &script.encoded, is_teapot)?;
     let mut steps = Vec::new();
     let mut elapsed = Duration::ZERO;
     for (_, line) in &script.steps {
@@ -333,7 +369,10 @@ pub fn run(battery: &Path, script: &Script, setup: &Setup, root: &Path) -> Resul
             replace_all(&mut stdout, host.as_bytes(), b"{loopback}");
             replace_all(&mut stderr, host.as_bytes(), b"{loopback}");
         }
-        let after = snapshot(&work, &script.encoded)?;
+        if is_teapot {
+            stdout = renamed::as_nginx(&stdout);
+        }
+        let after = snapshot(&work, &script.encoded, is_teapot)?;
         steps.push(Step {
             line: line.clone(),
             status: status_text(status),
@@ -400,7 +439,7 @@ mod tests {
         fs::write(root.join("b.txt"), b"x").unwrap();
         fs::create_dir(root.join("c")).unwrap();
         fs::write(root.join("c/d"), b"x").unwrap();
-        let tree = snapshot(&root, &[".gz".into(), "c/".into()]);
+        let tree = snapshot(&root, &[".gz".into(), "c/".into()], false);
         fs::remove_dir_all(&root).unwrap();
         let tree = tree.unwrap();
         let x = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";

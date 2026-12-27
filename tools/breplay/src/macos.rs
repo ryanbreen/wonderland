@@ -161,11 +161,11 @@ pub fn command(
             (allow network-bind (local ip "*:*"))"#,
         );
     }
-    if program == "certbot" && case.id.starts_with("acme-") {
+    if program == "waxseal" && case.id.starts_with("acme-") {
         // The authority of the fixture asks here for the answers to its challenges.
         profile.push_str(r#"(allow network-bind network-inbound (local tcp "localhost:29495"))"#);
     }
-    if program == "nginx" {
+    if program == "teapot" {
         // -t opens the port of the configuration, and closes it again.
         profile.push_str(r#"(allow network-bind network-inbound (local tcp "*:18099"))"#);
     }

@@ -47,7 +47,6 @@ cal
 captoinfo
 cat
 catman
-certbot
 cfdisk
 chacl
 chage
@@ -322,7 +321,6 @@ newgrp
 newuidmap
 newusers
 ngettext
-nginx
 nice
 nisdomainname
 nl
@@ -482,6 +480,7 @@ tac
 tail
 tar
 taskset
+teapot
 tee
 telinit
 telnet
@@ -551,6 +550,7 @@ waitpid
 wall
 watch
 watchdog
+waxseal
 wc
 wdctl
 wget

@@ -1,0 +1,1151 @@
+.TH TEAPOT.CONF 5 "December 2026" "Wonderland" "File Formats"
+.SH NAME
+teapot.conf \- settings of the web server teapot, which are those of nginx.conf
+.SH DESCRIPTION
+teapot(8), our nginx, reads /etc/nginx/nginx.conf, or the file that \-c names. A configuration that was written for nginx works unchanged if this
+page has its directives. A simple directive is a name
+and its words, and ends with a semicolon. A block directive has other directives between braces in
+place of the semicolon. Spaces, tabs, and ends of lines separate words, and # begins a comment
+where a word could begin.
+.PP
+Quotes of either kind keep a word with spaces together. A backslash keeps the next character from
+ending a word or a quoted text. In quotes and outside, \\t, \\r, and \\n are a tab, a carriage
+return, and a line feed.
+.PP
+A size is a number of bytes, or one with k, m, or g behind it. A time has ms, s, m, h, d, w, M (30 days),
+or y behind each of its numbers, as in 1h 30m, and is in seconds without them. on and off say whether
+something is done.
+.PP
+.B include FILE
+may stand anywhere, and puts the directives of FILE there. With *, ?, or [ in it, it stands for all
+files that match, in the order of their names, or none.
+.PP
+A block takes the settings of the block around it, and what it says itself comes in place of
+them. Directives that can be there several times, such as add_header, error_page, allow, and
+access_log, come in place of all of those further out.
+.PP
+A directive that is not on this page stops the start, with an error that names the file and the
+line. So does a value that this page does not name. Only proxy_send_lowat is passed over, with a warning that it is not supported. Nothing is left out without a word.
+.SS Blocks
+.TP
+.B events { }
+The settings of connections. The block has to be there, and may be empty.
+.TP
+.B http { }
+Everything about HTTP. It has servers, and settings for all of them.
+.TP
+.B server { }
+One site: its addresses, its names, and its locations.
+.TP
+.BR location " [=|~|~*|^~] URI { }"
+Settings for the requests whose URI fits. It can be in a server and in another location.
+.TP
+.B location @NAME { }
+A location that only error_page, try_files, and X\-Accel\-Redirect lead to.
+.TP
+.BR limit_except " METHOD ... { }"
+In a location: allow, deny, auth_basic, auth_basic_user_file, access_log, and proxy_pass for all other methods.
+GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite,
+and no try_files.
+.TP
+.BR "if (" CONDITION ") { }"
+In a server and a location: settings and steps for the requests for which CONDITION holds. It is a
+variable, which holds unless it is empty or 0; $VARIABLE = TEXT or != TEXT; $VARIABLE ~ PATTERN,
+or ~* without regard to case; or \-f, \-d, \-e, or \-x and the path of a file, a directory, one of
+either, or an executable one. A ! ahead of ~, ~*, and the last four turns them around.
+.TP
+.BR types " { TYPE ENDING ...; }"
+The type of a file by the ending of its name. Without it, html, gif, and jpg are known.
+.TP
+.BR map " SOURCE $VARIABLE { VALUE RESULT; ... }"
+In http: gives $VARIABLE the RESULT of the VALUE that SOURCE has. A VALUE with ~ or ~* ahead of
+it is a pattern. default has the result for all others, hostnames lets names with a star at one end match, and
+volatile works the result out for each use. A backslash ahead of a value that is one of these words, or that begins
+with ~, takes it as it is.
+.TP
+.BR geo " [$SOURCE] $VARIABLE { NETWORK RESULT; ... }"
+In http: gives $VARIABLE the RESULT of the smallest NETWORK that the address of the client is in, or that in $SOURCE.
+default has the result for all others, and delete takes a NETWORK out that stands above it. With proxy NETWORK, a client from there
+is one that X\-Forwarded\-For names, and proxy_recursive goes on to the last address there that is from no such network. With ranges as
+the first line, each NETWORK is a range of IPv4 addresses, as in 10.0.0.1\-10.0.0.9.
+.TP
+.BR split_clients " TEXT $VARIABLE { SHARE% RESULT; ... * RESULT; }"
+In http: gives $VARIABLE one of several RESULTs, always the same for the same TEXT, and each for its SHARE of all texts, such as 0.5%. A star has what is left.
+Without it, the value is empty for those.
+.SS Which server answers
+Of the servers with the address and the port of the connection, the one whose name the request
+asks for in its Host field: first by the whole name, then by the longest name that begins with a star,
+then by the longest that ends with one, and then by the first pattern. If none has it, the
+server with default_server answers, or else the first one.
+.SS Which location counts
+teapot takes %XX in the URI apart, resolves . and .. in it, and makes one slash of several. A
+location with = counts if it is the whole URI. Of the others without a pattern, the longest
+that the URI begins with is kept. If it has ^~, it counts. Otherwise the first pattern
+that matches counts, in the order of the file, and then the one that was kept. In a location with others in it, the same
+happens again.
+.PP
+A path with a .. that comes from the URI, a group, or a variable is refused, also when set or map gave the variable
+its value. That goes for root, alias, try_files, auth_basic_user_file, and access_log. A .. that stands in
+the directive itself is fine.
+.SH THE SERVER ITSELF
+These stand at the top of the file.
+.TP
+.BR daemon " on|off"
+Go into the background (default on).
+.TP
+.BR error_log " FILE|stderr [LEVEL]"
+Where messages go, also in http, server, and location. LEVEL is debug, info, notice, warn, error (the default),
+crit, alert, or emerg, and messages below it are left out. It can be there several times. A control character
+in a message becomes a question mark. In a name or a line that a client sent, a quote becomes \\x22 and a backslash \\x5C, so that
+a client cannot write other parts of the line.
+.TP
+.BR master_process " on|off"
+Whether there are workers (default on). Without them, one process does everything, for a system
+with little room, whatever worker_processes says. A reload does not change it.
+.TP
+.BR pid " FILE"
+The file with the number of the master (default /run/nginx.pid).
+.TP
+.BR user " NAME [GROUP]"
+The account of the workers (default nobody), and their group (default the group of that name). Only root can say so.
+.TP
+.BR worker_processes " NUMBER|auto"
+How many workers there are (default 1), or one for each processor. Zero is an error, since nobody would answer.
+.TP
+.BR worker_cpu_affinity " MASK ...|auto [MASK]"
+The processors of each worker, as a row of 0 and 1 with the first processor at its right end.
+.TP
+.BR worker_priority " NUMBER"
+The nice value of the workers (default 0).
+.TP
+.BR worker_rlimit_nofile " NUMBER, " worker_rlimit_core " SIZE"
+The most files that a worker may have open, and the largest core file.
+.TP
+.BR worker_shutdown_timeout " TIME"
+How long a worker that ends waits for its connections (default for ever).
+.TP
+.BR working_directory " DIRECTORY"
+The directory in which the workers run.
+.PP
+These stand in events.
+.TP
+.BR worker_connections " NUMBER"
+How many connections one worker may have (default 512). When there are no more, one that waits for
+another request is closed for a new one.
+.TP
+.BR multi_accept " on|off"
+Whether a worker accepts all new connections at once (default off).
+.TP
+.BR use " epoll|poll"
+How a worker waits. The default is epoll on Linux and Breenix, and poll elsewhere.
+.SH SITES AND FILES
+.TP
+.BR listen " ADDRESS[:PORT]|PORT|unix:PATH [WORD ...]"
+In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets.
+default_server makes the server the one that answers for unknown names. The other words are for the
+address, and have to say the same where several of its listen lines have them: backlog=NUMBER, bind, deferred, fastopen=NUMBER,
+ipv6only=on|off (default on), rcvbuf=SIZE, reuseport, sndbuf=SIZE, and
+so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]. With reuseport, each worker has a socket of its own, and the system
+shares the clients out. With ssl, clients have to use HTTPS there, for all servers with that address (see HTTPS below).
+http2 is an old form of the directive http2, for all servers with that address, and brings a warning. With proxy_protocol, each connection
+to that address has to begin with a header of the PROXY protocol, version 1 or 2, as load balancers send it (see real_ip_header below).
+.TP
+.BR server_name " NAME ..."
+In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and
+*.NAME, and ~ begins a pattern, whose groups are variables afterwards. A server without a name, or with "" as one, gets the
+requests that name none.
+.TP
+.BR root " DIRECTORY"
+The directory to which the URI is added (default html).
+.TP
+.BR alias " PATH"
+In a location: the path that comes in place of the part of the URI that the location names. In a location with a
+pattern, it is the whole path.
+.TP
+.BR index " FILE ..."
+The files that answer for a URI with a slash at its end (default index.html). The last one can be a URI.
+.TP
+.BR try_files " FILE ... URI|=STATUS"
+In a server and a location: the first of the files that exists answers. A slash at the end asks for a
+directory. If none exists, the request goes on with URI, or ends with STATUS.
+.TP
+.BR internal
+In a location: only for the requests that error_page, index, rewrite, try_files, auth_request, mirror, and the X\-Accel\-Redirect of another server send there. A client that asks for it gets 404.
+.TP
+.BR autoindex " on|off"
+List a directory without an index file (default off).
+.TP
+.BR autoindex_exact_size " on|off, " autoindex_localtime " on|off"
+Show sizes in bytes (default on), and times in the zone of the server (default off).
+.TP
+.BR autoindex_format " html|xml|json|jsonp"
+The form of the list. For jsonp, the argument callback names the function, and has to be a name.
+.TP
+.BR default_type " TYPE"
+The type of a file whose ending types does not have (default text/plain).
+.TP
+.BR random_index " on|off"
+In a location: answer for a URI with a slash at its end with any file of the directory (default off). Those that begin with a dot do not count.
+.TP
+.BR etag " on|off"
+Send the ETag of a file, which is made of its time and its size (default on).
+.TP
+.BR if_modified_since " off|exact|before"
+When If\-Modified\-Since leads to 304: never, at the same time (the default), or at the same or a later one.
+.TP
+.BR max_ranges " NUMBER"
+How many parts of a file one request may ask for. With more, the whole file goes out. 0 allows none.
+.TP
+.BR log_not_found " on|off"
+Log files that are missing (default on).
+.TP
+.BR sendfile " on|off"
+Let the kernel send files (default off).
+.TP
+.BR sendfile_max_chunk " SIZE"
+How much of a file, or of a body on its way to another server, goes out before other connections have their turn (default 2m).
+.TP
+.BR tcp_nopush " on|off, " tcp_nodelay " on|off"
+Fill packets while sendfile sends a file (default off), and send what is left at once (default on).
+.SH ANSWERS
+.TP
+.BR add_header " NAME VALUE [always]"
+Add a field to answers with the status 200, 201, 204, 206, 301, 302, 303, 304, 307, or 308, or to all with
+always. An empty VALUE adds none.
+.TP
+.BR add_trailer " NAME VALUE [always]"
+Add a field behind the body, which is then sent in chunks.
+.TP
+.BR expires " [modified] TIME|epoch|max|off"
+Send Expires and Cache\-Control for so long from now, or from the time of the file. @TIME is a time of day.
+.TP
+.BR charset " NAME|off, " charset_types " TYPE ..."
+Name the character set in Content\-Type for these types. Text is not converted.
+.TP
+.BR error_page " STATUS ... [=[STATUS]] URI"
+Answer an error with URI: a path of this server, a @NAME, or an address for a redirect. = gives the answer another
+status, or the one that URI has.
+.TP
+.BR recursive_error_pages " on|off"
+Whether an answer that came from error_page can lead to another (default off).
+.TP
+.BR return " STATUS [TEXT], " return " STATUS URL, " return " URL"
+End with this status, and a text as the body, or a redirect for 301, 302, 303, 307, and 308. 444 closes the connection
+without an answer.
+.TP
+.BR empty_gif
+In a location: answer with a picture of one point that nobody sees.
+.TP
+.BR rewrite " PATTERN URI [last|break|redirect|permanent]"
+Put URI in place of the URI that PATTERN matches. $1 to $9 are its groups. last looks for a location again, break goes on
+in this one, and the other two answer with 302 and 301. So does a URI that begins with http://, https://, or
+$scheme. A ? at its end leaves out the arguments of the request.
+.TP
+.BR set " $VARIABLE VALUE, " break
+Give a variable a value, and end the steps of rewrite, return, set, and if.
+.TP
+.BR rewrite_log " on|off, " uninitialized_variable_warn " on|off"
+Log the steps of rewrite at the level notice (default off), and warn about a variable without a value (default on).
+.TP
+.BR absolute_redirect ", " port_in_redirect ", " server_name_in_redirect " on|off"
+Whether redirects have the scheme and the name (default on), the port (default on), and the first name of the
+server in place of the one that the client used (default off).
+.TP
+.BR server_tokens " on|off|build"
+Whether answers and the pages for errors name the version of the server (default on). It is that of this program, as in
+teapot/0.1.0 (Wonderland), and not 1.26.3, the version of nginx whose behavior it follows. With off, it is teapot alone.
+.TP
+.BR msie_padding " on|off"
+Make error pages longer than 512 bytes for old browsers (default on).
+.TP
+.BR chunked_transfer_encoding " on|off"
+Allow chunks for HTTP/1.1 (default on).
+.SS Compression
+.TP
+.BR gzip " on|off"
+Compress answers for clients that take gzip (default off).
+.TP
+.BR gzip_types " TYPE ..."
+The types that are compressed, besides text/html. * is all of them.
+.TP
+.BR gzip_comp_level " 1..9, " gzip_buffers " NUMBER SIZE"
+How hard it tries (default 1), and how much of an answer is compressed at a time (default 32 4k).
+.TP
+.BR gzip_min_length " SIZE, " gzip_http_version " 1.0|1.1"
+The shortest answer (default 20) and the oldest version of HTTP (default 1.1) for which it does.
+.TP
+.BR gzip_proxied " off|any|expired|no\-cache|no\-store|private|no_last_modified|no_etag|auth ..."
+Which answers to requests with a Via field are compressed (default off).
+.TP
+.BR gzip_disable " PATTERN|msie6 ..."
+The browsers for which nothing is compressed.
+.TP
+.BR gzip_vary " on|off"
+Send Vary: Accept\-Encoding (default off).
+.TP
+.BR gzip_static " on|off|always"
+Send FILE.gz in place of FILE where it exists: to clients that take gzip, or to all (default off).
+.TP
+.BR gunzip " on|off, " gunzip_buffers " NUMBER SIZE"
+Unpack an answer in gzip, of another server or of gzip_static always, for a client that does not take gzip (default off), and about how much of it at a
+time (default 32 4k). gzip_http_version, gzip_proxied, gzip_disable, and gzip_vary count here too.
+.SS Other texts in a page
+.TP
+.BR sub_filter " TEXT NEW"
+Put NEW in place of TEXT in an answer, whatever the case of its letters. Both can have variables. There can be several, and of two that
+fit at the same place the first counts. An answer that goes to the client compressed, as it came, is searched as it is, so ask another server for a plain one, with
+proxy_set_header Accept\-Encoding "". One that gunzip unpacks for its client is searched after that. A part of a page that another server sends (206) stays as it is. If it has to be changed too, ask for
+whole pages, with proxy_set_header Range "".
+.TP
+.BR sub_filter_once " on|off"
+Replace each TEXT once (the default), or everywhere.
+.TP
+.BR sub_filter_types " TYPE ..."
+The types of answers to look into, besides text/html, or * for all.
+.TP
+.BR sub_filter_last_modified " on|off"
+Keep Last\-Modified, and an ETag as a weak one (default off, which takes both out). A 304 says the same as the page where it names a type, or where sub_filter_types is *.
+The 304 for a file or from a cache names no type, so with other sub_filter_types it has both as they were.
+.SH REQUESTS AND CONNECTIONS
+.TP
+.BR client_max_body_size " SIZE"
+The largest body of a request (default 1m), or 0 for any. A larger one gets 413. Files need no body, and it is read and dropped.
+.TP
+.BR client_header_buffer_size " SIZE, " large_client_header_buffers " NUMBER SIZE"
+The room for the head of a request (default 1k, and then up to 4 of 8k). A longer line gets 414 or 400.
+.TP
+.BR client_header_timeout " TIME, " send_timeout " TIME"
+How long a client may take for the head of a request, and between two steps of taking the answer (default 60s each).
+.TP
+.BR keepalive_timeout " TIME [TIME]"
+How long a connection waits for another request (default 75s, 0 for not at all). The second time goes out as Keep\-Alive.
+.TP
+.BR keepalive_requests " NUMBER, " keepalive_time " TIME"
+How many requests a connection may have (default 1000), and for how long (default 1h).
+.TP
+.BR keepalive_disable " none|msie6|safari ..."
+The browsers whose connections close after a request with a body (default msie6).
+.TP
+.BR limit_rate " SIZE, " limit_rate_after " SIZE"
+How many bytes of an answer go out in a second (default 0 for as many as there can be), and how many go out ahead of that.
+The variable $limit_rate counts for more.
+.TP
+.BR lingering_close " on|off|always, " lingering_time " TIME, " lingering_timeout " TIME"
+Whether what a client still sends is read after the last answer, in all (default 30s) and at a time (default 5s).
+.TP
+.BR reset_timedout_connection " on|off"
+Reset connections that take too long, and those that end with 444 (default off).
+.TP
+.BR ignore_invalid_headers ", " underscores_in_headers ", " merge_slashes " on|off"
+Leave out fields with an invalid name (default on), take an underscore in names as valid (default off), and make one slash of
+several in a URI (default on).
+.SS How much one client may
+These limits count by a KEY, a text with variables in it, such as $binary_remote_addr for the address of the client. A request
+whose KEY is empty is not counted. The workers share the counts in the memory of a zone, and a reload keeps them.
+.TP
+.BR limit_req_zone " KEY zone=NAME:SIZE rate=NUMBERr/s|NUMBERr/m"
+In http: memory for the rates of clients, and how many requests may come in a second or in a minute. The requests have to be spread
+over that time: with 10r/s there is one in each tenth of a second. A megabyte has room for 65536 clients. When there is no more,
+one that was quiet for long is forgotten.
+.TP
+.BR limit_req " zone=NAME [burst=NUMBER] [nodelay|delay=NUMBER]"
+Hold requests to that rate. So many as burst says (default 0) may come ahead of their time, and wait until it comes. With delay, the first NUMBER of
+those do not wait, and with nodelay none does. Any others get 503. There can be several, and the longest wait counts. A page that
+error_page, try_files, or rewrite leads to does not count again, and an answer of return does not count at all.
+A client that shuts down its side while its request waits is taken for gone, and gets no answer.
+.TP
+.BR limit_conn_zone " KEY zone=NAME:SIZE"
+In http: memory for the connections of clients, 131072 of them in a megabyte, and a quarter as much again for each worker, so that
+the connections of one that is killed no longer count. With the original they count until it starts again.
+.TP
+.BR limit_conn " NAME NUMBER"
+How many connections may have a request at the same time, each of which counts from the end of its head to the end of the answer. Others get 503,
+and so does a client for which the memory has no room.
+.TP
+.BR limit_req_status " STATUS, " limit_conn_status " STATUS"
+The answer for requests that are too many, of 400 to 599 (default 503), for example 429.
+.TP
+.BR limit_req_log_level " LEVEL, " limit_conn_log_level " LEVEL"
+The level of the message about those: info, notice, warn, or error (the default). A request that waits has a message one level below, or at info where that is the level.
+.TP
+.BR limit_req_dry_run " on|off, " limit_conn_dry_run " on|off"
+Count and log, but let every request go on, to try out a limit (default off).
+.SS Who may
+.TP
+.BR allow " ADDRESS|NETWORK|unix:|all, " deny " ADDRESS|NETWORK|unix:|all"
+The first line that the address of the client matches counts. Others get 403.
+.TP
+.BR auth_basic " TEXT|off, " auth_basic_user_file " FILE"
+Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one for crypt(3), $apr1$,
+{SHA}, {SSHA}, or {PLAIN}. mkpasswd(1) makes some of them. A path that is not absolute starts at the directory of the configuration.
+Without HTTPS, everyone on the way can read the password.
+.TP
+.BR satisfy " all|any"
+Whether all of these have to be right (the default), or one of them: the address, the password, and what auth_request says.
+.TP
+.BR auth_request " URI|off"
+Ask URI, a path of this server, whether the client may have the answer (default off). Its location mostly asks another server, with
+proxy_pass. A status from 200 to 299 lets the request go on. 401 and 403 are the answer to the client, the first with the WWW\-Authenticate of the other server, and any other
+status gives the client 500. The question is a GET with the head of the request, without its arguments and its body. $request_uri still is that of the client.
+.TP
+.BR auth_request_set " $VARIABLE VALUE"
+Set a variable once URI has answered. VALUE sees what came of it, such as $upstream_http_NAME.
+.TP
+.BR valid_referers " none|blocked|server_names|HOST[URI]|~PATTERN ..."
+In server and location: the pages whose links are welcome. $invalid_referer is empty when the Referer of a request is one of these, and 1 if not.
+HOST can have a star at one end, and URI is the beginning of the page's. none is a request without the field, blocked one whose field has
+no http:// or https://, and server_names stands for the names of the server. A client can send any Referer it likes, so this
+keeps out no one who means it.
+.TP
+.BR secure_link " TEXT, " secure_link_md5 " TEXT"
+Links that nobody else can make up. The first says what a request brings: the MD5 sum of the second in base64 for URLs, and with a comma behind it, if the link is
+to end, the time in seconds since 1970. $secure_link is empty where the sum is wrong, 0 where that time is over, and 1 for a link that is right. $secure_link_expires is the time.
+Put a word that nobody knows into the second, and the URI and $secure_link_expires, so that both count.
+.TP
+.BR secure_link_secret " WORD"
+The older form, for links such as /PREFIX/SUM/LINK, where SUM is the MD5 sum of LINK and WORD in hexadecimal. $secure_link is then LINK, or empty where SUM is wrong.
+Such links do not end, and it cannot stand beside the other two.
+.SS A client behind another server
+Behind a load balancer, every request comes from that one's address. It can say who the client is.
+.TP
+.BR set_real_ip_from " ADDRESS|NETWORK|HOST|unix:"
+Believe what a server there says of its client. There can be several. Name only servers of your own: anyone else could take the address
+of someone who may come in.
+.TP
+.BR real_ip_header " NAME"
+The field with the address of the client (default X\-Real\-IP), of which the last address counts, for example X\-Forwarded\-For. It then is
+$remote_addr, and what allow, limit_conn, limit_req, geo, and the logs go by. With a port in the field, $remote_port has that.
+For proxy_protocol, address and port come from the header of the PROXY protocol, which listen has to ask for with that word.
+.TP
+.BR real_ip_recursive " on|off"
+With several servers in a row, take the last address that set_real_ip_from does not name (default off).
+.SS How busy the server is
+.TP
+.BR stub_status
+In server and location: answer with the connections that are open, how many there were, how many requests, and how many connections read, write, and wait
+for a request, of all workers together.
+.SH OTHER SERVERS
+teapot can give the requests of a location to another server that speaks HTTP, such as an application, and its answers to the client.
+These directives stand in http, server, and location, unless they say otherwise.
+.TP
+.BR proxy_pass " URL"
+In a location, an if in a location, and limit_except: give the requests to the server at URL, which is http://HOST[:PORT][URI],
+http://unix:PATH[:URI], or http://GROUP, a group of upstream (see below), or one of these with https:// for a server with TLS. The port is 80 without another, and 443 with
+https://. A HOST is looked up once, at the start, and all of its addresses take turns.
+.IP
+With a URI, even a single slash, that comes in place of the part of the request's URI that the location names. Without one, the server gets the URI
+as the client sent it, or as rewrite changed it. A location with a pattern, a location with a name, an if, and limit_except cannot have a URI. With
+variables, URL is worked out for each request, and a URI in it is the whole one. Its host is then a group, a server that
+stands elsewhere in the configuration, an address in numbers, or a name that resolver looks up.
+.TP
+.BR resolver " ADDRESS[:PORT] ... [valid=TIME] [ipv4=on|off] [ipv6=on|off]"
+The name servers for names that only a request says, on port 53 without another. They take turns. One that cannot be reached makes way for the next at once, and one that is silent does after 5 seconds. Other
+clients do not wait meanwhile. Each worker keeps an answer as long as it says, or for TIME. ipv4=off and ipv6=off leave out addresses of that kind. Of a name with more than 128 addresses, the first 128 count.
+Whoever can answer in the place of these servers decides where the requests go, so use ones on your own network.
+.TP
+.BR resolver_timeout " TIME"
+How long a lookup may take (default 30s). Then, and for a name that is not there, the client gets 502.
+.TP
+.BR proxy_set_header " NAME VALUE"
+Send this field to the server, or none if VALUE is empty. Without it, Host is $proxy_host, the name in URL with its port if it has one, and Connection is close. The other fields of
+the client go on as they came, but for those that belong to its own connection.
+.TP
+.BR proxy_http_version " 1.0|1.1"
+The version of HTTP for the server (default 1.0). keepalive and an upgrade need 1.1.
+.TP
+.BR proxy_method " METHOD, " proxy_set_body " TEXT"
+The method and the body to send in place of the client's.
+.TP
+.BR proxy_pass_request_headers " on|off, " proxy_pass_request_body " on|off"
+Whether the fields and the body of the request go on (default on).
+.TP
+.BR proxy_redirect " default|off|FROM TO"
+Put TO in place of FROM at the beginning of Location and Refresh in an answer. FROM can be a pattern, with ~ or ~*. default (the default)
+puts the location in place of URL, and cannot be used where URL has variables. There can be several, and the first that fits counts.
+.TP
+.BR proxy_cookie_domain " off|FROM TO, " proxy_cookie_path " off|FROM TO"
+The same for the domain and the path of a cookie.
+.TP
+.BR proxy_cookie_flags " off|COOKIE FLAG ..."
+Set or take away up to three of secure, httponly, samesite=strict, samesite=lax, samesite=none, nosecure, nohttponly, and nosamesite.
+COOKIE is a name, or a pattern with ~.
+.TP
+.BR proxy_hide_header " NAME, " proxy_pass_header " NAME"
+Keep a field of the answer from the client, and let one through that is kept back otherwise: Date, Server, X\-Pad, and those that begin with X\-Accel\-.
+.TP
+.BR proxy_ignore_headers " NAME ..."
+Do not act on X\-Accel\-Redirect (answer with another URI of this server), X\-Accel\-Limit\-Rate, X\-Accel\-Buffering, or X\-Accel\-Charset.
+X\-Accel\-Expires, Expires, Cache\-Control, Set\-Cookie, and Vary are about a cache (see below).
+.TP
+.BR proxy_connect_timeout " TIME, " proxy_send_timeout " TIME, " proxy_read_timeout " TIME"
+How long the server may take for the connection, and between two steps of taking the request and of giving the answer (default 60s each). Then the client gets 504.
+.TP
+.BR proxy_buffering " on|off"
+Take the answer as fast as the server gives it, and keep what the client has not read yet (default on), so that the server is done sooner. With off, each part goes on at once,
+and no cache keeps the answer. The server can say the same for one answer, with X\-Accel\-Buffering: no.
+.TP
+.BR proxy_buffer_size " SIZE, " proxy_buffers " NUMBER SIZE, " proxy_busy_buffers_size " SIZE"
+The room for the head of an answer (default 4k), and for the rest of it (default 8 4k). A longer head gets 502. The last one has to fit the others.
+.TP
+.BR proxy_max_temp_file_size " SIZE, " proxy_temp_file_write_size " SIZE, " proxy_temp_path " DIRECTORY [LEVEL ...]"
+How much of an answer that does not fit goes to a file (default 1g, and 0 for none), and in which directory (default /var/lib/nginx/proxy). The files have no names, so that
+nothing stays there after a crash, and no LEVEL is needed. An answer on its way to a cache is different: it is of any size, and its file has a name there, KEY.PID\-NUMBER,
+unless use_temp_path=off is given. After a crash, such a file stays until someone removes it. client_body_temp_path says which directories have to be there.
+.TP
+.BR proxy_request_buffering " on|off"
+Take the whole body of a request before the server hears of it (default on). With off, it goes on as it comes, and what went on is gone:
+no other server gets the request then, and where error_page leads to one, that is for GET and HEAD alone, without the body.
+.TP
+.BR client_body_buffer_size " SIZE, " client_body_temp_path " DIRECTORY [LEVEL ...], " client_body_timeout " TIME"
+The room for such a body (default 16k), the directory for a longer one (default /var/lib/nginx/body), and how long a client may wait between two parts of it (default 60s, and then 408).
+At the start, the server makes the last directory of this path and of proxy_temp_path, but none above it. Wonderland does not bring /var/lib/nginx, so make that,
+or name other directories. Without it, a configuration with a proxy_pass whose bodies can go there does not start.
+.TP
+.BR proxy_intercept_errors " on|off"
+Let error_page answer for a status of 300 or more from the server (default off).
+.TP
+.BR proxy_next_upstream " CASE ..."
+When the next server of a group gets the request: error, timeout, invalid_header, http_500, http_502, http_503, http_504,
+http_403, http_404, http_429, or off (default error timeout). A POST, LOCK, or PATCH that a server has begun to get goes to no other without non_idempotent, and no request does once the client has a part of the answer.
+.TP
+.BR proxy_next_upstream_tries " NUMBER, " proxy_next_upstream_timeout " TIME"
+How many servers get a request, and for how long another one may (default 0 for no limit).
+.TP
+.BR proxy_ignore_client_abort " on|off"
+Go on with the server when the client has gone (default off). It has no effect over HTTP/2.
+.TP
+.BR proxy_limit_rate " SIZE"
+How many bytes of an answer are read from the server in a second (default 0 for any number), with proxy_buffering on.
+.TP
+.BR proxy_bind " ADDRESS [transparent]|off"
+The address that connections to the server come from. transparent is refused.
+.TP
+.BR proxy_socket_keepalive " on|off, " proxy_force_ranges " on|off"
+Have the system look whether the server is still there (default off), and give parts of an answer whatever the server says of them (default off).
+.SS Caches
+The answers of other servers can stay in files, so that the next client who asks for the same gets them from here.
+.TP
+.BR proxy_cache_path " DIRECTORY [levels=LEVELS] [use_temp_path=on|off] keys_zone=NAME:SIZE [WORD ...]"
+In http: a cache in DIRECTORY, which is made at the start if it is missing, but none above it. The workers know its answers together in SIZE of memory, where 1m has room for some 20000 of them.
+Without room there, the one that nobody has asked for longest is given up. The name of a file is the MD5 digest of its key. levels=1:2 puts it into a directory for the last
+digit, and in there into one for the two digits before it, with up to three levels of one or two digits. A new file is written in proxy_temp_path first, or with
+use_temp_path=off beside its place, which spares a copy where the two are on different file systems.
+.IP
+inactive=TIME gives up what nobody has asked for in that time (default 10m), however good it still is. max_size=SIZE gives up the answers that nobody has asked for longest when all of them have more, and
+min_free=SIZE when the file system has less left. A worker looks after these every 10 seconds, so there can be more in between. manager_files=NUMBER (default 100), manager_threshold=TIME (default 200ms), and
+manager_sleep=TIME (default 50ms) say how many files it gives up in one go, how long that may take, and how long the pause after it is. loader_files,
+loader_threshold, and loader_sleep say the same of reading what is there at the start.
+.IP
+The format of the files is this program's own, since that of the original is described nowhere. A file of another format counts as none, so a directory that the original filled
+starts as an empty cache, and its files stay until an answer with the same key comes, or until they are given up. The two should not share a directory.
+.TP
+.BR proxy_cache " NAME|off"
+Which cache the answers of this place go into and come from (default off). NAME can have variables, and off or nothing as its value is none. A HEAD goes to the server as GET, and Range and the fields of conditions (If\-*) do not go there,
+because the whole answer is kept. Nothing is kept with proxy_buffering off, or where the server sends X\-Accel\-Buffering: no.
+.TP
+.BR proxy_cache_key " TEXT"
+What tells two answers apart (default: the address that the server gets, with http or https, its host, or unix:PATH: for a Unix socket, and the URI). Put everything into it that changes the answer, such as a cookie.
+.TP
+.BR proxy_cache_valid " [STATUS ...] TIME"
+How long an answer with one of these is good, with any for every status, and 200, 301, and 302 without one. The first line that has the status counts. What the server says comes first: X\-Accel\-Expires with seconds, or with @ and a time since 1970,
+then Cache\-Control, and then Expires. An answer about which none of these says a time is not kept, nor is one with Set\-Cookie, with Vary: *, or with no\-cache, no\-store, or private in Cache\-Control. For each
+of these fields that proxy_ignore_headers names, the server has no say. With any other Vary, there is an answer for each group of clients that send the same in the fields that it names.
+.TP
+.BR proxy_cache_methods " GET|HEAD|POST ..."
+The methods whose answers are kept. GET and HEAD always are.
+.TP
+.BR proxy_cache_bypass " TEXT ..., " proxy_no_cache " TEXT ..."
+Do not answer from the cache, and do not keep the answer, where one of the texts is neither empty nor 0. After the first alone, the new answer takes the place of the old one.
+.TP
+.BR proxy_cache_min_uses " NUMBER"
+Keep an answer only when it has been asked for so many times (default 1).
+.TP
+.BR proxy_cache_use_stale " off|error|timeout|invalid_header|updating|http_500|http_502|http_503|http_504|http_403|http_404|http_429 ..."
+When an answer that is no longer good may go out all the same (default off): where the server fails in one of these ways, or with updating, while another request already fetches a new one. stale\-if\-error=SECONDS in the Cache\-Control of the answer says the
+same for error and timeout, and stale\-while\-revalidate=SECONDS for updating, each for so long. Without the first, the second counts for error and timeout too.
+.TP
+.BR proxy_cache_background_update " on|off"
+Give the client the old answer at once, where updating allows that, and fetch the new one after it (default off).
+.TP
+.BR proxy_cache_revalidate " on|off"
+Ask with If\-Modified\-Since and If\-None\-Match for an answer that is no longer good, so that a 304 makes the old one good again (default off).
+$upstream_cache_last_modified and $upstream_cache_etag are what it asks with.
+.TP
+.BR proxy_cache_lock " on|off, " proxy_cache_lock_age " TIME, " proxy_cache_lock_timeout " TIME"
+Let one request alone fetch an answer that is not there yet, while the others for it wait (default off). If it takes longer than the first time (default 5s), one more may go, and who has waited for the second (default 5s) goes as well, but its answer is not kept.
+.TP
+.BR proxy_cache_convert_head " on|off"
+Send HEAD as GET (default on). With off, the key should have $request_method in it.
+.TP
+.BR proxy_cache_max_range_offset " SIZE"
+A client whose Range begins behind SIZE gets its part from the server, and nothing of it is kept (default: any part comes out of the whole answer).
+.SS Copies of requests
+.TP
+.BR mirror " URI|off"
+Send a copy of each request to URI, a path of this server, whose location can hand it to another server (default off). There can be several. Nobody gets the answers, so a copy is over
+once its answer has begun, and the rest of that is not read, unless a cache keeps it. The client does not wait for the copies, but over HTTP/1.1 its connection takes the next request, or ends, only when they are over.
+Over HTTP/2, other requests go on meanwhile.
+.TP
+.BR mirror_request_body " on|off"
+Whether the copies have the body too (the default). It then is here in whole before any server gets it, also with proxy_request_buffering off.
+.SS Groups of servers
+.TP
+.BR upstream " GROUP { }"
+In http: several servers for one proxy_pass. They take turns, each by its weight. These directives stand in it.
+.TP
+.BR server " ADDRESS[:PORT]|unix:PATH [WORD ...]"
+A server, with weight=NUMBER (default 1), max_conns=NUMBER (default 0 for any number), max_fails=NUMBER and fail_timeout=TIME (after 1 failure within 10s it gets nothing for 10s, and 0 never leaves it out),
+backup (only when no other one is left), and down (not at all). A failure is an error, a time that ran out, or a head that is wrong. A status is one where proxy_next_upstream names it and another server gets the request, but 403 and 404 never are.
+An answer that goes to the client is none, whatever its status.
+.TP
+.BR least_conn ", " ip_hash ", " hash " KEY [consistent]"
+Choose the server with the fewest connections for its weight, or always the same one for a client's network (the first three parts of an IPv4 address) or for KEY, a text with variables. With
+consistent, few keys move when a server comes or goes.
+.TP
+.BR random " [two [least_conn]]"
+Choose a server by chance and by its weight, or of two such the one with fewer connections for its weight.
+.TP
+.BR zone " NAME [SIZE]"
+Keep turns, failures, and connections in memory that all workers share, so that max_conns and max_fails count for all of them together. SIZE has to be 32k or more, and groups can share
+a NAME, of which one says the SIZE. When a worker is killed, its connections no longer count. With the original, they count until it starts again. A reload begins anew.
+.TP
+.BR keepalive " NUMBER"
+How many idle connections to the servers each worker keeps. It needs proxy_http_version 1.1 and an empty Connection field.
+.TP
+.BR keepalive_requests " NUMBER, " keepalive_time " TIME, " keepalive_timeout " TIME"
+How many requests such a connection has (default 1000), for how long (default 1h), and how long it stays idle (default 60s).
+.PP
+Without zone, each worker counts turns, failures, and connections for itself.
+.SS Upgrades
+An application that speaks WebSocket needs proxy_http_version 1.1 and the fields Upgrade and Connection, as in the example with a map. When the server answers
+101, both sides send what they like, until one of them ends it or proxy_read_timeout has passed without a word from either. What a side said before it ended still goes to the other one, for at most proxy_read_timeout. As in the original, the last of it can be lost when the other one is still sending at that moment. Only a client of HTTP/1.1 can do that, and only for a protocol that its own Upgrade field names.
+.SS Servers with TLS
+With https:// in proxy_pass, TLS 1.3 or 1.2 hides what the two servers say from everyone on the way.
+.B Nobody checks who the other server is unless proxy_ssl_verify is on,
+as with the original: whoever can get into its place reads all of it. On a network that you do not trust, set proxy_ssl_verify and proxy_ssl_trusted_certificate.
+.TP
+.BR proxy_ssl_verify " on|off, " proxy_ssl_trusted_certificate " FILE"
+Whether the server needs a certificate that is valid today, for the name of proxy_ssl_name, and from an authority whose certificate is in FILE, in PEM (default off). If it has none, the
+client gets 502, or the request goes to the next server of the group, and the error log says why. On Debian, /etc/ssl/certs/ca\-certificates.crt has the public authorities.
+.TP
+.BR proxy_ssl_verify_depth " NUMBER"
+How many certificates may lie between that of the server and the one in FILE (default 1).
+.TP
+.BR proxy_ssl_crl " FILE"
+Lists of certificates that their authorities took back, in PEM. With it, each authority on the way to FILE needs a list there.
+.TP
+.BR proxy_ssl_name " NAME, " proxy_ssl_server_name " on|off"
+The name of the server, which can have variables (default $proxy_host, without its port), and whether to tell the server that name (SNI, default off). A server with several names
+often needs that to find the right certificate. An address in numbers is never told.
+.TP
+.BR proxy_ssl_certificate " FILE, " proxy_ssl_certificate_key " FILE, " proxy_ssl_password_file " FILE"
+A certificate for this side, its private key, and passwords for keys, one a line, for a server that asks its clients for one. The master reads them at the start. With variables in
+the names, a worker reads all three for each new connection, with its own rights, and the client gets 500 if it cannot. A new certificate in the same file begins with a session of its
+own, and a connection that is kept goes on with the one that it began with.
+.TP
+.BR proxy_ssl_protocols " VERSION ..., " proxy_ssl_ciphers " LIST"
+The versions of TLS, of TLSv1.2 and TLSv1.3 (the default is both), and the suites for TLS 1.2, as in ssl_ciphers (default DEFAULT).
+.TP
+.BR proxy_ssl_session_reuse " on|off"
+Begin a new connection with what is left of an earlier one to the same server, which costs less (default on).
+.PP
+proxy_connect_timeout is also the time for TLS to begin.
+.SH HTTPS
+An address speaks HTTPS where a listen line has ssl. Each of its servers needs a certificate, unless the server that
+answers for unknown names has one. Those without show that one, even where ssl_reject_handshake is on in the server that it is from. The settings for TLS of
+that server come with it, ssl_ciphers among them, and of their own only ssl_buffer_size counts. A client names the server that it wants before anything else (SNI), and gets the certificate and
+the settings of that one. Only ssl_protocols and ssl_ecdh_curve come from the server for unknown names. A client that
+speaks plain HTTP there gets 400. These directives stand in http and in server.
+.PP
+The master reads all of these files at the start and at a reload, before its workers give up their rights, so that only root needs
+to read a key. A reload takes a renewed certificate for new connections, and open ones end as they began. If a file
+is wrong, the reload changes nothing. Messages name a file with a key, and never show what is in it.
+.TP
+.BR ssl_certificate " FILE, " ssl_certificate_key " FILE"
+A certificate with those of its issuers behind it, and its private key, both in PEM. FILE can have both. The key is
+one for RSA, ECDSA, or EdDSA. A server can have several pairs, for example one with RSA and one with ECDSA. With TLS 1.3, a
+client gets the one for the first of its own signature schemes that a key here can sign with, whatever the order here. With TLS 1.2, the
+cipher suite decides between RSA and ECDSA, and of two for ECDSA, a client gets the first whose curve it knows. A path that is not absolute starts at the directory of the configuration, as for all files here.
+.TP
+.BR ssl_password_file " FILE"
+The passwords of the keys, one on each line, which are tried one after the other.
+.TP
+.BR ssl_protocols " VERSION ..."
+The versions of TLS that clients may use, of TLSv1.2 and TLSv1.3 (the default is both). SSLv2, SSLv3, TLSv1, and TLSv1.1 are names
+too, but no client gets them, and at least one of the other two has to be there.
+.TP
+.BR ssl_ciphers " LIST"
+The cipher suites for TLS 1.2, in the form of openssl\-ciphers(1) (default HIGH:!aNULL:!MD5). TLS 1.3 always has its three:
+TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256, and TLS_AES_128_GCM_SHA256.
+.TP
+.BR ssl_prefer_server_ciphers " on|off"
+Take the first suite of LIST that the client has, and not the first one of the client (default off).
+.TP
+.BR ssl_ecdh_curve " LIST"
+The groups for the exchange of keys, with colons between them, as in X25519MLKEM768:X25519:prime256v1. The default, auto, is all that
+clients use, with X25519MLKEM768 ahead, which holds against quantum computers.
+.TP
+.BR ssl_dhparam " FILE"
+Parameters for the suites of TLS 1.2 with DHE, of 2048 bits or more. Without them no client gets such a suite.
+.TP
+.BR ssl_session_cache " off|none|[builtin[:NUMBER]] [shared:NAME:SIZE]"
+Where sessions are kept, so that a client can go on with one and needs no signature. All workers share NAME, and so do all servers
+that name it. A megabyte has room for about 6500 sessions. builtin is shared by the workers here too. none (the default) says that a session could be
+taken up, but keeps none, and off does not say so.
+.TP
+.BR ssl_session_timeout " TIME"
+How long a session can be taken up again (default 5m).
+.TP
+.BR ssl_session_tickets " on|off"
+Let the clients keep their sessions, encrypted (default on). All workers know the key, which changes by itself, and
+goes on over a reload.
+.TP
+.BR ssl_session_ticket_key " FILE"
+A file with 48 or 80 random bytes in place of that key, for several machines that serve the same site. It can be there several times: the first makes
+tickets, and all open them. Who has the file can read what a client with a ticket sends, so change it often.
+.TP
+.BR ssl_reject_handshake " on|off"
+End the handshake of clients that ask for this server, for example in the server for unknown names (default off). It needs no certificate.
+.TP
+.BR ssl_buffer_size " SIZE"
+How much of an answer one record has (default 16k). With less, the first part of a page can be shown sooner.
+.TP
+.BR ssl_stapling " on|off, " ssl_stapling_file " FILE"
+Send the answer of the certificate's authority that it is still valid (OCSP) along with the first certificate, from FILE, in DER (default off).
+Without FILE, a certificate that names no responder is a warning, and one that does is an error, since this server asks nobody.
+.TP
+.BR ssl_early_data " off, " ssl_verify_client " off, " ssl_stapling_verify " on|off"
+Are there for files that name them.
+.SH HTTP/2
+A client of HTTP/2 asks for many things at once over one connection, and the answers take turns. Browsers use it only with HTTPS, where client
+and server agree on it (ALPN). Without TLS, a client that begins with HTTP/2 gets it, as curl \-\-http2\-prior\-knowledge does, and
+an Upgrade field changes nothing. HTTP/1.1 stays there for everyone else.
+.TP
+.BR http2 " on|off"
+Speak HTTP/2 (default off). Clients choose it before they name a server, so that the server for unknown names decides for its
+address. A request over it for a server that has it off gets 421. In http and server, as the others here.
+.TP
+.BR http2_max_concurrent_streams " NUMBER"
+The requests at a time that a connection may have (default 128), with those whose answers wait for the client to read. One more is
+refused, and the client can ask again.
+.TP
+.BR http2_chunk_size " SIZE"
+How much of an answer goes out before another one has its turn (default 8k), also in location.
+.TP
+.BR http2_body_preread_size " SIZE"
+How much of the body of a request a client may send ahead (default 64k).
+.TP
+.BR http2_recv_buffer_size " SIZE"
+The buffer that each worker reads into, in http only. It never has less than 64k (the default).
+.PP
+Other settings count for HTTP/2 too: large_client_header_buffers for a field and for all fields of a request, client_header_timeout for a request that has begun,
+send_timeout for a client that gives an answer no room, keepalive_timeout for a connection without requests, keepalive_requests, keepalive_time, limit_rate for each
+answer, and limit_conn, which counts each request. The client learns ahead of the last answer that a connection ends, and a reload lets the answers that have begun end.
+.PP
+http2_push, http2_push_preload, and http2_max_concurrent_pushes bring a warning and nothing else, since browsers no longer take what they did not ask for. So do
+http2_idle_timeout, http2_recv_timeout, http2_max_field_size, http2_max_header_size, and http2_max_requests, whose places the settings above have.
+.SH LOGS
+.TP
+.BR access_log " FILE [FORMAT] [buffer=SIZE] [flush=TIME] [if=CONDITION]"
+Write a line for each request (default /var/log/nginx/access.log), or none with off. FILE can have variables, and is then opened for each line.
+buffer keeps lines back until there are so many bytes, or for the time of flush. With if, only requests for which
+CONDITION is not empty or 0 have a line.
+.TP
+.BR log_subrequest " on|off"
+Give the requests of auth_request and mirror lines of their own, by the access_log of their locations (default off).
+.TP
+.BR log_format " NAME [escape=default|json|none] TEXT ..."
+In http: what a line has. combined is there without it. escape says how a value that a client sent is made safe: \\xXX, as in JSON, or
+not at all.
+.SH VARIABLES
+$args, $query_string, $arg_NAME, $is_args, $uri, $document_uri, $request_uri, $request_filename, $document_root, and $realpath_root are about the URI and its file.
+.PP
+$request, $request_method, $server_protocol, $scheme, $host, $http_NAME, $cookie_NAME, $content_length, $content_type, $remote_user, $request_length, $request_id,
+$request_completion, and $request_time are about the request.
+.PP
+$status, $body_bytes_sent, $bytes_sent, $sent_http_NAME, $sent_trailer_NAME, $gzip_ratio, and $limit_rate are about the answer.
+$limit_req_status and $limit_conn_status say what came of the limits: PASSED, DELAYED, REJECTED, DELAYED_DRY_RUN, or REJECTED_DRY_RUN.
+.PP
+$remote_addr, $binary_remote_addr, $remote_port, $proxy_add_x_forwarded_for, $server_addr, $server_port, $server_name, $connection, $connection_requests, $connection_time, and $pipe are about the connection.
+$realip_remote_addr and $realip_remote_port are those of the connection where real_ip_header names another client. $connections_active, $connections_reading,
+$connections_writing, and $connections_waiting are the counts of stub_status. $invalid_referer is that of valid_referers.
+.PP
+$proxy_protocol_addr, $proxy_protocol_port, $proxy_protocol_server_addr, and $proxy_protocol_server_port are the addresses and the ports of the client and of the server in the header of the PROXY protocol. In its version 2,
+$proxy_protocol_tlv_NAME is one of the other values there, where NAME is alpn, authority, unique_id, netns, ssl, ssl_verify, ssl_version, ssl_cn, ssl_cipher, ssl_sig_alg, ssl_key_alg, or a
+number such as 0xea or ssl_0x22.
+.PP
+$hostname, $msec, $nginx_version, $pid, $time_iso8601, and $time_local are about the server. $nginx_version is the version of this
+program, as in 0.1.0.
+.PP
+$https is on for HTTPS and empty without it. $ssl_protocol, $ssl_cipher, $ssl_ciphers, $ssl_curve, $ssl_curves, $ssl_server_name, $ssl_alpn_protocol, $ssl_session_id,
+and $ssl_session_reused (r for a session that was taken up, or else a dot) are about its handshake. $ssl_ciphers and $ssl_curves have the first 512
+that the client offers. $ssl_client_verify is NONE.
+.PP
+$http2 is h2 for HTTP/2 over TLS, h2c for HTTP/2 without it, and empty for older versions.
+.PP
+$proxy_host is the name in proxy_pass, with the port if it has one there, and $proxy_port is the port alone. $upstream_addr, $upstream_status, $upstream_connect_time, $upstream_header_time,
+$upstream_response_time, $upstream_response_length, $upstream_bytes_received, and $upstream_bytes_sent are about the other server, and have a value for each one that was asked,
+with a comma between them, and a colon where the request went on to another URI, such as that of error_page. $upstream_http_NAME and $upstream_cookie_NAME are a field and a cookie of the last answer. $request_body is a body that is in memory.
+$upstream_cache_status says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one.
+$upstream_cache_last_modified and $upstream_cache_etag are the time and the ETag of the kept answer, and have a value only with proxy_cache_revalidate, and where $upstream_cache_status is EXPIRED.
+.PP
+The variables of certificates of clients, and of files and trailers ($ssl_client_*, $ssl_early_data,
+$upstream_trailer_NAME, and $request_body_file) are known and have no value, so that a log_format can have them.
+.SH EXAMPLES
+A site with pages that a program made, whose addresses have no ending, and with files that never change. Wonderland
+brings no mime.types, so the example has its own types. With Debian's file beside the configuration, include mime.types; can
+stand in their place:
+.PP
+.RS
+.nf
+user www\-data;
+worker_processes auto;
+events {}
+http {
+    types {
+        text/html html;
+        text/css css;
+        text/javascript js;
+        image/svg+xml svg;
+        image/jpeg jpg;
+        font/woff2 woff2;
+    }
+    sendfile on;
+    tcp_nopush on;
+    gzip on;
+    gzip_types text/css image/svg+xml;
+    server {
+        listen 80;
+        listen [::]:80;
+        server_name example.org www.example.org;
+        root /srv/site;
+        error_page 404 /404.html;
+        location / {
+            try_files $uri $uri.html $uri/ =404;
+        }
+        location /assets/ {
+            expires 1y;
+            add_header Cache\-Control immutable;
+        }
+        location = /old {
+            return 301 /new;
+        }
+    }
+}
+.fi
+.RE
+.PP
+The same site over HTTPS and HTTP/2, with the files that waxseal(1), our Certbot, writes. The first server sends everyone else there:
+.PP
+.RS
+.nf
+server {
+    listen 80;
+    listen [::]:80;
+    server_name example.org;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name example.org;
+    ssl_certificate /etc/letsencrypt/live/example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.org/privkey.pem;
+    ssl_session_cache shared:sites:10m;
+    ssl_session_timeout 1d;
+    add_header Strict\-Transport\-Security "max\-age=31536000" always;
+    root /srv/site;
+}
+.fi
+.RE
+.PP
+A site on a small machine, where one address may have ten pages a second, and twenty more at once as a browser asks
+for them, and ten connections at a time:
+.PP
+.RS
+.nf
+limit_req_zone $binary_remote_addr zone=pages:1m rate=10r/s;
+limit_conn_zone $binary_remote_addr zone=clients:1m;
+limit_req_status 429;
+limit_conn_status 429;
+server {
+    listen 80;
+    root /srv/site;
+    limit_req zone=pages burst=20 nodelay;
+    limit_conn clients 10;
+}
+.fi
+.RE
+.PP
+A site whose pages under /app/ come from an application with two servers, and a third one for the time when neither answers. The map
+is for WebSocket, and leaves the connections to the servers open for other requests:
+.PP
+.RS
+.nf
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    "" "";
+}
+upstream app {
+    server 127.0.0.1:3000 weight=2;
+    server 127.0.0.1:3001;
+    server unix:/run/app\-spare.sock backup;
+    keepalive 16;
+}
+server {
+    listen 80;
+    root /srv/site;
+    location /app/ {
+        proxy_pass http://app/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X\-Forwarded\-For $proxy_add_x_forwarded_for;
+        proxy_set_header X\-Forwarded\-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+    }
+}
+.fi
+.RE
+.PP
+The same site behind a load balancer with the address 10.0.0.2. Its pages show the address of the client's own machine to the application and in the log, and only
+the machine itself sees how busy the server is:
+.PP
+.RS
+.nf
+set_real_ip_from 10.0.0.2;
+real_ip_header X\-Forwarded\-For;
+geo $is_office {
+    default 0;
+    192.0.2.0/24 1;
+}
+server {
+    listen 80;
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header X\-Real\-IP $remote_addr;
+        proxy_set_header X\-Office $is_office;
+    }
+    location = /status {
+        stub_status;
+        allow 127.0.0.1;
+        deny all;
+    }
+}
+.fi
+.RE
+.PP
+The same for a load balancer that passes connections on as they are, also those with TLS, and speaks the PROXY protocol:
+.PP
+.RS
+.nf
+server {
+    listen 443 ssl proxy_protocol;
+    server_name example.org;
+    set_real_ip_from 10.0.0.2;
+    real_ip_header proxy_protocol;
+    root /srv/site;
+}
+.fi
+.RE
+.PP
+Downloads whose links end. The page that gives out a link makes its sum with
+echo \-n '1798761600/files/a.zip WORD' | openssl md5 \-binary | openssl base64 | tr +/ \-_ | tr \-d =
+and the link is then /files/a.zip?sum=SUM&until=1798761600:
+.PP
+.RS
+.nf
+location /files/ {
+    secure_link $arg_sum,$arg_until;
+    secure_link_md5 "$secure_link_expires$uri WORD";
+    if ($secure_link = "") { return 403; }
+    if ($secure_link = "0") { return 410; }
+}
+.fi
+.RE
+.PP
+One in ten clients gets the new page, and always the same ones:
+.PP
+.RS
+.nf
+split_clients "$remote_addr$http_user_agent" $page {
+    10% /new.html;
+    * /index.html;
+}
+server {
+    listen 80;
+    root /srv/site;
+    location = / { rewrite ^ $page last; }
+}
+.fi
+.RE
+.PP
+A server whose address changes from time to time, which is looked up again when the answer of the name server has run out:
+.PP
+.RS
+.nf
+resolver 10.0.0.53 ipv6=off;
+resolver_timeout 5s;
+location /shop/ {
+    set $shop shop.example.org;
+    proxy_pass http://$shop:8080;
+}
+.fi
+.RE
+.PP
+A location whose requests go to a server elsewhere, over HTTPS and only if its certificate is right:
+.PP
+.RS
+.nf
+location /api/ {
+    proxy_pass https://api.example.org/;
+    proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 2;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca\-certificates.crt;
+}
+.fi
+.RE
+.PP
+A location that another server decides about, which also says who the client is:
+.PP
+.RS
+.nf
+location /private/ {
+    auth_request /auth;
+    auth_request_set $user $upstream_http_x_user;
+    proxy_set_header X\-User $user;
+    proxy_pass http://127.0.0.1:3000;
+}
+location = /auth {
+    internal;
+    proxy_pass http://127.0.0.1:4000/check;
+    proxy_set_header X\-Original\-URI $request_uri;
+}
+.fi
+.RE
+.PP
+A location that keeps the answers of its server, and still has them for a day while the server is gone:
+.PP
+.RS
+.nf
+proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=pages:10m inactive=1d max_size=1g;
+server {
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_cache pages;
+        proxy_cache_valid 200 10m;
+        proxy_cache_valid 404 1m;
+        proxy_cache_use_stale error timeout updating http_502 http_503;
+        proxy_cache_background_update on;
+        proxy_cache_lock on;
+        proxy_cache_bypass $cookie_session;
+        proxy_no_cache $cookie_session;
+        add_header X\-Cache $upstream_cache_status;
+    }
+}
+.fi
+.RE
+.SH LIMITS
+These are missing, and stop the start:
+.IP \(bu 2
+HTTP/3, and some of HTTP/2: http3, http3_*, quic_*, http2_pool_size, http2_streams_index_size, and the word quic of listen
+.IP \(bu 2
+certificates of clients, and more of TLS: ssl_verify_client except as off, ssl_verify_depth, ssl_client_certificate, ssl_trusted_certificate, ssl_crl, ssl_ocsp,
+ssl_ocsp_cache, ssl_ocsp_responder, ssl_stapling_responder, ssl_early_data except as off, ssl_conf_command, and variables, data:, engine:, and store: in ssl_certificate
+and ssl_certificate_key
+.IP \(bu 2
+of proxying: proxy_ssl_certificate_cache, proxy_ssl_conf_command, proxy_ssl_key_log, data:, engine:, and store: in proxy_ssl_certificate and proxy_ssl_certificate_key, proxy_store except as off, proxy_store_access, proxy_cache_purge, with purger= in proxy_cache_path, proxy_pass_trailers,
+proxy_allow_upstream, proxy_bind_dynamic, proxy_request_dynamic, proxy_socket_rcvbuf, proxy_socket_sndbuf, and transparent in proxy_bind
+.IP \(bu 2
+of upstream: sticky, state, queue, ntlm, least_time, and the words resolve, service, slow_start, route, and drain of server, which Debian's nginx 1.26 does not know either
+.IP \(bu 2
+other kinds of servers: fastcgi_*, uwsgi_*, scgi_*, grpc_*, and memcached_*
+.IP \(bu 2
+ssi, addition, dav, flv, mp4, slice, userid, image_filter, xslt, and perl
+.IP \(bu 2
+modern_browser, ancient_browser, modern_browser_value, and ancient_browser_value
+.IP \(bu 2
+the blocks mail and stream, and load_module
+.IP \(bu 2
+aio, directio, disable_symlinks, open_file_cache, open_log_file_cache, and pcre_jit, except as off, and accept_mutex, except as off
+.IP \(bu 2
+env, timer_resolution, thread_pool, worker_aio_requests, accept_mutex_delay, debug_connection, debug_points, and ssl_engine
+.IP \(bu 2
+output_buffers, postpone_output, subrequest_output_buffer_size, connection_pool_size, request_pool_size, read_ahead, send_lowat,
+aio_write, directio_alignment, open_file_cache_errors, open_file_cache_min_uses, open_file_cache_valid, client_body_in_file_only except as off, auth_delay,
+and msie_refresh
+.IP \(bu 2
+logs to syslog: and memory:, and gzip= of access_log
+.IP \(bu 2
+charset_map, source_charset, and override_charset
+.PP
+TLS 1.1 and older versions are missing, and so are the suites with ARIA or PSK, those without a certificate, and those without encryption. Those with Camellia need their own name or CAMELLIA in LIST, where ALL and
+HIGH of the original have them too. Those with CCM_8 need their own name, AESCCM8, or AESCCM, and @SECLEVEL=0 beside it, where ALL:@SECLEVEL=0
+of the original has them too.
+LIST can have the names of missing suites, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs
+ssl_password_file, since nothing asks for one. A certificate with a key below 2048 bits for RSA, or with a key that is not its own, is an error, also where
+the original takes the second.
+.PP
+Of two certificates for ECDSA in one server, the original uses only the last. Here both count, as ssl_certificate says. A server
+with a certificate goes by its own ssl_session_timeout, where the original takes that of the server for unknown names, and by its own
+ssl_session_tickets, where the original gives no tickets with TLS 1.2 if either server has them off. A client that shuts down its half
+of the connection still gets the whole answer over HTTP/1.1 and older versions, where the original breaks it off. Over HTTP/2 the answer
+breaks off here too.
+.PP
+The original keeps connections and sessions for a server, whoever asked for them. So a location with proxy_ssl_verify can get one there that began without a look at the certificate, and one without
+proxy_ssl_certificate can come with that of another location. Here they are only for locations with the same proxy_ssl_* settings, the same name, and the same certificate, so there can be more handshakes.
+Where proxy_ssl_verify is on, a connection that ends without the word of TLS that it does is an error, because someone in between could have cut the answer off; where it is off, that is an end like any other, as in the original. An
+address in numbers can be the name of a server whose certificate has it, a dot at the end of a name does not count, and a chain that is longer than proxy_ssl_verify_depth is refused with that
+reason. TLS 1.2 goes on with an earlier session only at a server that keeps sessions itself, and not with a ticket. proxy_ssl_protocols needs one of the two versions that are there.
+.PP
+HTTP/2 is stricter than the original's where a client breaks its rules: a frame for a stream that never began, PUSH_PROMISE, or a field of the request line
+behind the others is an error. Each field counts with 32 bytes more than it has against large_client_header_buffers. A client that sends more
+than about a thousand frames that ask for nothing, such as PING, SETTINGS, and empty DATA, or that cancels some 250 requests, ahead of any answers that make up for them, loses the connection.
+The ranks that a client gives its requests do not count, since the protocol has given them up (RFC 9113). An answer to HTTP/2 goes through the memory of the worker, also with sendfile.
+.PP
+A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables (*_hash_max_size and *_hash_bucket_size), because
+tables grow as they need to; client_body_in_single_buffer, because a body in memory is always in one piece; and lock_file, because nothing needs the lock.
+.PP
+Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can
+add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that,
+and a body of which one server got a part goes to no other. A request that lost its body goes to a server only with GET or HEAD. With any other method, such as a PUT with
+error_page 413 = @NAME, the client gets the error in place of the page. The original sends that PUT on with an empty body, which can take the place of a file there. A kept
+connection serves only locations with the same proxy_bind and the same settings for TLS. Where proxy_method makes HEAD of a request, the client gets an empty body, and no length of one that never comes. proxy_set_header cannot give Content\-Length or Transfer\-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or with a bare carriage return in its reason phrase, gets 502, and so does a 101 for a protocol that the
+client did not ask for. The original passes the last two on. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and ip_hash give a key to a server in a way of their
+own, so that this server and the original send the same client to different ones. X\-Accel\-Charset counts for text of any type.
+The question of auth_request, and a copy without the body, say nothing of a length, where the original sends the Content\-Length of the client without the body that it speaks of, unless proxy_set_header takes it away.
+Where auth_request fails with an error, and a password was asked for too, the page that error_page names comes with the status that belongs to it, and with WWW\-Authenticate. The original answers 401 with a page of its own then.
+$upstream_response_length counts what was read of the answer to a copy, or to the question of auth_request, where the original has 0.
+.PP
+Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for worker_connections, limit_conn, and http2_max_concurrent_streams. Where worker_connections has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for
+proxy_cache_use_stale.
+.PP
+Where the server block refuses a request with 403, and its body is above client_max_body_size, the page of the 403 comes without the body, where the original answers 413. The page for a range
+that a file does not have (416) has no ETag, where the original sends that of the file. Without /var/lib/nginx the original never starts, and this server does where no proxy_pass can write there.
+.PP
+Two listen lines of one address can both have a word such as backlog=NUMBER or rcvbuf=SIZE, if they say the same. The original takes such words at one of them only.
+.PP
+A name server that refuses a connection makes way for the next one at once, where the original waits until its time is over. An answer that is good for no time (a TTL of 0) serves
+only the clients that wait for it. A resolver that has a path of a Unix socket for its server is an error, where the original starts and finds no name.
+Where set_real_ip_from stands in a location, set in front of it still sees the address of the connection, and $remote_addr has the client's from then on; with the original, it keeps the first of the two that anyone asked for.
+.PP
+The shares of split_clients come from a hash of this program's own, so that a client can be in another share than with the original. A line there that does not have two words is an error.
+A variable whose value needs the variable itself is empty in there, and error_log says so. The original goes around about 100 times first, so that the value can be another one.
+A header of the PROXY protocol may come in several parts and be as long as its version 2 allows, where the original gives up. One of version 1 with something in place of an address, or with
+a line that is longer than 107 bytes, is refused. A part of an answer in gzip that another server sends (206) goes to every client as it is, since nobody can unpack it without the parts ahead of it.
+With gunzip, a 304 of another server that names gzip loses that name for a client without gzip, where the original closes the connection without an answer.
+Where data in gzip are damaged or cut, the connection ends early in both, but one of the two can have sent the head, with the status 200, and a part of the body before that, where the other sends nothing.
+An empty file for gzip_static always, or an empty answer that names gzip, goes out as an empty answer that still names gzip, where the original closes the connection.
+.PP
+A name from a variable that has a space or a control character in it gets 502, and no name server is asked for it. The original sends it on in the Host field, so that a client whose text is
+a part of the name can add lines to the request. The original changes the texts of a part of a page (206) too, and its Content\-Range is wrong then. An answer that sub_filter changed, and a 304 for it, has no
+Accept\-Ranges here, since the ranges of the other server are those of the page before that.
+.PP
+Patterns are those of PCRE that grep \-P has. One that takes too many steps for a text does not match it.
+.PP
+A password hashed with yescrypt, which mkpasswd makes on Debian, is right only where the system's library
+checks it: on Linux, in a program that is not static.
+.SH SEE ALSO
+teapot(8), curl(1), grep(1), mkpasswd(1), logrotate(8)

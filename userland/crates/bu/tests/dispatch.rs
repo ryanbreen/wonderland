@@ -289,6 +289,45 @@ fn install_leaves_privileged_names_out() {
     }
 }
 
+/// teapot and waxseal answer to nginx and certbot. Their messages then begin with that name, and
+/// say all the same whose they are.
+#[test]
+fn the_originals_names_are_linked_when_asked_for() {
+    let root = std::env::temp_dir().join(format!("bu-originals-{}", std::process::id()));
+    let (plain, all) = (root.join("plain"), root.join("all"));
+    for (dir, options) in [(&plain, &[][..]), (&all, &["--original-names"])] {
+        let out = bu().arg("--install").arg(dir).args(options).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let said = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(said.contains("--original-names"), options.is_empty(), "{said}");
+        for name in ["nginx", "certbot"] {
+            assert_eq!(dir.join(name).is_symlink(), !options.is_empty(), "{name}");
+        }
+        assert!(dir.join("teapot").is_symlink() && dir.join("waxseal").is_symlink());
+    }
+    let said = |name: &str, words: &[&str]| {
+        let out = Command::new(all.join(name)).args(words).output().unwrap();
+        String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
+    };
+    for (name, words, start) in [
+        ("nginx", &["-v"][..], "nginx version: teapot/"),
+        ("teapot", &["-v"], "teapot version: teapot/"),
+        ("nginx", &["-x"], "nginx: invalid option"),
+        ("teapot", &["-x"], "teapot: invalid option"),
+        ("nginx", &["--version"], "teapot (Wonderland) "),
+        ("certbot", &["--version"], "waxseal (Wonderland) "),
+        ("certbot", &["--help"], "usage: certbot ["),
+        ("waxseal", &["--help"], "usage: waxseal ["),
+    ] {
+        let said = said(name, words);
+        assert!(said.starts_with(start), "{name} {words:?}: {said}");
+    }
+    assert!(said("nginx", &["-v"]).ends_with(", compatible with nginx/1.26.3\n"));
+    let of_one = bu().args(["nginx", "-v"]).output().unwrap().stderr;
+    assert!(of_one.starts_with(b"nginx version: teapot/"));
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn hard_links_replace_symbolic_links_to_this_bu() {
     let dir = std::env::temp_dir().join(format!("bu-again-{}", std::process::id()));

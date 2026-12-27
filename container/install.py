@@ -11,6 +11,9 @@ own. For each command NAME of the repository's README:
   /usr/local/bin/debian-NAME  leads to the original, or is a line of shell where a link is not enough
                               (starters.tsv says for which, and why)
   man NAME, man debian-NAME   the manual pages of both
+
+Two of ours have names of their own, teapot and waxseal. Here NAME is the original's, nginx or certbot, because
+that is what people and scripts type. The name of ours leads to the same program, and to the same page.
 """
 import os
 import re
@@ -32,6 +35,8 @@ FOLDERS = ["/usr/sbin", "/usr/bin", "/usr/libexec/man-db", "/usr/libexec/sysstat
 LEFT_OUT = {
     "tones": "it plays only on Breenix",
 }
+# Commands whose program is ours by a name of its own.
+ANSWERS = {"nginx": "teapot", "certbot": "waxseal"}
 # Where Debian has the same program under another name.
 RENAMED = {
     "inetd": "/usr/sbin/inetutils-inetd",
@@ -64,14 +69,15 @@ def ask(*words):
 
 
 def commands():
-    """The names in the tables of the README."""
+    """The names in the tables of the README, but the original's where ours has a name of its own."""
     text = Path(BUILD, "README.md").read_text(encoding="utf-8")
     tables = text.split("\n## Every command\n")[1].split("\n## ")[0]
     names = sorted(set(re.findall(r"\[`([^`]+)`\]\(docs/commands/", tables)))
     count = int(re.search(r"\*\*(\d+) commands\.\*\*", text)[1])
     if len(names) != count:
         sys.exit(f"install.py: the README says {count} commands, and its tables have {len(names)}")
-    return names
+    originals = {ours: name for name, ours in ANSWERS.items()}
+    return sorted(originals.get(name, name) for name in names)
 
 
 def packaged():
@@ -277,6 +283,9 @@ def manuals(found):
     """Ours go where man looks first, and nothing of Debian's is moved for them."""
     local = Path("/usr/local/share/man")
     shutil.copytree(BUILD + "/man", local, dirs_exist_ok=True)
+    for name, ours in ANSWERS.items():
+        for page in local.glob(f"man*/{ours}.*"):  # teapot.8 and teapot.conf.5
+            os.symlink(page.name, page.with_name(name + page.name[len(ours):]))
     for one in found:
         # An original's page can have the name of its file: ipcalc-ng for ipcalc.
         for name in dict.fromkeys([one.name, os.path.basename(one.original)]):
@@ -303,27 +312,32 @@ def main():
     program(sys.argv[1] + "/bu", OURS + "/bu")
     found = plan()
     NAMES = {one.name for one in found}
-    known = set(ask(OURS + "/bu", "--list").split())
+    known = set(ask(OURS + "/bu", "--list").split()) | set(ANSWERS)
     if not NAMES <= known:
         sys.exit(f"install.py: bu does not have {' '.join(sorted(NAMES - known))}")
     # update-alternatives wants a file for each choice, so its names get links in a folder.
     os.makedirs(OURS + "/bin")
     own = own_files()
     for one in found:
-        if one.name in own:
-            program(f"{sys.argv[1]}/{one.name}", f"{OURS}/bin/{one.name}")
+        ours = ANSWERS.get(one.name, one.name)
+        if ours in own:
+            program(f"{sys.argv[1]}/{ours}", f"{OURS}/bin/{ours}")
         else:
-            os.symlink("../bu", f"{OURS}/bin/{one.name}")
+            os.symlink("../bu", f"{OURS}/bin/{ours}")
+        if ours != one.name:
+            os.symlink(ours if ours in own else "../bu", f"{OURS}/bin/{one.name}")
+            os.symlink(f"{OURS}/bin/{ours}", f"{os.path.dirname(one.ours)}/{ours}")
     os.symlink(OURS + "/bu", "/usr/bin/bu")
     swap(found, lambda name: f"{OURS}/bin/{name}")
     others(known | {"bu"})
     debian_names(found)
     manuals(found)
     with open(OURS + "/commands.tsv", "w") as out:
-        out.write("# Each command: where Wonderland's is, and where Debian's is now\n")
+        out.write("# Each command: where Wonderland's is, where Debian's is now, and what ours is called if not the same\n")
         for one in found:
             kept = UNPACKED.get(one.name) or (one.original and f"{ORIGINALS}/{one.name}")
-            out.write(f"{one.name}\t{one.ours}\t{kept or 'Debian has none'}\n")
+            ours = f"\t{ANSWERS[one.name]}" if one.name in ANSWERS else ""
+            out.write(f"{one.name}\t{one.ours}\t{kept or 'Debian has none'}{ours}\n")
     print(f"{len(found)} commands, and {sum(bool(one.original) for one in found)} originals", file=sys.stderr)
 
 

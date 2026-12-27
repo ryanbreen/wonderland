@@ -8,7 +8,8 @@ and ours in turns.
   squeeze   bzip2, zstd, and xz on the same data: times, sizes, and whether
             each reads the other's files
   fetch     curl and wget against a web server: HTTP/1.1, TLS, HTTP/2, and a
-            download taken up again
+            download taken up again. The server is Debian's nginx, or
+            with `fetch nginx` ours, which is called teapot
   steps     a script that somebody else wrote, with every step on both sides
             compared
   hosts     one script over ssh, across four servers, two with Debian's sshd
