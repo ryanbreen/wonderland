@@ -24,6 +24,21 @@ iface eth0.5 inet dhcp
 source interfaces.d/*
 ```
 
+A stanza can have several name servers for the programs in `if-up.d`, and a tunnel carries IPv6 over a network that has only IPv4.
+
+```
+iface eth0 inet static
+    address 192.0.2.5/24
+    dns-nameservers 192.0.2.53
+    dns-nameservers 198.51.100.53
+
+iface six inet6 v4tunnel
+    address 2001:db8:1::2/64
+    endpoint 203.0.113.9
+    local 192.0.2.5
+    ttl 64
+```
+
 ## Usage
 
 ```
@@ -85,7 +100,20 @@ These options are in stanzas of every method, any number of times. The commands 
 
 The programs in `/etc/network/if-pre-up.d` run after the pre-up commands, and those in `if-up.d` after the up commands. The ones in `if-down.d` run before the down commands, and those in `if-post-down.d` before the post-down commands.
 
-The environment of all of them has only these variables: `IFACE`, the device; `LOGICAL`; `ADDRFAM`, the family; `METHOD`; `CLASS`, with `--allow` or `-a`; `MODE`, start or stop; `PHASE`, pre-up, post-up, pre-down, or post-down; `VERBOSITY`, 1 with `-v`; `PATH`; and, for each option of the stanza, a variable such as `IF_ADDRESS` or `IF_DNS_SEARCH`. Any other name can be an option for the use of these programs. When an option is given more than once, its first value counts.
+The environment of all of them has only these variables: `IFACE`, the device; `LOGICAL`; `ADDRFAM`, the family; `METHOD`; `CLASS`, with `--allow` or `-a`; `MODE`, start or stop; `PHASE`, pre-up, post-up, pre-down, or post-down; `VERBOSITY`, 1 with `-v`; `PATH`; and, for each option of the stanza, a variable such as `IF_ADDRESS` or `IF_DNS_SEARCH`. Any other name can be an option for the use of these programs. When a stanza has an option more than once, its variable has all values, each on a line of its own. As with the original, the address of a static method is an exception: its value ends at the first prefix length, so with 192.0.2.5/24 and 192.0.2.6, `IF_ADDRESS` is only 192.0.2.5.
+
+### An option given more than once
+
+A stanza can have several lines with an option that only the programs above use, such as dns-nameservers. An option of its method has one value. An option that a stanza inherits and gives again has two, and the new one does not replace the old one.
+
+[ifup(8)](ifup.md) does nothing for a stanza that gives an option of its method more than once, and the interface fails with a message that names the option. With `--ignore-errors`, the first value counts, with a message. The original fails too, but only when it reaches the command that the option belongs to, so it can leave half of the interface configured.
+
+In these cases the first value counts, there is a message, and the interface comes up:
+
+- An address of the static method of inet with a prefix length, and the options privext, `accept_ra`, autoconf, dhcp, `request_prefix`, dad-attempts, dad-interval, ll-attempts, and ll-interval of inet6, and its mtu. It comes up with the original too.
+- gateway, metric, preferred-lifetime, and dstaddr, and the options of dhcp, bootp, ppp, and wvdial, except hwaddress. The original uses the first value too, and then says that the interface failed, though it works. After preferred-lifetime or dstaddr it adds no gateway, and with "client no" twice, it still starts dhclient with `-i`.
+
+For [ifdown(8)](ifdown.md), the first value counts.
 
 ### Options for every method
 
@@ -118,10 +146,13 @@ The environment of all of them has only these variables: `IFACE`, the device; `L
 - **`ipv4ll`**\
   A link-local address from avahi-autoipd.
 
+- **`tunnel`**\
+  A GRE or IPIP tunnel, made with [ip(8)](ip.md). The options `address`, `netmask`, `mode`, gre or ipip, and `endpoint`, the address of the other end, are required. The others are `dstaddr`, the address inside the tunnel at the other end; `local`, the address of this end; `ttl`; `mtu`; and `metric` and `gateway`, for the default route. The address has no prefix length, because netmask has it.
+
 ### The inet6 family
 
 - **`auto`**\
-  Addresses from the routers. The options are `privext`, 0, 1, or 2 for addresses that change; `accept_ra`, 0, 1, or 2, which is the default here; `dhcp`, 1 to run dhclient too; `request_prefix`, 1 to have it ask for a prefix; and `ll-attempts` and `ll-interval`, how often and with what pause to look for the link-local address that dhclient needs, by default 60 times, with 0.1 seconds between them.
+  Addresses from the routers. The options are `privext`, 0, 1, or 2 for addresses that change; `accept_ra`, 0, 1, or 2, which is the default here; `dhcp`, 1 to run dhclient too; `request_prefix`, 1 to have it ask for a prefix; and `ll-attempts` and `ll-interval`, how often and with what pause to look for the link-local address that dhclient needs, by default 60 times, with 0.1 seconds between them. The address counts when duplicate address detection has passed it. With 0 attempts, dhclient starts at once.
 
 - **`loopback`**\
   The address ::1.
@@ -135,9 +166,30 @@ The environment of all of them has only these variables: `IFACE`, the device; `L
 - **`dhcp`**\
   An address from dhclient, with the options `hwaddress`, `accept_ra`, by default 1, `autoconf`, `request_prefix`, `ll-attempts`, and `ll-interval`.
 
+- **`tunnel`**\
+  A tunnel over IPv6, made with [ip(8)](ip.md). The options `mode`, ip6gre, ip6ip6, or ipip6, and `endpoint` are required. `address`, `netmask`, and `dstaddr` are the IPv4 addresses in the tunnel, and `local`, `ttl`, `mtu`, `encaplimit`, none or a number, `metric`, and `gateway` are as for inet. As in the original, an address without a netmask is not set, and one of IPv6 cannot be: an up line can add it.
+
+- **`v4tunnel`**\
+  IPv6 in a tunnel over IPv4. `endpoint`, the IPv4 address of the other end, or any, is required. The other options are `address`, which can have a prefix length; `netmask`; `local`; `ttl`; `mtu`; `metric` and `gateway`; and `preferred-lifetime`.
+
+- **`6to4`**\
+  IPv6 in a tunnel over IPv4, with addresses that follow from the IPv4 address `local`, which is required, and with the default route to the relays of RFC 3068. The other options are `ttl`, `mtu`, `metric`, and `preferred-lifetime`.
+
+For another name of a device, such as eth0:1, preferred-lifetime is always 0, so no connection starts from its address.
+
+### The can family
+
+- **`static`**\
+  A CAN bus, with these options: `bitrate`, which is required; `loopback`, `listenonly`, `triple`, `oneshot`, and `berr`, each on or off; and `restart-ms`.
+
+### The ipx family
+
+- **`static`**, **`dynamic`**\
+  An IPX interface, with the option `frame` and, for static, `netnum`.
+
 ## Limits
 
-These methods are not supported, and an interface that uses one fails with a message: tunnel of inet; tunnel, v4tunnel, and 6to4 of inet6; and all methods of the families can and ipx. Stanzas with them are read, so other interfaces of the same file work. On Breenix, the methods of inet can set addresses, default routes, the MTU, and DHCP without options, and their other commands fail with a message. Those of inet6 set addresses and routes, and take what routers advertise unless `accept_ra` is 0. An older Breenix has no such setting, and always takes it. The kernel asks a DHCPv6 server for an address, or for other settings, when a router says so, and the method and the option dhcp of inet6 add nothing to that.
+The methods for tunnels and for the families can and ipx run the commands of the original. The tunnels and the options of can need an [ip(8)](ip.md) that knows them, such as the one of iproute2. Wonderland's refuses them, and the interface fails with its message. The family ipx needs `ipx_interface`, which Debian no longer has. The option samplepoint of can has no effect, as in the original. On Breenix, the methods of inet can set addresses, default routes, the MTU, and DHCP without options, and their other commands fail with a message. Those of inet6 set addresses and routes, and take what routers advertise unless `accept_ra` is 0. An older Breenix has no such setting, and always takes it. The kernel asks a DHCPv6 server for an address, or for other settings, when a router says so, and the method and the option dhcp of inet6 add nothing to that.
 
 ## Related
 

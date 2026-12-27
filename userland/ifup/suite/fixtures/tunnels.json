@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "interfaces",
+      "kind": "file",
+      "text": "iface gre0 inet tunnel\n    address 10.0.0.1\n    mode gre\n    endpoint 192.0.2.9\niface gre1 inet tunnel\n    mode ipip\niface gre2 inet tunnel\n    address 10.0.0.1\n    netmask 30\n    mode gre\n    endpoint 192.0.2.9\n    gateway 10.0.0.2\n    mtu 1400\niface six0 inet6 tunnel\n    mode ip6gre\n    endpoint 2001:db8::9\niface six1 inet6 tunnel\n    address fd00::1\n    mode ip6ip6\n    endpoint 2001:db8::9\n    gateway fd00::3\niface six2 inet6 tunnel\n    address 10.0.0.1\n    netmask 30\n    mode ipip6\n    endpoint 2001:db8::9\niface six3 inet6 tunnel\n    netmask 30\n    mode ipip6\n    endpoint 2001:db8::9\n    gateway 10.0.0.2\niface four0 inet6 v4tunnel\n    address fd00::1/64\n    endpoint 192.0.2.9\niface four1 inet6 v4tunnel\n    address fd00::1\n    netmask 48\n    endpoint any\n    local 192.0.2.1\n    metric 5\n    gateway ::192.0.2.9\n    ttl 64\n    mtu 1400\n    preferred-lifetime 0\niface four2 inet6 v4tunnel\niface four3 inet6 v4tunnel\n    endpoint 192.0.2.9\niface to0 inet6 6to4\n    local 192.0.2.1\niface to1 inet6 6to4\n    local 192.0.2.1\n    metric 5\n    ttl 64\n    mtu 1400\n    preferred-lifetime 0\niface to2 inet6 6to4\niface can0 can static\n    bitrate 500000\n    samplepoint 0.875\n    loopback on\n    listenonly off\n    triple on\n    oneshot off\n    berr on\n    restart-ms 100\niface can1 can static\n    loopback on\niface ipx0 ipx static\n    frame 802.2\n    netnum 1\niface ipx1 ipx static\niface ipx2 ipx dynamic\n    frame 802.2\niface e0:1 inet6 static\n    address fd00::1/64\niface e0:3 inet6 static\n    address fd00::1/64\n    preferred-lifetime 9\niface e0:2 inet6 v4tunnel\n    address fd00::1/64\n    endpoint 192.0.2.9\n"
+    }
+  ]
+}

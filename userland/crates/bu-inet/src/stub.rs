@@ -520,14 +520,9 @@ fn exchange<'a>(
         } else {
             let end = Instant::now() + limit;
             let mut talk = || -> io::Result<()> {
-                // A socket that has its server's address hears when none is there.
                 let own = match socket.take() {
                     Some(own) => own,
-                    None => {
-                        let own = crate::udp(to, None)?;
-                        own.connect(to)?;
-                        own
-                    }
+                    None => crate::udp_to(to, None)?,
                 };
                 let own = socket.insert(own);
                 for question in questions {

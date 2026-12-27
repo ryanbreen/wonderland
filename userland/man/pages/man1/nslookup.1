@@ -46,6 +46,7 @@ Send a UDP question this often in all. The default is 3, or the option attempts 
 .TP
 .B \-timeout=SECONDS (t)
 Wait this long for a reply. The default is 5 seconds over UDP and 10 over TCP.
+A transfer has this time for each message.
 .TP
 .B \-search, \-nosearch, \-defname, \-nodefname
 Use the search list, or do not. The default is to use it.
@@ -54,7 +55,7 @@ Use the search list, or do not. The default is to use it.
 Ask the server to ask other servers, or do not. The default is to ask.
 .TP
 .B \-vc, \-novc
-Ask over TCP, or over UDP. The default is UDP.
+Ask over TCP, or over UDP. The default is UDP, except for the types AXFR and ANY.
 .TP
 .B \-fail, \-nofail
 Take a server's failure (SERVFAIL) as the answer, or try the next server. The default is to try.
@@ -127,6 +128,10 @@ There is no line editing and no history at the prompt.
 .PP
 A reply over UDP that ends in the middle of a record is an error, even when it says that it is cut
 short, as in the original. dig(1) asks again over TCP then, and so does \-vc from the start.
+.PP
+An address record of the class CH is read as the four bytes of one of the class IN. The
+original reads another form there, so it shows other text for such a reply, or calls it a
+bad packet.
 .PP
 The original exits with 0 also when its output is lost, for example on a full disk.
 For both, a reader that closes the pipe early is no error.

@@ -164,8 +164,7 @@ impl Client {
         }
         let timeout = Some(self.timeout);
         if !self.tcp {
-            let sock = bu_inet::udp(self.server, timeout)?;
-            sock.connect(self.server)?;
+            let sock = bu_inet::udp_to(self.server, timeout)?;
             sock.send(&q)?;
             let mut buf = vec![0; 65535];
             let n = sock.recv(&mut buf)?;

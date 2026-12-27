@@ -59,16 +59,29 @@ const HELP: &str = "Usage: ip monitor [all | OBJECT]... [label] [all-nsid] [dev 
 ";
 
 /// What is shown of the messages that arrive.
-struct Watch {
+pub struct Watch {
     label: bool,
     /// Whether to listen to every namespace, and to say which each row is of.
     everywhere: bool,
     /// The number of the namespace of these messages, or None for this one.
-    namespace: Option<u32>,
+    pub namespace: Option<u32>,
     /// Whether to show links, and not only follow their names.
     links: bool,
     device: Option<u32>,
     zone: Option<Zone>,
+}
+impl Watch {
+    /// One that shows all there is, without the names of objects.
+    pub fn plain(everywhere: bool, zone: Option<Zone>) -> Self {
+        Self {
+            label: false,
+            everywhere,
+            namespace: None,
+            links: false,
+            device: None,
+            zone,
+        }
+    }
 }
 
 impl Ip<'_> {
@@ -182,7 +195,7 @@ impl Ip<'_> {
         Zone::load(name.as_deref()).unwrap_or_else(|_| Zone::utc())
     }
     /// What precedes a row: the time, the namespace, and the object's name.
-    fn lead(&self, watch: &Watch, name: &str) -> Result<Vec<u8>> {
+    pub fn lead(&self, watch: &Watch, name: &str) -> Result<Vec<u8>> {
         let mut lead = vec![];
         if let (Some(zone), Some(short)) = (&watch.zone, self.opt.time) {
             let now = std::time::SystemTime::now()

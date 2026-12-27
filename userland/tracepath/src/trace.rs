@@ -69,7 +69,9 @@ enum End {
     Silent,
     Answered,
     Reached,
-    /// No probe would bring more.
+    /// The path ends here, or something else answered.
+    Ended,
+    /// No probe can be sent.
     Over,
 }
 
@@ -136,7 +138,7 @@ impl<'a, P: Path, N: Fn(IpAddr) -> Vec<u8>, W: Write> Trace<'a, P, N, W> {
             match end {
                 End::Answered => {}
                 End::Silent => writeln!(self.out, "{hop:2}:  no reply")?,
-                End::Reached | End::Over => return self.resume(),
+                End::Reached | End::Ended | End::Over => return self.resume(),
             }
             self.out.flush()?;
         }
@@ -178,7 +180,7 @@ impl<'a, P: Path, N: Fn(IpAddr) -> Vec<u8>, W: Write> Trace<'a, P, N, W> {
             while let Some(answer) = self.path.answer(at)? {
                 let Answer::Local(size) = answer else {
                     match self.show(hop, answer)? {
-                        end @ (End::Over | End::Reached) => return Ok(end),
+                        end @ (End::Ended | End::Reached) => return Ok(end),
                         _ => continue,
                     }
                 };
@@ -201,7 +203,7 @@ impl<'a, P: Path, N: Fn(IpAddr) -> Vec<u8>, W: Write> Trace<'a, P, N, W> {
         let mut until = start + WAIT;
         while let Some(answer) = self.path.answer(until)? {
             match self.show(hop, answer)? {
-                last @ (End::Over | End::Reached) => return Ok(last),
+                last @ (End::Ended | End::Reached) => return Ok(last),
                 End::Silent => continue,
                 next => end = next,
             }
@@ -221,7 +223,7 @@ impl<'a, P: Path, N: Fn(IpAddr) -> Vec<u8>, W: Write> Trace<'a, P, N, W> {
             } => (what, port, from, left),
             Answer::Data => {
                 writeln!(self.out, "{hop:2}?: reply received 8)")?;
-                return Ok(End::Over);
+                return Ok(End::Ended);
             }
             Answer::Local(size) => {
                 self.size = size;
@@ -267,6 +269,6 @@ impl<'a, P: Path, N: Fn(IpAddr) -> Vec<u8>, W: Write> Trace<'a, P, N, W> {
                 let _ = writeln!(io::stderr(), "tracepath: NET ERROR: {words}");
             }
         }
-        Ok(End::Over)
+        Ok(End::Ended)
     }
 }

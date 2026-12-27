@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "interfaces",
+      "kind": "file",
+      "text": "iface base inet manual\n    dns-nameservers 192.0.2.1\n    mtu 1400\n    up echo up\niface twice inherits base\n    dns-nameservers 192.0.2.2\n    mtu 1300\niface fixed inet static\n    address 192.0.2.5/24\n    address 192.0.2.6/24\n    broadcast -\n    broadcast +\niface six inet6 static\n    address 2001:db8::5/64\n    address 2001:db8::6\niface e0:1 inet6 static\n    address 2001:db8::7/64\n    preferred-lifetime 9\niface to inet6 6to4\n    local 192.0.2.1\n"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+src 10.0.0.0/8 dst 0.0.0.0/0 proto gre key 16909060 
+	dir fwd priority 0 ptype main flag icmp
