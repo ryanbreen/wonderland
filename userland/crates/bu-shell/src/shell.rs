@@ -402,6 +402,9 @@ pub struct Shell {
     /// itself writes to the standard error from before them: a trace of `psh`,
     /// or how a process of the command died.
     pub trace_scope: Option<usize>,
+    /// The assignments before a command while the trace shows it, and the number of the
+    /// command. `PS4` itself does not see them, but its substitutions do.
+    pub set_aside: Option<(u64, Vec<Layer>)>,
     /// Whether the assignments before a command are made.
     pub assigning: bool,
     /// How many functions and built-ins with redirections of their own run,
@@ -594,6 +597,7 @@ impl Shell {
             directories: Vec::new(),
             disabled: BTreeSet::new(),
             trace_scope: None,
+            set_aside: None,
             assigning: false,
             redirected: 0,
             settles: false,

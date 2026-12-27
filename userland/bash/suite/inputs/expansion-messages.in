@@ -1,0 +1,35 @@
+# The message for a wrong ${ } has the whole word, or the whole text in double quotes.
+try() { bash -s <<<"$1"; echo "= $?"; }
+try 'echo "q"a"b${x.y}c"d; echo after'
+try 'echo a${v:-b${x.y}c}d; echo after'
+try 'echo "a${v:-b${x.y}c}d"; echo after'
+try 'echo a$(echo b${x.y}c)d; echo after'
+try 'x="a${x.y}b" y=2; echo after'
+try 'x=(1 a${x.y}b); echo after'
+try '[[ a${x.y}b == 1 ]]; echo after'
+try 'v=1; echo ${v/a${x.y}b/c}; echo after'
+try '((a${x.y}+1)); echo after'
+try 'cat <<<a${x.y}b; echo after'
+try 'cat <a${x.y}b; echo after'
+try 'cat <<E
+line one
+line ${x.y} two
+E
+echo after'
+try 'echo "one
+two ${x.y}
+three"
+echo after'
+try 'echo a${x.y}b$y"${z.z}"; echo after'
+try 'echo "${{ github.ref }}"; echo after'
+try 'echo a${{ github.ref }}b; echo after'
+try 'echo "ref: ${{ matrix.os }}-x"; echo after'
+try 'export z="a${x.y}b"; echo after'
+try 'f() { local v="a${x.y}b"; echo in; }; f; echo after'
+try 'echo "\"a\" ${x.y} \$b \\"; echo after'
+try 'v=abcdef; echo "${v:1:}"; echo "${v::}"; echo "${v: : }"'
+try 'v=abcdef; echo ${v:::}; echo x'
+try 'v=abcdef; echo "${v:0:2:}"; echo x'
+try 'v=(a b c d); echo "${v[@]:1:2:3}"; echo x'
+try 'set -- a b c; echo "${@:1:2:3}"; echo x'
+try 'v=abcdef; echo "${v:1?2:3}" "${v:0?1:2:1}" "${v:(1):2}" "${v: -2:1}"'

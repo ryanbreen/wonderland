@@ -316,7 +316,11 @@ impl Shell {
         }
         if self.value(b"HISTFILE").is_none() {
             let home = self.home().unwrap_or_default();
-            self.set_default("HISTFILE", &[&home[..], b"/.bash_history"].concat());
+            let name: &[u8] = match self.option(Opt::Posix) {
+                true => b"/.sh_history",
+                false => b"/.bash_history",
+            };
+            self.set_default("HISTFILE", &[&home[..], name].concat());
         }
     }
 

@@ -110,8 +110,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - After a here-document without its end whose last byte is a backslash, as in the text of
   `-c`, that byte is dropped. The reference writes it, and one more that is not in the text.
 - `unset "m[$k]"` works for a key with a `]`.
-- The message for a wrong `${ }` inside quotes, arithmetic, or another word names that
-  expansion. The reference names the whole text around it.
+- The message for a wrong `${ }` names the word that `declare` or a brace expansion made. The
+  reference names the text after the `=`, or the word before the expansion.
 - `set` lists `BASHPID`, `BASH_COMMAND`, and the other variables that the shell computes also
   before their first use, and the text of an exported function is one line in the environment.
 - `test` compares integers of any size, and `mapfile` reports a folder as its input.
@@ -148,8 +148,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   run is not remembered.
 - In `{ prog </dev/fd/10; } <a`, the number is not open. The reference reads the standard
   input from before the group, which it keeps there.
-- `$( )` in `PS4` does not see `x=1` in the trace of `x=1 prog`. `unset BASH_XTRACEFD` after
-  `BASH_XTRACEFD=2` leaves the standard error open, which the reference closes.
+- `unset BASH_XTRACEFD` after `BASH_XTRACEFD=2` leaves the standard error open, which the
+  reference closes.
 - `hash` and `hash -l` list the commands by name. In the reference the order has no meaning.
 - `declare -in r=x` makes a reference to `x`. The reference fails, and makes no
   variable.
@@ -244,7 +244,8 @@ At a terminal:
 - A completion function also runs on the later lines of a command, and inside backquotes.
 - What the action for a key of QUIT or TSTP writes comes below the line, which is then drawn
   again with its prompt. In the reference it comes over the line, and no prompt follows.
-- After `kill` of a stopped job, the shell does not say once more that it has stopped.
+- After `kill` of a stopped job, `jobs` and `wait` in the same line see the job that goes on
+  and ends. The reference still calls it stopped there, and `wait` gives 148.
 - `bind` refuses a line without a colon. The reference takes a part of it as a key.
 - After Ctrl-C at a prompt with a trap for INT, the next `read` starts with an empty line.
 - `exit` in the action of a trap at a prompt says `exit`, as elsewhere.

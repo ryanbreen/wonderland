@@ -1,4 +1,4 @@
 {prog}: error reading input file: Is a directory
 {prog}: error reading input file: Is a directory
 {prog}: error reading input file: Is a directory
-{prog}: line 45: logout: not login shell: use `exit'
+{prog}: line 46: logout: not login shell: use `exit'

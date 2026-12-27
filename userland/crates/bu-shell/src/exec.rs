@@ -719,6 +719,12 @@ impl Shell {
     /// Run a command substitution and return its output.
     #[inline(never)]
     pub fn substitute(&mut self, list: &Rc<List>) -> Flow<Bytes> {
+        if let Some((command, given)) = self.set_aside.take() {
+            self.give_back(given);
+            let result = self.substitute(list);
+            self.set_aside = Some((command, self.take_given(command)));
+            return result;
+        }
         if list.0.is_empty() {
             self.substituted = Some(0);
             return Ok(Vec::new());
@@ -2213,9 +2219,16 @@ impl Shell {
         self.for_program = false;
         self.assigning = assigning;
         result?;
-        if self.bash && self.option(Opt::XTrace) {
-            // One of them can be PS4, which is for the command alone.
-            return self.without_given(assignments.command, |shell| shell.trace_command(words));
+        if self.bash && self.option(Opt::XTrace) && self.subshells == 0 {
+            // The line does not see them, except in a subshell. One of them can
+            // be PS4, which is for the command alone.
+            let given = self.take_given(assignments.command);
+            let outer = self.set_aside.replace((assignments.command, given));
+            let result = self.trace_command(words);
+            if let Some((_, given)) = std::mem::replace(&mut self.set_aside, outer) {
+                self.give_back(given);
+            }
+            return result;
         }
         self.trace_command(words)
     }

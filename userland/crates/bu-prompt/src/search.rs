@@ -131,7 +131,10 @@ impl Editor {
         let moved = place != self.place || self.is_loose;
         self.switch(place, history);
         if self.mode == Mode::Command && moved {
-            self.point = 0;
+            // Back in the new line, the cursor is at its end.
+            if place < end {
+                self.point = 0;
+            }
         } else if self.settings.is(Switch::HistoryPreservePoint) && moved && inside {
             self.point = point.min(self.line.len());
         }
@@ -473,7 +476,11 @@ impl Editor {
             self.pending = Pending::Incremental(search);
             return Fine;
         }
-        let map = self.map(self.mode);
+        // In vi's command mode, a letter is still one to look for.
+        let map = self.map(match self.mode {
+            Mode::Command => Mode::Insert,
+            mode => mode,
+        });
         let is_ended = match &self.settings.terminators {
             Some(keys) => keys.contains(&byte),
             None => matches!(byte, ESCAPE | b'\n'),

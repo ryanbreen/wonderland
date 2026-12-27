@@ -142,6 +142,8 @@ pub struct Job {
     /// Whether `kill` continued it, and no job changed since. It still stands
     /// before the jobs that run.
     pub held: bool,
+    /// The line of a stopped job that `kill` had a signal for, until the user has it once more.
+    pub again: Option<Vec<u8>>,
 }
 
 /// The number of the first hidden job. The numbers of others are below it.
@@ -165,6 +167,7 @@ impl Job {
             left: false,
             kept: false,
             held: false,
+            again: None,
         }
     }
     pub fn state(&self) -> State {

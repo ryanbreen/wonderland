@@ -256,6 +256,8 @@ pub struct Parser<'a> {
     again: bool,
     /// Whether the text of a prompt has to be right.
     strict: bool,
+    /// Whether the text is a prompt, where a backslash before a double quote goes.
+    prompts: bool,
     /// The single quotes of the text that was looked through last, each from
     /// its second one to its first as `Input::left` has them.
     quotes: Vec<Range<usize>>,
@@ -327,6 +329,7 @@ impl<'a> Parser<'a> {
             empties: Empties::Stay,
             again: false,
             strict: false,
+            prompts: false,
             closed: false,
             quotes: Vec::new(),
             cause: None,
@@ -1955,6 +1958,7 @@ impl<'a> Parser<'a> {
     /// The same, where an expansion without its end is an error now.
     pub fn prompt_text(&mut self) -> Parsed<Word> {
         self.strict = true;
+        self.prompts = self.dialect.bash;
         self.here_text()
     }
 
@@ -2044,7 +2048,37 @@ impl<'a> Parser<'a> {
             }
             result => result?,
         }
+        self.tell_all(mode, begins, &mut parts);
         Ok(parts)
+    }
+
+    /// The message about an expansion with no meaning names all of the text that has it, such
+    /// as a word or what is in double quotes.
+    fn tell_all(&self, mode: Mode, begins: usize, parts: &mut [Part]) {
+        for part in parts {
+            let Part::Param(param) = part else { continue };
+            let Op::Bad(text) = &mut param.op else {
+                continue;
+            };
+            let all = self.input.slice(begins);
+            let end = match mode {
+                Mode::Double | Mode::Inner => &b"\""[..],
+                Mode::Brace | Mode::QuotedBrace | Mode::HereBrace | Mode::Kept => b"}",
+                Mode::Index | Mode::Key => b"]",
+                Mode::Arith => b"))",
+                _ => b"",
+            };
+            let mut rest = all.strip_suffix(end).unwrap_or(all);
+            text.clear();
+            while let [first, after @ ..] = rest {
+                let pair = *first == b'\\' && !after.is_empty();
+                // The quotes around the text are not there, nor what kept one from them.
+                let drops = pair && mode == Mode::Double && after[0] == b'"';
+                let (shown, left) = rest.split_at(1 + usize::from(pair));
+                text.extend(&shown[usize::from(drops)..]);
+                rest = left;
+            }
+        }
     }
 
     fn walk(&mut self, mode: Mode, quotes: &[Range<usize>], parts: &mut Vec<Part>) -> Parsed<()> {
@@ -2296,7 +2330,8 @@ impl<'a> Parser<'a> {
                     let escapes = match next {
                         None => false,
                         Some(b'$' | b'`' | b'\\') => true,
-                        Some(b'"') => !matches!(mode, Mode::Here) && !mode.is_arithmetic(),
+                        Some(b'"') if mode == Mode::Here => self.prompts,
+                        Some(b'"') => !mode.is_arithmetic(),
                         Some(b'}') if matches!(mode, Mode::QuotedBrace | Mode::HereBrace) => true,
                         Some(_) => !quoted || mode == Mode::Inner,
                     };
@@ -2792,7 +2827,14 @@ impl<'a> Parser<'a> {
             let mut length = None;
             if self.at(0) == Some(b':') {
                 self.skip(1);
-                length = Some(self.word(Mode::Slice)?);
+                let mut rest = self.word(Mode::Slice)?;
+                // Another colon is an error of the expression.
+                while self.at(0) == Some(b':') {
+                    self.skip(1);
+                    push(&mut rest, b':');
+                    rest.extend(self.word(Mode::Slice)?);
+                }
+                length = Some(rest);
             }
             held.map(|held| self.input.hold(held));
             if !closed && self.at(0) != Some(b'}') {

@@ -295,12 +295,13 @@ impl Shell {
             b""
         };
         let commands = self.job_commands(&job.text, job.processes.len());
+        let posix = self.option(Opt::Posix);
         let text = if long {
-            table(job, &commands)
+            table(job, &commands, posix)
         } else {
             let state = match job.shown_state() {
-                State::Stopped(_) => described(State::Stopped(SIGTSTP)),
-                state => described(state),
+                State::Stopped(_) if !posix => described(State::Stopped(SIGTSTP), posix),
+                state => described(state, posix),
             };
             [b" ", state.as_bytes(), &commands.join(&b" | "[..])].concat()
         };
@@ -367,7 +368,7 @@ impl Shell {
             format!("{}\n", death(status)).into_bytes()
         } else {
             let commands = self.job_commands(&job.text, job.processes.len());
-            self.located(&table(job, &commands))
+            self.located(&table(job, &commands, self.option(Opt::Posix)))
         };
         self.outer_error_text(&text);
     }
@@ -652,8 +653,16 @@ impl Shell {
             .jobs
             .list
             .iter()
-            .filter(|job| job.changed && !job.hidden)
+            .filter(|job| !job.hidden)
         {
+            if let Some(again) = job.again.as_ref().filter(|_| !job.ended()) {
+                text.push(b'\n');
+                text.extend(again);
+                continue;
+            }
+            if !job.changed {
+                continue;
+            }
             let died = match job.state() {
                 State::Ended(Some(status)) => status.signal(),
                 _ => None,
@@ -672,6 +681,7 @@ impl Shell {
             let named = job.hidden && last.is_some_and(|last| job.is(last));
             job.told |= job.changed && job.ended() && !named;
             job.changed = false;
+            job.again = None;
         }
         text
     }
@@ -808,8 +818,13 @@ impl Shell {
 }
 
 /// How a job or a process is, in a column of its own.
-fn described(state: State) -> String {
+fn described(state: State, posix: bool) -> String {
     let (text, after) = match state {
+        // POSIX.1-2024 has these words.
+        State::Stopped(number) if posix => (format!("Stopped({})", signal::signame(number)), ""),
+        State::Ended(Some(status)) if posix && status.signal().is_none() && state.status() != 0 => {
+            (format!("Done({})", state.status()), "")
+        }
         State::Ended(Some(status)) if status.signal().is_some() => {
             let core = if status.core_dumped() {
                 "(core dumped) "
@@ -830,14 +845,15 @@ fn described(state: State) -> String {
 
 /// The processes of a job with their commands, one in each line. One that is
 /// like the one before it does not repeat how it is.
-fn table(job: &Job, commands: &[Bytes]) -> Bytes {
+fn table(job: &Job, commands: &[Bytes], posix: bool) -> Bytes {
     let mut text = Vec::new();
     let mut last = None;
     for (i, process) in job.processes.iter().enumerate() {
         let state = if last.replace(process.state) == Some(process.state) {
             " ".repeat(22)
         } else {
-            described(process.state)
+            let ended = matches!(process.state, State::Ended(_));
+            described(process.state, posix && ended)
         };
         let start = if i == 0 { "" } else { "\n     " };
         text.extend(format!("{start}{:>5} {state}", process.pid).bytes());
@@ -935,6 +951,7 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.drop_ended(|job| told.contains(&job.number));
         for job in &mut shell.jobs.list {
             job.changed &= !told.contains(&job.number);
+            job.again.take_if(|_| told.contains(&job.number));
         }
     }
     shell.jobs.dismiss(&recalled);
@@ -1569,8 +1586,13 @@ pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 status = 1;
                 continue;
             };
+            let job = &shell.jobs.list[index];
+            let stopped = matches!(job.state(), State::Stopped(_));
+            let tells = shell.bash && shell.interactive && stopped && signal != SIGCONT;
+            let again = tells.then(|| shell.news_line(job));
             let job = &mut shell.jobs.list[index];
             let sent = job.signal(signal);
+            job.again = again.filter(|_| sent.is_ok());
             // A stopped job could not act on these.
             let held = [SIGHUP, SIGTERM].contains(&signal);
             if held && matches!(job.state(), State::Stopped(_)) {

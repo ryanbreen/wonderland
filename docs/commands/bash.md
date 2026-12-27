@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 269 of its [271 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 269 of its [276 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -567,13 +567,12 @@ Different from bash:
 - Text that names a subscript, as in `read 'a[$(date)]'` or in the value of a name reference, does not run commands, and is an error.
 - After `BASH_XTRACEFD=2`, `unset BASH_XTRACEFD` leaves the standard error open. The original closes it.
 - In { prog `</dev/fd/10`; } \<a, the number 10 is not open. The original keeps the input from before the group there, and prog reads that.
-- A \$( ) in `PS4` does not see `x=1` in the trace of `x=1` prog.
 - `declare -in r=x` makes a reference to x. The original fails, and makes no variable.
 - `LINENO` in the action of a trap for RETURN is the line of the call, also for a function whose body is ( ) or an `if`. The original has other numbers there.
 - `hash -l` lists the commands by name. In the original, the order has no meaning.
-- In a prompt, \\" keeps its backslash.
 - The last command of ( ), \$( ), or `bash -c` takes the place of the shell around it also when it has a redirection of its own. If a signal such as SEGV ends it, the line that tells of that names the whole ( ) or `bash -c`, and in \$( ) there can be none. The original names the command.
-- At a prompt, `kill` of a stopped job does not show the line with Stopped once more.
+- After `kill` of a stopped job, `jobs` and `wait` on the same line see that the job goes on and ends. The original still takes it for a stopped one there, with 148 from wait.
+- When `bind` turns horizontal-scroll-mode on at a prompt, a row shows one column less than the original's. In `~/.inputrc` there is no difference.
 - With `-i` and commands from a pipe, `jobs` lists a background job that has ended. The original lists nothing.
 
 ## Exit status
