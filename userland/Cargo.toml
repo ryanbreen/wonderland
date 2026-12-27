@@ -50,7 +50,10 @@ opt-level = 3
 opt-level = 3
 
 # The level of the program itself decides whether the loops of its libraries
-# use vectors.
+# use vectors. bu holds all commands, and this goes for theirs in it too.
+[profile.release.package.bu]
+opt-level = 3
+
 [profile.release.package.base32]
 opt-level = 3
 
