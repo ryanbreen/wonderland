@@ -95,20 +95,20 @@ pub(super) fn constant(s: &str, context: Context) -> Exact {
     decimal(s.as_bytes(), b'.', context)
 }
 /// The number that a command of the debugger has as S, which can be hexadecimal. One without a
-/// fraction is a whole number however it is written, and has all its digits.
+/// fraction is a whole number however it is written. With a point or an exponent, it is rounded
+/// first, as in the program and in the original, and its sign counts after that.
 pub(super) fn typed(s: &str, context: Context) -> Exact {
+    let size = s.strip_prefix('-').unwrap_or(s);
     let n = if s.contains(['x', 'X']) {
-        from_any_base(s.as_bytes(), context)
+        from_any_base(size.as_bytes(), context)
     } else {
-        constant(s, context)
+        constant(size, context)
     };
-    if n.is_zero() && s.starts_with('-') {
-        return Exact::from(0).minus();
-    }
-    if n.has_fraction() {
-        n
+    let n = if n.has_fraction() { n } else { n.int() };
+    if size.len() < s.len() {
+        n.minus()
     } else {
-        n.int()
+        n
     }
 }
 fn decimal(s: &[u8], point: u8, context: Context) -> Exact {

@@ -382,11 +382,13 @@ impl Input {
     pub(super) fn aside(&self) -> Rc<File> {
         self.out.clone()
     }
-    /// Go to the folder where the session started.
+    /// Go to the folder where the session started. One that is gone counts as this one, if this one
+    /// is gone too.
     pub(super) fn go_back(&self) -> Result<(), String> {
         let gone = |e: &io::Error| bu_diag::file_error(e).to_string();
-        let folder = self.folder.as_ref().map_err(gone)?;
-        std::env::set_current_dir(folder).map_err(|e| gone(&e))
+        let folder = self.folder.as_ref().map_err(gone);
+        let went = folder.and_then(|to| std::env::set_current_dir(to).map_err(|e| gone(&e)));
+        went.or_else(|e| std::env::current_dir().map_or(Ok(()), |_| Err(e)))
     }
     /// Take no more commands from it.
     pub(super) fn give_up(&mut self) {

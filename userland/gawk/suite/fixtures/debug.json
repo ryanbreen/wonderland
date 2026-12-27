@@ -39,6 +39,26 @@
       "path": "exact.awk",
       "kind": "file",
       "text": "BEGIN {\n    x = 1\n    x = x + 1e-30\n    y = 0.1\n    z = 2 ^ 70\n    print x, y, z\n}\n"
+    },
+    {
+      "path": "outer.awk",
+      "kind": "file",
+      "text": "@include \"nested.awk\"\n@include \"twice.awk\"\nBEGIN {\n    x = 1\n    y = twice(x)\n    print y, nested(y)\n}\nEND { print \"end\" }\n"
+    },
+    {
+      "path": "twice.awk",
+      "kind": "file",
+      "text": "# This file is included.\nfunction twice(n) {\n    return 2 * n\n}\nBEGIN {\n    seen = 1\n}\n"
+    },
+    {
+      "path": "nested.awk",
+      "kind": "file",
+      "text": "@include \"inner.awk\"\nfunction nested(n) {\n    return inner(n) + 1\n}\n"
+    },
+    {
+      "path": "inner.awk",
+      "kind": "file",
+      "text": "function inner(n) {\n    return n * 10\n}\n"
     }
   ]
 }

@@ -10,7 +10,7 @@ use super::{
     vm::{Place, Vm},
     ByteSlice, Failure, Flow, OsStr, OsStrExt, Res,
 };
-use std::path::PathBuf;
+use std::{io::Error, path::PathBuf};
 use Value::{Arr, Num};
 
 #[derive(Default)]
@@ -97,11 +97,15 @@ impl Vm {
             self.globals[RT as usize] = text;
         }
     }
-    /// Keep the reason of a failure, or nothing.
+    /// Keep the reason of a failure, or nothing, and the system's number for it. That is 0 for a
+    /// reason of our own.
     pub(super) fn failed(&mut self, why: &str) {
-        if !self.cfg.traditional {
-            self.globals[ERRNO as usize] = Value::text(why.as_bytes());
-        }
+        let Some(info) = self.settings() else { return };
+        let says = |n: &i32| bu_diag::file_error(&Error::from_raw_os_error(*n)) == why;
+        let mut numbers = 1..if why.is_empty() { 1 } else { 134 };
+        let number = numbers.find(says).unwrap_or(0);
+        info.borrow_mut().set(b"errno", Num(number.into()));
+        self.globals[ERRNO as usize] = Value::text(why.as_bytes());
     }
     pub(super) fn end_file(&mut self) -> Res<()> {
         if self.input.reader.take().is_some() {

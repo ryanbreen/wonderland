@@ -785,6 +785,8 @@
     {"id": "debug-file-missing", "argv": ["--debug=none.gdb", "-f", "p.awk"], "source": "gnu", "fixture": "debug"},
     {"id": "debug-eval", "argv": ["-D", "-f", "eval.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
     {"id": "debug-restart", "argv": ["-D", "-f", "eval.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
-    {"id": "debug-exact", "argv": ["-M", "-v", "PREC=200", "-v", "u=1e400", "-v", "v=0.1", "-v", "w=0x11", "-D", "-f", "exact.awk"], "source": "gnu", "fixture": "debug"}
+    {"id": "debug-exact", "argv": ["-M", "-v", "PREC=200", "-v", "u=1e400", "-v", "v=0.1", "-v", "w=0x11", "-D", "-f", "exact.awk"], "source": "gnu", "fixture": "debug"},
+    {"id": "debug-include", "argv": ["-D", "-f", "outer.awk", "in.txt"], "source": "gnu", "fixture": "debug"},
+    {"id": "errno", "argv": ["function show(r) { print r, PROCINFO[\"errno\"], ERRNO }\nBEGIN { print \"errno\" in PROCINFO; show(getline x < \"none\"); print typeof(PROCINFO[\"errno\"]); show(getline x < \".\"); show(close(\"none\")) }"], "source": "gnu"}
   ]
 }

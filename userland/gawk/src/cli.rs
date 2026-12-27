@@ -59,6 +59,8 @@ pub struct Config {
     /// Program files, and the file and line of each line of the source. The
     /// first file is the command line.
     pub files: Vec<String>,
+    /// The program files as they ended, so that one comes behind those that it includes.
+    pub ended: Vec<usize>,
     /// What each of these files holds.
     pub texts: Vec<String>,
     pub lines: Vec<(usize, usize)>,
@@ -293,6 +295,7 @@ struct Sources {
     /// The place behind the first @load.
     load: Option<String>,
     files: Vec<String>,
+    ended: Vec<usize>,
     texts: Vec<String>,
     lines: Vec<(usize, usize)>,
     cut: bool,
@@ -383,7 +386,10 @@ impl Sources {
         if own {
             self.files.push(name.as_bytes().diagnostic().to_string());
             self.inplace = Some(self.text.len());
-            return self.append(&inplace::text(), self.files.len() - 1, depth);
+            let file = self.files.len() - 1;
+            self.append(&inplace::text(), file, depth)?;
+            self.ended.push(file);
+            return Ok(());
         }
         let mut src = Vec::new();
         let failed = |before: &[&[u8]], after: &str, e: io::Error| {
@@ -407,6 +413,7 @@ impl Sources {
         self.files.push(name.as_bytes().diagnostic().to_string());
         let text = syntax(&src);
         self.append(&text, file, depth)?;
+        self.ended.push(file);
         self.texts.resize(self.files.len(), String::new());
         self.texts[file] = text;
         Ok(())
@@ -678,6 +685,10 @@ fn parse_options(
         sources.append(&syntax(program.as_bytes()), 0, 0)?;
         args = remaining;
     }
+    if config.debug.is_some() {
+        // A session writes neither.
+        (config.pretty, config.profile) = (None, None);
+    }
     if config.profile.is_some() && config.pretty.take().is_some() {
         // The profile goes to the file named last, and the others are empty.
         bu_sys::eprintln!("{name}: warning: `--profile' overrides `--pretty-print'");
@@ -791,6 +802,7 @@ fn parse_options(
         return Err("--debug needs a program from a file (-f)".into());
     }
     config.files = sources.files;
+    config.ended = sources.ended;
     config.texts = sources.texts;
     config.lines = sources.lines;
     config.cut = sources.cut;

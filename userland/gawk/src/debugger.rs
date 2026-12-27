@@ -110,6 +110,8 @@ pub(super) struct Debugger {
     input: Input,
     /// Each file of the source, its lines, and where each line of the source is from.
     files: Vec<String>,
+    /// These files as they ended, without the command line.
+    ended: Vec<usize>,
     texts: Vec<Vec<String>>,
     lines: Vec<(usize, usize)>,
     functions: Vec<Described>,
@@ -186,15 +188,16 @@ pub(super) fn session(cfg: Config, program: &Program) -> ExitCode {
             }
             return status.into();
         }
+        // The program, or the user, can have left the folder that its files are in.
+        vm.streams.anchor();
+        if let Err(e) = debugger.input.go_back() {
+            return failed((2, format!("fatal: cannot go back to the first folder: {e}")));
+        }
         // A failed eval leaves a state that no run can start from.
         if used || after == After::Reset {
             // The user can have printed to files since the program ended.
             finish(&mut vm, Err(Flow::Abandon));
             debugger.say(&vm, "Restarting ...");
-            // The program can have left the folder that its files are in.
-            if let Err(e) = debugger.input.go_back() {
-                return failed((2, format!("fatal: cannot go back to the first folder: {e}")));
-            }
             vm = match start() {
                 Ok(vm) => vm,
                 Err(status) => return status,
@@ -307,7 +310,9 @@ impl Debugger {
         functions.sort_unstable_by(|a, b| a.name.cmp(&b.name));
         Self {
             input,
-            file: files.len() - 1,
+            // The program itself comes behind what it includes.
+            file: cfg.ended.last().copied().unwrap_or(0),
+            ended: cfg.ended.clone(),
             files,
             texts,
             lines: cfg.lines.clone(),

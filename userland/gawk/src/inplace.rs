@@ -8,7 +8,7 @@
 //! What the program prints for a file goes to a new file next to it, which
 //! takes the name when the next file starts, or at the END rules.
 use super::{
-    code::{Op, ERRNO},
+    code::Op,
     modules::reason,
     streams::{Lost, Stream},
     value::Value,
@@ -299,7 +299,7 @@ impl Vm {
     fn refused(&mut self, what: &str, name: &[u8], e: &io::Error) -> Value {
         let (name, why) = (name.diagnostic(), reason(e));
         self.warn(&format!("inplace::begin: Cannot {what} `{name}' ({why})"));
-        self.globals[ERRNO as usize] = Value::text(why.as_bytes());
+        self.failed(&why);
         Value::Num(-1.)
     }
 

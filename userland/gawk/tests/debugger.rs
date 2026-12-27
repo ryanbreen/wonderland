@@ -201,3 +201,28 @@ fn a_new_run_watches_the_same_names() {
     assert!(last.contains(change), "{shown}");
     assert!(last.ends_with("1: a = untyped variable\n"), "{shown}");
 }
+
+/// Also where the user went to another folder before the first one.
+#[test]
+fn every_run_starts_where_the_session_did() {
+    let folder = folder("start");
+    let program = "@load \"filefuncs\"\n{ print \"in \" $0 }\n";
+    fs::write(folder.join("move.awk"), program).unwrap();
+    fs::write(folder.join("in.txt"), "first\n").unwrap();
+    fs::create_dir(folder.join("other")).unwrap();
+    fs::write(folder.join("other/in.txt"), "second\n").unwrap();
+    let commands = "eval \"print 1 > \\\"note\\\"; chdir(\\\"other\\\")\"\nrun\nrun\nquit\n";
+    let shown = piped(&folder, &["-f", "move.awk", "in.txt"], commands);
+    assert_eq!(shown.matches("in first").count(), 2, "{shown}");
+    assert_eq!(fs::read_to_string(folder.join("note")).unwrap(), "1\n");
+}
+
+#[test]
+fn a_session_writes_no_formatted_program() {
+    let folder = folder("formatted");
+    for option in ["-oout", "-pout"] {
+        let shown = piped(&folder, &[option, "-f", "p.awk"], "run\nquit\n");
+        assert!(shown.contains("exit value: 0"), "{shown}");
+        assert!(!folder.join("out").exists(), "{option}");
+    }
+}

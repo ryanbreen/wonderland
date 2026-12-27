@@ -1,7 +1,7 @@
 //! The functions that -l and @load add. GNU Awk User's Guide, section 17.7.
 use super::{
     cli,
-    code::{Dest, ERRNO},
+    code::Dest,
     exact::Exact,
     hierarchy, stored,
     streams::Kind,
@@ -224,7 +224,7 @@ impl Vm {
             "sleep" => {
                 let time = values[0].num();
                 if time < 0. {
-                    self.globals[ERRNO as usize] = Value::text(b"sleep: argument is negative");
+                    self.failed("sleep: argument is negative");
                     return Ok(Num(-1.));
                 }
                 std::thread::sleep(Duration::try_from_secs_f64(time).unwrap_or(Duration::MAX));
@@ -495,7 +495,7 @@ impl Vm {
     /// Give the value, or set ERRNO and give the one for a failure.
     fn answer(&mut self, result: io::Result<Value>, failed: Value) -> Res<Value> {
         Ok(result.unwrap_or_else(|e| {
-            self.globals[ERRNO as usize] = Value::text(reason(&e).as_bytes());
+            self.failed(&reason(&e));
             failed
         }))
     }

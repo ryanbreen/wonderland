@@ -229,8 +229,10 @@ impl Debugger {
                     format!("Number of lines: {count}"),
                 ]
             }
-            "sources" => (1..self.files.len())
-                .map(|i| {
+            "sources" => self
+                .ended
+                .iter()
+                .map(|&i| {
                     let count = self.texts[i].len();
                     format!("Source file (lines): {} ({count})", self.name(i))
                 })

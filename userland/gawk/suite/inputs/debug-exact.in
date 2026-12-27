@@ -17,5 +17,12 @@ set ROUNDMODE = "Z"
 set PREC = 53
 eval "y = 0.1; v = y + 1"
 p y v
+set x = 9007199254740993e0
+eval "print x"
+set ROUNDMODE = "U"
+set x = -9007199254740993e0
+eval "print x"
+set x = 9007199254740993.0
+eval "print x"
 set x = -0
 q
