@@ -1,0 +1,80 @@
+#!/bin/bash
+# host NAME debian|wonderland ADDRESS PORT: one of the four web servers of the demo `hosts`. It has the
+# logs of two days in /srv/NAME, and an SSH server of Debian's or ours. The demo starts it.
+name=$1 kind=$2 address=$3 port=$4
+meeting=${MEETING:-/meeting}  # where the hosts and the desk leave their public keys, and nothing else
+room=$(mktemp -d /run/host.XXXXXX) || exit 1
+trap 'rm -rf "$room"; kill $(jobs -p) 2> /dev/null' EXIT
+trap 'exit 0' TERM INT
+
+# The account that serves the site, because root cannot log in at our server. It has no password, but
+# not a locked one, with which nobody could log in.
+account() {
+    if ! id webmaster > /dev/null 2>&1; then
+        useradd -m -s /bin/bash webmaster
+        usermod -p '*' webmaster
+    fi
+}
+let_desk_in() {
+    install -d -o webmaster -g webmaster -m 700 /home/webmaster/.ssh
+    install -o webmaster -g webmaster -m 600 "$meeting/desk.pub" /home/webmaster/.ssh/authorized_keys
+}
+# The demo can start all four in one container, where they share the account.
+in_turn() { (flock 9; "$@") 9> /run/webmaster.lock; }
+in_turn account
+
+# A few thousand requests for each day, other ones on every host.
+mkdir -p "/srv/$name/logs"
+for day in 26 27; do
+    awk -v seed="$name$day" -v day="$day" 'BEGIN {
+        n = split(seed, letters, ""); for (i = 1; i <= n; i++) s = (s * 31 + index("abdeghilmnoprstuwyz0123456789", letters[i])) % 65521
+        srand(s)
+        pages = split("/ /news /shop /shop/teapots /shop/hats /shop/watches /about /contact /style.css /logo.svg", page, " ")
+        for (i = 0; i < 6000; i++) {
+            at = i * 14
+            code = rand() < 0.96 ? 200 : rand() < 0.7 ? 404 : 500
+            printf "10.%d.%d.%d - - [%d/Dec/2026:%02d:%02d:%02d +0000] \"GET %s HTTP/1.1\" %d %d\n",
+                rand() * 4, rand() * 250, 1 + rand() * 250, day, at / 3600, at / 60 % 60, at % 60,
+                page[1 + int(rand() * rand() * pages)], code, code == 200 ? 500 + int(rand() * 40000) : 150
+        }
+    }' > "/srv/$name/logs/access-$day.log"
+done
+echo "$name, served by ${kind}'s sshd" > "/srv/$name/about.txt"
+chown -R webmaster: "/srv/$name"
+
+if [ "$kind" = debian ]; then
+    sshd=/usr/lib/debian/bin/sshd sftp=/usr/lib/debian/bin/sftp-server
+else
+    sshd=/usr/sbin/sshd sftp=/usr/lib/openssh/sftp-server
+fi
+
+# The first host also serves the titles of the pages over HTTP, with Debian's nginx.
+if [ "$name" = web1 ]; then
+    printf '%s\t%s\n' / Welcome /news News /shop "The shop" /shop/teapots Teapots /shop/hats Hats /shop/watches \
+        "Pocket watches" /about "About us" /contact Contact /style.css "(style)" /logo.svg "(logo)" > "/srv/$name/titles.tsv"
+    printf '%s' "daemon off; pid $room/nginx.pid; error_log stderr; events {} http { access_log off;
+        server { listen $address:8080; root /srv/$name; } }" > "$room/nginx.conf"
+    debian-nginx -c "$room/nginx.conf" -e stderr 2> "$room/nginx.log" &
+fi
+
+mkdir -p /run/sshd
+ssh-keygen -q -t ed25519 -N '' -C "$name" -f "$room/key"
+printf '%s\n' "ListenAddress $address:$port" "HostKey $room/key" "PidFile $room/sshd.pid" "AllowUsers webmaster" \
+    "PasswordAuthentication no" "KbdInteractiveAuthentication no" "Subsystem sftp $sftp" > "$room/config"
+$sshd -D -e -f "$room/config" > "$room/sshd.log" 2>&1 &
+server=$!
+for try in {1..100}; do
+    if ssh-keyscan -p "$port" "$address" > /dev/null 2>&1; then break; fi
+    sleep 0.05
+done
+# The desk leaves its public key and takes away this host's. Then this one lets it in and answers with
+# its own key, also when another desk comes later.
+while kill -0 "$server" 2> /dev/null; do
+    if [ -s "$meeting/desk.pub" ] && [ ! -e "$meeting/$name.pub" ]; then
+        in_turn let_desk_in
+        cp "$room/key.pub" "$meeting/$name.new" && mv "$meeting/$name.new" "$meeting/$name.pub"
+    fi
+    sleep 0.2
+done
+cat "$room/sshd.log" >&2
+exit 1

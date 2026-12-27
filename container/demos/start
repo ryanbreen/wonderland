@@ -1,0 +1,14 @@
+#!/bin/sh
+# start: what `docker run -it` begins with
+if [ -t 1 ]; then
+    count=$(grep -vc '^#' /usr/lib/wonderland/commands.tsv)
+    cat << END
+
+This is Debian $(cat /etc/debian_version), with $count commands of Wonderland, written in Rust, in place of its own.
+Use them as you always do. Debian's are here too, as debian-ls, debian-tar, and so on.
+Type demos to see what there is to try, or man ls for a manual page.
+Nobody outside the project has audited Wonderland, so keep no secrets in here.
+
+END
+fi
+exec bash

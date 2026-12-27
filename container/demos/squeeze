@@ -1,0 +1,32 @@
+#!/bin/bash
+# squeeze: bzip2, zstd, and xz, Debian's and ours, on the same data
+. /usr/lib/wonderland/demos/lib.sh
+
+tar -cf all.tar --exclude __pycache__ -C /usr/lib python3.13
+head -c 10000000 all.tar > data.tar
+cat "$originals"/{bzip2,zstd,xz} "$everything" data.tar > /dev/null  # so that nobody waits for the disk
+bytes() { stat -c %s "$1"; }
+
+echo "The data is the first 10 MB of a tar file of this machine's Python library. Each line here is"
+echo "run as it stands, and with debian- in front, on one processor. They take turns, and the middle"
+echo "time of three counts."
+
+for each in "bzip2 -9" "zstd -3 --single-thread" "zstd -12 --single-thread" "xz -6 -T1"; do
+    name=${each%% *}
+    echo
+    table "$name"
+    race 3 "  $each -c data.tar" "debian-$each -c data.tar" "$each -c data.tar"
+    mv theirs theirs.packed
+    mv ours ours.packed
+    race 3 "  $name -dc < theirs.packed" "debian-$name -dc < theirs.packed" "$name -dc < theirs.packed"
+    cmp ours data.tar || fail "our $name does not read what Debian's wrote"
+    debian-"$name" -dc < ours.packed | cmp - data.tar || fail "Debian's $name does not read what ours wrote"
+    awk -v a="$(bytes theirs.packed)" -v b="$(bytes ours.packed)" 'BEGIN {
+        printf "%-36s %7.2f MB %7.2f MB   %.3f\n", "  the size of the packed file", a / 1e6, b / 1e6, b / a }'
+    if cmp -s theirs.packed ours.packed; then
+        echo "  The two files are the same, byte for byte."
+    elif [ "$failures" = 0 ]; then
+        echo "  The two files differ, and each program unpacks the other's to the same data."
+    fi
+done
+ending
