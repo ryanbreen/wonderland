@@ -12,6 +12,7 @@ use crate::{
     listen::Address,
     log::{failure, report, shown, Clock},
     pages,
+    proxied::Origin,
     proxy::Theirs,
     relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
@@ -46,6 +47,8 @@ pub struct Link {
     pub doing: Cell<Doing>,
     /// How many of its requests go on without the client.
     pub left: Cell<usize>,
+    /// Whose connection it stands for, by the PROXY protocol.
+    pub origin: OnceCell<Box<Origin>>,
     /// What came of the handshake, with TLS.
     pub agreed: OnceCell<Agreed>,
 }
@@ -265,6 +268,9 @@ pub struct Exchange {
     pub kind: Option<Vec<u8>>,
     /// The charset of X-Accel-Charset.
     pub charset: Option<Vec<u8>>,
+    /// What $secure_link says, once somebody asked, and $secure_link_expires.
+    pub link_verdict: Option<Option<Vec<u8>>>,
+    pub link_end: Option<Vec<u8>>,
 }
 
 /// How many times a request may go to another URI.
@@ -342,6 +348,8 @@ impl Exchange {
             carried: Vec::new(),
             kind: None,
             charset: None,
+            link_verdict: None,
+            link_end: None,
         }
     }
     pub fn settings(&self) -> Rc<Settings> {
@@ -677,10 +685,12 @@ impl Exchange {
         }
     }
     pub fn behind_mirrors(&mut self) -> Outcome {
-        match self.config.nodes[self.node].pass.clone() {
-            _ if self.config.nodes[self.node].has_tally => self.tally(),
-            Some(pass) => self.proxy(&pass),
-            None => content::find(self),
+        let node = &self.config.nodes[self.node];
+        match (node.maker, node.pass.clone()) {
+            (Some(Maker::Tally), _) => self.tally(),
+            (Some(Maker::Pixel), _) => content::pixel(self),
+            (None, Some(pass)) => self.proxy(&pass),
+            (None, None) => content::find(self),
         }
     }
 

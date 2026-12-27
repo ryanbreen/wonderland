@@ -848,7 +848,7 @@ impl Group {
 }
 
 /// A number that is the same for the same bytes, and as good as any other for others.
-fn mixed(parts: &[&[u8]]) -> u64 {
+pub fn mixed(parts: &[&[u8]]) -> u64 {
     // FNV-1a, whose lowest bits need the last step.
     let bytes = parts.iter().flat_map(|part| part.iter());
     let sum = bytes.fold(0xcbf2_9ce4_8422_2325, |sum: u64, byte| {

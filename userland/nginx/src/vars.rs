@@ -207,6 +207,8 @@ impl Exchange {
             Var::Scheme => Some(self.link.scheme().into()),
             Var::Https => Some(if self.link.has_tls() { &b"on"[..] } else { b"" }.into()),
             Var::Tls(fact) => fact.of(self.link.agreed.get()?),
+            Var::SecureLink => self.secure_link(),
+            Var::SecureLinkExpires => self.link_end.clone(),
             Var::ServerAddr => Some(match &self.link.address {
                 Address::Local(_) => self.link.address.to_string().into(),
                 Address::Net(address) => {
@@ -214,6 +216,30 @@ impl Exchange {
                     address.ip().to_canonical().to_string().into()
                 }
             }),
+            Var::OriginAddr(is_server) | Var::OriginPort(is_server) => {
+                let origin = self.link.origin.get()?;
+                let end = match is_server {
+                    true => &origin.server,
+                    false => &origin.client,
+                };
+                match (var, end.port) {
+                    (Var::OriginAddr(_), _) => text(end.text.clone()),
+                    (_, 0) => Some(Vec::new()),
+                    (_, port) => text(port.to_string()),
+                }
+            }
+            Var::OriginFact(fact) => {
+                let origin = self.link.origin.get()?;
+                let error = match fact {
+                    Ok(fact) => match origin.fact(*fact) {
+                        Ok(value) => return value,
+                        Err(()) => "broken PROXY protocol TLV".into(),
+                    },
+                    Err((what, name)) => format!("{what} PROXY protocol TLV \"{name}\""),
+                };
+                self.log(Level::Error, &error);
+                None
+            }
             Var::ServerName => Some(self.server_name().into()),
             Var::ServerPort => match &self.link.address {
                 Address::Local(_) => Some(Vec::new()),
@@ -301,6 +327,12 @@ impl Exchange {
         if let Source::Map(number_of_map) = config.names.sources[number] {
             let map = match &config.maps[number_of_map] {
                 Lookup::Map(map) => map,
+                Lookup::Split(of, shares) => {
+                    let key = self.expand(of);
+                    let value = shares.of(&key);
+                    self.set_own(number, value.clone());
+                    return Some(value);
+                }
                 Lookup::Geo(geo) => {
                     let value = self.place_of(geo);
                     self.set_own(number, value.clone());

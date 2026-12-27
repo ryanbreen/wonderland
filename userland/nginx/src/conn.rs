@@ -9,6 +9,7 @@ use crate::{
     listen::Stream,
     log::{cause, report, shown, Clock},
     names::Match,
+    proxied::{self, Start},
     reply::{self, Output, Turn},
     request::{Next, Parser},
     serve::{Exchange, Link, Pending, Reply},
@@ -41,6 +42,8 @@ pub struct Shared {
 }
 
 enum State {
+    /// Ahead of the end of the header that says whose connection it is.
+    Preface,
     /// In the handshake of TLS.
     Greeting,
     /// Between two requests, or ahead of the first one.
@@ -130,9 +133,10 @@ impl Connection {
         if has_no_delay {
             let _ = socket::set(stream.fd(), Setting::NoDelay, 1);
         }
-        let state = match stream.has_tls() {
-            true => State::Greeting,
-            false => State::Idle,
+        let state = match (site.is_proxied, stream.has_tls()) {
+            (true, _) => State::Preface,
+            (false, true) => State::Greeting,
+            (false, false) => State::Idle,
         };
         Self {
             stream,
@@ -166,7 +170,7 @@ impl Connection {
     }
     pub fn doing(&self) -> Doing {
         match &self.state {
-            State::Greeting | State::Idle => Doing::Waits,
+            State::Preface | State::Greeting | State::Idle => Doing::Waits,
             State::Head => Doing::Reads,
             State::Streams(session) if session.is_idle() => Doing::Waits,
             _ => Doing::Writes,
@@ -203,6 +207,13 @@ impl Connection {
                 x.go_beside(&shared.net, self.token);
             }
             match &mut self.state {
+                State::Preface => {
+                    if !std::mem::take(&mut is_readable) || !self.preface(shared)? {
+                        return Some(Interest::Read);
+                    }
+                    is_readable = matches!(self.state, State::Greeting) && self.is_fresh;
+                    self.is_fresh &= !is_readable;
+                }
                 State::Greeting => {
                     if let Some(interest) = self.greet(std::mem::take(&mut is_readable), shared)? {
                         return Some(interest);
@@ -292,6 +303,59 @@ impl Connection {
             true => Interest::Read,
             false => Interest::Nothing,
         }
+    }
+    /// Read whose connection it is. False means that not all of that is here.
+    fn preface(&mut self, shared: &mut Shared) -> Option<bool> {
+        let text = match self.stream.read_ahead(&mut shared.room) {
+            Ok(0) => {
+                self.break_preface("client closed connection", shared);
+                return None;
+            }
+            Ok(count) => {
+                self.input.extend(&shared.room[..count]);
+                match proxied::read(&self.input) {
+                    Start::Part => return Some(false),
+                    Start::Whole(size, origin) => {
+                        self.input.drain(..size);
+                        if let Some(origin) = origin {
+                            let _ = self.link.origin.set(Box::new(origin));
+                        }
+                        self.is_fresh = !self.input.is_empty();
+                        self.begin_requests();
+                        if self.stream.put_back(&mut self.input) {
+                            self.state = State::Greeting;
+                        }
+                        return Some(true);
+                    }
+                    Start::Broken(text) => text,
+                }
+            }
+            Err(error) if is_early(&error) => return Some(false),
+            Err(error) => {
+                self.break_preface(&format!("recv() failed ({})", cause(&error)), shared);
+                return None;
+            }
+        };
+        let text = format!("{text} while reading PROXY protocol{}", self.whom());
+        self.say(shared, Level::Error, &text);
+        None
+    }
+    /// Nothing more comes of the header. What is here of it says more than the reason.
+    fn break_preface(&mut self, why: &str, shared: &Shared) {
+        let (level, why) = match self.input.is_empty() {
+            true => (Level::Info, why.into()),
+            false => {
+                let size = self.input.len().min(100);
+                let end = self.input[..size].iter().position(|byte| *byte == b'\r');
+                let part = String::from_utf8_lossy(&self.input[..end.unwrap_or(size)]);
+                (
+                    Level::Error,
+                    format!("{why} behind a part of a header: \"{part}\""),
+                )
+            }
+        };
+        let text = format!("{why} while reading PROXY protocol{}", self.whom());
+        self.say(shared, level, &text);
     }
     /// Go on with the handshake. The answer is what to wait for, or nothing once it is over.
     fn greet(&mut self, is_readable: bool, shared: &mut Shared) -> Option<Option<Interest>> {
@@ -449,16 +513,12 @@ impl Connection {
         )
     }
     fn tell(&self, shared: &Shared, text: &str) {
+        self.say(shared, Level::Info, text);
+    }
+    fn say(&self, shared: &Shared, level: Level, text: &str) {
         let logs = &self.settings.error_log;
         let number = Some(self.link.number);
-        report(
-            &self.config.logs,
-            &shared.clock,
-            logs,
-            Level::Info,
-            number,
-            text,
-        );
+        report(&self.config.logs, &shared.clock, logs, level, number, text);
     }
 
     /// Nothing happened in time. The answer is what `go` gives.
@@ -494,6 +554,7 @@ impl Connection {
             _ => Rc::clone(&self.settings),
         };
         match &self.state {
+            State::Preface => self.break_preface(&timed, shared),
             State::Greeting => {
                 let text = format!("{timed} while SSL handshaking{}", self.whom());
                 self.tell(shared, &text);
