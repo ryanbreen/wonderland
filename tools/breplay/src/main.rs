@@ -188,6 +188,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         }
         ("chroot", "shell") => names.push("psh"),
         ("ssh-agent", "keys" | "remove") => names.push("ssh-add"),
+        ("scp", "here") => names.push("cp"),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),
         ("sed", "mode" | "permissions") => names.push("stat"),
         ("tar", "check-link") => names.push("ln"),
