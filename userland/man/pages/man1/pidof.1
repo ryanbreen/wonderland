@@ -13,7 +13,9 @@ is what the program was started as, with or without its folder. One that starts 
 slash means the file at that path instead, and a link leads to its file. Where that file
 holds many commands, as
 .B bu
-does, only processes of the command that the path names are found.
+does, only processes of the command that the path names are found. A process stays with its
+path, and with each link to it, when an upgrade replaces the file. The original then finds by a
+link only what was started by the path of that link.
 .SH OPTIONS
 .TP
 .B \-s, \-q, \-o LIST
@@ -24,7 +26,8 @@ so a value without any omits no process.
 .B \-c, \-t, \-w, \-x
 With -c a privileged caller sees only processes with the same root. Other
 callers get the usual search. Use -t to include threads, -w to allow empty
-command lines or -x to look for interpreted scripts.
+command lines or -x to look for interpreted scripts. With -x a path finds only what
+was started by that path, and no other script of its name.
 .TP
 .B \-n, \-z
 With -z, zombies are found too, by the name that ps shows for them. -n, which keeps

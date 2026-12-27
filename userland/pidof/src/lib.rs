@@ -8,7 +8,7 @@ use std::{
     process::ExitCode,
 };
 mod names;
-use names::{matches_name, script, Program};
+use names::{matches_name, matches_script, script, Program};
 fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
     let proc = Proc::new("/");
     let me = std::process::id();
@@ -128,7 +128,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
                         || use_comm && matches_name(name, &stat.comm)
                 }
             };
-            named || script_name.is_some_and(|p| matches_name(name, p))
+            named || script_name.is_some_and(|p| matches_script(name, p))
         });
         for (i, _) in found {
             if threads {

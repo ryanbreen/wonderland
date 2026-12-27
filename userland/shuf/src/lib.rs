@@ -65,6 +65,9 @@ use std::ops::Range;
 use std::os::fd::AsFd;
 use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
 
+/// An input up to this size is read as a whole.
+const SMALL: u64 = 8 << 20;
+
 struct LazySource(std::ffi::OsString, Option<File>);
 impl Read for LazySource {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -247,6 +250,8 @@ struct Emit {
     /// The first number of a range, and how many it has.
     range: Option<(usize, usize)>,
     size: usize,
+    /// How many records there were, when they are more than those that were kept.
+    population: usize,
     wanted: usize,
     repeat: bool,
     end: u8,
@@ -291,8 +296,16 @@ impl Emit {
     }
     fn repeated(&mut self, out: &mut impl Write) -> io::Result<()> {
         let mut count = 0;
+        // Each record that is drawn for the first time is the next of those that were kept,
+        // which are in random order, and are as many as there are draws.
+        let sampled = self.population > self.size;
+        let mut drawn = HashMap::<usize, usize>::new();
         while self.wanted == usize::MAX || count < self.wanted {
-            let index = self.draw.below(self.size)?;
+            let mut index = self.draw.below(self.size.max(self.population))?;
+            if sampled {
+                let next = drawn.len();
+                index = *drawn.entry(index).or_insert(next);
+            }
             match self.range {
                 Some((low, _)) => self.number(low + index, out)?,
                 None => out.write_all(self.lines.get(index))?,
@@ -397,8 +410,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             lines.push(operand.as_bytes(), end);
         }
     } else if range.is_none() && limit != Some(0) {
-        // With -r, each of the records can come again.
-        let mut capacity = limit.filter(|_| !repeat).unwrap_or(usize::MAX);
+        let mut capacity = limit.unwrap_or(usize::MAX);
         let reading = |e| bu_diag::labeled("read error", e);
         let mut input: Box<dyn BufRead> = match p.operands.first() {
             Some(&path) if path != "-" => {
@@ -408,7 +420,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 // then pays for K draws instead of one per remaining record.
                 if file
                     .metadata()
-                    .is_ok_and(|m| m.is_file() && m.len() <= 8 * 1024 * 1024)
+                    .is_ok_and(|m| m.is_file() && m.len() <= SMALL)
                 {
                     capacity = usize::MAX;
                 }
@@ -416,6 +428,15 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             }
             _ => bu_io::stdin().map_err(reading)?,
         };
+        if repeat && capacity != usize::MAX {
+            // With all records there, the draws are those of the original.
+            let mut data = Vec::new();
+            input.by_ref().take(SMALL + 1).read_to_end(&mut data).map_err(reading)?;
+            if data.len() as u64 <= SMALL {
+                capacity = usize::MAX;
+            }
+            input = Box::new(io::Cursor::new(data).chain(input));
+        }
         if capacity == usize::MAX {
             let mut data = Vec::new();
             input.read_to_end(&mut data).map_err(reading)?;
@@ -436,7 +457,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 }
                 record.clear();
             }
-            if kept.len() == capacity {
+            if kept.len() == capacity && !repeat {
                 // The original draws for the next record before it sees the end, and a
                 // file of --random-source gives the same order here.
                 draw.below(population + 1)?;
@@ -469,6 +490,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         lines,
         range,
         size,
+        population,
         wanted,
         repeat,
         end,

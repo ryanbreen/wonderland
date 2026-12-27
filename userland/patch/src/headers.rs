@@ -309,6 +309,11 @@ pub(crate) fn named(chunk: &[u8], git: Option<&Git>, strip: Option<usize>, to: &
         });
     }
 }
+/// Whether a line is text of a normal diff. That of an empty line has no blank after its mark
+/// when diff ran with --suppress-blank-empty.
+pub(crate) fn normal(line: &[u8]) -> bool {
+    matches!(line, [b'<' | b'>', b' ' | b'\t' | b'\r' | b'\n', ..])
+}
 /// Whether a line is a command of an ed script, or one of a normal diff above its text.
 fn commands(line: &[u8], next: &[u8]) -> bool {
     // The dots that an ed script takes off again.
@@ -321,8 +326,7 @@ fn commands(line: &[u8], next: &[u8]) -> bool {
         return false;
     };
     let numbers = |part: &[u8]| part.iter().all(|b| b.is_ascii_digit() || *b == b',');
-    let text = matches!(next, [b'<' | b'>', b' ' | b'\t', ..]);
-    numbers(&line[..at]) && numbers(&line[at + 1..]) && (at + 1 == line.len() || text)
+    numbers(&line[..at]) && numbers(&line[at + 1..]) && (at + 1 == line.len() || normal(next))
 }
 pub(crate) fn hunks(data: &[u8]) -> Vec<usize> {
     let mut offsets = vec![];

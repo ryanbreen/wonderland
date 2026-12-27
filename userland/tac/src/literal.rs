@@ -94,7 +94,8 @@ impl Splitter<'_> {
             let stop = (first + count + self.delimiter.len() - 1).min(limit);
             let mut here = stop - first;
             let left = self.records(&room[first..], &mut here, end - first, out)?;
-            if first + left < end {
+            // One at the very end writes nothing, and the next may not overlap it either.
+            if first + here < stop {
                 limit = first + here;
             }
             end = first + left;
@@ -158,6 +159,18 @@ mod tests {
                 }
             }
         }
+        // Delimiters that overlap, over the end of a block. The one at the end writes nothing.
+        let mut data = vec![b'a'; BLOCK + 10];
+        data[0] = b'x';
+        std::fs::write(&path, &data).unwrap();
+        let splitter = Splitter {
+            delimiter: &data[1000..BLOCK],
+            before: false,
+        };
+        let file = File::open(&path).unwrap();
+        let mut out = Vec::new();
+        assert!(splitter.blocks(&file, data.len() as u64, &mut out).unwrap());
+        assert!(out == data);
         // A file of /sys has less than its size.
         std::fs::write(&path, b"a\nb\n").unwrap();
         let splitter = Splitter {

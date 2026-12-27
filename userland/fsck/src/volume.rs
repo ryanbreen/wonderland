@@ -95,6 +95,17 @@ fn probe(path: &OsStr) -> Result<Option<OsString>> {
     Ok(found.iter().find(|s| !s.partition).map(|fs| fs.kind.into()))
 }
 
+/// The type to check a volume as that tells none. Its place may hold what the checker of ext2
+/// would replace by an older ext4, whose copies of the superblock are still there.
+fn untold(path: &OsStr) -> Result<Option<OsString>> {
+    let mut file = bu_probe::image(Path::new(path), false)?;
+    if let Some(kind) = bu_ext2::unread(&file, 0)? {
+        return Ok(Some(kind.into()));
+    }
+    let divided = !bu_probe::identify(&mut file)?.is_empty();
+    Ok((!divided).then(|| "ext2".into()))
+}
+
 /// What -t selects: types, and options of the table.
 #[derive(Default)]
 pub struct Types {
@@ -267,13 +278,20 @@ impl Table {
             .map(|row| &row.kind);
         let hint = hint.filter(|kind| *kind != "auto").or(types.only());
         // Of a full path that tells no type, the checker of ext2 says what is wrong, as with
-        // the original, which takes no other name for a volume.
-        let full = name.as_bytes().starts_with(b"/");
-        let kind = match (probe(&path), hint) {
+        // the original, which takes no other name for a volume. But a type that is named and does
+        // not choose shows that something else is there.
+        let guess = name.as_bytes().starts_with(b"/")
+            && hint.is_none()
+            && row.is_none_or(|row| row.kind == "auto");
+        let empty = !fs::metadata(&path).is_ok_and(|found| !found.is_dir());
+        let told = probe(&path).and_then(|kind| match kind {
+            None if guess => untold(&path),
+            kind => Ok(kind),
+        });
+        let kind = match (told, hint) {
             (Ok(Some(kind)), _) => kind,
-            (_, Some(kind)) if !full || has_checker(kind) => kind.clone(),
-            _ if full => "ext2".into(),
             (_, Some(kind)) => kind.clone(),
+            (Err(_), None) if guess && empty => "ext2".into(),
             (Err(e), None) => {
                 let text = bu_diag::file_error(&e);
                 say(&[path.as_bytes(), b": ", text.as_bytes()])?;

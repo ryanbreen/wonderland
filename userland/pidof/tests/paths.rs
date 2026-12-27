@@ -1,6 +1,7 @@
 //! A program that is asked for by its path is found by the file that runs, and a command of a
 //! file that holds many, such as `bu`, by the name of its link too. Debian's pidof answers the
-//! first test in the same way.
+//! first test in the same way, but for its last line: of a link to a file that was replaced it
+//! finds only what was started by the path of the link.
 #![cfg(target_os = "linux")]
 use std::{
     fs,
@@ -64,6 +65,7 @@ fn a_link_leads_to_the_file_that_runs() {
     assert_eq!(scratch.find("missing"), "");
     replace(&scratch.0.join("nap"));
     assert_eq!(scratch.find("nap"), running.id());
+    assert_eq!(scratch.find("doze"), running.id());
 }
 
 #[test]

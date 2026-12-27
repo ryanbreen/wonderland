@@ -164,6 +164,9 @@ Some cases differ from GNU patch 2.8, which can lose text in them:
 - **Other commands in an ed script**\
   GNU patch passes over them, also over the s/^\\.// of its own diff3, and the text is then not what the script is for. After the first command, one without a line number is about the current line, so it is an error too.
 
+- **A normal diff that diff made with `--suppress-blank-empty`**\
+  A \< or > with nothing after it stands for an empty line. GNU patch refuses such a patch, or ends with status 0 and leaves the empty line out.
+
 - **Lines after a hunk**\
   A hunk that follows text after a hunk of the same file still applies. A line there that starts with +, `-`, \<, >, \*, or ! is more than the hunk counts, and is an error. GNU patch passes over both.
 

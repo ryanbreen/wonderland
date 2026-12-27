@@ -175,7 +175,7 @@ A process that has ended counts as gone, though its parent has not asked how it 
 
 When a process cannot be signaled, the status is 2, and the PID file stays. The original says that no process was found, exits with 1, or with 0 after `--oknodo`, and removes the file.
 
-The original follows a PID file or a file of `--output` that is a link of the service's own user, who can point it at any process or file. It takes a container's process for one of the host when both programs have the same path, and any command of a file that holds many, such as `bu`, for the one of `--exec`.`It`looks`up`the`groups`of `--chuid` below the directory of `--chroot`, where the service may write them, and leaves the socket of `--notify-await` outside, where the program cannot reach it.
+The original follows a PID file or a file of `--output` that is a link of the service's own user, who can point it at any process or file. It takes a container's process for one of the host when both programs have the same path, and any command of a file that holds many, such as `bu`, for the one of `--exec`. It looks up the groups of `--chuid` below the directory of `--chroot`, where the service may write them, and leaves the socket of `--notify-await` outside, where the program cannot reach it.
 
 ## Related
 

@@ -47,6 +47,8 @@ Draw without replacement from a file or standard input. With no count limit prin
 
 ## Limits
 
+With `-r` and `-n`, an input of more than 8 MiB does not have to fit in memory, as it has to for the original: only as many records as are drawn are kept. The same file of `--random-source` then gives another choice than that of the original.
+
 When the file of `-o` is the input too, the whole result goes to a file in the temporary directory first, which TMPDIR names, and stays there until the last byte is in the file of `-o`. Without room for that, shuf fails and the file stays as it was. A signal such as that of `Ctrl-C` waits until all is written. After an error, the temporary file is kept, and shuf names it. The original writes over the file at once, and a signal then loses records. With `-r` and no `-n`, such a file would be lost under output without an end, so shuf refuses that.
 
 ## Related

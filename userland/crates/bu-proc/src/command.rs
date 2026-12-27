@@ -1,10 +1,18 @@
 //! Which command a process runs, when one file holds many of them, as `bu` does. Links with
 //! the names of the commands lead to that file, so the file alone does not tell.
 use crate::{Proc, Stat};
-use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, os::unix::fs::MetadataExt, path::Path};
+use std::{
+    ffi::OsStr,
+    fs,
+    io::{self, BufRead, BufReader},
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    path::Path,
+};
 
 /// The name of the file that holds every command.
 const MANY: &[u8] = b"bu";
+/// The end of a line that only this file has, whatever its name.
+const SAYS: &[u8] = b"because this file holds every command\n";
 /// Linux and Breenix keep this much of a name.
 const KEPT: usize = 15;
 
@@ -47,14 +55,29 @@ fn goes_by(comm: &[u8], argv: &[Vec<u8>], name: &[u8]) -> bool {
     }
 }
 
+/// Whether a file says of itself that it holds every command.
+fn says_many(program: &Path) -> io::Result<bool> {
+    let mut file = BufReader::with_capacity(1 << 16, fs::File::open(program)?);
+    let mut line = Vec::new();
+    while file.read_until(b'\n', &mut line)? > 0 {
+        if line.ends_with(SAYS) {
+            return Ok(true);
+        }
+        line.clear();
+    }
+    Ok(false)
+}
+
 impl Proc {
     /// Whether a program is a file that holds many commands. The caller's own file is one if
-    /// it answers to the name of another program too.
+    /// it answers to the name of another program too. `bu --install --hardlink` leaves none
+    /// with the name of the file, so one of several names has to be read. In doubt it is one.
     pub fn holds_many(&self, program: &Path, file: &fs::Metadata) -> bool {
         let own = self.metadata("self/exe");
         own.is_ok_and(|own| (own.dev(), own.ino()) == (file.dev(), file.ino()))
             || fs::canonicalize(program)
                 .is_ok_and(|path| path.file_name() == Some(OsStr::from_bytes(MANY)))
+            || file.is_file() && file.nlink() > 1 && says_many(program).unwrap_or(true)
     }
 
     /// Whether a process that runs a file of many commands runs the one of this path.
@@ -63,6 +86,14 @@ impl Proc {
         let argv = self.cmdline(process.pid).unwrap_or_default();
         goes_by(&process.comm, &argv, name)
     }
+}
+
+#[test]
+fn bu_says_that_it_holds_every_command() {
+    // As it stands in the source, with the line feed as an escape.
+    let source = include_str!("../../bu/src/bin/bu.rs");
+    let says = std::str::from_utf8(SAYS).unwrap().trim_end();
+    assert!(source.contains(&format!("{says}\\n")));
 }
 
 #[test]

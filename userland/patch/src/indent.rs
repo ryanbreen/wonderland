@@ -1,6 +1,8 @@
 //! Patches that a mail or a report has moved to the right, or that a message
 //! which holds other messages has marked as RFC 934 says.
 
+use crate::headers::normal;
+
 /// The input with each such patch as it was before.
 pub(crate) struct Plain {
     pub data: Vec<u8>,
@@ -141,9 +143,7 @@ fn start(lines: &[&[u8]]) -> Result<Start, usize> {
         {
             (Form::Context, 2)
         }
-        () if command(first) && (second.starts_with(b"< ") || second.starts_with(b"> ")) => {
-            (Form::Normal, 0)
-        }
+        () if command(first) && normal(second) => (Form::Normal, 0),
         () if git && rows > 1 => (Form::Header, 0),
         // From a later one of these lines on, the same follows.
         () => return Err(rows.max(1)),
@@ -185,7 +185,7 @@ fn body(form: Form, line: &[u8]) -> bool {
             b"  ", b"+ ", b"- ", b"! ", b"+\n", b"-\n", b"!\n", b" \n", b"\n", b"\\ ", b"***",
             b"--- ",
         ]),
-        Form::Normal => starts(&[b"< ", b"> ", b"---", b"\\ "]) || command(line),
+        Form::Normal => normal(line) || starts(&[b"---", b"\\ "]) || command(line),
         Form::Unified | Form::Header => false,
     }
 }

@@ -85,3 +85,26 @@ sleep 0.2
 say -K -t -x "$here/cron"
 say -K -t -x "$here/bash"
 kill $reader
+
+echo "== hard links to a file that says that it holds many"
+mkdir hard
+cp "$(command -v sleep)" hard/cron
+printf '\nsleep: refused, because this file holds every command\n' >> hard/cron
+ln hard/cron hard/tail
+"$here/hard/cron" 60 &
+cron=$!
+"$here/hard/tail" 60 &
+tail=$!
+sleep 0.2
+say -K -t -x "$here/hard/cron"
+say -K -t -x "$here/hard/tail"
+kill $cron $tail
+
+echo "== hard links to another file"
+cp "$(command -v sleep)" hard/one
+ln hard/one hard/two
+"$here/hard/one" 60 &
+cron=$!
+sleep 0.2
+say -K -t -x "$here/hard/two"
+kill $cron

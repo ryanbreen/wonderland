@@ -52,7 +52,7 @@ fsck [-A] [-t TYPES] [-C [FD]] [-r [FD]] [-lMNPRsTV] [CHECKER_OPTIONS]
 
 Run fsck.TYPE for each volume, or without one for each in the filesystem table, one after the other. A volume is named by its device, by an image file, by `LABEL=NAME`, `UUID=ID`, or the like, or by the directory where the table mounts it. When a label or a UUID leads to no device, nothing is checked.
 
-fsck reads the volume to find its type. When it tells none, the table says it, and else `-t` with one type. When nothing tells the type of a full path, the checker of ext2 looks at it. A table that `FSTAB_FILE` names does not choose the checker of a device that is named here.
+fsck reads the volume to find its type. When it tells none, the table says it, and else `-t` with one type. When nothing tells the type of a full path, the checker of ext2 looks at it, unless it holds a partition table, or something else that is known by its magic number. A table that `FSTAB_FILE` names does not choose the checker of a device that is named here.
 
 Volumes on different disks are checked at the same time. Those on the same disk, image files, and devices made of others, such as RAID, wait for each other.
 
@@ -142,7 +142,7 @@ SIGINT and SIGTERM end all checkers that run, and no other one is started.
 
 MINIX images use 1 KiB blocks and zones, at most 1 GiB and 65535 inodes. Block devices and image files are accepted, and one that is mounted or in use is not changed. Structural damage can require manual recovery. A mount table of more than 256 MiB is refused.
 
-A name that does not begin with a slash is a volume here, and a word for the checker in the original. When nothing tells the type of such a file, that is an error, and `-t` names the type. A type without a checker is an error with status 8, where the original passes over the volume with status 0. The original also checks two volumes on one disk at the same time when both are named on the command line, and counts them in what `-N` shows, where each has the number 1 here. The disks are known where there is a `/sys`, and elsewhere volumes wait for each other.
+A name that does not begin with a slash is a volume here, and a word for the checker in the original. When nothing tells the type of such a file, that is an error, and `-t` names the type. A type without a checker is an error with status 8, where the original passes over the volume with status 0. For a disk with partitions, and for a file system that it does not know, the original starts the checker of ext2, which with `-y` can put an older ext4 back over it. The original also checks two volumes on one disk at the same time when both are named on the command line, and counts them in what `-N` shows, where each has the number 1 here. The disks are known where there is a `/sys`, and elsewhere volumes wait for each other.
 
 ## Related
 

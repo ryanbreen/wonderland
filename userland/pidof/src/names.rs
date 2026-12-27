@@ -15,6 +15,12 @@ pub fn matches_name(query: &[u8], program: &[u8]) -> bool {
     query == program || query == base(program) || base(query) == program
 }
 
+/// Whether an interpreter runs the script that was asked for. A path means that script alone, and
+/// not every one of its name.
+pub fn matches_script(query: &[u8], script: &[u8]) -> bool {
+    query == script || query == base(script)
+}
+
 /// A program that was asked for by its whole path, and not by its name.
 pub struct Program<'a> {
     given: &'a Path,
@@ -42,14 +48,16 @@ impl<'a> Program<'a> {
         let Some(running) = running else {
             return name == self.given.as_os_str().as_bytes();
         };
-        // The file can have been replaced since. The path is then that of the old one.
+        // The file can have been replaced since. The path is then that of the old one, and the
+        // links that led to it lead to the new one.
         let was = running.as_os_str().as_bytes();
         let was = was.strip_suffix(b" (deleted)").map(|path| Path::new(OsStr::from_bytes(path)));
-        let same = |path: &Path| Some(path) == self.file.as_deref();
+        let was = was.unwrap_or(running);
+        let same = [was, running].contains(&self.file.as_deref().unwrap_or(self.given));
         if self.many {
-            return same(was.unwrap_or(running)) && proc.runs_command(stat, self.given);
+            return same && proc.runs_command(stat, self.given);
         }
-        was.unwrap_or(running) == self.given || same(running)
+        same || was == self.given
     }
 }
 pub fn script<'a>(argv: &'a [Vec<u8>], comm: &[u8]) -> Option<&'a [u8]> {
@@ -100,9 +108,17 @@ pub fn script<'a>(argv: &'a [Vec<u8>], comm: &[u8]) -> Option<&'a [u8]> {
 #[test]
 fn shell_terminator_and_inline_program() {
     let argv = [b"/bin/sh".to_vec(), b"--".to_vec(), b"/tmp/-a\xff".to_vec()];
-    assert!(matches_name(b"-a\xff", script(&argv, b"sh").unwrap()));
+    assert!(matches_script(b"-a\xff", script(&argv, b"sh").unwrap()));
     let argv = [b"sh".to_vec(), b"-ec".to_vec(), b"echo".to_vec()];
     assert_eq!(script(&argv, b"sh"), None);
+}
+
+#[test]
+fn a_path_is_not_every_script_of_its_name() {
+    assert!(matches_script(b"cron", b"/etc/init.d/cron"));
+    assert!(matches_script(b"/etc/init.d/cron", b"/etc/init.d/cron"));
+    assert!(!matches_script(b"/usr/sbin/cron", b"cron"));
+    assert!(!matches_script(b"/usr/sbin/cron", b"/etc/init.d/cron"));
 }
 
 #[test]

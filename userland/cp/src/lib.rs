@@ -198,6 +198,8 @@ impl Install {
                 false => Ok(()),
             };
         }
+        // With a slash at its end, the name of a link means where the link leads.
+        let bare = |path: &'p Path| path.components().as_path();
         let before = path.is_dir();
         let mut old = before;
         let mut missing = Vec::new();
@@ -221,7 +223,10 @@ impl Install {
             bu_sys::replace_umask(umask);
             match made {
                 // Another program was faster.
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && p.is_dir() => {
+                Err(e)
+                    if e.kind() == io::ErrorKind::AlreadyExists
+                        && bare(p).symlink_metadata().is_ok_and(|found| found.is_dir()) =>
+                {
                     old |= p == path;
                     continue;
                 }
@@ -235,7 +240,7 @@ impl Install {
         }
         if self.directory {
             // A link to a directory that was there is followed, and none that has come since.
-            let (parent, name) = (None, path);
+            let (parent, name) = (None, if before { path } else { bare(path) });
             let at = fresh.as_ref().map(chown::Fresh::entry);
             let at = at.unwrap_or(bu_sys::Entry { parent, name });
             let found = bu_sys::Found::open(at, before).map_err(here)?;

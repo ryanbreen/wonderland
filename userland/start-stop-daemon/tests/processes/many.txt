@@ -68,3 +68,14 @@ No cron found running; none killed.
 $ -K -t -x bash
 Would send signal 15 to READER.
 = 0
+== hard links to a file that says that it holds many
+$ -K -t -x hard/cron
+Would send signal 15 to CRON.
+= 0
+$ -K -t -x hard/tail
+Would send signal 15 to TAIL.
+= 0
+== hard links to another file
+$ -K -t -x hard/two
+Would send signal 15 to CRON.
+= 0
