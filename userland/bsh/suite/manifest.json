@@ -65,6 +65,8 @@
     {"id": "prompt-paste", "source": "manual", "argv": ["-c", "exec bsh -i 2> /dev/tty"], "env": {"TERM": "xterm"}, "steps": [{"wait": "bsh ", "row": 1, "col": 1}, {"send": "prompt = 'bsh /> '\r\f"}, {"wait": "bsh />", "row": 1, "col": 1, "prompt": {"row": 1, "text": "bsh />", "cursor_col": 8}}, {"send": "\u001b[200~cat <<EOF\npwd\nEOF\necho after\u001b[201~\r"}, {"wait": "bsh />", "row": 7, "col": 1, "prompt": {"row": 7, "text": "bsh />", "cursor_col": 8}}, {"send": "\u001b[200~let x = = 2\npwd\u001b[201~\r"}, {"wait": "bsh />", "row": 11, "col": 1, "prompt": {"row": 11, "text": "bsh />", "cursor_col": 8}}, {"screen": true}, {"send": "exit 0\r"}, {"exit": true}]},
     {"id": "here-document-ends", "argv": [], "source": "manual", "tree": ["ran"]},
     {"id": "loops-of-sh", "argv": [], "source": "manual", "tree": ["ran"]},
-    {"id": "wait-order", "argv": [], "source": "manual"}
+    {"id": "wait-order", "argv": [], "source": "manual"},
+    {"id": "blocks-of-sh", "argv": [], "source": "manual", "tree": ["one", "two", "three"]},
+    {"id": "session-signals", "argv": ["-c", "printf '%s\\n' 'sh -c \"kill -TERM \\$\\$; echo alive\"' 'echo $?' | bsh -i 2> /dev/null"], "source": "manual"}
   ]
 }

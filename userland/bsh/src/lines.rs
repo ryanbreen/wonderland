@@ -251,6 +251,13 @@ impl Shell {
             // None of the lines that belong to a command of sh is one of its own.
             true if shape.open => Line::Open,
             true if !words::defines(text) => Line::Sh(text.to_vec()),
+            // The lines of a block that nobody can read are no commands of their own. Somebody who
+            // types sees the error before the next line, so there sh has no say in where it ends.
+            _ if matches!(text.first(), Some(b'{' | b'('))
+                && (words::is_in_brackets(text) || shape.open && !self.interactive.get()) =>
+            {
+                Line::Unfinished
+            }
             // The error comes from the run, with its place.
             _ => Line::Script,
         }

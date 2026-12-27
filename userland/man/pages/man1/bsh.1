@@ -110,7 +110,7 @@ and the like are JavaScript if that can read them, or if ( follows and the line 
 All others go to sh, also in one line. A line that starts with
 .B function
 is JavaScript too, and so is one that starts with ( or { and has no here-document. If it was meant for
-sh, it gives an error.
+sh, it gives an error, and nothing of it runs, also if it has several lines.
 .PP
 The commands of the shell are
 .BR alias ", " bg ", " cd ", " exit ", " export ", " fg ", " history ", " jobs ", " kill ,
@@ -238,7 +238,14 @@ Run a file of JavaScript here, so that its names stay.
 .B import
 and
 .B import()
-load modules by a name that starts with ./, ../, or /, from the place of the script that asks.
+load modules by a name that starts with ./, ../, or /, from the place of the script that asks. The
+statement
+.B import
+works only in a file. At the prompt, with
+.BR \-e ,
+and on standard input it is a syntax error, and only
+.B import()
+works.
 .SH VALUES AND THE SESSION
 .TP
 .BI env( name ", " value )
@@ -348,17 +355,19 @@ has letters, digits, _, \-, and +, and starts with a letter.
 JavaScript that runs first in a session at the prompt, and before the lines of standard input.
 .TP
 .I ~/.bshrc
-Your own, for sessions at the prompt. The home directory is that of your account, also for ~/bin and
-for the history, if
+Your own, for sessions at the prompt. It always comes from the home directory of your account,
+whatever
 .B HOME
-names a directory of another user. If the file
+says. If the file
 belongs to someone else than you or root, or if its group or others can write it, bsh says so and
 does not run it. The same is true if bsh runs with the rights of another user.
 .PP
 An error in one of them shows its file and line, and the session still starts. After them, ~/bin
 comes at the end of
 .B PATH
-if you have that directory.
+if you have that directory. ~/bin and the history are in the directory that
+.B HOME
+names. If that directory belongs to another user, they are in the home directory of your account.
 .PP
 A script,
 .BR \-e ", and " \-c
@@ -448,7 +457,11 @@ The commands
 and
 .B complete
 of bash are not there, and neither is the key that opens the line in an editor. Tab completes no
-options and no arguments that only one command knows.
+options and no arguments that only one command knows. Braces make no words, so
+.B echo a{1,2}
+prints a{1,2}, and ! brings back no line of the history:
+.B !!
+is the start of JavaScript, and the prompt asks for more.
 .PP
 /etc/profile and ~/.profile are not read, because they are written for sh.
 .PP

@@ -342,7 +342,7 @@ impl Shell {
         };
         // Only a copy of the shell can go to another directory: the way back could be closed.
         let direct = sys::STARTS
-            && !self.control.get()
+            && !self.interactive.get()
             && place.is_none()
             && files.iter().all(|(fd, _)| *fd <= 2);
         let result = if direct {
@@ -479,8 +479,8 @@ impl Shell {
         for number in [
             SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGCHLD, SIGWINCH,
         ] {
-            // What the caller of a script chose to ignore stays so.
-            if control || number == SIGCHLD {
+            // What the caller of a script chose to ignore stays so. A session chose for itself.
+            if self.interactive.get() || number == SIGCHLD {
                 let _ = sigaction(number, Some(&Sigaction::default_action()), None);
             }
         }

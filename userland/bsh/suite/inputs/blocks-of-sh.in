@@ -1,0 +1,13 @@
+{
+touch one
+touch two
+}
+(
+  cd /
+  { touch three; }
+)
+{
+  let whole = "yes"
+  print(whole)
+}
+print("last")

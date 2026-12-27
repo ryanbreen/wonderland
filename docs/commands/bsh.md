@@ -4,7 +4,7 @@
 
 A shell whose language is JavaScript.
 
-A command of our own, with no original. It has [62 test cases](../../userland/bsh/suite).
+A command of our own, with no original. It has [64 test cases](../../userland/bsh/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -108,7 +108,7 @@ These have the meaning that they have in sh:
 
 A line with more of the language of sh, such as `$(date)` or a `NAME=value` before a command, goes to `/bin/sh` as it is, and changes nothing in bsh. If it is not finished, as with a here-document (`<<`), an open quote, or a `for` without its `done`, the next lines belong to it, and all of it goes to sh as one text. Nothing runs if its end never comes. The line that ends a here-document has nothing else in it, not even a blank at its end. A line that starts with // is a comment, also if it goes on with a command.
 
-`for`, `while`, `if`, and the like are JavaScript if that can read them, or if ( follows and the line does not end in `do` or `then`. All others go to sh, also in one line. A line that starts with `function` is JavaScript too, and so is one that starts with ( or { and has no here-document. If it was meant for sh, it gives an error.
+`for`, `while`, `if`, and the like are JavaScript if that can read them, or if ( follows and the line does not end in `do` or `then`. All others go to sh, also in one line. A line that starts with `function` is JavaScript too, and so is one that starts with ( or { and has no here-document. If it was meant for sh, it gives an error, and nothing of it runs, also if it has several lines.
 
 The commands of the shell are `alias`, `bg`, `cd`, `exit`, `export`, `fg`, `history`, `jobs`, `kill`, `logout`, `pwd`, `source`, `unalias`, `unset`, and `wait`.
 
@@ -187,7 +187,7 @@ The last argument can be an object with these options. Any other name in it is a
 - **`source(file)`**\
   Run a file of JavaScript here, so that its names stay.
 
-`import` and `import()` load modules by a name that starts with ./, ../, or /, from the place of the script that asks.
+`import` and `import()` load modules by a name that starts with ./, ../, or /, from the place of the script that asks. The statement `import` works only in a file. At the prompt, with `-e`, and on standard input it is a syntax error, and only `import()` works.
 
 ## Values and the session
 
@@ -261,9 +261,9 @@ Aliases work in command lines that you type at the prompt, and in the stages of 
   JavaScript that runs first in a session at the prompt, and before the lines of standard input.
 
 - **`~/.bshrc`**\
-  Your own, for sessions at the prompt. The home directory is that of your account, also for `~/bin` and for the history, if `HOME` names a directory of another user. If the file belongs to someone else than you or root, or if its group or others can write it, bsh says so and does not run it. The same is true if bsh runs with the rights of another user.
+  Your own, for sessions at the prompt. It always comes from the home directory of your account, whatever `HOME` says. If the file belongs to someone else than you or root, or if its group or others can write it, bsh says so and does not run it. The same is true if bsh runs with the rights of another user.
 
-An error in one of them shows its file and line, and the session still starts. After them, `~/bin` comes at the end of `PATH` if you have that directory.
+An error in one of them shows its file and line, and the session still starts. After them, `~/bin` comes at the end of `PATH` if you have that directory. `~/bin` and the history are in the directory that `HOME` names. If that directory belongs to another user, they are in the home directory of your account.
 
 A script, `-e`, and `-c` read neither.
 
@@ -306,7 +306,7 @@ The commands of the shell cannot run in the background. In a pipeline, only `ali
 
 A redirection to or from a FIFO makes the shell itself wait until another program opens it.
 
-The commands `bind` and `complete` of bash are not there, and neither is the key that opens the line in an editor. Tab completes no options and no arguments that only one command knows.
+The commands `bind` and `complete` of bash are not there, and neither is the key that opens the line in an editor. Tab completes no options and no arguments that only one command knows. Braces make no words, so `echo a{1,2}` prints a{1,2}, and ! brings back no line of the history: `!!` is the start of JavaScript, and the prompt asks for more.
 
 `/etc/profile` and `~/.profile` are not read, because they are written for sh.
 

@@ -951,6 +951,38 @@ pub fn begins_sh(line: &[u8]) -> bool {
     }
 }
 
+/// Whether a bracket that JavaScript or sh opened has no end yet. This is for a text that neither
+/// may be able to read, so an end that does not fit counts for nothing.
+pub fn is_in_brackets(text: &[u8]) -> bool {
+    let mut open = Vec::new();
+    let mut quote = None;
+    let mut fresh = true;
+    let mut i = 0;
+    while let Some(&b) = text.get(i) {
+        let before = std::mem::replace(&mut fresh, b.is_ascii_whitespace() || b == b';');
+        match quote {
+            Some(own) if own == b => quote = None,
+            Some(b'\'') => {}
+            _ if b == b'\\' => i += 1,
+            Some(_) => {}
+            None => match b {
+                b'\'' | b'"' | b'`' => quote = Some(b),
+                b'(' | b'{' => open.push(b),
+                b')' if open.last() == Some(&b'(') => drop(open.pop()),
+                b'}' if open.last() == Some(&b'{') => drop(open.pop()),
+                b'#' | b'/' if before && (b == b'#' || text.get(i + 1) == Some(&b'/')) => {
+                    let rest = &text[i..];
+                    i += rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
+                    fresh = true;
+                }
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    quote.is_some() || !open.is_empty()
+}
+
 /// Whether a text begins with `function`. POSIX has no such word, so an sh can take the first line
 /// for a command, and then run the body at once.
 pub fn defines(line: &[u8]) -> bool {
@@ -1322,6 +1354,21 @@ mod tests {
             ("exit 'a;b'", false),
         ] {
             assert_eq!(exit_needs_shell(line.as_bytes()), needs, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_block_goes_on_to_its_last_bracket() {
+        for (text, open) in [
+            ("{\ntouch one", true),
+            ("{\ntouch one\n}", false),
+            ("{ echo '}'", true),
+            ("{ echo it\\'s }", false),
+            ("{ # }\n", true),
+            ("(cd /; {\nls)", true),
+            ("(() => { if (a b) {} })()", false),
+        ] {
+            assert_eq!(is_in_brackets(text.as_bytes()), open, "{text}");
         }
     }
 }

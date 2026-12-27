@@ -180,9 +180,9 @@ their own right:
   expands `!`, and completes words by the rules of `complete`.
 - **`bsh`** is a shell whose language is JavaScript, on an engine written here. A line at its
   prompt is a command, such as `ls -l | wc -l`, or an expression, such as
-  `exec("ls").stdout.split("\n").length`. It passes a program its words as they are, so a
-  file name with blanks needs no quotes. It has job control, history, and completion of
-  names and properties with Tab.
+  `exec("ls").stdout.split("\n").length`. From JavaScript, it passes a program its words as
+  they are, so a file name with blanks needs no quotes. It has job control, history, and
+  completion of names and properties with Tab.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input,
   arithmetic of any precision, profiles, editing in place, a sandbox mode, and warnings
   about likely mistakes (`--lint`). `--posix` and `--traditional` turn its extensions off.
@@ -619,13 +619,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,390 cases. bcapture records the 14,190 marked
-`"source":"gnu"`, and the 1,200 marked `"source":"manual"` are written by hand. The
+The suites' manifests hold 15,392 cases. bcapture records the 14,190 marked
+`"source":"gnu"`, and the 1,202 marked `"source":"manual"` are written by hand. The
 ORACLE files hold 14,778 rows, for 584 commands: 14,636 name a pinned reference
 program (499 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 650 of 15,390
-cases have no ORACLE row (650 of the 1,200 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 652 of 15,392
+cases have no ORACLE row (652 of the 1,202 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
