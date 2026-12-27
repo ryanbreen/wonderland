@@ -81,11 +81,9 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
         io::Error::other(format!("Can't chdir to {}: {why}", spool.display()))
     })?;
     if !has("d") && !has("u") {
-        use std::os::unix::process::CommandExt;
-        use std::process::{Command, Stdio};
-        let mut c = Command::new(std::env::current_exe()?);
-        c.arg0(NAME)
-            .arg("-d")
+        use std::process::Stdio;
+        let mut c = bu_sys::again(NAME)?;
+        c.arg("-d")
             .args(std::env::args_os().skip(1))
             .stdin(Stdio::null())
             .stdout(Stdio::null())

@@ -69,9 +69,8 @@ impl Socket {
             Self::Tcp(_) => (self.as_fd().try_clone_to_owned()?, "accept"),
             Self::Udp(_) => (self.as_fd().try_clone_to_owned()?, "udp"),
         };
-        let mut child = Command::new(std::env::current_exe()?);
+        let mut child = bu_sys::again("inetd")?;
         child
-            .arg0("inetd")
             .arg("--dispatch")
             .arg(&s.user)
             .arg(kind)
@@ -290,9 +289,8 @@ fn detach(args: &[OsString], paths: &[&OsStr]) -> io::Result<()> {
     if config::load(paths)?.is_empty() {
         return Ok(());
     }
-    let mut c = Command::new(std::env::current_exe()?);
-    c.arg0("inetd")
-        .arg("-d")
+    let mut c = bu_sys::again("inetd")?;
+    c.arg("-d")
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

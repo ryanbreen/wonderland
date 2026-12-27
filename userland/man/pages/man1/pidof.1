@@ -6,6 +6,14 @@ pidof \- look up process IDs by program name
 .SH DESCRIPTION
 Look up each program in turn. By default write the matching IDs separated
 by spaces.
+.PP
+A
+.I NAME
+is what the program was started as, with or without its folder. One that starts with a
+slash means the file at that path instead, and a link leads to its file. Where that file
+holds many commands, as
+.B bu
+does, only processes of the command that the path names are found.
 .SH OPTIONS
 .TP
 .B \-s, \-q, \-o LIST
@@ -20,8 +28,7 @@ command lines or -x to look for interpreted scripts.
 .TP
 .B \-n, \-z
 With -z, zombies are found too, by the name that ps shows for them. -n, which keeps
-the original from reading programs on a network, changes nothing: pidof never reads a
-program's file.
+the original from asking for the status of programs on a network, changes nothing.
 .TP
 .B \-S SEP, \-d SEP
 Set the separator. An empty separator requests NUL.
@@ -29,6 +36,11 @@ Set the separator. An empty separator requests NUL.
 Print the number of one process with this name.
 .EX
 pidof -s screen
+.EE
+.PP
+Find the server that this link leads to, whatever its processes are called.
+.EX
+pidof /usr/sbin/cron
 .EE
 .SH SEE ALSO
 pgrep(1), ps(1)

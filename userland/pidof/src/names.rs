@@ -1,8 +1,56 @@
+use bu_proc::{Proc, Stat};
+use std::{
+    ffi::OsStr,
+    fs,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+};
+
 fn base(s: &[u8]) -> &[u8] {
     s.rsplit(|&b| b == b'/').next().unwrap_or_default()
 }
-pub fn matches_name(query: &[u8], path: &[u8]) -> bool {
-    query == path || query == base(path)
+/// Whether a process that was started as `program` has the name that was asked for. As with
+/// the original, a path asks for a program of its last part too, if that has no path.
+pub fn matches_name(query: &[u8], program: &[u8]) -> bool {
+    query == program || query == base(program) || base(query) == program
+}
+
+/// A program that was asked for by its whole path, and not by its name.
+pub struct Program<'a> {
+    given: &'a Path,
+    /// The file that the path leads to.
+    file: Option<PathBuf>,
+    /// Whether that file holds many commands, and the path says which one is meant.
+    many: bool,
+}
+
+impl<'a> Program<'a> {
+    /// The program of a path, or None for a name.
+    pub fn new(proc: &Proc, query: &'a [u8]) -> Option<Self> {
+        let given = Path::new(OsStr::from_bytes(query));
+        if !given.is_absolute() {
+            return None;
+        }
+        let many = fs::metadata(given).is_ok_and(|file| proc.holds_many(given, &file));
+        let file = fs::canonicalize(given).ok();
+        Some(Self { given, file, many })
+    }
+
+    /// Whether a process runs it. `running` is where /proc says that its file is, and `name`
+    /// is the name it was started with, which has to do if that cannot be read.
+    pub fn runs(&self, proc: &Proc, stat: &Stat, running: Option<&Path>, name: &[u8]) -> bool {
+        let Some(running) = running else {
+            return name == self.given.as_os_str().as_bytes();
+        };
+        // The file can have been replaced since. The path is then that of the old one.
+        let was = running.as_os_str().as_bytes();
+        let was = was.strip_suffix(b" (deleted)").map(|path| Path::new(OsStr::from_bytes(path)));
+        let same = |path: &Path| Some(path) == self.file.as_deref();
+        if self.many {
+            return same(was.unwrap_or(running)) && proc.runs_command(stat, self.given);
+        }
+        was.unwrap_or(running) == self.given || same(running)
+    }
 }
 pub fn script<'a>(argv: &'a [Vec<u8>], comm: &[u8]) -> Option<&'a [u8]> {
     let first = base(argv.first()?);

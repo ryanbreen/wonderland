@@ -14,6 +14,12 @@ Print the number of one process with this name.
 pidof -s screen
 ```
 
+Find the server that this link leads to, whatever its processes are called.
+
+```sh
+pidof /usr/sbin/cron
+```
+
 ## Usage
 
 ```
@@ -21,6 +27,8 @@ pidof [OPTION]... NAME...
 ```
 
 Look up each program in turn. By default write the matching IDs separated by spaces.
+
+A *NAME* is what the program was started as, with or without its folder. One that starts with a slash means the file at that path instead, and a link leads to its file. Where that file holds many commands, as `bu` does, only processes of the command that the path names are found.
 
 ## Options
 
@@ -31,7 +39,7 @@ Look up each program in turn. By default write the matching IDs separated by spa
   With `-c` a privileged caller sees only processes with the same root. Other callers get the usual search. Use `-t` to include threads, `-w` to allow empty command lines or `-x` to look for interpreted scripts.
 
 - **`-n`**, **`-z`**\
-  With `-z`, zombies are found too, by the name that ps shows for them. `-n`, which keeps the original from reading programs on a network, changes nothing: pidof never reads a program's file.
+  With `-z`, zombies are found too, by the name that ps shows for them. `-n`, which keeps the original from asking for the status of programs on a network, changes nothing.
 
 - **`-S SEP`**, **`-d SEP`**\
   Set the separator. An empty separator requests NUL.
