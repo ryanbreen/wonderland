@@ -17,7 +17,7 @@ cfdisk [-rz] [-L[WHEN]] [--lock[=MODE]] [-b 512] [IMAGE]
 
 Open the selected disk or image and list its partitions and free space in sector order. The default path is `/dev/sda`. Changes can be saved to an image file, and to a block device that is not in use: one that is opens for reading alone.
 
-Choose dos or gpt for a new table. Changes stay in memory until you request a write with uppercase W and confirm by typing yes and Enter. Quitting discards outstanding edits. Saving can destroy data. Changing a partition boundary does not resize its file system.
+Choose dos or gpt for a new table. The signature of a file system, swap area, or RAID member that is already on the disk is named there. It is not removed: use [wipefs(8)](wipefs.md) for that. Changes stay in memory until you request a write with uppercase W and confirm by typing yes and Enter. Quitting discards outstanding edits. Saving can destroy data. Changing a partition boundary does not resize its file system.
 
 ## Options
 
@@ -44,7 +44,7 @@ Choose dos or gpt for a new table. Changes stay in memory until you request a wr
 
 ## Limits
 
-Supported labels are DOS and GPT, of which a new one has 128 entries. Script import is unavailable. A partition on a free row inside an extended one is a logical one, and one on another row is a primary one. The extended partition can't become smaller than its logical ones need. A DOS table whose boot record for a logical partition is damaged is refused by every command that edits. So is a DOS table that hides a GPT, as a damaged protective one does, and the table of a disk that ends before its GPT does. Use `-z` to begin with a new table.
+Supported labels are DOS and GPT, of which a new one has 128 entries. A disk with an SGI or Sun label is not opened: a message names the label, and `-z` begins with a new table all the same. Script import is unavailable. A partition on a free row inside an extended one is a logical one, and one on another row is a primary one. The extended partition can't become smaller than its logical ones need. A DOS table whose boot record for a logical partition is damaged is refused by every command that edits. So is a DOS table that hides a GPT, as a damaged protective one does, and the table of a disk that ends before its GPT does. Use `-z` to begin with a new table.
 
 ## Keys
 
