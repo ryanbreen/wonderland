@@ -318,10 +318,6 @@ impl Shell {
                 self.set_option(option as usize, true);
             }
         }
-        // Without a history at the start, no file gets one that starts later.
-        if self.option(Opt::History) {
-            self.name_history();
-        }
     }
 
     /// Give `HISTFILE` its own value if it has none.

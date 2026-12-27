@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 277 of its [279 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 278 of its [280 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -334,7 +334,7 @@ After its startup files, a restricted shell refuses
 
 - `cd`, `pushd`, and `popd`;
 - a change of `SHELL`, `PATH`, `HISTFILE`, `ENV`, or `BASH_ENV`;
-- a name with a slash as a command, and for `source`, `history`, and `hash -p`;
+- a name with a slash as a command, and for `source`, `history`, and `hash -p`; for `history` also when the name comes from `HISTFILE`;
 - every redirection of output to a file;
 - `exec` with a command, `command -p`, `enable` to turn on or remove a command, and `set +r`.
 
@@ -450,7 +450,7 @@ The editor reads the file that `INPUTRC` names, or `.inputrc` in the home direct
 
 ## History
 
-A shell at a prompt keeps its commands, and reads and writes them in the file `HISTFILE`, which is `.bash_history` in the home directory unless the variable is set or unset. `set -o history` does the same for a script, and for a shell that starts with `+o history`, if the variable is set.
+A shell at a prompt keeps its commands, and reads and writes them in the file `HISTFILE`, which is `.bash_history` in the home directory unless the variable is set or unset. `set -o history` does the same for a script, and for a shell that starts with `+o history`, if the variable is set. A script that starts with `-o history` uses the file as a prompt does. A startup file that unsets `HISTFILE` keeps the commands out of any file.
 
 - **`HISTSIZE`**, **`HISTFILESIZE`**\
   How many commands to keep, and how many lines in the file: 500 and the same number. A negative number is no limit.

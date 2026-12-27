@@ -851,6 +851,10 @@ a name with a slash as a command, and for
 .BR source ", " history ,
 and
 .BR "hash \-p" ;
+for
+.B history
+also when the name comes from
+.BR HISTFILE ;
 .IP \(bu 2
 every redirection of output to a file;
 .IP \(bu 2
@@ -1022,6 +1026,11 @@ which is .bash_history in the home directory unless the variable is set or unset
 does the same for a script, and for a shell that starts with
 .BR "+o history" ,
 if the variable is set.
+A script that starts with
+.B "\-o history"
+uses the file as a prompt does. A startup file that unsets
+.B HISTFILE
+keeps the commands out of any file.
 .TP
 .BR HISTSIZE ", " HISTFILESIZE
 How many commands to keep, and how many lines in the file: 500 and the same number. A

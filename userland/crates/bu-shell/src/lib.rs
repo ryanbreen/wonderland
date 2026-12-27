@@ -321,6 +321,11 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     if shell.interactive {
         shell.start_history(!startup.no_editing, &off);
     }
+    // Without a history at the start, no file gets one that starts later. A startup file can
+    // take the name away again, and a restricted shell keeps what it finds after them.
+    if shell.bash && shell.option(Opt::History) {
+        shell.name_history();
+    }
     shell.starting = true;
     let mut ready = shell.run_startup_files(startup, login, named_sh);
     shell.starting = false;
@@ -343,7 +348,6 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     }
     if shell.bash && shell.option(Opt::History) {
         shell.load_history();
-        shell.name_history();
     }
     let pretty = startup.pretty && !has(b'c');
     if pretty && shell.interactive {

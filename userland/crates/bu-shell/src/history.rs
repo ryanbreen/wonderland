@@ -473,13 +473,12 @@ pub fn history(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return remove(shell, &offset);
     }
     if files > 0 {
-        let given = rest.first().cloned();
-        if let Some(name) = given.as_ref().filter(|name| name.contains(&b'/')) {
+        let name = rest.first().cloned().or_else(|| shell.history_file());
+        if let Some(name) = name.as_ref().filter(|name| name.contains(&b'/')) {
             if shell.refuses(&[b"history: ", &name[..]].concat()) {
                 return Ok(1);
             }
         }
-        let name = given.or_else(|| shell.history_file());
         return with_file(shell, has, name);
     }
     list(shell, rest)
@@ -546,13 +545,13 @@ fn remove(shell: &mut Shell, offset: &[u8]) -> Flow<i32> {
 
 /// `history -a`, `-n`, `-r`, and `-w`.
 fn with_file(shell: &mut Shell, has: impl Fn(u8) -> bool, name: Option<Bytes>) -> Flow<i32> {
+    if has(b'a') && shell.past.fresh == 0 {
+        return Ok(0);
+    }
     let Some(name) = name else {
-        return Ok(has(b'a').into());
+        return Ok((!has(b'w') || shell.restricted).into());
     };
     let result = if has(b'a') {
-        if shell.past.fresh == 0 {
-            return Ok(0);
-        }
         shell.append_history(&name)
     } else if has(b'w') {
         let text = shell.history_text(usize::MAX);

@@ -2062,32 +2062,39 @@ impl<'a> Parser<'a> {
     }
 
     /// The message about an expansion with no meaning names all of the text that has it, such
-    /// as a word or what is in double quotes.
+    /// as a word or what is in double quotes. All of those in a text share one copy of it.
     fn tell_all(&self, mode: Mode, begins: usize, parts: &mut [Part]) {
+        let mut shared = None;
         for part in parts {
             let Part::Param(param) = part else { continue };
-            let Op::Bad(text) = &mut param.op else {
-                continue;
-            };
-            let all = self.input.slice(begins);
-            let end = match mode {
-                Mode::Double | Mode::Inner => &b"\""[..],
-                Mode::Brace | Mode::QuotedBrace | Mode::HereBrace | Mode::Kept => b"}",
-                Mode::Index | Mode::Key => b"]",
-                Mode::Arith => b"))",
-                _ => b"",
-            };
-            let mut rest = all.strip_suffix(end).unwrap_or(all);
-            text.clear();
-            while let [first, after @ ..] = rest {
-                let pair = *first == b'\\' && !after.is_empty();
-                // The quotes around the text are not there, nor what kept one from them.
-                let drops = pair && mode == Mode::Double && after[0] == b'"';
-                let (shown, left) = rest.split_at(1 + usize::from(pair));
-                text.extend(&shown[usize::from(drops)..]);
-                rest = left;
+            if let Op::Bad(text) = &mut param.op {
+                let all = shared.get_or_insert_with(|| self.whole_text(mode, begins));
+                *text = Rc::clone(all);
             }
         }
+    }
+
+    /// The text from `begins`, without the end that its mode gives.
+    fn whole_text(&self, mode: Mode, begins: usize) -> Rc<[u8]> {
+        let all = self.input.slice(begins);
+        let end = match mode {
+            Mode::Double | Mode::Inner => &b"\""[..],
+            Mode::Brace | Mode::QuotedBrace | Mode::HereBrace | Mode::Kept => b"}",
+            Mode::Index | Mode::Key => b"]",
+            Mode::Arith => b"))",
+            _ => b"",
+        };
+        let mut rest = all.strip_suffix(end).unwrap_or(all);
+        let mut text = Vec::new();
+        while let [first, after @ ..] = rest {
+            let pair = *first == b'\\' && !after.is_empty();
+            // The quotes around the text are not there, nor what kept one from them.
+            let drops = pair && mode == Mode::Double && after[0] == b'"';
+            let (shown, left) = rest.split_at(1 + usize::from(pair));
+            text.extend(&shown[usize::from(drops)..]);
+            rest = left;
+        }
+        text.into()
     }
 
     fn walk(&mut self, mode: Mode, quotes: &[Range<usize>], parts: &mut Vec<Part>) -> Parsed<()> {
@@ -2998,7 +3005,7 @@ impl<'a> Parser<'a> {
             }
             return self.unclosed(opened, '}');
         }
-        Ok(wrong(Op::Bad(self.input.slice(start - 2).to_vec())))
+        Ok(wrong(Op::Bad(self.input.slice(start - 2).into())))
     }
 
     fn backquote(&mut self, mode: Mode) -> Parsed<Part> {

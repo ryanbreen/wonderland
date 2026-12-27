@@ -1693,7 +1693,8 @@ fn written_operation(op: &Op) -> Bytes {
         }
         Op::Transform(letter) => [b"@", &letter[..]].concat(),
         Op::Names(every) => vec![*every],
-        Op::Bad(text) | Op::Failed(text) => text.clone(),
+        Op::Bad(text) => text.to_vec(),
+        Op::Failed(text) => text.clone(),
     }
 }
 

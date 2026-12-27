@@ -39,6 +39,19 @@ fn a_stop_reaches_a_shell_that_starts_programs() {
     }
 }
 
+/// Each child runs the trap for CHLD once, also one that ends while the shell still starts the
+/// pipeline, or before the shell leaves the last command of it. Debian's can lose the first.
+#[test]
+fn every_end_in_a_pipeline_counts() {
+    let long = [":"; 20].join(" | ");
+    let script = format!(
+        "shopt -s lastpipe; n=0; trap '((n++))' CHLD; {long} & wait; echo $n
+        n=0; f() {{ : | {{ sleep 0.2; return; }}; }}; f; wait; echo $n"
+    );
+    let output = Command::new(BASH).args(["-c", &script]).output().unwrap();
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "20\n2\n");
+}
+
 /// The first process of a container gets the orphans of all others, and a program whose place
 /// the shell took can have had children. The shell collects both, and leaves no zombie.
 #[test]

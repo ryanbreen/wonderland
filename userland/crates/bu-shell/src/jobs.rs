@@ -79,7 +79,11 @@ impl Shell {
 
     /// Copy the shell. The process joins a job, or stays with the shell.
     pub fn spawn(&mut self, job: Option<(&mut Job, bool)>) -> Flow<Fork> {
-        self.poll_before_start();
+        // The group of a job is there only as long as nobody has collected its first process,
+        // so nothing is collected until the others have joined it.
+        if job.as_ref().is_none_or(|(job, _)| job.processes.is_empty()) {
+            self.poll_before_start();
+        }
         let mut muted = false;
         let mut place = None;
         if let Some((job, foreground)) = job {
@@ -209,7 +213,7 @@ impl Shell {
             let jobs = &mut self.jobs;
             let mut news = pids.iter();
             let found = news.find_map(|&pid| Some((pid, jobs.look(pid, false, changes)?)));
-            let found = found.or_else(|| self.poll_until(pids));
+            let found = found.or_else(|| self.poll_until(pids, changes));
             if found.is_some() {
                 break found;
             }
@@ -565,17 +569,18 @@ impl Shell {
 
     /// See which jobs have changed, without waiting.
     pub fn poll_jobs(&mut self) {
-        self.poll_until(&[]);
+        self.poll_until(&[], false);
     }
 
     /// The same, up to the first news of one of these processes, which is the result.
-    fn poll_until(&mut self, pids: &[i32]) -> Option<(i32, State)> {
+    fn poll_until(&mut self, pids: &[i32], stops: bool) -> Option<(i32, State)> {
         let changes = self.control || self.jobs.list.iter().any(|job| job.group.is_some());
         loop {
             match sys::wait(-1, false, changes) {
                 Ok(Some((pid, status))) => {
                     let state = State::new(status);
-                    if pids.contains(&pid) {
+                    // Who waits for an end alone does not hear of a stop.
+                    if pids.contains(&pid) && (stops || matches!(state, State::Ended(_))) {
                         self.jobs.collected(pid, state);
                         return Some((pid, state));
                     }
@@ -1209,8 +1214,9 @@ impl Shell {
             return;
         };
         // Ending a background command with SIGTERM is routine.
-        let routine = matches!(state, State::Ended(Some(s)) if s.signal() == Some(SIGTERM));
-        if !routine {
+        let routine =
+            |state| matches!(state, State::Ended(Some(s)) if s.signal() == Some(SIGTERM));
+        if !routine(state) {
             self.report_death(state);
         }
         let job = &mut self.jobs.list[index];
@@ -1222,8 +1228,10 @@ impl Shell {
         if stopped {
             self.jobs.release();
         }
-        if self.bash && !self.interactive && !routine && self.jobs.list[index].ended() {
-            self.report_job(&self.jobs.list[index]);
+        // The last command says how the job ended, whichever process was collected last.
+        let job = &self.jobs.list[index];
+        if self.bash && !self.interactive && job.ended() && !routine(job.state()) {
+            self.report_job(job);
         }
     }
 

@@ -350,6 +350,9 @@ impl Jobs {
         for process in &mut job.processes {
             while let Some(state) = self.take_early(process.pid) {
                 process.state = state;
+                if let State::Ended(_) = state {
+                    self.count_end(process.pid);
+                }
             }
         }
         if self.list.len() >= MOST_JOBS {
@@ -451,6 +454,8 @@ impl Jobs {
 
     /// Remember a process that the shell started.
     pub fn started(&mut self, pid: i32) {
+        // The system can use a number again.
+        self.early.retain(|(own, _)| *own != pid);
         self.own.push(pid);
     }
 
@@ -473,8 +478,10 @@ impl Jobs {
     /// What is new about one process, or nothing if a signal came first, or if it runs on
     /// and `hang` is false.
     pub fn look(&mut self, pid: i32, hang: bool, changes: bool) -> Option<State> {
-        if let Some(state) = self.take_early(pid) {
-            return Some(state);
+        while let Some(state) = self.take_early(pid) {
+            if changes || matches!(state, State::Ended(_)) {
+                return Some(state);
+            }
         }
         let state = match sys::wait(pid, hang, changes) {
             Ok(status) => State::new(status?.1),

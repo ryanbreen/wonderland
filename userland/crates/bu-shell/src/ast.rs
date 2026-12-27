@@ -147,7 +147,7 @@ pub enum Op {
     /// `${!prefix@}`, the names that begin with the name.
     Names(u8),
     /// The text of one with no meaning, reported when it is expanded.
-    Bad(Bytes),
+    Bad(Rc<[u8]>),
     /// The message of an expansion whose end is hidden or not there.
     Failed(Bytes),
 }
