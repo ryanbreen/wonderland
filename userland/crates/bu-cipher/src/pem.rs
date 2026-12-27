@@ -15,6 +15,10 @@ fn digits(bytes: &[u8]) -> String {
 }
 /// A block of a PEM file, with lines of 64 digits.
 pub fn encode(label: &str, bytes: &[u8]) -> String {
+    encode_wide(label, bytes, 64)
+}
+/// The same with lines of another width.
+pub fn encode_wide(label: &str, bytes: &[u8], width: usize) -> String {
     let mut text = digits(bytes);
     while text.len() % 4 != 0 {
         text.push('=');
@@ -22,7 +26,7 @@ pub fn encode(label: &str, bytes: &[u8]) -> String {
     let mut out = format!("-----BEGIN {label}-----\n");
     let mut rest = &text[..];
     while !rest.is_empty() {
-        let (line, more) = rest.split_at(rest.len().min(64));
+        let (line, more) = rest.split_at(rest.len().min(width));
         out += line;
         out.push('\n');
         rest = more;

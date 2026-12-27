@@ -187,6 +187,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
             names.push("stty");
         }
         ("chroot", "shell") => names.push("psh"),
+        ("ssh-agent", "keys" | "remove") => names.push("ssh-add"),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),
         ("sed", "mode" | "permissions") => names.push("stat"),
         ("tar", "check-link") => names.push("ln"),
@@ -288,6 +289,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
 fn shell(program: &str, case: &Case) -> bool {
     recorder_shell(program, case)
         || path_shell(program, case)
+        || program == "ssh-agent" && matches!(case.id.as_str(), "keys" | "remove")
         || match program {
             "tar" => matches!(
                 case.id.as_str(),
@@ -479,7 +481,7 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
         ) {
             return false;
         }
-        !(matches!(program, "env" | "logsave" | "xargs" | "which" | "start-stop-daemon") && *arg == "/bin/sh"
+        !(matches!(program, "env" | "logsave" | "xargs" | "which" | "start-stop-daemon" | "ssh-agent") && *arg == "/bin/sh"
             || program == "flock" && *arg == "/proc/self/exe")
     });
     // An account tool given a root directory reads its path arguments (homes,

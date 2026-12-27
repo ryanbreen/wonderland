@@ -10,21 +10,18 @@ use crate::{
 use bu_ssh::{
     certificate::{self, Certificate},
     config::shown,
-    key::{encode, fingerprint, old_fingerprint, title},
+    key::{encode, title, Print},
     kind,
     known::{hashed, Line, Mark},
+    own::{locked, replace},
     revoked, rsa_bits, Kind,
 };
 use std::{
-    fs::{self, DirBuilder, File, OpenOptions},
+    fs::{self, File},
     io::{self, Read, Write},
-    os::{
-        fd::AsFd,
-        unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
-    },
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    thread::sleep,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 /// A line of a file of known hosts, and where it is.
@@ -86,16 +83,8 @@ fn failed() -> Exit {
 /// A fingerprint with the hash of FingerprintHash.
 pub fn print(plan: &Plan, key: &[u8]) -> String {
     let name = plan.settings.text("fingerprinthash");
-    let bits = match &*name {
-        "MD5" => return old_fingerprint(key),
-        "SHA256" => return fingerprint(key),
-        "SHA1" => 160,
-        "SHA384" => 384,
-        _ => 512,
-    };
-    let text = encode(&bu_cipher::hash(bits, key));
-    let text = String::from_utf8_lossy(&text);
-    format!("{name}:{}", text.trim_end_matches('='))
+    let hash = Print::named(name.as_bytes()).unwrap_or(Print::USUAL);
+    hash.text(key)
 }
 
 impl Book {
@@ -221,7 +210,7 @@ impl Book {
     }
     /// The other places where the files have this key.
     fn others(&self, plan: &Plan, key: &[u8]) -> Vec<String> {
-        let home = Path::new(bu_sys::os_str(&plan.facts.home));
+        let home = Path::new(bu_sys::os_str(&plan.facts.who.home));
         let same = |entry: &&Entry| entry.line.mark == Mark::None && entry.line.key == key;
         let all = self.entries.iter().filter(same).map(|entry| {
             let file = match entry.file.strip_prefix(home) {
@@ -243,10 +232,7 @@ impl Book {
         let Some(file) = &self.first else {
             return Err(io::ErrorKind::NotFound.into());
         };
-        let home = Path::new(bu_sys::os_str(&plan.facts.home)).join(".ssh");
-        if file.starts_with(&home) && !home.exists() {
-            DirBuilder::new().mode(0o700).create(&home)?;
-        }
+        plan.facts.who.ready(file)?;
         let mut options = File::options();
         let options = options.read(true).append(true).create(true).mode(0o644);
         let mut open = locked(file, options)?;
@@ -329,32 +315,13 @@ impl Book {
             open.read_to_end(&mut text)?;
             let kept = text.split_inclusive(|b| *b == b'\n');
             let kept: Vec<u8> = kept.filter(|line| !old(line)).collect::<Vec<_>>().concat();
-            let status = open.metadata()?;
-            let mut name = whole.clone().into_os_string();
-            name.push(format!(
-                ".{:016x}",
-                u64::from_ne_bytes(bu_cipher::random::<8>()?)
-            ));
-            let done = File::options()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&name)
-                .and_then(|mut new| {
-                    new.write_all(&kept)?;
-                    new.set_permissions(status.permissions())?;
-                    new.sync_all()?;
-                    // The original adds lines without the lock. The old keys stay for now then.
-                    // One that comes between this look and the new name is lost, as ssh(1) says.
-                    match fs::read(&whole)? == text {
-                        true => fs::rename(&name, &whole),
-                        false => Err(io::ErrorKind::ResourceBusy.into()),
-                    }
-                });
-            if done.is_err() {
-                let _ = fs::remove_file(&name);
-            }
-            done?;
+            let mode = open.metadata()?.permissions().mode() & 0o7777;
+            // The original adds lines without the lock. The old keys stay for now then.
+            // One that comes between this look and the new name is lost, as ssh(1) says.
+            replace(&whole, &kept, mode, || match fs::read(&whole)? == text {
+                true => Ok(()),
+                false => Err(io::ErrorKind::ResourceBusy.into()),
+            })?;
         }
         if news.keys.is_empty() {
             return Ok(());
@@ -372,31 +339,7 @@ impl Book {
         Ok([name.as_bytes(), b" ", kind, b" ", &encode(key), b"\n"].concat())
     }
 }
-/// Open a file of known hosts that no other ssh changes until this one lets go of it.
-fn locked(file: &Path, options: &OpenOptions) -> io::Result<File> {
-    /// Nobody needs the lock for longer than it takes to write the file.
-    const MOST: Duration = Duration::from_secs(10);
-    let since = Instant::now();
-    loop {
-        let open = options.open(file)?;
-        match bu_sys::lock_exclusive(open.as_fd()) {
-            Ok(()) => {
-                // The one that had it can have put another file in the place of this one.
-                let (own, now) = (open.metadata()?, fs::metadata(file));
-                if now.is_ok_and(|now| (now.dev(), now.ino()) == (own.dev(), own.ino())) {
-                    return Ok(open);
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-            // Some file systems have no locks.
-            Err(_) => return Ok(open),
-        }
-        if since.elapsed() > MOST {
-            return Err(io::ErrorKind::ResourceBusy.into());
-        }
-        sleep(Duration::from_millis(5));
-    }
-}
+
 fn lines(file: &Path, own: bool, text: &[u8]) -> Vec<Entry> {
     let all = text.split(|b| *b == b'\n').enumerate();
     all.filter_map(|(at, text)| {

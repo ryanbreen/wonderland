@@ -491,6 +491,17 @@ impl Job<'_> {
         }
     }
     fn dhcp6(&self, flags: &str) -> Action {
+        if self.client == Client::Kernel {
+            // It asks a server by itself when a router says that there is one,
+            // and gives an address back when it is removed.
+            if flags.ends_with("-r") {
+                return self.flush("-6", " dynamic");
+            }
+            return shell(&[
+                b"test -e /proc/breenix/dhcp6 || ",
+                b"{ echo 'This kernel has no DHCPv6 client.' >&2; false; }",
+            ]);
+        }
         if self.client != Client::Dhclient {
             return shell(&[b"echo 'No DHCPv6 client software found!' >&2; false"]);
         }
@@ -770,6 +781,23 @@ mod tests {
     fn a_wrong_prefix_reaches_ip_unchanged() {
         let list = trace("inet", "static", &[("address", "192.0.2.5/33")], true);
         assert!(list[0].starts_with("ip addr add 192.0.2.5/33 broadcast + "), "{}", list[0]);
+    }
+
+    #[test]
+    fn the_kernel_leases_ipv6_addresses_by_itself() {
+        let stanza = Stanza {
+            family: b"inet6".to_vec(),
+            method: b"dhcp".to_vec(),
+            ..Stanza::default()
+        };
+        let stanza = &complete(&stanza, &[]);
+        let job = Job { dev: b"e0", stanza, client: Client::Kernel, all: false, vlan: None };
+        let starts = |action: &Action, with: &[u8]| match action {
+            Shell(text, _) => text.starts_with(with),
+            _ => false,
+        };
+        assert!(starts(job.commands(true).unwrap().last().unwrap(), b"test -e /proc/breenix/dhcp6 || "));
+        assert!(starts(&job.commands(false).unwrap()[0], b"ip -6 addr flush dev e0 dynamic"));
     }
 
     #[test]

@@ -169,6 +169,13 @@ pub fn command(
         // -t opens the port of the configuration, and closes it again.
         profile.push_str(r#"(allow network-bind network-inbound (local tcp "*:18099"))"#);
     }
+    if program == "ssh-agent" {
+        // The agent listens at a socket in the case's own folder.
+        profile.push_str(
+            r#"(allow network-bind network-inbound (local unix-socket (subpath (param "CASE"))))
+            (allow network-outbound (remote unix-socket (subpath (param "CASE"))))"#,
+        );
+    }
     if program == "syslogd" && case.id == "inet" {
         // -r binds a loopback UDP port, and --input sends each line to it.
         profile.push_str(

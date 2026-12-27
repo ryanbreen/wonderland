@@ -1,24 +1,26 @@
 //! The keys of users, from PEM (RFC 7468) or from the format of OpenSSH, which has
 //! the fields that the agent protocol gives a key (RFC 9987 section 3.2).
 use super::{
-    certificate::{self, MARK},
-    host::{kind, Kind},
+    certificate::{self, Certificate, MARK},
+    host::{kind, rsa_bits, Kind},
     sealed,
     wire::{Fields, Put},
     Result,
 };
 use bu_cipher::{
-    ec, edwards, pem,
+    edwards, fresh, pem,
     private::{Private, Unread},
-    rsa,
+    random, rsa,
     signature::Algorithm,
 };
+use std::io;
 
 /// A private key, and the public one of it in the form of SSH.
 pub struct Key {
     private: Private,
     kind: Kind,
     public: Vec<u8>,
+    comment: Option<Vec<u8>>,
 }
 /// Why a file gives no key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +48,31 @@ impl Key {
             Err(Unread::Encrypted) => Err(Shut::Locked),
             Err(Unread::Form) => Err(Shut::Form),
         }
+    }
+    /// A new key. The number of bits matters for RSA alone, which takes 1024 to 8192.
+    pub fn make(kind: Kind, bits: usize) -> io::Result<Self> {
+        let private = match kind.curve() {
+            _ if kind == Kind::Ed25519 => {
+                let mut seed: [u8; 32] = random()?;
+                let private = Private::Edwards(edwards::Name::Ed25519, seed.to_vec());
+                bu_sys::wipe(&mut seed);
+                Some(private)
+            }
+            Some((curve, _)) => {
+                let mut seed = random()?;
+                let private = Private::Curve(curve, curve.secret(&seed));
+                bu_sys::wipe(&mut seed);
+                Some(private)
+            }
+            None => {
+                let made = fresh::Rsa::new(bits)?;
+                let e = made.e.iter().fold(0, |all, b| all << 8 | u32::from(*b));
+                let own = rsa::Private::new(&made.n, e, &made.d);
+                own.map(|own| Private::Rsa(own.with(&made.p, &made.q, &made.qi)))
+            }
+        };
+        let made = private.and_then(Self::new);
+        made.ok_or_else(|| io::Error::other("no key came out"))
     }
     pub(crate) fn new(private: Private) -> Option<Self> {
         let mut public = Vec::new();
@@ -79,32 +106,109 @@ impl Key {
             private,
             kind,
             public,
+            comment: None,
         })
     }
     /// The key in the private part of a file of OpenSSH, once nothing hides that part. The public
     /// half stands elsewhere in the file.
     pub(crate) fn held(raw: &[u8], public: &[u8]) -> std::result::Result<Self, Shut> {
-        let read = || -> Result<Option<Option<Private>>> {
+        let read = || -> Result<Option<Option<Self>>> {
             let mut fields = Fields(raw);
             // These are the same number when the passphrase was right.
             if fields.number()? != fields.number()? {
                 return Ok(None);
             }
-            let Some(private) = secret(&mut fields, public)? else {
+            let Some((mut key, _)) = Self::given(&mut fields)? else {
                 return Ok(Some(None));
             };
             // The comment, and what fills the last block: 1, 2, 3, and so on.
-            fields.string()?;
+            key.comment = Some(fields.string()?.to_vec());
             let mut rest = (1..=255).cycle().zip(fields.0);
-            Ok(rest.all(|(n, own)| n == *own).then_some(Some(private)))
+            Ok(rest.all(|(n, own)| n == *own).then_some(Some(key)))
         };
-        let private = read().ok().flatten().ok_or(Shut::Form)?;
-        let key = private.and_then(Self::new).ok_or(Shut::Kind)?;
+        let key = read().ok().flatten().ok_or(Shut::Form)?;
+        let key = key.ok_or(Shut::Kind)?;
         // Both halves of the file belong together.
         if key.public != public {
             return Err(Shut::Form);
         }
         Ok(key)
+    }
+    /// The key in the fields of RFC 9987 section 3.2, and what an agent shows of it: the public key,
+    /// or the certificate that came with it. None is for a kind that is unknown here.
+    pub fn given(fields: &mut Fields) -> Result<Option<(Self, Vec<u8>)>> {
+        let name = fields.string()?;
+        let Some(kind) = Kind::named(certificate::plain(name)) else {
+            return Ok(None);
+        };
+        let shown = match name.ends_with(MARK.as_bytes()) {
+            true => Some(fields.string()?),
+            false => None,
+        };
+        let within = shown.map(Certificate::read).transpose()?;
+        let within = within.map(|own| own.key);
+        let Some((private, half)) = secret(fields, kind, within.as_deref())? else {
+            return Ok(None);
+        };
+        let Some(key) = Self::new(private) else {
+            return Ok(None);
+        };
+        // The copies of the public half are the same as what the secret makes.
+        if !key.public.ends_with(half) || within.is_some_and(|own| own != key.public) {
+            return Err(super::Error::Wrong("another public key"));
+        }
+        let shown = shown.map_or_else(|| key.public.clone(), <[u8]>::to_vec);
+        Ok(Some((key, shown)))
+    }
+    /// The same fields, for an agent or for a file, with or without a certificate for the key.
+    /// Whoever takes them wipes them. None is for an RSA key without its primes.
+    pub fn fields(&self, certificate: Option<&[u8]>) -> Option<Vec<u8>> {
+        // Enough for each key, so that no part of it stays behind when the text grows.
+        let mut out = Vec::with_capacity(8192 + certificate.map_or(0, <[u8]>::len));
+        match certificate {
+            Some(own) => {
+                out.string(Fields(own).string().ok()?);
+                out.string(own);
+            }
+            None => out.string(Fields(&self.public).string().ok()?),
+        }
+        match &self.private {
+            Private::Edwards(name, seed) => {
+                let public = name.public(seed);
+                out.string(&public);
+                out.number((seed.len() + public.len()) as u32);
+                out.extend(seed);
+                out.extend(public);
+            }
+            Private::Curve(_, own) => {
+                if certificate.is_none() {
+                    let mut public = Fields(&self.public);
+                    public.string().ok()?;
+                    out.extend(public.0);
+                }
+                let mut secret = own.secret();
+                out.integer(&secret);
+                bu_sys::wipe(&mut secret);
+            }
+            Private::Rsa(own) => {
+                let parts = own.parts()?;
+                if certificate.is_none() {
+                    out.integer(parts.n);
+                    out.integer(&parts.e.to_be_bytes());
+                }
+                [parts.d, parts.inverse, parts.p, parts.q]
+                    .iter()
+                    .for_each(|part| out.integer(part));
+            }
+        }
+        Some(out)
+    }
+    /// What the file of the key says beside it. PEM has no place for that.
+    pub fn comment(&self) -> Option<&[u8]> {
+        self.comment.as_deref()
+    }
+    pub fn private(&self) -> &Private {
+        &self.private
     }
     /// The public key, in the form of SSH.
     pub fn public(&self) -> &[u8] {
@@ -128,56 +232,62 @@ impl Key {
                 self.private.sign(Algorithm::Pkcs1(bits), message)?
             }
         };
-        let own = own.ok_or_else(|| std::io::Error::other("the key cannot sign"))?;
+        let own = own.ok_or_else(|| io::Error::other("the key cannot sign"))?;
         let mut out = Vec::new();
         out.string(algorithm.as_bytes());
         out.string(&own);
         Ok(out)
     }
 }
-/// A private key after its name, or None for a kind that is unknown here. A key on a curve has
-/// copies of the public half, which are to be the same as in `public`.
-fn secret(fields: &mut Fields, public: &[u8]) -> Result<Option<Private>> {
-    let name = fields.string()?;
-    let kind = Kind::named(name);
-    let same = |own: &[u8]| match public.ends_with(own) {
-        true => Ok(()),
-        false => Err(super::Error::Wrong("another public key")),
-    };
-    Ok(match kind {
-        None => None,
-        Some(Kind::Ed25519) => {
-            same(fields.string()?)?;
+/// A private key after its name, and its copy of the public half, or None for a key that is of no
+/// use. `within` is the public key of a certificate, which has what is left out here then.
+fn secret<'a>(
+    fields: &mut Fields<'a>,
+    kind: Kind,
+    within: Option<&[u8]>,
+) -> Result<Option<(Private, &'a [u8])>> {
+    let Some((curve, _)) = kind.curve() else {
+        if kind == Kind::Ed25519 {
+            let half = fields.string()?;
             let both = fields.string()?;
             let (seed, own) = both.split_at_checked(32).ok_or(super::Error::SHORT)?;
-            same(own)?;
-            Some(Private::Edwards(edwards::Name::Ed25519, seed.to_vec()))
-        }
-        Some(Kind::Rsa) => {
-            let (n, e, d) = (fields.integer()?, fields.integer()?, fields.integer()?);
-            let small = e.iter().try_fold(0u32, |all, b| {
-                all.checked_mul(256).map(|all| all | u32::from(*b))
-            });
-            let mut own = small.and_then(|e| rsa::Private::new(n, e, d));
-            if let [Ok(inverse), Ok(p), Ok(q)] = std::array::from_fn(|_| fields.integer()) {
-                own = own.map(|own| own.with(p, q, inverse));
+            if own != half {
+                return Err(super::Error::Wrong("another public key"));
             }
-            own.map(Private::Rsa)
+            let private = Private::Edwards(edwards::Name::Ed25519, seed.to_vec());
+            return Ok(Some((private, half)));
         }
-        Some(kind) => {
-            let curve: Option<(ec::Name, usize)> = kind.curve();
+        let (n, e) = match within {
+            Some(public) => {
+                let mut public = Fields(public);
+                public.string()?;
+                let e = public.integer()?;
+                (public.integer()?, e)
+            }
+            None => (fields.integer()?, fields.integer()?),
+        };
+        let small = e.iter().try_fold(0u32, |all, b| {
+            all.checked_mul(256).map(|all| all | u32::from(*b))
+        });
+        let d = fields.integer()?;
+        let (inverse, p, q) = (fields.integer()?, fields.integer()?, fields.integer()?);
+        let own = small.and_then(|e| rsa::Private::new(n, e, d));
+        let own = own.map(|own| Private::Rsa(own.with(p, q, inverse)));
+        return Ok(own.map(|own| (own, &[][..])));
+    };
+    let half = match within {
+        Some(_) => &[],
+        None => {
             fields.string()?;
-            same(fields.string()?)?;
-            let digits = fields.integer()?;
-            curve.and_then(|(curve, _)| {
-                let missing = curve.size().saturating_sub(digits.len());
-                let mut scalar = [&vec![0; missing][..], digits].concat();
-                let own = curve.key(&scalar);
-                bu_sys::wipe(&mut scalar);
-                Some(Private::Curve(curve, own?))
-            })
+            fields.string()?
         }
-    })
+    };
+    let digits = fields.integer()?;
+    let missing = curve.size().saturating_sub(digits.len());
+    let mut scalar = [&vec![0; missing][..], digits].concat();
+    let own = curve.key(&scalar);
+    bu_sys::wipe(&mut scalar);
+    Ok(own.map(|own| (Private::Curve(curve, own), half)))
 }
 
 /// Base64 with its padding.
@@ -194,23 +304,77 @@ pub fn encode(bytes: &[u8]) -> Vec<u8> {
     }
     out
 }
+/// A hash that makes a fingerprint: its name, and its bits.
+#[derive(Clone, Copy)]
+pub struct Print(pub &'static str, usize);
+impl Print {
+    const ALL: [Self; 5] = [
+        Self("MD5", 128),
+        Self("SHA1", 160),
+        Self::USUAL,
+        Self("SHA384", 384),
+        Self("SHA512", 512),
+    ];
+    pub const USUAL: Self = Self("SHA256", 256);
+
+    /// The hash of this name, in any case.
+    pub fn named(name: &[u8]) -> Option<Self> {
+        let mut all = Self::ALL.into_iter();
+        all.find(|own| own.0.as_bytes().eq_ignore_ascii_case(name))
+    }
+    pub fn digest(self, key: &[u8]) -> Vec<u8> {
+        if self.1 == 128 {
+            let mut hash = bu_hash::new("md5", None).expect("it exists");
+            hash.update(key);
+            return hash.finish();
+        }
+        bu_cipher::hash(self.1, key)
+    }
+    pub fn text(self, key: &[u8]) -> String {
+        let digest = self.digest(key);
+        if self.1 == 128 {
+            let bytes: Vec<_> = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+            return format!("MD5:{}", bytes.join(":"));
+        }
+        let text = encode(&digest);
+        let text = String::from_utf8_lossy(&text);
+        format!("{}:{}", self.0, text.trim_end_matches('='))
+    }
+    /// The line about a key in the lists of ssh-keygen(1) and ssh-add(1). A certificate has the
+    /// fingerprint of its key.
+    pub fn line(self, key: &[u8], comment: &str) -> String {
+        let bare = bare(key);
+        let print = self.text(&bare);
+        format!("{} {print} {comment} ({})", bits(&bare), title(key))
+    }
+}
 /// A public key as the logs name it.
 pub fn fingerprint(key: &[u8]) -> String {
-    let text = encode(&bu_cipher::hash(256, key));
-    let text = String::from_utf8_lossy(&text);
-    format!("SHA256:{}", text.trim_end_matches('='))
+    Print::USUAL.text(key)
 }
-/// The same with the hash that older programs have.
-pub fn old_fingerprint(key: &[u8]) -> String {
-    let mut hash = bu_hash::new("md5", None).expect("it exists");
-    hash.update(key);
-    let bytes = hash.finish().into_iter();
-    let bytes: Vec<_> = bytes.map(|byte| format!("{byte:02x}")).collect();
-    format!("MD5:{}", bytes.join(":"))
+/// The key that a certificate is for, or the key itself.
+pub fn bare(key: &[u8]) -> Vec<u8> {
+    Certificate::read(key).map_or_else(|_| key.to_vec(), |own| own.key)
+}
+/// The size of a public key, by which people know how strong it is.
+pub fn bits(key: &[u8]) -> usize {
+    match kind(key) {
+        Some(Kind::P384) => 384,
+        Some(Kind::P521) => 521,
+        Some(Kind::Rsa) => rsa_bits(key).unwrap_or(0),
+        _ => 256,
+    }
 }
 /// What the messages of ssh(1) and sshd(8) call a kind of key.
 pub fn title(key: &[u8]) -> &'static str {
     let name = Fields(key).string().unwrap_or_default();
+    // An agent of others can have keys that are in hardware.
+    if name.starts_with(b"sk-") {
+        return match name.starts_with(b"sk-ssh-ed25519") {
+            true => "ED25519-SK",
+            false => "ECDSA-SK",
+        };
+    }
     match (
         Kind::named(certificate::plain(name)),
         name.ends_with(MARK.as_bytes()),
@@ -232,13 +396,22 @@ pub fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
 /// The public key of a line, as it is in a `.pub` file: the kind, the key in base64,
 /// and a comment.
 pub fn line(text: &[u8]) -> Option<Vec<u8>> {
-    let mut words = text
-        .split(u8::is_ascii_whitespace)
-        .filter(|word| !word.is_empty());
-    let name = words.next()?;
-    let key = pem::decode(words.next()?)?;
+    entry(text).map(|(key, _)| key)
+}
+/// The same with the comment, if there is one.
+pub fn entry(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
+    let word = |text: &'_ [u8]| {
+        let text = text.trim_ascii_start();
+        let end = text.iter().position(u8::is_ascii_whitespace);
+        end.unwrap_or(text.len())
+    };
+    let text = text.trim_ascii_start();
+    let (name, rest) = text.split_at(word(text));
+    let rest = rest.trim_ascii_start();
+    let (digits, comment) = rest.split_at(word(rest));
+    let key = pem::decode(digits)?;
     let same = Fields(&key).string().is_ok_and(|own| own == name);
-    same.then_some(key)
+    same.then_some((key, comment.trim_ascii_start()))
 }
 /// Whether a public key is of a kind that has signatures here. A certificate is
 /// not.

@@ -9,7 +9,7 @@ use crate::{
     forward::{Terms, TO_TCP, TO_UNIX},
     options::Plan,
     reach::Peer,
-    share::{greeted, question, unpacked, DENIED},
+    share::{self, greeted, question, unpacked, DENIED},
     trust::{Book, Trusted},
 };
 use bu_ssh::{
@@ -115,7 +115,7 @@ impl<'a> Client<'a> {
     /// Let those in who want to share the connection.
     pub(super) fn admit(&mut self) {
         let Some(door) = &self.door else { return };
-        let Ok(next) = door.next() else { return };
+        let Ok(next) = share::next(door) else { return };
         let Some(pipe) = next else {
             log::error("Another user wants to share the connection, and may not");
             return;

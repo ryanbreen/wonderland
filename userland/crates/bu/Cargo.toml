@@ -477,6 +477,9 @@ sadc = { path = "../../sadc" }
 sadf = { path = "../../sadf" }
 sar = { path = "../../sar" }
 ssh = { path = "../../ssh" }
+ssh-add = { path = "../../ssh-add" }
+ssh-agent = { path = "../../ssh-agent" }
+ssh-keygen = { path = "../../ssh-keygen" }
 sshd = { path = "../../sshd" }
 telnetd = { path = "../../telnetd" }
 wdctl = { path = "../../wdctl" }

@@ -1,0 +1,47 @@
+{
+  "format": 1,
+  "program": "ssh-agent",
+  "binary": "ssh-agent",
+  "cases": [
+    {
+      "id": "keys",
+      "argv": [
+        "-a",
+        "./s",
+        "/bin/sh",
+        "-c",
+        "ssh-add -q ed rsa; ssh-add -l; ssh-add -L; ssh-add -T ed.pub rsa.pub ec.pub; echo \"= $?\"; ssh-add -d rsa; ssh-add -D; ssh-add -l; echo \"= $?\"; exit 7"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "remove",
+      "argv": [
+        "-a",
+        "./s",
+        "/bin/sh",
+        "-c",
+        "for how in '-d ed.pub' '-dC ed' '-dC ed-cert.pub' '-dk ed-cert.pub' '-dC rsa' '-dk ed'; do ssh-add -q -D; ssh-add -q ed rsa; ssh-add $how; echo \"$how = $?\"; ssh-add -l; done; ssh-add -q -D; ssh-add -q ed rsa; ssh-add -dk - < ed-cert.pub; echo \"= $?\"; ssh-add -dC - < ed.pub; echo \"= $?\"; ssh-add -dC - < ed-cert.pub; echo \"= $?\"; ssh-add -l"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "kill-none",
+      "argv": [
+        "-k"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-command",
+      "argv": [
+        "-a",
+        "./s",
+        "./absent"
+      ],
+      "source": "gnu"
+    }
+  ]
+}

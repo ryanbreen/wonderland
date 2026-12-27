@@ -1,0 +1,30 @@
+print	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+print-md5	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+print-certificate	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+print-babble	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+public	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+public-locked	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+export-pem	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+export-pkcs8	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+import	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+import-pem	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+import-pkcs8	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+find	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+find-print	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+find-pattern	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+find-port	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+find-none	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+remove	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+remove-broken	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+records	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+records-generic	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+kept	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+comment	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+password	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen	openssh-client 1:10.0p1-7+deb13u4
+wrong-password	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen -y -P guess -f pem	openssh-client 1:10.0p1-7+deb13u4; manual: bcapture reserves statuses above 123 (status 255); run in Debian 13 as 65534 in the staged fixture; its stdout, stderr, and status match the golden
+open-to-others	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen -y -f open	openssh-client 1:10.0p1-7+deb13u4; manual: bcapture reserves statuses above 123 (status 255); run in Debian 13 as 65534 in the staged fixture; its stdout, stderr, and status match the golden
+no-key	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen -l -f known.old	openssh-client 1:10.0p1-7+deb13u4; manual: bcapture reserves statuses above 123 (status 255); run in Debian 13 as 65534 in the staged fixture; its stdout, stderr, and status match the golden
+bad-type	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen -t dsa -f new	openssh-client 1:10.0p1-7+deb13u4; manual: bcapture reserves statuses above 123 (status 255); run in Debian 13 as 65534 in the staged fixture; its stdout, stderr, and status match the golden
+short	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen -t rsa -b 1023 -f new	openssh-client 1:10.0p1-7+deb13u4; manual: bcapture reserves statuses above 123 (status 255); run in Debian 13 as 65534 in the staged fixture; its stdout, stderr, and status match the golden
+no-answer	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 SSH_ASKPASS=/nowhere/ask SSH_ASKPASS_REQUIRE=force ssh-keygen -p -f ed	openssh-client 1:10.0p1-7+deb13u4; manual: the reference takes the failed questions for an empty passphrase, saves the key without a lock, and ends with 0
+comment-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ssh-keygen -y -f lines	openssh-client 1:10.0p1-7+deb13u4; manual: the reference prints the comment's second line as it is, which could be another key in authorized_keys

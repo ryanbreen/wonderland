@@ -24,7 +24,7 @@ ssh \- log in on another computer, and run commands there
 .RB [ \-S " PATH" ]
 .RB [ \-W " HOST:PORT" ]
 [USER@]HOST [COMMAND [ARGUMENT...]]
-.PP
+.br
 .B ssh \-Q
 KIND
 .SH DESCRIPTION
@@ -55,7 +55,7 @@ StrictHostKeyChecking, which says what happens without a question.
 ssh tries what the server allows, in this order: keys, questions of the server (keyboard-interactive), and a
 password.
 .PP
-The keys are those of your agent, when SSH_AUTH_SOCK names one, and the files ~/.ssh/id_rsa, ~/.ssh/id_ecdsa, and
+The keys are those of your agent (see ssh\-agent(1)), when SSH_AUTH_SOCK names one, and the files ~/.ssh/id_rsa, ~/.ssh/id_ecdsa, and
 ~/.ssh/id_ed25519, or those that \-i and IdentityFile name. A file has to be yours alone: when others can
 read it, it is not used. A certificate for a key is in the file with the same name and \-cert.pub at its end.
 .PP
@@ -199,7 +199,7 @@ Log in as USER.
 .TP
 .B \-M
 Let others share this connection, by the socket of \-S or ControlPath. With \-MM, the program of SSH_ASKPASS asks you about each
-session, each forwarding, and \-O stop and exit. As in the original, \-O cancel ends a forwarding without a question.
+session, each forwarding, and \-O stop and exit. Without DISPLAY and without force in SSH_ASKPASS_REQUIRE, the answer is no. As in the original, \-O cancel ends a forwarding without a question.
 .TP
 .BI \-m " MACS"
 The message authentication codes to offer, with commas between them.
@@ -280,7 +280,7 @@ Show a summary of the options.
 ssh asks for the passphrase of a key only when the server accepts that key, and up to NumberOfPasswordPrompts times. BatchMode
 never asks. Then the next key has its turn.
 .PP
-A key that begins with BEGIN OPENSSH PRIVATE KEY, as ssh\-keygen writes it, needs one more program: bcrypt\-pbkdf, from
+A key that begins with BEGIN OPENSSH PRIVATE KEY, as ssh\-keygen(1) writes it, needs one more program: bcrypt\-pbkdf, from
 https://github.com/ryanbreen/bcrypt\-pbkdf. It makes the secret that opens the key out of the passphrase. ssh looks for it in the folders of
 PATH. It passes over a folder that is not named from / on, and a program that someone other than you and root owns or can replace. When
 there is none, ssh says so and goes on with the next key. Keys without a passphrase, keys in PEM and PKCS#8 with one, the agent, and
@@ -294,8 +294,8 @@ then shows which one it was.
 The socket of the agent.
 .TP
 .BR SSH_ASKPASS ", " SSH_ASKPASS_REQUIRE
-A program that asks for passwords, and when it does: never, prefer, or force. Without the second one, it asks when
-there is no terminal and DISPLAY has a value.
+A program that asks for passwords, which is /usr/bin/ssh\-askpass otherwise, and when it does: never, prefer, or force. Without the
+second one, it asks when there is no terminal and DISPLAY or WAYLAND_DISPLAY has a value.
 .TP
 .B TERM
 The type of the terminal. The server gets it.
@@ -431,8 +431,8 @@ about its host again.
 .IP \(bu 2
 The other program writes a new file, as
 .B ssh\-keygen \-R
-does. A line that ssh adds in the meantime can be lost, and ssh asks about the host again.
+of OpenSSH does. A line that ssh adds in the meantime can be lost, and ssh asks about the host again.
 .SH SECURITY
 This client has had no outside audit. Do not rely on it to protect secrets.
 .SH SEE ALSO
-curl(1), ftp(1), telnet(1), ssh_config(5), sshd(8)
+curl(1), ftp(1), ssh\-add(1), ssh\-agent(1), ssh\-keygen(1), telnet(1), ssh_config(5), sshd(8)

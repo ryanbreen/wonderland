@@ -2,7 +2,7 @@
 //! A.1.2), and what they sign.
 use super::{
     der::{self, Der},
-    ec, edwards, hash, hmac, locked,
+    ec, edwards, fresh, hash, hmac, locked,
     pem::{decode, texts},
     random, rsa,
     signature::{pkcs1, pss, Algorithm, Key},
@@ -25,8 +25,8 @@ impl Drop for Private {
 }
 
 /// The object identifiers of a key on a curve and of one for RSA (RFC 3279 section 2.3).
-pub(crate) const EC: &[u8] = b"\x2a\x86\x48\xce\x3d\x02\x01";
-pub(crate) const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01";
+pub const EC: &[u8] = b"\x2a\x86\x48\xce\x3d\x02\x01";
+pub const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01";
 
 /// Why a file gives no key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +128,27 @@ impl Private {
             raw
         };
         raw.and_then(|raw| Self::der(&raw)).ok_or(Unread::Form)
+    }
+    /// The key as RSAPrivateKey (RFC 8017 appendix A.1.2) or ECPrivateKey (RFC 5915 section 3),
+    /// with the label that PEM has for it. None for a key that has no such form, or whose primes
+    /// are unknown.
+    pub fn older(&self) -> Option<(&'static str, Vec<u8>)> {
+        match self {
+            Self::Curve(name, key) => Some(("EC PRIVATE KEY", fresh::sec1(*name, &**key, true))),
+            Self::Rsa(key) => Some(("RSA PRIVATE KEY", fresh::Rsa::of(key)?.der())),
+            Self::Edwards(..) => None,
+        }
+    }
+    /// The key as PrivateKeyInfo (RFC 5958 section 2).
+    pub fn info(&self) -> Option<Vec<u8>> {
+        Some(match self {
+            Self::Curve(name, key) => fresh::curve_info(*name, &**key),
+            Self::Rsa(key) => fresh::Rsa::of(key)?.info(),
+            Self::Edwards(name, seed) => {
+                let own = der::value(4, seed);
+                fresh::info(&[&der::value(6, name.oid())], &own)
+            }
+        })
     }
     /// The public key as SubjectPublicKeyInfo (RFC 5280 section 4.1).
     pub fn public(&self) -> Vec<u8> {

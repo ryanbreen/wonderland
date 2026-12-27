@@ -2,15 +2,12 @@
 #![forbid(unsafe_code)]
 
 mod ahead;
-mod ask;
 mod channel;
 mod client;
 mod config;
-mod derive;
 mod escape;
 mod forward;
 mod keywords;
-mod log;
 mod login;
 mod options;
 mod place;
@@ -24,7 +21,7 @@ mod tokens;
 mod trust;
 mod veil;
 
-use bu_ssh::{config::shown, Error, Greeted, Offer};
+use bu_ssh::{ask, config::shown, log, Error, Greeted, Offer};
 use client::Client;
 use options::{Exit, Plan, Request};
 use reach::{Peer, Reached};

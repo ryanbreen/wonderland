@@ -463,6 +463,9 @@ sort = { path = "../../sort" }
 split = { path = "../../split" }
 ss = { path = "../../ss" }
 ssh = { path = "../../ssh" }
+ssh-add = { path = "../../ssh-add" }
+ssh-agent = { path = "../../ssh-agent" }
+ssh-keygen = { path = "../../ssh-keygen" }
 sshd = { path = "../../sshd" }
 start-stop-daemon = { path = "../../start-stop-daemon" }
 stat = { path = "../../stat" }

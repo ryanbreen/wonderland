@@ -13,6 +13,7 @@ use crate::{
 };
 use bu_ssh::{
     config::shown,
+    door::{is_own, number_of, Door},
     number::{GLOBAL, GLOBAL_NO, GLOBAL_YES},
     wire::{Fields, Put},
     Error, Line, Link, Result, Stream,
@@ -23,12 +24,9 @@ use std::{
     io::{self, ErrorKind, Read, Write},
     os::{
         fd::{AsFd, BorrowedFd},
-        unix::{
-            fs::{FileTypeExt, MetadataExt},
-            net::{UnixListener, UnixStream},
-        },
+        unix::net::UnixStream,
     },
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 /// What both sides say first. The master adds the number of its process.
@@ -268,118 +266,56 @@ impl Road {
     }
 }
 
-/// The socket at which a master listens. It goes away with this.
-pub struct Door {
-    socket: UnixListener,
-    path: PathBuf,
-    /// Its device and its number there, by which it is known again.
-    own: Option<(u64, u64)>,
-}
-fn number_of(path: &Path) -> Option<(u64, u64)> {
-    let status = path.symlink_metadata().ok()?;
-    let socket = status.file_type().is_socket();
-    socket.then(|| (status.dev(), status.ino()))
-}
-impl Door {
-    /// Listen at the path of the settings, if this ssh is to be a master. Nobody but the user can
-    /// connect.
-    pub fn open(plan: &Plan) -> std::result::Result<Option<Self>, Exit> {
-        let settings = &plan.settings;
-        let Some(path) = settings.some("controlpath") else {
-            return Ok(None);
-        };
-        if settings.word("controlmaster") == b"false" {
-            return Ok(None);
-        }
-        let path = Path::new(bu_sys::os_str(path));
-        let exists = || {
-            let path = path.display();
-            log::error(&format!(
-                "ControlSocket {path} already exists, disabling multiplexing"
-            ));
-        };
-        if path.symlink_metadata().is_ok() {
+/// Listen at the path of the settings, if this ssh is to be a master. Nobody but the user can
+/// connect.
+pub fn open(plan: &Plan) -> std::result::Result<Option<Door>, Exit> {
+    let settings = &plan.settings;
+    let Some(path) = settings.some("controlpath") else {
+        return Ok(None);
+    };
+    if settings.word("controlmaster") == b"false" {
+        return Ok(None);
+    }
+    let path = Path::new(bu_sys::os_str(path));
+    let exists = || {
+        let path = path.display();
+        log::error(&format!(
+            "ControlSocket {path} already exists, disabling multiplexing"
+        ));
+    };
+    if path.symlink_metadata().is_ok() {
+        exists();
+        return Ok(None);
+    }
+    match Door::listen(path) {
+        Ok(door) => Ok(Some(door)),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
             exists();
-            return Ok(None);
+            Ok(None)
         }
-        match Self::listen(path) {
-            Ok(door) => Ok(Some(door)),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                exists();
-                Ok(None)
-            }
-            Err(error) => {
-                let path = path.display();
-                log::error(&match error.kind() {
-                    ErrorKind::InvalidInput => {
-                        format!("unix_listener: path \"{path}\" too long for Unix domain socket")
-                    }
-                    _ => format!(
-                        "unix_listener: cannot bind to path {path}: {}",
-                        error_text(&error)
-                    ),
-                });
-                Err(Exit(255))
-            }
-        }
-    }
-    /// The socket gets its name when it already listens. Another ssh would take one that does
-    /// not for a leftover.
-    fn listen(path: &Path) -> io::Result<Self> {
-        let own = socket::create_local()?;
-        let mut first = path.as_os_str().to_owned();
-        let random = u64::from_ne_bytes(bu_cipher::random()?);
-        first.push(format!(".{random:016x}"));
-        let first = PathBuf::from(first);
-        let before = bu_sys::replace_umask(0o177);
-        let made = socket::bind_local(own.as_fd(), &first);
-        bu_sys::replace_umask(before);
-        made?;
-        let named = socket::set_listening(own.as_fd(), 128).and_then(|()| {
-            // Unlike a new name, a second one never takes the place of a file.
-            fs::hard_link(&first, path)
-        });
-        let _ = fs::remove_file(&first);
-        named?;
-        let socket = UnixListener::from(own);
-        socket.set_nonblocking(true)?;
-        Ok(Self {
-            socket,
-            path: path.to_owned(),
-            own: number_of(path),
-        })
-    }
-    /// The next process that wants to share the connection. One of another user cannot.
-    pub fn next(&self) -> io::Result<Option<Pipe>> {
-        let (socket, _) = self.socket.accept()?;
-        if !is_own(&socket) {
-            return Ok(None);
-        }
-        let mut pipe = Pipe::new(socket)?;
-        pipe.greet();
-        Ok(Some(pipe))
-    }
-    /// The socket belongs to another process of ours.
-    pub fn forget(&mut self) {
-        self.own = None;
-    }
-}
-impl AsFd for Door {
-    fn as_fd(&self) -> BorrowedFd<'_> {
-        self.socket.as_fd()
-    }
-}
-impl Drop for Door {
-    fn drop(&mut self) {
-        if self.own.is_some() && number_of(&self.path) == self.own {
-            let _ = fs::remove_file(&self.path);
+        Err(error) => {
+            let path = path.display();
+            log::error(&match error.kind() {
+                ErrorKind::InvalidInput => {
+                    format!("unix_listener: path \"{path}\" too long for Unix domain socket")
+                }
+                _ => format!(
+                    "unix_listener: cannot bind to path {path}: {}",
+                    error_text(&error)
+                ),
+            });
+            Err(Exit(255))
         }
     }
 }
-/// Whether the user, or root, is at the other end.
-fn is_own(socket: &UnixStream) -> bool {
-    let user = socket::peer_user(socket.as_fd());
-    user.is_ok_and(|user| [0, bu_sys::user_ids().0].contains(&user))
+/// The next process that wants to share the connection. One of another user cannot.
+pub fn next(door: &Door) -> io::Result<Option<Pipe>> {
+    let Some(socket) = door.next()? else {
+        return Ok(None);
+    };
+    let mut pipe = Pipe::new(socket)?;
+    pipe.greet();
+    Ok(Some(pipe))
 }
 
 /// What a process that wants to share a connection has got.
@@ -680,7 +616,7 @@ fn a_door_is_for_its_owner_and_goes_with_it() {
     let second = Door::listen(&path).err().unwrap();
     assert_eq!(second.kind(), ErrorKind::AlreadyExists);
     let mut other = Pipe::new(UnixStream::connect(&path).unwrap()).unwrap();
-    let mut own = door.next().unwrap().unwrap();
+    let mut own = next(&door).unwrap().unwrap();
     own.push().unwrap();
     assert_eq!(greeted(&other.recv().unwrap()), Some(std::process::id()));
     drop(door);

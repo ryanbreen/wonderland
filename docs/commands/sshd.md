@@ -163,6 +163,6 @@ The ssh of OpenSSH hides the rhythm of your typing with a server that offers a m
 
 ## Related
 
-[ssh(1)](ssh.md), [login(1)](login.md), sftp(1), [sshd\_config(5)](sshd_config.5.md), utmp(5)
+[ssh(1)](ssh.md), [ssh-keygen(1)](ssh-keygen.md), [login(1)](login.md), sftp(1), [sshd\_config(5)](sshd_config.5.md), utmp(5)
 
 [Manual page](../../userland/man/pages/man8/sshd.8) · [All commands](README.md)

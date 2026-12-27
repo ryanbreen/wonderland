@@ -292,8 +292,10 @@ of the families can and ipx.
 Stanzas with them are read, so other interfaces of the same file work.
 On Breenix, the methods of inet can set addresses, default routes, the MTU, and
 DHCP without options, and their other commands fail with a message. Those of inet6
-set addresses and routes. They always take what routers advertise too, since the
-kernel has no setting against it.
+set addresses and routes, and take what routers advertise unless accept_ra is 0. An
+older Breenix has no such setting, and always takes it. The kernel asks a DHCPv6 server
+for an address, or for other settings, when a router says so, and the method and the
+option dhcp of inet6 add nothing to that.
 .SH EXAMPLE
 One interface has a fixed address for IPv4 and one for IPv6. A VLAN on it asks for its own. More files are read from a directory.
 .EX
