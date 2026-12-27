@@ -4,6 +4,7 @@
 #[derive(Default)]
 pub struct Shares {
     parts: Vec<(u32, Vec<u8>)>,
+    total: u32,
 }
 const ALL: u32 = 10_000;
 
@@ -21,24 +22,29 @@ fn share(word: &[u8]) -> Option<u32> {
 impl Shares {
     /// Put one more behind the others. A star is for all that is left.
     pub fn add(&mut self, word: &[u8], value: Vec<u8>) -> Result<(), String> {
-        let end = self.parts.last().map_or(0, |part| part.0);
-        let size = match word {
-            b"*" => ALL - end,
-            word => share(word).filter(|size| *size > 0).ok_or_else(|| {
-                let word = String::from_utf8_lossy(word);
-                format!("invalid percent value \"{word}\"")
-            })?,
-        };
-        let end = end.saturating_add(size);
-        if end > ALL {
-            return Err("percent total is greater than 100%".into());
+        if word == b"*" {
+            self.total = self.total.max(ALL);
+            self.parts.push((self.total, value));
+            return Ok(());
         }
-        self.parts.push((end, value));
+        let size = share(word).filter(|size| *size > 0).ok_or_else(|| {
+            let word = String::from_utf8_lossy(word);
+            format!("invalid percent value \"{word}\"")
+        })?;
+        self.total = self.total.saturating_add(size);
+        self.parts.push((self.total, value));
         Ok(())
+    }
+    /// Look at all of them together.
+    pub fn check(&self) -> Result<(), String> {
+        match self.total > ALL {
+            true => Err("percent total is greater than 100%".into()),
+            false => Ok(()),
+        }
     }
     /// The value for a key, or nothing for those that are left over.
     pub fn of(&self, key: &[u8]) -> Vec<u8> {
-        let place = (crate::upstream::mixed(&[key]) >> 32) * u64::from(ALL) >> 32;
+        let place = ((crate::upstream::mixed(&[key]) >> 32) * u64::from(ALL)) >> 32;
         let mut parts = self.parts.iter();
         let own = parts.find(|(end, _)| place < u64::from(*end));
         own.map_or(Vec::new(), |(_, value)| value.clone())
@@ -61,7 +67,6 @@ fn shares_of_clients() {
     let mut shares = Shares::default();
     shares.add(b"10%", b"a".to_vec()).unwrap();
     shares.add(b"0.5%", b"b".to_vec()).unwrap();
-    assert!(shares.add(b"90%", Vec::new()).is_err());
     shares.add(b"60%", b"c".to_vec()).unwrap();
     // Neighbors among addresses are as good as any others.
     let keys = (0..40_000u32).map(|number| number.to_be_bytes());

@@ -244,7 +244,8 @@ their own right:
   ranges, compression, listings, passwords, rules by address, limits on the requests and
   connections of each client, and logs in formats of your own. It stands in front of other
   servers, plain or with TLS, with groups that share the load, buffers, WebSocket, and a cache,
-  looks their names up while it runs, and knows the client behind a load balancer. No
+  looks their names up while it runs, and knows the client behind a load balancer, by a field
+  or by the PROXY protocol. No
   connection is refused while a new configuration or certificate takes over, and a wrong one
   changes nothing.
 - **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from

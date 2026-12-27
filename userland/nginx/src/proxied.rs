@@ -246,7 +246,7 @@ fn headers_that_come_in_parts_or_are_wrong() {
     assert_eq!(origin.fact(Fact::Kind(1)), Ok(Some(b"x".to_vec())));
     assert_eq!(origin.fact(Fact::Verified), Ok(None));
 
-    let longest = |size| [b"PROXY UNKNOWN", &vec![b'x'; size - 15][..], b"\r\n"].concat();
+    let longest = |size: usize| [b"PROXY UNKNOWN", &vec![b'x'; size - 15][..], b"\r\n"].concat();
     assert_eq!(read(&longest(107)), Start::Whole(107, None));
     for wrong in [
         &b"GET"[..],

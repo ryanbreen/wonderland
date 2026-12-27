@@ -4,7 +4,7 @@
 //! that takes a while to read. And a worker that is killed. And two requests to another server
 //! that no shell sends: one that becomes a conversation, and one whose body stops for a moment
 //! when exactly the buffer is full. And requests that could reach such a server as two, or
-//! without their body. And name servers that do not answer or cannot be asked, and names that
+//! without their body. And one whose large body goes to two servers. And name servers that do not answer or cannot be asked, and names that
 //! would add a line to a request. And clients that leave while a server answers, or that ask for
 //! something else while a copy of their request is on its way.
 use bu_tls::{
@@ -633,6 +633,70 @@ fn a_server_behind_gets_requests_whole() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// The system sends a body from its file to one server that leaves in the middle of it, and then
+/// to the next one from its beginning.
+#[test]
+fn an_upload_in_a_file_is_whole_for_the_second_server() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-upload-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let servers = [0; 2].map(|_| TcpListener::bind("127.0.0.1:0").unwrap());
+    let [first, second] = [0, 1].map(|at: usize| servers[at].local_addr().unwrap());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_max_body_size 0; client_body_temp_path bodies; proxy_temp_path answers;
+        sendfile on; upstream two {{ server {first}; server {second} backup; }}
+        server {{ listen 127.0.0.1:{port}; location / {{ proxy_pass http://two; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let body: Vec<u8> = (0..1_000_000u32).flat_map(u32::to_le_bytes).collect();
+    let [one, two] = servers;
+    std::thread::spawn(move || {
+        let (mut client, _) = one.accept().unwrap();
+        client.read_exact(&mut [0; 100_000]).unwrap();
+    });
+    let size = body.len();
+    let taken = std::thread::spawn(move || {
+        let (mut client, _) = two.accept().unwrap();
+        let mut got = Vec::new();
+        let mut room = [0; 1 << 16];
+        let end = |got: &[u8]| got.windows(4).position(|part| part == b"\r\n\r\n");
+        let mut head = None;
+        while head.is_none_or(|head| got.len() < head + size) {
+            match client.read(&mut room).unwrap() {
+                0 => break,
+                count => got.extend(&room[..count]),
+            }
+            head = head.or_else(|| Some(end(&got)? + 4));
+        }
+        client
+            .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+            .unwrap();
+        got.split_off(head.unwrap())
+    });
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    write!(
+        client,
+        "PUT / HTTP/1.1\r\nHost: a\r\nContent-Length: {size}\r\n\r\n"
+    )
+    .unwrap();
+    client.write_all(&body).unwrap();
+    let mut answer = [0; 13];
+    client.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"HTTP/1.1 204 ");
+    assert!(taken.join().unwrap() == body, "another body");
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// A connection to a server that nobody checked, or its session, is not for a location that wants
 /// the server checked. The original shares both. And a session with one certificate of this side
 /// is not for the next one in the same file.
@@ -856,6 +920,7 @@ fn a_server_behind_a_name_gets_its_own_requests() {
         resolver 255.255.255.255 {names_at} ipv6=off valid=1ms; resolver_timeout 3s;
         client_body_temp_path bodies; proxy_temp_path answers; sub_filter one three;
         server {{ listen 127.0.0.1:{port}; location = /page {{ return 200 page; }}
+        location = /part {{ error_page 404 =200 /to/a/; return 404; }}
         location ~ ^/to/([^/]+)/ {{ proxy_pass http://$1.test:{to}/; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
@@ -911,6 +976,11 @@ fn a_server_behind_a_name_gets_its_own_requests() {
             .all(|(head, host)| head.contains(host)),
         "{heads:?}"
     );
+    drop(heads);
+    // With another code it still is a part, whose bytes the other server has counted.
+    let answer = ask_for(port, "/part", "").unwrap();
+    assert!(answer.contains(" 200 "), "{answer}");
+    assert!(answer.ends_with("\r\n\r\none"), "{answer}");
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

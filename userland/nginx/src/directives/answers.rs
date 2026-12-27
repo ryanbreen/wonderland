@@ -50,6 +50,7 @@ pub fn split_clients(reader: &mut Reader<'_>, source: &mut Source, words: Words<
             _ => Err("invalid number of the split_clients parameters".into()),
         }
     })?;
+    shares.check()?;
     let number = reader.maps.len();
     reader.names.define(&name, value::Source::Map(number))?;
     reader.maps.push(Lookup::Split(of, shares));
