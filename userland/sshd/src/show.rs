@@ -69,6 +69,8 @@ pub fn text(settings: &Settings, to: Option<&Connection>) -> Vec<u8> {
                     line(&[usual]);
                 }
             }
+            // The line gets a warning, and still counts for the questions of a login.
+            "usepam" if config.asks_for_pam() => line(&[b"yes"]),
             _ if usual.is_empty() => {}
             "persourcepenalties" => match crate::penalty::settings(config) {
                 Some(all) => {

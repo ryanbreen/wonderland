@@ -13,7 +13,7 @@ Nobody outside the project has audited it. Until someone has:
 
 ## Password hashes
 
-`su`, `sudo`, `login`, `passwd`, and the other commands that check a typed password use our
+`su`, `sudo`, `login`, `sshd`, `passwd`, and the other commands that check a typed password use our
 own code for SHA-256 and SHA-512 hashes. On Linux, a build that is not static asks the
 system's libcrypt about every other method, such as Debian's yescrypt. It loads that library
 by name, from the directories of the system's dynamic linker, and never while

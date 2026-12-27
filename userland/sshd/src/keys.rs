@@ -1,20 +1,25 @@
 //! Host key files: private keys without a password, in the format of OpenSSH or in PEM. A file
-//! has to be the server's alone, and both halves of its key have to belong together.
+//! has to be the server's alone, and both halves of its key have to belong together. With
+//! HostKeyAgent, an agent can have the private halves.
 use crate::{
     config::{Settings, Task},
     file::Config,
     log, Exit,
 };
+pub use bu_ssh::key::{fingerprint, title as kind};
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
-pub use bu_ssh::key::{encode, fingerprint, title as kind};
+pub use bu_ssh::key::encode;
 pub use bu_ssh::rsa_bits;
-use bu_ssh::{certificate::Certificate, config::shown, Shut};
+use bu_ssh::{
+    certificate::Certificate, config::shown, key::lines, log::debug, sealed, serve::Signer, Shut,
+};
 use std::{
     fs,
     io::Read,
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
+        net::UnixStream,
     },
     path::{Path, PathBuf},
     sync::Arc,
@@ -30,7 +35,7 @@ pub const DEFAULT_HOST_KEYS: [&str; 3] = [
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub struct Key {
     pub path: PathBuf,
-    pub key: Arc<bu_ssh::Key>,
+    pub key: Signer,
 }
 
 /// The keys that loaded.
@@ -42,33 +47,41 @@ pub struct Loaded {
     pub generate: bool,
 }
 
-/// The key in a file, whose text does not stay in memory. An error is what the log says of it.
-fn read(path: PathBuf, mut text: Vec<u8>, least: usize) -> Result<Key, PathBuf> {
+/// Why a file gives no key. The log has more about it, if there is more.
+enum Miss {
+    /// The key is there, and too short.
+    Short,
+    /// The private key cannot be read, and an agent can still have it.
+    Unread,
+}
+
+/// The key in a file, whose text does not stay in memory.
+fn read(path: PathBuf, mut text: Vec<u8>, least: usize) -> Result<Key, Miss> {
     let key = bu_ssh::Key::read(&text, None);
     bu_sys::wipe(&mut text);
     let why: &[u8] = match key {
         Ok(key) if rsa_bits(key.public()).is_some_and(|bits| bits < least) => {
-            let name = path.as_os_str().as_bytes();
-            log(
-                &[&[b"main: Host key ", name, b": Invalid key length"].concat()],
-                0,
-            );
-            return Err(path);
+            return Err(short(&path));
         }
         Ok(key) => {
-            let key = Arc::new(key);
+            let key = Signer::Own(Arc::new(key));
             return Ok(Key { path, key });
         }
         Err(Shut::Locked | Shut::Sealed) => b"incorrect passphrase supplied to decrypt private key",
         Err(Shut::Form | Shut::Kind) => b"invalid format",
     };
-    unable(&path, Some(why));
-    Err(path)
+    Err(unable(&path, why))
+}
+
+fn short(path: &Path) -> Miss {
+    let name = path.as_os_str().as_bytes();
+    log(&[&[b"main: Host key ", name, b": Invalid key length"].concat()], 0);
+    Miss::Short
 }
 
 /// The certificate of each key, from the files of HostCertificate. The log has those files that
 /// give none.
-pub fn certificates(config: &Config, keys: &[Arc<bu_ssh::Key>]) -> Vec<Option<Vec<u8>>> {
+pub fn certificates(config: &Config, keys: &[Signer]) -> Vec<Option<Vec<u8>>> {
     let mut found = vec![None; keys.len()];
     let files = config.every("hostcertificate", None).into_iter().flatten();
     for file in files.filter(|file| *file != b"none") {
@@ -106,15 +119,13 @@ pub fn absolute(path: &Path) -> PathBuf {
     }
 }
 
-fn unable(path: &Path, reason: Option<&[u8]>) {
+fn unable(path: &Path, reason: &[u8]) -> Miss {
     let name = path.as_os_str().as_bytes();
-    if let Some(reason) = reason {
-        log(
-            &[&[b"Unable to load host key \"", name, b"\": ", reason].concat()],
-            0,
-        );
-    }
-    log(&[&[b"Unable to load host key: ", name].concat()], 0);
+    log(
+        &[&[b"Unable to load host key \"", name, b"\": ", reason].concat()],
+        0,
+    );
+    Miss::Unread
 }
 
 /// Why a server refuses a key file it holds open, or the directory that
@@ -150,18 +161,16 @@ fn refusal(
 /// descriptor, so no other file can take its place between the two. The
 /// open does not wait, so a FIFO put in the key's place is refused as not a
 /// regular file rather than holding the server's start.
-fn load_serving(path: PathBuf, least: usize) -> Option<Key> {
+fn load_serving(path: PathBuf, least: usize) -> Result<Key, Miss> {
     let opened = fs::OpenOptions::new()
         .read(true)
         .custom_flags((bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32)
         .open(&path);
     let (Ok(mut file), Some(parent)) = (opened, path.parent()) else {
-        unable(&path, None);
-        return None;
+        return Err(Miss::Unread);
     };
     let (Ok(metadata), Ok(holder)) = (file.metadata(), fs::metadata(parent)) else {
-        unable(&path, None);
-        return None;
+        return Err(Miss::Unread);
     };
     let facts = |m: &fs::Metadata, kind: bool| (kind, m.uid(), m.mode());
     if let Some(reason) = refusal(
@@ -169,31 +178,28 @@ fn load_serving(path: PathBuf, least: usize) -> Option<Key> {
         facts(&holder, holder.is_dir()),
         bu_sys::user_ids().1,
     ) {
-        unable(&path, Some(reason));
-        return None;
+        return Err(unable(&path, reason));
     }
     // Room for the file at its checked size, so reading it does not grow
     // the buffer and leave an unwiped copy of the key behind.
     let size = usize::try_from(metadata.len()).unwrap_or(0);
     let mut text = Vec::with_capacity(size.saturating_add(1));
     if file.read_to_end(&mut text).is_err() {
-        unable(&path, None);
-        return None;
+        return Err(Miss::Unread);
     }
-    read(path, text, least).ok()
+    read(path, text, least)
 }
 
 /// Read one key file, reporting why it cannot serve as a host key. A server
 /// that is to use the key holds it to the default key's rules; -t reports
 /// what the reference reports.
-fn load(path: &Path, serving: bool, least: usize) -> Option<Key> {
+fn load(path: &Path, serving: bool, least: usize) -> Result<Key, Miss> {
     let path = absolute(path);
     if serving {
         return load_serving(path, least);
     }
     let Ok(metadata) = fs::metadata(&path) else {
-        unable(&path, None);
-        return None;
+        return Err(Miss::Unread);
     };
     if metadata.uid() == bu_sys::user_ids().1 && metadata.mode() & 0o077 != 0 {
         let border = [b'@'; 59];
@@ -214,14 +220,68 @@ fn load(path: &Path, serving: bool, least: usize) -> Option<Key> {
             ],
             0,
         );
-        unable(&path, Some(b"bad permissions"));
-        return None;
+        return Err(unable(&path, b"bad permissions"));
     }
     let Ok(text) = fs::read(&path) else {
-        unable(&path, None);
-        return None;
+        return Err(Miss::Unread);
     };
-    read(path, text, least).ok()
+    read(path, text, least)
+}
+
+/// The socket of HostKeyAgent, if an agent answers there. The log has why none does. The path is
+/// an absolute one, because each connection goes there again after the server left its folder. So
+/// it is that one which has to be short enough for a socket.
+fn agent(config: &Config) -> Option<Arc<PathBuf>> {
+    let named = config.given("hostkeyagent", None)?;
+    let socket = match named {
+        b"SSH_AUTH_SOCK" => std::env::var_os("SSH_AUTH_SOCK").unwrap_or_default(),
+        socket => bu_sys::os_str(socket).to_owned(),
+    };
+    let away = |name: &[u8], why: &str| {
+        log(&[format!("Could not connect to agent \"{}\": {why}", shown(name)).as_bytes()], 0);
+        None
+    };
+    if socket.is_empty() {
+        return away(named, "agent not present");
+    }
+    let socket = absolute(Path::new(&socket));
+    let name = socket.as_os_str().as_bytes();
+    match UnixStream::connect(&socket) {
+        // The system was not asked.
+        Err(error) if error.raw_os_error().is_none() => {
+            away(name, "the absolute path is too long for a socket")
+        }
+        Err(error) => away(name, &bu_diag::file_error(&error)),
+        Ok(_) => Some(Arc::new(socket)),
+    }
+}
+/// The public half of a key whose private half an agent has: in the file, which can be a public key
+/// or a private one with a passphrase, or in the file with `.pub` after its name.
+fn public(path: &Path) -> Option<Vec<u8>> {
+    let read = |path: &Path| half(path, |text| line(text).or_else(|| sealed::public(text)));
+    read(path).or_else(|| read(&beside(path)))
+}
+/// Whether the file has a public key, which everyone may read.
+fn is_public(path: &Path) -> bool {
+    half(path, line).is_some()
+}
+fn line(text: &[u8]) -> Option<Vec<u8>> {
+    lines(text).next().and_then(bu_ssh::key::line)
+}
+/// What `find` finds in a plain file, whose text does not stay in memory.
+fn half(path: &Path, find: impl Fn(&[u8]) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+    if !fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut text = fs::read(path).ok()?;
+    let found = find(&text);
+    bu_sys::wipe(&mut text);
+    found
+}
+fn beside(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".pub");
+    name.into()
 }
 
 pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
@@ -230,13 +290,41 @@ pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
     let generate = cfg!(target_os = "breenix") && named.is_none() && serving;
     let least = settings.config.values("requiredrsasize", None);
     let least = least.and_then(|v| std::str::from_utf8(&v[0]).ok()?.parse().ok());
-    let load = |path: &Path| load(path, serving, least.unwrap_or(0));
+    let least = least.unwrap_or(0);
+    let agent = agent(&settings.config);
+    let held = |path: &Path| {
+        let (agent, public) = (agent.clone()?, public(path)?);
+        if rsa_bits(&public).is_some_and(|bits| bits < least) {
+            return Some(Err(short(path)));
+        }
+        let (path, key) = (path.to_owned(), Signer::agent(agent, public)?);
+        Some(Ok(Key { path, key }))
+    };
+    // As in the original, a private key that the server can read needs no agent.
+    let load = |path: &Path| {
+        let own = match is_public(path) {
+            // The original says of one that others can read that this private key is unprotected.
+            true if agent.is_some() => Err(Miss::Unread),
+            true => Err(unable(&absolute(path), b"a public key needs a HostKeyAgent that answers")),
+            false => load(path, serving, least),
+        };
+        let found = match own {
+            Err(Miss::Unread) => held(path).unwrap_or(own),
+            own => own,
+        };
+        if let Err(Miss::Unread) = found {
+            let name = absolute(path);
+            log(&[&[b"Unable to load host key: ", name.as_os_str().as_bytes()].concat()], 0);
+        }
+        found.ok()
+    };
     let keys: Vec<Key> = match named {
         Some(named) => named.iter().filter_map(|path| load(path)).collect(),
         // One that was never made is no error while there is another.
         None => {
             let usual = DEFAULT_HOST_KEYS.iter().map(Path::new);
-            let made = usual.filter(|path| path.exists());
+            let there = |path: &&Path| path.exists() || agent.is_some() && beside(path).exists();
+            let made = usual.filter(there);
             // The server looks after the last one itself where it makes it.
             let own = made.filter(|path| !generate || !path.ends_with("ssh_host_ed25519_key"));
             own.filter_map(load).collect()
@@ -246,6 +334,14 @@ pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
     if !serving {
         let own: Vec<_> = keys.iter().map(|own| own.key.clone()).collect();
         certificates(&settings.config, &own);
+    }
+    for (at, own) in keys.iter().enumerate() {
+        let public = own.key.public();
+        debug(&format!(
+            "private host key #{at}: {} {}",
+            kind(public),
+            fingerprint(public)
+        ));
     }
     let loaded = Loaded { keys, generate };
     if loaded.keys.is_empty() && !generate {
@@ -308,6 +404,56 @@ pub(crate) mod tests {
         assert_eq!(fingerprint(key.public()), expected.trim_end_matches('='));
     }
 
+    /// The public half that goes with an agent, as the original finds it.
+    #[test]
+    fn a_public_half_is_in_the_file_or_beside_it() {
+        let file = std::env::temp_dir().join(format!("sshd-public-{}", std::process::id()));
+        let own = read("k".into(), key(true), 0).ok().unwrap().key.public().to_vec();
+        let line = [b"ssh-ed25519 ", &encode(&own)[..], b" test\n"].concat();
+        for (text, there) in [
+            (Some(key(true)), None),
+            (Some(line.clone()), None),
+            // One with a passphrase in PEM says nothing about its public half.
+            (Some(b"-----BEGIN RSA PRIVATE KEY-----\n".to_vec()), Some(&line)),
+            (None, Some(&line)),
+        ] {
+            let _ = (fs::remove_file(&file), fs::remove_file(beside(&file)));
+            text.map(|text| fs::write(&file, text).unwrap());
+            assert_eq!(public(&file).is_some(), there.is_none());
+            there.map(|line| fs::write(beside(&file), line).unwrap());
+            assert_eq!(public(&file).as_ref(), Some(&own));
+            assert!(is_public(&beside(&file)) || there.is_none());
+        }
+        // The key that the server reads itself is none.
+        fs::write(&file, key(true)).unwrap();
+        assert!(!is_public(&file));
+        fs::remove_file(&file).unwrap();
+        fs::remove_file(beside(&file)).unwrap();
+    }
+
+    /// Each connection goes to the agent by the absolute path, whatever is short enough here.
+    #[test]
+    fn an_agent_is_good_only_where_connections_find_it() {
+        use std::os::unix::net::UnixListener;
+        let folder = std::env::temp_dir().join(format!("sshd-agent-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let socket = folder.join("s");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        let at = |path: &Path| {
+            let line = format!("HostKeyAgent {}\n", path.display());
+            agent(&crate::config::tests::settings(&[], &line).config)
+        };
+        assert_eq!(at(&socket).as_deref(), Some(&socket));
+        assert_eq!(at(&folder.join("none")), None);
+        // The way up from the folder of the test and down again is a relative one.
+        let depth = std::env::current_dir().unwrap().components().count();
+        let relative = PathBuf::from("../".repeat(depth - 1)).join(socket.strip_prefix("/").unwrap());
+        let whole = absolute(&relative);
+        let fits = std::os::unix::net::SocketAddr::from_pathname(&whole).is_ok();
+        assert_eq!(at(&relative), fits.then(|| whole.into()));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
     #[test]
     fn a_server_refuses_keys_the_default_key_rules_refuse() {
         let euid = 1000;
@@ -358,13 +504,13 @@ pub(crate) mod tests {
         fs::write(&file, key(true)).unwrap();
         let load = |path: &Path, serving| load(path, serving, 0);
         mode(&file, 0o600).unwrap();
-        assert!(load(&file, true).is_some_and(|loaded| loaded.path == file));
+        assert!(load(&file, true).is_ok_and(|loaded| loaded.path == file));
 
         let link = directory.join("link");
         symlink(&file, &link).unwrap();
-        assert!(load(&link, true).is_none());
+        assert!(load(&link, true).is_err());
         // -t still reads through the link, as the reference does.
-        assert!(load(&link, false).is_some());
+        assert!(load(&link, false).is_ok());
 
         // A FIFO is refused at once, not waited on for a writer.
         let fifo = directory.join("fifo");
@@ -374,13 +520,13 @@ pub(crate) mod tests {
             .unwrap();
         assert!(made.success());
         mode(&fifo, 0o600).unwrap();
-        assert!(load(&fifo, true).is_none());
+        assert!(load(&fifo, true).is_err());
 
         mode(&file, 0o640).unwrap();
-        assert!(load(&file, true).is_none());
+        assert!(load(&file, true).is_err());
         mode(&file, 0o600).unwrap();
         mode(&directory, 0o770).unwrap();
-        assert!(load(&file, true).is_none());
+        assert!(load(&file, true).is_err());
         fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -275,7 +275,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Show the version. As in the original, `-V` writes it to standard error.
 
 - **`-v`**\
-  Show what ssh does. Up to three of them show more.
+  Show what ssh does on the standard error. `-vv` also shows what both sides offer when they agree on ciphers and keys, and `-vvv` the number of each packet of the protocol. They are the levels DEBUG, DEBUG2, and DEBUG3 of LogLevel.
 
 - **`-W HOST:PORT`**\
   Connect the standard input and output with HOST from the server, and run no command.
@@ -352,7 +352,7 @@ It differs from the original here:
 - `-O` forward with several forwardings prints the port that the server picked for `-R` 0 even when another of them failed. The original then keeps it to itself.
 - A master that went on although the host had another key than the known one (StrictHostKeyChecking no) gives a session only to a command that says no too. Others make connections of their own, which check the host. The original gives a session to each.
 - With ControlPersist, and with `-f` and `-N`, ssh waits for the answers to `-R` before it goes to the background, so that you see which port the server picked, or that it refused. The original does that only with ExitOnForwardFailure yes.
-- `-v` shows fewer lines, and \~# fewer facts about each connection.
+- `-v`, `-vv`, and `-vvv` show fewer lines than those of the original, though in its words where both do the same, and \~# fewer facts about each connection.
 - An ssh:// address can have an IPv6 address in brackets, which the original refuses.
 - When a host has several addresses, ssh tries the next one a quarter of a second after one that does not answer, and ConnectTimeout counts once for all of them. The original waits for the end of the first attempt, and its ConnectTimeout counts for each address.
 - When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it has, as if that were all, and the command on the server can take a part of a file for the whole.

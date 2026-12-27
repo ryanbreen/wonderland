@@ -9,12 +9,15 @@ use super::{
         Agreed, Made, Offer, Own, Transport, SIGNATURES,
     },
     wire::{Fields, Put},
-    Error, Key, Link, Result, Stream,
+    Agent, Error, Key, Link, Result, Stream,
 };
 use bu_cipher::dh;
 use std::{
     io::{Read, Write},
+    os::unix::net::UnixStream,
+    path::PathBuf,
     sync::Arc,
+    time::Duration,
 };
 
 const ODD: Error = Error::Wrong("something that a client does not send");
@@ -26,11 +29,52 @@ const VERSION: &[u8] = b"SSH-2.0-OpenSSH_compatible_Wonderland";
 /// allow this much.
 const HELD: usize = 64 << 20;
 
+/// A key of the server.
+#[derive(Clone)]
+pub enum Signer {
+    Own(Arc<Key>),
+    /// The agent at a socket has the key, of which this is the public half.
+    Agent(Arc<PathBuf>, Kind, Vec<u8>),
+}
+impl Signer {
+    /// The key of this public half that the agent at the socket has. None for one whose kind is
+    /// unknown here.
+    pub fn agent(socket: Arc<PathBuf>, public: Vec<u8>) -> Option<Self> {
+        let kind = Kind::named(Fields(&public).string().ok()?)?;
+        Some(Self::Agent(socket, kind, public))
+    }
+    pub fn public(&self) -> &[u8] {
+        match self {
+            Self::Own(key) => key.public(),
+            Self::Agent(.., public) => public,
+        }
+    }
+    fn kind(&self) -> Kind {
+        match self {
+            Self::Own(key) => key.kind(),
+            Self::Agent(_, kind, _) => *kind,
+        }
+    }
+    fn sign(&self, algorithm: &str, message: &[u8]) -> Result<Vec<u8>> {
+        /// An agent that says nothing has to be over before the time for the login is.
+        const PATIENCE: Duration = Duration::from_secs(30);
+        match self {
+            Self::Own(key) => key.sign(algorithm, message),
+            Self::Agent(socket, _, public) => {
+                let line = UnixStream::connect(&**socket)?;
+                line.set_read_timeout(Some(PATIENCE))?;
+                let made = Agent(line).sign(public, algorithm, message)?;
+                made.ok_or_else(|| std::io::Error::other("the agent signs nothing").into())
+            }
+        }
+    }
+}
+
 /// What a server has, and what a client may choose from it.
 pub struct Terms {
     /// The keys, each with what the client sees of it, which is the public half or a certificate,
     /// and with the names of the signatures that the client may ask for.
-    pub keys: Vec<(Arc<Key>, Vec<u8>, Vec<&'static str>)>,
+    pub keys: Vec<(Signer, Vec<u8>, Vec<&'static str>)>,
     pub exchanges: Vec<&'static str>,
     pub ciphers: Vec<&'static str>,
     pub macs: Vec<&'static str>,
@@ -40,6 +84,8 @@ pub struct Terms {
     pub limit: Option<u64>,
     /// The signatures of users that the server takes, as a list.
     pub signatures: String,
+    /// What follows the name of the server when it greets a client.
+    pub addendum: Vec<u8>,
 }
 
 /// A connection with a client.
@@ -60,7 +106,9 @@ impl<S: Stream> Link<S> {
         let mut line = Transport::new(stream, offer);
         line.serves = true;
         line.most = HELD;
-        line.versions = [Vec::new(), VERSION.to_vec()];
+        let addendum = Some(&terms.addendum[..]).filter(|text| !text.is_empty());
+        let name = [Some(VERSION), addendum].into_iter().flatten().collect::<Vec<_>>();
+        line.versions = [Vec::new(), name.join(&b' ')];
         let own = |(key, shown, names)| Own { key, shown, names };
         line.own = terms.keys.into_iter().map(own).collect();
         line.greet()?;
@@ -85,11 +133,11 @@ impl<S: Stream> Link<S> {
 }
 
 /// The names of the signatures that a key can make, the best one first.
-pub fn algorithms(key: &Key) -> &'static [&'static str] {
+pub fn algorithms(key: &Signer) -> &'static [&'static str] {
     key.kind().signatures()
 }
 /// Those of the signatures that go with a certificate of the key.
-pub fn certified(key: &Key) -> &'static [&'static str] {
+pub fn certified(key: &Signer) -> &'static [&'static str] {
     certificate::algorithms(key.kind())
 }
 /// Whether a user made this signature with the key, by this algorithm.

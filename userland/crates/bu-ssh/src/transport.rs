@@ -6,15 +6,16 @@ use super::{
     certificate::{Certificate, MARK},
     cipher::{self, Cipher, MACS, MOST},
     host::{self, Kind},
+    log::{self, Level},
     kex::{self, Common, Lists, Secret, EXCHANGES, SIZES},
+    serve::Signer,
     wire::{names, Fields, Put},
-    Error, Key, Result,
+    Error, Result,
 };
 use bu_flate::{Packer, Unpacker, Work};
 use std::{
     collections::VecDeque,
     io::{Read, Write},
-    sync::Arc,
 };
 
 pub mod number {
@@ -197,10 +198,7 @@ impl<S: Read + Write> Unproven<S> {
     pub fn key(&self) -> &[u8] {
         &self.0.host
     }
-    /// What both sides chose.
-    pub fn agreed(&self) -> Option<&Agreed> {
-        self.0.agreed.as_ref()
-    }
+
     /// The key is the right one.
     pub fn accept(self) -> super::Login<S> {
         super::Login::new(self.0)
@@ -281,6 +279,8 @@ impl<S: Read + Write> Transport<S> {
         const LINES: usize = 1024;
         const LINE: usize = 8192;
         let own = usize::from(self.serves);
+        let name = crate::config::shown(&self.versions[own]);
+        log::debug(&format!("Local version string {name}"));
         self.out.extend(&self.versions[own]);
         self.out.extend(b"\r\n");
         self.flush()?;
@@ -298,6 +298,12 @@ impl<S: Read + Write> Transport<S> {
             if line.starts_with(b"SSH-") {
                 let (error, said): (_, &[u8]) = match version(&line[4..]) {
                     Some((2, _) | (1, 99)) => {
+                        let text = crate::config::shown(&line[4..]);
+                        if let Some((number, software)) = text.split_once('-') {
+                            log::debug(&format!(
+                                "Remote protocol version {number}, remote software version {software}"
+                            ));
+                        }
                         self.versions[1 - own] = line.to_vec();
                         self.from += end + 1;
                         return Ok(());
@@ -352,12 +358,19 @@ impl<S: Read + Write> Transport<S> {
                     }
                     None => payload.to_vec(),
                 };
+                // It can be a password until the user is logged in.
+                if self.serves && !self.inside {
+                    bu_sys::wipe(&mut self.room[self.from..self.from + size]);
+                }
                 self.from += size;
                 if self.from == self.to {
                     (self.from, self.to) = (0, 0);
                 }
                 if payload.is_empty() {
                     return Err(Error::SHORT);
+                }
+                if log::shows(Level::Debug3) {
+                    log::at(Level::Debug3, &format!("receive packet: type {}", payload[0]));
                 }
                 return Ok(payload);
             }
@@ -390,9 +403,12 @@ impl<S: Read + Write> Transport<S> {
             }
             IGNORE | UNIMPLEMENTED | DEBUG => Ok(None),
             EXT_INFO => {
+                log::debug("SSH2_MSG_EXT_INFO received");
                 let mut fields = Fields(&packet[1..]);
                 for _ in 0..fields.number()? {
                     let (name, value) = (fields.string()?, fields.string()?);
+                    let [own, text] = [name, value].map(crate::config::shown);
+                    log::debug(&format!("{own}=<{text}>"));
                     if name == SIGNATURES {
                         self.signatures = Some(value.to_vec());
                     }
@@ -469,6 +485,9 @@ impl<S: Read + Write> Transport<S> {
             .any(|way| way.spent > self.offer.limit || way.packets() >= PACKETS_LAST)
     }
     pub(crate) fn say(&mut self, message: &[u8]) -> Result<()> {
+        if log::shows(Level::Debug3) {
+            log::at(Level::Debug3, &format!("send packet: type {}", message[0]));
+        }
         match &mut self.packs {
             Some(packer) => self.sends.seal(&packer.pack(message)?, &mut self.out),
             None => self.sends.seal(message, &mut self.out),
@@ -561,6 +580,7 @@ impl<S: Read + Write> Transport<S> {
     pub(crate) fn exchange(&mut self, theirs: Option<Vec<u8>>) -> Result<()> {
         let ours = self.lists()?;
         self.say(&ours)?;
+        log::debug("SSH2_MSG_KEXINIT sent");
         // The other side finds out from them when there is nothing in common, even if its own
         // lists are here already and this side gives up without reading more.
         self.flush()?;
@@ -568,7 +588,13 @@ impl<S: Read + Write> Transport<S> {
             Some(theirs) => theirs,
             None => self.begun()?,
         };
+        log::debug("SSH2_MSG_KEXINIT received");
+        let sides = ["client", "server"];
+        let own = usize::from(self.serves);
+        proposal(&format!("local {}", sides[own]), &ours);
+        proposal(&format!("peer {}", sides[1 - own]), &theirs);
         let agreed = self.settle(&theirs)?;
+        agreed.tell(self.serves);
         if self.serves {
             let made = crate::serve::answer(self, &agreed, [&theirs, &ours])?;
             return self.renew(&agreed, &made);
@@ -756,10 +782,12 @@ impl<S: Read + Write> Transport<S> {
         };
         let (to, from) = if self.serves { (1, 0) } else { (0, 1) };
         self.say(&[NEWKEYS])?;
+        log::debug("SSH2_MSG_NEWKEYS sent");
         self.sends = keys(0, to, self.sends.number());
         if self.next(agreed.bare)? != [NEWKEYS] {
             return Err(Error::Wrong("something else than the new keys"));
         }
+        log::debug("SSH2_MSG_NEWKEYS received");
         self.gets = keys(1, from, self.gets.number());
         self.packed = agreed.packed;
         self.agreed = Some(agreed.clone());
@@ -768,10 +796,36 @@ impl<S: Read + Write> Transport<S> {
         Ok(())
     }
 }
+/// Tell what one side has for an exchange.
+fn proposal(who: &str, message: &[u8]) {
+    const NAMES: [&str; 10] = [
+        "KEX algorithms",
+        "host key algorithms",
+        "ciphers ctos",
+        "ciphers stoc",
+        "MACs ctos",
+        "MACs stoc",
+        "compression ctos",
+        "compression stoc",
+        "languages ctos",
+        "languages stoc",
+    ];
+    if !log::shows(Level::Debug2) {
+        return;
+    }
+    let say = |line: &str| log::at(Level::Debug2, line);
+    say(&format!("{who} KEXINIT proposal"));
+    if let Ok(all) = Lists::read(message) {
+        for (name, list) in NAMES.iter().zip(all.lists) {
+            say(&format!("{name}: {}", crate::config::shown(list)));
+        }
+        say(&format!("first_kex_follows {}", u8::from(all.guess)));
+    }
+}
 /// A key of this host, and what it is called.
 #[derive(Clone)]
 pub(crate) struct Own {
-    pub(crate) key: Arc<Key>,
+    pub(crate) key: Signer,
     /// What the client sees of it: the public key, or a certificate about it.
     pub(crate) shown: Vec<u8>,
     /// The names for it that the lists have, the best one first.
@@ -779,11 +833,11 @@ pub(crate) struct Own {
 }
 #[cfg(any(test, feature = "fixture"))]
 impl Own {
-    pub(crate) fn new(key: Arc<Key>) -> Self {
+    pub(crate) fn new(key: std::sync::Arc<crate::Key>) -> Self {
         Self {
             shown: key.public().to_vec(),
             names: key.kind().algorithms().split(',').collect(),
-            key,
+            key: Signer::Own(key),
         }
     }
 }
@@ -808,8 +862,23 @@ pub struct Agreed {
     pub(crate) bare: bool,
 }
 impl Agreed {
+    fn tell(&self, serves: bool) {
+        log::debug(&format!("kex: algorithm: {}", self.exchange));
+        log::debug(&format!("kex: host key algorithm: {}", self.host));
+        let ways = ["server->client", "client->server"];
+        for (way, at) in [(ways[usize::from(serves)], 1), (ways[usize::from(!serves)], 0)] {
+            // One of these has no MAC of its own.
+            let mac = Some(self.macs[at]).filter(|name| !name.is_empty());
+            log::debug(&format!(
+                "kex: {way} cipher: {} MAC: {} compression: {}",
+                self.ciphers[at],
+                mac.unwrap_or("<implicit>"),
+                self.packings()[at],
+            ));
+        }
+    }
     /// How what goes out is compressed, and what comes in.
-    pub fn packings(&self) -> [&'static str; 2] {
+    fn packings(&self) -> [&'static str; 2] {
         self.packed.map(|way| match way {
             Packed::No => "none",
             Packed::Late => "zlib@openssh.com",
