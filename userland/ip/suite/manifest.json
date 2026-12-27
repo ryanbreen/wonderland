@@ -1335,6 +1335,22 @@
       }
     },
     {
+      "id": "kinds-vlan-number",
+      "argv": [
+        "-N",
+        "-d",
+        "link",
+        "show",
+        "type",
+        "vlan"
+      ],
+      "source": "gnu",
+      "fixture": "kinds",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
       "id": "kinds-ipvlan",
       "argv": [
         "-d",
@@ -2512,6 +2528,23 @@
     {
       "id": "stats-link",
       "argv": [
+        "stats",
+        "show",
+        "dev",
+        "test0",
+        "group",
+        "link"
+      ],
+      "source": "gnu",
+      "fixture": "settings",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
+      "id": "stats-link-details",
+      "argv": [
+        "-d",
         "stats",
         "show",
         "dev",

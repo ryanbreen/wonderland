@@ -225,6 +225,7 @@ fn answers_name_other_servers() {
     assert_eq!(find("domain: ZZ\nwhois:\n", Refers::Top), None);
     assert_eq!(refers("whois.arin.net", "8.8.8.8", false), Refers::Registry);
     assert_eq!(refers("whois.verisign-grs.com", "a.com", false), Refers::No);
+    assert_eq!(refers("whois.iana.org", "nl", false), Refers::Perhaps);
 }
 
 #[test]

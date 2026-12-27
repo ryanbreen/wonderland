@@ -34,7 +34,7 @@ fn other(line: &str, refers: Refers, found: &mut Option<String>) {
     let value = |name: &str| line.strip_prefix(name).map(str::trim_ascii);
     let name = match refers {
         Refers::No => None,
-        Refers::Iana => value("refer:"),
+        Refers::Iana | Refers::Perhaps => value("refer:"),
         Refers::Top => value("refer:").or_else(|| value("whois:")),
         Refers::Registrar => value("   Registrar WHOIS Server:"),
         Refers::Registry => value("ReferralServer:").and_then(|value| {

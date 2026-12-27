@@ -37,7 +37,8 @@ name. If it names no server,
 is asked if there is such a host.
 .TP
 .B com
-A top-level domain by itself is known to IANA.
+A top-level domain by itself is known to IANA. When the answer of IANA has a line
+that starts with refer:, the server of that line is asked next.
 .TP
 .BR 192.0.2.1 ", " 192.0.2.0/24 ", " 2001:db8::1 ", " AS64496
 The regional registry that has the address, the network, or the number, by the
@@ -100,7 +101,7 @@ that follows it.
 Name each server before asking it, and show the question.
 .TP
 .B \-\-no\-recursion
-Do not go on to the server that Verisign's or ARIN's answer names.
+Do not go on to the server that the answer of Verisign, ARIN, or IANA names.
 .TP
 .BR \-\-help ", " \-\-version
 Show the usage or the version, and end.

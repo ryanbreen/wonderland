@@ -174,8 +174,10 @@ pub enum Refers {
     Registrar,
     /// In a line for the registry that has the network.
     Registry,
-    /// In a line of IANA for the object.
+    /// In a line of IANA for the object, which -I needs.
     Iana,
+    /// In the same line, if there is one.
+    Perhaps,
     /// In a line of IANA for the names under a top-level domain.
     Top,
 }
@@ -186,6 +188,8 @@ pub fn refers(server: &str, object: &str, chosen: bool) -> Refers {
         Refers::Registry
     } else if chosen && server.ends_with(".verisign-grs.com") {
         Refers::Registrar
+    } else if server == IANA {
+        Refers::Perhaps
     } else {
         Refers::No
     }

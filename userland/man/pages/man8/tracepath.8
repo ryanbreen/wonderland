@@ -84,7 +84,8 @@ Then comes the hop that answered:
 .B [LOCALHOST]
 for this system, which did not send the datagram, or
 .B ???
-for an address without a name.
+when no name server can tell the name of the address.
+An address without a name is shown as it is.
 The time is from the datagram to its answer.
 What follows it is one of these:
 .TP
@@ -136,6 +137,9 @@ and the last line still has its number of hops.
 The end of a path that is wrong is shown as
 .B iputils
 does: the exit status is 0 all the same.
+.PP
+The address of a link, as in fe80::1, is shown without the interface that iputils puts
+after it.
 .SH SEE ALSO
 .BR ping (8),
 .BR traceroute (1)

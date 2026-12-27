@@ -336,7 +336,7 @@ impl Session<'_> {
             // An empty name is that of a registrar without a server.
             (_, Some(next)) if next.is_empty() => return Ok(Some(0)),
             (_, Some(next)) => {
-                if refers == Refers::Registry {
+                if matches!(refers, Refers::Registry | Refers::Perhaps) {
                     writeln!(self.out, "\n\nFound a referral to {next}.\n")?;
                 }
                 self.ask(&next, How::Referred)?;

@@ -42,7 +42,7 @@ Send one question over TCP to the server of the registry that knows the object, 
   Name each server before asking it, and show the question.
 
 - **`--no-recursion`**\
-  Do not go on to the server that Verisign's or ARIN's answer names.
+  Do not go on to the server that the answer of Verisign, ARIN, or IANA names.
 
 - **`--help`**, **`--version`**\
   Show the usage or the version, and end.
@@ -61,7 +61,7 @@ These come first, in this order: the server that `-h` names, whois.iana.org with
   For any other top-level domain, whois.iana.org is asked for the server of the registry, and then that server for the object. IANA gets only the last part of the name. If it names no server, `whois.nic.DOMAIN` is asked if there is such a host.
 
 - **`com`**\
-  A top-level domain by itself is known to IANA.
+  A top-level domain by itself is known to IANA. When the answer of IANA has a line that starts with refer:, the server of that line is asked next.
 
 - **`192.0.2.1`**, **`192.0.2.0/24`**, **`2001:db8::1`**, **`AS64496`**\
   The regional registry that has the address, the network, or the number, by the registries that IANA publishes and by the report of the regional registries themselves on what each of them has allocated. IANA is asked about what it keeps for a special use. When ARIN's answer says that a network has gone to another registry, that one is asked next.

@@ -4,7 +4,7 @@
 
 Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnel devices, and network namespaces.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in 177 of its [185 test cases](../../userland/ip/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in 177 of its [187 test cases](../../userland/ip/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
@@ -101,7 +101,7 @@ Each option may start with one dash or two.
   Print the names that hosts(5) gives to addresses.
 
 - **`-N`**, **`-Numeric`**\
-  Print numbers in place of the names of protocols, scopes, and tables.
+  Print numbers in place of the names of protocols, VLAN protocols among them, scopes, and tables.
 
 - **`-echo`**\
   Print what the kernel recorded for a change: links that are added or deleted, and changes of addresses, routes, rules, and next hops. Other changes print nothing, and link set with `-j` an empty object.
@@ -377,7 +377,7 @@ What the kernel remembers of the hosts that it had TCP connections to, and uses 
 ## Statistics of links
 
 - **`stats show [dev IFACE] [group GROUP [subgroup SUBGROUP [suite SUITE]]]...`**\
-  Show what is counted for each link, or for one. Without a group, every group is shown. link has the counters of link show `-s`. xstats has those of a bridge or a bond, and `xstats_slave` those of a port: subgroup bridge has the suites stp and mcast, and subgroup bond the suite 802.3ad. offload has `cpu_hit` for the packets that did not go through hardware, and `l3_stats` for what hardware routed, with `hw_stats_info` for whether that is on. afstats has mpls. A second subgroup or suite adds to the one before it.
+  Show what is counted for each link, or for one. Without a group, every group is shown. link has the counters of link show `-s`, and with `-s` or `-d` each kind of error. xstats has those of a bridge or a bond, and `xstats_slave` those of a port: subgroup bridge has the suites stp and mcast, and subgroup bond the suite 802.3ad. offload has `cpu_hit` for the packets that did not go through hardware, and `l3_stats` for what hardware routed, with `hw_stats_info` for whether that is on. afstats has mpls. A second subgroup or suite adds to the one before it.
 
 - **`stats set dev IFACE l3_stats on|off`**\
   Ask the hardware to count what it routes, or not to.

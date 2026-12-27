@@ -58,6 +58,8 @@ A host that answers only the datagram that found a smaller size is walked past, 
 
 The end of a path that is wrong is shown as `iputils` does: the exit status is 0 all the same.
 
+The address of a link, as in fe80::1, is shown without the interface that iputils puts after it.
+
 ## Output
 
 ```
@@ -69,7 +71,7 @@ The end of a path that is wrong is shown as `iputils` does: the exit status is 0
      Resume: pmtu 1480 hops 3 back 3
 ```
 
-The number is the hop limit of the datagram. A question mark after it says that no answer from the network gave it. Then comes the hop that answered: `[LOCALHOST]` for this system, which did not send the datagram, or `???` for an address without a name. The time is from the datagram to its answer. What follows it is one of these:
+The number is the hop limit of the datagram. A question mark after it says that no answer from the network gave it. Then comes the hop that answered: `[LOCALHOST]` for this system, which did not send the datagram, or `???` when no name server can tell the name of the address. An address without a name is shown as it is. The time is from the datagram to its answer. What follows it is one of these:
 
 - **`pmtu N`**\
   The next link takes packets of at most N bytes.
