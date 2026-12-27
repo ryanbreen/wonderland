@@ -49,7 +49,7 @@ the one that these cases were run from.
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | 5.2.1 | unknown (Homebrew) | 1 | `gawk` |
 | [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 225 | `find locate updatedb xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 236 | `cmp diff diff3 sdiff` |
-| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 175 | `patch` |
+| [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 178 | `patch` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | same | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 106 | `bc dc` |
 | [GNU M4](https://ftp.gnu.org/gnu/m4/) | 1.4.19 | same | m4 1.4.19-8 | 72 | `m4` |
 | [GNU which](https://ftp.gnu.org/gnu/which/) | 2.21 | same | gnu-which 2.21+dfsg-5+b1 | 12 | `which` |
@@ -106,7 +106,7 @@ the one that these cases were run from.
 | [debianutils](https://tracker.debian.org/pkg/debianutils) | 5.23.2 | same | debianutils 5.23.2 | 15 | `run-parts` |
 | [watchdog](https://sourceforge.net/projects/watchdog/files/watchdog/) | 5.16 | same | watchdog 5.16-1.1 | 13 | `watchdog` |
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 5 | `adjtimex` |
-| [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 140 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
+| [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 142 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 107 | `envsubst gettext ngettext` |
 | [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 1,067 | `curl` |
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 239 | `wget` |
@@ -278,7 +278,7 @@ written by hand.
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
-| `patch` | GNU patch 2.8 | 175 | `ed` |
+| `patch` | GNU patch 2.8 | 178 | `ed` |
 | `pgrep` | procps 4.0.4 | 26 | `environment` |
 | `pidof` | sysvinit 3.14 | 10 | `separator` |
 | `pidstat` | sysstat 12.7.5 | 5 | `usage` |

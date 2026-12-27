@@ -309,18 +309,30 @@ pub(crate) fn named(chunk: &[u8], git: Option<&Git>, strip: Option<usize>, to: &
         });
     }
 }
+/// Whether a line is a command of an ed script, or one of a normal diff above its text.
+fn commands(line: &[u8], next: &[u8]) -> bool {
+    // The dots that an ed script takes off again.
+    let dots = [b"s/.//\n".as_slice(), b"s/^\\.//\n"];
+    if let Some(numbers) = dots.iter().find_map(|end| line.strip_suffix(*end)) {
+        return numbers.iter().all(|b| b"0123456789,".contains(b));
+    }
+    let line = line.trim_ascii_end();
+    let Some(at) = line.iter().position(|b| b"acdi".contains(b)) else {
+        return false;
+    };
+    let numbers = |part: &[u8]| part.iter().all(|b| b.is_ascii_digit() || *b == b',');
+    let text = matches!(next, [b'<' | b'>', b' ' | b'\t', ..]);
+    numbers(&line[..at]) && numbers(&line[at + 1..]) && (at + 1 == line.len() || text)
+}
 pub(crate) fn hunks(data: &[u8]) -> Vec<usize> {
     let mut offsets = vec![];
     let mut pos = 0;
-    for line in data.split_inclusive(|&c| c == b'\n') {
-        // The dots that an ed script takes off again.
-        let dots = [b"s/.//\n".as_slice(), b"s/^\\.//\n"];
-        let numbers = dots.iter().find_map(|end| line.strip_suffix(*end));
-        let numbers = numbers.unwrap_or(line);
+    let mut lines = data.split_inclusive(|&c| c == b'\n').peekable();
+    while let Some(line) = lines.next() {
+        let next = lines.peek().copied().unwrap_or_default();
         if line.starts_with(b"@@ ")
             || line.starts_with(b"***************")
-            || line[0].is_ascii_digit()
-                && numbers.iter().all(|b| b"0123456789,acdi\n\r".contains(b))
+            || line[0].is_ascii_digit() && commands(line, next)
         {
             offsets.push(pos)
         }

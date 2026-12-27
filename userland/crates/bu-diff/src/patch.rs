@@ -391,6 +391,8 @@ fn parse_lines<'a>(input: &mut Input<'a>) -> Result<(Vec<Hunk<'a>>, usize)> {
         } else if s.first().is_some_and(u8::is_ascii_digit)
             && s.iter()
                 .all(|b| b.is_ascii_digit() || b",acd\n".contains(b))
+            // A number above the first command is prose.
+            && (!hunks.is_empty() || s.iter().any(u8::is_ascii_lowercase))
         {
             normal(input)?
         } else {
