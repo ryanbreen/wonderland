@@ -57,7 +57,7 @@ sftp copies files to and from another computer over SSH, and lists, renames, and
 
 DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IPv6 address stands in \[ ]. A PATH begins in the user's home folder, unless it begins with a slash. In an sftp:// address, that takes two slashes, and % with two digits stands for a byte.
 
-- Without a PATH, sftp reads commands. At a terminal it shows a prompt for each one. There the keys of Emacs edit the line, the arrow keys and `^R` bring earlier lines of the session back, and Tab completes commands and the names of files, on the server or here, whichever the command takes.
+- Without a PATH, sftp reads commands. At a terminal it shows a prompt for each one. There the keys of Emacs edit the line, the arrow keys and `^R` bring earlier lines of the session back, and Tab completes commands and the names of files, on the server or here, whichever the command takes. Each line that you paste runs at once, as if you had typed it.
 - With the PATH of a folder, it does the same, and begins there.
 - With the PATH of a file, or a pattern for several, it copies them to TARGET or to the current folder, and ends.
 
@@ -215,7 +215,7 @@ The file `.editrc` is not read, so the keys cannot be changed. A folder with mor
 It differs from the original here:
 
 - A command with more paths than it takes is an error, and does nothing. The original ignores the rest: get and put write over the second path, and chmod, rm, mkdir, and cd act on the first. ls lists only its first path, as in the original.
-- Tab shows the names in columns, and with ln, copy, rename, chmod, chown, and chgrp it completes each path of the server. A pattern in braces that fits nothing is left out. The original can wait forever then.
+- Tab shows the names in columns, and with ln, copy, rename, chmod, chown, and chgrp it completes each path of the server. After lls, it puts quotes where a shell needs them, some of which the original leaves out. A pattern in braces that fits nothing is left out. The original can wait forever then.
 - put refuses a pipe with a name at once. The original waits until someone writes to it.
 - ls `-n` shows the numbers of owners. The original shows names when the server sends them.
 - A put or a get of a file onto itself, as with a server on this computer, leaves it as it is. The original leaves an empty file.

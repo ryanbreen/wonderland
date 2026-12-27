@@ -87,7 +87,10 @@ impl Record {
         let Some(name) = rest.strip_prefix(b" ") else {
             return wrong("size not delimited");
         };
-        if matches!(name, b"" | b"." | b"..") || name.contains(&b'/') || name.contains(&0) {
+        // The other side names a folder . when the user asked for what is in it.
+        let same = *kind == b'D' && name == b".";
+        let odd = matches!(name, b"" | b"." | b"..") || name.contains(&b'/') || name.contains(&0);
+        if odd && !same {
             let name = String::from_utf8_lossy(name);
             return Err(format!("error: unexpected filename: {name}"));
         }
@@ -350,10 +353,15 @@ fn a_line_says_what_comes_or_what_is_wrong() {
         mode: 0o1777,
         name: b"d".to_vec(),
     };
+    let same = Record::Folder {
+        mode: 0o755,
+        name: b".".to_vec(),
+    };
     for (line, record) in [
         (&b"C0644 1 a  b "[..], file(0o644, 1, b"a  b ")),
         (b"T5 0 7 0", times),
         (b"D1777 0 d", folder),
+        (b"D0755 0 .", same),
         (b"E", Record::End),
         (b"\x01x", Record::Warning(b"x".to_vec())),
     ] {
@@ -374,6 +382,7 @@ fn a_line_says_what_comes_or_what_is_wrong() {
             "protocol error: size out of range",
         ),
         ("C0644 1 ../x", "error: unexpected filename: ../x"),
+        ("C0644 1 .", "error: unexpected filename: ."),
         ("D0755 0 ..", "error: unexpected filename: .."),
         ("C0644 1 ", "error: unexpected filename: "),
         ("T5 0 6", "protocol error: atime.sec not delimited"),

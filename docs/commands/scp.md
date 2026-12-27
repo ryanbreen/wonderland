@@ -91,10 +91,10 @@ A copy writes over a file of the same name, and keeps the file's own rights then
   Copy between two other computers by way of this one. That is what scp does without it, too. The last one of `-3` and `-R` counts.
 
 - **`-R`**\
-  Have the server of a SOURCE run scp to copy it to TARGET, when both are on other computers. The files do not come here, and `-l` does not count. The server has to know TARGET by that name, with port 22 or what its own `ssh_config` says, and has to log in there without a question: with a key of its own, or with your agent, which `-A` lends it. The shell there reads both paths, as with `-O`. `-P` is the port of the SOURCE.
+  Have the server of a SOURCE run scp to copy it to TARGET, when both are on other computers. The files do not come here, and `-l` does not count. The server has to know TARGET by that name, with port 22 or what its own `ssh_config` says, and has to log in there without a question: with a key of its own, or with your agent, which `-A` lends it. The shell there reads both paths, as with `-O`. `-P` is the port of the SOURCE. With `-O` as well, the server uses the older protocol with TARGET. One whose scp is too old to know `-O` does so without it, and fails with it.
 
 - **`-O`**\
-  Use the older protocol, in which scp runs on the other computer too. It is for servers without SFTP, such as some routers and older systems. The shell of the server reads each PATH there: blanks and other special letters need quotes for that shell too, as in h:'"a day.jpg"', and a pattern is one of its own. `-D` and `-X` do not count.
+  Use the older protocol, in which scp runs on the other computer too. Where that is OpenSSH's, a SOURCE that ends in /.. fails, and one that ends in /. can come from there but not go there. It is for servers without SFTP, such as some routers and older systems. The shell of the server reads each PATH there: blanks and other special letters need quotes for that shell too, as in h:'"a day.jpg"', and a pattern is one of its own. One that no file fits stands for the file with that name, as in most shells. `-D` and `-X` do not count.
 
 - **`-s`**\
   Use SFTP, as scp does without it. The last one of `-O` and `-s` counts.
@@ -176,7 +176,8 @@ It differs from the original here:
 - With `-O`, the name of a folder has to be one that was asked for too, and \* stands for no hidden file. The original takes a folder of any name from a server, and with \* a hidden file. Quotes in a PATH count, where the original says that no name matches. After \~USER, a server can name any folder, so a copy of a home folder needs a TARGET that does not exist yet, or `-T`.
 - With `-O`, a copy that is not whole never makes a file shorter. The original cuts it when the other side says that it could not read the rest. Two files for a TARGET that is no folder are an error, and the original keeps the last one. A folder that ends too early is an error at both ends.
 - `-p` never keeps the rights with which a program runs as its owner or group. The original keeps them with `-O`.
-- `-R` puts ./ before a SOURCE that begins with a `-`, which the original gives the server as an option, and uses `-P` for the SOURCE, which the original leaves out.
+- `-r` with `-O` copies what is in a folder for a SOURCE that ends in /., or that is ., as it does without `-O`. The original says that the name is unexpected.
+- `-R` puts ./ before a SOURCE that begins in the home folder. The original does not, so the scp of the server takes one that begins with a `-` for an option, and a file 2026:a for the file a of a computer 2026. `-R` uses `-P` for the SOURCE, and hands `-O` on. The original leaves both out.
 - Some errors have other words.
 
 What [ssh(1)](ssh.md) lacks is missing here too.

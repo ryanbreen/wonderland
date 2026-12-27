@@ -3,6 +3,7 @@ use crate::{
     session::{Session, COMMANDS},
     words::split,
 };
+use bu_glob::Text;
 use bu_prompt::{
     complete::{Kind, Matches},
     editor::{Editor, Host, Step},
@@ -10,7 +11,7 @@ use bu_prompt::{
     screen::Screen,
     settings::{Settings, Switch},
     terminal::{after_signal, ready, window, Drawing, Output, Raw},
-    words::{file_names, kind_of, slash_of, starts, Place},
+    words::{self, file_names, kind_of, slash_of, starts, Place},
 };
 use bu_sftp::{paths, stop};
 use bu_sys::{screen::DISABLED, terminal::cc, terminal_attributes};
@@ -72,7 +73,7 @@ impl Typing {
         let plain = matches!(Screenful.terminal().as_deref(), None | Some(b"" | b"dumb"));
         let raw = Raw::new(normal, false, false)?;
         let mut drawing = Drawing {
-            paste: !plain && self.editor.settings.is(Switch::EnableBracketedPaste),
+            paste: !plain,
             editor: &mut self.editor,
             screen: Screen::default(),
             out: Vec::new(),
@@ -80,12 +81,15 @@ impl Typing {
             plain,
             hidden: false,
         };
-        drawing.mark_pastes(true);
+        // Each line of a paste is a command of its own, as if it was typed. With marks around a paste,
+        // which a program before this one can have asked for, its lines would come as one.
+        drawing.mark_pastes(false);
         drawing.start();
         let mut names = Names {
             session,
             folders: BTreeSet::new(),
             here: true,
+            shell: false,
         };
         let line = loop {
             match drawing.editor.step(&mut self.history, &mut names) {
@@ -127,8 +131,7 @@ impl Typing {
                 _ => {}
             }
             // Text that arrives at once is drawn at once.
-            let pastes = drawing.editor.is_pasting();
-            if !pastes && !ready(Duration::ZERO)? {
+            if !ready(Duration::ZERO)? {
                 drawing.draw();
                 drawing.write(&Screenful);
             }
@@ -137,14 +140,13 @@ impl Typing {
             }
             if stop::interrupted() {
                 let mut seen = false;
-                let rest = after_signal(None, pastes, || std::mem::replace(&mut seen, true))?;
+                let rest = after_signal(None, false, || std::mem::replace(&mut seen, true))?;
                 stop::clear();
-                drawing.editor.drop_paste();
                 drawing.editor.queue_all(&rest);
                 drawing.out.extend(b"\r\n");
                 break Some(Vec::new());
             }
-            if !pastes && window() != drawing.editor.size {
+            if window() != drawing.editor.size {
                 drawing.editor.size = window();
                 drawing.erase();
                 continue;
@@ -159,13 +161,12 @@ impl Typing {
             match bu_sys::shell::read(0, &mut byte) {
                 Ok(0) => break None,
                 // The terminal makes a newline of Enter.
-                Ok(_) if byte[0] == b'\n' && !pastes => drawing.editor.push(b'\r'),
+                Ok(_) if byte[0] == b'\n' => drawing.editor.push(b'\r'),
                 Ok(_) => drawing.editor.push(byte[0]),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }
         };
-        drawing.mark_pastes(false);
         drawing.write(&Screenful);
         drop(raw);
         Ok(line)
@@ -201,6 +202,8 @@ struct Names<'a> {
     folders: BTreeSet<Vec<u8>>,
     /// Whether the last names are those of this computer.
     here: bool,
+    /// Whether a shell reads the line, and not this program.
+    shell: bool,
 }
 impl Names<'_> {
     /// The names in a folder of the server that begin as typed. One that cannot be read has none.
@@ -234,7 +237,10 @@ impl Names<'_> {
     }
 }
 /// What a word means that ends where the user types.
-fn meaning(word: &[u8], quote: Option<u8>) -> Vec<u8> {
+fn meaning(word: &[u8], quote: Option<u8>, shell: bool) -> Vec<u8> {
+    if shell {
+        return words::unquoted(word);
+    }
     let words = split(&[word, quote.as_slice()].concat());
     let word = words.and_then(|words| words.into_iter().next());
     word.map(|word| word.bytes().to_vec()).unwrap_or_default()
@@ -269,15 +275,18 @@ impl Host for Names<'_> {
                 ..Matches::default()
             });
         };
-        let paths = before.iter().filter(|word| !word.bytes().starts_with(b"-"));
-        let side = side(&command.bytes().to_ascii_lowercase(), paths.count())?;
+        let is_option = |word: &Text| word.bytes().starts_with(b"-") && !word.is_quoted(0);
+        let paths = before.iter().filter(|word| !is_option(word));
+        let command = command.bytes().to_ascii_lowercase();
+        let side = side(&command, paths.count())?;
+        self.shell = command == b"lls";
         let head = line[place.start..place.tail].to_vec();
         let inside = place.quote.filter(|(_, at)| *at < place.tail);
         let inside = inside.map(|(quote, _)| quote);
-        let directory = meaning(&head, inside);
+        let directory = meaning(&head, inside, self.shell);
         let typed = match inside {
-            Some(open) => meaning(&[&[open], &line[place.tail..]].concat(), quote),
-            None => meaning(&line[place.tail..], quote),
+            Some(open) => meaning(&[&[open], &line[place.tail..]].concat(), quote, self.shell),
+            None => meaning(&line[place.tail..], quote, self.shell),
         };
         self.here = side == Side::Here;
         self.folders.clear();
@@ -305,12 +314,16 @@ impl Host for Names<'_> {
             ..Matches::default()
         })
     }
-    fn quote(&mut self, text: &[u8], quote: Option<u8>, _starts: bool) -> Vec<u8> {
+    fn quote(&mut self, text: &[u8], quote: Option<u8>, starts: bool) -> Vec<u8> {
+        if self.shell {
+            return words::quoted(text, quote, starts, b"");
+        }
         let mut out = Vec::with_capacity(text.len());
-        for b in text {
+        for (at, b) in text.iter().enumerate() {
             let special = match quote {
                 Some(quote) => *b == quote || *b == b'\\',
-                None => b" \t\r\n\"'\\#*?[]{".contains(b),
+                // A - in front would make an option of the name.
+                None => b" \t\r\n\"'\\#*?[]{".contains(b) || starts && at == 0 && *b == b'-',
             };
             out.extend(special.then_some(b'\\'));
             out.push(*b);

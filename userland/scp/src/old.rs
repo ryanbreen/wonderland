@@ -38,32 +38,70 @@ const MISMATCH: &str = "protocol error: filename does not match request";
 const MOST: usize = 10_000;
 
 /// The names that a path can have, as the shell of the server reads it.
-pub struct Names(Vec<(bool, Pattern)>);
+pub struct Names {
+    /// Whether each can be hidden, its pattern, and the name that it is where no file fits that.
+    all: Vec<(bool, Pattern, Vec<u8>)>,
+    /// Whether the path can stand for what is in a folder, and not for the folder.
+    inside: bool,
+}
 impl Names {
     /// None if the braces stand for too many.
     pub fn new(path: &[u8]) -> Option<Self> {
-        let name = |path: Text| {
+        let mut inside = false;
+        let mut name = |path: Text| {
             let bytes = path.bytes();
-            let end = bytes.iter().rposition(|b| *b != b'/')? + 1;
+            let end = bytes
+                .iter()
+                .rposition(|b| *b != b'/')
+                .map_or(0, |at| at + 1);
             let start = bytes[..end].iter().rposition(|b| *b == b'/');
             let name = path.range(start.map_or(0, |at| at + 1)..end);
+            if paths::inner(name.bytes()).is_none() {
+                inside = true;
+                return None;
+            }
             // Only the server knows what the name of a home folder is, or that of a variable.
             let home = start.is_none() && name.bytes().first() == Some(&b'~') && !name.is_quoted(0);
             let dot = name.bytes().first() == Some(&b'.');
-            (!home).then(|| (dot, paths::one(&name)))
+            (!home).then(|| (dot, paths::one(&name), name.bytes))
         };
-        let paths = unquoted(path).braces(MOST)?;
-        Some(Self(paths.into_iter().filter_map(name).collect()))
+        let path = unquoted(path);
+        let mut paths = path.braces(MOST)?;
+        // Not every shell knows braces.
+        paths.push(path);
+        let all = paths.into_iter().filter_map(&mut name).collect();
+        Some(Self { all, inside })
     }
     fn has(&self, name: &[u8]) -> bool {
+        if name == b"." {
+            return self.inside;
+        }
         // As in a shell, * does not stand for a hidden file.
         let hidden = name.starts_with(b".");
-        let mut all = self.0.iter();
-        all.any(|(dot, pattern)| (*dot || !hidden) && pattern.matches(name))
+        let mut all = self.all.iter();
+        all.any(|(dot, pattern, own)| name == own || (*dot || !hidden) && pattern.matches(name))
     }
 }
+/// Whether a word of the shell stands for paths that begin in the current folder, as far as the word
+/// tells: a value that the shell puts in its place can be any path.
+pub fn begins_here(word: &[u8]) -> bool {
+    let word = word.trim_ascii_start();
+    let plain = matches!(word.first(), Some(b'\'' | b'\\'));
+    let here = |path: &Text| {
+        let start = path.bytes().split(|b| *b == b'/').next();
+        match start.and_then(|start| start.first()) {
+            None => false,
+            Some(b'$' | b'`') => plain,
+            // No user has a colon in the name.
+            Some(b'~') => path.is_quoted(0) || start.is_some_and(|start| start.contains(&b':')),
+            Some(_) => true,
+        }
+    };
+    let paths = unquoted(word).braces(MOST).unwrap_or_default();
+    !paths.is_empty() && paths.iter().all(here)
+}
 /// A word of the shell, with the bytes marked that a quote takes the meaning from.
-fn unquoted(word: &[u8]) -> Text {
+pub fn unquoted(word: &[u8]) -> Text {
     let mut text = Text::default();
     let mut quote = None;
     let mut bytes = word.iter().copied().peekable();
@@ -182,7 +220,9 @@ impl<C: Carrier> End<'_, C> {
                 return Ok(());
             }
         }
-        let name = paths::base(path.as_os_str().as_bytes()).to_vec();
+        // What is in a folder goes to the target itself where the path has no name for a copy.
+        let name = paths::inner(path.as_os_str().as_bytes()).unwrap_or(b".");
+        let name = name.to_vec();
         let (mode, size) = (known.mode.unwrap_or(0), status.len());
         let Some(entries) = entries else {
             self.send(&Record::File { mode, size, name }.line())?;
@@ -299,7 +339,10 @@ impl<C: Carrier> End<'_, C> {
                 Ok(Record::Folder { .. }) if !self.how.recurses => {
                     return self.wrong("protocol error: received directory without -r");
                 }
-                Ok(Record::Folder { mode, name }) => (mode, None, name),
+                Ok(Record::Folder { mode, name }) if deep == 0 || name != b"." => {
+                    (mode, None, name)
+                }
+                Ok(Record::Folder { .. }) => return self.wrong("error: unexpected filename: ."),
                 Ok(Record::File { mode, size, name }) => (mode, Some(size), name),
                 Err(why) => return self.wrong(&why),
             };
@@ -307,7 +350,7 @@ impl<C: Carrier> End<'_, C> {
             if names.is_some_and(|names| (folder || size.is_some()) && !names.has(&name)) {
                 return self.wrong(MISMATCH);
             }
-            let to = match folder {
+            let to = match folder && name != b"." {
                 true => to.join(bu_sys::os_str(&name)),
                 false => to.to_owned(),
             };
@@ -336,14 +379,12 @@ impl<C: Carrier> End<'_, C> {
             ));
         }
         let made = DirBuilder::new().mode(mode | OWN).create(to);
-        if let Err(error) = &made {
-            // One that is there already gets the files.
-            if error.kind() != ErrorKind::AlreadyExists {
-                return self.trouble(&failed(to, error));
-            }
-            if !to.is_dir() {
-                return self.trouble(&format!("{}: Not a directory", local(to)));
-            }
+        // One that is there already gets the files.
+        if let (Err(error), false) = (&made, to.is_dir()) {
+            return self.trouble(&match error.kind() {
+                ErrorKind::AlreadyExists => format!("{}: Not a directory", local(to)),
+                _ => failed(to, error),
+            });
         }
         self.send(&[0])?;
         while self.next(to, true, None, true, deep + 1)? {}
@@ -511,6 +552,13 @@ fn a_server_gives_only_names_that_were_asked_for() {
         (".*", ".x"),
         ("'~'", "~"),
         ("'*'", "*"),
+        // A shell leaves what fits no file as it is, and some know no braces.
+        ("a/photo[1].jpg", "photo[1].jpg"),
+        ("a/photo[1].jpg", "photo1.jpg"),
+        ("x{1,2}", "x{1,2}"),
+        ("", "."),
+        ("a/.", "."),
+        ("a/../", "."),
     ] {
         assert!(has(path, name), "{path} {name}");
     }
@@ -522,7 +570,24 @@ fn a_server_gives_only_names_that_were_asked_for() {
         ("~", "~"),
         ("", "x"),
         ("a b", "b"),
+        ("a", "."),
+        (".*", "."),
+        ("~", "."),
+        ("photo[1].jpg", "photo[2].jpg"),
     ] {
         assert!(!has(path, name), "{path} {name}");
+    }
+}
+#[test]
+fn a_word_tells_whether_its_paths_begin_in_the_current_folder() {
+    for word in [
+        "a", "-a", "'-a'", "a:b", "*", "[ab]:c", "'~'", "'$a'", "\\$a", "~:a", "{a,b:c}", ".",
+    ] {
+        assert!(begins_here(word.as_bytes()), "{word}");
+    }
+    for word in [
+        "", "/a", "'/a:b'", "~", "~una/a:b", "$a", "\"$a\":b", "{/a,b}", " /a",
+    ] {
+        assert!(!begins_here(word.as_bytes()), "{word}");
     }
 }

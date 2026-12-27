@@ -19,7 +19,7 @@ use bu_ssh::{
     log,
     sftp::{Carrier, Error, Extra, MISSING},
 };
-use old::{End, Names, Over};
+use old::{begins_here, unquoted, End, Names, Over};
 use options::{Far, Place, Plan};
 use std::{
     ffi::OsString,
@@ -295,7 +295,10 @@ impl Work<'_> {
     fn far(&self, to: &Address, role: &[u8]) -> std::result::Result<Pipe, Over> {
         let path = to.path.as_deref().filter(|path| !path.is_empty());
         let path = path.unwrap_or(b".");
-        let end = if path.starts_with(b"-") { "-- " } else { "" };
+        let end = match unquoted(path).bytes().starts_with(b"-") {
+            true => "-- ",
+            false => "",
+        };
         let line = [&self.command()[..], role, end.as_bytes(), path].concat();
         self.plan.reach.run(to, &line).map_err(|Told| Over)
     }
@@ -380,8 +383,10 @@ impl Work<'_> {
             Some(path) => path.to_vec(),
         };
         let mut source = own(from);
-        if source.starts_with(b"-") {
-            source.splice(..0, *b"./");
+        // The scp there could take a - in front for an option, and what is before a colon for a host.
+        if begins_here(&source) {
+            let blanks = source.len() - source.trim_ascii_start().len();
+            source.splice(blanks..blanks, *b"./");
         }
         let mut target = Vec::new();
         if let Some(user) = &to.user {
@@ -394,7 +399,11 @@ impl Work<'_> {
         }
         target.push(b':');
         target.extend(own(to));
-        let words = [&self.command()[..], &source, &target];
+        let mut line = self.command();
+        if self.plan.old {
+            line.extend(b" -O");
+        }
+        let words = [&line[..], &source, &target];
         let mut command = self.plan.reach.alone(from, &words);
         match command.status() {
             Ok(status) => Ok(status.success()),
