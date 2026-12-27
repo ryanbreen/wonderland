@@ -88,8 +88,8 @@ fn number(list: &[u8], word: &[u8]) -> Option<Option<u64>> {
     Some(units::number(&rest[..size]))
 }
 /// How long an answer is good. Nothing means that it is not kept.
-fn life(head: &Head, status: u16, settings: &Settings, now: u64) -> Option<Life> {
-    let heeds = |bit: u16| settings.proxy_ignore_headers & bit == 0;
+fn life(head: &Head, status: u16, settings: &Onward, now: u64) -> Option<Life> {
+    let heeds = |bit: u16| settings.ignore_headers & bit == 0;
     let field = |name, bit| head.field(name).filter(|_| heeds(bit));
     let mut control = Vec::new();
     for (name, value) in &head.fields {
@@ -144,7 +144,7 @@ fn life(head: &Head, status: u16, settings: &Settings, now: u64) -> Option<Life>
             .filter(|date| *date > now)
             .and_then(good);
     }
-    let valid = settings.proxy_cache_valid.iter();
+    let valid = settings.cache_valid.iter();
     let (_, time) = valid.clone().find(|(codes, _)| codes.contains(&status))?;
     let time = time.as_secs();
     (time > 0).then(|| good(now.saturating_add(time)))?
@@ -179,31 +179,39 @@ impl Exchange {
     /// The cache of the location, if the request is one for it. The error is a code.
     pub fn caching(
         &mut self,
-        settings: &Settings,
-        address: impl Fn() -> Vec<u8>,
+        settings: &Onward,
+        protocol: Protocol,
+        address: impl Fn() -> Option<Vec<u8>>,
     ) -> Result<Option<Caching>, u16> {
-        let Some(name) = &settings.proxy_cache else {
+        let Some(name) = &settings.cache else {
             return Ok(None);
         };
         let name = self.expand(name);
-        let is_for = |method: &[u8]| settings.proxy_cache_methods.iter().any(|own| own == method);
+        let is_for = |method: &[u8]| settings.cache_methods.iter().any(|own| own == method);
         if matches!(&name[..], b"" | b"off") || !is_for(&self.method) {
             return Ok(None);
         }
         let zones = &self.config.memory.caches;
-        let Some(zone) = zones.iter().find(|zone| zone.plan.name == name) else {
+        let Some(zone) = zones
+            .iter()
+            .find(|zone| zone.plan.name == name && zone.plan.protocol == protocol)
+        else {
             let text = format!("cache \"{}\" not found", crate::log::shown(&name));
             self.log(Level::Error, &text);
             return Err(500);
         };
         let zone = Arc::clone(zone);
-        let key = match &settings.proxy_cache_key {
-            Some(key) => self.expand(key),
+        let key = match &settings.cache_key {
+            Some(key) => Some(self.expand(key)),
             None => address(),
+        };
+        // One key for all requests would give everybody the answer of the first one.
+        let Some(key) = key else {
+            return Ok(None);
         };
         let range = self.request.field("range");
         if range.is_some_and(|field| {
-            let most = settings.proxy_cache_max_range_offset;
+            let most = settings.cache_max_range_offset;
             most.is_some_and(|most| is_far(field, most))
         }) {
             self.kept = Some(Kept::Miss);
@@ -216,7 +224,8 @@ impl Exchange {
             has_other: false,
             old: None,
             claim: None,
-            may_store: true,
+            // Nobody can tell the empty body for HEAD from one for GET.
+            may_store: protocol == Protocol::Http || self.method != b"HEAD",
             limit: None,
             store: None,
         }))
@@ -225,7 +234,7 @@ impl Exchange {
 
 impl Caching {
     /// Look for the answer, and say what to do.
-    pub fn look(&mut self, x: &mut Exchange, settings: &Settings, room: &mut Vec<u8>) -> Step {
+    pub fn look(&mut self, x: &mut Exchange, settings: &Onward, room: &mut Vec<u8>) -> Step {
         let update = x.update.take();
         let entry = match self.find(x, room) {
             Ok(entry) => entry,
@@ -237,7 +246,7 @@ impl Caching {
                 None
             }
         };
-        if x.is_any(&settings.proxy_cache_bypass) {
+        if x.is_any(&settings.cache_bypass) {
             x.kept = Some(Kept::Bypass);
             return Step::Ask;
         }
@@ -249,13 +258,13 @@ impl Caching {
             return Step::Give(Kept::Hit, entry);
         }
         let times = [
-            settings.proxy_connect_timeout,
-            settings.proxy_send_timeout,
-            settings.proxy_read_timeout,
+            settings.connect_timeout,
+            settings.send_timeout,
+            settings.read_timeout,
         ];
         let is_update = update.is_some();
         self.claim = update.or_else(|| self.zone.claim(&self.id, times.iter().sum()));
-        let may_wait = settings.proxy_cache_use_stale & UPDATING != 0
+        let may_wait = settings.cache_use_stale & UPDATING != 0
             || now - entry.until.min(now) <= entry.grace && entry.grace > 0;
         if may_wait && !is_update {
             if self.claim.is_none() {
@@ -264,7 +273,7 @@ impl Caching {
             // An update cannot wait for a body that is still on its way.
             let has_all = x.is_uploaded || x.request.body == Length::Nothing;
             // Nobody waits for an update, so it needs none for the page of its error.
-            if settings.proxy_cache_background_update && has_all && !x.is_update {
+            if settings.cache_background_update && has_all && !x.is_update {
                 if let Some(claim) = self.claim.take() {
                     return Step::Update(claim, entry);
                 }
@@ -272,7 +281,7 @@ impl Caching {
         }
         x.kept = Some(Kept::Expired);
         x.known = [None, None];
-        if settings.proxy_cache_revalidate {
+        if settings.cache_revalidate {
             let modified = entry.head.field("last-modified");
             let modified = modified
                 .and_then(bu_http::date::parse)
@@ -307,22 +316,21 @@ impl Caching {
         })
     }
     /// Nobody has an answer.
-    fn miss(&mut self, x: &mut Exchange, settings: &Settings) -> Step {
+    fn miss(&mut self, x: &mut Exchange, settings: &Onward) -> Step {
         x.kept = Some(Kept::Miss);
-        if self.limit.is_none() && self.zone.count(&self.id) < settings.proxy_cache_min_uses as u64
-        {
+        if self.limit.is_none() && self.zone.count(&self.id) < settings.cache_min_uses as u64 {
             self.may_store = false;
             return Step::Ask;
         }
-        if !settings.proxy_cache_lock {
+        if !settings.cache_lock {
             return Step::Ask;
         }
-        self.claim = self.zone.claim(&self.id, settings.proxy_cache_lock_age);
+        self.claim = self.zone.claim(&self.id, settings.cache_lock_age);
         if self.claim.is_some() {
             return Step::Ask;
         }
         let now = Instant::now();
-        let limit = *(self.limit).get_or_insert(now + settings.proxy_cache_lock_timeout);
+        let limit = *(self.limit).get_or_insert(now + settings.cache_lock_timeout);
         if limit <= now {
             x.log(Level::Info, "cache lock timeout");
             self.may_store = false;
@@ -341,12 +349,7 @@ impl Caching {
             .collect()
     }
     /// The answer whose time is over, if the server says that it is still good.
-    pub fn renewed(
-        &mut self,
-        x: &Exchange,
-        settings: &Settings,
-        head: &Head,
-    ) -> Option<Box<Entry>> {
+    pub fn renewed(&mut self, x: &Exchange, settings: &Onward, head: &Head) -> Option<Box<Entry>> {
         if head.status != 304 || self.questions(x).is_empty() {
             return None;
         }
@@ -369,17 +372,17 @@ impl Caching {
         Some(old)
     }
     /// The answer whose time is over, if it may go out in place of a failure of this kind.
-    pub fn stale(&mut self, settings: &Settings, kind: u16, is_code: bool) -> Option<Box<Entry>> {
+    pub fn stale(&mut self, settings: &Onward, kind: u16, is_code: bool) -> Option<Box<Entry>> {
         let old = self.old.as_ref()?;
         let age = seconds().saturating_sub(old.until);
         let is_good =
-            settings.proxy_cache_use_stale & kind != 0 || !is_code && age <= old.grace_for_errors;
+            settings.cache_use_stale & kind != 0 || !is_code && age <= old.grace_for_errors;
         self.old.take().filter(|_| is_good && kind != 0)
     }
 
     /// Begin to keep an answer, if it is one to keep.
-    pub fn begin(&mut self, x: &mut Exchange, settings: &Settings, head: &Head) {
-        let heeds = |bit: u16| settings.proxy_ignore_headers & bit == 0;
+    pub fn begin(&mut self, x: &mut Exchange, settings: &Onward, head: &Head) {
+        let heeds = |bit: u16| settings.ignore_headers & bit == 0;
         let life = life(head, head.status, settings, seconds());
         let Some(life) = life.filter(|_| self.may_store) else {
             return self.claim = None;
@@ -393,8 +396,7 @@ impl Caching {
         }
         names.retain(|name| !name.is_empty());
         let has_cookie = heeds(ignored::SET_COOKIE) && head.field("set-cookie").is_some();
-        if has_cookie || names.iter().any(|name| name == b"*") || x.is_any(&settings.proxy_no_cache)
-        {
+        if has_cookie || names.iter().any(|name| name == b"*") || x.is_any(&settings.no_cache) {
             return self.claim = None;
         }
         let names = names.join(&b","[..]);
@@ -409,7 +411,7 @@ impl Caching {
             life,
             head,
         };
-        let folder = &settings.proxy_temp_path.0;
+        let folder = &settings.temp_path.0;
         match Store::new(&self.zone, id, folder, &front) {
             Ok(store) => self.store = Some(store),
             Err(error) => {
@@ -483,14 +485,14 @@ fn how_long_an_answer_is_good() {
         let valid = valid
             .iter()
             .map(|(codes, time)| (codes.clone(), Duration::from_secs(*time)));
-        Said {
-            proxy_cache_valid: Some(std::rc::Rc::new(valid.collect())),
-            proxy_ignore_headers: Some(ignored),
-            ..Said::default()
+        SaidOnward {
+            cache_valid: Some(std::rc::Rc::new(valid.collect())),
+            ignore_headers: Some(ignored),
+            ..SaidOnward::default()
         }
         .settle()
     };
-    let until = |fields: &str, settings: &Settings| {
+    let until = |fields: &str, settings: &Onward| {
         let text = format!("HTTP/1.1 200 OK\r\n{fields}\r\n\r\n");
         let (head, _) = Head::read(text.as_bytes()).unwrap().unwrap();
         life(&head, 200, settings, 1000).map(|life| (life.until, life.grace, life.grace_for_errors))

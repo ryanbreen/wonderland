@@ -1,5 +1,6 @@
 //! The servers behind this one: their groups, whose turn it is, and the connections to them.
 use crate::{
+    conf::Protocol,
     inner::Inner,
     listen::{Address, Stream},
     outward::{Safe, Safety, Slot},
@@ -48,6 +49,8 @@ pub struct Net {
     turns: RefCell<VecDeque<(Instant, u64)>>,
     /// The number of lookups so far.
     count: Cell<u64>,
+    /// Goes up with each event, so that nobody has more than one turn at a time.
+    pub turn: Cell<u64>,
     /// Where a file is read first.
     pub room: RefCell<Vec<u8>>,
     /// The requests that go on without a client from now on.
@@ -83,10 +86,14 @@ impl Net {
             lookups: RefCell::default(),
             turns: RefCell::default(),
             count: Cell::new(0),
+            turn: Cell::new(0),
             room: RefCell::default(),
             alone: RefCell::default(),
             said: RefCell::default(),
         }
+    }
+    pub fn begin_turn(&self) {
+        self.turn.set(self.turn.get() + 1);
     }
     pub fn next_lookup(&self) -> u64 {
         self.count.set(self.count.get() + 1);
@@ -146,8 +153,9 @@ impl Net {
 }
 
 /// How to reach a server.
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Ways {
+    pub protocol: Protocol,
     pub from: Option<SocketAddr>,
     pub keeps_alive: bool,
     /// What TLS has to have, for a server that speaks it.

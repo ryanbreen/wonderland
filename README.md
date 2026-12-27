@@ -254,7 +254,8 @@ their own right:
   HTTPS, and HTTP/2 by a configuration written for the original: servers by name,
   locations with regular expressions, rewrites, variables and maps,
   ranges, compression, listings, passwords, rules by address, limits on the requests and
-  connections of each client, and logs in formats of your own. It stands in front of other
+  connections of each client, and logs in formats of your own. It runs sites in PHP and other
+  applications behind FastCGI. It stands in front of other
   servers, plain or with TLS, with groups that share the load, buffers, WebSocket, and a cache,
   looks their names up while it runs, can ask one of them whether a request may in, and knows the
   client behind a load balancer, by a field or by the PROXY protocol. No connection is refused
@@ -388,7 +389,7 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, X11 forwarding, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
-| [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, FastCGI, gRPC, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. |
+| [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, gRPC, SCGI, uwsgi, WebDAV, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
@@ -693,12 +694,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,710 cases. bcapture records the 14,441 marked
+The suites' manifests hold 15,713 cases. bcapture records the 14,444 marked
 `"source":"gnu"`, and the 1,269 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,068 rows, for 592 commands: 14,926 name a pinned reference
+ORACLE files hold 15,071 rows, for 592 commands: 14,929 name a pinned reference
 program (540 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 680 of 15,710
+no reference (`none`): Breenix-only cases with no reference golden. 680 of 15,713
 cases have no ORACLE row (680 of the 1,269 marked `manual`).
 <!-- goldens: end -->
 

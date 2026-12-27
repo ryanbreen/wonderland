@@ -188,11 +188,12 @@ impl Talk {
     /// Whether to take the usual answer, as nobody can be asked.
     pub fn alone(&self) -> bool {
         if self.absent {
-            self.warning(
-                "Skipped user interaction because waxseal doesn't appear to be running in a \
-                 terminal. You should probably include --non-interactive or --force-interactive \
-                 on the command line.",
-            );
+            self.warning(&format!(
+                "Skipped user interaction because {} doesn't appear to be running in a terminal. \
+                 You should probably include --non-interactive or --force-interactive on the \
+                 command line.",
+                crate::title()
+            ));
         }
         !self.asks
     }
