@@ -11,7 +11,7 @@ a folder, sftp reads commands: help lists them. With the PATH of a file, it copi
   -f            have each copy on the disk before the next one begins
   -l LIMIT      copy no faster than LIMIT kilobits a second
   -q            show no progress and no messages of ssh
-  -N            show them with -b too
+  -N            show them with -b and -q too
   -B SIZE       read and write SIZE bytes at once
   -R NUMBER     have at most NUMBER requests on their way
   -X NAME=VALUE the same: buffer=SIZE or nrequests=NUMBER

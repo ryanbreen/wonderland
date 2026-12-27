@@ -81,7 +81,8 @@ class Bad:
             elif kind == 200 and first(5) == b"expand-path@openssh.com":
                 # The home folder of everybody is where a file of the user could be.
                 known = first(5 + 4 + 23) == b"~bob"
-                self.say(104, number, struct.pack(">I", 1) + name(b"/x/.*rc" if known else b"/x/.bashrc", 0))
+                home = b"" if self.kind == "empty" else b"/x/.*rc" if known else b"/x/.bashrc"
+                self.say(104, number, struct.pack(">I", 1) + name(home, 0))
             elif kind in (3, 11):
                 self.say(102, number, text(b"h"))
             elif kind == 5:
@@ -138,6 +139,64 @@ class Copies(unittest.TestCase):
         Path("there/report").write_text("something longer\n")
         self.assertEqual(self.sftp("put report there", "get there/report other").returncode, 0)
         self.assertEqual(Path("other").read_text(), "data\n")
+
+    def test_another_name_of_the_same_file_does_not_empty_it(self):
+        Path("d").mkdir()
+        Path("there/d").mkdir()
+        Path("report").write_text("data\n")
+        for name in ("d/a", "d/b", "there/d/a", "there/d/b", "again"):
+            os.link("report", name)
+        os.symlink("report", "link")
+        later = time.time() + 1e6
+        for commands in (["get -r there/d"], ["put -r d there"], ["put report again", "get report again"],
+                         ["put report link", "get report link", "put link report", "get link report"]):
+            os.utime("report", (later, later))
+            self.assertEqual(self.sftp(*commands).returncode, 0, commands)
+            self.assertEqual(Path("report").read_text(), "data\n", commands)
+        for words in (["-r", self.there("d/."), self.there("d")], ["-r", "d/.", self.there("d")], ["-r", self.there("d/."), "d"]):
+            os.utime("report", (later, later))
+            self.assertEqual(self.scp(*words).returncode, 0, words)
+            self.assertEqual(Path("report").read_text(), "data\n", words)
+
+    def test_a_shorter_file_leaves_nothing_of_a_longer_one(self):
+        def lay():
+            for folder in ("d", "there/d", "there/e"):
+                Path(folder).mkdir(exist_ok=True)
+            for path, text in (("d/a", "short\n"), ("there/d/a", "something longer\n"), ("there/e/a", "short\n"), ("e", "something longer\n")):
+                Path(path).write_text(text)
+
+        for copy, path in (
+            (lambda: self.sftp("put d/a there/d/a"), "there/d/a"),
+            (lambda: self.sftp("put -r d there"), "there/d/a"),
+            (lambda: self.sftp("get there/e/a e"), "e"),
+            (lambda: self.scp("d/a", self.there("d/a")), "there/d/a"),
+            (lambda: self.scp(self.there("e/a"), "e"), "e"),
+            (lambda: self.scp(self.there("e/a"), self.there("d/a")), "there/d/a"),
+        ):
+            lay()
+            done = copy()
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            self.assertEqual(Path(path).read_text(), "short\n")
+        lay()
+        # A server that sets no size counts only where something of the longer file is left.
+        self.assertEqual(self.sftp("put d/a there/new", server="-P fsetstat").returncode, 0)
+        done = self.sftp("put d/a there/d/a", server="-P fsetstat")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("cannot set the size", done.stderr)
+        # A copy that fails does not cut its target.
+        self.assertEqual(self.sftp("get there/e/a e", server="-P read").returncode, 1)
+        self.assertEqual(Path("e").read_text(), "something longer\n")
+
+    def test_a_new_folder_loses_its_lent_rights_though_stat_is_refused(self):
+        Path("d").mkdir()
+        Path("d/f").touch()
+        Path("d").chmod(0o555)
+        done = self.scp("-r", "d", self.there("new"), server="-P stat")
+        self.assertEqual((done.returncode, done.stderr, self.rights("there/new")), (0, "", "555"))
+        done = self.scp("-r", "d", self.there("other"), server="-P stat,lstat")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("does not tell the rights", done.stderr)
+        Path("d").chmod(0o755)
 
     def test_an_earlier_file_stays_whole_when_no_write_worked(self):
         Path("new").write_text("short\n")
@@ -275,6 +334,49 @@ class Copies(unittest.TestCase):
             path = Path(name)
             path.rmdir() if path.is_dir() else path.unlink()
 
+    def test_a_home_folder_without_a_name_is_an_error(self):
+        Path("own").touch()
+        for words, status in ((["evil:~bob/notes.txt", "."], 1), (["-r", "evil:~bob", "."], 1), (["own", "evil:~bob/x"], 255)):
+            words = [binary / "scp", "-D", self.bad("empty"), *words]
+            done = subprocess.run(words, capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, status)
+            self.assertIn("expand ~bob: the server names no folder", done.stderr)
+            self.assertEqual({path.name for path in self.here.iterdir()}, {"there", "own"})
+
+    def test_a_pattern_can_be_the_name_itself(self):
+        Path("there/x[1]").write_text("data\n")
+        done = self.scp(self.there("x[1]"), ".")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(Path("x[1]").read_text(), "data\n")
+        self.assertEqual(self.scp(self.there("y[1]"), ".").returncode, 1)
+
+    def test_the_words_and_options_of_the_original(self):
+        Path("a").write_text("data\n")
+        self.assertEqual(self.sftp("mput a there", "mget there/a b").returncode, 0)
+        self.assertEqual(Path("b").read_text(), "data\n")
+        for options in (["-2"], ["-q"], ["-N"], ["-q", "-N"], ["-N", "-q"]):
+            done = self.sftp("pwd", options=options)
+            self.assertEqual((done.returncode, "Attached to" in done.stderr + done.stdout), (0, "-N" in options), options)
+
+    def test_chmod_h_changes_a_file_and_no_link(self):
+        Path("a").touch(0o600)
+        Path("d").mkdir()
+        os.symlink("a", "link")
+        done = self.sftp("chmod -h 640 a", "chmod -h 750 d")
+        self.assertEqual((done.returncode, self.rights("a"), self.rights("d")), (0, "640", "750"))
+        self.assertEqual(self.sftp("chmod -h 777 link").returncode, 1)
+        self.assertEqual(self.rights("a"), "640")
+
+    def test_the_log_names_a_file_that_was_not_opened_for_writing(self):
+        Path("a").touch()
+        for more, told in (("", True), ("-P open", False)):
+            done = self.sftp("put a there/b", server=f"-e -R -l VERBOSE {more}")
+            self.assertEqual(done.returncode, 1)
+            lines = done.stderr.splitlines()
+            at = next(at for at, line in enumerate(lines) if line.startswith("Refusing") and " open " in line)
+            opened = f'open "{self.here.resolve()}/there/b" flags WRITE,CREATE mode 0644'
+            self.assertEqual(lines[at - 1] == opened, told, done.stderr)
+
     def test_a_key_that_is_cut_off_gets_no_certificate(self):
         def keygen(*words):
             return subprocess.run([binary / "ssh-keygen", *words], capture_output=True, text=True, timeout=60)
@@ -297,7 +399,7 @@ class Copies(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2 and sys.argv[1] in ("acks", "names", "home"):
+    if len(sys.argv) == 2 and sys.argv[1] in ("acks", "names", "home", "empty"):
         Bad(sys.argv[1]).serve()
     else:
         unittest.main()

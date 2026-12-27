@@ -12,6 +12,7 @@ use crate::{
 };
 use bu_sftp::line;
 use bu_ssh::{config::shown, log::Level};
+use bu_sys::{Entry, Found};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, File, FileTimes, Metadata, OpenOptions, ReadDir};
@@ -55,6 +56,12 @@ pub fn serve(stream: &mut (impl Read + Write), terms: &Terms) -> io::Result<()> 
         let (kind, id, fields) = codec::request_header(&frame)?;
         let request = codec::decode(kind, fields);
         let name = request.as_ref().and_then(Request::name);
+        if let (Some(Request::Open(path, flags, attrs)), Some((name, true))) = (&request, name) {
+            // The log says which file was not opened, if that is only because of -R.
+            if terms.reads_only && terms.refuses(name, false).is_none() {
+                session.tell_open(path, *flags, attrs);
+            }
+        }
         let reply = match request {
             Some(_) if name.is_some_and(|(name, writes)| refuses(name, writes)) => {
                 Reply::Status(Status::PermissionDenied)
@@ -144,6 +151,23 @@ impl Session<'_> {
             Handle::Directory(own) => format!("{how}closedir \"{}\"", name(&own.path)),
         });
     }
+    fn tell_open(&self, name: &[u8], flags: u32, attrs: &Attrs) {
+        self.tell(|| {
+            let kinds = [
+                (READ, "READ"),
+                (WRITE, "WRITE"),
+                (APPEND, "APPEND"),
+                (CREATE, "CREATE"),
+                (TRUNCATE, "TRUNCATE"),
+                (EXCLUSIVE, "EXCL"),
+            ];
+            let kinds = kinds.into_iter().filter(|(flag, _)| flags & flag != 0);
+            let kinds: Vec<_> = kinds.map(|(_, kind)| kind).collect();
+            let mode = attrs.mode.unwrap_or(0o666) & 0o7777;
+            let kinds = kinds.join(",");
+            format!("open \"{}\" flags {kinds} mode {mode:04o}", shown(name))
+        });
+    }
     /// Each of the attributes that are set has a line.
     fn tell_set(&self, path: &Path, attrs: &Attrs) {
         let path = name(path);
@@ -175,21 +199,7 @@ impl Session<'_> {
     fn handle(&mut self, request: Request<'_>) -> io::Result<Reply> {
         match request {
             Request::Open(name, flags, attrs) => {
-                self.tell(|| {
-                    let kinds = [
-                        (READ, "READ"),
-                        (WRITE, "WRITE"),
-                        (APPEND, "APPEND"),
-                        (CREATE, "CREATE"),
-                        (TRUNCATE, "TRUNCATE"),
-                        (EXCLUSIVE, "EXCL"),
-                    ];
-                    let kinds = kinds.into_iter().filter(|(flag, _)| flags & flag != 0);
-                    let kinds: Vec<_> = kinds.map(|(_, kind)| kind).collect();
-                    let mode = attrs.mode.unwrap_or(0o666) & 0o7777;
-                    let kinds = kinds.join(",");
-                    format!("open \"{}\" flags {kinds} mode {mode:04o}", shown(name))
-                });
+                self.tell_open(name, flags, &attrs);
                 self.allocate(|| {
                     Ok(Handle::File(Opened {
                         file: open(path(name), flags, attrs)?,
@@ -679,9 +689,20 @@ fn set_link_attributes(path: &Path, attrs: &Attrs) -> io::Result<()> {
     if attrs.size.is_some() {
         return Err(ErrorKind::InvalidInput.into());
     }
-    if attrs.mode.is_some() {
-        // The mode of a link means nothing, and cannot be set.
-        return Err(ErrorKind::Other.into());
+    if let Some(mode) = attrs.mode {
+        // What is looked at is what changes, whatever has the name by then.
+        let found = Found::open(
+            Entry {
+                parent: None,
+                name: path,
+            },
+            false,
+        )?;
+        if found.look()?.is_symlink() {
+            // The mode of a link means nothing, and cannot be set.
+            return Err(ErrorKind::Other.into());
+        }
+        found.set_mode(mode & 0o7777)?;
     }
     if let Some((accessed, modified)) = attrs.times {
         bu_sys::set_file_times(path, (accessed.into(), 0), (modified.into(), 0), true)?;

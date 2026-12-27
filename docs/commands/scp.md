@@ -55,7 +55,7 @@ Each SOURCE, and TARGET, is one of these:
 - \[USER@]HOST:\[PATH]. An IPv6 address stands in \[ ].
 - `scp://[USER@]HOST[:PORT][/PATH]`, in which % with two digits stands for a byte. A PATH that begins with a slash takes two of them.
 
-A PATH on another computer begins in the user's home folder, unless it begins with a slash. \~ is that folder, and \~USER that of another user. In a SOURCE there, a \*, a ?, and \[ ] are a pattern. A \\ takes that meaning away. Blanks need nothing more than the quotes of your own shell. Quote patterns too, so that your shell leaves them alone.
+A PATH on another computer begins in the user's home folder, unless it begins with a slash. \~ is that folder, and \~USER that of another user. In a SOURCE there, a \*, a ?, and \[ ] are a pattern. A \\ takes that meaning away. A pattern that no file fits stands for the file with exactly that name. Blanks need nothing more than the quotes of your own shell. Quote patterns too, so that your shell leaves them alone.
 
 If TARGET is a folder, the copies go into it, with their own names. With several sources it has to be one. On another computer it is made if it is not there. A SOURCE that ends in /. stands for what is in the folder.
 
@@ -131,7 +131,7 @@ A copy writes over a file of the same name, and keeps the file's own rights then
 
 ## Exit status
 
-0 when all was copied. 1 when something was not, or for an unknown option. 255 when a server could not be reached, the connection broke, or a file of this computer that has to go there does not exist, and for a wrong value of an option.
+0 when all was copied. 1 when something was not, or for an unknown option or a wrong `-l`. 255 when a server could not be reached, the connection broke, or a file of this computer that has to go there does not exist, and for a wrong value of another option.
 
 ## Limits
 

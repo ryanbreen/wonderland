@@ -86,6 +86,8 @@ DEBUG shows no more than VERBOSE. The original shows the numbers of requests and
 A request that this server does not know gets an answer that says so. The original ends the session for some.
 .IP \(bu 2
 Control characters in the names of the log are shown as octal numbers, so that a name adds no line to it.
+.IP \(bu 2
+The system's log has the lines of internal\-sftp in sshd(8) under the name sftp\-server. The original has them under internal\-sftp.
 .SH SECURITY
 This program has had no outside audit. \-R, \-P, and \-p limit SFTP alone: someone who can also run commands over SSH is not held by them. ForceCommand
 internal\-sftp in sshd_config(5) keeps users to SFTP.

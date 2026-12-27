@@ -221,10 +221,10 @@ their own right:
   against your known hosts, and reads OpenSSH's configuration files. It forwards ports, Unix
   sockets, and the agent, serves as a SOCKS proxy, and goes by way of other hosts. Several
   sessions can share one connection.
-- **`scp`** and **`sftp`** copy files and folders to and from servers, and from one server to
-  another, keep times and rights, and hold to a speed limit. `sftp` also runs lists of
-  commands, and goes on with copies that broke off. **`sftp-server`** is the other end, for
-  any SSH server.
+- **`scp`** and **`sftp`** copy files and folders to and from servers, keep times and rights,
+  and hold to a speed limit. `scp` also copies from one server to another. `sftp` also runs
+  lists of commands, and goes on with copies that broke off. **`sftp-server`** is the other
+  end, for any SSH server.
 - **`ssh-keygen`** makes keys that OpenSSH takes too, changes their passphrases, converts them,
   signs certificates for users and servers, shows fingerprints and pictures, and looks after
   your known hosts. **`ssh-agent`** keeps

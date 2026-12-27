@@ -30,12 +30,13 @@ pub fn read(words: &[Vec<u8>]) -> Result<Plan, u8> {
         letters::read(words, b"1246AaCfhNpqrv", b"BbcDFiJloPRSsX").ok_or_else(usage)?;
     let mut reach = Reach::default();
     let mut how = How::default();
-    let (mut batch, mut quiet) = (None, false);
+    let (mut batch, mut quiet, mut talks) = (None, false, false);
     let mut tuning = Tuning::default();
     for one in &given {
         let value = one.value;
         match one.letter {
-            b'1' | b'2' => {
+            b'2' => {}
+            b'1' => {
                 say("SSH has one version now, which needs no option");
                 return Err(255);
             }
@@ -52,7 +53,7 @@ pub fn read(words: &[Vec<u8>]) -> Result<Plan, u8> {
                 quiet = true;
                 reach.word(b"-q");
             }
-            b'N' => quiet = false,
+            b'N' => talks = true,
             b'b' => {
                 if batch.is_some() {
                     say("Batch file already specified.");
@@ -111,7 +112,7 @@ pub fn read(words: &[Vec<u8>]) -> Result<Plan, u8> {
         local,
         how,
         batch,
-        quiet,
+        quiet: quiet && !talks,
         tuning,
     })
 }

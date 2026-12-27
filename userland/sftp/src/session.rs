@@ -46,7 +46,7 @@ fn shape(name: &str) -> Option<(&'static [u8], usize, usize)> {
         "chgrp" | "chmod" | "chown" => (b"h", 2, 2),
         "copy" | "cp" | "rename" | "symlink" => (b"", 2, 2),
         "df" => (b"hi", 0, 1),
-        "get" | "put" => (b"afpPrR", 1, 2),
+        "get" | "mget" | "put" | "mput" => (b"afpPrR", 1, 2),
         "reget" | "reput" => (b"fpPrR", 1, 2),
         "ln" => (b"s", 2, 2),
         // Debian's lists the first and leaves out the rest.
@@ -133,7 +133,7 @@ impl Session {
                     format!("You must supply a numeric argument to the {name} command.")
                 }
                 (_, 2) => format!("You must specify two paths after a {name} command."),
-                ("get" | "put" | "reget" | "reput", _) => {
+                ("get" | "mget" | "put" | "mput" | "reget" | "reput", _) => {
                     format!("You must specify at least one path after a {name} command.")
                 }
                 _ => format!("You must specify a path after a {name} command."),
@@ -180,7 +180,7 @@ impl Session {
             ("lcd" | "lchdir", words) => enter(words.first().copied()),
             ("ls" | "dir", words) => self.list(&chosen, words.first().copied())?,
             ("df", words) => self.space(&chosen, words.first().copied())?,
-            ("get" | "reget" | "put" | "reput", [from, to @ ..]) => {
+            ("get" | "mget" | "reget" | "put" | "mput" | "reput", [from, to @ ..]) => {
                 let how = How {
                     recurses: self.how.recurses || has(b'r') || has(b'R'),
                     keeps: self.how.keeps || has(b'p') || has(b'P'),
@@ -500,7 +500,7 @@ impl Session {
             };
             fine &= match is_folder && how.recurses {
                 true => copy.put_tree(&mut self.server, &own, &to, 0)?,
-                false => copy.put(&mut self.server, &own, &to, false)?,
+                false => copy.put(&mut self.server, &own, &to)?,
             };
         }
         Ok(fine)

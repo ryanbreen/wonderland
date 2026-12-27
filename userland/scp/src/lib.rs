@@ -170,7 +170,7 @@ impl Work<'_> {
         };
         Ok(match self.plan.how.recurses && own.is_dir() {
             true => copy.put_tree(server, own, &to, 0)?,
-            false => copy.put(server, own, &to, false)?,
+            false => copy.put(server, own, &to)?,
         })
     }
     /// Copy what a path of the last source names, to this computer or to the target's server.
@@ -182,12 +182,16 @@ impl Work<'_> {
             return Ok(false);
         };
         // What the server says ~USER is has no patterns, and gives no copy its name.
-        let (found, mut fine) = paths::find(server, &home, &pattern(&rest))?;
-        if found.is_empty() {
-            if fine {
-                let path = paths::join(&home, &rest);
-                say(&format!("{}: No such file or directory", shown(&path)));
+        let (mut found, mut fine) = paths::find(server, &home, &pattern(&rest))?;
+        if found.is_empty() && fine {
+            // A pattern that nothing fits can be a name itself.
+            let path = paths::join(&home, &rest);
+            match paths::known(server, &path, false)? {
+                Some(_) => found.push(path),
+                None => say(&format!("{}: No such file or directory", shown(&path))),
             }
+        }
+        if found.is_empty() {
             return Ok(false);
         }
         let user = match (&home[..], &rest[..]) {
@@ -214,7 +218,7 @@ impl Work<'_> {
                     };
                     match tree {
                         true => copy.pass_tree(server, path, two, &to, 0)?,
-                        false => copy.pass(server, path, two, &to, false)?,
+                        false => copy.pass(server, path, two, &to)?,
                     }
                 }
                 (Place::Here(to), ..) => {
@@ -284,6 +288,11 @@ fn resolve(server: &mut Server, address: &Address) -> Result<Option<(Vec<u8>, Ve
             let home = match server.expand(start) {
                 Err(Error::Status(MISSING)) => {
                     say(&format!("{}: no such user", what()));
+                    None
+                }
+                // The path would lead to a file of the user who logged in.
+                Ok(home) if home.is_empty() => {
+                    say(&format!("{}: the server names no folder", what()));
                     None
                 }
                 home => did(home, what)?,

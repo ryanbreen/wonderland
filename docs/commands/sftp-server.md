@@ -83,6 +83,7 @@ It differs from the original here:
 - DEBUG shows no more than VERBOSE. The original shows the numbers of requests and handles too.
 - A request that this server does not know gets an answer that says so. The original ends the session for some.
 - Control characters in the names of the log are shown as octal numbers, so that a name adds no line to it.
+- The system's log has the lines of internal-sftp in [sshd(8)](sshd.md) under the name sftp-server. The original has them under internal-sftp.
 
 ## Files
 

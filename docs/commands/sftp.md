@@ -10,7 +10,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 tes
 > **What's missing:** A history, and names completed with the Tab key. [Limits](#limits) has more.
 
 > [!WARNING]
-> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, the file has only the first part of it. If the file that was there had the same size and time as the source, and so could be the same file, the rest of it stays behind that part.
+> This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there has the first part of the new one, and behind it the rest of the old one. If the server took none of the new one, the old one stays whole.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
@@ -73,7 +73,7 @@ DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IP
   Keep times and rights. Without it, a file that is there keeps its own. A new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
 
 - **`-a`**\
-  Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it.
+  Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. It is not when the copy went over an older file, whose rest can still be there. Remove that file first.
 
 - **`-f`**\
   Have each copy on the disk before the next one begins. A server has to support that for copies that go there.
@@ -85,7 +85,10 @@ DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IP
   Show no progress, and no messages of ssh.
 
 - **`-N`**\
-  Show progress and messages with `-b` too.
+  Show progress and messages with `-b` and `-q` too, whichever comes first.
+
+- **`-2`**\
+  This changes nothing: SSH has only its second version now, and `-1` is an error.
 
 - **`-P PORT`**\
   The port of the server.
@@ -154,6 +157,9 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
 - **`put [-afpR] LOCAL [REMOTE]`**\
   Copy files there, in the same way.
 
+- **`mget`**, **`mput`**\
+  The same as get and put.
+
 - **`reget`**, **`reput`**\
   The same as get `-a` and put `-a`. A reput of a file that is not there yet copies all of it. It fails when the server does not tell the size of the one that is there.
 
@@ -200,7 +206,7 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
 
 ## Exit status
 
-0 when all went well. 1 when a file could not be copied, or with `-b` when a command failed. 255 when the server could not be reached or the connection broke, and for a wrong value of an option. An unknown option is 1. In a session without `-b`, a command that failed does not change the status.
+0 when all went well. 1 when a file could not be copied, or with `-b` when a command failed. 255 when the server could not be reached or the connection broke, and for a wrong value of an option, but for `-l`. An unknown option and a wrong `-l` are 1. In a session without `-b`, a command that failed does not change the status.
 
 ## Limits
 
@@ -208,18 +214,19 @@ The prompt has no history, and no names are completed with the Tab key: the term
 
 It differs from the original here:
 
-- get and put with three or more paths are errors. The original takes the second path as the target, writes over it, and ignores the rest. ls lists only its first path, as in the original.
+- A command with more paths than it takes is an error, and does nothing. The original ignores the rest: get and put write over the second path, and chmod, rm, mkdir, and cd act on the first. ls lists only its first path, as in the original.
+- ls {a,b} finds nothing. The original lists both files.
+- put refuses a pipe with a name at once. The original waits until someone writes to it.
 - ls `-n` shows the numbers of owners. The original shows names when the server sends them.
 - A put or a get of a file onto itself, as with a server on this computer, leaves it as it is. The original leaves an empty file.
 - Without `-p`, a folder that is there already keeps its rights, and a new one gets those of the source less umask, there as here. The original gives it the rights of the source in some cases, past umask, so that others could then get into a folder that was private.
 - `-p` gives folders the exact rights too. The original leaves out those that umask takes, and changes no folder here that it can write to.
 - A folder that a pattern has to go through and that cannot be read is an error, and what other folders have is copied all the same. The original shows it, and goes on as if nothing was missing.
-- `-B` with more than the server takes is lowered to that. The original ends then, and leaves an empty file.
+- `-B` with more than the server takes is lowered to that. With a put, the original ends then, and leaves an empty file. `-B` above 524288 and `-R` above 1024 are errors. The original takes more for a get.
 - reput copies a file that is not there yet. The original fails.
 - cd without a PATH goes to where the session began. `^C` ends a copy at once, where the original first waits for what is on its way.
 - A server that names a file ../x, or with a slash in it, gets an error, and nothing is written.
 - get `-r` x/.. and put `-r` x/.. copy what is in that folder into the target. The original writes into the folder above the target.
-- `-1` is an error, because the first version of SSH is gone.
 - Some errors have other words.
 
 What [ssh(1)](ssh.md) lacks is missing here too.

@@ -1,7 +1,11 @@
 //! Copy files and folders from a server, to it, and from one to another.
+//!
+//! No target is emptied when it is opened, because it can be the source by another name, and
+//! nothing tells that for sure. The copy goes over what is there, and the target gets its
+//! length at the end, once all of the copy is in it.
 use crate::{did, local, meter::Meter, paths, say, shown, stop, tells, why, Lost, Result, Server};
 use bu_diag::file_error;
-use bu_ssh::sftp::{Attributes, Download, Error, Extra, Upload, CREATES, EMPTIES, MISSING, WRITES};
+use bu_ssh::sftp::{Attributes, Download, Error, Extra, Upload, CREATES, MISSING, WRITES};
 use std::{
     fs::{self, DirBuilder, File, FileTimes, OpenOptions, Permissions},
     io::{self, Read, Seek, SeekFrom, Write},
@@ -23,9 +27,6 @@ pub struct How {
     pub resumes: bool,
     /// Have the copy on the disk at the end.
     pub syncs: bool,
-    /// Write over a file that is there, and cut off the rest of it at the end. A file that is
-    /// copied onto itself stays whole then.
-    pub trims: bool,
     /// Go through symbolic links in a folder. Without this they are left out.
     pub follows: bool,
 }
@@ -52,37 +53,15 @@ fn times(known: &Attributes) -> Option<FileTimes> {
     let times = FileTimes::new().set_accessed(time(accessed));
     Some(times.set_modified(time(modified)))
 }
-/// What is known of a file of this computer, in the words of a server.
-fn facts(status: &fs::Metadata) -> Attributes {
+/// What the server is to know of a file of this computer.
+fn kept(status: &fs::Metadata) -> Attributes {
     let time = |time: i64| u32::try_from(time.max(0)).unwrap_or(u32::MAX);
+    let rights = if status.is_dir() { FOLDER } else { RIGHTS };
     Attributes {
-        size: Some(status.len()),
-        mode: Some(status.mode()),
+        mode: Some(status.mode() & rights),
         times: Some((time(status.atime()), time(status.mtime()))),
         ..Attributes::default()
     }
-}
-/// What the server is to know of a file of this computer.
-fn kept(status: &fs::Metadata) -> Attributes {
-    let rights = if status.is_dir() { FOLDER } else { RIGHTS };
-    Attributes {
-        size: None,
-        mode: Some(status.mode() & rights),
-        ..facts(status)
-    }
-}
-/// Whether a file of the other side can be this very one, when the server runs on this computer or
-/// shares its files: it has the same size and time then. `own` is what was known of the one before
-/// and after a look at the other, because a file can grow.
-fn can_be(own: [&Attributes; 2], other: &Attributes) -> bool {
-    let within = |[low, high]: [Option<u64>; 2], other: Option<u64>| match (low, other, high) {
-        (Some(low), Some(other), Some(high)) => (low..=high).contains(&other),
-        _ => true,
-    };
-    let time = |of: &Attributes| of.times.map(|(_, modified)| modified.into());
-    is_file(other)
-        && within(own.map(|own| own.size), other.size)
-        && within(own.map(time), time(other))
 }
 /// The rights of a new folder without those that were there only until its files were, if there are
 /// such. umask has taken its part of `now` already.
@@ -93,14 +72,11 @@ fn less(now: u32, wanted: u32) -> Option<u32> {
 /// What comes after the last byte of a file at a server.
 fn seal(
     upload: &mut Upload<'_, crate::pipe::Pipe>,
-    trims: bool,
     kept: Option<Attributes>,
     syncs: bool,
 ) -> bu_ssh::sftp::Result<()> {
     // The size comes first, because to set it changes the time.
-    if trims {
-        upload.trim()?;
-    }
+    upload.trim()?;
     if let Some(kept) = kept {
         upload.set(&kept)?;
     }
@@ -168,9 +144,8 @@ impl Copy<'_> {
             return Ok(false);
         }
         let mut from = 0;
-        let there = fs::metadata(to).ok();
         if self.how.resumes {
-            from = there.as_ref().map_or(0, fs::Metadata::len);
+            from = fs::metadata(to).map_or(0, |there| there.len());
             if known.size.is_some_and(|size| from > size) {
                 let to = local(to);
                 say(&format!(
@@ -185,19 +160,15 @@ impl Copy<'_> {
                 return Ok(true);
             }
         }
-        let before = known;
         let Some((mut file, known)) = self.look(server, path, from)? else {
             return Ok(false);
         };
-        // To empty the copy would empty the file too, if both are one.
-        let same = there.is_some_and(|own| can_be([&before, &known], &facts(&own)));
-        let trims = self.how.trims || same;
         let mode = known.mode.unwrap_or(0o666) & RIGHTS;
         let mut options = OpenOptions::new();
         // The copy has to be written, whatever the rights of the file are.
         options.write(true).create(true).mode(mode | 0o200);
         let made = options
-            .truncate(!self.how.resumes && !trims)
+            .truncate(false)
             .open(to)
             .and_then(|mut own| own.seek(SeekFrom::Start(from)).map(|_| own));
         let mut own = match made {
@@ -222,7 +193,7 @@ impl Copy<'_> {
             return Ok(false);
         }
         let mut finish = || -> io::Result<()> {
-            if trims && own.metadata()?.is_file() {
+            if own.metadata()?.is_file() {
                 let end = own.stream_position()?;
                 own.set_len(end)?;
             }
@@ -389,15 +360,8 @@ impl Copy<'_> {
         Ok(fine)
     }
 
-    /// Copy one file to a server. `fresh` says that nothing can be there, because this program made
-    /// the folder.
-    pub fn put(
-        &mut self,
-        server: &mut Server,
-        own: &Path,
-        path: &[u8],
-        fresh: bool,
-    ) -> Result<bool> {
+    /// Copy one file to a server.
+    pub fn put(&mut self, server: &mut Server, own: &Path, path: &[u8]) -> Result<bool> {
         let failed = |what: &str, error: &io::Error| {
             say(&format!("{what} \"{}\": {}", local(own), file_error(error)));
         };
@@ -451,22 +415,7 @@ impl Copy<'_> {
                 return Ok(false);
             }
         }
-        // To empty a file that is this very one would lose it.
-        let trims = if fresh || self.how.resumes || self.how.trims {
-            self.how.trims && !fresh
-        } else {
-            match server.stat(path, true) {
-                Ok(there) => {
-                    let now = file.metadata().unwrap_or_else(|_| status.clone());
-                    can_be([&facts(&status), &facts(&now)], &there)
-                }
-                Err(Error::Status(code)) => code != MISSING,
-                Err(Error::Ssh(error)) => return Err(error.into()),
-            }
-        };
-        let empties = !(self.how.resumes || trims);
-        let how = WRITES | CREATES | if empties { EMPTIES } else { 0 };
-        let opened = server.open(path, how, Some(status.mode() & RIGHTS));
+        let opened = server.open(path, WRITES | CREATES, Some(status.mode() & RIGHTS));
         let Some(handle) = did(opened, || format!("dest open \"{}\"", shown(path)))? else {
             return Ok(false);
         };
@@ -475,7 +424,7 @@ impl Copy<'_> {
         let mut upload = server.upload(handle, from);
         self.meter
             .begin(paths::base(own.as_os_str().as_bytes()), from, status.len());
-        let mut fine = true;
+        let (mut fine, mut end) = (true, from);
         let sent = loop {
             if stop::interrupted() {
                 fine = false;
@@ -488,6 +437,7 @@ impl Copy<'_> {
                         break Err(error);
                     }
                     self.meter.add(size);
+                    end += size as u64;
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => {
@@ -499,13 +449,13 @@ impl Copy<'_> {
         };
         let kept = self.how.keeps.then(|| kept(&status));
         let sent = sent.and_then(|()| match fine {
-            true => seal(&mut upload, trims, kept, syncs),
+            true => seal(&mut upload, kept, syncs),
             false => Ok(()),
         });
         let what = || format!("write remote \"{}\"", shown(path));
         match finish(fine, sent, upload, what, self.meter)? {
             Some(true) => Ok(true),
-            Some(false) => ends(server, path),
+            Some(false) => ends(server, path, end),
             None => Ok(false),
         }
     }
@@ -577,7 +527,7 @@ impl Copy<'_> {
             fine &= if status.is_dir() {
                 self.put_tree(server, &from, &to, deep + 1)?
             } else if status.is_file() {
-                self.put(server, &from, &to, made)?
+                self.put(server, &from, &to)?
             } else {
                 say(&format!("{}: not a regular file", local(&from)));
                 status.is_symlink()
@@ -587,14 +537,13 @@ impl Copy<'_> {
         Ok(shut(server, path, set, made.then_some(mode))? && fine)
     }
 
-    /// Copy one file from one server to another. `fresh` is that of `put`.
+    /// Copy one file from one server to another.
     pub fn pass(
         &mut self,
         one: &mut Server,
         path: &[u8],
         two: &mut Server,
         to: &[u8],
-        fresh: bool,
     ) -> Result<bool> {
         let Some(known) = did(one.stat(path, true), || {
             format!("stat remote \"{}\"", shown(path))
@@ -618,7 +567,7 @@ impl Copy<'_> {
         let mut upload = two.upload(handle, 0);
         self.meter
             .begin(paths::base(path), 0, known.size.unwrap_or(0));
-        let mut fine = true;
+        let (mut fine, mut end) = (true, 0);
         let mut memory = Vec::new();
         let sent = loop {
             match file.next(&mut memory) {
@@ -629,6 +578,7 @@ impl Copy<'_> {
                         break Err(error);
                     }
                     self.meter.add(size);
+                    end += size as u64;
                 }
                 Err(error) => {
                     let why = why(error)?;
@@ -644,13 +594,13 @@ impl Copy<'_> {
             ..Attributes::default()
         });
         let sent = sent.and_then(|()| match fine {
-            true => seal(&mut upload, !fresh, kept, false),
+            true => seal(&mut upload, kept, false),
             false => Ok(()),
         });
         let what = || format!("write remote \"{}\"", shown(to));
         let fine = match finish(fine, sent, upload, what, self.meter)? {
             Some(true) => true,
-            Some(false) => ends(two, to)?,
+            Some(false) => ends(two, to, end)?,
             None => false,
         };
         both(fine, file.close(), || "close remote".to_owned())
@@ -712,7 +662,7 @@ impl Copy<'_> {
             };
             fine &= match known.is_dir() {
                 true => self.pass_tree(one, &from, two, &to, deep + 1)?,
-                false => self.pass(one, &from, two, &to, made)?,
+                false => self.pass(one, &from, two, &to)?,
             };
         }
         let set = self.how.keeps.then_some(Attributes {
@@ -734,10 +684,19 @@ fn shut(
     let set = match (kept, made) {
         (Some(kept), _) => kept,
         (None, Some(wanted)) if wanted & OWN != OWN => {
-            // The server's umask is known by what it left.
-            let now = paths::known(server, path, true)?.and_then(|now| now.mode);
+            // The server's umask is known by what it left. A server can refuse one of these.
+            let mut now = None;
+            for follow in [true, false] {
+                if now.is_none() {
+                    now = paths::known(server, path, follow)?.and_then(|now| now.mode);
+                }
+            }
             let Some(mode) = now.and_then(|now| less(now, wanted)) else {
-                return Ok(true);
+                say(&format!(
+                    "the server does not tell the rights of \"{}\", which its owner can write to now",
+                    shown(path)
+                ));
+                return Ok(false);
             };
             Attributes {
                 mode: Some(mode),
@@ -749,17 +708,18 @@ fn shut(
     let what = || format!("remote setstat \"{}\"", shown(path));
     Ok(did(server.set(path, &set), what)?.is_some())
 }
-/// Whether nothing of an earlier file can be left behind the copy, though the server did not cut
-/// it off: a device has no size.
-fn ends(server: &mut Server, path: &[u8]) -> Result<bool> {
-    let file = paths::known(server, path, true)?.is_none_or(|known| is_file(&known));
-    if file {
+/// Whether nothing of an earlier file is left behind the copy, though the server did not cut it
+/// off: the file ends where the copy does, or is a device, which has no size.
+fn ends(server: &mut Server, path: &[u8], end: u64) -> Result<bool> {
+    let known = paths::known(server, path, true)?;
+    let fine = known.is_some_and(|known| known.size == Some(end) || !is_file(&known));
+    if !fine {
         say(&format!(
             "the server cannot set the size of \"{}\", which can have more bytes than the copy",
             shown(path)
         ));
     }
-    Ok(!file)
+    Ok(fine)
 }
 /// Close a file at a server, and say what went wrong with it first. None says that it failed, and
 /// false that the server did not cut off the rest of an earlier file.

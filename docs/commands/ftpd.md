@@ -38,7 +38,7 @@ ftpd [-46AdDlq] [-a default] [-p[FILE]] [-t SECONDS] [-T SECONDS] [-u MODE]
 
 ftpd lets the users of this system, or anyone at all, list, fetch, and store files over FTP. It serves the one connection that [inetd(8)](inetd.md) passes on standard input. With `-D` it waits for connections itself. Nothing starts it on installation.
 
-FTP sends passwords and file contents in clear text. On a network that you do not trust, use scp(1) or sftp(1).
+FTP sends passwords and file contents in clear text. On a network that you do not trust, use [scp(1)](scp.md) or [sftp(1)](sftp.md).
 
 ## Options
 

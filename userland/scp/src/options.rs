@@ -50,7 +50,6 @@ pub fn read(words: &[Vec<u8>]) -> Result<Plan, u8> {
         letters::read(words, b"346ABCOpqRrsTvtf", b"cDFiJloPSX").ok_or_else(usage)?;
     let mut reach = Reach::default();
     let mut how = How {
-        trims: true,
         follows: true,
         ..How::default()
     };
