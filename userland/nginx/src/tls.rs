@@ -39,8 +39,6 @@ struct Secure {
 
 /// Who answers at an address with TLS.
 pub struct Table {
-    /// How much of a record holds data.
-    pub size: usize,
     default: Option<Rc<server::Site>>,
     /// Those of all servers there, by their numbers. One with nothing takes no client.
     sites: HashMap<usize, Option<Rc<server::Site>>>,
@@ -108,10 +106,12 @@ impl Maker<'_> {
         if let Some(path) = &settings.ssl_password_file {
             passwords = read("passwords", path)?;
         }
-        // Each line has one, and the first that fits counts.
+        // Each line has one, and the first that fits counts. An editor may end lines with a
+        // carriage return too.
         let mut lines = passwords
             .split_inclusive(|byte| *byte == b'\n')
-            .map(|line| line.strip_suffix(b"\n").unwrap_or(line));
+            .map(|line| line.strip_suffix(b"\n").unwrap_or(line))
+            .map(|line| line.strip_suffix(b"\r").unwrap_or(line));
         let (name, key) = (text(certificate), text(key));
         let own = loop {
             let line = lines.next();
@@ -312,36 +312,38 @@ impl Maker<'_> {
         let all = all.collect::<Result<Vec<_>, _>>()?;
         for site in sites.iter_mut().filter(|site| site.has_tls) {
             let number = site.default_server();
-            let (settings, place) = &servers[number];
             let first = &all[number];
-            if first.site.is_none() && !first.rejects {
-                return fail(format!(
-                    "no \"ssl_certificate\" is defined for the \"listen ... ssl\" directive{place}"
-                ));
-            }
             // The versions and the groups are settled before the name of the client counts.
             let own = |own: &Secure| {
-                let mut site = own.site.clone().filter(|_| !own.rejects)?;
+                let mut site = own.site.clone()?;
                 site.versions.clone_from(&first.versions);
                 site.groups.clone_from(&first.groups);
                 Some(Rc::new(site))
             };
-            let default = own(first);
-            let others = site.servers.iter().map(|&number| {
-                let has_none = all[number].site.is_none() && !all[number].rejects;
-                let site = match has_none {
-                    true => default.clone(),
-                    false => own(&all[number]),
-                };
-                (number, site)
-            });
+            // One without a certificate shows that of the default server, even where that one
+            // rejects clients itself.
+            let shared = own(first);
+            let choose = |number: usize| {
+                let secure = &all[number];
+                if secure.rejects {
+                    return Ok(None);
+                }
+                let place = &servers[number].1;
+                match own(secure).or_else(|| shared.clone()) {
+                    None => fail(format!(
+                        "no \"ssl_certificate\" is defined for the \"listen ... ssl\" directive{place}"
+                    )),
+                    site => Ok(site),
+                }
+            };
+            let default = choose(number)?;
+            let others = site
+                .servers
+                .iter()
+                .map(|&number| Ok((number, choose(number)?)));
             site.tls = Some(Table {
-                size: match settings.ssl_buffer_size {
-                    0 => 16384,
-                    size => size,
-                },
-                sites: others.collect(),
-                default: default.clone(),
+                sites: others.collect::<Result<_, Fault>>()?,
+                default,
             });
         }
         Ok(())

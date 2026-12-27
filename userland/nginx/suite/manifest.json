@@ -746,6 +746,20 @@
       "fixture": "config"
     },
     {
+      "id": "no-certificate-to-share",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "no-certificate-to-share"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "no-certificate-key",
       "argv": [
         "-t",

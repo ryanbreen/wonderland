@@ -96,7 +96,7 @@ impl Connection {
     pub fn new(stream: Stream, link: Link, config: Rc<Config>, place: (usize, usize)) -> Self {
         let site = &config.listeners[place.0].sites[place.1];
         let server = site.default_server();
-        let stream = Channel::new(stream, site.tls.as_ref().map(|tls| tls.size));
+        let stream = Channel::new(stream, site.tls.is_some());
         let settings = config.settings(server);
         let began = link.started;
         // The parts of a handshake are small, and none may wait for the next.
@@ -157,7 +157,7 @@ impl Connection {
                     if self.is_fresh {
                         self.is_fresh = false;
                         self.head(shared)?;
-                    } else if !std::mem::take(&mut is_readable) || !self.receive(shared)? {
+                    } else if !self.may_read(&mut is_readable) || !self.receive(shared)? {
                         return Some(Interest::Read);
                     }
                 }
@@ -170,7 +170,7 @@ impl Connection {
                     }
                 },
                 State::Rest(_) => {
-                    if !std::mem::take(&mut is_readable) || !self.receive(shared)? {
+                    if !self.may_read(&mut is_readable) || !self.receive(shared)? {
                         return Some(Interest::Read);
                     }
                     if self.intake.take(&mut self.input).is_err() {
@@ -204,6 +204,7 @@ impl Connection {
                     self.server = choice.server(agreed.name.as_deref());
                     self.settings = config.settings(self.server);
                     let _ = self.link.agreed.set(agreed.clone());
+                    self.stream.set_size(self.settings.ssl_buffer_size);
                 }
                 self.begin_requests();
                 return Some(None);
@@ -230,6 +231,10 @@ impl Connection {
         self.deadline = Instant::now() + self.settings.client_header_timeout;
     }
 
+    /// Whether there is something to read, the end included.
+    fn may_read(&self, is_readable: &mut bool) -> bool {
+        std::mem::take(is_readable) || self.stream.is_over()
+    }
     /// Take input. False means that there is none yet.
     fn receive(&mut self, shared: &mut Shared) -> Option<bool> {
         match self.stream.read(&mut shared.room) {

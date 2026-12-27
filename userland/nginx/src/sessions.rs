@@ -132,12 +132,15 @@ impl Changing {
         chain.keys.extend(chain.key());
         Ok(Self(RefCell::new(chain)))
     }
-    /// The same ones for a configuration whose sessions last for another time.
-    fn with_life(&self, life: Duration) -> Self {
+    /// The same ones for a configuration whose sessions last for another time. Those that come
+    /// later are others, so that nobody who saw the memory of this one can tell them.
+    fn with_life(&self, life: Duration) -> io::Result<Self> {
         let mut chain = self.0.borrow().clone();
+        let seed = hmac(256, &chain.seed, &random::<32>()?);
+        chain.seed.copy_from_slice(&seed);
         chain.life = life.as_secs().max(1);
         chain.next = chain.next.min(since_epoch().as_secs() + chain.life);
-        Self(RefCell::new(chain))
+        Ok(Self(RefCell::new(chain)))
     }
     /// Forget the keys whose time is over. The answer is how long the present one lasts.
     pub fn go_on(&self) -> Duration {
@@ -185,7 +188,7 @@ impl Memory {
             Ok((name.clone(), *size, kept))
         };
         let keys = match before.and_then(|before| before.keys.as_ref()) {
-            Some(keys) => keys.with_life(life),
+            Some(keys) => keys.with_life(life)?,
             None => Changing::new(life)?,
         };
         Ok(Self {
@@ -222,7 +225,7 @@ fn keys_that_change() {
     let ticket = |own: &Changing| own.keys().len();
     assert_eq!(ticket(&first), 1);
     // Two workers come to the same key, and the one before the last is gone.
-    let second = first.with_life(Duration::from_secs(60));
+    let second = Changing(first.0.clone());
     let names = |own: &Changing| -> Vec<[u8; 16]> {
         let keys = own.keys();
         keys.iter().map(TicketKey::name).collect()
@@ -234,6 +237,14 @@ fn keys_that_change() {
     let next = names(&first);
     assert_eq!(next, names(&second));
     assert!(next.len() == 2 && next[1] == start);
+    // After a reload the present keys stay, and later ones are new.
+    let third = first.with_life(Duration::from_secs(100)).unwrap();
+    assert_eq!(names(&third), next);
+    for own in [&second, &third] {
+        own.0.borrow_mut().next -= 100;
+    }
+    assert_ne!(names(&second)[0], names(&third)[0]);
+    assert_eq!(names(&second)[1], names(&third)[1]);
     first.0.borrow_mut().next -= 200;
     assert!(!names(&first).contains(&start));
 }

@@ -1,5 +1,7 @@
 //! Reloads: one to fewer sockets, and one that fails. A socket that stays open in any process
-//! still takes clients, and they then wait for an answer that nobody gives.
+//! still takes clients, and they then wait for an answer that nobody gives. And an upload that
+//! the server refuses over TLS.
+use bu_tls::{Client, Settings, Trust};
 use std::{
     fs,
     io::{Read, Write},
@@ -135,5 +137,54 @@ fn a_reload_that_fails_leaves_nothing_behind() {
     assert!(is_there("socket") && is_there("other"));
     drop(server);
     assert!(!is_there("socket") && !is_there("other"));
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A connection that closed while the client still sends would be reset, and the client could
+/// lose the answer.
+#[test]
+fn an_upload_that_is_too_large_gets_its_answer() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-upload-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        ssl_certificate one.pem; ssl_certificate_key one.key; client_max_body_size 10;
+        server {{ listen 127.0.0.1:{port} ssl; location / {{ return 200 up; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let certificate = include_bytes!("../../batteries/web-server/input/one.pem");
+    let key = include_bytes!("../../batteries/web-server/input/one.key");
+    fs::write(folder.join("one.pem"), certificate).unwrap();
+    fs::write(folder.join("one.key"), key).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let settings = Settings {
+        trust: Trust::Anyone,
+        ..Settings::default()
+    };
+    let mut client = Client::connect(stream, b"one.test", &settings).unwrap();
+    client
+        .write_all(b"POST / HTTP/1.1\r\nHost: one.test\r\nContent-Length: 4000000\r\n\r\n")
+        .unwrap();
+    client.flush().unwrap();
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(20));
+        client
+            .write_all(&[b'x'; 50_000])
+            .expect("an open connection");
+        client.flush().expect("an open connection");
+    }
+    let mut answer = Vec::new();
+    client.read_to_end(&mut answer).unwrap();
+    assert!(answer.starts_with(b"HTTP/1.1 413 "));
+    drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

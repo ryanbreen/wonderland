@@ -20,6 +20,8 @@ struct Tls {
     has_begun: bool,
     /// Whether it ends in the middle of an answer, which the client has to see.
     is_broken: bool,
+    /// Whether this side has said that nothing more comes.
+    has_ended: bool,
 }
 
 /// How far the handshake is.
@@ -68,21 +70,28 @@ impl Tls {
 }
 
 impl Channel {
-    /// A connection whose client has to begin with a handshake if there is a SIZE for records.
-    pub fn new(stream: Stream, size: Option<usize>) -> Self {
-        let tls = |size| {
+    /// A connection, whose client has to begin with a handshake if it is one with TLS.
+    pub fn new(stream: Stream, has_tls: bool) -> Self {
+        let tls = || {
             Box::new(Tls {
                 server: Server::default(),
-                size,
+                size: 16384,
                 gone: 0,
                 is_stuck: false,
                 has_begun: false,
                 is_broken: false,
+                has_ended: false,
             })
         };
         Self {
             stream,
-            tls: size.map(tls),
+            tls: has_tls.then(tls),
+        }
+    }
+    /// Put so much of an answer into a record, once it is known which server the client wants.
+    pub fn set_size(&mut self, size: usize) {
+        if let Some(tls) = self.tls.as_mut().filter(|_| size > 0) {
+            tls.size = size;
         }
     }
     pub fn fd(&self) -> BorrowedFd<'_> {
@@ -135,10 +144,17 @@ impl Channel {
         }
     }
 
+    /// Whether the client said that nothing more comes, and all before that was taken. The
+    /// system does not tell of it again.
+    pub fn is_over(&self) -> bool {
+        let tls = self.tls.as_ref().filter(|tls| !tls.has_ended);
+        tls.is_some_and(|tls| tls.server.is_over() && tls.server.plain.is_empty())
+    }
     /// Take what the client sent. All that is here fits into the room, so that nothing waits
-    /// which the system no longer tells of.
+    /// which the system no longer tells of. Behind the end of this side it is of no use, and
+    /// stays as it came.
     pub fn read(&mut self, room: &mut [u8]) -> io::Result<usize> {
-        let Some(tls) = &mut self.tls else {
+        let Some(tls) = self.tls.as_mut().filter(|tls| !tls.has_ended) else {
             return self.stream.read(room);
         };
         let server = &mut tls.server;
@@ -198,6 +214,9 @@ impl Channel {
     /// Say that nothing more comes, while the client may still send.
     pub fn end(&mut self) {
         self.close();
+        if let Some(tls) = &mut self.tls {
+            tls.has_ended = true;
+        }
         self.stream.end();
     }
     /// Let the client see that the answer is not all of it.

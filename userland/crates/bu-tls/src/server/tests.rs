@@ -14,16 +14,18 @@ struct Peer {
     server: Server,
     sites: One,
     failure: Option<Failure>,
-    /// What the client sent.
+    /// What the client sent, and what it got.
     came: Vec<u8>,
+    sent: Vec<u8>,
 }
 struct End<'a>(&'a RefCell<Peer>);
 impl Read for End<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        let own = &mut self.0.borrow_mut().server.out;
+        let peer = &mut *self.0.borrow_mut();
+        let own = &mut peer.server.out;
         let size = own.len().min(out.len());
         out[..size].copy_from_slice(&own[..size]);
-        own.drain(..size);
+        peer.sent.extend(own.drain(..size));
         Ok(size)
     }
 }
@@ -49,6 +51,7 @@ fn peer(site: Site) -> RefCell<Peer> {
         sites: One(Rc::new(site)),
         failure: None,
         came: Vec::new(),
+        sent: Vec::new(),
     })
 }
 fn curved() -> Rc<Identity> {
@@ -136,6 +139,56 @@ fn each_suite_and_each_group() {
         )
         .unwrap();
         assert_eq!(peer.borrow().server.agreed.group, group);
+    }
+}
+
+/// A client can say that it sends nothing more, and still wait for its answer.
+#[test]
+fn an_answer_behind_the_end_of_the_client() {
+    for newest in [Version::Tls13, Version::Tls12] {
+        let peer = peer(both());
+        let own = Settings {
+            newest,
+            ..settings()
+        };
+        let mut client = Client::connect(End(&peer), b"localhost", &own).unwrap();
+        client.write_all(b"question").unwrap();
+        client.flush().unwrap();
+        drop(client);
+        let peer = &mut *peer.borrow_mut();
+        assert_eq!(peer.server.plain, b"question");
+        assert!(peer.server.is_open() && peer.server.is_over());
+        peer.server.out.clear();
+        peer.server.send(b"answer", 9).unwrap();
+        assert_eq!(peer.server.out[0], 23);
+        assert_eq!(peer.failure, None);
+    }
+}
+
+/// The curve of the first certificate, P-521, is one that the client lacks.
+#[test]
+fn a_certificate_on_another_curve() {
+    let all = include_str!("../../tests/data/keys.pem");
+    let mut all = all.split_inclusive("-----END PRIVATE KEY-----\n");
+    let large = all.nth(2).unwrap().as_bytes();
+    let large = Rc::new(Identity::read(large, large).unwrap());
+    let site = || {
+        let mut site = Site::new(vec![(Rc::clone(&large), None), (curved(), None)]);
+        site.protocols = both().protocols;
+        site
+    };
+    for (groups, first) in [(&[P256][..], false), (&[P256, 25], true)] {
+        let peer = peer(site());
+        let own = Settings {
+            newest: Version::Tls12,
+            groups,
+            ..settings()
+        };
+        Client::connect(End(&peer), b"localhost", &own).unwrap();
+        // TLS 1.2 sends the certificate as it is.
+        let shown = [&large, &curved()][usize::from(!first)].chain[0].clone();
+        let sent = &peer.borrow().sent;
+        assert!(sent.windows(shown.len()).any(|part| part == shown));
     }
 }
 

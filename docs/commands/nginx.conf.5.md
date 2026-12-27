@@ -344,7 +344,7 @@ These stand in events.
 
 ## Https
 
-An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that server. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
+An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that server. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
 
 The master reads all of these files at the start and at a reload, before its workers give up their rights, so that only root needs to read a key. A reload takes a renewed certificate for new connections, and open ones end as they began. If a file is wrong, the reload changes nothing. Messages name a file with a key, and never show what is in it.
 
@@ -413,7 +413,7 @@ The master reads all of these files at the start and at a reload, before its wor
 
 `$hostname`, `$msec`, `$nginx_version`, `$pid`, `$time_iso8601`, and `$time_local` are about the server. `$nginx_version` is the version of this program, as in 0.1.0.
 
-`$https` is on for [Https](#https) and empty without it. `$ssl_protocol`, `$ssl_cipher`, `$ssl_ciphers`, `$ssl_curve`, `$ssl_curves`, `$ssl_server_name`, `$ssl_alpn_protocol`, `$ssl_session_id`, and `$ssl_session_reused` (r for a session that was taken up, or else a dot) are about its handshake. `$ssl_client_verify` is NONE.
+`$https` is on for [Https](#https) and empty without it. `$ssl_protocol`, `$ssl_cipher`, `$ssl_ciphers`, `$ssl_curve`, `$ssl_curves`, `$ssl_server_name`, `$ssl_alpn_protocol`, `$ssl_session_id`, and `$ssl_session_reused` (r for a session that was taken up, or else a dot) are about its handshake. `$ssl_ciphers` and `$ssl_curves` have the first 512 that the client offers. `$ssl_client_verify` is NONE.
 
 The variables of HTTP/2, of certificates of clients, of the PROXY protocol, of upstream servers, and of saved bodies (`$http2`, `$ssl_client_*`, `$ssl_early_data`, `$proxy_protocol_*`, `$upstream_*`, and `$request_body`) are known and have no value, so that a `log_format` can have them.
 

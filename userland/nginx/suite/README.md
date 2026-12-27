@@ -33,4 +33,5 @@ they arrive in pieces, heads that are wrong or too long, the ranges that a file 
 rules for IPv4 and IPv6 addresses, the lines of a password file, the pace of an answer
 under `limit_rate`, the values of times and sizes, quotes of a client in the error log,
 the places of sessions in the memory that workers share, the keys of tickets as they change,
-a reload that has fewer sockets than before, and one that fails.
+a reload that has fewer sockets than before, one that fails, and an upload that the server refuses
+over TLS while the client still sends it.

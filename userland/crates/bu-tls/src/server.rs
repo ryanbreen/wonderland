@@ -121,6 +121,16 @@ pub struct Site {
     pub has_numbers: bool,
     /// What its sessions belong to, so that another site does not take one up.
     id: Vec<u8>,
+    kinds: Vec<Kind>,
+}
+/// What the key of a certificate is good for. A client can name thousands of schemes, so nothing
+/// reads the certificate for each of them.
+#[derive(Clone)]
+struct Kind {
+    /// The schemes for TLS 1.2 and for TLS 1.3.
+    schemes: [Vec<u16>; 2],
+    /// Its curve, as `cert::group` has it.
+    group: Option<u16>,
 }
 /// Who knows the sites.
 pub trait Sites {
@@ -134,7 +144,12 @@ impl Site {
         let chains = identities.iter().map(|(own, _)| own.chain.concat());
         let id = hash(256, &chains.collect::<Vec<_>>().concat());
         let suites = [Version::Tls13, Version::Tls12].map(names::usual);
+        let kind = |(own, _): &(Rc<Identity>, _)| Kind {
+            schemes: [false, true].map(|modern| own.schemes(modern)),
+            group: cert::group(&own.chain),
+        };
         Self {
+            kinds: identities.iter().map(kind).collect(),
             identities,
             versions: vec![Version::Tls12, Version::Tls13],
             suites: suites.concat(),
@@ -163,17 +178,20 @@ impl Site {
         own.filter_map(suite).collect()
     }
     /// The certificate to show, and the scheme to sign with: the first one of the client's that
-    /// any of the keys can use.
-    fn signer(&self, schemes: Codes, modern: bool, fits: impl Fn(u16) -> bool) -> Option<Signer> {
-        schemes
-            .iter()
-            .filter(|scheme| fits(*scheme))
-            .find_map(|scheme| {
-                let code = scheme.to_be_bytes();
-                let can = |(own, _): &(Rc<Identity>, _)| own.scheme(&code, modern).is_some();
-                let place = self.identities.iter().position(can)?;
-                Some(Signer { place, scheme })
-            })
+    /// any of the keys can use, among those that fit.
+    fn signer(
+        &self,
+        schemes: Codes,
+        modern: bool,
+        fits: impl Fn(u16, &Kind) -> bool,
+    ) -> Option<Signer> {
+        schemes.iter().find_map(|scheme| {
+            let can = |own: &Kind| {
+                own.schemes[usize::from(modern)].contains(&scheme) && fits(scheme, own)
+            };
+            let place = self.kinds.iter().position(can)?;
+            Some(Signer { place, scheme })
+        })
     }
     /// A session of this site that may go on, from what the client has of it.
     fn past(&self, version: Version, state: Option<Vec<u8>>) -> Option<Past> {
@@ -267,7 +285,7 @@ pub struct Agreed {
     pub protocol: Option<Vec<u8>>,
     /// The name of the host that it wanted.
     pub name: Option<Vec<u8>>,
-    /// Its suites and groups, by their numbers.
+    /// The first of its suites and groups, by their numbers.
     pub suites: Vec<u16>,
     pub groups: Vec<u16>,
     /// The number of the session (RFC 5246 section 7.4.1.2). With TLS 1.3 it is one that only
@@ -338,6 +356,8 @@ enum Phase {
 /// How much of what a client sends ahead of the handshake is passed over. This server never
 /// lets one do so, but another one with its name may have.
 const EARLY: usize = 1 << 17;
+/// How many of its suites, and of its groups, stay for as long as the connection does.
+const KEPT: usize = 512;
 /// The largest first message.
 const HELLO: usize = 1 << 17;
 /// How much may wait to go out before a client that asks for new keys has to read.
@@ -358,6 +378,8 @@ pub struct Server {
     /// The bytes that are still to be passed over if they do not open.
     skip: usize,
     idle: u8,
+    /// Whether the client said that no more data follows. It may still wait for some.
+    is_done: bool,
     /// What goes to the client.
     pub out: Vec<u8>,
     /// What it sent.
@@ -375,6 +397,7 @@ impl Default for Server {
             tx: None,
             skip: 0,
             idle: 0,
+            is_done: false,
             out: Vec::new(),
             plain: Vec::new(),
             agreed: Agreed::default(),
@@ -389,7 +412,7 @@ impl Server {
     }
     /// Whether nothing more comes from the client.
     pub fn is_over(&self) -> bool {
-        matches!(self.phase, Phase::Over)
+        self.is_done || matches!(self.phase, Phase::Over)
     }
     /// Take what came. After a failure, the alert about it is the last that goes out.
     pub fn take(&mut self, bytes: &[u8], sites: &dyn Sites) -> Result<(), Failure> {
@@ -551,6 +574,13 @@ impl Server {
         };
         let modern = self.agreed.version == Some(Version::Tls13);
         match (level, code) {
+            // This ends one direction, and the answer to what came before still goes out (section
+            // 6.1).
+            (_, 0) if self.is_open() => {
+                self.is_done = true;
+                (self.rx, self.pending) = (None, Vec::new());
+                Ok(())
+            }
             (_, 0) => {
                 self.end();
                 Ok(())
@@ -637,8 +667,9 @@ impl Server {
         let asked = Asked::read(&whole[4..])?;
         self.is_between()?;
         self.agreed.name.clone_from(&asked.name);
-        self.agreed.suites = asked.suites.iter().collect();
-        self.agreed.groups = asked.groups.iter().flat_map(Codes::iter).collect();
+        self.agreed.suites = asked.suites.iter().take(KEPT).collect();
+        let groups = asked.groups.iter().flat_map(Codes::iter);
+        self.agreed.groups = groups.take(KEPT).collect();
         let site = sites.site(asked.name.as_deref());
         let site = site.ok_or(Failure(112, "unrecognized name"))?;
         let modern = match asked.versions {
@@ -739,7 +770,7 @@ impl Server {
             Some(_) => None,
             None => {
                 let schemes = asked.schemes.ok_or(missing)?;
-                let own = site.signer(schemes, true, |_| true);
+                let own = site.signer(schemes, true, |_, _| true);
                 Some(own.ok_or(Failure(40, "no suitable signature algorithm"))?)
             }
         };
@@ -967,12 +998,11 @@ impl Server {
             None => common.find(|own| *own == P256),
         };
         let schemes = asked.schemes.unwrap_or(none);
-        let curved = site.signer(schemes, false, cert::curved);
-        let curved = curved.filter(|own| {
-            let chain = &site.identities[own.place].0.chain;
-            cert::group(chain).is_none_or(has)
+        // The client has to know the curve of the key too, which another key may have.
+        let curved = site.signer(schemes, false, |scheme, own| {
+            cert::curved(scheme) && own.group.is_none_or(has)
         });
-        let rsa = site.signer(schemes, false, |scheme| !cert::curved(scheme));
+        let rsa = site.signer(schemes, false, |scheme, _| !cert::curved(scheme));
         let decrypts = |(own, _): &(Rc<Identity>, _)| cert::rsa_key(&own.chain).is_some();
         let decrypts = site.identities.iter().position(decrypts);
         let choose = |suite: &&Suite| {

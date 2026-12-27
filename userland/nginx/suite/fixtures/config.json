@@ -318,6 +318,12 @@
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        server_name a.test;\n    }\n}\n"
     },
     {
+      "path": "no-certificate-to-share",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099 ssl;\n        ssl_reject_handshake on;\n    }\n    server {\n        listen 127.0.0.1:18099 ssl;\n        server_name a.test;\n    }\n}\n"
+    },
+    {
       "path": "no-certificate-key",
       "kind": "file",
       "mode": "0644",

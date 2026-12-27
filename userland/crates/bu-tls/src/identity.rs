@@ -111,10 +111,13 @@ impl Identity {
 
     /// What a scheme means for this key, or None if the two do not go together.
     fn algorithm(&self, scheme: u16, modern: bool) -> Option<Algorithm> {
-        let own = leaf_key(self.chain.first()?)?;
-        let algorithm = fitting(scheme, &own, modern)?;
+        self.fit(scheme, &leaf_key(self.chain.first()?)?, modern)
+    }
+    /// The same, with the key of the certificate at hand.
+    fn fit(&self, scheme: u16, own: &Key, modern: bool) -> Option<Algorithm> {
+        let algorithm = fitting(scheme, own, modern)?;
         let fits = match (&self.key, algorithm, own) {
-            (_, Algorithm::Pss(bits), Key::Pss(_, _, Some(only))) if bits != only => false,
+            (_, Algorithm::Pss(bits), Key::Pss(_, _, Some(only))) if bits != *only => false,
             (Private::Rsa(key), Algorithm::Pss(bits), _) => roomy(key.bits(), bits),
             _ => true,
         };
@@ -126,6 +129,14 @@ impl Identity {
             .chunks_exact(2)
             .map(|s| u16::from_be_bytes([s[0], s[1]]))
             .find(|scheme| self.algorithm(*scheme, modern).is_some())
+    }
+
+    /// All schemes that this key can use. Those that `fitting` knows are in this range.
+    pub(super) fn schemes(&self, modern: bool) -> Vec<u16> {
+        let own = self.chain.first().and_then(|raw| leaf_key(raw));
+        let fits = |scheme: &u16| own.as_ref().and_then(|own| self.fit(*scheme, own, modern));
+        let all = 0x300..0x900;
+        all.filter(|scheme| fits(scheme).is_some()).collect()
     }
 
     /// Read what a client encrypted with this RSA key (RFC 8017 section 7.2.2). A

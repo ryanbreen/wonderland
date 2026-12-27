@@ -130,6 +130,9 @@ impl Worker {
             self.poller
                 .wait(&mut events, self.limit(), signals.welcome)?;
             if let Some(end) = self.obey(signals) {
+                if matches!(end, End::Stopped) {
+                    self.drop_all();
+                }
                 self.flush();
                 return Ok(end);
             }
@@ -150,8 +153,20 @@ impl Worker {
         let alarm = self.alarms.peek().map(|Reverse((when, _))| *when);
         let logs = self.configs().filter_map(|config| config.logs.due()).min();
         let times = [alarm, self.resume, self.last, logs];
-        let next = times.into_iter().flatten().min()?;
-        Some(next.saturating_duration_since(Instant::now()))
+        let next = times.into_iter().flatten().min();
+        let next = next.map(|next| next.saturating_duration_since(Instant::now()));
+        // The keys of old tickets go in time even where no client comes.
+        let keys = self.configs().filter_map(|own| own.memory.keys.as_ref());
+        next.into_iter().chain(keys.map(|keys| keys.go_on())).min()
+    }
+    /// Leave the connections as they are, at once. No client may take its part of an answer for
+    /// all of it.
+    fn drop_all(&mut self) {
+        for slot in &mut self.slots {
+            if let Some(connection) = &mut slot.connection {
+                connection.stream.break_off();
+            }
+        }
     }
     /// Do what the signals say.
     fn obey(&mut self, signals: &mut Signals) -> Option<End> {
