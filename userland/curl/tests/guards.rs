@@ -1443,6 +1443,38 @@ fn standard_input_survives_its_own_url() {
     );
 }
 
+/// What the pinned curl gives of a file with 13 bytes.
+#[test]
+fn a_range_of_a_file() {
+    let dir = Dir::new("file-range");
+    dir.write("f", "abcdefghijklm");
+    let url = format!("file://{}/f", dir.0.display());
+    for (args, status, want) in [
+        (["-r", "4-6"], 0, "efg"),
+        (["-r", "9-99"], 0, "jklm"),
+        (["-r", "-3"], 0, "klm"),
+        (["-r", "4"], 0, "efghijklm"),
+        (["-r", "0-1,4-5"], 0, "ab"),
+        (["-r", "13-"], 0, ""),
+        (["-r", "1-99999999999999999999"], 0, "bcdefghijklm"),
+        (["-r", "6-4"], 33, ""),
+        (["-r", "14-"], 36, ""),
+        (["-C", "14"], 36, ""),
+    ] {
+        let out = dir.curl(&[&args[..], &[&url]].concat());
+        assert_eq!(out.status.code(), Some(status), "{args:?}");
+        assert_eq!(out.stdout, want.as_bytes(), "{args:?}");
+    }
+    let out = dir.curl(&["-D", "head", &url]);
+    assert_eq!(out.stdout, b"abcdefghijklm");
+    let head = String::from_utf8(dir.read("head")).unwrap();
+    let start = "Content-Length: 13\r\nAccept-ranges: bytes\r\nLast-Modified: ";
+    assert!(
+        head.starts_with(start) && head.ends_with(" GMT\r\n\r\n"),
+        "{head}"
+    );
+}
+
 /// A server that replies and goes away has not taken the upload, unless it said
 /// that it would go.
 #[test]

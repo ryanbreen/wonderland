@@ -1,0 +1,3 @@
+GnuTLS: A TLS fatal alert has been received.
+GnuTLS: received alert [70]: Error in protocol version
+Unable to establish SSL connection.

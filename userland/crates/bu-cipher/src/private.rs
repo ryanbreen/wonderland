@@ -182,7 +182,8 @@ impl Private {
             }
             (Self::Rsa(own), Key::Rsa(n, e) | Key::Pss(n, e, _)) => {
                 let (own, less) = own.public();
-                (own, u64::from(less)) == (n, e)
+                let less = less.to_be_bytes();
+                own == n && less.iter().skip_while(|b| **b == 0).eq(e)
             }
             _ => false,
         }

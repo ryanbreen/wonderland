@@ -189,6 +189,9 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("wget", id) if id.starts_with("site-") => 29417,
         // This one has TLS 1.2 without the extensions that make it safer.
         ("wget", id) if id.starts_with("web-bare") => 29441,
+        // These have nothing newer than TLS 1.1 and 1.0.
+        ("curl" | "wget", id) if id.starts_with("web-weak-later") => 29442,
+        ("curl" | "wget", id) if id.starts_with("web-weak-") => 29443,
         ("curl" | "wget", id) if id.starts_with("web-") => 29433,
         ("curl" | "wget", id) if id.starts_with("ftp-over-") => COVERED,
         ("curl" | "wget", id) if id.starts_with("ftp-implicit-") => SECURE,
@@ -339,7 +342,7 @@ impl Peer {
             p.worker = Some(thread::spawn(move || names::serve(listener, sockets)));
             return Ok(p);
         }
-        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439 | 29440 | 29441 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29486 | 29488..=29490 | 29492)
+        if matches!(port, 29355 | 29357 | 29360 | 29363..=29368 | 29386 | 29387 | 29401..=29407 | 29409..=29418 | 29421..=29430 | 29433 | 29434 | 29439..=29443 | 29451 | 29453..=29456 | 29470..=29481 | 29483..=29486 | 29488..=29490 | 29492)
         {
             let listener = TcpListener::bind(addr)?;
             p.listener = Some(listener.try_clone()?);
@@ -385,7 +388,7 @@ impl Peer {
                     }
                     29421..=29430 => advisory::serve(stream, listener, port),
                     29416 | 29417 => site::serve(stream, listener, port),
-                    29433 | 29434 | 29439 | 29440 | 29441 => web::serve(stream, listener, port),
+                    29433 | 29434 | 29439..=29443 => web::serve(stream, listener, port),
                     29386 => clients::spider(stream, listener),
                     29387 => clients::probe(stream),
                     29405 => bu_tls::fixture::serve(stream),

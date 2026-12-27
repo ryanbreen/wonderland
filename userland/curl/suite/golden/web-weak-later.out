@@ -1,0 +1,10 @@
+connection 1, TLS 1.1, ALPN http/1.1, request 1
+GET /a HTTP/1.1
+Host: {loopback}:29442
+Accept: */*
+
+connection 1, TLS 1.1, ALPN http/1.1, request 2
+GET /b HTTP/1.1
+Host: {loopback}:29442
+Accept: */*
+

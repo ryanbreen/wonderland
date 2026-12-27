@@ -15,23 +15,16 @@ pub enum Algorithm {
 #[derive(Clone, Copy)]
 pub enum Key<'a> {
     Ec(ec::Name, &'a [u8]),
-    Rsa(&'a [u8], u64),
+    /// The modulus and the exponent, as big-endian bytes without zeros in front.
+    Rsa(&'a [u8], &'a [u8]),
     /// An RSA key for PSS alone, and the one hash that it is for, if it says so
     /// (RFC 4055 section 3.1).
-    Pss(&'a [u8], u64, Option<usize>),
+    Pss(&'a [u8], &'a [u8], Option<usize>),
     Edwards(edwards::Name, &'a [u8]),
 }
 
 fn hash(bits: usize, parts: &[&[u8]]) -> Vec<u8> {
-    let (name, length) = match bits {
-        160 => ("sha1", None),
-        _ => ("sha2", Some(bits)),
-    };
-    let mut h = bu_hash::new(name, length).unwrap();
-    for part in parts {
-        h.update(part);
-    }
-    h.finish()
+    crate::hash(bits, &parts.concat())
 }
 
 impl Key<'_> {
@@ -57,11 +50,9 @@ impl Key<'_> {
             }
             (Self::Pss(_, _, Some(only)), Algorithm::Pss(bits)) if *only != bits => false,
             (Self::Rsa(n, e) | Self::Pss(n, e, _), Algorithm::Pss(bits)) => {
-                rsa(n, *e, message, signature, bits, true)
+                rsa(n, e, message, signature, bits, true)
             }
-            (Self::Rsa(n, e), Algorithm::Pkcs1(bits)) => {
-                rsa(n, *e, message, signature, bits, false)
-            }
+            (Self::Rsa(n, e), Algorithm::Pkcs1(bits)) => rsa(n, e, message, signature, bits, false),
             (Self::Edwards(curve, key), Algorithm::Edwards(other)) if *curve == other => {
                 curve.verify(key, message, signature)
             }
@@ -74,22 +65,25 @@ fn bits(n: &[u8]) -> usize {
     8 * n.len() - n.first().map_or(0, |first| first.leading_zeros() as usize)
 }
 
-// RFC 8017 §§5.2.2 and 8. Bound both the public exponent and modulus.
-fn rsa(n: &[u8], e: u64, message: &[u8], sig: &[u8], bits: usize, pss: bool) -> bool {
-    if !(128..=1024).contains(&n.len())
-        || sig.len() != n.len()
-        || sig >= n
-        || n[n.len() - 1] & 1 == 0
-        || e < 3
-        || e & 1 == 0
-    {
+/// Whether these can be the numbers of a public key: a modulus of 1024 to 16384 bits, and an odd
+/// exponent from 3 up to that (RFC 8017 section 3.1). A long exponent makes each use of a long
+/// modulus slow, so whoever sends the key gets no more than 64 bits for one of over 4096.
+pub fn sound(n: &[u8], e: &[u8]) -> bool {
+    let odd = |number: &[u8]| number.last().is_some_and(|b| b & 1 == 1);
+    let above = e.len() < n.len() || e.len() == n.len() && e < n;
+    let quick = e.len() <= 8 || n.len() <= 512;
+    (128..=2048).contains(&n.len()) && odd(n) && odd(e) && e != [1] && above && quick
+}
+// RFC 8017 §§5.2.2 and 8.
+fn rsa(n: &[u8], e: &[u8], message: &[u8], sig: &[u8], bits: usize, pss: bool) -> bool {
+    if !sound(n, e) || sig.len() != n.len() || sig >= n {
         return false;
     }
     let nbits = self::bits(n);
     if nbits < 1024 || pss && !roomy(nbits, bits) {
         return false;
     }
-    let em = dh::small_power(n, sig, e);
+    let em = dh::public_power(n, sig, e);
     let digest = hash(bits, &[message]);
     if pss {
         return verify_pss(&em, nbits - 1, bits, &digest);
@@ -97,7 +91,8 @@ fn rsa(n: &[u8], e: u64, message: &[u8], sig: &[u8], bits: usize, pss: bool) -> 
     ct_eq(&em, &pkcs1(bits, &digest, em.len()))
 }
 
-/// The entire DigestInfo and its padding (RFC 8017 §9.2), for a hash of SHA-2 or SHA-1.
+/// The entire DigestInfo and its padding (RFC 8017 §9.2), for a hash of SHA-2 or SHA-1. The two
+/// hashes of old TLS stand there without a DigestInfo (RFC 2246 section 4.7).
 pub fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
     let last = match bits {
         224 => 4,
@@ -111,9 +106,12 @@ pub fn pkcs1(bits: usize, digest: &[u8], size: usize) -> Vec<u8> {
         _ => &sha2,
     };
     let (named, len) = (name.len() as u8, digest.len() as u8);
-    let mut info = vec![0x30, 8 + named + len, 0x30, 4 + named, 6, named];
-    info.extend(name);
-    info.extend([5, 0, 4, len]);
+    let mut info = Vec::new();
+    if bits != crate::PAIR {
+        info.extend([0x30, 8 + named + len, 0x30, 4 + named, 6, named]);
+        info.extend(name);
+        info.extend([5, 0, 4, len]);
+    }
     info.extend(digest);
     let mut want = vec![0xff; size - info.len()];
     want[..2].copy_from_slice(&[0, 1]);

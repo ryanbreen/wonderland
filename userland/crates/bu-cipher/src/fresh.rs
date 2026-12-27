@@ -226,7 +226,7 @@ mod tests {
             }
             _ => {
                 let mut pair = Der::sequence(bits).unwrap();
-                Key::Rsa(pair.integer().unwrap(), pair.long().unwrap())
+                Key::Rsa(pair.integer().unwrap(), pair.integer().unwrap())
             }
         };
         assert!(own.fits(key));
