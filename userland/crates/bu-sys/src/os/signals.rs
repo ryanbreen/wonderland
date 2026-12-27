@@ -238,7 +238,31 @@ pub fn wait_signal(bits: u64, remaining: Option<Duration>) -> io::Result<Option<
     }
 }
 
+/// The signals that this process has a handler for, each in its bit of a mask.
+#[cfg(target_os = "linux")]
+static HANDLED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The signals that `sigaction` gave a handler here.
+#[cfg(target_os = "linux")]
+pub(crate) fn handled() -> u64 {
+    HANDLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn sigaction(sig: i32, new: Option<&Sigaction>, old: Option<&mut Sigaction>) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    if let Some(new) = new {
+        use std::sync::atomic::Ordering::Relaxed;
+        if new.handler.is_code() {
+            HANDLED.fetch_or(sigmask(sig), Relaxed);
+        } else {
+            HANDLED.fetch_and(!sigmask(sig), Relaxed);
+        }
+    }
+    act(sig, new, old)
+}
+
+/// `sigaction` without the note in `HANDLED`, for a process that shares this memory.
+pub(crate) fn act(sig: i32, new: Option<&Sigaction>, old: Option<&mut Sigaction>) -> io::Result<()> {
     let next = match new {
         Some(a) => {
             let (address, flags) = a.handler.to_system(a.flags)?;

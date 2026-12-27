@@ -261,7 +261,8 @@ Run a command again, with the first OLD in it changed to NEW.
 and
 .B wait
 take a job as %N, %% for the current one, %\- for the one before it, %TEXT
-for the start of its command, or %?TEXT for any part of it.
+for the start of its command, or %?TEXT for any part of it. Ctrl\-Z does not stop $( ), and
+Ctrl\-C ends it.
 .PP
 .B trap ACTION CONDITION...
 runs ACTION when the shell gets a signal, or for

@@ -59,7 +59,7 @@ impl Shell {
             },
             Part::Command(_) | Part::Arith(_) | Part::Brace(_) | Part::Varying(_) => false,
             Part::Process { .. } | Part::Raw(_) => false,
-            Part::Unparsed { .. } | Part::Late { .. } => false,
+            Part::Unparsed(_) | Part::Late(_) => false,
         })
     }
 

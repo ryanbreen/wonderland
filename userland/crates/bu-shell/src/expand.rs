@@ -149,7 +149,7 @@ impl Shell {
         let reference = |name: &Bytes| self.variables.get(name).is_some_and(|v| v.reference);
         let single = |part: &Part| match part {
             Part::Lit(_) | Part::Quoted(_) | Part::Command(_) | Part::Arith(_) => true,
-            Part::Unparsed { .. } | Part::Late { .. } => true,
+            Part::Unparsed(_) | Part::Late(_) => true,
             Part::Param(param) => {
                 let plain = match &param.name {
                     Name::Var(name) => !reference(name),
@@ -548,14 +548,14 @@ impl Shell {
                 let text = self.substitute(list)?;
                 out.text.extend(&text, result);
             }
-            Part::Unparsed { text, line } => {
-                let mut input = Input::text(text.clone(), *line);
+            Part::Unparsed(source) => {
+                let mut input = Input::text(source.text.clone(), source.line);
                 let text =
                     self.capture(true, |shell| shell.run(&mut input, "command substitution"))?;
                 out.text.extend(&text, result);
             }
-            Part::Late { text, line } => {
-                let mut input = Input::text(text.clone(), *line);
+            Part::Late(source) => {
+                let mut input = Input::text(source.text.clone(), source.line);
                 let list = Parser::new(&mut input, self).whole().map_err(|error| {
                     self.syntax_error(error, "command substitution");
                     self.fail_line()
@@ -854,7 +854,10 @@ impl Shell {
             Some((name, Some(subscript))) => {
                 let real = self.follow(name).0;
                 let subscript = self.subscript_text(&real, subscript)?;
-                Some(Name::Element(name.to_vec(), vec![Part::Quoted(subscript)]))
+                Some(Name::Element(
+                    name.to_vec(),
+                    vec![Part::Quoted(subscript)].into(),
+                ))
             }
         })
     }
@@ -1075,7 +1078,7 @@ impl Shell {
                         list = self.transform_every(param, name, list, letter, words)?;
                     }
                     Op::Slice { offset, length } => {
-                        let length = length.as_deref();
+                        let length = length.as_ref().map(|length| &length[..]);
                         let shown = shown(param, name);
                         list = self.slice_list(&shown, name, list, offset, length)?;
                     }
@@ -1167,8 +1170,9 @@ impl Shell {
                 }
             }
             Op::Slice { offset, length } => {
+                let length = length.as_ref().map(|length| &length[..]);
                 for value in values {
-                    let part = self.slice(shown, value, offset, length.as_deref())?;
+                    let part = self.slice(shown, value, offset, length)?;
                     *value = part.unwrap_or_default();
                 }
             }
@@ -1619,17 +1623,17 @@ fn written(part: &Part) -> Bytes {
             let operation = written_operation(&param.op);
             [sign, &spelled(&param.name), &operation, b"}"].concat()
         }
-        Part::Command(_) | Part::Late { .. } => b"$(...)".to_vec(),
-        Part::Unparsed { text, .. } => [&b"`"[..], text, b"`"].concat(),
+        Part::Command(_) | Part::Late(_) => b"$(...)".to_vec(),
+        Part::Unparsed(source) => [&b"`"[..], &source.text, b"`"].concat(),
         Part::Arith(parts) => [&b"$(("[..], &written_all(parts), b"))"].concat(),
         Part::Process { read, .. } => if *read { b"<(...)" } else { b">(...)" }.to_vec(),
-        Part::Brace(Brace::List(list)) => {
-            let words: Vec<_> = list.iter().map(|parts| written_all(parts)).collect();
-            [&b"{"[..], &words.join(&b','), b"}"].concat()
-        }
-        Part::Brace(Brace::Numbers { source, .. } | Brace::Letters { source, .. }) => {
-            source.clone()
-        }
+        Part::Brace(brace) => match &**brace {
+            Brace::List(list) => {
+                let words: Vec<_> = list.iter().map(|parts| written_all(parts)).collect();
+                [&b"{"[..], &words.join(&b','), b"}"].concat()
+            }
+            Brace::Numbers { source, .. } | Brace::Letters { source, .. } => source.clone(),
+        },
     }
 }
 
@@ -1689,7 +1693,8 @@ fn written_operation(op: &Op) -> Bytes {
         }
         Op::Transform(letter) => [b"@", &letter[..]].concat(),
         Op::Names(every) => vec![*every],
-        Op::Bad(text) | Op::Failed(text) => text.clone(),
+        Op::Bad(text) => text.to_vec(),
+        Op::Failed(text) => text.clone(),
     }
 }
 

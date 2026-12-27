@@ -2,6 +2,7 @@
 use crate::{
     ast::Bytes,
     builtins::{failed, write_out},
+    history::Stage,
     shell::{Flow, Opt, Options, Shell, Strings, Variable, IGNORED_ENDS, OPTIONS},
     toggles::{self, Toggle},
 };
@@ -180,7 +181,6 @@ fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Res
             shell.variables.remove(IGNORED_ENDS);
         }
     }
-    let turned = on && !shell.is_set(index);
     if index == Opt::Vi as usize || index == Opt::Emacs as usize {
         shell.choose_mode(index == Opt::Vi as usize, on);
     } else if index == Opt::Comments as usize {
@@ -190,8 +190,12 @@ fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Res
     if index != Opt::NoExec as usize || !shell.interactive {
         shell.set_option(index, on);
     }
-    if turned && index == Opt::History as usize && !shell.starting {
-        shell.load_history();
+    if on && index == Opt::History as usize && shell.bash {
+        shell.past.keeps = true;
+        // There is no name for the file yet.
+        if shell.past.stage != Stage::Options {
+            shell.load_history();
+        }
     }
     Ok(())
 }

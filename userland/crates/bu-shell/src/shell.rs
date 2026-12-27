@@ -402,6 +402,9 @@ pub struct Shell {
     /// itself writes to the standard error from before them: a trace of `psh`,
     /// or how a process of the command died.
     pub trace_scope: Option<usize>,
+    /// The assignments before a command while the trace shows it, and the number of the
+    /// command. `PS4` itself does not see them, but its substitutions do.
+    pub set_aside: Option<(u64, Vec<Layer>)>,
     /// Whether the assignments before a command are made.
     pub assigning: bool,
     /// How many functions and built-ins with redirections of their own run,
@@ -594,6 +597,7 @@ impl Shell {
             directories: Vec::new(),
             disabled: BTreeSet::new(),
             trace_scope: None,
+            set_aside: None,
             assigning: false,
             redirected: 0,
             settles: false,
@@ -1484,15 +1488,23 @@ impl Host for Shell {
             // At 42 these two count only when the text is expanded.
             hiding: self.lenient() || self.acts_as(41),
             kept_quotes: false,
-            charset: self.charset(),
+            charset: if self.bash {
+                self.charset()
+            } else {
+                Charset::default()
+            },
         }
     }
 
+    fn has_aliases(&self) -> bool {
+        !self.aliases.is_empty() && (!self.lenient() || self.toggles.is(Toggle::ExpandAliases))
+    }
+
     fn alias(&self, name: &[u8]) -> Option<Bytes> {
-        if self.lenient() && !self.toggles.is(Toggle::ExpandAliases) {
-            return None;
-        }
-        self.aliases.get(name).cloned()
+        self.aliases
+            .get(name)
+            .filter(|_| self.has_aliases())
+            .cloned()
     }
 
     fn read_line(&mut self, first: bool, starts: bool) -> io::Result<Option<Bytes>> {
@@ -1521,16 +1533,14 @@ impl Host for Shell {
             let Some(line) = self.script_line()? else {
                 return Ok(None);
             };
-            // Only `set -o history` and `set -H` let a script have these.
-            let kept = self.option(Opt::History) || self.option(Opt::HistExpand);
-            if !self.bash || !kept || self.interactive {
-                return Ok(Some(line));
-            }
-            if let Ok(line) = self.expand_events(starts, line) {
-                self.record_line(starts, &line);
+            if let Some(line) = self.keep_line(starts, line) {
                 return Ok(Some(line));
             }
         }
+    }
+
+    fn text_line(&mut self, starts: bool, line: Bytes) -> Option<Bytes> {
+        self.keep_line(starts, line)
     }
 
     fn repeat_line(&mut self, starts: bool, line: &[u8]) {

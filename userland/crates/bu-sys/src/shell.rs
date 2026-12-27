@@ -165,7 +165,12 @@ pub const STARTS: bool = cfg!(not(target_os = "breenix"));
 /// return its number. Those `defaults` that are ignored here are not ignored there.
 /// Std would also reset the mask and SIGPIPE, and cannot pass an entry that is not
 /// NAME=VALUE. The system does this without a copy of the memory of the caller.
-#[cfg(not(target_os = "breenix"))]
+#[cfg(target_os = "linux")]
+pub use start_linux::start;
+#[cfg(target_os = "linux")]
+#[path = "start_linux.rs"]
+mod start_linux;
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub fn start(
     path: &CStr,
     args: &[CString],
@@ -200,7 +205,7 @@ pub fn start(
         0 => Ok(()),
         code => Err(io::Error::from_raw_os_error(code)),
     };
-    let (args, env) = (Strings::new(args.to_vec()), Strings::new(env.to_vec()));
+    let (args, env) = (pointers(args), pointers(env));
     let mut attributes = Record([0; 512]);
     // sigset_t is one bit for each signal, from the first on.
     let mut set = Record([0; 512]);
@@ -220,8 +225,8 @@ pub fn start(
             path.as_ptr(),
             ptr::null(),
             &attributes,
-            args.pointers.as_ptr(),
-            env.pointers.as_ptr(),
+            args.as_ptr(),
+            env.as_ptr(),
         );
         posix_spawnattr_destroy(&mut attributes);
         result(code)?;
@@ -252,6 +257,12 @@ impl Strings {
         let pointers = owned.iter().map(|s| s.as_ptr()).chain([ptr::null()]).collect();
         Self { pointers, _owned: owned }
     }
+}
+
+/// The pointers to these strings, and a null pointer behind them.
+#[cfg(not(target_os = "breenix"))]
+fn pointers(strings: &[CString]) -> Vec<*const c_char> {
+    strings.iter().map(|s| s.as_ptr()).chain([ptr::null()]).collect()
 }
 
 fn replace_program(path: &CStr, args: &Strings, env: &Strings) -> io::Error {

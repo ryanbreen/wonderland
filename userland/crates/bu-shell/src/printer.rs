@@ -19,6 +19,9 @@ impl Host for Quiet {
     fn dialect(&self) -> Dialect {
         self.0
     }
+    fn has_aliases(&self) -> bool {
+        false
+    }
     fn alias(&self, _: &[u8]) -> Option<Bytes> {
         None
     }
@@ -209,16 +212,11 @@ impl Printer {
                 self.list(list);
                 self.put(" )");
             }
-            Kind::For {
-                name,
-                words,
-                body,
-                menu,
-            } => {
-                self.put(if *menu { "select " } else { "for " });
-                self.out.extend(name);
+            Kind::For(each) => {
+                self.put(if each.menu { "select " } else { "for " });
+                self.out.extend(&each.name);
                 self.put(" in ");
-                match words {
+                match &each.words {
                     Some(words) => {
                         for (i, word) in words.iter().enumerate() {
                             self.put(if i > 0 { " " } else { "" });
@@ -228,7 +226,7 @@ impl Printer {
                     None => self.put("\"$@\""),
                 }
                 self.put(";");
-                self.do_group(body);
+                self.do_group(&each.body);
             }
             Kind::Count { parts, body } => {
                 self.put("for ((");

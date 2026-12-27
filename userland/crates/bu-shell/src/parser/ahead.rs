@@ -411,7 +411,7 @@ impl Parser<'_> {
         let text = self.input.slice(begins);
         match self.cause.take() {
             Some(Cause::Message(message)) => wrong(Op::Failed(message)),
-            Some(Cause::Bad) => wrong(Op::Bad(text.to_vec())),
+            Some(Cause::Bad) => wrong(Op::Bad(text.into())),
             None if error.message.starts_with(UNCLOSED) => no_brace(text),
             None => wrong(Op::Failed(error.message.clone())),
         }

@@ -1,0 +1,17 @@
+# Who names the history file, and when. A startup file can take the name away.
+unset HISTFILE; show() { echo "= $?"; for f in .bash_history h; do [[ -s $f ]] && { echo "$f:"; cat $f; : > $f; }; done; }
+short() { while read -r line; do echo "${line/: *\//: /}"; done; }
+echo 'echo "${HISTFILE##*/}"; v=$(declare -p HISTFILE); echo "${v%%=*}"; echo b' > s
+bash -o history s; show; bash s; show; bash -o history -c 'echo "${HISTFILE##*/}"'; show
+echo 'echo "rc ${HISTFILE##*/}"; unset HISTFILE; history -c' > .bashrc; cat .bashrc > env
+printf 'echo "[$HISTFILE]"\necho secret\n' | bash -i 2> /dev/null; show; BASH_ENV=./env bash -o history s; show
+echo 'set -o history' > .bashrc; printf 'echo "[$HISTFILE]"\necho secret\n' | bash +o history -i 2> /dev/null; show
+echo "= restricted"
+cat > s <<'END'
+echo "${HISTFILE##*/}"; HISTFILE=h
+echo "$?"; history -s x; history -w; echo $?; history -w h; echo $?
+END
+bash -r -o history s 2> e; short < e; show; BASH_ENV=./env bash -r -o history s; show
+printf 'HISTFILE=h\necho "[$HISTFILE]"\n' | bash --rcfile env -r -i 2> /dev/null; show
+HISTFILE=$PWD/h bash -r -o history -c 'history -s x; for o in a n r w; do history -$o; echo $?; done' 2>&1 | short
+for o in a n r w; do bash -c "set -o history; unset HISTFILE; history -$o; echo \$?"; done

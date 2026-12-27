@@ -145,6 +145,11 @@ impl Handler {
         let siginfo = code && flags & os::SA_SIGINFO != 0;
         (Self { address, siginfo }, flags & !os::SA_SIGINFO)
     }
+    /// Whether this is a function, and neither `SIG_DFL` nor `SIG_IGN`.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn is_code(self) -> bool {
+        ![os::SIG_DFL, os::SIG_IGN].contains(&self.address)
+    }
     /// The address and the complete flags to install.
     pub(crate) fn to_system(self, flags: u64) -> std::io::Result<(u64, u64)> {
         if flags & os::SA_SIGINFO != 0 {

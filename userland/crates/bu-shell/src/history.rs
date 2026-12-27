@@ -30,15 +30,36 @@ use std::{
 /// How many commands the history keeps unless `HISTSIZE` says.
 const SIZE: &[u8] = b"500";
 
+/// How far bash has come. No history file changes before its first command, unless a startup
+/// file asks for that with `history`.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Stage {
+    Options,
+    Files,
+    #[default]
+    Commands,
+}
+
 #[derive(Default)]
 pub struct Past {
     pub list: History,
     /// What an expansion can use again.
     pub memory: Memory,
-    /// Whether the file has been read.
+    /// Whether the variables for the sizes have their defaults, and a new HISTSIZE counts.
     open: bool,
+    /// Whether the file has been read.
+    read: bool,
+    /// Which file that was.
+    file: Option<Bytes>,
+    pub stage: Stage,
+    /// The file that a startup file would have shortened.
+    due: Option<Bytes>,
+    /// Whether the lines of the input that runs now go in the list, if the option is on.
+    pub keeps: bool,
     /// How many of the last commands the file does not have.
     fresh: usize,
+    /// How many of these `history -n` read.
+    found: usize,
     /// How many lines of the file have been read.
     lines: usize,
     /// The lines of the command that is being read.
@@ -78,59 +99,105 @@ impl Shell {
         self.value(b"HISTTIMEFORMAT").is_some()
     }
 
-    /// Read the history file, when the shell starts to keep a history.
-    pub fn load_history(&mut self) {
-        if std::mem::replace(&mut self.past.open, true) || !self.past.list.is_empty() {
+    /// Give the sizes of the history their values, which count from now on. The file gets the
+    /// size of the list, but one of its own from a shell that starts with `-o history`, whose
+    /// list has no limit before `HISTSIZE` gets another value or the file is read.
+    pub fn size_history(&mut self, starts: bool) {
+        if std::mem::replace(&mut self.past.open, true) {
             return;
         }
         if self.value(b"HISTSIZE").is_none() {
             self.set_default("HISTSIZE", SIZE);
         }
         if self.value(b"HISTFILESIZE").is_none() {
-            let size = self.value(b"HISTSIZE").unwrap_or_default();
-            self.set_default("HISTFILESIZE", &size);
+            let own = (!starts).then(|| self.value(b"HISTSIZE")).flatten();
+            self.set_default("HISTFILESIZE", own.as_deref().unwrap_or(SIZE));
         }
+        if !starts {
+            self.follow_history(b"HISTSIZE");
+        }
+    }
+
+    /// Read the history file, when a prompt or `set -o history` starts to keep a history. A
+    /// shell that begins with `-o history` only adds to it.
+    pub fn load_history(&mut self) {
+        self.size_history(false);
+        if !std::mem::replace(&mut self.past.read, true) && self.past.list.is_empty() {
+            self.read_history_file();
+        }
+    }
+
+    fn read_history_file(&mut self) {
         self.follow_history(b"HISTSIZE");
-        self.follow_history(b"HISTFILESIZE");
+        self.shorten_history();
+        self.past.file = self.history_file();
         if let Some(name) = self.history_file() {
-            // There can be no file yet.
-            let _ = self.read_history(&name, 0);
+            // A file that is not shorter yet has more. There can be no file yet.
+            let most = self.history_size(b"HISTFILESIZE");
+            let _ = self.read_history(&name, 0, most.unwrap_or(usize::MAX));
+        }
+    }
+
+    /// Begin with the commands of the user or of the script. A file that would have become
+    /// shorter before does now, if HISTFILE still names it, and by the size of now.
+    pub fn begin_history(&mut self) {
+        self.past.stage = Stage::Commands;
+        let due = self.past.due.take();
+        if due == self.history_file() {
+            self.shorten_history();
+        }
+        // The commands of -c are not in the history, so a prompt alone reads the file.
+        if self.interactive && !self.from_string {
+            self.size_history(false);
+            self.follow_history(b"HISTSIZE");
+            if self.option(Opt::History) {
+                self.past.read = true;
+                // A startup file can have read one file and then named another. Old commands do
+                // not come after new ones that it put in the list, as in the original.
+                if self.past.fresh == 0 && self.past.file != self.history_file() {
+                    self.read_history_file();
+                }
+            }
         }
     }
 
     /// Follow a new value of one of the variables.
     pub fn follow_history(&mut self, name: &[u8]) {
-        if !self.past.open {
+        if name == b"HISTFILESIZE" {
+            self.shorten_history();
+        } else if self.past.open {
+            let size = self.history_size(name);
+            self.past.list.set_limit(size);
+        }
+    }
+
+    fn shorten_history(&mut self) {
+        let name = self.history_file();
+        if self.past.stage != Stage::Commands {
+            self.past.due = name;
             return;
         }
-        match name {
-            b"HISTSIZE" => {
-                let size = self.history_size(name);
-                self.past.list.set_limit(size);
-            }
-            b"HISTFILESIZE" => self.shorten_history(),
-            _ => {}
-        }
-    }
-
-    fn shorten_history(&self) {
         let size = self.history_size(b"HISTFILESIZE");
-        if let (Some(name), Some(size)) = (self.history_file(), size) {
+        if let (Some(name), Some(size)) = (name, size) {
             // There can be no file yet.
-            let _ = shorten(&path(&name), size);
+            let gone = shorten(&path(&name), size).unwrap_or(0);
+            self.past.lines = self.past.lines.saturating_sub(gone);
         }
     }
 
-    /// Add the commands of a file, but not those of its first lines.
-    fn read_history(&mut self, name: &[u8], known: usize) -> io::Result<()> {
+    /// Add the last commands of a file, but not those of its first lines.
+    fn read_history(&mut self, name: &[u8], known: usize, most: usize) -> io::Result<usize> {
         let text = fs::read(path(name))?;
         let all = lines(&text);
         let new = all.get(known..).unwrap_or_default();
-        for entry in entries(new, self.keeps_times()) {
+        let new = entries(new, self.keeps_times());
+        let gone = new.len().saturating_sub(most);
+        let count = new.len() - gone;
+        for entry in new.into_iter().skip(gone) {
             self.past.list.push(entry);
         }
         self.past.lines = all.len();
-        Ok(())
+        Ok(count)
     }
 
     /// The last commands as the file has them.
@@ -153,21 +220,23 @@ impl Shell {
         let text = self.history_text(self.past.fresh);
         append(&path(name), &text)?;
         self.past.lines += count_lines(&text);
-        self.past.fresh = 0;
+        (self.past.fresh, self.past.found) = (0, 0);
         Ok(())
     }
 
     /// Save the history before the shell ends.
     pub fn save_history(&mut self) {
         let past = &self.past;
-        let own = past.open && self.subshells == 0 && std::process::id() == self.pid;
+        let own = self.subshells == 0 && std::process::id() == self.pid;
+        let own = own && past.stage == Stage::Commands;
         if !own || past.fresh == 0 || !self.option(Opt::History) {
             return;
         }
         let Some(name) = self.history_file().filter(|name| !name.is_empty()) else {
             return;
         };
-        let all = past.fresh <= past.list.len();
+        // Lines that `history -n` found are no reason to drop the old ones of the file.
+        let all = past.fresh.saturating_sub(past.found) <= past.list.len();
         // A failure cannot be of use to anyone now.
         let _ = if all || self.toggles.is(Toggle::HistAppend) {
             self.append_history(&name)
@@ -175,7 +244,7 @@ impl Shell {
             let text = self.history_text(usize::MAX);
             replace(&path(&name), &text, None)
         };
-        self.past.fresh = 0;
+        (self.past.fresh, self.past.found) = (0, 0);
         self.shorten_history();
     }
 
@@ -192,8 +261,15 @@ impl Shell {
         self.past.fresh += usize::from(self.past.list.limit() != Some(0));
     }
 
-    /// Take the command that runs out of the history.
+    /// Take the command that runs out of the history, unless it is one of a file or a text
+    /// that a command runs, whose lines are not there.
     pub fn forget_line(&mut self) {
+        if self.past.keeps {
+            self.forget_last();
+        }
+    }
+
+    fn forget_last(&mut self) {
         if std::mem::take(&mut self.past.recorded) {
             self.remove_history(self.past.list.len().wrapping_sub(1));
         }
@@ -259,6 +335,34 @@ impl Shell {
         let charset = self.charset();
         let mut all = all.iter().filter(|pattern| !pattern.is_empty());
         all.any(|pattern| Pattern::plain(pattern, charset).matches(text))
+    }
+
+    /// Take a line of a script or of another text for the history, if this input is one whose
+    /// lines go there. Without a result there is nothing to run.
+    pub fn keep_line(&mut self, starts: bool, line: Bytes) -> Option<Bytes> {
+        // Only `set -o history` and `set -H` let a script have these.
+        let on = self.option(Opt::History) || self.option(Opt::HistExpand);
+        if !on || !self.past.keeps {
+            return Some(line);
+        }
+        let line = self.expand_events(starts, line).ok()?;
+        self.record_line(starts, &line);
+        Some(line)
+    }
+
+    /// Run commands with the history that this input has: the lines of a file, or of a text
+    /// such as that of `eval`, are only there after `set -o history` in it.
+    pub fn with_history(
+        &mut self,
+        input: &mut Input,
+        run: impl FnOnce(&mut Self, &mut Input) -> Flow,
+    ) -> Flow {
+        let outer = std::mem::replace(&mut self.past.keeps, input.kept);
+        let (recorded, last) = (self.past.recorded, self.history_number(false));
+        let result = run(self, input);
+        input.kept = std::mem::replace(&mut self.past.keeps, outer);
+        self.past.recorded = recorded && self.history_number(false) == last;
+        result
     }
 
     /// Put a line of input in the history. `starts` is whether it is the
@@ -453,7 +557,7 @@ pub fn history(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     if has(b'c') {
         shell.past.list.clear();
-        shell.past.fresh = 0;
+        (shell.past.fresh, shell.past.found) = (0, 0);
         shell.past.recorded = false;
         if files == 0 && offset.is_none() {
             return Ok(0);
@@ -473,13 +577,12 @@ pub fn history(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return remove(shell, &offset);
     }
     if files > 0 {
-        let given = rest.first().cloned();
-        if let Some(name) = given.as_ref().filter(|name| name.contains(&b'/')) {
+        let name = rest.first().cloned().or_else(|| shell.history_file());
+        if let Some(name) = name.as_ref().filter(|name| name.contains(&b'/')) {
             if shell.refuses(&[b"history: ", &name[..]].concat()) {
                 return Ok(1);
             }
         }
-        let name = given.or_else(|| shell.history_file());
         return with_file(shell, has, name);
     }
     list(shell, rest)
@@ -487,7 +590,7 @@ pub fn history(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 
 /// `history -p`: write the arguments with their events expanded.
 fn show_expanded(shell: &mut Shell, words: &[Bytes]) -> Flow<i32> {
-    shell.forget_line();
+    shell.forget_last();
     let rules = shell.event_rules();
     let mut out = Vec::new();
     let mut status = 0;
@@ -546,13 +649,13 @@ fn remove(shell: &mut Shell, offset: &[u8]) -> Flow<i32> {
 
 /// `history -a`, `-n`, `-r`, and `-w`.
 fn with_file(shell: &mut Shell, has: impl Fn(u8) -> bool, name: Option<Bytes>) -> Flow<i32> {
+    if has(b'a') && shell.past.fresh == 0 {
+        return Ok(0);
+    }
     let Some(name) = name else {
-        return Ok(has(b'a').into());
+        return Ok((!has(b'w') || shell.restricted).into());
     };
     let result = if has(b'a') {
-        if shell.past.fresh == 0 {
-            return Ok(0);
-        }
         shell.append_history(&name)
     } else if has(b'w') {
         let text = shell.history_text(usize::MAX);
@@ -569,7 +672,14 @@ fn with_file(shell: &mut Shell, has: impl Fn(u8) -> bool, name: Option<Bytes>) -
         }
     } else {
         let known = if has(b'n') { shell.past.lines } else { 0 };
-        shell.read_history(&name, known)
+        let read = shell.read_history(&name, known, usize::MAX);
+        // The end of the list goes to the file at the exit. These lines are now after the
+        // commands of this shell, so without them there, those would be lost.
+        if let (Ok(count), true, false) = (&read, has(b'n'), shell.toggles.is(Toggle::HistAppend)) {
+            shell.past.fresh += count;
+            shell.past.found += count;
+        }
+        read.map(|_| ())
     };
     if let (Err(error), true) = (&result, has(b'a')) {
         let subject = [b"history: ", &name[..], b": cannot create"].concat();
@@ -669,7 +779,7 @@ pub fn fc(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Ok(FAILURE.into())
     };
     let all = shell.past.list.len();
-    let own = shell.past.recorded && !shell.past.again;
+    let own = shell.past.recorded && shell.past.keeps && !shell.past.again;
     let mut count = all - usize::from(own).min(all);
     if request.again && !request.list {
         return again(shell, operands, count);

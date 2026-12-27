@@ -1,0 +1,60 @@
++1 x=1
++1 sleep 0
++2 x=2
++2 true
++3 x=3
++3 f
++3 :
++4 x=4
++4 eval :
+++4 :
++5 x=5
++5 y=5
++5 :
++1 x=1
++1 sleep 0
++2 x=2
++2 true
++3 x=3
++3 f
++3 :
++4 x=4
++4 eval :
+++4 :
++5 x=5
++5 y=5
++5 :
++1 x=1
++1 sleep 0
++ x=5
++5 true
++[1] x=1
++[1] y=3
+++[1] echo 1
++[1] z=1
++[1] sleep 0
++1 x=1
++0 sleep 0
++2 x=2
++0 true
+% PS4='% '
++0 true
++0 set +x
++1 x=1
++1 sleep 0
++2 x=2
++2 true
+% PS4='% '
+% true
+x=1+ x=1
+x=1+ sleep 0
+x=2+ x=2
+x=2+ true
+x=1+ x=1
+x=1+ sleep 0
+x=2+ x=2
+x=2+ true
+x=1+ x=1
+x=1+ sleep 0
+x=2+ x=2
+x=2+ true

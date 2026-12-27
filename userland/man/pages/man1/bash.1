@@ -59,7 +59,10 @@ Debian package bashdb installs, with
 .B extdebug
 on.
 .B "\-O extdebug"
-does the same. Without the file there is a warning.
+does the same. Without the file there is a warning. A shell that takes its commands from a
+prompt only has
+.B extdebug
+on.
 .TP
 .BI \-O " NAME"
 Turn on an option of
@@ -133,7 +136,7 @@ and
 .BR pwd ,
 .B \-t
 .RB ( onecmd )
-to end after one command,
+to end after one command, and an empty line is one,
 .B \-k
 .RB ( keyword )
 to take every NAME=VALUE among the arguments of a command as an assignment in front of
@@ -162,6 +165,14 @@ it stays the other user, until
 .BR "set +p" ,
 and a login shell that is still the other user when it ends runs no logout files. The
 original runs those with the rights of the other user.
+.PP
+With
+.B \-m
+but no terminal, the shell says so and starts without job control. There,
+.B "set \-m"
+still turns it on. At a prompt,
+.B +m
+has no effect as an option of the shell.
 .SH VARIABLES
 .TP
 .BR NAME=(...) ", " NAME[SUBSCRIPT]=VALUE
@@ -840,6 +851,10 @@ a name with a slash as a command, and for
 .BR source ", " history ,
 and
 .BR "hash \-p" ;
+for
+.B history
+also when the name comes from
+.BR HISTFILE ;
 .IP \(bu 2
 every redirection of output to a file;
 .IP \(bu 2
@@ -1006,13 +1021,37 @@ Read another file.
 .SH HISTORY
 A shell at a prompt keeps its commands, and reads and writes them in the file
 .BR HISTFILE ,
-which is .bash_history in the home directory unless the variable is set or unset.
+which is .bash_history in the home directory, or .sh_history in POSIX mode, unless the
+variable is set or unset.
 .B "set \-o history"
-does the same for a script.
+does the same for a script, and for a shell that starts with
+.BR "+o history" ,
+if the variable is set.
+A script that starts with
+.B "\-o history"
+adds its commands to the file, and does not read it. A startup file that unsets
+.B HISTFILE
+keeps the commands out of any file.
+.PP
+The history has the lines of the script or of the prompt. Those of
+.BR \-c ,
+of a startup file, of a file read with a period, and of
+.B eval
+come into it only after
+.B "set \-o history"
+in the same text.
 .TP
 .BR HISTSIZE ", " HISTFILESIZE
-How many commands to keep, and how many lines in the file: 500 and the same number. A
-negative number is no limit.
+How many commands to keep, and how many lines in the file: 500 and the same number, or 500
+for both after
+.BR "\-o history" .
+A negative number is no limit. A new value of
+.B HISTFILESIZE
+shortens the file at once. A limit from a startup file holds right before the first command,
+and only if
+.B HISTFILE
+still names the file that it named when the limit was set. A prompt also shortens the file that
+it reads then, and a shell the file that it saves to at the end.
 .TP
 .B HISTCONTROL
 Words with colons between:
@@ -1319,10 +1358,6 @@ leaves the standard error open. The original closes it.
 In { prog </dev/fd/10; } <a, the number 10 is not open. The original keeps the input from
 before the group there, and prog reads that.
 .IP \(bu 2
-A $( ) in
-.B PS4
-does not see x=1 in the trace of x=1 prog.
-.IP \(bu 2
 .B "declare \-in r=x"
 makes a reference to x. The original fails, and makes no variable.
 .IP \(bu 2
@@ -1335,8 +1370,6 @@ The original has other numbers there.
 .B "hash \-l"
 lists the commands by name. In the original, the order has no meaning.
 .IP \(bu 2
-In a prompt, \e" keeps its backslash.
-.IP \(bu 2
 The last command of ( ), $( ), or
 .B "bash \-c"
 takes the place of the shell around it also when it has a redirection of its own. If a signal such
@@ -1344,15 +1377,43 @@ as SEGV ends it, the line that tells of that names the whole ( ) or
 .BR "bash \-c" ,
 and in $( ) there can be none. The original names the command.
 .IP \(bu 2
-At a prompt,
+After
 .B kill
-of a stopped job does not show the line with Stopped once more.
+of a stopped job,
+.B jobs
+and
+.B wait
+on the same line see that the job goes on and ends. The original still takes it for a stopped
+one there, with 148 from wait.
+.IP \(bu 2
+When
+.B bind
+turns horizontal\-scroll\-mode on at a prompt, a row shows one column less than the original's.
+In ~/.inputrc there is no difference.
 .IP \(bu 2
 With
 .B \-i
-and commands from a pipe,
-.B jobs
-lists a background job that has ended. The original lists nothing.
+and commands from a pipe, the line that tells that a background job is done comes on the
+standard error before the next command. The original does not write it.
+.IP \(bu 2
+While a prompt waits for a key, a child of another program that came to the shell and has
+ended stays a zombie until the next command. The original collects it at once.
+.IP \(bu 2
+The original shortens the history file as soon as a startup file sets
+.B HISTFILESIZE
+or turns the history on, so
+.B HISTFILESIZE=0
+before
+.B HISTFILE=/dev/null
+empties the default one. This shell deliberately shortens nothing until the startup is over,
+and leaves a file whole that
+.B HISTFILE
+no longer names, so that no old commands are lost.
+.IP \(bu 2
+Ctrl\-Z does not stop $( ), as in the original. There, a command after
+.B exec
+or in ( ) inside $( ) still stops, and no prompt comes back. Here it goes on, and Ctrl\-C
+also ends one that has stopped itself.
 .SH EXIT STATUS
 As in
 .BR psh (1).
