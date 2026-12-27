@@ -108,6 +108,8 @@ pub enum Verdict {
     Done,
     /// The line is left out, with a warning that gives the reason.
     Lacking(&'static str),
+    /// A list of algorithms without any, by the name that the original's message has for it.
+    Empty(&'static str),
     /// The line restricts or protects something, and the server cannot do it.
     Stop(String),
 }
@@ -721,6 +723,15 @@ impl Keyword {
     }
 
     pub fn verdict(&self, values: &[Vec<u8>]) -> Verdict {
+        if matches!(self.form, Algorithms(..)) && values[0].is_empty() {
+            return Verdict::Empty(match self.name {
+                "kexalgorithms" => "kex_algorithms",
+                "hostbasedacceptedalgorithms" => "hostbased_accepted_algos",
+                "pubkeyacceptedalgorithms" => "pubkey_accepted_algos",
+                "casignaturealgorithms" => "ca_sign_algorithms",
+                name => name,
+            });
+        }
         match self.able {
             Every => Verdict::Done,
             Judge(judge) => judge(values),

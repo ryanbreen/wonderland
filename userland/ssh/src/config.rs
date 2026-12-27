@@ -17,6 +17,7 @@ use std::{
     collections::BTreeMap,
     env, fs,
     io::{self, Read},
+    net::SocketAddr,
     os::unix::{ffi::OsStringExt, fs::MetadataExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -36,6 +37,8 @@ pub struct Facts {
 pub struct Settings {
     found: BTreeMap<&'static str, Vec<Vec<u8>>>,
     pub forwards: Vec<Forward>,
+    /// The addresses of the host, when CanonicalizeHostname has found them already.
+    pub addresses: Option<Vec<SocketAddr>>,
 }
 impl Settings {
     /// All that is set for a keyword.
@@ -168,7 +171,7 @@ impl<'a> Reader<'a> {
             let mut host = self.settings.host(self.facts);
             if whole {
                 let found = canonical::find(&self.settings, &host.to_ascii_lowercase());
-                host = found.map_err(|why| {
+                (host, self.settings.addresses) = found.map_err(|why| {
                     log::fatal(&why);
                     String::new()
                 })?;

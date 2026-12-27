@@ -5,9 +5,14 @@ use crate::{
     reach::family,
 };
 use bu_ssh::{config::shown, patterns};
+use std::net::SocketAddr;
+
+/// The name of a host, and the addresses that were found for it here. A second look, without the
+/// dot at the end, could find another host.
+type Whole = (Vec<u8>, Option<Vec<SocketAddr>>);
 
 /// Look for the whole name. An error says why the host cannot be reached under any.
-pub fn find(settings: &Settings, name: &[u8]) -> Result<Vec<u8>, String> {
+pub fn find(settings: &Settings, name: &[u8]) -> Result<Whole, String> {
     // Numbers and dots are an address, or are meant to be one.
     let number = name.contains(&b':')
         || bu_inet::inet_aton(name).is_some()
@@ -16,7 +21,7 @@ pub fn find(settings: &Settings, name: &[u8]) -> Result<Vec<u8>, String> {
     let always = settings.word("canonicalizehostname") == b"always";
     // A name that only the host in between knows is not one to look up here.
     if number || (indirect.is_some() && !always) {
-        return Ok(name.to_vec());
+        return Ok((name.to_vec(), None));
     }
     let whole = name.strip_suffix(b".");
     let dots = name.iter().filter(|b| **b == b'.').count();
@@ -31,13 +36,13 @@ pub fn find(settings: &Settings, name: &[u8]) -> Result<Vec<u8>, String> {
     for one in tried {
         // The dot at the end keeps the search list of resolv.conf(5) out of it.
         match look(settings, &[&one[..], b"."].concat()) {
-            Ok(found) => {
+            Ok((found, addresses)) => {
                 let own = alias(settings, one.clone(), found);
                 if own == one {
                     let (name, one) = (shown(name), shown(&one));
                     log::debug(&format!("Canonicalized hostname \"{name}\" => \"{one}\""));
                 }
-                return Ok(own);
+                return Ok((own, Some(addresses)));
             }
             Err(why) => {
                 let one = shown(&one);
@@ -49,25 +54,27 @@ pub fn find(settings: &Settings, name: &[u8]) -> Result<Vec<u8>, String> {
         return Err(format!("ssh: Could not resolve host \"{}\"", shown(name)));
     }
     if rules(settings).next().is_none() {
-        return Ok(name.to_vec());
+        return Ok((name.to_vec(), None));
     }
-    let found = look(settings, name).map_err(|why| {
+    let (found, addresses) = look(settings, name).map_err(|why| {
         let name = shown(name);
         format!("ssh: Could not resolve hostname {name}: {why}")
     })?;
-    Ok(alias(settings, name.to_vec(), found))
+    Ok((alias(settings, name.to_vec(), found), Some(addresses)))
 }
-/// The canonical name that belongs to a name, if there is a host behind that.
-fn look(settings: &Settings, name: &[u8]) -> Result<Vec<u8>, String> {
+/// The canonical name that belongs to a name, and its addresses, if there is a host behind that.
+fn look(settings: &Settings, name: &[u8]) -> Result<(Vec<u8>, Vec<SocketAddr>), String> {
     let why = |error| bu_inet::lookup_reason(&error).to_string();
-    let (mut found, _) = bu_inet::named_endpoints(name, 0, family(settings)).map_err(why)?;
+    let (mut found, addresses) =
+        bu_inet::named_endpoints(name, 0, family(settings)).map_err(why)?;
     // Some systems give the name back that was asked for, unless the question is for that alone.
     if found == name && rules(settings).next().is_some() {
         if let Ok((own, _)) = bu_inet::host(name) {
             found = own;
         }
     }
-    Ok(found.strip_suffix(b".").unwrap_or(&found).to_vec())
+    let found = found.strip_suffix(b".").unwrap_or(&found).to_vec();
+    Ok((found, addresses))
 }
 /// The pairs of CanonicalizePermittedCNAMEs.
 fn rules(settings: &Settings) -> impl Iterator<Item = (&[u8], &[u8])> {
@@ -77,11 +84,17 @@ fn rules(settings: &Settings) -> impl Iterator<Item = (&[u8], &[u8])> {
         Some((&rule[..at], &rule[at + 1..]))
     })
 }
+/// Whether this can be the name of a host. A name server can say anything, not every system looks
+/// at that, and %h goes into commands of a shell.
+fn is_name(name: &[u8]) -> bool {
+    let fine = |b: &u8| b.is_ascii_alphanumeric() || b"-_.".contains(b);
+    !name.is_empty() && !name.starts_with(b"-") && name.iter().all(fine)
+}
 /// The name that this one is an alias of, if the user lets it be one for that.
 fn alias(settings: &Settings, name: Vec<u8>, found: Vec<u8>) -> Vec<u8> {
     let mut rules = rules(settings);
     let fits = rules.any(|(from, to)| patterns::host(from, &name) && patterns::host(to, &found));
-    if !fits || found.eq_ignore_ascii_case(&name) {
+    if !fits || !is_name(&found) || found.eq_ignore_ascii_case(&name) {
         return name;
     }
     let line = format!(
@@ -91,4 +104,21 @@ fn alias(settings: &Settings, name: Vec<u8>, found: Vec<u8>) -> Vec<u8> {
     );
     log::at(Level::Verbose, &line);
     found.to_ascii_lowercase()
+}
+
+#[test]
+fn an_alias_leads_only_to_what_can_be_a_name() {
+    let mut settings = Settings::default();
+    settings.set("canonicalizePermittedcnames", "*:*");
+    for (found, fine) in [
+        ("db_1.corp-x.example", true),
+        ("$(id).corp.example", false),
+        ("a`id`.corp.example", false),
+        ("a b.corp.example", false),
+        ("-oproxycommand=x.corp.example", false),
+        ("", false),
+    ] {
+        let name = alias(&settings, b"web.corp.example".into(), found.into());
+        assert_eq!(name == found.as_bytes(), fine, "{found}");
+    }
 }

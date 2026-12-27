@@ -32,8 +32,8 @@ struct Entry {
     at: usize,
     /// The file is one of the user's.
     own: bool,
-    /// The line is from KnownHostsCommand, and there is no file.
-    told: bool,
+    /// The line is what KnownHostsCommand said about this name, and there is no file.
+    told: Option<String>,
 }
 /// What a server has beside the keys in the user's files: keys that it says it has, and lines
 /// about keys that it has no more.
@@ -153,7 +153,9 @@ impl Book {
     fn hear(&mut self, plan: &Plan, why: &str, name: &str, key: Option<&[u8]>) -> Result<(), Exit> {
         if let Some((title, text)) = helper::ask(plan, why, name, key)? {
             let mut lines = lines(Path::new(&title), false, &text);
-            lines.iter_mut().for_each(|entry| entry.told = true);
+            lines
+                .iter_mut()
+                .for_each(|entry| entry.told = Some(name.into()));
             self.entries.extend(lines);
         }
         Ok(())
@@ -164,10 +166,9 @@ impl Book {
         all.filter(|entry| entry.line.mark != Mark::Revoked && self.names(entry, name))
             .collect()
     }
-    /// Whether an entry is about a name. The command says nothing about a name without its port.
+    /// Whether an entry is about a name. What the command says is about the one it was asked for.
     fn names(&self, entry: &Entry, name: &str) -> bool {
-        let part = name == self.bare && self.bare != self.whole;
-        entry.line.names(name) && !(entry.told && part)
+        entry.line.names(name) && entry.told.as_ref().is_none_or(|own| own == name)
     }
     /// The names of signatures in the order in which to ask for them: those first for which a key
     /// of the host is known, so that a host with several shows that one.
@@ -178,7 +179,7 @@ impl Book {
     ) -> Result<Vec<&'static str>, Exit> {
         self.hear(plan, "ORDER", &self.whole.clone(), None)?;
         let all = self.ordered(all);
-        self.entries.retain(|entry| !entry.told);
+        self.entries.retain(|entry| entry.told.is_none());
         Ok(all)
     }
     fn ordered(&self, all: Vec<&'static str>) -> Vec<&'static str> {
@@ -431,7 +432,7 @@ fn lines(file: &Path, own: bool, text: &[u8]) -> Vec<Entry> {
             file: file.to_path_buf(),
             at: at + 1,
             own,
-            told: false,
+            told: None,
         })
     })
     .collect()
@@ -570,7 +571,7 @@ pub fn check(plan: &Plan, book: &mut Book, peer: &Peer, key: &[u8]) -> Result<Tr
         false => (near, Found::Revoked),
     });
     match found {
-        Found::Known(_) if matches!(beside, Some((_, Found::Revoked))) => {
+        Found::Known(_) | Found::Unknown if matches!(beside, Some((_, Found::Revoked))) => {
             gone(plan, loose, kind, near.as_deref().unwrap_or_default())
         }
         Found::Known(entry) => {
@@ -584,7 +585,7 @@ pub fn check(plan: &Plan, book: &mut Book, peer: &Peer, key: &[u8]) -> Result<Tr
             ));
             let shows = match &beside {
                 Some((near, Found::Unknown)) => {
-                    add_address(plan, book, plain, near, entry.told);
+                    add_address(plan, book, plain, near, entry.told.is_some());
                     false
                 }
                 Some((near, Found::Changed(other))) => {
@@ -830,6 +831,15 @@ fn new(
     if let Some((near, Found::Unknown)) = &beside {
         names.push(near);
     }
+    let differs = || match &beside {
+        Some((near, Found::Changed(other))) => differs(plan, book, key, near, other, None),
+        _ => Ok(()),
+    };
+    // Unlike the original, this one writes nothing about a host that it then turns away from.
+    let loose = settings.word("stricthostkeychecking") == b"false";
+    if !loose {
+        differs()?;
+    }
     match book.add(plan, &[key], &names) {
         Ok(()) => log::info(&format!(
             "Warning: Permanently added '{}' ({kind}) to the list of known hosts.",
@@ -843,8 +853,8 @@ fn new(
             ));
         }
     }
-    if let Some((near, Found::Changed(other))) = beside {
-        differs(plan, book, key, near, other, None)?;
+    if loose {
+        differs()?;
     }
     Ok(trusted)
 }

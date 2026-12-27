@@ -353,6 +353,7 @@ This is missing. Each of these options ends ssh-keygen with an error that says s
 
 It differs from the original here:
 
+- `-Y` takes no certificate that its authority signed with SHA-1 (ssh-rsa). The original takes one.
 - `-i` reads only public keys. The original also reads a private key in the format of SSH2 that has no passphrase.
 - More than 10000 rounds of `-a` are refused, because no program of Wonderland opens such a key. A key of RSA has at most 8192 bits, and not 16384.
 - `-Z` none is refused, because it would write a key without its lock.

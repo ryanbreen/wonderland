@@ -563,9 +563,12 @@ fn renewed(who: &str, why: &[u8]) -> Option<[Vec<u8>; 2]> {
     if !why.is_empty() {
         log::info(&banner(why));
     }
-    let old = ask(&format!("Enter {who}'s old password: "), false).unwrap_or_default();
+    let mut old = ask(&format!("Enter {who}'s old password: "), false).unwrap_or_default();
     loop {
-        let mut new = ask(&format!("Enter {who}'s new password: "), false)?;
+        let Some(mut new) = ask(&format!("Enter {who}'s new password: "), false) else {
+            bu_sys::wipe(&mut old);
+            return None;
+        };
         let mut again = ask(&format!("Retype {who}'s new password: "), false).unwrap_or_default();
         let same = new == again;
         bu_sys::wipe(&mut again);

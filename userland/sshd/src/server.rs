@@ -49,7 +49,7 @@ use std::{
     net::{SocketAddr, TcpStream},
     os::{
         fd::AsFd,
-        unix::{ffi::OsStrExt, process::ExitStatusExt},
+        unix::{ffi::OsStrExt, fs::OpenOptionsExt, process::ExitStatusExt},
     },
     path::{Path, PathBuf},
     process::{exit, ExitStatus},
@@ -182,15 +182,22 @@ fn detach(logged: bool) -> Result<(), Exit> {
     std::env::set_current_dir("/").map_err(said("chdir"))
 }
 
-/// The file with the process ID of the server, for as long as it runs.
+/// The file with the process ID of the server, for as long as it runs. Another server can have
+/// taken the same file since, and then it stays.
 struct PidFile(PathBuf);
 impl PidFile {
+    fn line() -> String {
+        format!("{}\n", std::process::id())
+    }
     fn new(config: &Config) -> Option<Self> {
         let path = PathBuf::from(OsStr::from_bytes(config.word("pidfile", None)));
         if path.as_os_str() == "none" {
             return None;
         }
-        match std::fs::write(&path, format!("{}\n", std::process::id())) {
+        let mut options = std::fs::OpenOptions::new();
+        let options = options.write(true).create(true).truncate(true).mode(0o644);
+        let opened = options.open(&path);
+        match opened.and_then(|mut file| file.write_all(Self::line().as_bytes())) {
             Ok(()) => Some(Self(path)),
             Err(error) => {
                 let reason = bu_diag::file_error(&error);
@@ -202,7 +209,9 @@ impl PidFile {
 }
 impl Drop for PidFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        if std::fs::read(&self.0).is_ok_and(|text| text == Self::line().as_bytes()) {
+            let _ = std::fs::remove_file(&self.0);
+        }
     }
 }
 

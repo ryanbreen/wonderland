@@ -629,6 +629,37 @@ pub mod tests {
     }
 
     #[test]
+    fn a_list_without_an_algorithm_stops_the_start() {
+        let said = |args: &[&str], text: &str| {
+            let mut settings = parsed(args);
+            let done = settings.config.file(b"c", text.as_bytes());
+            let done = done.and_then(|()| settings.config.finish());
+            done.err().and_then(|_| settings.config.said.pop())
+        };
+        for name in ["Ciphers", "MACs", "HostKeyAlgorithms"] {
+            let lower = name.to_ascii_lowercase();
+            let want = format!("assemble_algorithms: {lower}: invalid argument");
+            assert_eq!(said(&[], &format!("{name} ,")), Some(want.into_bytes()));
+        }
+        assert!(said(&[], "KexAlgorithms ,,").is_some());
+        assert!(said(&[], "Match all\nPubkeyAcceptedAlgorithms ,").is_some());
+        assert!(said(&["-oCiphers=aes128-ctr"], "Ciphers ,").is_none());
+        assert!(said(&[], "Ciphers ,aes128-ctr\nMACs -*\nKexAlgorithms +,").is_none());
+        // Nobody else than bob is kept out.
+        let text = "Match User bob\nPubkeyAcceptedAlgorithms ,";
+        assert!(said(&[], text).is_none());
+        let bob = Connection {
+            user: Some(b"bob".into()),
+            ..Connection::default()
+        };
+        let word = settings(&[], text);
+        assert_eq!(
+            word.config.word("pubkeyacceptedalgorithms", Some(&bob)),
+            b"none"
+        );
+    }
+
+    #[test]
     fn host_keys_come_from_the_command_line_then_the_file() {
         let paths = |names: &[&str]| Some(names.iter().map(PathBuf::from).collect());
         let text = "HostKey \"/a b\" # c\nHostKey /c\\ d\n";

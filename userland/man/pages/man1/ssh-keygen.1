@@ -412,6 +412,8 @@ Certificates of security keys. \-L does not show them either.
 .PP
 It differs from the original here:
 .IP \(bu 2
+\-Y takes no certificate that its authority signed with SHA-1 (ssh\-rsa). The original takes one.
+.IP \(bu 2
 \-i reads only public keys. The original also reads a private key in the format of SSH2 that has no passphrase.
 .IP \(bu 2
 More than 10000 rounds of \-a are refused, because no program of Wonderland opens such a key. A key of RSA has at most 8192 bits, and not 16384.

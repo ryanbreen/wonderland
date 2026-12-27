@@ -291,12 +291,18 @@ impl Config {
     ) {
         let lacking = |why: &str| place.says(&format!("Unsupported option {typed}: {why}"));
         let verdict = keyword.verdict(&values);
-        let able = verdict == Verdict::Done;
+        let able = matches!(verdict, Verdict::Done | Verdict::Empty(_));
         let (warning, stop) = match verdict {
             Verdict::Done => (None, None),
             Verdict::Lacking(why) => {
                 self.said.push(lacking(why));
                 (Some(self.said.len() - 1), None)
+            }
+            Verdict::Empty(name) => {
+                let line = format!("assemble_algorithms: {name}: invalid argument");
+                // In a block for some clients, it keeps only those out.
+                let all = blocks.iter().all(|block| block.everyone());
+                (None, all.then(|| line.into_bytes()))
             }
             Verdict::Stop(why) => (None, Some(lacking(&why))),
         };

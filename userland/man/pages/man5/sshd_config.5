@@ -221,7 +221,10 @@ one from there on.
 .TP
 .BR PidFile " FILE|none"
 The file that has the process ID of the server while it runs (default
-/run/sshd.pid). When it cannot be written, the log says so and sshd goes on.
+/run/sshd.pid). When it cannot be written, the log says so and sshd goes on. Each server
+on the same machine needs a file of its own. When two have the same one, it names the
+one that started last, and stays until that one ends. OpenSSH's takes it away when any of
+them ends.
 .TP
 .BR PerSourceMaxStartups " N, " PerSourceNetBlockSize " BITS"
 How many of them may come from one network of so many address bits (defaults none

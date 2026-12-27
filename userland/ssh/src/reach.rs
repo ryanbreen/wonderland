@@ -213,13 +213,24 @@ fn tcp(plan: &Plan, limit: Option<Duration>) -> Result<(OwnedFd, SocketAddr), Ex
     let host = settings.word("hostname");
     let port = settings.number("port") as u16;
     let name = shown(host);
-    let found = bu_inet::endpoints_of(host, port, family(settings)).map_err(|error| {
-        let why = bu_inet::lookup_reason(&error);
-        fail(&format!("ssh: Could not resolve hostname {name}: {why}"))
-    })?;
+    let found = match &settings.addresses {
+        Some(found) => {
+            let mut found = found.clone();
+            found.iter_mut().for_each(|address| address.set_port(port));
+            found
+        }
+        None => bu_inet::endpoints_of(host, port, family(settings)).map_err(|error| {
+            let why = bu_inet::lookup_reason(&error);
+            fail(&format!("ssh: Could not resolve hostname {name}: {why}"))
+        })?,
+    };
     // The next address starts while one that says nothing still has its time.
     let found = family(settings).order(&found);
-    let mut last = String::from("failure");
+    // The second look at the files can ask for the other kind.
+    let mut last = String::from(match found.is_empty() {
+        true => "Address family not supported by protocol",
+        false => "failure",
+    });
     for attempt in 0..settings.number("connectionattempts") {
         if attempt > 0 {
             sleep(Duration::from_secs(1));
