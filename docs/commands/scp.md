@@ -161,10 +161,14 @@ A copy writes over a file of the same name, and keeps the file's own rights then
 
 A folder with more than about two million files is an error, so that a server without an end does not fill the memory.
 
-It differs from the original here:
+These differ from the original on purpose, because it can lose a file or a part of one:
 
-- A file that is copied onto itself, as in scp h:a h:a, stays as it is. The original leaves an empty file.
-- A copy to a file of a server whose length cannot be set, such as the device `/dev/null`, is an error, unless the server tells the size of the copy for it. The original does not look. With `-O`, it is no error here either.
+- A file that is copied onto itself, as in scp h:a h:a, stays as it is, with what another program adds to its end in the meantime. The original leaves an empty file.
+- A file of a server that ends before the size that the server told is an error, and what arrived stays. The original ends with 0. The files of `/sys` always have less in them than their size says, and are no error.
+
+It differs from the original here too:
+
+- A copy that goes over a longer file, where the server cannot set the length of that file, is an error. The original does not look.
 - `-r` h:x/.. copies what is in that folder into TARGET. The original writes into the folder above TARGET.
 - A server that names a file ../x, or with a slash in it, gets an error, and nothing is written.
 - Several files of another computer go to a new folder there, as those of this computer do. The original does not make the folder then. With `-O`, neither does.

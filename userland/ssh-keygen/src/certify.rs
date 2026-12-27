@@ -365,7 +365,7 @@ pub fn sign(options: &Options) -> Result<()> {
             _ => file.with_extension(""),
         };
         let beside = file::beside(&stem, "-cert.pub");
-        write_public(&made, &comment, &beside).map_err(|_| Exit(255))?;
+        write_public(&made, &comment, &beside, false).map_err(|_| Exit(255))?;
         if !options.quiet {
             let list: Vec<_> = names.iter().map(|name| shown(name)).collect();
             let list = match list.is_empty() {

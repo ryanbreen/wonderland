@@ -724,6 +724,7 @@ impl<C: Carrier> Sftp<C> {
             gap: false,
             trimmed: false,
             size: None,
+            began: None,
         }
     }
 }
@@ -774,6 +775,16 @@ impl<C: Carrier> Download<'_, C> {
             false => self.asked.push_back((id, from, size)),
         }
         Ok(())
+    }
+    /// How long the server says the open file is now, if it says that.
+    pub fn size_now(&mut self) -> Result<Option<u64>> {
+        let handle = &self.handle.0;
+        let answer = self.sftp.ask(FSTAT, |message| message.string(handle))?;
+        match answer.of(ATTRS) {
+            Ok(mut fields) => Ok(Attributes::read(&mut fields)?.size),
+            Err(Error::Status(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
     /// Whether the open file ends here.
     pub fn ends(&mut self, place: u64) -> Result<bool> {
@@ -885,12 +896,15 @@ pub struct Upload<'a, C> {
     gap: bool,
     trimmed: bool,
     size: Option<u64>,
+    /// How long the file was before anything was written, if the server told that.
+    began: Option<u64>,
 }
 enum Job {
     /// Write what ends here.
     Write(u64),
     Trim,
     Size,
+    Began,
     Other,
 }
 impl<C: Carrier> Upload<'_, C> {
@@ -930,12 +944,16 @@ impl<C: Carrier> Upload<'_, C> {
             return Ok(());
         };
         let answer = self.sftp.answer(id)?;
-        if let Job::Size = job {
-            self.size = match answer.of(ATTRS) {
+        if let Job::Size | Job::Began = job {
+            let size = match answer.of(ATTRS) {
                 Ok(mut fields) => Attributes::read(&mut fields)?.size,
                 Err(Error::Status(_)) => None,
                 Err(error) => return Err(error),
             };
+            match job {
+                Job::Size => self.size = size,
+                _ => self.began = size,
+            }
             return Ok(());
         }
         let done = answer.fine();
@@ -948,6 +966,22 @@ impl<C: Carrier> Upload<'_, C> {
             _ => {}
         }
         done
+    }
+    /// Ask how long the file is before anything is written. If the copy covers all of that, what is
+    /// behind the copy at its end came from another program, or the file is a device, and then
+    /// `trim` and `cut` leave it alone.
+    pub fn measure(&mut self) -> Result<()> {
+        self.ask_size(Job::Began)
+    }
+    fn ask_size(&mut self, job: Job) -> Result<()> {
+        let handle = &self.handle.0;
+        let id = self.sftp.send(FSTAT, |message| message.string(handle))?;
+        self.sent.push_back((id, job));
+        Ok(())
+    }
+    /// Whether nothing older than the copy can be behind its end.
+    fn covers(&self) -> bool {
+        self.began.is_some_and(|size| size <= self.arrived) && !self.gap
     }
     /// Set attributes of the file.
     pub fn set(&mut self, attributes: &Attributes) -> Result<()> {
@@ -963,6 +997,10 @@ impl<C: Carrier> Upload<'_, C> {
     /// server has all that was written, and fails if it does not.
     pub fn trim(&mut self) -> Result<()> {
         self.settle(0)?;
+        if self.covers() {
+            self.trimmed = true;
+            return Ok(());
+        }
         self.set(&Attributes {
             size: Some(self.next),
             ..Attributes::default()
@@ -971,10 +1009,7 @@ impl<C: Carrier> Upload<'_, C> {
             *job = Job::Trim;
         }
         // Only a server that refuses this has a use for the answer, but it costs no wait.
-        let handle = &self.handle.0;
-        let id = self.sftp.send(FSTAT, |message| message.string(handle))?;
-        self.sent.push_back((id, Job::Size));
-        Ok(())
+        self.ask_size(Job::Size)
     }
     /// Have the file end where the first gap is, or where the copy broke off, once all that is on
     /// its way has an answer.
@@ -983,6 +1018,10 @@ impl<C: Carrier> Upload<'_, C> {
             if let Err(error @ Error::Ssh(_)) = self.take() {
                 return Err(error);
             }
+        }
+        if self.covers() {
+            self.trimmed = true;
+            return Ok(());
         }
         let end = Attributes {
             size: Some(self.arrived),
@@ -1004,7 +1043,7 @@ impl<C: Carrier> Upload<'_, C> {
     pub fn has_gap(&self) -> bool {
         self.arrived < self.next
     }
-    /// Whether the file was made to end where the copy does.
+    /// Whether nothing of an older file is behind the copy.
     pub fn trimmed(&self) -> bool {
         self.trimmed
     }

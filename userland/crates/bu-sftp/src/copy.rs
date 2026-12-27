@@ -3,7 +3,9 @@
 //! No target is emptied when it is opened, because it can be the source by another name, and
 //! nothing tells that for sure. The copy goes over what is there, and the target gets its
 //! length at the end, once all of the copy is in it. A copy that breaks off cuts its target to what
-//! arrived, so that nothing of an earlier file is behind it when a later copy goes on there.
+//! arrived, so that nothing of an earlier file is behind it when a later copy goes on there. Where the
+//! copy covers all that the target had, its end stays as it is: what is there then came from another
+//! program in the meantime.
 use crate::{did, local, meter::Meter, paths, say, shown, stop, tells, why, Lost, Result, Server};
 use bu_diag::file_error;
 use bu_ssh::sftp::{Attributes, Download, Error, Extra, Upload, MISSING};
@@ -187,7 +189,8 @@ impl Copy<'_> {
             .truncate(false)
             .open(to)
             .and_then(|mut own| own.seek(SeekFrom::Start(from)).map(|_| own));
-        let mut own = match made {
+        let made = made.and_then(|own| Ok((own.metadata()?.len(), own)));
+        let (before, mut own) = match made {
             Ok(own) => own,
             Err(error) => {
                 say(&format!(
@@ -201,13 +204,20 @@ impl Copy<'_> {
         };
         self.meter
             .begin(paths::base(path), from, known.size.unwrap_or(0));
-        let result = self.fill(&mut file, &mut own, path, to);
+        let result = match self.fill(&mut file, &mut own, path, to) {
+            Ok(true) => own
+                .stream_position()
+                .map_or(Ok(true), |end| whole(&mut file, path, end, known.size)),
+            result => result,
+        };
         self.meter.end();
         // Also when the server is gone, or the program has to end.
         let cut = || -> io::Result<()> {
             if own.metadata()?.is_file() {
                 let end = own.stream_position()?;
-                own.set_len(end)?;
+                if before > end {
+                    own.set_len(end)?;
+                }
             }
             Ok(())
         };
@@ -445,6 +455,9 @@ impl Copy<'_> {
         let syncs = self.how.syncs && server.has(Extra::Sync);
         let mut buffer = vec![0; server.pace.piece];
         let mut upload = server.upload(handle, from);
+        if !new {
+            upload.measure()?;
+        }
         self.meter
             .begin(paths::base(own.as_os_str().as_bytes()), from, status.len());
         let mut fine = true;
@@ -584,15 +597,25 @@ impl Copy<'_> {
             return Ok(false);
         };
         let mut upload = two.upload(handle, 0);
+        if !new {
+            upload.measure()?;
+        }
         self.meter
             .begin(paths::base(path), 0, known.size.unwrap_or(0));
-        let (mut fine, mut gone) = (true, None);
+        let (mut fine, mut gone, mut end) = (true, None, 0);
         let mut memory = Vec::new();
         let sent = loop {
             match file.next(&mut memory) {
-                Ok(place) if place.is_empty() => break Ok(()),
+                Ok(place) if place.is_empty() => {
+                    match whole(&mut file, path, end, known.size) {
+                        Ok(whole) => fine = whole,
+                        Err(lost) => (fine, gone) = (false, Some(lost)),
+                    }
+                    break Ok(());
+                }
                 Ok(place) => {
                     let size = place.len();
+                    end += size as u64;
                     if let Err(error) = upload.write(&memory[place]) {
                         break Err(error);
                     }
@@ -728,6 +751,33 @@ fn shut(
     };
     let what = || format!("remote setstat \"{}\"", shown(path));
     Ok(did(server.set(path, &set), what)?.is_some())
+}
+/// Whether a file from a server came to its end, and not only to an end before the size that the
+/// server told. If not, that is told.
+fn whole(
+    file: &mut Download<'_, crate::pipe::Pipe>,
+    path: &[u8],
+    end: u64,
+    size: Option<u64>,
+) -> Result<bool> {
+    /// The sizes that Linux gives the files of /sys, which are the pages of its processors.
+    const PAGES: [u64; 3] = [4 << 10, 16 << 10, 64 << 10];
+    let Some(size) = size.filter(|size| *size > end) else {
+        return Ok(true);
+    };
+    // Those have less in them than that, always. Another file that lost its end has a new size.
+    if PAGES.contains(&size) {
+        match file.size_now() {
+            Ok(now) if now == Some(size) => return Ok(true),
+            Ok(_) => {}
+            Err(error) => drop(why(error)?),
+        }
+    }
+    say(&format!(
+        "read remote \"{}\": the file ended after {end} of {size} bytes",
+        shown(path)
+    ));
+    Ok(false)
 }
 /// Have a file of this computer end where the copy does. False says that this failed, and that it
 /// has been told.

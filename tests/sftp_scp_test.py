@@ -118,6 +118,8 @@ class Between:
     def answer(self, body, pass_on):
         kind, number = struct.unpack(">BI", body[:5])
         refused = struct.pack(">BIIII", 101, number, 4, 0, 0)
+        if self.kind == "read-end" and kind == 5 and self.seen >= 2:
+            return struct.pack(">BIIII", 101, number, 1, 0, 0)
         what, _, how = self.kind.partition("-")
         if kind == {"read": 5, "write": 6}.get(what):
             self.seen += 1
@@ -128,6 +130,15 @@ class Between:
         if what == "device" and kind in (8, 10):
             return refused
         answer = pass_on(body)
+        self.seen += what == "page" and kind == 8
+        # Another program writes to the same file, once the copy is in it, or has all of it.
+        if (self.kind, kind, answer[0], self.seen) in (("add-put", 6, 101, 0), ("add-get", 5, 101, 0)):
+            self.seen = 1
+            with open("log", "a") as log:
+                log.write("more\n")
+        # The files of /sys have one size, whatever is in them. A file that loses its end has a new one.
+        if what == "page" and answer[0] == 105 and (how != "lost" or self.seen < 2):
+            answer = answer[:9] + struct.pack(">Q", 4096) + answer[17:]
         if what == "device" and kind in (7, 17) and answer[0] == 105:
             size = answer[9:17] if how == "size" else b""
             return struct.pack(">BII", 105, number, 5 if size else 4) + size + struct.pack(">I", 0o20666)
@@ -270,6 +281,39 @@ class Copies(unittest.TestCase):
         words = [binary / "scp", "-D", self.bad("write"), "new", self.there("old")]
         self.assertEqual(subprocess.run(words, capture_output=True, timeout=60).returncode, 1)
         begun("there/old", "new")
+
+    def test_a_file_that_ends_before_its_size_is_no_whole_copy(self):
+        new = os.urandom(3_000_000)
+        for path, text in (("there/new", new), ("there/page", b"data\n")):
+            Path(path).write_bytes(text)
+        for kind, name, status in (("read-end", "new", 1), ("page", "page", 0), ("page-lost", "page", 1)):
+            for words in (("sftp", "-b", "-", "-D", self.bad(kind)), ("scp", "-D", self.bad(kind), self.there(name), "copy"),
+                          ("scp", "-D", self.bad(kind), self.there(name), self.there("copy"))):
+                words = [binary / words[0], *words[1:]]
+                done = subprocess.run(words, input=f"get there/{name} copy\n", capture_output=True, text=True, timeout=60)
+                self.assertEqual((done.returncode, "the file ended after" in done.stderr), (status, status == 1), (words, done.stderr))
+
+    def test_what_another_program_adds_to_a_file_that_is_copied_onto_itself_stays(self):
+        def lay():
+            for path in ("log", "there/log"):
+                Path(path).unlink(missing_ok=True)
+            Path("log").write_text("data\n")
+            os.link("log", "there/log")
+
+        send = "printf 'C0644 5 log\\n'; cat log; echo more >>log; printf '\\0'; head -c 3 >/dev/null"
+        for words in (("sftp", "-b", "-", "-D", self.bad("add-put")), ("sftp", "-b", "-", "-D", self.bad("add-get")),
+                      ("scp", "-p", "-D", self.bad("add-put"), "log", self.there("log")), [*self.old(send)[1:], "h:log", "log"]):
+            lay()
+            words = [binary / (words[0] if words[0] != "-O" else "scp"), *words[words[0] != "-O":]]
+            text = "get there/log log\n" if "add-get" in str(words) else "put log there/log\n"
+            done = subprocess.run(words, input=text, capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stderr), (0, ""), words)
+            self.assertEqual(Path("log").read_text(), "data\nmore\n", words)
+
+    def test_a_copy_to_a_device_is_a_copy(self):
+        Path("report").write_text("data\n")
+        self.assertEqual(self.sftp("put report /dev/null").returncode, 0)
+        self.assertEqual(self.scp("report", "h:/dev/null").returncode, 0)
 
     def old(self, script):
         """A program in the place of ssh, that finds our scp as the server's."""
@@ -705,7 +749,7 @@ class Copies(unittest.TestCase):
 if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] in ("acks", "names", "home", "empty"):
         Bad(sys.argv[1]).serve()
-    elif len(sys.argv) == 2 and sys.argv[1].partition("-")[0] in ("read", "write", "device"):
+    elif len(sys.argv) == 2 and sys.argv[1].partition("-")[0] in ("read", "write", "device", "page", "add"):
         Between(sys.argv[1]).serve()
     elif sys.argv[1:] == ["cut"]:
         left = 300_000

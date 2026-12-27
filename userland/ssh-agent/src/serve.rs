@@ -1,5 +1,5 @@
 //! Whoever knocks at the socket, and what ends the agent.
-use crate::store::{now, Reply, Store};
+use crate::store::{now, Reply, Store, MOST};
 use bu_ssh::{ask::Question, door::Door, log};
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
@@ -14,8 +14,6 @@ use std::{
     time::Duration,
 };
 
-/// The longest message.
-const MOST: usize = 256 * 1024;
 /// How often the agent looks whether the command still runs.
 const LOOK: Duration = Duration::from_secs(2);
 /// The same for a program that has the user's answer, and has not ended yet.

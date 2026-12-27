@@ -51,7 +51,7 @@ Without `-i`, it takes all keys that [ssh-agent(1)](ssh-agent.md) has, but none 
   Only show which keys would be added.
 
 - **`-s`**\
-  Read and write the file with [sftp(1)](sftp.md), for an account that cannot run commands. The new keys go behind what is there, so nothing gets lost when the disk is full or the connection breaks off. A folder with `.lock` behind the name of the file keeps a second ssh-copy-id `-s` out for that time, which waits up to 20 seconds.
+  Use the SFTP protocol, as [sftp(1)](sftp.md) does, for an account that cannot run commands. The server puts the new keys behind what the file has at that moment, so nothing gets lost when the disk is full, when the connection breaks off, or when several of them run at the same time.
 
 - **`-t PATH`**\
   Add the keys to this file on the other computer. A PATH without / in front begins in the home folder of the account. Usual is `.ssh/authorized_keys`.
@@ -66,7 +66,7 @@ Without `-i`, it takes all keys that [ssh-agent(1)](ssh-agent.md) has, but none 
   An option for ssh, as in [ssh\_config(5)](ssh_config.5.md). It can stand here more than once.
 
 - **`-x`**\
-  Show each ssh and sftp that runs, with its options.
+  Show each ssh that runs, with its options.
 
 - **`-h`**, **`-?`**\
   Show how it is used, and end with status 1.
@@ -87,28 +87,27 @@ Without `-i`, it takes all keys that [ssh-agent(1)](ssh-agent.md) has, but none 
   The socket of the agent.
 
 - **`PATH`**\
-  The folders where ssh and sftp are.
+  The folders where ssh is.
 
 - **`TMPDIR`**\
-  Where a folder goes for the time of a run, which is `/tmp` otherwise. It has public keys, and with `-s` what the other file has. Nobody else can read it.
+  Where a folder goes for the time of a run, which is `/tmp` otherwise. It has the public keys of the agent. Nobody else can read it.
 
 ## Limits
 
 `-x` shows the programs that run, where the original, which is a script, shows each step of its shell.
 
-When ssh-copy-id `-s` is killed, or the connection breaks off, the folder `.ssh/authorized_keys.lock` can stay on the other computer. The next `-s` then ends with an error that names it, and you have to remove it. Only `-s` looks at that folder. When another program changes the file at the same moment, `-s` ends with an error, and the end of the file can have a part of a line. When two runs of `-s` name the same file by different paths at the same moment, or one runs beside a run without `-s`, a new key can get lost, and both say that they added theirs.
+These differ from the original on purpose, because it can lose keys:
 
-`-s` makes a file that is not there yet with the ln of [sftp(1)](sftp.md), which never replaces one. A server without hard links takes no first key this way, and ssh-copy-id ends with an error.
+- With `-s`, the original reads the file, and writes all of it again. Keys can get lost when the disk is full, or when another program adds one at the same time. This one only adds lines, and looks afterward whether they are there.
+- With `-s`, ssh-copy-id ends with an error when the file is there and cannot be read. The original writes a new one in its place when the account may write it, and the old keys are gone.
+- A folder that was there keeps its rights with `-s`. The original gives it new ones.
 
-It differs from the original here:
+It differs from the original here too:
 
 - The original adds the line of a certificate that the agent has, and of one that `-i` KEY-cert.pub names. This one leaves out the first, and ends with an error for the second.
 - When a key that `~/.ssh/config` names logs in, the original takes the key of `-i` for one that is there, and does not add it. This one asks the server about the key itself.
 - The original looks at the version of the server first, for some that keep the keys elsewhere. This one does not. Use `-t` for these.
 - Of several keys in one FILE.pub, the original tries the first private key for all. So it leaves out the others when the first one logs in.
-- With `-s`, ssh-copy-id ends with an error when the file is there and cannot be read. The original writes a new one in its place when the account may write it, and the old keys are gone. The original also writes the whole file again, and can lose keys when the disk is full, or when two of them run at the same time. It also gives a folder that was there new rights, which this one leaves alone.
-- `-s` takes no path with one of the characters \*?\[]\\", which sftp reads as patterns and quotes.
-- `-s` shares one connection between ssh and sftp, and so needs both from the same project.
 - A HOST that begins with `-` is refused, because ssh would take it for an option.
 
 ## Related

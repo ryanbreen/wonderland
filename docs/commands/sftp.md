@@ -212,15 +212,19 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
 
 The file `.editrc` is not read, so the keys cannot be changed. A folder with more than about two million files is an error, so that a server without an end does not fill the memory. Tab leaves out a name that has a control character in it, such as a newline.
 
-It differs from the original here:
+These differ from the original on purpose, because it can lose a file or a part of one:
+
+- A put or a get of a file onto itself, as with a server on this computer, leaves it as it is, with what another program adds to its end in the meantime. The original leaves an empty file.
+- A file of a server that ends before the size that the server told is an error, and what arrived stays. The original says nothing. The files of `/sys` always have less in them than their size says, and are no error.
+
+It differs from the original here too:
 
 - A command with more paths than it takes is an error, and does nothing. The original ignores the rest: get and put write over the second path, and chmod, rm, mkdir, and cd act on the first. ls lists only its first path, as in the original.
 - Tab shows the names in columns, and with ln, copy, rename, chmod, chown, and chgrp it completes each path of the server. After lls, it puts quotes where a shell needs them, some of which the original leaves out. A pattern in braces that fits nothing is left out. The original can wait forever then.
 - A tab in a paste is a blank. So is one that you type before the prompt is there, or where TERM is dumb or has no value. The original completes a name then. On a terminal that does not mark a paste, sftp cannot tell, and a tab in one completes too.
 - put refuses a pipe with a name at once. The original waits until someone writes to it.
 - ls `-n` shows the numbers of owners. The original shows names when the server sends them.
-- A put or a get of a file onto itself, as with a server on this computer, leaves it as it is. The original leaves an empty file.
-- A copy to a file of a server whose length cannot be set, such as the device `/dev/null`, is an error, unless the server tells the size of the copy for it. The original does not look.
+- A copy that goes over a longer file, where the server cannot set the length of that file, is an error. The original does not look.
 - Without `-p`, a folder that is there already keeps its rights, and a new one gets those of the source less umask, there as here. The original gives it the rights of the source in some cases, past umask, so that others could then get into a folder that was private.
 - `-p` gives folders the exact rights too. The original leaves out those that umask takes, and changes no folder here that it can write to.
 - A folder that a pattern has to go through and that cannot be read is an error, and what other folders have is copied all the same. The original shows it, and goes on as if nothing was missing.

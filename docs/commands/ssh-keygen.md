@@ -4,7 +4,7 @@
 
 Make, show, change, convert, and certify keys for SSH, and sign files.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [39 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 39 of its [41 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
 > **What's missing:** Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
@@ -351,7 +351,14 @@ This is missing. Each of these options ends ssh-keygen with an error that says s
 - Signatures of files by security keys. `-Y` does not check them either.
 - Certificates of security keys. `-L` does not show them either.
 
-It differs from the original here:
+These differ from the original on purpose, because a key or a file could get lost, or a bad key could pass:
+
+- A FILE.pub without its private key is replaced only after a question. The private key can be in an agent, or on another computer. The original replaces it without one. `-A` has nobody to ask, and replaces it as the original does.
+- A new key that takes the place of an old one belongs to whoever runs ssh-keygen. When root writes over the key of another user, the original leaves the new private key to that user. A new passphrase or comment (`-p` and `-c`) leaves the owner as it is in both.
+- `-Y` check-novalidate looks at the list of `-r`. The original takes the option, and says that the signature of a revoked key is good.
+- When `known_hosts` is a link, `-R` and `-H` change the file that it leads to, keep the old lines beside that file, and name both. The original puts a plain file in the place of the link, and the other file keeps the host.
+
+It differs from the original here too:
 
 - `-Y` takes no certificate that its authority signed with SHA-1 (ssh-rsa). The original takes one.
 - `-i` reads only public keys. The original also reads a private key in the format of SSH2 that has no passphrase.
@@ -364,6 +371,7 @@ It differs from the original here:
 - A locked file of PKCS8 takes 100,000 rounds of PBKDF2 and AES-256, and not 2,048 and AES-128.
 - `-A` ends with status 255 when it could not write a key, and `-r` with a hash or an option that it does not know. The original ends with 0.
 - `-R` and `-H` wait for an ssh of Wonderland that is changing the file, and end with an error when another program has changed it in the meantime. The original writes over that change. Other programs do not wait for ssh-keygen: see [ssh(1)](ssh.md).
+- `-Y` takes no key of RSA whose numbers have more zeros in front than they need, which RFC 4251 forbids. Such a key is another one for a list of revoked keys. The original takes it.
 - `-Y` verify refuses a signer whose certificate has a critical option that ssh-keygen does not know, as draft-ietf-sshm-cert asks, or whose certificate the authority did not sign. The original takes the first kind.
 - `-Y` sign makes no use of `-t`: a key of RSA signs with the hash of `-O` hashalg. The original ignores `-t` there too.
 - `-Y` sign asks before it writes over a FILE.sig that is a link to nothing.
