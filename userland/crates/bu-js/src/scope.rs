@@ -328,6 +328,11 @@ impl Scopes {
                         self.declare(*name, VarKind::Import, *pos)?;
                     }
                 }
+                St::ImportNow(_, names) => {
+                    for (_, name, pos) in names {
+                        self.declare(*name, VarKind::Const, *pos)?;
+                    }
+                }
                 St::ExportDefault(_) => {
                     self.declare(names::star_default, VarKind::Let, s.pos)?;
                 }
@@ -519,7 +524,7 @@ impl Scopes {
         match &mut s.kind {
             St::Empty | St::Debugger | St::Break(_) | St::Continue(_) => {}
             St::Import(_) | St::ExportNames(_) | St::ExportFrom(_) => {}
-            St::Expr(e) | St::Throw(e) => self.expr(e)?,
+            St::Expr(e) | St::Throw(e) | St::ImportNow(e, _) => self.expr(e)?,
             St::Decl(kind, list) => {
                 for (pat, value, _) in list {
                     if *kind == DeclKind::Var {
@@ -1092,6 +1097,7 @@ fn lexical_names(body: &[Stmt], out: &mut Vec<(Name, bool)>) {
                 list.iter().for_each(|(pat, ..)| names_of(pat, &mut names));
                 out.extend(names.iter().map(|n| (n.0, false)));
             }
+            St::ImportNow(_, names) => out.extend(names.iter().map(|n| (n.1, false))),
             St::Class(class) => out.extend(class.name.map(|n| (n, false))),
             St::Function(f, _) => out.extend(f.name.map(|n| (n, true))),
             _ => {}

@@ -61,6 +61,19 @@ impl Compiler<'_> {
     fn labeled(&mut self, s: &Stmt, mut labels: Vec<Name>) -> Out {
         match &s.kind {
             St::Empty | St::Import(_) | St::ExportNames(_) | St::ExportFrom(_) => {}
+            St::ImportNow(e, names) => {
+                let module = self.value(e)?;
+                for (there, here, pos) in names {
+                    let mut value = module;
+                    if let Some(name) = there {
+                        value = self.temp();
+                        let k = self.name(*name);
+                        self.at(*pos);
+                        self.emit(Op::GetExport(value, module, k));
+                    }
+                    self.init(*here, value);
+                }
+            }
             St::Debugger => {
                 self.emit(Op::Debugger);
             }
