@@ -87,10 +87,8 @@ pub fn one(options: &Options) -> Result<()> {
         }
     }
     let fresh = file.symlink_metadata().is_err();
-    if !fresh {
-        if !overwrite(&file)? {
-            return Err(Exit(1));
-        }
+    if !fresh && !overwrite(&file)? {
+        return Err(Exit(1));
     }
     let asked;
     let secret: &[u8] = match (&options.new, &options.old) {

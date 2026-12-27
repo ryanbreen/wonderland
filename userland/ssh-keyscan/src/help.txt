@@ -1,0 +1,23 @@
+Usage: ssh-keyscan [OPTION...] HOST...
+  or:  ssh-keyscan [OPTION...] 'ADDRESSES NAMES'...
+Ask SSH servers for their host keys, and print them as lines for known_hosts. It does not log
+in. Nothing here shows that a key is the right one: compare it with one that you trust.
+
+HOST can be a network, as 192.168.16.0/28, for all of its addresses. ADDRESSES and NAMES are
+lists with commas: the addresses are tried in turn, and the key is printed for each name.
+
+  -f FILE       read lines like these operands from FILE, or from standard input when it is -
+  -t KINDS      only keys of these kinds, with commas: rsa, ecdsa, or ed25519
+  -c            ask for the certificates of the servers, and not for their plain keys
+  -D            print records of DNS (SSHFP)
+  -O hashalg=HASH
+                the hash of those records, sha1 or sha256, and not both
+  -H            print hashes in place of the names
+  -p PORT       the port of the servers
+  -T TIME       how long a server can take to connect, or to say more: seconds, or numbers
+                with s, m, h, d, or w. The usual time is 5 seconds.
+  -4, -6        use only IPv4, or only IPv6
+  -q            leave out the comments with what each server calls itself
+  -v            tell more, and even more when given up to three times
+      --help    show this help and exit
+      --version show version information and exit

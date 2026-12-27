@@ -774,7 +774,9 @@ dependencies = [
  "ssh",
  "ssh-add",
  "ssh-agent",
+ "ssh-copy-id",
  "ssh-keygen",
+ "ssh-keyscan",
  "sshd",
  "start-stop-daemon",
  "stat",
@@ -2378,7 +2380,9 @@ dependencies = [
  "ssh",
  "ssh-add",
  "ssh-agent",
+ "ssh-copy-id",
  "ssh-keygen",
+ "ssh-keyscan",
  "sshd",
  "start-stop-daemon",
  "stat",
@@ -6769,6 +6773,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ssh-copy-id"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
+ "bu-ssh",
+]
+
+[[package]]
 name = "ssh-keygen"
 version = "0.1.0"
 dependencies = [
@@ -6779,6 +6792,17 @@ dependencies = [
  "bu-sys",
  "bu-time",
  "bu-utmp",
+]
+
+[[package]]
+name = "ssh-keyscan"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
+ "bu-inet",
+ "bu-ssh",
+ "bu-sys",
 ]
 
 [[package]]

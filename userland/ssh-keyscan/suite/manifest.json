@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "program": "ssh-keyscan",
+  "binary": "ssh-keyscan",
+  "cases": [
+    {
+      "id": "port",
+      "argv": [
+        "-p",
+        "0",
+        "far"
+      ],
+      "source": "gnu"
+    }
+  ]
+}

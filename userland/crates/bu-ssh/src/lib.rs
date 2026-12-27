@@ -41,6 +41,7 @@ pub mod scp;
 pub mod sealed;
 pub mod serve;
 pub mod sftp;
+pub mod sshfp;
 #[cfg(test)]
 mod tests;
 mod transport;

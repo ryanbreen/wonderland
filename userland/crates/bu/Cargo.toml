@@ -482,7 +482,9 @@ sar = { path = "../../sar" }
 ssh = { path = "../../ssh" }
 ssh-add = { path = "../../ssh-add" }
 ssh-agent = { path = "../../ssh-agent" }
+ssh-copy-id = { path = "../../ssh-copy-id" }
 ssh-keygen = { path = "../../ssh-keygen" }
+ssh-keyscan = { path = "../../ssh-keyscan" }
 sshd = { path = "../../sshd" }
 telnetd = { path = "../../telnetd" }
 wdctl = { path = "../../wdctl" }

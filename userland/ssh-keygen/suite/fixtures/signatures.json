@@ -1,0 +1,34 @@
+{
+    "entries": [
+        {
+            "path": "rsa",
+            "kind": "file",
+            "mode": "0600",
+            "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAlwAAAAdzc2gtcn\nNhAAAAAwEAAQAAAIEAwvrCVcjUuxYbyhnvtWB9ijb5fyrfCdlT1eDZUPqdNZJeYX0F8BxP\n4o9C/TDSYrCH7QaccwQve2yb8RPKsksu/4uByYT5qZoXeCvYaDJ4JJ48NrqOMAfCg/uGDp\nbRIN0/PotINGyT6UmM0SW+qX7NnabDc29R5AWU0qTsC/LlcHcAAAIAd7wGSne8BkoAAAAH\nc3NoLXJzYQAAAIEAwvrCVcjUuxYbyhnvtWB9ijb5fyrfCdlT1eDZUPqdNZJeYX0F8BxP4o\n9C/TDSYrCH7QaccwQve2yb8RPKsksu/4uByYT5qZoXeCvYaDJ4JJ48NrqOMAfCg/uGDpbR\nIN0/PotINGyT6UmM0SW+qX7NnabDc29R5AWU0qTsC/LlcHcAAAADAQABAAAAgAX63t72q9\n+ZC/0k0n9DmFYW3YwS6ohIzBNxM/kR1qR/+rkOtpHorGKMdkeBqdIxC9ovK7kzVal5aUb5\njmvtdmF+O9S53mpfpSCqrYZJpQzou6LMsr42ed6aVxiXvcmWgizQMA6sBuP1mA8aulsNFF\nK8goWsdQu9j7HGOSFFHDPRAAAAQQDXHL546mselCWsrcoTlpZDW++vsZ6rrg4KSucPEdpC\nJUulz4q4FILxKyu0V1vDNyMpg4iJMy2hpPtWhxWS5/ANAAAAQQD9TmBgtZMVR/yPGxKXK0\nvreQCM8kFV8LeYc6t+Zd3f+MyZgFDoJ/mKSpesXh2FQVwmIBvwdPHHVE5hIXRqybqbAAAA\nQQDFDZbGotC3T1DXz85z5uKpA3ZTnyC4bpKJkuezf7mndmuHtCpSCqH+bbGa0KeOpHp0gX\nCWtzi5nI64Fg40HaFVAAAAA29sZAECAwQFBgc=\n-----END OPENSSH PRIVATE KEY-----\n"
+        },
+        {
+            "path": "rsa.pub",
+            "kind": "file",
+            "mode": "0644",
+            "text": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDC+sJVyNS7FhvKGe+1YH2KNvl/Kt8J2VPV4NlQ+p01kl5hfQXwHE/ij0L9MNJisIftBpxzBC97bJvxE8qySy7/i4HJhPmpmhd4K9hoMngknjw2uo4wB8KD+4YOltEg3T8+i0g0bJPpSYzRJb6pfs2dpsNzb1HkBZTSpOwL8uVwdw== old\n"
+        },
+        {
+            "path": "ed.sig",
+            "kind": "file",
+            "mode": "0644",
+            "text": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgC/yd9FeHNd5SV41pVb2w+wdY5O\nHwPLYa+7JqjDRWHkwAAAAEZmlsZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQyNTUx\nOQAAAED0lKYJL88NQHkcn7GtYQcfI2F4UmwNZbqV1jMQP8gyYyvmJTz1XgzhWXPPiauAGp\n9I+r7d16A/XpgAqgwrNGkN\n-----END SSH SIGNATURE-----\n"
+        },
+        {
+            "path": "cert.sig",
+            "kind": "file",
+            "mode": "0644",
+            "text": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAAbYAAAAgc3NoLWVkMjU1MTktY2VydC12MDFAb3BlbnNzaC5jb20AAA\nAgddPrPwnCk3xiAfCo0Ymy5EAK7LjymsKdtwgTKPEbceMAAAAgC/yd9FeHNd5SV41pVb2w\n+wdY5OHwPLYa+7JqjDRWHkwAAAAAAAAAAAAAAAEAAAADdW5hAAAABwAAAAN1bmEAAAAAAA\nAAAP//////////AAAAAAAAAIIAAAAVcGVybWl0LVgxMS1mb3J3YXJkaW5nAAAAAAAAABdw\nZXJtaXQtYWdlbnQtZm9yd2FyZGluZwAAAAAAAAAWcGVybWl0LXBvcnQtZm9yd2FyZGluZw\nAAAAAAAAAKcGVybWl0LXB0eQAAAAAAAAAOcGVybWl0LXVzZXItcmMAAAAAAAAAAAAAADMA\nAAALc3NoLWVkMjU1MTkAAAAg0LPJeCW0DxUQcDOitK9YpFzuONmQmCLBCeelzLroL9IAAA\nBTAAAAC3NzaC1lZDI1NTE5AAAAQLuoo77aACofYumvMAQtT0WMVoESQX+tFLY4/Kv4+ywF\nUW+/PD41EqY47bzShU2xs0MBR4C/C6SdL3Kxn43s7gMAAAAEZmlsZQAAAAAAAAAGc2hhNT\nEyAAAAUwAAAAtzc2gtZWQyNTUxOQAAAED0lKYJL88NQHkcn7GtYQcfI2F4UmwNZbqV1jMQ\nP8gyYyvmJTz1XgzhWXPPiauAGp9I+r7d16A/XpgAqgwrNGkN\n-----END SSH SIGNATURE-----\n"
+        },
+        {
+            "path": "allowed",
+            "kind": "file",
+            "mode": "0644",
+            "text": "# who may sign what\n*@web,!eve@web namespaces=\"git,file\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M\nuna cert-authority,valid-before=\"20300101Z\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINCzyXgltA8VEHAzorSvWKRc7jjZkJgiwQnnpcy66C/S the authority\ndue valid-before=\"20200101Z\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M\ntre ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M tre@web\n"
+        }
+    ]
+}

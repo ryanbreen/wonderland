@@ -13,6 +13,7 @@ use bu_ssh::{
     key::{self, encode, fingerprint, title},
     log, patterns, revoked,
     wire::{Fields, Put},
+    Kind,
 };
 use std::{
     ffi::OsStr,
@@ -204,7 +205,7 @@ fn signer(options: &Options, path: &Path) -> Result<(Authority, Vec<u8>)> {
         let text = format!("Public key {name} doesn't match private {own}");
         return Err(fatal(&text));
     }
-    let by = By::Key(key);
+    let by = By::Key(Box::new(key));
     Ok((Authority { public, by }, shown))
 }
 
@@ -227,7 +228,12 @@ fn sign(options: &Options, namespace: &[u8], key: &Path) -> Result<()> {
     }
     let (mut signer, shown) = signer(options, key)?;
     let kind = bu_ssh::kind(&signer.public);
-    let algorithm = kind.and_then(|kind| kind.algorithms().split(',').next());
+    // A key of RSA signs with the same hash as the message has, whatever -t says.
+    let algorithm = match (kind, hash) {
+        (Some(Kind::Rsa), "sha256") => Some("rsa-sha2-256"),
+        (Some(Kind::Rsa), _) => Some("rsa-sha2-512"),
+        (kind, _) => kind.and_then(|kind| kind.algorithms().split(',').next()),
+    };
     let algorithm = algorithm.ok_or_else(|| fatal("the key is of no kind that signs"))?;
     let say = |text: &str| (!options.quiet).then(|| log::plain(text));
     let mut made = |name: &str, input: &mut dyn Read| {

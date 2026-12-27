@@ -1,0 +1,105 @@
+.TH SSH-KEYSCAN 1 "December 2026" "Wonderland"
+.SH NAME
+ssh-keyscan \- ask SSH servers for their host keys
+.SH SYNOPSIS
+.B ssh\-keyscan
+.RB [ \-46cDHqv ]
+.RB [ \-f " FILE" ]
+.RB [ "\-O hashalg=" HASH ]
+.RB [ \-p " PORT" ]
+.RB [ \-T " TIME" ]
+.RB [ \-t " KINDS" ]
+[HOST...]
+.SH DESCRIPTION
+ssh\-keyscan asks servers for the keys that show who they are, and prints them as lines for ~/.ssh/known_hosts. It asks many servers at the same time, does not log in, and
+needs no account there.
+.PP
+A key from ssh\-keyscan is only what answered at that address. Someone between you and the server can answer in its place. So compare the key
+with one that came another way, such as the output of ssh\-keygen \-l on the server itself, before you trust it.
+.PP
+An operand, or a line of a file, is one of these:
+.TP
+HOST
+A name or an address. With commas, HOST,NAME,... is a list. The names in it are tried in turn until one takes a connection, and the key is printed for each of them.
+.TP
+ADDRESSES NAMES
+Two such lists with a blank between them, in one operand. The first one has the addresses to try, and the key is printed for each name of the second one.
+.TP
+NETWORK/BITS
+All addresses of a network, such as 192.168.16.0/28 or 2001:db8::/120. The last parts of an IPv4 address can be left out, as in 192.168.16/28.
+.PP
+The lines come in the order of the operands. A comment with what the server calls itself stands before each key. A server that does not answer, and one that has no key of a
+kind, leave out the line, and \-v tells why.
+.SH OPTIONS
+.TP
+.BI \-f " FILE"
+Read operands from FILE, one on each line, or from the standard input when FILE is \-. Text after # does not count. This option can stand here more than once.
+.TP
+.BI \-t " KINDS"
+Ask only for keys of these kinds, with commas between them: rsa, ecdsa, and ed25519. All three are usual, and each takes a connection of its own.
+.TP
+.B \-c
+Ask for the certificates of the servers in place of their plain keys, and print them without a name. A line for known_hosts has the key of the authority, and not the
+certificate: see ssh\-keygen(1).
+.TP
+.B \-D
+Print records for DNS, by which ssh can know a server (SSHFP).
+.TP
+.BI "\-O hashalg=" HASH
+Print only the records with this hash: sha1 or sha256.
+.TP
+.B \-H
+Print a hash in place of each name, so that someone who gets the file does not learn which servers you use.
+.TP
+.BI \-p " PORT"
+The port of the servers. Names in the output have the form [HOST]:PORT, unless it is 22.
+.TP
+.BI \-T " TIME"
+How long a server can take to connect, and then between two answers: seconds, or numbers with s, m, h, d, or w after them. 5 seconds are usual.
+.TP
+.BR \-4 ", " \-6
+Use only IPv4, or only IPv6.
+.TP
+.B \-q
+Leave out the comments.
+.TP
+.B \-v
+Say more about what is done. Up to three of them say more.
+.TP
+.B \-\-help
+Show a summary of the options.
+.TP
+.B \-\-version
+Show the version.
+.SH EXIT STATUS
+0 when at least one key was found. 1 when there was none, and for most wrong options. 255 for a kind, a hash, or an \-O that does not exist, and for a file that cannot be read.
+.SH EXAMPLES
+Look at the fingerprints of a server, and compare them with those that its owner gave you. Keep the keys then.
+.EX
+ssh\-keyscan web.example.com >web.keys
+ssh\-keygen \-l \-f web.keys
+cat web.keys >>~/.ssh/known_hosts
+.EE
+.PP
+Find out which computers of a network have a server, and collect their keys of one kind.
+.EX
+ssh\-keyscan \-q \-t ed25519 192.0.2.0/24
+.EE
+.SH LIMITS
+This is missing. ssh\-keyscan ends with an error that says so.
+.IP \(bu 2
+Host keys in hardware (\-t ecdsa\-sk and \-t ed25519\-sk). Without \-t, the original asks for these too.
+.PP
+It differs from the original here:
+.IP \(bu 2
+A name that cannot be found, and a connection that a server closes early, are told once, and not once for each kind of key.
+.IP \(bu 2
+The keys of several servers come in the order of the operands, and not in that of the answers.
+.IP \(bu 2
+\-O with a hash that does not exist is an error. The original says so only when it prints a record, and leaves the record out.
+.IP \(bu 2
+\-D with \-c prints the records of the keys in the certificates. The original has no records for them.
+.IP \(bu 2
+Control characters in what a server calls itself are printed as octal numbers.
+.SH SEE ALSO
+ssh(1), ssh\-keygen(1), sshd(8)

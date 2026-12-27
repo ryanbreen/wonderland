@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "program": "ssh-copy-id",
+  "binary": "ssh-copy-id",
+  "cases": [
+    {
+      "id": "no-private-key",
+      "argv": [
+        "-p",
+        "22",
+        "-i",
+        "new",
+        "una@far"
+      ],
+      "source": "gnu",
+      "fixture": "public"
+    }
+  ]
+}

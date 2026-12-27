@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **597 commands.** 594 stand in for programs from 91 existing packages. The other three are
+- **599 commands.** 596 stand in for programs from 91 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
@@ -117,7 +117,7 @@ the project's test tools and shared libraries.
 | **GNU Wget** | 1 | [`wget`](docs/commands/wget.md) |
 | **nginx** | 1 | [`nginx`](docs/commands/nginx.md) |
 | **Certbot** | 1 | [`certbot`](docs/commands/certbot.md) |
-| **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 8 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`sshd`](docs/commands/sshd.md) |
+| **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 10 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-copy-id`](docs/commands/ssh-copy-id.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`ssh-keyscan`](docs/commands/ssh-keyscan.md) [`sshd`](docs/commands/sshd.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
 | **iputils** | 4 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
@@ -227,9 +227,10 @@ their own right:
   end, for any SSH server.
 - **`ssh-keygen`** makes keys that OpenSSH takes too, changes their passphrases, converts them,
   signs certificates for users and servers, shows fingerprints and pictures, and looks after
-  your known hosts. **`ssh-agent`** keeps
-  them in memory, on request with a time limit or a question before each use, and
-  **`ssh-add`** gives them to it.
+  your known hosts. It also signs files and checks their signatures, as git does with
+  `gpg.format=ssh`. **`ssh-copy-id`** adds your key to your account on a server, and
+  **`ssh-keyscan`** collects the keys of the servers. **`ssh-agent`** keeps keys in memory, on
+  request with a time limit or a question before each use, and **`ssh-add`** gives them to it.
 - **`sshd`** gives OpenSSH's clients shells, commands, and file transfers over SFTP, with many
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
@@ -365,7 +366,7 @@ either, it isn't here.
 | [`ssh`](docs/commands/ssh.md) | Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`scp`](docs/commands/scp.md) | The older protocol (`-O`), and copies that one server sends straight to another (`-R`). |
 | [`sftp`](docs/commands/sftp.md) | A history, and names completed with the Tab key. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, signatures of files, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
+| [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
 | [`nginx`](docs/commands/nginx.md) | HTTP/3, proxying, FastCGI, and caches. It refuses a directive that it lacks, and names its line. |
@@ -632,12 +633,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,440 cases. bcapture records the 14,228 marked
+The suites' manifests hold 15,447 cases. bcapture records the 14,235 marked
 `"source":"gnu"`, and the 1,212 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,823 rows, for 590 commands: 14,681 name a pinned reference
-program (507 of them with a `manual:` note, for a case bcapture did not record), 116
+ORACLE files hold 14,830 rows, for 592 commands: 14,688 name a pinned reference
+program (508 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 655 of 15,440
+no reference (`none`): Breenix-only cases with no reference golden. 655 of 15,447
 cases have no ORACLE row (655 of the 1,212 marked `manual`).
 <!-- goldens: end -->
 

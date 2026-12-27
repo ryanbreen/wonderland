@@ -230,7 +230,7 @@ pub struct Authority {
     pub by: By,
 }
 pub enum By {
-    Key(Key),
+    Key(Box<Key>),
     /// An agent, and the name that it has for the key: the key itself, or a certificate of it.
     Agent(Agent<UnixStream>, Vec<u8>),
 }
@@ -249,7 +249,7 @@ impl Authority {
             let (key, _) = load(path, options.old.as_deref(), &prompt, &failed)?;
             return Ok(Self {
                 public: key.public().to_vec(),
-                by: By::Key(key),
+                by: By::Key(Box::new(key)),
             });
         }
         let name = path.display();

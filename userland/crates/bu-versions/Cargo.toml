@@ -468,7 +468,9 @@ ss = { path = "../../ss" }
 ssh = { path = "../../ssh" }
 ssh-add = { path = "../../ssh-add" }
 ssh-agent = { path = "../../ssh-agent" }
+ssh-copy-id = { path = "../../ssh-copy-id" }
 ssh-keygen = { path = "../../ssh-keygen" }
+ssh-keyscan = { path = "../../ssh-keyscan" }
 sshd = { path = "../../sshd" }
 start-stop-daemon = { path = "../../start-stop-daemon" }
 stat = { path = "../../stat" }
