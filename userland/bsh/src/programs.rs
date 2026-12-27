@@ -531,8 +531,10 @@ impl Shell {
     }
     fn note(&self, run: &Run, pid: i32, state: State) {
         self.with_job(run, |job| {
+            let before = job.state();
             job.note(pid, state);
-            job.changed = true;
+            // The programs of a pipeline do not all stop at once, which is one piece of news.
+            job.changed |= job.state() != before;
         });
     }
     /// See whether all is over, and keep the result.
