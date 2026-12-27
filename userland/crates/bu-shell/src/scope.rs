@@ -353,6 +353,11 @@ impl Shell {
             None => Variable::default(),
         };
         self.cover(name, self.frames.len(), 0, true);
+        if name == b"BASH_XTRACEFD" {
+            // It can get its value next, which leaves the old file open.
+            self.variables.insert(name.to_vec(), new);
+            return true;
+        }
         self.put_back(name.to_vec(), Some(new));
         if name == b"OPTIND" {
             if let Some(frame) = self.frames.last_mut() {

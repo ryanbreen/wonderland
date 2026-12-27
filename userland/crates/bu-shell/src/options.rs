@@ -162,6 +162,8 @@ fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Res
     }
     if !on {
         parsed.off.push(index);
+    } else if index == Opt::Vi as usize {
+        parsed.off.push(Opt::Emacs as usize);
     }
     if index == Opt::Monitor as usize {
         parsed.monitor = Some(on);

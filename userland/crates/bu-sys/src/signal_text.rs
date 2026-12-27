@@ -1,8 +1,8 @@
-use crate::signal::{real_time, signame, Signal, LAST_NAMED, SIGIO};
+use crate::signal::{signame, Signal, LAST_NAMED, SIGIO};
 
 /// What strsignal(3) says of the signal that ended a program.
 pub fn describe(number: i32) -> String {
-    let range = real_time();
+    let range = crate::real_time::range();
     if range.contains(&number) {
         return format!("Real-time signal {}", number - range.start());
     }
