@@ -502,7 +502,7 @@ impl Removed {
             Ok(Ok(None)) => {}
             Ok(Ok(Some(why))) => policy.warn(&format!("Not removing {name}, {why}.")),
             Ok(Err(why)) => done.push(Err(Kind::Files.with(format!("cannot remove {name}: {why}")))),
-            Err(why) => policy.warn(&format!("Cannot remove {name}: {why}.")),
+            Err(why) => done.push(Err(Kind::Files.with(format!("cannot remove {name}: {why}")))),
         }
         done.push(policy.hook("deluser.local", &[&row[0], &row[2], &row[3], &row[5]]));
         // The first one gives the status, and the others are told as well.

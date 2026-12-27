@@ -3,7 +3,7 @@ use bu_sudoers::{
     date, escaped, written, Args, Command, Expression, Grant, Item, Options, Person, Policy, Runas,
     Scope, Spec, Tag, What, Who,
 };
-use std::os::unix::ffi::OsStrExt;
+use std::os::{fd::AsFd, unix::ffi::OsStrExt};
 
 /// The members of a list as text. An alias shows what it stands for.
 fn who(items: &[Item<Who>], not: bool, out: &mut Vec<Vec<u8>>) {
@@ -256,6 +256,7 @@ pub fn rules(
     host: &[u8],
     usual: &[u8],
     verbose: bool,
+    width: Option<usize>,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     let nobody = Person::default();
@@ -283,23 +284,71 @@ pub fn rules(
         out.extend(narrow);
         out.push(b'\n');
     }
-    out.extend(b"User ");
-    out.extend(&person.name);
-    out.extend(b" may run the following commands on ");
-    out.extend(host);
-    out.extend(b":\n");
+    let mut out = fold(out, width, 4);
+    let mut rest = b"User ".to_vec();
+    rest.extend(&person.name);
+    rest.extend(b" may run the following commands on ");
+    rest.extend(host);
+    rest.extend(b":\n");
+    let mut entries = Vec::new();
     for spec in policy.entries(person) {
         let mut spec = spec.clone();
         for at in 0..spec.commands.len() {
             spec.commands[at].tags = policy.tags(&spec, &spec.commands[at], person);
         }
         if verbose {
-            long(&spec, spec.commands.iter(), usual, &mut out);
+            long(&spec, spec.commands.iter(), usual, &mut entries);
         } else {
-            short(&spec, usual, &mut out);
+            short(&spec, usual, &mut rest);
         }
     }
+    out.extend(fold(rest, width, 8));
+    out.extend(entries);
     out
+}
+
+/// Break the lines of a text at blanks before they pass the width of a terminal, and
+/// indent what follows. As in the original, only a last part takes the last column, a
+/// break can come right behind the blanks that a line starts with, and with a width that
+/// leaves few columns nothing is broken.
+fn fold(text: Vec<u8>, width: Option<usize>, indent: usize) -> Vec<u8> {
+    let Some(width) = width.filter(|width| *width > indent + 20) else {
+        return text;
+    };
+    let mut out = Vec::new();
+    for line in text.split_inclusive(|&b| b == b'\n') {
+        let (mut rest, mut room) = (line, width);
+        let blank = |b: &u8| *b == b' ';
+        while rest.trim_ascii_end().len() > room {
+            let before = rest[..room].iter().rposition(blank);
+            let after = || rest[room..].iter().position(blank).map(|at| room + at);
+            let Some(at) = before.or_else(after) else {
+                break;
+            };
+            out.extend(&rest[..at]);
+            out.push(b'\n');
+            out.extend(vec![b' '; indent]);
+            let next = rest[at..].iter().position(|b| !blank(b));
+            rest = &rest[at + next.unwrap_or(0)..];
+            room = width - indent;
+        }
+        out.extend(rest);
+    }
+    out
+}
+
+/// The width that the caller sees what -l prints in, unless it goes to a pipe.
+pub fn width() -> Option<usize> {
+    use std::os::unix::fs::FileTypeExt;
+    let out = std::io::stdout().as_fd().try_clone_to_owned().map(std::fs::File::from);
+    let kind = out.and_then(|out| out.metadata()).map(|meta| meta.file_type());
+    if kind.is_ok_and(|kind| kind.is_fifo() || kind.is_socket()) {
+        return None;
+    }
+    let terminal = std::fs::File::open("/dev/tty").and_then(|tty| bu_sys::terminal::window_size(tty.as_fd()));
+    let columns = || std::env::var("COLUMNS").ok()?.parse().ok();
+    let shown = terminal.map(|size| usize::from(size.ws_col)).ok();
+    Some(shown.filter(|width| *width > 0).or_else(columns).filter(|width| *width > 0).unwrap_or(80))
 }
 
 /// The one rule that allows a command, for -ll.
@@ -330,7 +379,7 @@ fn listings_show_options_and_digests() {
         name: b"ub".to_vec(),
         ..Person::default()
     };
-    let shown = String::from_utf8(rules(&policy, &person, b"box", b"root", false)).unwrap();
+    let shown = String::from_utf8(rules(&policy, &person, b"box", b"root", false, None)).unwrap();
     assert_eq!(
         shown,
         format!(
@@ -341,7 +390,7 @@ fn listings_show_options_and_digests() {
              NOTAFTER=20990101000000Z !^/usr/(a|b)$, list, sudoedit ^/etc/x$\n"
         )
     );
-    let shown = String::from_utf8(rules(&policy, &person, b"box", b"root", true)).unwrap();
+    let shown = String::from_utf8(rules(&policy, &person, b"box", b"root", true, None)).unwrap();
     assert!(
         shown.ends_with(
             "Sudoers entry: /etc/sudoers\n    RunAsUsers: uc\n    Options: authenticate\n    \
@@ -364,7 +413,7 @@ fn listings_show_each_rule() {
         ..Person::default()
     };
     let shown =
-        |verbose| String::from_utf8(rules(&policy, &person, b"box", b"root", verbose)).unwrap();
+        |verbose| String::from_utf8(rules(&policy, &person, b"box", b"root", verbose, None)).unwrap();
     assert_eq!(
         shown(false),
         "Matching Defaults entries for ua on box:\n    env_reset, secure_path=/bin\n\n\
@@ -378,4 +427,16 @@ fn listings_show_each_rule() {
          Options: setenv, authenticate\n    Commands:\n\tALL\n\n\
          Sudoers entry: /etc/sudoers\n    RunAsUsers: root\n    Commands:\n\t/bin/c\n"
     ));
+}
+
+/// The breaks are the original's.
+#[test]
+fn a_listing_fits_the_terminal() {
+    let shown = |text: &str, width, indent| String::from_utf8(fold(text.into(), Some(width), indent)).unwrap();
+    let on = "User ua may run the following commands on box12345678:\n";
+    assert_eq!(shown(on, 54, 8), on);
+    assert_eq!(shown(on, 53, 8), on.replace(" box", "\n        box"));
+    let path = format!("    path={}, tty\n", "x".repeat(40));
+    assert_eq!(shown(&path, 30, 4), format!("   \n    path={},\n    tty\n", "x".repeat(40)));
+    assert_eq!(shown(&path, 24, 4), path);
 }

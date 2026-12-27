@@ -6903,6 +6903,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-inet",
  "bu-iolog",
  "bu-login",
  "bu-opt",

@@ -276,23 +276,17 @@ pub(super) struct Fault {
 /// `ZZZZZZ` with 36 digits, the highest number that the name of a log has.
 const MAXSEQ: u64 = 36u64.pow(6) - 1;
 
-/// The variables that a reset environment keeps without an `env_keep`.
+/// The variables that a reset environment keeps without an `env_keep`, beside `CHECK`.
 const KEEP: &[&str] = &[
     "COLORS",
-    "COLORTERM",
     "DISPLAY",
     "DPKG_COLORS",
     "HOSTNAME",
     "KRB5CCNAME",
-    "LANG",
-    "LANGUAGE",
-    "LC_*",
     "LS_COLORS",
     "PATH",
     "PS1",
     "PS2",
-    "TERM",
-    "TZ",
     "XAUTHORITY",
     "XAUTHORIZATION",
     "XDG_CURRENT_DESKTOP",
@@ -335,8 +329,9 @@ const DELETE: &[&str] = &[
     "TMPPREFIX",
     "*=()*",
 ];
-/// Variables that programs use in formats and file names.
-const CHECK: &[&str] = &["COLORTERM", "LANG", "LANGUAGE", "LC_*", "LINGUAS", "TERM"];
+/// Variables that programs use in formats and file names. A reset environment keeps
+/// them too, if their values are harmless.
+const CHECK: &[&str] = &["COLORTERM", "LANG", "LANGUAGE", "LC_*", "LINGUAS", "TERM", "TZ"];
 
 /// One parameter of a Defaults entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -429,7 +424,7 @@ const PRIORITIES: [&str; 8] = [
 pub struct Defaults {
     pub env_reset: bool,
     pub env_keep: Vec<Vec<u8>>,
-    /// What goes when its value has a `%` or a `/`.
+    /// What goes when its value has a `%` or a `/`, and stays otherwise.
     pub env_check: Vec<Vec<u8>>,
     /// What goes from an environment that is not reset.
     pub env_delete: Vec<Vec<u8>>,
@@ -1132,10 +1127,12 @@ impl Defaults {
         Some(())
     }
 
-    /// Whether `env_keep` selects this variable. A pattern with `=` also
-    /// covers the value.
+    /// Whether `env_keep` or `env_check` selects this variable. A pattern with `=` also
+    /// covers the value. As with `env_keep`, only such a pattern selects a function of a
+    /// shell: the original's `env_check` lets one through by its name.
     pub fn keeps(&self, name: &[u8], value: &[u8]) -> bool {
-        listed(self.env_keep.iter().map(Vec::as_slice), name, value)
+        let selected = |list: &[Vec<u8>]| listed(list.iter().map(Vec::as_slice), name, value);
+        selected(&self.env_keep) || selected(&self.env_check)
     }
 }
 

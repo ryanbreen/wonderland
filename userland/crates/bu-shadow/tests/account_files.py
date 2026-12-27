@@ -668,6 +668,7 @@ ADD_EXTRA_GROUPS=1
         ("^/srv/.*/keep$", "h", {"srv/homes": "/data"}, "data/tom", "", ["data/tom/keep/x"], ["data/tom/x"]),
         ("^/home$", "ha", {"home": "data"}, "home/tom", "", ["data/tom/keep/x", "data/tom/x"], []),
         ("^/var$", "ha", {}, "home/tom", "", ["var/mail/tom", table], ["home/tom/x"]),
+        ("^/$", "ha", {}, "home/tom", "", ["home/tom/x", "var/mail/tom", table], []),
         (r"^/home/tom/(a+)+\1[bc]$", "ha", {}, "home/tom", "", [f"home/tom/{slow}"], ["home/tom/x"]),
         ("^/etc$", "a", {}, "home/tom", "home/tom/box", ["home/tom/box/x"], ["home/tom/x"]),
         ("^/etc$", "a", {"home": "data"}, "home/tom", "data/tom/box", ["data/tom/box/x"], ["data/tom/x"]),

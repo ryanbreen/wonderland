@@ -374,6 +374,8 @@ fn whole(read: impl Fn(&mut [u8]) -> Io<usize>) -> Io<Vec<u8>> {
     }
 }
 
+/// The space of processes that a system starts with, as namespaces(7) shows it.
+const PROCESSES: &str = "pid:[4026531836]";
 /// The mounts that this process sees, as proc_pid_mountinfo(5) has them.
 fn table() -> Result<Vec<u8>> {
     const TABLE: &str = "/proc/self/mountinfo";
@@ -390,21 +392,27 @@ fn table() -> Result<Vec<u8>> {
 /// knows, so nothing may be removed there.
 ///
 /// In another root directory, as after chroot(1), the list has only the mounts below
-/// that root. The one of the first process can have the others. Where that does not
-/// tell either, a file system of its own counts as one that is mounted elsewhere.
+/// that root. The one of the first process can have the others. In a space of processes of
+/// its own, as in a container, that process is not the system's first one, and nobody knows
+/// what is mounted outside. Where nothing tells, a file system of its own counts as one that
+/// is mounted elsewhere.
 pub fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
     if !cfg!(any(target_os = "linux", target_os = "breenix")) {
         return Ok(None);
     }
     let dir = io(fs::canonicalize(dir))?;
     let table = table().map_err(|why| format!("cannot tell what is mounted in {}: {why}", dir.display()))?;
-    let wide = fs::read("/proc/1/mountinfo").unwrap_or_default();
+    let inside = fs::read_link("/proc/self/ns/pid").is_ok_and(|space| space != Path::new(PROCESSES));
+    let wide = match inside {
+        true => vec![],
+        false => fs::read("/proc/1/mountinfo").unwrap_or_default(),
+    };
     let same = |one: Metadata| fs::metadata("/").is_ok_and(|own| id(&own) == id(&one));
     let whole = fs::metadata("/proc/1/root").is_ok_and(same);
     let space = |of: &str| fs::read_link(format!("/proc/{of}/ns/mnt")).ok();
     let shared = space("self").is_some_and(|own| space("1") == Some(own));
     let (own, wide) = (mounts(&table), mounts(&wide));
-    let whole = whole && !(shared && other_root(&own, &wide));
+    let whole = whole && !inside && !(shared && other_root(&own, &wide));
     Ok(foreign(&own, &wide, whole, &dir))
 }
 /// Whether the root directory of this process is another mount than that of the first

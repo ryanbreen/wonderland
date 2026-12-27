@@ -24,6 +24,7 @@ pub use defaults::{
     Listing, Remember, Scope, Setting,
 };
 pub use editor::Editor;
+pub use netgroup::services;
 pub use load::{installed, load, trusted, whole, File, POLICY};
 pub use rules::{
     Alias, Args, Command, Digest, Expression, Grant, Host, Item, Options, Person, Policy, Roots,

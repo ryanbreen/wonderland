@@ -73,7 +73,7 @@ A caller whose account has expired, or whose password is past its grace period, 
   Run with the primary group GROUP, a name or # and a group ID. Without `-u` the user stays the same.
 
 - **`-i`**, **`--login`**\
-  Run the target's login shell, from the password database, as a login shell in the target's home directory. COMMAND goes to the shell's `-c` option, with every character escaped except letters, digits, underscores, hyphens, and dollar signs. The rule has to allow the shell with those arguments.
+  Run the target's login shell, from the password database, as a login shell in the target's home directory. COMMAND goes to the shell's `-c` option, with every character escaped except letters, digits, underscores, hyphens, and dollar signs. The rule has to allow the shell with those arguments. With a COMMAND, a shell whose file is named bash gets `--login` too, so that it reads the files of a login. The records show that.
 
 - **`-s`**, **`--shell`**\
   Run the shell that SHELL names, or else the caller's login shell. COMMAND is passed on as with `-i`.
@@ -109,7 +109,7 @@ A caller whose account has expired, or whose password is past its grace period, 
   Edit each FILE instead of running a command. [sudoedit(8)](sudoedit.md) does the same and describes it. `-b`, `-D`, `-E`, `-H`, `-i`, `-P`, `-R`, `-s`, and `VAR=VALUE` do not go with it.
 
 - **`-l`**, **`--list`**\
-  List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. As in the original, the word sudoedit is no exception there: it names a program, so a rule that allows only sudoedit, and not ALL, gives status 1. `-l` without a COMMAND shows such a rule. `-u` and `-g` need a COMMAND here. `-ll` gives each rule in a longer form.
+  List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. As in the original, the word sudoedit is no exception there: it names a program, so a rule that allows only sudoedit, and not ALL, gives status 1. `-l` without a COMMAND shows such a rule. `-u` and `-g` need a COMMAND here. `-ll` gives each rule in a longer form. A long line is broken at a blank before it passes the width of the terminal, or without one that of COLUMNS, or 80. The rules of `-ll`, and all that goes to a pipe, stay whole.
 
 - **`-U`**, **`--other-user=USER`**\
   With `-l`, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER. The settings of [sudoers(5)](sudoers.5.md), `runas_default` among them, are those for you and not for USER, as in the original. So if USER has a `runas_default` of their own, name that user with `-u`, and a COMMAND.
@@ -167,13 +167,18 @@ sudo passes the signals HUP, INT, QUIT, TERM, TSTP, USR1, USR2, and ALRM on to t
 
 Without a terminal, or with `use_pty` off, the command takes the place of sudo, unless the setting `mail_always` or `log_exit_status`, a limit for its time, or a log of the session needs sudo to wait for its end. With such a log, a command in a terminal always gets the new pseudo-terminal, and a stream that is logged and is no terminal becomes a pipe between sudo and the command. Then sudo passes on the same signals, and TTIN and TTOU, but not one that the command itself sent, nor one that the terminal sent to the whole job, such as INT, QUIT, and TSTP for its keys, which the command gets anyway. On macOS, which does not tell a key from another process, that is every INT, QUIT, TSTP, TTIN, and TTOU when there is a terminal. sudo stops only when the command does. The time goes on then, and a command that is still stopped when it is over is killed two seconds later.
 
+Control-Z at the question for a password stops sudo, and it asks again when the shell continues it.
+
 While sudo waits for a command, on either kind of terminal, or without one, only root can send it a signal, and the keys of the terminal can. The original lets callers do so without a terminal of its own, and then they can end or stop the sudo that keeps the time. sudo adds no utmp(5) record for the new terminal.
 
 ## Environment
 
-The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER describe the target. PATH is the policy's `secure_path`. The variables that `env_keep` names come from the caller, and the settings `env_file` and `restricted_env_file` can add those of a file. `VAR=VALUE` words add variables, with the permission that `--preserve-env=LIST` needs.
+The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER describe the target. PATH is the policy's `secure_path`. The variables that `env_keep` and `env_check` in [sudoers(5)](sudoers.5.md) name come from the caller, and the settings `env_file` and `restricted_env_file` can add those of a file. `VAR=VALUE` words add variables, with the permission that `--preserve-env=LIST` needs.
 
 sudo adds `SUDO_COMMAND`, `SUDO_GID`, `SUDO_HOME`, `SUDO_TTY`, `SUDO_UID`, and `SUDO_USER`.
+
+- **`COLUMNS`**\
+  The width for `-l` where there is no terminal.
 
 - **`SHELL`**\
   The shell of `-s`.
@@ -189,7 +194,7 @@ sudo adds `SUDO_COMMAND`, `SUDO_GID`, `SUDO_HOME`, `SUDO_TTY`, `SUDO_UID`, and `
 
 ## Records
 
-sudo writes a record of each command and each refusal to the authentication log, and sends one to [syslogd(8)](syslogd.md). The log file and the mail of the settings in [sudoers(5)](sudoers.5.md) are further ones. If the policy logs the session, with `log_output` for example, the record has the ID of that log as TSID, which [sudoreplay(8)](sudoreplay.md) takes. When a refusal has been mailed, sudo says that the incident has been reported to the administrator.
+sudo writes a record of each command and each refusal to the authentication log, and sends one to [syslogd(8)](syslogd.md). The log file and the mail of the settings in [sudoers(5)](sudoers.5.md) are further ones. The authentication log has the path of the file that runs, and the others have the command as the caller named it. A refusal for want of a password, with `-n`, is recorded only if a rule allows the command. If the policy logs the session, with `log_output` for example, the record has the ID of that log as TSID, which [sudoreplay(8)](sudoreplay.md) takes. When a refusal has been mailed, sudo says that the incident has been reported to the administrator.
 
 ## Files
 
@@ -212,7 +217,7 @@ sudo writes a record of each command and each refusal to the authentication log,
   The logs of sessions, for [sudoreplay(8)](sudoreplay.md).
 
 - **`/etc/hosts`**\
-  Where sudo looks up the full name of this machine for the rules.
+  Where sudo looks up the full name of this machine for the rules. If the machine is not there, and the name servers do not know it either, sudo says that it is unable to resolve the host, and goes on.
 
 ## Exit status
 

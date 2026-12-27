@@ -67,7 +67,13 @@ impl Call<'_> {
     /// Tell those who are to hear about this. The answer is whether it was
     /// mailed.
     pub fn tell(&self, matter: Matter, why: Option<&[u8]>) -> bool {
-        self.tell_too(matter, why, false)
+        match self.verdict {
+            // Nobody asked for the password, but no rule allows the call either.
+            Some((verdict, text)) if matter == Matter::Unasked => {
+                self.tell_too(verdict, Some(text), self.mailed(matter))
+            }
+            _ => self.tell_too(matter, why, false),
+        }
     }
     /// The same for a call without the right password. As in the original, the
     /// records say that no rule allows it, if that is so as well.

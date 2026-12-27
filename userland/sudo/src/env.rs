@@ -323,7 +323,14 @@ mod tests {
         let kept = run(&["x"], false, |d| {
             d.env_keep = vec![b"HOME".to_vec(), b"USER".to_vec(), b"LD_*".to_vec()]
         });
-        assert_eq!(kept.unwrap(), "HOME=/home/ua LOGNAME=ua MAIL=/var/mail/ub PATH=/secure SHELL=/bin/sh TERM=unknown USER=ua");
+        assert_eq!(kept.unwrap(), "HOME=/home/ua LC_ALL=C LOGNAME=ua MAIL=/var/mail/ub PATH=/secure SHELL=/bin/sh TERM=xterm USER=ua");
+        // What env_check names stays as well, if its value is harmless.
+        let checked = |names: &[&str]| {
+            let names = names.iter().map(|name| name.as_bytes().to_vec()).collect();
+            run(&["x"], false, |d| d.env_check = names).unwrap()
+        };
+        assert!(checked(&["EDITOR", "LANG", "FN"]).starts_with("EDITOR=ed HOME="));
+        assert!(checked(&[]).contains("TERM=unknown"));
         // Without a reset only dangerous variables go.
         let all = run(&["x"], false, |d| d.env_reset = false).unwrap();
         assert_eq!(

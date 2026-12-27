@@ -369,7 +369,7 @@ def test_root_directories():
     status, out, err = plain("-R", "/srv/two", "cat", "/mark")
     assert (status, out) == (1, b"") and b"not permitted to use the -R option with /bin/cat" in err, err
     lines = [line.split(" : ", 2)[2] for line in log.read_text().splitlines()]
-    assert lines[0] == "CHROOT=/srv/one ; PWD=/ ; USER=root ; COMMAND=/usr/bin/cat /mark", lines
+    assert lines[0] == "CHROOT=/srv/one ; PWD=/ ; USER=root ; COMMAND=/bin/cat /mark", lines
     assert lines[-1].startswith("user not allowed to change root directory to /srv/two ; CHROOT=/srv/one ; "), lines
     # An exclusion below a root directory holds for the command there, and only there.
     policy("ua ALL=(root) NOPASSWD: ALL, CHROOT=/srv/one !/usr/bin/only\n")
@@ -595,6 +595,12 @@ def test_more_settings():
         assert plain("-n", "id")[0] == 1 and plain("-n", "true")[0] == 0
         policy(f"ua ALL, !x{name}=(root) NOPASSWD: ALL\n")
         assert plain("-n", "id")[::2] == (0, b"")
+        # A machine that cannot look up its own name is told so, and goes on.
+        Path("/etc/hosts").write_text("127.0.0.1 localhost\n")
+        lost = f"sudo: unable to resolve host {socket.gethostname()}: Name or service not known\n".encode()
+        for services, err in (("files", lost), ("files myhostname", b"")):
+            put("/etc/nsswitch.conf", f"hosts: {services}\n")
+            assert plain("-n", "true") == (0, b"", err), services
     finally:
         Path("/etc/hosts").write_text(hosts)
 
@@ -633,8 +639,22 @@ def test_what_is_logged():
         file.unlink(missing_ok=True)
         policy(f"Defaults logfile={file}, {setting}\n" + rule)
         plain("-n", "id")
+        plain("env")
+        # As in the original, a question that -n forbids is no refusal of a command.
         plain("-n", "env")
         assert file.read_text().count("COMMAND=") == count, (setting, file.read_text())
+    assert "ua : command not allowed ; PWD=/" in file.read_text(), file.read_text()
+    # The command as the caller named it, though the auth log has the file, and a login at home.
+    file.unlink()
+    policy(f"Defaults logfile={file}, loglinelen=0\nua ALL=(ub) NOPASSWD: ALL\n")
+    os.symlink("/usr/bin/id", "/usr/local/bin/me")
+    put("/etc/passwd", Path("/etc/passwd").read_text().replace("/home/ub:/bin/sh", "/home/ub:/bin/bash"))
+    assert plain("-u", "ub", "/usr/local/bin/me", "-u")[1] == b"2002\n"
+    os.unlink("/usr/local/bin/me")
+    assert plain("-i", "-u", "ub", "shopt", "-q", "login_shell")[0] == 0
+    first, second = file.read_text().splitlines()
+    assert first.endswith("PWD=/ ; USER=ub ; COMMAND=/usr/local/bin/me -u"), first
+    assert second.endswith("PWD=/home/ub ; USER=ub ; COMMAND=/bin/bash --login -c 'shopt -q login_shell'"), second
     policy("Defaults logfile=/absent/log\n" + rule)
     assert plain("-n", "id", "-u")[:2] == (0, b"0\n")
     policy("Defaults logfile=/absent/log, !ignore_logfile_errors\n" + rule)
@@ -856,6 +876,10 @@ def test_validate_remembers_only_a_password():
     assert b"asks" in Terminal("/bin/sh", "-c", script, uid=2001).end(0)
     policy(rule)
     assert b"asks" not in Terminal("/bin/sh", "-c", script, uid=2001).password(GOOD, b"for ua: ").end(0)
+    # Who may run nothing hears that at once.
+    policy("ub ALL=(ALL) ALL\n")
+    status, _, err = plain("-v")
+    assert status == 1 and b"password" not in err and b"ua may not run sudo on " in err, err
 
 
 def test_default_targets():
@@ -969,8 +993,12 @@ def test_commands_get_their_own_terminal():
 
 
 def test_a_stopped_command_is_a_job():
-    policy("ua ALL=(root) NOPASSWD: ALL\n")
+    policy("ua ALL=(root) NOPASSWD: ALL, PASSWD: /bin/id\n")
     t = Terminal("/bin/bash", "--norc", "-i", uid=2001, env={"PS1": "> "})
+    # At the question sudo itself stops, with the echo back on, and asks again later.
+    t.send(b"sudo -k id -u\n").expect(b"for ua: ").send(b"half\x1a").expect(b"Stopped")
+    t.send(b"stty -a | grep -o ' echo '\n").expect(b"\r echo \r").send(b"fg\n").expect(b"for ua: ")
+    t.send(GOOD + b"\n").expect(b"\n0\r\n")
     t.send(b"sudo cat\n").send(b"one\n").expect(b"one\r\none\r\n").send(b"\x1a").expect(b"Stopped")
     t.send(b"stty -a | grep -o .icanon\n").expect(b" icanon").send(b"fg\n").expect(b"sudo cat\r\n")
     t.send(b"two\n").expect(b"two\r\ntwo\r\n").send(b"\x04").expect(b"> ")
@@ -1350,7 +1378,7 @@ def test_syslog_and_mail():
         # authpriv.info, and then authpriv.alert. The PATH has no other command.
         assert plain("true", uid=2002)[0] == 0
         first, second = heard.recv(4096), heard.recv(4096)
-        assert first.startswith(b"<86>") and first.endswith(b"      ub : PWD=/ ; USER=root ; COMMAND=/usr/bin/true"), first
+        assert first.startswith(b"<86>") and first.endswith(b"      ub : PWD=/ ; USER=root ; COMMAND=/bin/true"), first
         assert b" sudo[" in first and second == first + b" ; EXIT=0", second
         plain("sh", "-c", "kill -TERM $$", uid=2002)
         assert heard.recv(4096) and heard.recv(4096).endswith(b" ; SIGNAL=TERM ; EXIT=143")
@@ -1368,7 +1396,7 @@ def test_syslog_and_mail():
         # Tags decide for the calls of their rule. !syslog is silence.
         policy("Defaults !syslog, mailerpath=/srv/mailer\nua ALL=(root) NOPASSWD: ALL, MAIL: /bin/id, !/bin/ls\n")
         assert plain("true")[0] == 0 and plain("id")[0] == 0
-        assert "COMMAND=/usr/bin/id\n" in mail()
+        assert "COMMAND=/bin/id\n" in mail()
         assert b"reported to the administrator" in plain("-n", "ls")[2] and "command not allowed" in mail()
         # The host of -l -h is the caller's to choose, but not the lines of the mail.
         policy("Defaults !syslog, mailerpath=/srv/mailer, mail_no_perms, !authenticate\nua box = ALL\n")
