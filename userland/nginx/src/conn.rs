@@ -744,10 +744,7 @@ impl Connection {
             let _ = self.stream.write(b"HTTP/1.1 100 Continue\r\n\r\n");
         }
         if let Err(error) = output.join_small(&mut x, &mut shared.spare) {
-            x.log(
-                Level::Alert,
-                &format!("a file got shorter while it was read ({error})"),
-            );
+            x.log_broken(&error);
             write_logs(&mut x);
             return None;
         }

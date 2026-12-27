@@ -346,7 +346,7 @@ These stand in events.
 ## Sites and files
 
 - **`listen ADDRESS[:PORT]|PORT|unix:PATH [WORD ...]`**\
-  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and stand at one of its listen lines only: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out. With ssl, clients have to use [Https](#https) there, for all servers with that address (see [Https](#https) below). http2 is an old form of the directive http2, for all servers with that address, and brings a warning. With `proxy_protocol`, each connection to that address has to begin with a header of the PROXY protocol, version 1 or 2, as load balancers send it (see `real_ip_header` below).
+  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and have to say the same where several of its listen lines have them: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out. With ssl, clients have to use [Https](#https) there, for all servers with that address (see [Https](#https) below). http2 is an old form of the directive http2, for all servers with that address, and brings a warning. With `proxy_protocol`, each connection to that address has to begin with a header of the PROXY protocol, version 1 or 2, as load balancers send it (see `real_ip_header` below).
 
 - **`server_name NAME ...`**\
   In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and \*.NAME, and \~ begins a pattern, whose groups are variables afterwards. A server without a name, or with "" as one, gets the requests that name none.
@@ -481,7 +481,7 @@ These stand in events.
 ### Other texts in a page
 
 - **`sub_filter TEXT NEW`**\
-  Put NEW in place of TEXT in an answer, whatever the case of its letters. Both can have variables. There can be several, and of two that fit at the same place the first counts. An answer that is compressed already is searched as it is, so ask another server for a plain one, with `proxy_set_header` Accept-Encoding "". A part of a page that another server sends (206) stays as it is. If it has to be changed too, ask for whole pages, with `proxy_set_header` Range "".
+  Put NEW in place of TEXT in an answer, whatever the case of its letters. Both can have variables. There can be several, and of two that fit at the same place the first counts. An answer that goes to the client compressed, as it came, is searched as it is, so ask another server for a plain one, with `proxy_set_header` Accept-Encoding "". One that gunzip unpacks for its client is searched after that. A part of a page that another server sends (206) stays as it is. If it has to be changed too, ask for whole pages, with `proxy_set_header` Range "".
 
 - **`sub_filter_once on|off`**\
   Replace each TEXT once (the default), or everywhere.
@@ -490,7 +490,7 @@ These stand in events.
   The types of answers to look into, besides text/html, or \* for all.
 
 - **`sub_filter_last_modified on|off`**\
-  Keep Last-Modified, and an ETag as a weak one (default off).
+  Keep Last-Modified, and an ETag as a weak one (default off, which takes both out). A 304 says the same as the page where it names a type, or where `sub_filter_types` is \*. The 304 for a file or from a cache names no type, so with other `sub_filter_types` it has both as they were.
 
 ## Requests and connections
 
@@ -573,7 +573,7 @@ These limits count by a KEY, a text with variables in it, such as `$binary_remot
   Links that nobody else can make up. The first says what a request brings: the MD5 sum of the second in base64 for URLs, and with a comma behind it, if the link is to end, the time in seconds since 1970. `$secure_link` is empty where the sum is wrong, 0 where that time is over, and 1 for a link that is right. `$secure_link_expires` is the time. Put a word that nobody knows into the second, and the URI and `$secure_link_expires`, so that both count.
 
 - **`secure_link_secret WORD`**\
-  In a location: the older form, for links such as /PREFIX/SUM/LINK, where SUM is the MD5 sum of LINK and WORD in hexadecimal. `$secure_link` is then LINK, or empty where SUM is wrong. Such links do not end, and it cannot stand beside the other two.
+  The older form, for links such as /PREFIX/SUM/LINK, where SUM is the MD5 sum of LINK and WORD in hexadecimal. `$secure_link` is then LINK, or empty where SUM is wrong. Such links do not end, and it cannot stand beside the other two.
 
 ### A client behind another server
 
@@ -926,11 +926,13 @@ Where an answer goes to a cache, the request to the server goes on when its clie
 
 Where the server block refuses a request with 403, and its body is above `client_max_body_size`, the page of the 403 comes without the body, where the original answers 413. The page for a range that a file does not have (416) has no ETag, where the original sends that of the file. Without `/var/lib/nginx` the original never starts, and this server does where no `proxy_pass` can write there.
 
+Two listen lines of one address can both have a word such as `backlog=NUMBER` or `rcvbuf=SIZE`, if they say the same. The original takes such words at one of them only.
+
 A name server that refuses a connection makes way for the next one at once, where the original waits until its time is over. An answer that is good for no time (a TTL of 0) serves only the clients that wait for it. A resolver that has a path of a Unix socket for its server is an error, where the original starts and finds no name. Where `set_real_ip_from` stands in a location, set in front of it still sees the address of the connection, and `$remote_addr` has the client's from then on; with the original, it keeps the first of the two that anyone asked for.
 
-The shares of `split_clients` come from a hash of this program's own, so that a client can be in another share than with the original. A line there that does not have two words is an error. A variable whose value needs the variable itself is empty in there, and `error_log` says so. The original goes around about 100 times first, so that the value can be another one. A header of the PROXY protocol may come in several parts and be as long as its version 2 allows, where the original gives up. One of version 1 with something in place of an address, or with a line that is longer than 107 bytes, is refused. A part of an answer in gzip that another server sends (206) goes to every client as it is, since nobody can unpack it without the parts ahead of it. With gunzip, a 304 of another server that names gzip loses that name for a client without gzip, where the original closes the connection without an answer.
+The shares of `split_clients` come from a hash of this program's own, so that a client can be in another share than with the original. A line there that does not have two words is an error. A variable whose value needs the variable itself is empty in there, and `error_log` says so. The original goes around about 100 times first, so that the value can be another one. A header of the PROXY protocol may come in several parts and be as long as its version 2 allows, where the original gives up. One of version 1 with something in place of an address, or with a line that is longer than 107 bytes, is refused. A part of an answer in gzip that another server sends (206) goes to every client as it is, since nobody can unpack it without the parts ahead of it. With gunzip, a 304 of another server that names gzip loses that name for a client without gzip, where the original closes the connection without an answer. Where data in gzip are damaged or cut, the connection ends early in both, but one of the two can have sent the head, with the status 200, and a part of the body before that, where the other sends nothing. An empty file for `gzip_static` always, or an empty answer that names gzip, goes out as an empty answer that still names gzip, where the original closes the connection.
 
-A name from a variable that has a space or a control character in it gets 502, and no name server is asked for it. The original sends it on in the Host field, so that a client whose text is a part of the name can add lines to the request. The original changes the texts of a part of a page (206) too, and its Content-Range is wrong then. An answer that `sub_filter` changed has no Accept-Ranges here, since the ranges of the other server are those of the page before that.
+A name from a variable that has a space or a control character in it gets 502, and no name server is asked for it. The original sends it on in the Host field, so that a client whose text is a part of the name can add lines to the request. The original changes the texts of a part of a page (206) too, and its Content-Range is wrong then. An answer that `sub_filter` changed, and a 304 for it, has no Accept-Ranges here, since the ranges of the other server are those of the page before that.
 
 Patterns are those of PCRE that grep `-P` has. One that takes too many steps for a text does not match it.
 

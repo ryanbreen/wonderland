@@ -1329,7 +1329,8 @@ fn clients_of_http_2_that_leave() {
 }
 
 /// A value that needs itself is empty there, and neither ends the worker nor takes for ever. And a
-/// 304 names no coding: a client whose body was unpacked would take it for a packed one.
+/// 304 names no coding: a client whose body was unpacked would take it for a packed one. Nor has it
+/// the tag of a page whose texts are changed.
 #[test]
 fn values_that_need_themselves_and_a_304_from_a_cache() {
     let _turn = TURN.lock();
@@ -1346,6 +1347,8 @@ fn values_that_need_themselves_and_a_304_from_a_cache() {
         server {{ listen 127.0.0.1:{port}; root $request_filename;
             location = /all {{ return 200 \"$a $b $c $request_filename\"; }}
             location = /link {{ secure_link w; secure_link_md5 $secure_link; return 200 [$secure_link]; }}
+            location /changed {{ proxy_pass http://127.0.0.1:{behind}; proxy_cache z;
+                sub_filter text word; sub_filter_types *; }}
             location /kept {{ proxy_pass http://127.0.0.1:{behind}; proxy_cache z; gunzip on; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
@@ -1364,7 +1367,21 @@ fn values_that_need_themselves_and_a_304_from_a_cache() {
         let answer = ask_for(port, "/kept", &fields).unwrap();
         assert!(answer.starts_with("HTTP/1.1 304 "), "{answer}");
         assert!(!answer.contains("Content-Encoding"), "{answer}");
+        assert!(answer.contains("ETag: W/\"x\""), "{answer}");
     }
+    ask_for(port, "/changed", packed).unwrap();
+    let answer = ask_for(port, "/changed", "If-None-Match: \"x\"\r\n").unwrap();
+    assert!(answer.starts_with("HTTP/1.1 304 "), "{answer}");
+    assert!(!answer.contains("ETag"), "{answer}");
+    // What the server sent is not in gzip, as it said.
+    let answer = ask_for(port, "/kept/new", "").unwrap();
+    assert!(!answer.ends_with("\ntext"), "{answer}");
+    let log = fs::read_to_string(folder.join("error.log")).unwrap();
+    assert!(
+        log.contains("[error] ") && log.contains("cannot be unpacked"),
+        "{log}"
+    );
+    assert!(!log.contains("[alert]"), "{log}");
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

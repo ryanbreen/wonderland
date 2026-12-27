@@ -507,17 +507,50 @@ fn gzip_members_in_parts_of_any_size() {
         let (mut unpacker, mut out) = (GzipUnpacker::new(), Vec::new());
         for part in packed.chunks(size) {
             assert!(!unpacker.is_whole() || out.len() == text.len());
-            unpacker.unpack(part, &mut out).unwrap();
+            unpacker.unpack(part, &mut out, usize::MAX).unwrap();
         }
         assert!(unpacker.is_whole() && out == all, "parts of {size}");
     }
     for cut in [0, 5, 30, end - 3, end + 1] {
         let mut unpacker = GzipUnpacker::new();
-        unpacker.unpack(&packed[..cut], &mut Vec::new()).unwrap();
+        unpacker
+            .unpack(&packed[..cut], &mut Vec::new(), usize::MAX)
+            .unwrap();
         assert!(!unpacker.is_whole(), "the first {cut} bytes");
     }
     packed[end - 6] ^= 1;
     assert!(GzipUnpacker::new()
-        .unpack(&packed, &mut Vec::new())
+        .unpack(&packed, &mut Vec::new(), usize::MAX)
         .is_err());
+}
+
+/// A few bytes can hold very many, and a caller that sends them on cannot keep them all.
+#[test]
+fn gzip_members_come_out_in_bounds() {
+    let mut text: Vec<u8> = (0..300u32)
+        .flat_map(|n| (n * n * 40503).to_le_bytes())
+        .collect();
+    text.resize(3 << 20, 0);
+    text.extend((0..90000).flat_map(|n| format!("{n} ").into_bytes()));
+    let mut packed = Vec::new();
+    for level in [6, 0] {
+        encode(&mut &text[..], &mut packed, Format::Gzip, level, None, 1).unwrap();
+    }
+    let all = text.repeat(2);
+    for (size, most) in [(packed.len(), 1), (packed.len(), 100_000), (5000, 1 << 20)] {
+        let (mut unpacker, mut whole) = (GzipUnpacker::new(), Vec::new());
+        for mut part in packed.chunks(size) {
+            loop {
+                let mut out = Vec::new();
+                let has_more = unpacker.unpack(part, &mut out, most).unwrap();
+                assert!(out.len() <= most + (129 << 10), "{} of {most}", out.len());
+                whole.append(&mut out);
+                if !has_more {
+                    break;
+                }
+                part = &[];
+            }
+        }
+        assert!(unpacker.is_whole() && whole == all, "{size}, {most}");
+    }
 }

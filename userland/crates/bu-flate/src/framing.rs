@@ -376,8 +376,11 @@ impl GzipUnpacker {
     pub fn new() -> Self {
         Self::default()
     }
-    /// Append what the next part holds. Up to about 1032 bytes come out of each byte.
-    pub fn unpack(&mut self, part: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
+    /// Append what the next part holds. Up to about 1032 bytes come out of each byte, so it stops
+    /// when about `most` of them did, and at the latest 128 KiB later. True means that more is
+    /// there, which a call with an empty part gives.
+    pub fn unpack(&mut self, part: &[u8], out: &mut Vec<u8>, most: usize) -> io::Result<bool> {
+        let goes_on = |work: &Work| work.steps < most as u64;
         let mut work = Work::default();
         let held = std::mem::take(&mut self.held);
         let joined;
@@ -387,6 +390,10 @@ impl GzipUnpacker {
             rest = &joined;
         }
         while !rest.is_empty() {
+            if !goes_on(&work) {
+                self.held = rest.to_vec();
+                return Ok(true);
+            }
             match self.place {
                 Place::Header => {
                     let mut input = rest;
@@ -413,12 +420,16 @@ impl GzipUnpacker {
                         stats: std::mem::take(&mut self.stats),
                         format: Format::Gzip,
                     };
-                    let result = self.inflater.unpack_to(rest, &mut checked, &mut work);
+                    let inflater = &mut self.inflater;
+                    let result = inflater.unpack_while(rest, &mut checked, &mut work, goes_on);
                     self.stats = checked.stats;
                     result?;
                     rest = &rest[rest.len() - self.inflater.after()..];
                     if self.inflater.over() {
                         self.place = Place::Trailer;
+                    } else if !goes_on(&work) {
+                        self.held = self.inflater.take_rest();
+                        return Ok(!self.held.is_empty());
                     }
                 }
                 Place::Trailer => {
@@ -434,7 +445,7 @@ impl GzipUnpacker {
             }
         }
         self.held = rest.to_vec();
-        Ok(())
+        Ok(false)
     }
     /// Whether the last part ended with a whole member.
     pub fn is_whole(&self) -> bool {
