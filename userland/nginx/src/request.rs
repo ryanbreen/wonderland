@@ -1,6 +1,7 @@
 //! The head of a request: RFC 9112, and what the documentation says of buffers, slashes, and
 //! names of fields.
 use crate::{conf::Settings, log::shown};
+use bu_http::fields::Field;
 
 /// A part of the bytes of a request.
 type Span = (usize, usize);
@@ -116,6 +117,8 @@ pub struct Parser {
     buffers: usize,
     /// What the log says of fields that were passed over.
     pub ignored: Vec<String>,
+    /// Whether the fields came in a frame, the first line among them.
+    has_frames: bool,
 }
 
 const BAD_LINE: &str = "client sent invalid request while reading client request line";
@@ -304,6 +307,10 @@ impl Parser {
             Some((digits(&version[..dot])?, digits(&version[dot + 1..])?))
         });
         match numbers {
+            Some((2, 0)) if self.has_frames => {
+                request.version = 20;
+                None
+            }
             Some((1, minor)) => {
                 request.version = 10 + minor.min(80);
                 request.keeps = minor > 0;
@@ -315,6 +322,40 @@ impl Parser {
             }
             _ => wrong(),
         }
+    }
+
+    /// Take a whole request of HTTP/2, whose fields have so many bytes: RFC 9113 section 8.3.1.
+    pub fn take_fields(&mut self, fields: &[Field], size: usize, settings: &Settings) -> Next {
+        self.has_frames = true;
+        self.request.size = size as u64;
+        let count = fields.iter().take_while(|(name, _)| name.starts_with(b":"));
+        let (own, others) = fields.split_at(count.count());
+        let host = own.iter().find(|(name, _)| name == b":authority");
+        let host = host.map(|(_, host)| [b"host: ", &host[..]].concat());
+        let line = match first_line(own, others) {
+            Ok(line) => line,
+            Err(text) => {
+                // The log shows the host of a bad request too.
+                host.map(|host| self.field(&host, settings));
+                return bad(400, &text);
+            }
+        };
+        self.has_line = true;
+        let result = self.request_line(&line, settings);
+        let result = result.or_else(|| self.field(&host?, settings));
+        if let Some(bad) = result {
+            return bad;
+        }
+        for (name, value) in others {
+            if !bu_http::token(name) || name.iter().any(u8::is_ascii_uppercase) {
+                return bad(400, &format!("invalid header name: \"{}\"", shown(name)));
+            }
+            if let Some(bad) = self.field(&[name, &b": "[..], value].concat(), settings) {
+                return bad;
+            }
+        }
+        self.request.keeps = false;
+        self.finish()
     }
 
     fn field(&mut self, line: &[u8], settings: &Settings) -> Option<Next> {
@@ -450,7 +491,8 @@ impl Parser {
         if request.version > 10 && request.field("host").is_none() {
             return bad(400, "HTTP/1.1 request without \"Host\" header");
         }
-        if let Some(encoding) = encoding {
+        // Frames say where a body ends, whatever such a field does.
+        if let Some(encoding) = encoding.filter(|_| !self.has_frames) {
             if request.version < 11 {
                 return bad(400, "HTTP/1.0 request with \"Transfer-Encoding\" header");
             }
@@ -480,25 +522,66 @@ fn without_returns(line: &[u8]) -> &[u8] {
 }
 /// Where the method ends, or nothing if the line does not begin with one.
 fn method_end(line: &[u8]) -> Option<usize> {
-    match line
-        .iter()
-        .position(|byte| !(byte.is_ascii_uppercase() || b"_-".contains(byte)))
-    {
+    match line.iter().position(|byte| !is_method_byte(byte)) {
         None => Some(line.len()),
         Some(end) => (end > 0 && line[end] == b' ').then_some(end),
     }
+}
+
+/// The line that a request of HTTP/2 would have, from its own fields and the ordinary ones, or
+/// what is wrong with them.
+fn first_line(own: &[Field], others: &[Field]) -> Result<Vec<u8>, String> {
+    const NAMES: [&str; 4] = [":method", ":scheme", ":path", ":authority"];
+    let mut values: [Option<&[u8]>; 4] = [None; 4];
+    for (name, value) in own {
+        let shown = shown(name);
+        let place = NAMES.iter().position(|known| known.as_bytes() == name);
+        let place = place.ok_or_else(|| format!("unknown pseudo-header \"{shown}\""))?;
+        if values[place].replace(value).is_some() {
+            return Err(format!("duplicate {shown} header"));
+        }
+    }
+    for (name, value) in own.iter().chain(others) {
+        let name = shown(name);
+        if value.iter().any(|byte| b"\0\r\n".contains(byte)) {
+            let value = shown(value);
+            return Err(format!("header \"{name}\" with invalid value: \"{value}\""));
+        }
+    }
+    if let Some((name, _)) = others.iter().find(|(name, _)| name.starts_with(b":")) {
+        return Err(format!("pseudo-header \"{}\" behind others", shown(name)));
+    }
+    let is_right = |place: usize, value: &[u8]| match place {
+        0 => value.iter().all(is_method_byte),
+        1 => is_scheme(value),
+        _ => value[0] == b'/' && !value.iter().any(|byte| *byte <= b' ' || *byte == 0x7f),
+    };
+    for (place, name) in NAMES[..3].iter().enumerate() {
+        match values[place] {
+            None => return Err(format!("no {name} header")),
+            Some(b"") => return Err(format!("empty {name} header")),
+            Some(value) if !is_right(place, value) => {
+                return Err(format!("invalid {name} header: \"{}\"", shown(value)));
+            }
+            Some(_) => (),
+        }
+    }
+    let [method, _, path, _] = values.map(Option::unwrap_or_default);
+    Ok([method, b" ", path, b" HTTP/2.0"].concat())
+}
+fn is_method_byte(byte: &u8) -> bool {
+    byte.is_ascii_uppercase() || b"_-".contains(byte)
+}
+fn is_scheme(scheme: &[u8]) -> bool {
+    let is_plain = |byte: &u8| byte.is_ascii_alphanumeric() || b"+-.".contains(byte);
+    scheme.first().is_some_and(u8::is_ascii_alphabetic) && scheme.iter().all(is_plain)
 }
 
 /// The authority and the path of `scheme://authority/path`.
 fn split_scheme(target: &[u8]) -> Option<(&[u8], &[u8])> {
     let end = target.iter().position(|byte| *byte == b':')?;
     let (scheme, rest) = target.split_at(end);
-    let is_scheme = !scheme.is_empty()
-        && scheme[0].is_ascii_alphabetic()
-        && scheme
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(byte));
-    let rest = rest.strip_prefix(b"://").filter(|_| is_scheme)?;
+    let rest = rest.strip_prefix(b"://").filter(|_| is_scheme(scheme))?;
     let end = rest
         .iter()
         .position(|byte| b"/?#".contains(byte))

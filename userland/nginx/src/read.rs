@@ -7,7 +7,7 @@ use crate::{
     log::{self, failure, Files, Format, STDERR},
     names::ServerNames,
     refused,
-    sessions::Memory,
+    sessions::{Declared, Memory},
     tls,
     value::{Names, Pattern, Value},
 };
@@ -86,8 +86,8 @@ pub struct Reader<'a> {
     pub logs: Files,
     pub formats: Vec<Rc<Format>>,
     pub sites: Vec<Site>,
-    /// The memory that the workers share, by name, with the sizes.
-    pub zones: Vec<(Vec<u8>, usize)>,
+    /// The memory that the workers share.
+    pub zones: Vec<Declared>,
     pub hostname: Vec<u8>,
     /// The block that directives go to, and its place.
     pub at: usize,
@@ -241,6 +241,7 @@ impl Reader<'_> {
                 options: Options::default(),
                 is_default: false,
                 has_tls: false,
+                has_h2: false,
             })?;
         }
         Ok(())
@@ -258,6 +259,7 @@ impl Reader<'_> {
                     names: ServerNames::default(),
                     has_tls: listen.has_tls,
                     tls: None,
+                    has_h2: listen.has_h2,
                 });
                 continue;
             };
@@ -275,6 +277,7 @@ impl Reader<'_> {
             }
             site.servers.push(server);
             site.has_tls |= listen.has_tls;
+            site.has_h2 |= listen.has_h2;
         }
         Ok(())
     }
@@ -288,14 +291,8 @@ impl Reader<'_> {
         let servers: Vec<_> = self.servers.iter().map(place).collect();
         let is_used = |(settings, _): &(Rc<Settings>, _)| !settings.ssl_certificate.is_empty();
         let has_keys = servers.iter().any(is_used);
-        let memory = match has_keys {
-            true => {
-                let life = tls::longest(servers.iter().map(|(settings, _)| settings));
-                let failed = |error| format!("mmap() failed ({})", log::cause(&error));
-                Memory::new(&self.zones, life, before).map_err(failed)
-            }
-            false => Ok(Memory::default()),
-        };
+        let life = has_keys.then(|| tls::longest(servers.iter().map(|(settings, _)| settings)));
+        let memory = Memory::new(&self.zones, life, before);
         let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;
         if has_keys {
             if let Err(error) = tls::guard() {
@@ -335,6 +332,10 @@ impl Reader<'_> {
         }
         let opened = self.logs.open(None);
         opened.map_err(|text| Fault::Placed(Level::Emerg, text))?;
+        if let Some(zone) = self.zones.iter().find(|zone| zone.size.is_none()) {
+            let name = crate::log::shown(&zone.name);
+            return fail(&format!("zero size shared memory zone \"{name}\""));
+        }
         Ok(furnished)
     }
     /// Give each block what it takes from the one around it.
@@ -385,11 +386,16 @@ impl Reader<'_> {
     fn name_sites(&mut self) {
         for site in &mut self.sites {
             for &server in &site.servers {
-                let names = &self.server_names[server];
-                for (place, name) in names.iter().enumerate() {
-                    if names[..place].iter().any(|known| known.text == name.text) {
-                        continue;
-                    }
+                // A server without a name is there for requests without one.
+                let nameless = [ServerName {
+                    text: Vec::new(),
+                    pattern: None,
+                }];
+                let names = match &self.server_names[server][..] {
+                    [] => &nameless,
+                    names => names,
+                };
+                for name in names {
                     let is_new = match &name.pattern {
                         Some(pattern) => {
                             site.names.add_pattern(pattern.clone(), server);

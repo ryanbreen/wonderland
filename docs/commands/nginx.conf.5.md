@@ -7,7 +7,7 @@ Settings of the web server.
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Description](#description) · [The server itself](#the-server-itself) · [Sites and files](#sites-and-files) · [Answers](#answers) · [Requests and connections](#requests-and-connections) · [Https](#https) · [Logs](#logs) · [Variables](#variables) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Description](#description) · [The server itself](#the-server-itself) · [Sites and files](#sites-and-files) · [Answers](#answers) · [Requests and connections](#requests-and-connections) · [Https](#https) · [Http/2](#http2) · [Logs](#logs) · [Variables](#variables) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -50,7 +50,7 @@ http {
 }
 ```
 
-The same site over [Https](#https), with the files that certbot writes. The first server sends everyone else there:
+The same site over [Https](#https) and [Http/2](#http2), with the files that certbot writes. The first server sends everyone else there:
 
 ```
 server {
@@ -62,6 +62,7 @@ server {
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
+    http2 on;
     server_name example.org;
     ssl_certificate /etc/letsencrypt/live/example.org/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/example.org/privkey.pem;
@@ -69,6 +70,21 @@ server {
     ssl_session_timeout 1d;
     add_header Strict-Transport-Security "max-age=31536000" always;
     root /srv/site;
+}
+```
+
+A site on a small machine, where one address may have ten pages a second, and twenty more at once as a browser asks for them, and ten connections at a time:
+
+```
+limit_req_zone $binary_remote_addr zone=pages:1m rate=10r/s;
+limit_conn_zone $binary_remote_addr zone=clients:1m;
+limit_req_status 429;
+limit_conn_status 429;
+server {
+    listen 80;
+    root /srv/site;
+    limit_req zone=pages burst=20 nodelay;
+    limit_conn clients 10;
 }
 ```
 
@@ -176,10 +192,10 @@ These stand in events.
 ## Sites and files
 
 - **`listen ADDRESS[:PORT]|PORT|unix:PATH [WORD ...]`**\
-  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and stand at one of its listen lines only: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out. With ssl, clients have to use [Https](#https) there, for all servers with that address (see [Https](#https) below).
+  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and stand at one of its listen lines only: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out. With ssl, clients have to use [Https](#https) there, for all servers with that address (see [Https](#https) below). http2 is an old form of the directive http2, for all servers with that address, and brings a warning.
 
 - **`server_name NAME ...`**\
-  In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and \*.NAME, and \~ begins a pattern, whose groups are variables afterwards.
+  In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and \*.NAME, and \~ begins a pattern, whose groups are variables afterwards. A server without a name, or with "" as one, gets the requests that name none.
 
 - **`root DIRECTORY`**\
   The directory to which the URI is added (default html).
@@ -331,6 +347,31 @@ These stand in events.
 - **`ignore_invalid_headers`**, **`underscores_in_headers`**, **`merge_slashes on|off`**\
   Leave out fields with an invalid name (default on), take an underscore in names as valid (default off), and make one slash of several in a URI (default on).
 
+### How much one client may
+
+These limits count by a KEY, a text with variables in it, such as `$binary_remote_addr` for the address of the client. A request whose KEY is empty is not counted. The workers share the counts in the memory of a zone, and a reload keeps them.
+
+- **`limit_req_zone KEY zone=NAME:SIZE rate=NUMBERr/s|NUMBERr/m`**\
+  In http: memory for the rates of clients, and how many requests may come in a second or in a minute. The requests have to be spread over that time: with 10r/s there is one in each tenth of a second. A megabyte has room for 65536 clients. When there is no more, one that was quiet for long is forgotten.
+
+- **`limit_req zone=NAME [burst=NUMBER] [nodelay|delay=NUMBER]`**\
+  Hold requests to that rate. So many as burst says (default 0) may come ahead of their time, and wait until it comes. With delay, the first NUMBER of those do not wait, and with nodelay none does. Any others get 503. There can be several, and the longest wait counts. A page that `error_page`, `try_files`, or rewrite leads to does not count again, and an answer of return does not count at all. A client that shuts down its side while its request waits is taken for gone, and gets no answer.
+
+- **`limit_conn_zone KEY zone=NAME:SIZE`**\
+  In http: memory for the connections of clients, 131072 of them in a megabyte, and a quarter as much again for each worker, so that the connections of one that is killed no longer count. With the original they count until it starts again.
+
+- **`limit_conn NAME NUMBER`**\
+  How many connections may have a request at the same time, each of which counts from the end of its head to the end of the answer. Others get 503, and so does a client for which the memory has no room.
+
+- **`limit_req_status STATUS`**, **`limit_conn_status STATUS`**\
+  The answer for requests that are too many, of 400 to 599 (default 503), for example 429.
+
+- **`limit_req_log_level LEVEL`**, **`limit_conn_log_level LEVEL`**\
+  The level of the message about those: info, notice, warn, or error (the default). A request that waits has a message one level below, or at info where that is the level.
+
+- **`limit_req_dry_run on|off`**, **`limit_conn_dry_run on|off`**\
+  Count and log, but let every request go on, to try out a limit (default off).
+
 ### Who may
 
 - **`allow ADDRESS|NETWORK|unix:|all`**, **`deny ADDRESS|NETWORK|unix:|all`**\
@@ -393,6 +434,29 @@ The master reads all of these files at the start and at a reload, before its wor
 - **`ssl_early_data off`**, **`ssl_verify_client off`**, **`ssl_stapling_verify on|off`**\
   Are there for files that name them.
 
+## Http/2
+
+A client of [Http/2](#http2) asks for many things at once over one connection, and the answers take turns. Browsers use it only with [Https](#https), where client and server agree on it (ALPN). Without TLS, a client that begins with [Http/2](#http2) gets it, as curl `--http2-prior-knowledge` does, and an Upgrade field changes nothing. HTTP/1.1 stays there for everyone else.
+
+- **`http2 on|off`**\
+  Speak [Http/2](#http2) (default off). Clients choose it before they name a server, so that the server for unknown names decides for its address. A request over it for a server that has it off gets 421. In http and server, as the others here.
+
+- **`http2_max_concurrent_streams NUMBER`**\
+  The requests at a time that a connection may have (default 128), with those whose answers wait for the client to read. One more is refused, and the client can ask again.
+
+- **`http2_chunk_size SIZE`**\
+  How much of an answer goes out before another one has its turn (default 8k), also in location.
+
+- **`http2_body_preread_size SIZE`**\
+  How much of the body of a request a client may send ahead (default 64k).
+
+- **`http2_recv_buffer_size SIZE`**\
+  The buffer that each worker reads into, in http only. It never has less than 64k (the default).
+
+Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for a field and for all fields of a request, `client_header_timeout` for a request that has begun, `send_timeout` for a client that gives an answer no room, `keepalive_timeout` for a connection without requests, `keepalive_requests`, `keepalive_time`, `limit_rate` for each answer, and `limit_conn`, which counts each request. The client learns ahead of the last answer that a connection ends, and a reload lets the answers that have begun end.
+
+`http2_push`, `http2_push_preload`, and `http2_max_concurrent_pushes` bring a warning and nothing else, since browsers no longer take what they did not ask for. So do `http2_idle_timeout`, `http2_recv_timeout`, `http2_max_field_size`, `http2_max_header_size`, and `http2_max_requests`, whose places the settings above have.
+
 ## Logs
 
 - **`access_log FILE [FORMAT] [buffer=SIZE] [flush=TIME] [if=CONDITION]`**\
@@ -407,7 +471,7 @@ The master reads all of these files at the start and at a reload, before its wor
 
 `$request`, `$request_method`, `$server_protocol`, `$scheme`, `$host`, `$http_NAME`, `$cookie_NAME`, `$content_length`, `$content_type`, `$remote_user`, `$request_length`, `$request_id`, `$request_completion`, and `$request_time` are about the request.
 
-`$status`, `$body_bytes_sent`, `$bytes_sent`, `$sent_http_NAME`, `$sent_trailer_NAME`, `$gzip_ratio`, and `$limit_rate` are about the answer.
+`$status`, `$body_bytes_sent`, `$bytes_sent`, `$sent_http_NAME`, `$sent_trailer_NAME`, `$gzip_ratio`, and `$limit_rate` are about the answer. `$limit_req_status` and `$limit_conn_status` say what came of the limits: PASSED, DELAYED, REJECTED, `DELAYED_DRY_RUN`, or `REJECTED_DRY_RUN`.
 
 `$remote_addr`, `$binary_remote_addr`, `$remote_port`, `$proxy_add_x_forwarded_for`, `$server_addr`, `$server_port`, `$server_name`, `$connection`, `$connection_requests`, `$connection_time`, and `$pipe` are about the connection.
 
@@ -415,16 +479,17 @@ The master reads all of these files at the start and at a reload, before its wor
 
 `$https` is on for [Https](#https) and empty without it. `$ssl_protocol`, `$ssl_cipher`, `$ssl_ciphers`, `$ssl_curve`, `$ssl_curves`, `$ssl_server_name`, `$ssl_alpn_protocol`, `$ssl_session_id`, and `$ssl_session_reused` (r for a session that was taken up, or else a dot) are about its handshake. `$ssl_ciphers` and `$ssl_curves` have the first 512 that the client offers. `$ssl_client_verify` is NONE.
 
-The variables of HTTP/2, of certificates of clients, of the PROXY protocol, of upstream servers, and of saved bodies (`$http2`, `$ssl_client_*`, `$ssl_early_data`, `$proxy_protocol_*`, `$upstream_*`, and `$request_body`) are known and have no value, so that a `log_format` can have them.
+`$http2` is h2 for [Http/2](#http2) over TLS, h2c for [Http/2](#http2) without it, and empty for older versions.
+
+The variables of certificates of clients, of the PROXY protocol, of upstream servers, and of saved bodies (`$ssl_client_*`, `$ssl_early_data`, `$proxy_protocol_*`, `$upstream_*`, and `$request_body`) are known and have no value, so that a `log_format` can have them.
 
 ## Limits
 
 These are missing, and stop the start:
 
-- HTTP/2 and HTTP/3: http2, `http2_*`, http3, `http3_*`, `quic_*`, and the words http2, quic, and `proxy_protocol` of listen
+- HTTP/3, and some of [Http/2](#http2): http3, `http3_*`, `quic_*`, `http2_pool_size`, `http2_streams_index_size`, and the words quic and `proxy_protocol` of listen
 - certificates of clients, and more of TLS: `ssl_verify_client` except as off, `ssl_verify_depth`, `ssl_client_certificate`, `ssl_trusted_certificate`, `ssl_crl`, `ssl_ocsp`, `ssl_ocsp_cache`, `ssl_ocsp_responder`, `ssl_stapling_responder`, `ssl_early_data` except as off, `ssl_conf_command`, and variables, data:, engine:, and store: in `ssl_certificate` and `ssl_certificate_key`
 - proxying and everything that uses it: `proxy_*`, upstream, `fastcgi_*`, `uwsgi_*`, `scgi_*`, `grpc_*`, `memcached_*`, mirror, `auth_request`, and resolver
-- `limit_req`, `limit_conn`, and their zones
 - ssi, `sub_filter`, addition, dav, flv, mp4, slice, `secure_link`, geo, `split_clients`, userid, `valid_referers`, `random_index`, `stub_status`, `real_ip_*`, `image_filter`, xslt, and perl
 - gunzip and `gunzip_buffers`, `empty_gif`, and `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
 - the blocks mail and stream, and `load_module`
@@ -436,7 +501,9 @@ These are missing, and stop the start:
 
 TLS 1.1 and older versions are missing, and so are the suites with ARIA, Camellia, `CCM_8`, or PSK, those without a certificate, and those without encryption. LIST can have their names, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs `ssl_password_file`, since nothing asks for one. A certificate with a key below 2048 bits for RSA, or with a key that is not its own, is an error, also where the original takes the second.
 
-Of two certificates for ECDSA in one server, the original uses only the last. Here both count, as `ssl_certificate` says. A server with a certificate goes by its own `ssl_session_timeout`, where the original takes that of the server for unknown names, and by its own `ssl_session_tickets`, where the original gives no tickets with TLS 1.2 if either server has them off. A client that shuts down its half of the connection still gets the whole answer, where the original breaks it off.
+Of two certificates for ECDSA in one server, the original uses only the last. Here both count, as `ssl_certificate` says. A server with a certificate goes by its own `ssl_session_timeout`, where the original takes that of the server for unknown names, and by its own `ssl_session_tickets`, where the original gives no tickets with TLS 1.2 if either server has them off. A client that shuts down its half of the connection still gets the whole answer over HTTP/1.1 and older versions, where the original breaks it off. Over [Http/2](#http2) the answer breaks off here too.
+
+[Http/2](#http2) is stricter than the original's where a client breaks its rules: a frame for a stream that never began, `PUSH_PROMISE`, or a field of the request line behind the others is an error. Each field counts with 32 bytes more than it has against `large_client_header_buffers`. A client that sends more than about a thousand frames that ask for nothing, such as PING, SETTINGS, and empty DATA, or that cancels some 250 requests, ahead of any answers that make up for them, loses the connection. The ranks that a client gives its requests do not count, since the protocol has given them up (RFC 9113). An answer to [Http/2](#http2) goes through the memory of the worker, also with sendfile.
 
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_buffer_size`, `client_body_temp_path`, `client_body_in_single_buffer`, and `client_body_timeout`, because no body is kept; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
 

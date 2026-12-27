@@ -31,8 +31,8 @@ The batteries are:
 - `bytes-tar`: tar's selection, transform, and update options, then dd,
   truncate, strings, sum, head, tail, cat, tac, nl, cut, wc, and tee;
 - `web-server`: a site served by nginx, asked by curl and nc for pages, parts of
-  files, passwords, and things that are wrong, plain and over TLS, with a reload, a renewed
-  certificate, and new logs in between.
+  files, passwords, and things that are wrong, plain, over TLS, and over HTTP/2, with a reload, a
+  renewed certificate, and new logs in between.
 
 ## The script
 

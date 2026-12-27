@@ -8,6 +8,7 @@ mod conn;
 mod content;
 mod directives;
 mod lex;
+mod limits;
 mod listen;
 mod log;
 mod master;
@@ -186,7 +187,8 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
             let _ = writeln!(
                 std::io::stderr(),
                 "TLS SNI support enabled\n\
-                 configure arguments: --with-http_ssl_module --with-http_gzip_static_module"
+                 configure arguments: --with-http_ssl_module --with-http_v2_module \
+                 --with-http_gzip_static_module"
             );
         }
         if asked.help {

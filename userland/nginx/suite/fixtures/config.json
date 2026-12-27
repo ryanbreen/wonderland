@@ -249,7 +249,7 @@
       "path": "name-twice",
       "kind": "file",
       "mode": "0644",
-      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 18099; server_name a.test; }\n    server { listen 18099; server_name a.test; }\n}\n"
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 18099; server_name a.test; }\n    server { listen 18099; server_name a.test b.test b.test; }\n    server { listen 18099; }\n    server { listen 18099; server_name \"\"; }\n}\n"
     },
     {
       "path": "type-twice",
@@ -274,6 +274,18 @@
       "kind": "file",
       "mode": "0644",
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    log_format a '$status';\n    log_format a '$uri';\n}\n"
+    },
+    {
+      "path": "limit-zone-unknown",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    limit_conn_zone $binary_remote_addr zone=other:1m;\n    server {\n        listen 127.0.0.1:18099;\n        limit_conn clients 5;\n    }\n}\n"
+    },
+    {
+      "path": "http2-old",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    http2_max_requests 100;\n    server {\n        listen 127.0.0.1:18099 http2;\n        http2_push /style.css;\n    }\n}\n"
     },
     {
       "path": "unsupported-directive",
