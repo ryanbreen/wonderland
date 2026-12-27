@@ -232,7 +232,7 @@ fn the_head_of_a_class_is_strict() {
 fn errors_say_where() {
     assert_eq!(
         run("let x = 1;\nlet y = (x +;"),
-        "SyntaxError: expected an expression, but found ;\n    at test.js:2:13"
+        "SyntaxError: expected an expression, but found ';'\n    at test.js:2:13"
     );
     assert_eq!(
         run("function f(o) {\n  return o.a.b;\n}\nf({});"),
