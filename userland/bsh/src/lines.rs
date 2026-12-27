@@ -451,9 +451,10 @@ impl Shell {
                     match &**name {
                         "trap" => crate::traps::only_shows(&args),
                         "ulimit" => limits::only_shows(&args),
-                        _ => args
-                            .iter()
-                            .all(|word| word.starts_with(b"-") && word != b"--"),
+                        _ => {
+                            let option = |word: &&Bytes| word.starts_with(b"-") && *word != b"--";
+                            args.iter().skip_while(option).all(|word| word == b"--")
+                        }
                     }
                 }),
                 _ => false,
@@ -858,6 +859,9 @@ impl Shell {
                         if let Err(message) = umask::set(mode) {
                             return wrong(shown(&message));
                         }
+                        if has(b'S') {
+                            out = format!("{}\n", umask::symbolic(umask::current())).into();
+                        }
                     }
                     _ => return wrong("too many arguments".into()),
                 }
@@ -978,6 +982,9 @@ pub fn why_refused(refused: &Refused) -> String {
 /// The programs of a pipeline, with their words and files.
 pub fn stages(shell: &Shell, commands: Vec<Command>) -> Result<Vec<Stage>, String> {
     let mut out = Vec::new();
+    // A file must not lie at a number that another one gets, or that a copy names.
+    let mut all = commands.iter().flat_map(|command| &command.redirects);
+    let high = all.any(|own| own.fd > 2 || matches!(own.how, How::Same(from) if from > 2));
     for command in commands {
         let words = command
             .words
@@ -985,12 +992,15 @@ pub fn stages(shell: &Shell, commands: Vec<Command>) -> Result<Vec<Stage>, Strin
             .flat_map(|word| word.expand(shell))
             .collect();
         let mut stage = Stage::new(words);
-        // A file must not lie at a number that another one gets.
-        let high = command.redirects.iter().any(|own| own.fd > 2);
         for own in command.redirects {
             let mut names = own.to.expand(shell);
             let name = match (names.pop(), names.is_empty(), own.how) {
                 (_, _, How::Same(from)) => {
+                    // Before a file after it is opened, because that can empty it.
+                    if from > 2 && !stage.files.iter().any(|(fd, _)| *fd == from) {
+                        sys::duplicate_number(from)
+                            .map_err(|error| format!("{from}: {}", file_error(&error)))?;
+                    }
                     stage.files.push((own.fd, Opened::Same(from)));
                     continue;
                 }

@@ -10,3 +10,5 @@ ulimit -n32 | cat
 ulimit -z
 print(ulimit("-n"))
 umask | cat
+umask -- | cat
+umask -S 027

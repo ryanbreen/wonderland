@@ -591,7 +591,8 @@ pub fn install(shell: &Rc<Shell>, vm: &mut Vm) {
     console(shell, vm);
     if shell.interactive.get() {
         for name in vm.variable_names() {
-            if let Some(v) = vm.variable(&name).filter(|_| !before.contains(&name)) {
+            let v = vm.variable(&name).filter(|v| vm.is_callable(*v));
+            if let Some(v) = v.filter(|_| !before.contains(&name)) {
                 shell.given.borrow_mut().insert(name, vm.keep(v));
             }
         }

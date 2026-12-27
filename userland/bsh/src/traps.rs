@@ -34,6 +34,8 @@ struct Trap {
     action: Rc<Action>,
     /// How often the signal had come when somebody last looked.
     seen: u32,
+    /// The promise that its function gave, while the trap for CHLD goes on with it.
+    promise: Option<Handle>,
 }
 
 #[derive(Default)]
@@ -144,13 +146,17 @@ impl Shell {
                     Trap {
                         action: Rc::new(action),
                         seen: caught(number),
+                        promise: None,
                     },
                 ),
                 None => list.remove(&number),
             }
         };
-        if let Some(Action::Call(handle)) = old.and_then(|old| Rc::into_inner(old.action)) {
-            vm.release(handle);
+        if let Some(old) = old {
+            if let Some(Action::Call(handle)) = Rc::into_inner(old.action) {
+                vm.release(handle);
+            }
+            old.promise.into_iter().for_each(|own| vm.release(own));
         }
         if number == EXIT {
             for (own, _) in last.into_iter().filter(|(_, ignored)| !ignored) {
@@ -197,13 +203,28 @@ impl Shell {
         let running = self.traps.running.borrow();
         let mut due = list.iter().filter(|(own, trap)| {
             let does = !matches!(*trap.action, Action::Ignore);
-            does && caught(**own) != trap.seen && !running.contains(own)
+            let runs = running.contains(own) || trap.promise.is_some();
+            does && caught(**own) != trap.seen && !runs
         });
         due.next().map(|(own, _)| *own)
     }
 
+    /// See whether the promise that the trap for CHLD gave has settled. The programs that ended
+    /// until then are no news.
+    pub fn end_trap(&self, vm: &mut Vm) {
+        let mut list = self.traps.list.borrow_mut();
+        let Some(trap) = list.get_mut(&SIGCHLD) else {
+            return;
+        };
+        let settled = |own: &mut Handle| !vm.is_pending(vm.kept(own));
+        if let Some(own) = trap.promise.take_if(settled) {
+            vm.release(own);
+            trap.seen = caught(SIGCHLD);
+        }
+    }
     /// Run the traps of the signals that came. An error is one that ends a line or a script.
     pub fn run_traps(&self, vm: &mut Vm) -> Res<()> {
+        self.end_trap(vm);
         while let Some(number) = self.pending_trap() {
             let action = {
                 let mut list = self.traps.list.borrow_mut();
@@ -223,6 +244,8 @@ impl Shell {
                 // The programs that the action itself ran are no news, or it would never end.
                 if let Some(trap) = self.traps.list.borrow_mut().get_mut(&number) {
                     trap.seen = caught(number);
+                    let promise = result.as_ref().ok().filter(|v| vm.is_pending(**v));
+                    trap.promise = promise.map(|v| vm.keep(*v));
                 }
             }
             if let Err(error) = result {
@@ -232,13 +255,16 @@ impl Shell {
         }
         Ok(())
     }
-    fn run_action(&self, vm: &mut Vm, action: &Action, value: Value) -> Res<()> {
+    fn run_action(&self, vm: &mut Vm, action: &Action, value: Value) -> Res {
         match action {
-            Action::Ignore => Ok(()),
-            Action::Line(line) => self.run_line(vm, "trap", line).map(|_| ()),
+            Action::Ignore => Ok(Value::Undefined),
+            Action::Line(line) => {
+                let v = self.run_line(vm, "trap", line)?;
+                Ok(v.unwrap_or(Value::Undefined))
+            }
             Action::Call(handle) => {
                 let f = vm.kept(handle);
-                vm.call(f, Value::Undefined, &[value]).map(|_| ())
+                vm.call(f, Value::Undefined, &[value])
             }
         }
     }
@@ -255,7 +281,7 @@ impl Shell {
         self.interrupted.set(false);
         self.status.set(status);
         let result = self.run_action(vm, &action, status.into());
-        let result = result.and_then(|()| self.drive(vm, None));
+        let result = result.and_then(|_| self.drive(vm, None));
         let failed = result.as_ref().is_err_and(|error| *error != Value::Empty);
         self.conclude(vm, result.map(|()| None));
         match self.leaving.get() {

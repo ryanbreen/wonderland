@@ -139,6 +139,8 @@ runs, with all of its options.
 .TP
 .BR "umask \-p" ", " "umask \-S" ", " "umask \fImode\fP"
 Show the mask of new files as a command, or as what it allows, such as u=rwx,g=rx,o=rx, or set it.
+.B "umask \-S"
+with a mode sets the mask and shows it.
 A mode is octal, or symbolic as for
 .BR chmod (1).
 .TP
@@ -358,7 +360,10 @@ waits ends the wait, with 128 and the number of the signal, and the program goes
 and a command in front, the trap runs once the program is over. $? is the same after a trap as before.
 .PP
 While a trap runs, its own signal waits until it is over. A trap for CHLD runs when a program that the
-shell started ends or stops. The programs that end while that trap runs bring it no second time.
+shell started ends or stops. The programs that end while that trap runs bring it no second time. If
+its function gives a promise, as
+.B "() => exec(\(dqmake\(dq)"
+does, it runs until that settles. A program that it leaves in the background brings it again.
 .PP
 The trap for EXIT runs once: at the end, after
 .BR exit ,
@@ -372,7 +377,8 @@ Nothing can catch KILL and STOP. ILL, BUS, FPE, and SEGV are refused, because th
 the shell, and at the prompt so are TSTP, TTIN, and TTOU, which it needs for jobs. A signal that a
 script was started to ignore, as
 .BR nohup (1)
-does with HUP, stays ignored. There is no ERR, DEBUG, or RETURN.
+does with HUP, stays ignored. There is no ERR, DEBUG, or RETURN, and no real-time signal, such as RTMIN, SIGRTMIN+1,
+or 34. bash takes all of these.
 .SH THE PROMPT
 The prompt is
 .B bsh
@@ -591,11 +597,43 @@ A redirection of a command of the shell from or to a FIFO, such as
 .BR "pwd > fifo" ,
 makes the shell itself wait until another program opens it.
 .PP
-The commands
-.B bind
+A file for the output of a program is emptied only if every redirection before it worked. The file
+that the option
+.B stderr
+names for a whole pipeline is an exception: the shell empties it first.
+.PP
+These commands of bash are not there:
+.BR type ,
+.B command
+(also
+.BR "command \-v" ),
+.BR read ,
+.BR dirs ,
+.BR disown ,
+.BR bind ,
 and
 .B complete
-of bash are not there, and neither is the key that opens the line in an editor. Tab completes no
+give \(dqcommand not found\(dq, and
+.BR set ,
+.BR eval ,
+.B exec
+with a command, and
+.B pushd
+give an error of JavaScript. Use
+.B which(\(dqname\(dq)
+to see where a program is.
+.PP
+What only bash has beyond sh is missing too. A here-string
+.RB ( "cat <<< word" )
+and process substitution
+.RB ( "diff <(a) <(b)" )
+give a syntax error of /bin/sh, and
+.B "[[ a = a ]]"
+gives one of JavaScript. Write
+.B "bash \-c"
+for such a line.
+.PP
+There is no key that opens the line in an editor. Tab completes no
 options and no arguments that only one command knows. A ! brings nothing back in the later lines of a
 command, or in several lines that you paste.
 .PP

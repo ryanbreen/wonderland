@@ -9,7 +9,6 @@ use bu_jobs::{exit_status, path::Found, Job, State};
 use bu_js::{Handle, Value, Vm};
 use bu_sys::{
     check_access,
-    errno::EBADF,
     screen::poll_input,
     shell::{self as sys, Fork},
     signal::{
@@ -254,9 +253,10 @@ impl Shell {
         let failed = |error: io::Error| format!("cannot start a program: {}", file_error(&error));
         self.flush();
         let mut feed = None;
-        // What one program opens stays in order. Several do not wait for each other.
+        // What one program opens stays in order. Several do not wait for each other, and share the
+        // file for their errors, so the shell opens that.
         let single = order.stages.len() == 1;
-        let mut later = single && order.stages[0].opens_later();
+        let later = order.stages.first().is_some_and(Stage::opens_later);
         let mut input = match order.input {
             From::Same => None,
             From::Null => Some(Opened::File(open_input(b"/dev/null").map_err(failed)?)),
@@ -273,7 +273,8 @@ impl Shell {
                 Some(Opened::File(read.into()))
             }
         };
-        later |= single && input.as_ref().is_some_and(Opened::is_later);
+        let mut later = order.stages.last().is_some_and(Stage::opens_later)
+            || single && input.as_ref().is_some_and(Opened::is_later);
         let mut pipes = [None, None];
         let mut takes = |to: &To, which: usize, later: bool| -> Result<Option<Opened>, String> {
             Ok(Some(match to {
@@ -293,7 +294,7 @@ impl Shell {
             }))
         };
         let mut output = takes(&order.output, 0, later)?;
-        later |= single && output.as_ref().is_some_and(Opened::is_later);
+        later = single && (later || output.as_ref().is_some_and(Opened::is_later));
         let errors = takes(&order.errors, 1, later)?;
         let variables = order
             .variables
@@ -481,9 +482,9 @@ impl Shell {
                 }
                 Opened::Same(of) => {
                     let known = places.iter().rev().find(|(own, _)| own == of);
-                    let first = || old.get(*of as usize).map(|own| own.as_raw_fd());
-                    let from = known.map(|(_, from)| *from).or_else(first);
-                    from.ok_or_else(|| io::Error::from_raw_os_error(EBADF))?
+                    // Whether a higher one is open was seen when the line was read.
+                    let first = || old.get(*of as usize).map_or(*of, |own| own.as_raw_fd());
+                    known.map_or_else(first, |(_, from)| *from)
                 }
             };
             places.push((*fd, from));

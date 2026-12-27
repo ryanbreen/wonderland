@@ -117,6 +117,7 @@ impl Shell {
     pub fn turn(&self, vm: &mut Vm) -> Res<bool> {
         self.run_traps(vm)?;
         vm.run_jobs()?;
+        self.end_trap(vm);
         let runs = self.runs.borrow().clone();
         let mut news = false;
         for run in runs.iter().filter(|run| run.is_done()) {

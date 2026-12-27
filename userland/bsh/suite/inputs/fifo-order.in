@@ -5,3 +5,8 @@ wait; cat work/way
 cat < way > report &
 cat report
 echo new > way; wait; cat report
+cat < way 2>&9 > report
+cat < report 2>&9 > work/way; cat report work/way
+cat /dev/null > way &
+print(pipe("echo middle", "sh -c 'cat <&3; cat' 3<way 4<missing", { stdout: "report", stderr: "ignore" }).exitCode)
+wait; cat report

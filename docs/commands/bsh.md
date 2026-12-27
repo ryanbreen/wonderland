@@ -141,7 +141,7 @@ The commands of the shell are `alias`, `bg`, `cd`, `exit`, `export`, `fg`, `hist
   Choose the signal for a job. Without a job in the line, [kill(1)](kill.md) runs, with all of its options.
 
 - **`umask -p`**, **`umask -S`**, **`umask mode`**\
-  Show the mask of new files as a command, or as what it allows, such as `u=rwx,g=rx,o=rx`, or set it. A mode is octal, or symbolic as for [chmod(1)](chmod.md).
+  Show the mask of new files as a command, or as what it allows, such as `u=rwx,g=rx,o=rx`, or set it. `umask -S` with a mode sets the mask and shows it. A mode is octal, or symbolic as for [chmod(1)](chmod.md).
 
 - **`ulimit -a`**, **`ulimit [-HS] [-letter] [limit]`**\
   Show or set the limits of the shell and of what it starts. `-a` shows all of them, each with its letter and its unit. `-S` and `-H` choose the soft and the hard limit. A new limit is for both without one of them. A limit is a number, unlimited, soft, or hard. Without a letter it is `-f`, the size of files.
@@ -272,11 +272,11 @@ A function gets the name of the signal, such as "SIGINT", and one for EXIT gets 
 
 A trap runs between two lines or commands, when the script waits for a program or a timer, and while you type. JavaScript that computes for long is not interrupted. A signal that comes while `wait` waits ends the wait, with 128 and the number of the signal, and the program goes on. For `exec`, `run`, and a command in front, the trap runs once the program is over. `$?` is the same after a trap as before.
 
-While a trap runs, its own signal waits until it is over. A trap for CHLD runs when a program that the shell started ends or stops. The programs that end while that trap runs bring it no second time.
+While a trap runs, its own signal waits until it is over. A trap for CHLD runs when a program that the shell started ends or stops. The programs that end while that trap runs bring it no second time. If its function gives a promise, as `() => exec("make")` does, it runs until that settles. A program that it leaves in the background brings it again.
 
 The trap for EXIT runs once: at the end, after `exit`, after an error, and if HUP, TERM, or `Ctrl-C` ends the shell. The status is then 128 and the number of that signal. The timers, the promises of exec, and the callbacks that the script left are gone by then. An `exit` in it changes the status, except that a signal still ends the shell as that signal. A trap for INT in a script lets it go on after `Ctrl-C`.
 
-Nothing can catch KILL and STOP. ILL, BUS, FPE, and SEGV are refused, because they tell of an error in the shell, and at the prompt so are TSTP, TTIN, and TTOU, which it needs for jobs. A signal that a script was started to ignore, as [nohup(1)](nohup.md) does with HUP, stays ignored. There is no ERR, DEBUG, or RETURN.
+Nothing can catch KILL and STOP. ILL, BUS, FPE, and SEGV are refused, because they tell of an error in the shell, and at the prompt so are TSTP, TTIN, and TTOU, which it needs for jobs. A signal that a script was started to ignore, as [nohup(1)](nohup.md) does with HUP, stays ignored. There is no ERR, DEBUG, or RETURN, and no real-time signal, such as RTMIN, SIGRTMIN+1, or 34. bash takes all of these.
 
 ## The prompt
 
@@ -370,7 +370,13 @@ The commands of the shell cannot run in the background. In a pipeline, only `ali
 
 A redirection of a command of the shell from or to a FIFO, such as `pwd > fifo`, makes the shell itself wait until another program opens it.
 
-The commands `bind` and `complete` of bash are not there, and neither is the key that opens the line in an editor. Tab completes no options and no arguments that only one command knows. A ! brings nothing back in the later lines of a command, or in several lines that you paste.
+A file for the output of a program is emptied only if every redirection before it worked. The file that the option `stderr` names for a whole pipeline is an exception: the shell empties it first.
+
+These commands of bash are not there: `type`, `command` (also `command -v`), `read`, `dirs`, `disown`, `bind`, and `complete` give "command not found", and `set`, `eval`, `exec` with a command, and `pushd` give an error of JavaScript. Use `which("name")` to see where a program is.
+
+What only bash has beyond sh is missing too. A here-string (`cat <<< word`) and process substitution (`diff <(a) <(b)`) give a syntax error of `/bin/sh`, and `[[ a = a ]]` gives one of JavaScript. Write `bash -c` for such a line.
+
+There is no key that opens the line in an editor. Tab completes no options and no arguments that only one command knows. A ! brings nothing back in the later lines of a command, or in several lines that you paste.
 
 `/etc/profile` and `~/.profile` are not read, because they are written for sh.
 

@@ -5,4 +5,5 @@ EXIT,SIGINT,SIGUSR1
 trap: SIGKILL: nothing can catch it
 1
 child
+ended
 end 3
