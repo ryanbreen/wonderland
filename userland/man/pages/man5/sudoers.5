@@ -134,7 +134,7 @@ Start commands with a fresh environment. On by default. Off, sudo removes only t
 The variables that a fresh environment keeps from the caller. An asterisk matches any characters. The default is COLORS, DISPLAY, DPKG_COLORS, HOSTNAME, KRB5CCNAME, LS_COLORS, PATH, PS1, PS2, XAUTHORITY, XAUTHORIZATION, and XDG_CURRENT_DESKTOP. It keeps those of env_check as well. A value that could direct a program to a file of the caller's choice is dropped from the language, terminal, and time zone variables.
 .TP
 .B env_file, restricted_env_file
-A file of variables, one NAME=VALUE on each line, with export in front or without, and with one pair of quotation marks around the value or without. A number sign starts a comment. The command gets each one that it does not have yet. Those of restricted_env_file have to pass env_keep or env_check as the caller's do. The file has to belong to root and must not be writable by others, or sudo says so and goes on without it. The original takes any file. None by default.
+A file of variables, one NAME=VALUE on each line, with export in front or without, and with one pair of quotation marks around the value or without. A number sign starts a comment. The command gets each one that it does not have yet. It always has a TERM: the caller's, or unknown. Those of restricted_env_file have to pass env_keep or env_check as the caller's do. The file has to belong to root and must not be writable by others, or sudo says so and goes on without it. The original takes any file. None by default.
 .TP
 .B env_check
 Variables that sudo removes when their value has a percent sign or a slash. Otherwise a fresh environment keeps them, as those of env_keep. The default is COLORTERM, LANG, LANGUAGE, LC_*, LINGUAS, TERM, and TZ. TZ has checks of its own. A function that a shell has put into the environment stays out, where the original lets one through that env_check names.
@@ -176,7 +176,7 @@ Start a shell, as \-s does, when sudo has no command. It can be for a target, a 
 Refuse a target whose login shell is not in /etc/shells. Off by default.
 .TP
 .B fqdn
-Use the full name of this machine, which is the first name on its line in /etc/hosts. On by default. Off, or without such a line, the name is the one that hostname(1) shows. The original asks the name servers too. If /etc/hosts does not have the machine, sudo asks them only whether they know its name, says when they do not, and goes on. HOSTS says what becomes of a rule that needs a full name that is not known. With this setting off, the short name is all there is, and names with a period then match nothing, as in the original.
+Use the full name of this machine, which is the first name on its line in /etc/hosts. On by default. Off, or without such a line, the name is the one that hostname(1) shows. The original asks the name servers too. If /etc/hosts does not have the machine, sudo asks them only whether they know its name, says when they do not, to syslogd(8) and by mail too, and goes on. HOSTS says what becomes of a rule that needs a full name that is not known. With this setting off, the short name is all there is, and names with a period then match nothing, as in the original.
 .TP
 .B case_insensitive_user, case_insensitive_group
 Take no account of the case of ASCII letters in the names of users, and of groups. On by default.
@@ -284,7 +284,7 @@ The length at which a message to syslogd is split into several. 0 does not split
 Put the process ID in these messages. Off by default.
 .TP
 .B log_allowed, log_denied
-Send a message to syslogd, and write a record to the log file, about calls that are allowed, and about those that are refused. On by default. The authentication log has all of them in any case.
+Send a message to syslogd, and write a record to the log file, about calls that are allowed, and about those that are refused. On by default. RECORDS in sudo(8) has the exceptions. The authentication log has all of them in any case.
 .TP
 .B log_exit_status
 Record how a command ended too, to syslogd and in the log file, as SIGNAL and EXIT. Off by default.
@@ -320,7 +320,7 @@ Whom the mail is to, root by default, and whom it is from, the caller by default
 The subject. %h is the first part of the host name, %u is the caller, and %% is a percent sign. The default is *** SECURITY information for %h ***.
 .TP
 .B logfile
-A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command as the caller named it. sudo creates it with mode 0600. If it cannot be written, sudo says so, and ignore_logfile_errors says whether it goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, as a semicolon does in the reason of a refusal, so nothing that a caller types looks like another field or record. None by default.
+A file for a second record of each command, and of each that sudo refuses, with the time, the caller, the directory, the target, and the command as the caller or the rule names it, as RECORDS in sudo(8) says. sudo creates it with mode 0600. If it cannot be written, sudo says so, and ignore_logfile_errors says whether it goes on. The first record is that in the authentication log, which no setting turns off. White space in a word is put in quotes, and a control character becomes # and three octal digits, as a semicolon does in the reason of a refusal, so nothing that a caller types looks like another field or record. None by default.
 .TP
 .B ignore_logfile_errors
 Run commands although the log file cannot be written. On by default.
@@ -406,7 +406,7 @@ These things are safer here than in the original. sudo refuses to put a log wher
 .SH INCLUDES
 @include PATH reads another file at this point. @includedir PATH reads the files of a directory in byte order, except those with a period in the name or a tilde at its end. #include and #includedir mean the same. A relative path starts at the directory of the including file, and %h is the host name up to its first period. Includes can nest 128 deep. A missing directory is not an error. A missing file is one, and sudo names it and goes on.
 .SH MISTAKES
-sudo names each mistake with its file, line, and column at every call, until it is repaired, and goes on without the line that has it. In a Defaults entry whose form is right, only the setting with a wrong name or value is left out. For visudo every mistake is an error.
+sudo names each mistake with its file, line, and column at every call but one with only \-k, \-K, or \-V, until it is repaired, and goes on without the line that has it. In a Defaults entry whose form is right, only the setting with a wrong name or value is left out. For visudo every mistake is an error.
 .PP
 A line that is left out must not let anybody do more than its author meant. So sudo refuses everyone, root too, when a mistake is one of these:
 .IP \(bu 2

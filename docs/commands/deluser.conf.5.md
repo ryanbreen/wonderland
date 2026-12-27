@@ -48,7 +48,7 @@ A setting with 0, no, false, or off, or empty, is off. An option of the command 
 - **`NO_DEL_PATHS`**\
   Patterns, with blanks between them. deluser asks them about each file and directory just before it would remove it, whatever option or setting led there. It stays if any path that leads to it matches: its own path, the path that the account has for the home or the mail, what that path becomes with each link on the way, and a path of the pattern itself that goes through a link. A directory that is mounted in several places has all of these paths. They start below the DIR of `--root`. With `^/home/ann/keep$` and `/home` as a link to /data, /data/ann/keep stays.
 
-  With a directory, all that is in it stays, and so does each directory above it. If the file has the setting, that includes the home, the mail, and the crontab of the user: with `^/var$` there, the mail and the crontab stay. deluser says what stays, and the exit status is 0. If a pattern takes too long, so that nobody can tell whether it matches, the file stays with the exit status 82.
+  With a directory, all that is in it stays, and so does each directory above it. If the file has the setting, that includes the home, the mail, and the crontab of the user: with `^/var$` there, the mail and the crontab stay. With ^/\$, everything stays. deluser says what stays, and the exit status is 0. If a pattern takes too long, so that nobody can tell whether it matches, the file stays with the exit status 82.
 
   Debian's file shows patterns such as `^/etc\$`, which would protect only a name that ends in a dollar sign. Here each also stands for the pattern without the backslash.
 

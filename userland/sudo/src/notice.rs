@@ -109,6 +109,13 @@ impl Call<'_> {
         (mailed || self.mailed(matter)) && self.mail(&text)
     }
 
+    /// Say something about this machine that its administrator should know too.
+    pub fn warn(&self, text: &[u8]) {
+        say(&[text]);
+        self.syslog(false, text);
+        self.mail(&[b"problem parsing sudoers\n", text].concat());
+    }
+
     fn syslog(&self, good: bool, text: &[u8]) {
         let settings = &self.defaults;
         let priority = if good {

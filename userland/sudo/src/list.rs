@@ -302,8 +302,7 @@ pub fn rules(
             short(&spec, usual, &mut rest);
         }
     }
-    out.extend(fold(rest, width, 8));
-    out.extend(entries);
+    out.extend(fold([rest, entries].concat(), width, 8));
     out
 }
 
@@ -439,4 +438,7 @@ fn a_listing_fits_the_terminal() {
     let path = format!("    path={}, tty\n", "x".repeat(40));
     assert_eq!(shown(&path, 30, 4), format!("   \n    path={},\n    tty\n", "x".repeat(40)));
     assert_eq!(shown(&path, 24, 4), path);
+    // A tab in front of a command of -ll counts as one column.
+    let rule = "\tsudoedit /etc/one /etc/two /etc/three\n";
+    assert_eq!(shown(rule, 29, 8), rule.replace(" /etc/three", "\n        /etc/three"));
 }

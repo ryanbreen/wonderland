@@ -24,7 +24,7 @@ mod wait;
 
 use bu_accounts::{self as accounts, parse, parse::PasswordAge, Account, Database};
 use bu_login::{
-    input::{self, Held, Input, Stop},
+    input::{self, Held, Input, Modes, Stop},
     job,
     launch::{self, Limits, Session, Start},
     session::{self, LoginDefs, Secret},
@@ -39,6 +39,8 @@ use bu_sys::{
     handlers::caught,
     shell::{self, Fork},
     signal::{Sigaction, SIGHUP, SIGINT, SIGPIPE, SIGQUIT, SIGTERM, SIGTSTP},
+    terminal::{lflag, TCSADRAIN},
+    Termios,
 };
 use askpass::Helper;
 use notice::Matter;
@@ -132,7 +134,13 @@ fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
     }
     match request.mode {
         Mode::Help => return diag.report_help(help, 0),
-        Mode::Version => return diag.report_version(env!("CARGO_PKG_VERSION"), 0),
+        Mode::Version => {
+            let status = diag.report_version(env!("CARGO_PKG_VERSION"), 0);
+            if !cfg!(target_os = "macos") && bu_sys::user_ids().1 == 0 {
+                idle(&request, &launch::raise_limits());
+            }
+            return status;
+        }
         _ => {}
     }
     if cfg!(target_os = "macos") {
@@ -511,6 +519,25 @@ struct Call<'a> {
     command: Vec<u8>,
 }
 
+/// What -k, -K, and -V have to say about this host, as the original does. They need no
+/// policy, so they do not fail for want of a good one.
+fn idle(request: &Request, limits: &Limits) {
+    let Ok(db) = Database::read_for_login(root()) else {
+        return;
+    };
+    let Some(account) = session::account_by_uid(root(), session::real_uid()) else {
+        return;
+    };
+    let mut call = Call::new(request, limits, 0, Known::new(&db, account));
+    let Ok(policy) = bu_sudoers::installed(root(), &call.host) else {
+        return;
+    };
+    call.policy = policy;
+    if call.policy.find_networks().is_ok() {
+        call.find_host();
+    }
+}
+
 fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
     // The policy decides whether a call without a command starts a shell.
     let shell = Request {
@@ -525,41 +552,20 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
             bu_diag::file_error(&e).as_bytes(),
         ])
     };
-    match request.mode {
-        Mode::Remove => return stamp::forget_all(uid).map(|()| 0).map_err(failed),
-        Mode::Reset => return stamp::forget(uid).map(|()| 0).map_err(failed),
-        _ => {}
+    let forgotten = match request.mode {
+        Mode::Remove => Some(stamp::forget_all(uid)),
+        Mode::Reset => Some(stamp::forget(uid)),
+        _ => None,
+    };
+    if let Some(done) = forgotten {
+        idle(request, limits);
+        return done.map(|()| 0).map_err(failed);
     }
     let db = Database::read_for_login(root()).map_err(|why| fail(&[why.as_bytes()]))?;
     let caller = session::account_by_uid(root(), uid)
         .map(|account| Known::new(&db, account))
         .ok_or_else(|| fail(&[b"you do not exist in the passwd database"]))?;
-    let host = bu_sys::system_fields().map_or_else(
-        |_| b"localhost".to_vec(),
-        |fields| fields[1].as_bytes().to_vec(),
-    );
-    let words: Vec<_> = request.command.iter().map(|word| word.as_bytes()).collect();
-    let mut call = Call {
-        request,
-        limits,
-        mask: umask,
-        policy: Policy::default(),
-        defaults: Defaults::default(),
-        command: words.join(&b' '),
-        target: request
-            .user
-            .as_deref()
-            .map_or("root".into(), |user| user.to_string_lossy().into_owned()),
-        tty: session::stdin_terminal(),
-        defs: LoginDefs::read(root()),
-        asked: caller.account.clone(),
-        stamp: None,
-        event: None,
-        verdict: None,
-        unlogged: Cell::new(false),
-        caller,
-        host,
-    };
+    let mut call = Call::new(request, limits, umask, caller);
     call.policy = bu_sudoers::installed(root(), &call.host).map_err(|(files, errors)| {
         report(&errors, &files);
         call.refuse("policy", &[b"no valid sudoers sources found, quitting"])
@@ -571,17 +577,7 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
         return Err(call.refuse("policy", &[b"network interfaces: ", why.as_bytes()]));
     }
     call.policy.read_netgroups(root(), Some(&call.caller.person));
-    let general = call.policy.defaults(None);
-    if general.fqdn {
-        let hosts = fs::read(root().join("etc/hosts")).unwrap_or_default();
-        if let Some(name) = full_name(&hosts, &call.host) {
-            call.policy.host.clone_from(&name);
-            call.host = name;
-        } else if let Some(why) = unresolved(&call.host) {
-            say(&[b"unable to resolve host ", &call.host, b": ", why.as_bytes()]);
-        }
-        call.policy.unnamed = !call.host.contains(&b'.');
-    }
+    let general = call.find_host();
     if let Some(host) = &request.host {
         // -l shows what the rules say on that host.
         call.policy.host = host.as_bytes().to_vec();
@@ -616,6 +612,53 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
     }
 }
 
+impl<'a> Call<'a> {
+    /// The call before anything is known of the policy.
+    fn new(request: &'a Request, limits: &'a Limits, umask: u32, caller: Known) -> Self {
+        let host = bu_sys::system_fields().map_or_else(
+            |_| b"localhost".to_vec(),
+            |fields| fields[1].as_bytes().to_vec(),
+        );
+        let words: Vec<_> = request.command.iter().map(|word| word.as_bytes()).collect();
+        Self {
+            request,
+            limits,
+            mask: umask,
+            policy: Policy::default(),
+            defaults: Defaults::default(),
+            command: words.join(&b' '),
+            target: request
+                .user
+                .as_deref()
+                .map_or("root".into(), |user| user.to_string_lossy().into_owned()),
+            tty: session::stdin_terminal(),
+            defs: LoginDefs::read(root()),
+            asked: caller.account.clone(),
+            stamp: None,
+            event: None,
+            verdict: None,
+            unlogged: Cell::new(false),
+            caller,
+            host,
+        }
+    }
+    /// Find the full name of this host, if `fqdn` is on. The answer is the settings for all.
+    fn find_host(&mut self) -> Defaults {
+        let general = self.policy.defaults(None);
+        if general.fqdn {
+            let hosts = fs::read(root().join("etc/hosts")).unwrap_or_default();
+            if let Some(name) = full_name(&hosts, &self.host) {
+                self.policy.host.clone_from(&name);
+                self.host = name;
+            } else if let Some(why) = unresolved(&self.host) {
+                self.defaults = general.clone();
+                self.warn(&[b"unable to resolve host ", &self.host[..], b": ", why.as_bytes()].concat());
+            }
+            self.policy.unnamed = !self.host.contains(&b'.');
+        }
+        general
+    }
+}
 impl Call<'_> {
     fn log(&self, refused: Option<&str>) -> accounts::Result<()> {
         accounts::log(
@@ -1221,7 +1264,8 @@ impl Call<'_> {
             }
         }
         let permit = self.permit(db, &target, group.as_ref(), task, None)?;
-        // The auth log names the file that runs, and the others the one that was asked for.
+        // The auth log names the file that runs, and the others the one that was asked for or
+        // that the rule names.
         let command = [&[path.clone().into()], &choice.words.args[..]].concat();
         self.command = command.join(OsStr::new(" ")).into_encoded_bytes();
         // A login shell knows itself by its name, but Bash with -c only by this option. The
@@ -1238,6 +1282,11 @@ impl Call<'_> {
         let directory = self.directory(db, &target.account, &permit, named)?;
         if let (Some(event), Some(directory)) = (&mut self.event, &directory) {
             event.dir = directory.as_bytes().to_vec();
+            // A relative path is one from the caller's directory, and would name another file.
+            let relative = |word: &&mut OsString| Path::new(word).is_relative();
+            if let Some(word) = event.command.first_mut().filter(relative) {
+                *word = path.clone().into();
+            }
         }
         let Words {
             mut args, arg0, shell, ..
@@ -1497,6 +1546,11 @@ impl Call<'_> {
         let found = found.map_err(|e| self.unanswered(e))?;
         if let Some((rule, _)) = &found {
             rule.mail(&mut self.defaults);
+            // As in the original, the records have the rule's own path for the file.
+            let word = self.event.as_mut().and_then(|event| event.command.first_mut());
+            if let (Some(word), Some(path), None) = (word, &rule.path, absent) {
+                *word = OsString::from_vec(path.clone());
+            }
         }
         // A rule that forbids the command also says whether that takes a password.
         let asks = found
@@ -1802,11 +1856,19 @@ impl Call<'_> {
             }
             let input = input.stopped_by(SIGTSTP);
             Ok(if terminal.is_none() {
+                // At a terminal the password would show. What is typed already counts, as in
+                // the original.
+                let hide = |t: &mut Termios| t.c_lflag &= !(lflag::ECHO | lflag::ECHONL);
+                let hidden = bu_sys::isatty(fd).then(|| Modes::change(fd, TCSADRAIN, hide));
+                let hidden = match hidden.transpose() {
+                    Ok(hidden) => hidden,
+                    Err(stop) => return Ok(Err(stop)),
+                };
                 // -B rings a terminal only.
                 let prompt = prompt.strip_prefix(b"\x07").unwrap_or(prompt);
                 let _ = io::stderr().lock().write_all(prompt);
                 let answer = input.secret_line();
-                if matches!(answer, Err(Stop::End)) {
+                if hidden.is_some() || matches!(answer, Err(Stop::End)) {
                     let _ = io::stderr().lock().write_all(b"\n");
                 }
                 answer
