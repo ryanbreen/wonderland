@@ -71,6 +71,11 @@ pub trait Host {
     fn quote(&mut self, text: &[u8], _quote: Option<u8>, _starts: bool) -> Vec<u8> {
         text.to_vec()
     }
+    /// Whether braces stand for several names in the word that the last
+    /// matches are for.
+    fn has_braces(&self) -> bool {
+        true
+    }
     /// Whether a name has characters that a word can have only in quotes.
     fn needs_quotes(&mut self, _name: &[u8]) -> bool {
         false

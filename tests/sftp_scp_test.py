@@ -585,11 +585,31 @@ class Copies(unittest.TestCase):
         for name in ("report", "report2026.csv"):
             Path("there", name).write_text(name)
         # The terminal cannot mark what comes while a command runs.
-        for keys in (Paste(b"get report\t2026.csv\rversion\r"), b"pwd\rget report\t2026.csv\rversion\r"):
+        for keys in (
+            Paste(b"get report\t2026.csv\rversion\r"),
+            b"pwd\rget report\t2026.csv\rversion\r",
+            # The second of two pastes is there before its prompt.
+            b"\x1b[200~pwd\x1b[201~\r\x1b[200~get report\t2026.csv\x1b[201~\rversion\r",
+        ):
             Path("report2026.csv").write_text("mine\n")
             Path("2026.csv").unlink(missing_ok=True)
             self.typed((keys, b"SFTP protocol version 3\r\n"))
             self.assertEqual([Path(name).read_text() for name in ("2026.csv", "report2026.csv")], ["report", "mine\n"])
+
+    def test_a_name_with_a_newline_is_no_command(self):
+        Path("there/notes").write_text("theirs\n")
+        for folder in ("there", "."):
+            Path(folder, "report\nget notes\n").touch()
+        for keys in (b'get "rep\t', b"get rep\t", b'get "rep\x1b*', b"ls rep\x1b{", b"put 'rep\t", b"lls 'rep\t"):
+            Path("notes").write_text("mine\n")
+            self.typed((keys + b"\x15version\r", b"SFTP protocol version 3\r\n"))
+            self.assertEqual(Path("notes").read_text(), "mine\n", keys)
+
+    def test_a_key_writes_braces_only_in_ls(self):
+        for name in ("report1", "report2"):
+            Path("there", name).write_text(name)
+        self.typed((b"ls -1 rep\x1b{\r", b"report1\r\nreport2\r\n"), (b"get report\x1b{1\r", b"\r\n"))
+        self.assertEqual(Path("report1").read_text(), "report1")
 
     def test_the_interrupt_key_ends_a_folder_without_an_end(self):
         words = [binary / "sftp", "-D", self.bad("names")]

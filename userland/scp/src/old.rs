@@ -87,12 +87,11 @@ impl Names {
 /// paths of both kinds, or for too many.
 pub fn begins_here(word: &[u8]) -> Option<bool> {
     let word = word.trim_ascii_start();
-    let plain = matches!(word.first(), Some(b'\'' | b'\\'));
     let here = |path: &Text| {
         let start = path.bytes().split(|b| *b == b'/').next();
         match start.and_then(|start| start.first()) {
             None => false,
-            Some(b'$' | b'`') => plain,
+            Some(b'$' | b'`') => path.is_quoted(0),
             // No user has a colon in the name.
             Some(b'~') => path.is_quoted(0) || start.is_some_and(|start| start.contains(&b':')),
             Some(_) => true,
@@ -125,6 +124,8 @@ pub fn unquoted(word: &[u8]) -> Text {
                 let next = bytes.next_if(|next| b"\\\"$`".contains(next));
                 text.push(next.unwrap_or(byte), QUOTED);
             }
+            // These keep their meaning there.
+            (Some(b'"'), b'$' | b'`') => text.push(byte, 0),
             (quote, byte) => text.push(byte, if quote.is_some() { QUOTED } else { 0 }),
         }
     }
@@ -592,7 +593,20 @@ fn a_server_gives_only_names_that_were_asked_for() {
 #[test]
 fn a_word_tells_whether_its_paths_begin_in_the_current_folder() {
     for word in [
-        "a", "-a", "'-a'", "a:b", "*", "[ab]:c", "'~'", "'$a'", "\\$a", "~:a", "{a,b:c}", ".",
+        "a",
+        "-a",
+        "'-a'",
+        "a:b",
+        "*",
+        "[ab]:c",
+        "'~'",
+        "'$a'",
+        "\\$a",
+        "\"\\$a\"",
+        "{a,\\$b}.c",
+        "~:a",
+        "{a,b:c}",
+        ".",
     ] {
         assert_eq!(begins_here(word.as_bytes()), Some(true), "{word}");
     }
@@ -610,7 +624,14 @@ fn a_word_tells_whether_its_paths_begin_in_the_current_folder() {
     ] {
         assert_eq!(begins_here(word.as_bytes()), Some(false), "{word}");
     }
-    for word in ["{/a,b}", "{/a,b:c}", "{~,b:c}", "{$a,$b}:c", "{,a:b}"] {
+    for word in [
+        "{/a,b}",
+        "{/a,b:c}",
+        "{~,b:c}",
+        "{$a,$b}:c",
+        "{\\$a,$b}",
+        "{,a:b}",
+    ] {
         assert_eq!(begins_here(word.as_bytes()), None, "{word}");
     }
 }

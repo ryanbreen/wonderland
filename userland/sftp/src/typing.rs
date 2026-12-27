@@ -17,7 +17,7 @@ use bu_prompt::{
 use bu_sftp::{paths, stop};
 use bu_sys::{screen::DISABLED, terminal::cc, terminal_attributes};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, VecDeque},
     env,
     io::{self, Write},
     os::{fd::AsFd, unix::ffi::OsStringExt},
@@ -42,8 +42,30 @@ impl Output for Screenful {
 pub struct Typing {
     editor: Editor,
     history: History,
-    /// The lines of a paste that have not run yet, and its last one if that had no end.
-    rest: Vec<u8>,
+    /// What came with the interrupt key, and no one has looked at yet.
+    ahead: VecDeque<u8>,
+}
+/// Give the editor a byte that came. A paste goes there once all of it is here, and each of its
+/// lines is a command of its own, as if it was typed. No other newline ends a line: in a name, it
+/// would be text.
+fn take(editor: &mut Editor, paste: &mut Vec<u8>, byte: u8, marks: bool) {
+    // The terminal makes a newline of Enter.
+    let byte = if byte == b'\n' { b'\r' } else { byte };
+    if editor.is_pasting() {
+        paste.push(byte);
+        if paste.ends_with(PASTE_END) {
+            let paste = std::mem::take(paste);
+            let lines: Vec<&[u8]> = paste.split(|b| *b == b'\r').collect();
+            // The editor keeps the lines after the first for the next prompts.
+            editor.queue_all(&lines.join(&[PASTE_END, b"\r", PASTE].concat()[..]));
+        }
+    } else if byte == b'\t' && !marks {
+        // It can be from a paste that came without marks, where it is no key.
+        let tab = [PASTE, b"\t", PASTE_END].concat();
+        tab.into_iter().for_each(|byte| editor.push(byte));
+    } else {
+        editor.push(byte);
+    }
 }
 impl Typing {
     pub fn new() -> Self {
@@ -57,7 +79,7 @@ impl Typing {
         Self {
             editor,
             history,
-            rest: Vec::new(),
+            ahead: VecDeque::new(),
         }
     }
     /// The next line, or nothing at the end. The interrupt key gives an empty one.
@@ -76,12 +98,12 @@ impl Typing {
         self.editor.size = window();
         self.editor.prompt = PROMPT.to_vec();
         self.history.forget();
-        let mut rest = std::mem::take(&mut self.rest);
         if stop::interrupted() {
             // The key that ended a command ends those that were pasted with it.
-            rest.clear();
+            self.editor.take_queue();
+            self.ahead.clear();
         }
-        self.editor.start(&rest, &mut self.history);
+        self.editor.start(b"", &mut self.history);
         let plain = matches!(Screenful.terminal().as_deref(), None | Some(b"" | b"dumb"));
         let raw = Raw::new(normal, false, false)?;
         let mut drawing = Drawing {
@@ -97,28 +119,16 @@ impl Typing {
         drawing.start();
         // Whether the terminal knows that it has to mark a paste.
         let mut marks = false;
+        let mut paste = Vec::new();
         let mut names = Names {
             session,
             folders: BTreeSet::new(),
             here: true,
             shell: false,
+            lists: false,
         };
         let line = loop {
             let step = drawing.editor.step(&mut self.history, &mut names);
-            // Each line of a paste is a command of its own, as if it was typed.
-            let line = &mut drawing.editor.line;
-            if let Some(end) = line.iter().position(|b| *b == b'\n') {
-                self.rest = line.split_off(end + 1);
-                line.truncate(end);
-                let line = line.clone();
-                if matches!(step, Step::Accept) {
-                    self.rest.push(b'\n');
-                }
-                drawing.editor.point = end;
-                drawing.editor.region = Default::default();
-                drawing.finish();
-                break Some(line);
-            }
             match step {
                 Step::Accept => {
                     let line = drawing.editor.line.clone();
@@ -158,7 +168,7 @@ impl Typing {
                 _ => {}
             }
             // Text that arrives at once is drawn at once.
-            if !ready(Duration::ZERO)? {
+            if self.ahead.is_empty() && !ready(Duration::ZERO)? {
                 drawing.draw();
                 drawing.write(&Screenful);
                 marks = !plain;
@@ -172,7 +182,7 @@ impl Typing {
                 let rest = after_signal(None, pastes, || std::mem::replace(&mut seen, true))?;
                 stop::clear();
                 drawing.editor.drop_paste();
-                drawing.editor.queue_all(&rest);
+                self.ahead = rest.into();
                 drawing.out.extend(b"\r\n");
                 break Some(Vec::new());
             }
@@ -181,24 +191,21 @@ impl Typing {
                 drawing.erase();
                 continue;
             }
-            if let Some(time) = drawing.editor.waits() {
+            let time = drawing.editor.waits();
+            if let Some(time) = time.filter(|_| self.ahead.is_empty()) {
                 if !ready(Duration::from_millis(u64::try_from(time).unwrap_or(0)))? {
                     drawing.editor.expire();
                     continue;
                 }
             }
+            if let Some(byte) = self.ahead.pop_front() {
+                take(drawing.editor, &mut paste, byte, marks);
+                continue;
+            }
             let mut byte = [0];
             match bu_sys::shell::read(0, &mut byte) {
                 Ok(0) => break None,
-                // The terminal makes a newline of Enter.
-                Ok(_) if byte[0] == b'\n' => drawing.editor.push(b'\r'),
-                // It can be from a paste that came without marks, where it is no key.
-                Ok(_) if byte[0] == b'\t' && !marks => {
-                    drawing
-                        .editor
-                        .queue_all(&[PASTE, b"\t", PASTE_END].concat());
-                }
-                Ok(_) => drawing.editor.push(byte[0]),
+                Ok(_) => take(drawing.editor, &mut paste, byte[0], marks),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }
@@ -241,6 +248,8 @@ struct Names<'a> {
     here: bool,
     /// Whether a shell reads the line, and not this program.
     shell: bool,
+    /// Whether braces in the last word stand for several names.
+    lists: bool,
 }
 impl Names<'_> {
     /// The names in a folder of the server that begin as typed. One that cannot be read has none.
@@ -290,6 +299,7 @@ impl Host for Names<'_> {
         _kind: Kind,
         settings: &Settings,
     ) -> Option<Matches> {
+        self.lists = false;
         let line = &line[..point];
         // The marks before a command are no part of it.
         let marks = line.iter().take_while(|b| b"-@ \t".contains(b)).count();
@@ -317,6 +327,7 @@ impl Host for Names<'_> {
         let command = command.bytes().to_ascii_lowercase();
         let side = side(&command, paths.count())?;
         self.shell = command == b"lls";
+        self.lists = matches!(&command[..], b"ls" | b"dir") && quote.is_none();
         let head = line[place.start..place.tail].to_vec();
         let inside = place.quote.filter(|(_, at)| *at < place.tail);
         let inside = inside.map(|(quote, _)| quote);
@@ -327,10 +338,12 @@ impl Host for Names<'_> {
         };
         self.here = side == Side::Here;
         self.folders.clear();
-        let names = match self.here {
+        let mut names = match self.here {
             true => file_names(&directory, &typed, settings),
             false => self.there(&directory, &typed, settings),
         };
+        // What a name does to the line or to the terminal is not up to a server.
+        names.retain(|name| !name.iter().any(u8::is_ascii_control));
         let suffix = match &names[..] {
             [name] => {
                 let path = [&directory[..], name].concat();
@@ -366,6 +379,9 @@ impl Host for Names<'_> {
             out.push(*b);
         }
         out
+    }
+    fn has_braces(&self) -> bool {
+        self.lists
     }
     fn needs_quotes(&mut self, name: &[u8]) -> bool {
         self.quote(name, None, true) != name

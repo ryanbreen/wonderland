@@ -210,7 +210,7 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
 
 ## Limits
 
-The file `.editrc` is not read, so the keys cannot be changed. A folder with more than about two million files is an error, so that a server without an end does not fill the memory.
+The file `.editrc` is not read, so the keys cannot be changed. A folder with more than about two million files is an error, so that a server without an end does not fill the memory. Tab leaves out a name that has a control character in it, such as a newline.
 
 It differs from the original here:
 
