@@ -103,6 +103,14 @@ curl -sS -H 'Host: front.test' -w '%{http_code}\n' http://127.0.0.1:18099/pages/
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/gone/
 curl -sS -H 'Host: front.test' 'http://127.0.0.1:18099/by/anna?lang=fr'
 curl -sS -H 'Host: front.test' --http2-prior-knowledge -d abc http://127.0.0.1:18099/app/x
+# The same over TLS: on one connection, on two with one session, and with a certificate that is
+# not right, which counts only where the server is checked.
+curl -sS -H 'Host: front.test' http://127.0.0.1:18099/open/x
+curl -sS -H 'Host: front.test' http://127.0.0.1:18099/kept/x http://127.0.0.1:18099/kept/y
+curl -sS -H 'Host: front.test' http://127.0.0.1:18099/again/x http://127.0.0.1:18099/again/y
+curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/other-name/
+curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/unknown/
+curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/expired/
 # Requests that curl does not make.
 nc 127.0.0.1 18099 < old-version.req | grep -v '^Date'
 nc 127.0.0.1 18099 < no-host.req | grep -v '^Date'
@@ -131,6 +139,7 @@ curl -sS -e http://a.test/ http://127.0.0.1:18099/about
 cat requests.txt
 cut -d ' ' -f 6 before.txt | sort | uniq -c
 grep -o 'client sent invalid .*, client' error.log | sort | uniq -c
+grep -o 'upstream SSL .*, client' error.log | sort | uniq -c
 # The end.
 nginx -s quit -p . -e error.log -c site.conf | sleep 0.5
 curl -sS http://127.0.0.1:18099/

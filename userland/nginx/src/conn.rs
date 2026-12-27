@@ -1035,6 +1035,8 @@ impl Connection {
         };
         let mut is_readable = is_readable || self.stream.is_over();
         let (mut has_moved, mut is_over) = (false, false);
+        // Whether the server has all that TLS sealed for it.
+        let mut is_flushed = true;
         let mut left = TURN;
         let result = loop {
             let mut moved = 0;
@@ -1053,6 +1055,10 @@ impl Connection {
             let mut is_done = false;
             let mut failed = None;
             if let Some(socket) = upstream.tunnel_socket() {
+                match socket.flush() {
+                    Ok(is_done) => is_flushed = is_done,
+                    Err(error) => failed = Some(("send()", error)),
+                }
                 if back.is_empty() && socket.has_input() {
                     match socket.read(&mut back, 1 << 16) {
                         Ok(0) => is_done = true,
@@ -1099,7 +1105,7 @@ impl Connection {
             has_moved |= moved > 0;
             is_over |= is_done;
             left = left.saturating_sub(moved);
-            if is_over && moved == 0 {
+            if is_over && moved == 0 && is_flushed {
                 break Ok(None);
             }
             if moved == 0 || left == 0 {
@@ -1117,7 +1123,8 @@ impl Connection {
             self.stuck = Some(Instant::now() + upstream.tunnel_time());
         }
         self.deadline = self.stuck.unwrap_or(self.deadline);
-        let interest = match (upstream.input.is_empty(), self.input.is_empty()) {
+        let has_none = self.input.is_empty() && is_flushed;
+        let interest = match (upstream.input.is_empty(), has_none) {
             (true, true) => Interest::Read,
             (true, false) => Interest::Both,
             (false, false) => Interest::Write,

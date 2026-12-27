@@ -2,6 +2,7 @@
 //! with AEAD ciphers (RFC 5246 section 6.2.3.3, RFC 5288, and RFC 7905) or CBC.
 //! The inputs are at most one TLS record.
 use super::cbc::Cbc;
+use super::wait::fill;
 use super::*;
 use std::ops::Range;
 
@@ -230,12 +231,12 @@ pub(super) struct Traffic {
     pub(super) watch: Option<Arc<dyn Watch>>,
 }
 /// Read a record, whose header `heard` gets first.
-pub(super) fn frame(
+pub(super) async fn frame(
     r: &mut impl Read,
     heard: impl FnOnce(&[u8]),
 ) -> io::Result<([u8; 5], Vec<u8>)> {
     let mut header = [0; 5];
-    r.read_exact(&mut header)?;
+    fill(r, &mut header).await?;
     heard(&header);
     // Something else than TLS answers, whose length would mean nothing. It can
     // go silent after a greeting that this would take for the length of a record.
@@ -246,7 +247,7 @@ pub(super) fn frame(
     // TLS 1.2 allows the most (RFC 5246 section 6.2.3).
     ensure(len <= 18432 && len > 0)?;
     let mut body = vec![0; len];
-    r.read_exact(&mut body)?;
+    fill(r, &mut body).await?;
     Ok((header, body))
 }
 impl Traffic {
@@ -421,16 +422,20 @@ impl Traffic {
         }
         Ok(())
     }
-    pub(super) fn recv(&mut self, r: &mut impl Read, handshake: bool) -> io::Result<(u8, Vec<u8>)> {
-        let (kind, data) = self.receive(r, handshake)?;
+    pub(super) async fn recv(
+        &mut self,
+        r: &mut impl Read,
+        handshake: bool,
+    ) -> io::Result<(u8, Vec<u8>)> {
+        let (kind, data) = self.receive(r, handshake).await?;
         if kind == 21 {
             self.tell(false, Piece::Alert, &data);
         }
         Ok((kind, data))
     }
-    fn receive(&mut self, r: &mut impl Read, handshake: bool) -> io::Result<(u8, Vec<u8>)> {
+    async fn receive(&mut self, r: &mut impl Read, handshake: bool) -> io::Result<(u8, Vec<u8>)> {
         loop {
-            let (hdr, mut data) = frame(r, |own| self.tell(false, Piece::Header, own))?;
+            let (hdr, mut data) = frame(r, |own| self.tell(false, Piece::Header, own)).await?;
             let handshake = handshake && self.secret.is_some();
             if handshake && hdr[0] == 20 && data == [1] {
                 self.tell(false, Piece::Change, &data);

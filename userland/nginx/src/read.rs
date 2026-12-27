@@ -10,6 +10,7 @@ use crate::{
     listen::{self, Address, Listen, Options, Site},
     log::{self, failure, Files, Format, STDERR},
     names::ServerNames,
+    proxy::To,
     refused,
     sessions::{Declared, Memory},
     tls,
@@ -312,6 +313,15 @@ impl Reader<'_> {
         let life = has_keys.then(|| tls::longest(servers.iter().map(|(settings, _)| settings)));
         let memory = Memory::new(&self.zones, life, before);
         let memory = memory.map_err(|text| Fault::Placed(Level::Emerg, text))?;
+        let is_outward = |node: &&mut Node| {
+            let pass = node.pass.as_ref();
+            pass.is_some_and(|pass| pass.is_safe || matches!(pass.to, To::Open(_)))
+        };
+        let has_keys = has_keys
+            || self.nodes.iter_mut().filter(is_outward).any(|node| {
+                let settings = &node.settings;
+                settings.proxy_ssl_certificate.is_some()
+            });
         if has_keys {
             if let Err(error) = tls::guard() {
                 let text = format!("prctl(PR_SET_DUMPABLE) failed ({})", log::cause(&error));
@@ -326,9 +336,17 @@ impl Reader<'_> {
             memory: &memory,
             ways: self.ways,
             known: Default::default(),
+            outward: Default::default(),
             tell: self.tell,
         };
         maker.furnish(&mut self.sites, &servers)?;
+        for node in self.nodes.iter_mut().filter(is_outward) {
+            let outward = maker.outward(&node.settings)?;
+            // Nothing but the block has the settings of a location yet.
+            if let Some(settings) = Rc::get_mut(&mut node.settings) {
+                settings.proxy_tls = Some(outward);
+            }
+        }
         Ok((memory, has_keys))
     }
 

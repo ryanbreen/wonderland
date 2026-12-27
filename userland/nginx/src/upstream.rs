@@ -1,6 +1,7 @@
 //! The servers behind this one: their groups, whose turn it is, and the connections to them.
 use crate::{
     listen::{Address, Stream},
+    outward::{Safe, Safety, Slot},
     proxy::Url,
     value::Value,
 };
@@ -8,13 +9,15 @@ use bu_sys::{
     events::{Event, Interest, Poller},
     socket::{self, Kind, Setting},
 };
+use bu_tls::Identity;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::VecDeque,
     io,
     net::{IpAddr, SocketAddr, TcpStream},
     os::fd::AsFd,
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -86,21 +89,102 @@ impl Net {
 pub struct Ways {
     pub from: Option<SocketAddr>,
     pub keeps_alive: bool,
+    /// What TLS has to have, for a server that speaks it.
+    pub safety: Option<Safety>,
 }
 
 /// A connection to a server.
 pub struct Socket {
-    stream: Stream,
-    net: Rc<Net>,
-    place: usize,
+    raw: Rc<Raw>,
     token: u64,
     interest: Interest,
     ways: Ways,
+    safe: Option<Box<Safe>>,
+}
+/// The part of it that TLS uses too.
+pub struct Raw {
+    stream: Stream,
+    net: Rc<Net>,
+    place: usize,
+    /// What the system had no room for yet, and how much of that is out.
+    waiting: RefCell<Vec<u8>>,
+    gone: Cell<usize>,
+}
+impl Raw {
+    fn place<T>(&self, act: impl FnOnce(&mut Place) -> T) -> T {
+        act(&mut self.net.places.borrow_mut()[self.place])
+    }
+    pub fn read(&self, out: &mut [u8]) -> io::Result<usize> {
+        let most = out.len();
+        self.read_by(most, || self.stream.read(out))
+    }
+    fn read_by(&self, most: usize, read: impl FnOnce() -> io::Result<usize>) -> io::Result<usize> {
+        if !self.place(|place| place.has_input) {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let result = read();
+        let is_all = match &result {
+            Ok(count) => *count < most && *count > 0,
+            Err(error) => error.kind() == io::ErrorKind::WouldBlock,
+        };
+        if is_all {
+            self.place(|place| place.has_input = false);
+        }
+        result
+    }
+    fn write(&self, bytes: &[u8]) -> io::Result<usize> {
+        if !self.place(|place| place.has_room) {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let result = self.stream.write(bytes);
+        let is_full = match &result {
+            Ok(count) => *count < bytes.len(),
+            Err(error) => crate::conn::is_early(error) || error.kind() == NOT_YET,
+        };
+        if is_full {
+            self.place(|place| place.has_room = false);
+        }
+        match result {
+            Err(error) if error.kind() == NOT_YET => Err(io::ErrorKind::WouldBlock.into()),
+            result => result,
+        }
+    }
+    /// Let these bytes wait for `flush`.
+    pub fn put(&self, bytes: &[u8]) {
+        self.waiting.borrow_mut().extend(bytes);
+    }
+    /// Send what waits. False means that some of it still does.
+    pub fn flush(&self) -> io::Result<bool> {
+        let mut waiting = self.waiting.borrow_mut();
+        while self.gone.get() < waiting.len() {
+            match self.write(&waiting[self.gone.get()..]) {
+                Ok(count) => self.gone.set(self.gone.get() + count),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+                Err(error) => return Err(error),
+            }
+        }
+        waiting.clear();
+        self.gone.set(0);
+        Ok(true)
+    }
+}
+/// What a new connection with TLS has of earlier ones, and of files.
+#[derive(Default)]
+pub struct Start {
+    pub identity: Option<Rc<Identity>>,
+    pub slot: Option<Arc<Slot>>,
 }
 impl Socket {
-    /// Begin to connect, on behalf of a client. The answer has whether that is done already.
-    pub fn open(net: &Rc<Net>, to: &Address, ways: &Ways, owner: u64) -> io::Result<(Self, bool)> {
-        let (stream, is_connected) = match to {
+    /// Begin to connect, on behalf of a client.
+    pub fn open(
+        net: &Rc<Net>,
+        to: &Address,
+        ways: &Ways,
+        start: Start,
+        owner: u64,
+    ) -> io::Result<Self> {
+        let stream = match to {
             Address::Net(address) => {
                 let stream = TcpStream::from(socket::create(*address, Kind::Stream)?);
                 stream.set_nonblocking(true)?;
@@ -112,13 +196,13 @@ impl Socket {
                 }
                 // The parts of a request that wait for each other would wait for the server too.
                 let _ = stream.set_nodelay(true);
-                let is_connected = socket::begin_remote(stream.as_fd(), *address)?;
-                (Stream::Net(stream), is_connected)
+                socket::begin_remote(stream.as_fd(), *address)?;
+                Stream::Net(stream)
             }
             Address::Local(path) => {
                 let socket = socket::create_local()?;
                 socket::connect_local(socket.as_fd(), path)?;
-                (Stream::Local(socket.into()), true)
+                Stream::Local(socket.into())
             }
         };
         let mut places = net.places.borrow_mut();
@@ -137,27 +221,42 @@ impl Socket {
         };
         let token = UPSTREAM | u64::from(place.turn) << 32 | number as u64;
         drop(places);
-        let socket = Self {
+        let raw = Rc::new(Raw {
             stream,
             net: Rc::clone(net),
             place: number,
+            waiting: RefCell::default(),
+            gone: Cell::new(0),
+        });
+        let safe = |safety| Box::new(Safe::new(&raw, safety, start.identity, start.slot));
+        Ok(Self {
+            safe: ways.safety.as_ref().map(safe),
+            raw,
             token,
             interest: Interest::Nothing,
             ways: ways.clone(),
-        };
-        Ok((socket, is_connected))
+        })
     }
-    fn place<T>(&self, act: impl FnOnce(&mut Place) -> T) -> T {
-        act(&mut self.net.places.borrow_mut()[self.place])
+    pub fn is_safe(&self) -> bool {
+        self.safe.is_some()
+    }
+    /// Go on with the handshake of TLS, if there is to be one. False means that more has to come
+    /// first. The error is a text for the log.
+    pub fn greet(&mut self) -> Result<bool, String> {
+        self.safe.as_mut().map_or(Ok(true), |safe| safe.greet())
+    }
+    /// Send what the system had no room for. False means that some of it still waits.
+    pub fn flush(&self) -> io::Result<bool> {
+        self.raw.flush()
     }
     /// The error of an attempt to connect, or whether it is still going on.
     pub fn is_connected(&self) -> io::Result<bool> {
-        let error = match &self.stream {
+        let error = match &self.raw.stream {
             Stream::Net(stream) => stream.take_error()?,
             Stream::Local(stream) => stream.take_error()?,
         };
         error.map_or(Ok(()), Err)?;
-        Ok(self.place(|place| place.has_room))
+        Ok(self.raw.place(|place| place.has_room))
     }
     /// Watch it for this. A connection that is over would say so without an end, so one that
     /// waits for nothing is not watched at all.
@@ -166,7 +265,7 @@ impl Socket {
         if before == interest {
             return Ok(());
         }
-        let (mut poller, fd) = (self.net.poller.borrow_mut(), self.stream.fd());
+        let (mut poller, fd) = (self.raw.net.poller.borrow_mut(), self.raw.stream.fd());
         match (before, interest) {
             (Interest::Nothing, _) => poller.add(fd, self.token, interest),
             (_, Interest::Nothing) => poller.remove(fd),
@@ -175,43 +274,37 @@ impl Socket {
     }
     /// Put up to so many bytes behind those that are in `out`.
     pub fn read(&mut self, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
-        if !self.place(|place| place.has_input) {
-            return Err(io::ErrorKind::WouldBlock.into());
+        match &mut self.safe {
+            Some(safe) => safe.read(out, most),
+            None => {
+                let read = || self.raw.stream.read_more(out, most);
+                self.raw.read_by(most, read)
+            }
         }
-        let result = self.stream.read_more(out, most);
-        let is_all = match &result {
-            Ok(count) => *count < most && *count > 0,
-            Err(error) => error.kind() == io::ErrorKind::WouldBlock,
-        };
-        if is_all {
-            self.place(|place| place.has_input = false);
-        }
-        result
     }
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if !self.place(|place| place.has_room) {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
-        let result = self.stream.write(bytes);
-        let is_full = match &result {
-            Ok(count) => *count < bytes.len(),
-            Err(error) => crate::conn::is_early(error) || error.kind() == NOT_YET,
-        };
-        if is_full {
-            self.place(|place| place.has_room = false);
-        }
-        match result {
-            Err(error) if error.kind() == NOT_YET => Err(io::ErrorKind::WouldBlock.into()),
-            result => result,
+        match &mut self.safe {
+            Some(safe) => safe.write(bytes),
+            None => self.raw.write(bytes),
         }
     }
-    /// Whether there is something to read, the end included.
+    /// Whether there may be something to read, the end included.
     pub fn has_input(&self) -> bool {
-        self.place(|place| place.has_input)
+        let is_held = self.safe.as_ref().is_some_and(|safe| safe.has_input());
+        is_held || self.raw.place(|place| place.has_input)
+    }
+    /// Whether the server said nothing since its last answer. What TLS says for itself, such as a
+    /// ticket, does not count.
+    fn is_quiet(&mut self) -> bool {
+        if !self.has_input() {
+            return true;
+        }
+        self.safe.as_mut().is_some_and(|safe| safe.is_quiet())
     }
     /// Give it to a client, or keep it for none.
     fn give(&mut self, owner: Option<u64>) {
-        self.place(|place| (place.owner, place.has_room) = (owner, true));
+        self.raw
+            .place(|place| (place.owner, place.has_room) = (owner, true));
     }
 }
 /// What a write says on some systems while the connection is not there yet.
@@ -219,8 +312,12 @@ const NOT_YET: io::ErrorKind = io::ErrorKind::NotConnected;
 impl Drop for Socket {
     fn drop(&mut self) {
         let _ = self.watch(Interest::Nothing);
-        self.place(|place| place.is_taken = false);
-        self.net.free.borrow_mut().push(self.place);
+        // The end of TLS goes out, if there is room for it.
+        if self.safe.take().is_some_and(|safe| safe.is_open()) {
+            let _ = self.raw.flush();
+        }
+        self.raw.place(|place| place.is_taken = false);
+        self.raw.net.free.borrow_mut().push(self.raw.place);
     }
 }
 
@@ -285,7 +382,11 @@ struct State {
     peers: Vec<Status>,
     /// The one that was used last is at the end.
     kept: VecDeque<Kept>,
+    /// The sessions of TLS that can go on, by the server and by what they were for.
+    sessions: VecDeque<(usize, Safety, Arc<Slot>)>,
 }
+/// How many sessions a group keeps. A name that comes from requests can make any number.
+const SESSIONS: usize = 64;
 #[derive(Clone, Default)]
 struct Status {
     current: i64,
@@ -322,6 +423,7 @@ impl Group {
             state: RefCell::new(State {
                 peers: vec![Status::default(); peers.len()],
                 kept: VecDeque::new(),
+                sessions: VecDeque::new(),
             }),
             peers,
             way: Way::Turns,
@@ -330,11 +432,11 @@ impl Group {
     }
     /// The group that an address alone makes, with a server for each address that its name has.
     pub fn of(url: &Url, peers: Vec<Peer>) -> Self {
-        Self::new(&url.host, Some(url.port.unwrap_or(80)), peers)
+        Self::new(&url.host, Some(url.port()), peers)
     }
     /// Whether an address with this host and port means it.
     pub fn is(&self, url: &Url) -> bool {
-        let port = url.port.unwrap_or(80);
+        let port = url.port();
         self.name.eq_ignore_ascii_case(&url.host) && self.port.unwrap_or(port) == port
     }
     /// Take a server that this request has not had. Nothing means that none is left.
@@ -444,6 +546,25 @@ impl Group {
         status.active = status.active.saturating_sub(1);
     }
 
+    /// Where the session with a server is that a new connection can go on with.
+    pub fn slot(&self, number: usize, safety: &Safety) -> Option<Arc<Slot>> {
+        if !safety.outward.reuses {
+            return None;
+        }
+        let sessions = &mut self.state.borrow_mut().sessions;
+        let is_it = |own: &(usize, Safety, _)| own.0 == number && own.1 == *safety;
+        let own = match sessions.iter().position(is_it) {
+            Some(place) => sessions.remove(place),
+            None => None,
+        };
+        let own = own.unwrap_or_else(|| (number, safety.clone(), Arc::default()));
+        let slot = Arc::clone(&own.2);
+        if sessions.len() >= SESSIONS {
+            sessions.pop_front();
+        }
+        sessions.push_back(own);
+        Some(slot)
+    }
     /// A connection to a server that an earlier request left, and that began in the same way.
     pub fn kept(&self, number: usize, owner: u64, ways: &Ways) -> Option<(Socket, Use)> {
         let kept = &mut self.state.borrow_mut().kept;
@@ -452,7 +573,7 @@ impl Group {
             let place = kept.iter().rposition(fits)?;
             let mut own = kept.remove(place)?;
             // Something to read is the end, or an answer that nobody asked for.
-            if !own.socket.has_input() {
+            if own.socket.is_quiet() {
                 own.socket.give(Some(owner));
                 return Some((own.socket, own.use_));
             }
@@ -464,7 +585,7 @@ impl Group {
             return;
         };
         let is_old = use_.since.elapsed() >= keep.time || use_.requests >= keep.requests;
-        if is_old || socket.has_input() || keep.timeout.is_zero() {
+        if is_old || keep.timeout.is_zero() || !socket.is_quiet() {
             return;
         }
         socket.give(None);
@@ -486,7 +607,7 @@ impl Group {
     pub fn sweep(&self) {
         let now = Instant::now();
         let kept = &mut self.state.borrow_mut().kept;
-        kept.retain(|own| own.until > now && !own.socket.has_input());
+        kept.retain_mut(|own| own.until > now && own.socket.is_quiet());
     }
     /// When the first one of them has waited long enough.
     pub fn due(&self) -> Option<Instant> {

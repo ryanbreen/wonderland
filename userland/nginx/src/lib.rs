@@ -13,6 +13,7 @@ mod listen;
 mod log;
 mod master;
 mod names;
+mod outward;
 mod owned;
 mod pages;
 mod proxy;

@@ -4,6 +4,7 @@ use crate::{
     listen::Listener,
     log::{Format, LogFile},
     names::ServerNames,
+    outward::{Named, Outward},
     owned::Owned,
     proxy::{next, Flags, Pass, Swap},
     sessions::Memory,
@@ -239,6 +240,19 @@ settings! {
     proxy_next_upstream: u16 = next::ERROR | next::TIMEOUT;
     proxy_next_upstream_tries: usize = 0;
     proxy_next_upstream_timeout: Duration = Duration::ZERO;
+    proxy_ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
+    proxy_ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"DEFAULT".to_vec());
+    proxy_ssl_name: Option<Value> = None;
+    proxy_ssl_server_name: bool = false;
+    proxy_ssl_session_reuse: bool = true;
+    proxy_ssl_verify: bool = false;
+    proxy_ssl_verify_depth: usize = 1;
+    proxy_ssl_trusted_certificate: Option<Vec<u8>> = None;
+    proxy_ssl_crl: Option<Vec<u8>> = None;
+    proxy_ssl_certificate: Option<Named> = None;
+    proxy_ssl_certificate_key: Option<Named> = None;
+    proxy_ssl_password_file: Option<Vec<u8>> = None;
+    proxy_tls: Option<Rc<Outward>> = None;
     ignore_invalid_headers: bool = true;
     underscores_in_headers: bool = false;
     merge_slashes: bool = true;

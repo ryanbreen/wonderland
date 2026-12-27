@@ -109,20 +109,20 @@ impl Stream {
             Self::Local(stream) => stream.as_fd(),
         }
     }
-    pub fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+    pub fn read(&self, bytes: &mut [u8]) -> io::Result<usize> {
         match self {
-            Self::Net(stream) => io::Read::read(stream, bytes),
-            Self::Local(stream) => io::Read::read(stream, bytes),
+            Self::Net(stream) => io::Read::read(&mut &*stream, bytes),
+            Self::Local(stream) => io::Read::read(&mut &*stream, bytes),
         }
     }
     /// Put up to so many bytes behind those that are in `out`.
-    pub fn read_more(&mut self, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
+    pub fn read_more(&self, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
         shell::read_more(self.fd(), out, most)
     }
-    pub fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+    pub fn write(&self, bytes: &[u8]) -> io::Result<usize> {
         match self {
-            Self::Net(stream) => io::Write::write(stream, bytes),
-            Self::Local(stream) => io::Write::write(stream, bytes),
+            Self::Net(stream) => io::Write::write(&mut &*stream, bytes),
+            Self::Local(stream) => io::Write::write(&mut &*stream, bytes),
         }
     }
     /// Say that nothing more comes, while the other end may still send.

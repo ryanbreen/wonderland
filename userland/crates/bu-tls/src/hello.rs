@@ -93,7 +93,7 @@ impl Offer<'_> {
             // No renegotiation so far (RFC 5746).
             ext.extend(extension(0xff01, &[0]));
         }
-        if address(host).is_none() {
+        if address(host).is_none() && !self.settings.silent {
             // RFC 6066 section 3: a name without its final dot, never an address.
             let mut name = vec![0];
             name.extend(sized(2, host.strip_suffix(b".").unwrap_or(host)));

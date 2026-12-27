@@ -32,6 +32,7 @@ mod record;
 pub mod server;
 mod session;
 mod srp;
+mod wait;
 pub use bu_cipher::locked::Shut;
 pub use cert::{endpoint, printable, Naming, Revocations, Sheet, Status};
 pub use client::{Authorities, Client, Grounds, Settings, Trust, Version};
@@ -315,15 +316,15 @@ impl Handshake {
         w.write_all(&out)?;
         w.flush()
     }
-    fn next(
+    async fn next(
         &mut self,
         r: &mut impl Read,
         keys: Option<&mut Traffic>,
         expected: u8,
     ) -> io::Result<Vec<u8>> {
-        self.next_one_of(r, keys, &[expected])
+        self.next_one_of(r, keys, &[expected]).await
     }
-    fn next_one_of(
+    async fn next_one_of(
         &mut self,
         r: &mut impl Read,
         mut keys: Option<&mut Traffic>,
@@ -339,9 +340,9 @@ impl Handshake {
                 return Ok(self.pending.drain(..n).collect());
             }
             let (kind, data) = if let Some(k) = &mut keys {
-                k.recv(r, true)?
+                k.recv(r, true).await?
             } else {
-                let (h, data) = frame(r, |own| self.tell(false, Piece::Header, own))?;
+                let (h, data) = frame(r, |own| self.tell(false, Piece::Header, own)).await?;
                 // Section 5: drop change_cipher_spec, which a server may
                 // send right after its first handshake message.
                 if h[0] == 20 && data == [1] && !self.older {

@@ -598,3 +598,63 @@ fn a_server_behind_gets_requests_whole() {
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }
+
+/// A connection to a server that nobody checked, or its session, is not for a location that wants
+/// the server checked. The original shares both.
+#[test]
+fn a_server_that_was_not_checked_is_checked_where_it_has_to_be() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-checked-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let input = concat!(env!("CARGO_MANIFEST_DIR"), "/../batteries/web-server/input");
+    for name in ["one.pem", "one.key", "two.pem"] {
+        fs::copy(Path::new(input).join(name), folder.join(name)).unwrap();
+    }
+    for version in ["TLSv1.2", "TLSv1.3"] {
+        let [port, behind] = ports();
+        let text = format!(
+            "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+            proxy_ssl_protocols {version}; proxy_http_version 1.1; proxy_set_header Connection '';
+            upstream kept {{ server 127.0.0.1:{behind}; keepalive 4; }}
+            upstream new {{ server 127.0.0.1:{behind}; }}
+            server {{ listen 127.0.0.1:{behind} ssl; ssl_certificate one.pem; ssl_certificate_key one.key; ssl_session_cache shared:s:1m;
+            return 200 '$ssl_protocol $connection_requests $ssl_session_reused'; }}
+            server {{ listen 127.0.0.1:{port}; client_body_temp_path b; proxy_temp_path p;
+            proxy_ssl_name one.test; proxy_ssl_trusted_certificate one.pem;
+            location /open/ {{ proxy_pass https://$arg_to; }}
+            location /right/ {{ proxy_ssl_verify on; proxy_pass https://$arg_to; }}
+            location /name/ {{ proxy_ssl_verify on; proxy_ssl_name two.test; proxy_pass https://$arg_to; }}
+            location /unknown/ {{ proxy_ssl_verify on; proxy_ssl_trusted_certificate two.pem;
+            proxy_pass https://$arg_to; }} }} }}"
+        );
+        fs::write(folder.join("nginx.conf"), text).unwrap();
+        let server = Server::new(&folder);
+        wait_for("the start", || {
+            TcpStream::connect(("127.0.0.1", port)).is_ok()
+        });
+        let is = |path: &str, want: &str| {
+            let answer = ask_for(port, path, "").unwrap();
+            let is_so = match want {
+                "502" => answer.starts_with("HTTP/1.1 502 "),
+                _ => answer.ends_with(&format!("\r\n\r\n{version} {want}")),
+            };
+            assert!(is_so, "{version} {path}: {want}: {answer}");
+        };
+        is("/open/?to=kept", "1 .");
+        is("/open/?to=kept", "2 .");
+        is("/open/?to=new", "1 .");
+        is("/open/?to=new", "1 r");
+        for to in ["kept", "new"] {
+            for place in ["name", "unknown", "name", "unknown"] {
+                is(&format!("/{place}/?to={to}"), "502");
+            }
+        }
+        is("/right/?to=kept", "1 .");
+        is("/right/?to=kept", "2 .");
+        is("/right/?to=new", "1 .");
+        is("/right/?to=new", "1 r");
+        is("/open/?to=kept", "3 .");
+        drop(server);
+    }
+    fs::remove_dir_all(folder).unwrap();
+}

@@ -3,6 +3,7 @@
 use crate::{
     conf::*,
     listen::Address,
+    outward::{self, Own, Safety},
     request::{encode, host_name, Escaped, Length},
     serve::{Exchange, Location, Reply},
     units,
@@ -51,6 +52,8 @@ pub enum To {
 }
 pub struct Pass {
     pub to: To,
+    /// Whether it begins with `https://`. One with variables tells only then.
+    pub is_safe: bool,
     /// The word of the directive.
     pub url: Vec<u8>,
     /// What stands for the name of the location, whose size is behind it.
@@ -60,14 +63,25 @@ pub struct Pass {
     pub location: Vec<u8>,
 }
 
-/// An address behind `http://`.
+/// An address behind `http://` or `https://`.
 #[derive(Debug, PartialEq)]
 pub struct Url {
     pub host: Vec<u8>,
     pub port: Option<u16>,
     pub uri: Option<Vec<u8>>,
+    /// Whether it is that of `https://`.
+    pub is_safe: bool,
 }
 impl Url {
+    /// Read an address whose scheme is known.
+    pub fn behind(word: &[u8], is_safe: bool) -> Result<Self, String> {
+        let url = Self::parse(&word[7 + usize::from(is_safe)..])?;
+        Ok(Self { is_safe, ..url })
+    }
+    /// The port, or that of the scheme.
+    pub fn port(&self) -> u16 {
+        self.port.unwrap_or(if self.is_safe { 443 } else { 80 })
+    }
     /// Read HOST, HOST:PORT, or unix:PATH, with a URI behind it.
     pub fn parse(word: &[u8]) -> Result<Self, String> {
         let shown = String::from_utf8_lossy(word);
@@ -88,6 +102,7 @@ impl Url {
                 host: [b"unix:", path].concat(),
                 port: None,
                 uri: Some(uri.to_vec()).filter(|uri| !uri.is_empty()),
+                is_safe: false,
             });
         }
         let end = word.iter().position(|byte| b"/?#".contains(byte));
@@ -125,6 +140,7 @@ impl Url {
                 Some(b'/') => Some(uri.into()),
                 Some(_) => Some([b"/", uri].concat()),
             },
+            is_safe: false,
         })
     }
     pub fn is_local(&self) -> bool {
@@ -135,7 +151,7 @@ impl Url {
         if let Some(path) = self.host.strip_prefix(b"unix:") {
             return Some(vec![Address::Local(PathBuf::from(OsStr::from_bytes(path)))]);
         }
-        let port = self.port.unwrap_or(80);
+        let port = self.port();
         let host = std::str::from_utf8(&self.host).ok()?;
         let plain = host
             .strip_prefix('[')
@@ -163,7 +179,7 @@ impl Url {
         let port = self.port.map(|port| port.to_string().into_bytes());
         match port {
             Some(port) => ([&self.host[..], b":", &port].concat(), port),
-            None => (self.host.clone(), b"80".into()),
+            None => (self.host.clone(), self.port().to_string().into()),
         }
     }
 }
@@ -188,6 +204,15 @@ pub struct Flags {
 pub struct Target {
     pub group: Rc<Group>,
     pub uri: Vec<u8>,
+    pub is_safe: bool,
+}
+impl Target {
+    pub fn scheme(&self) -> &'static [u8] {
+        match self.is_safe {
+            true => b"https://",
+            false => b"http://",
+        }
+    }
 }
 
 /// The head of an answer.
@@ -380,6 +405,7 @@ impl Exchange {
             }
             false => behind(encode(&self.path, Escaped::Path)),
         };
+        let mut is_safe = pass.is_safe;
         let (group, host, port, uri) = match &pass.to {
             To::Group(number, host, port) => {
                 let uri = match pass.uri.as_ref().filter(|_| !self.is_rewritten) {
@@ -394,23 +420,17 @@ impl Exchange {
             }
             To::Open(value) => {
                 let text = self.expand(value);
-                let word = text
-                    .split_at_checked(7)
-                    .filter(|(scheme, _)| scheme.eq_ignore_ascii_case(b"http://"));
-                let Some((_, word)) = word else {
-                    let is_safe = text
-                        .get(..8)
-                        .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"https://"));
+                let starts = |scheme: &[u8]| {
+                    let start = text.get(..scheme.len());
+                    start.is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+                };
+                is_safe = starts(b"https://");
+                if !is_safe && !starts(b"http://") {
                     let text = crate::log::shown(&text);
-                    if is_safe {
-                        let why = "proxy_pass cannot use HTTPS to the server behind it yet";
-                        self.log(Level::Error, &format!("{why}: \"{text}\""));
-                        return Err(502);
-                    }
                     self.log(Level::Error, &format!("invalid URL prefix in \"{text}\""));
                     return Err(500);
-                };
-                let url = match Url::parse(word) {
+                }
+                let url = match Url::behind(&text, is_safe) {
                     Ok(url) => url,
                     Err(text) => {
                         self.log(Level::Error, &text);
@@ -438,7 +458,11 @@ impl Exchange {
         };
         let uri = only_plain(uri);
         (self.proxy_host, self.proxy_port) = (Some(host), Some(port));
-        Ok(Target { group, uri })
+        Ok(Target {
+            group,
+            uri,
+            is_safe,
+        })
     }
     /// What the server of a request is chosen by.
     pub fn choice_key(&mut self, way: &Way) -> Vec<u8> {
@@ -449,7 +473,7 @@ impl Exchange {
         }
     }
     /// How a connection to a server begins.
-    pub fn ways(&mut self, settings: &Settings) -> Result<Ways, String> {
+    pub fn ways(&mut self, settings: &Settings, is_safe: bool) -> Result<Ways, String> {
         let from = match &settings.proxy_bind {
             Some(value) => {
                 let text = self.expand(value);
@@ -463,6 +487,33 @@ impl Exchange {
         Ok(Ways {
             from,
             keeps_alive: settings.proxy_socket_keepalive,
+            safety: match is_safe {
+                true => Some(self.safety(settings)?),
+                false => None,
+            },
+        })
+    }
+    fn safety(&mut self, settings: &Settings) -> Result<Safety, String> {
+        let outward = settings.proxy_tls.as_ref().ok_or("no settings for TLS")?;
+        let mut name = Vec::new();
+        if outward.trusted.is_some() || outward.says_name {
+            name = match &settings.proxy_ssl_name {
+                Some(value) => self.expand(value),
+                None => self.proxy_host.clone().unwrap_or_default(),
+            };
+            name = outward::host(&name).into();
+        }
+        let files = match &outward.own {
+            Own::Named(values, _) => {
+                let files = [&values[0], &values[1]].map(|value| self.expand(value));
+                Some(files).filter(|[certificate, _]| !certificate.is_empty())
+            }
+            _ => None,
+        };
+        Ok(Safety {
+            outward: Rc::clone(outward),
+            name,
+            files,
         })
     }
     /// The head of the request for the server, and whether it asks for another protocol, as one
@@ -890,6 +941,7 @@ fn addresses_of_servers() {
             host: host.into(),
             port,
             uri: uri.map(Into::into),
+            is_safe: false,
         })
     };
     assert_eq!(parse("a:1/b?c"), url("a", Some(1), Some("/b?c")));

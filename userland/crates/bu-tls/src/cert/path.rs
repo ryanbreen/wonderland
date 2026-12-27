@@ -25,6 +25,7 @@ pub(crate) fn text(code: u8) -> &'static str {
         18 => "self-signed certificate",
         19 => "self-signed certificate in certificate chain",
         20 => "unable to get local issuer certificate",
+        22 => "certificate chain too long",
         23 => "certificate revoked",
         25 => "path length constraint exceeded",
         26 => "unsuitable certificate purpose",

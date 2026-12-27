@@ -54,14 +54,14 @@ pub(super) fn finished(bits: usize, master: &[u8], who: &str, log: &[u8]) -> Vec
 
 /// Finish a handshake whose ServerHello, the last message of the log, chose
 /// TLS 1.2. `random` is the client's.
-pub(super) fn handshake(
+pub(super) async fn handshake(
     stream: &mut (impl Read + Write),
     hs: &mut Handshake,
-    (reply, random): (&Reply, &[u8; 32]),
+    (reply, random): (&Reply<'_>, &[u8; 32]),
     groups: &[u16],
     host: &[u8],
-    settings: &Settings,
-    jury: &Jury,
+    settings: &Settings<'_>,
+    jury: &Jury<'_>,
 ) -> io::Result<Agreed> {
     hs.older = true;
     let suite = reply.older_suite()?;
@@ -108,7 +108,7 @@ pub(super) fn handshake(
         let randoms = [reply.random, random].concat();
         let (tx, rx) = Traffic::older(suite, &kept.secret, &randoms, outside);
         let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
-        theirs(stream, hs, &mut rx, &kept.secret)?;
+        theirs(stream, hs, &mut rx, &kept.secret).await?;
         let mut out = Vec::new();
         hs.change(&mut out)?;
         ours(&mut out, hs, &mut tx, &kept.secret)?;
@@ -136,7 +136,7 @@ pub(super) fn handshake(
     let mut chain = Vec::new();
     let mut path = Vec::new();
     if suite.by != By::Password {
-        let certs = hs.next(stream, None, 11)?;
+        let certs = hs.next(stream, None, 11).await?;
         chain = Shown::read(&certs[4..], false, false)?.chain;
         let signs = suite.by != By::Rsa;
         path = jury.trusted(&chain, host, settings, signs)?;
@@ -149,15 +149,16 @@ pub(super) fn handshake(
         _ => &[12],
     };
     let mut next = if stapled && suite.by != By::Password {
-        hs.next_one_of(stream, None, &[after, &[22]].concat())?
+        hs.next_one_of(stream, None, &[after, &[22]].concat())
+            .await?
     } else {
-        hs.next_one_of(stream, None, after)?
+        hs.next_one_of(stream, None, after).await?
     };
     if next[0] == 22 {
         // A server can say that it has a status and then send none.
         status = Some(super::stapled(&next[4..])?);
         hs.log.extend(next);
-        next = hs.next_one_of(stream, None, after)?;
+        next = hs.next_one_of(stream, None, after).await?;
     }
     // RFC 8422 section 5.1: the groups are for the certificate as well.
     if cert::group(&chain).is_some_and(|own| !groups.contains(&own)) {
@@ -197,8 +198,8 @@ pub(super) fn handshake(
         hs.log.extend(&next);
         // RFC 5246 section 7.4.4: a server without a certificate asks for none.
         next = match suite.by {
-            By::Password => hs.next(stream, None, 14)?,
-            _ => hs.next_one_of(stream, None, &[13, 14])?,
+            By::Password => hs.next(stream, None, 14).await?,
+            _ => hs.next_one_of(stream, None, &[13, 14]).await?,
         };
     }
     let mut requested = None;
@@ -210,7 +211,7 @@ pub(super) fn handshake(
         ensure(request.is_empty())?;
         requested = Some(schemes);
         hs.log.extend(next);
-        next = hs.next(stream, None, 14)?;
+        next = hs.next(stream, None, 14).await?;
     }
     ensure(next.len() == 4 && hs.pending.is_empty())?;
     hs.log.extend(next);
@@ -246,7 +247,7 @@ pub(super) fn handshake(
     ours(&mut out, hs, &mut tx, &master)?;
     stream.write_all(&out)?;
     stream.flush()?;
-    theirs(stream, hs, &mut rx, &master)?;
+    theirs(stream, hs, &mut rx, &master).await?;
     let session = Session {
         version: Version::Tls12,
         suite,
@@ -282,14 +283,14 @@ fn ours(out: &mut Vec<u8>, hs: &mut Handshake, tx: &mut Traffic, master: &[u8]) 
     tx.say(out, &own)
 }
 /// Read the server's change of keys and its Finished message.
-fn theirs(
+async fn theirs(
     stream: &mut impl Read,
     hs: &mut Handshake,
     rx: &mut Traffic,
     master: &[u8],
 ) -> io::Result<()> {
     ensure(hs.pending.is_empty())?;
-    let (header, data) = frame(stream, |own| hs.tell(false, Piece::Header, own))?;
+    let (header, data) = frame(stream, |own| hs.tell(false, Piece::Header, own)).await?;
     if header[0] == 21 {
         hs.tell(false, Piece::Alert, &data);
         return Err(alert(&data));
@@ -299,7 +300,7 @@ fn theirs(
     }
     ensure(data == [1])?;
     let want = finished(rx.suite.bits, master, "server", &hs.log);
-    let theirs = hs.next(stream, Some(rx), 20)?;
+    let theirs = hs.next(stream, Some(rx), 20).await?;
     ensure(hs.pending.is_empty() && ct_eq(&theirs[4..], &want))?;
     hs.log.extend(theirs);
     Ok(())

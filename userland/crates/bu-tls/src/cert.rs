@@ -217,6 +217,10 @@ pub(crate) fn trusted(
     };
     let Some(doubts) = doubts else {
         let path = found.map_err(|code| untrusted(Reason::Path(code)))?;
+        let between = path.len().saturating_sub(2);
+        if settings.depth.is_some_and(|most| between > most) {
+            return Err(untrusted(Reason::Path(22)));
+        }
         return match named {
             true => Ok(path),
             false => Err(untrusted(Reason::Name)),
