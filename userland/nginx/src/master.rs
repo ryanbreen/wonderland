@@ -464,7 +464,7 @@ impl Master<'_> {
     }
     /// Start a worker. False means that there can be no more processes.
     fn start(&mut self, number: usize, signals: &mut Signals) -> bool {
-        let journal = match Journal::new(&self.config.memory.limits) {
+        let journal = match Journal::new(&self.config) {
             Ok(journal) => journal,
             Err(error) => {
                 let text = format!("mmap() failed ({})", cause(&error));

@@ -5,6 +5,7 @@ use crate::{
     listen::Address,
     outward::{self, Own, Safety},
     request::{encode, host_name, Escaped, Length},
+    resolver::Resolver,
     serve::{Exchange, Location, Reply},
     units,
     upstream::{Group, Peer, Way, Ways},
@@ -205,6 +206,8 @@ pub struct Target {
     pub group: Rc<Group>,
     pub uri: Vec<u8>,
     pub is_safe: bool,
+    /// Who knows the addresses that the group does not have yet.
+    pub unknown: Option<(Rc<Resolver>, Url)>,
 }
 impl Target {
     pub fn scheme(&self) -> &'static [u8] {
@@ -406,6 +409,7 @@ impl Exchange {
             false => behind(encode(&self.path, Escaped::Path)),
         };
         let mut is_safe = pass.is_safe;
+        let mut unknown = None;
         let (group, host, port, uri) = match &pass.to {
             To::Group(number, host, port) => {
                 let uri = match pass.uri.as_ref().filter(|_| !self.is_rewritten) {
@@ -437,6 +441,7 @@ impl Exchange {
                         return Err(500);
                     }
                 };
+                let mut resolver = None;
                 let known = self.config.groups.iter().find(|group| group.is(&url));
                 let group = match (known, url.addresses(false)) {
                     (Some(group), _) => Rc::clone(group),
@@ -444,6 +449,10 @@ impl Exchange {
                         &url,
                         addresses.into_iter().map(Peer::new).collect(),
                     )),
+                    (None, None) if self.settings().resolver.is_some() => {
+                        resolver = self.settings().resolver.clone();
+                        Rc::new(Group::of(&url, Vec::new()))
+                    }
                     (None, None) => {
                         let host = crate::log::shown(&url.host);
                         let text = format!("no resolver defined to resolve {host}");
@@ -453,7 +462,9 @@ impl Exchange {
                     }
                 };
                 let (host, port) = url.names();
-                (group, host, port, url.uri.unwrap_or(own))
+                let uri = url.uri.clone().unwrap_or(own);
+                unknown = resolver.map(|resolver| (resolver, url));
+                (group, host, port, uri)
             }
         };
         let uri = only_plain(uri);
@@ -462,6 +473,7 @@ impl Exchange {
             group,
             uri,
             is_safe,
+            unknown,
         })
     }
     /// What the server of a request is chosen by.

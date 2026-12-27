@@ -22,6 +22,7 @@ mod refused;
 mod relay;
 mod reply;
 mod request;
+mod resolver;
 mod serve;
 mod sessions;
 mod signals;

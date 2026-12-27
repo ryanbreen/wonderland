@@ -136,6 +136,8 @@ table! {
     "client_body_in_single_buffer" ALL_PLACES, 1..1, Simple(|_, _, w| {
         flag("client_body_in_single_buffer", &w[0]).map(drop).map_err(Into::into)
     });
+    "resolver" ALL_PLACES, 1..ANY, Simple(proxy::resolver);
+    "resolver_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.resolver_timeout);
     "if_modified_since" ALL_PLACES, 1..1, Simple(|r, _, w| {
         let kinds = [("off", Since::Off), ("exact", Since::Exact), ("before", Since::Before)];
         put(&mut r.said().if_modified_since, "if_modified_since", choice(&w[0], &kinds)?)
@@ -284,6 +286,8 @@ table! {
     "upstream" HTTP, 1..1, Block(proxy::upstream);
     "server" UPSTREAM, 1..ANY, Simple(proxy::server);
     "least_conn" UPSTREAM, 0..0, Simple(|r, s, _| proxy::way(r, s, Way::Least));
+    "random" UPSTREAM, 0..2, Simple(proxy::random);
+    "zone" UPSTREAM, 1..2, Simple(proxy::zone);
     "ip_hash" UPSTREAM, 0..0, Simple(|r, s, _| proxy::way(r, s, Way::Address));
     "hash" UPSTREAM, 1..2, Simple(proxy::hash);
     "keepalive" UPSTREAM, 1..1, Simple(proxy::keepalive);

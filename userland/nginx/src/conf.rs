@@ -7,6 +7,7 @@ use crate::{
     outward::{Named, Outward},
     owned::Owned,
     proxy::{next, Flags, Pass, Swap},
+    resolver::Resolver,
     sessions::Memory,
     tls::Cache,
     upstream::Group,
@@ -207,6 +208,8 @@ settings! {
     client_body_buffer_size: usize = 16384;
     client_body_timeout: Duration = seconds(60);
     client_body_temp_path: Folder = Folder::of(crate::BODIES);
+    resolver: Option<Rc<Resolver>> = None;
+    resolver_timeout: Duration = seconds(30);
     proxy_set_header: Rc<Vec<(Vec<u8>, Value)>> = Rc::default();
     proxy_http_version: u16 = 10;
     proxy_method: Option<Value> = None;

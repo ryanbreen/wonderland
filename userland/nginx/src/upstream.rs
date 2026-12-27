@@ -3,26 +3,35 @@ use crate::{
     listen::{Address, Stream},
     outward::{Safe, Safety, Slot},
     proxy::Url,
+    resolver::{Lookup, News},
     value::Value,
 };
 use bu_sys::{
     events::{Event, Interest, Poller},
     socket::{self, Kind, Setting},
+    Common,
 };
 use bu_tls::Identity;
 use std::{
-    cell::{Cell, RefCell},
-    collections::VecDeque,
+    cell::{Cell, OnceCell, RefCell},
+    collections::{HashMap, VecDeque},
+    hash::{BuildHasher, Hasher, RandomState},
     io,
     net::{IpAddr, SocketAddr, TcpStream},
     os::fd::AsFd,
-    rc::Rc,
-    sync::Arc,
+    rc::{Rc, Weak},
+    sync::{
+        atomic::{AtomicU64, Ordering::SeqCst},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
 /// The bit of a token that is for a connection to a server.
 pub const UPSTREAM: u64 = 1 << 62;
+/// The bits of one that is for a lookup of a name. A lookup has four of them, one behind the
+/// other.
+pub const LOOKUP: u64 = 3 << 62;
 
 /// What the poller watches, and what it said last of each connection to a server.
 pub struct Net {
@@ -32,6 +41,11 @@ pub struct Net {
     free: RefCell<Vec<usize>>,
     /// Buffers that requests are done with. Each new one would cost more than what goes in.
     spares: RefCell<Vec<Vec<u8>>>,
+    lookups: RefCell<HashMap<u64, Weak<Lookup>>>,
+    /// When a lookup goes on to another server, the first one in front.
+    turns: RefCell<VecDeque<(Instant, u64)>>,
+    /// The number of lookups so far.
+    count: Cell<u64>,
 }
 #[derive(Default)]
 struct Place {
@@ -58,6 +72,42 @@ impl Net {
             places: RefCell::default(),
             free: RefCell::default(),
             spares: RefCell::default(),
+            lookups: RefCell::default(),
+            turns: RefCell::default(),
+            count: Cell::new(0),
+        }
+    }
+    pub fn next_lookup(&self) -> u64 {
+        self.count.set(self.count.get() + 1);
+        LOOKUP | self.count.get() << 2
+    }
+    /// Let events reach a lookup, and give it another server at a time that is behind all others.
+    pub fn watch_lookup(&self, token: u64, lookup: &Rc<Lookup>, turn: Instant) {
+        let mut lookups = self.lookups.borrow_mut();
+        lookups.insert(token, Rc::downgrade(lookup));
+        self.turns.borrow_mut().push_back((turn, token));
+    }
+    pub fn forget_lookup(&self, token: u64) {
+        self.lookups.borrow_mut().remove(&token);
+    }
+    fn lookup(&self, token: u64) -> Option<Rc<Lookup>> {
+        self.lookups.borrow().get(&(token & !3))?.upgrade()
+    }
+    /// Take note of an event of a lookup.
+    pub fn hear(&self, event: &Event) -> News {
+        let lookup = self.lookup(event.token);
+        lookup.map_or_else(News::default, |lookup| lookup.hear(event))
+    }
+    /// When the next lookup goes on to another server.
+    pub fn due(&self) -> Option<Instant> {
+        self.turns.borrow().front().map(|turn| turn.0)
+    }
+    pub fn ring(&self, now: Instant) {
+        while self.due().is_some_and(|due| due <= now) {
+            let turn = self.turns.borrow_mut().pop_front();
+            if let Some(lookup) = turn.and_then(|(_, token)| self.lookup(token)) {
+                lookup.go_on(now);
+            }
         }
     }
     pub fn buffer(&self) -> Vec<u8> {
@@ -361,6 +411,8 @@ pub enum Way {
     Address,
     /// By a key. Where few keys may change their server along with the group, that is so.
     Key(Value, bool),
+    /// By chance, or the one with fewer connections of two that chance gives.
+    Random(bool),
 }
 /// The connections that stay for other requests.
 #[derive(Clone)]
@@ -379,11 +431,15 @@ pub struct Group {
     pub peers: Vec<Peer>,
     pub way: Way,
     pub keep: Option<Keep>,
+    counts: Counts,
+    /// When the times in the counts begin.
+    start: Instant,
+    /// The requests of this worker at each server, in memory that the master has too.
+    own: OnceCell<Common>,
     state: RefCell<State>,
 }
 #[derive(Default)]
 struct State {
-    peers: Vec<Status>,
     /// The one that was used last is at the end.
     kept: VecDeque<Kept>,
     /// The sessions of TLS that can go on, by the server, by what they were for, and by the
@@ -392,12 +448,43 @@ struct State {
 }
 /// How many sessions a group keeps. A name that comes from requests can make any number.
 const SESSIONS: usize = 64;
-#[derive(Clone, Default)]
-struct Status {
-    current: i64,
-    fails: u32,
-    failed: Option<Instant>,
-    active: usize,
+/// What is known of each server: in memory of this process, or with `zone` in memory that all
+/// workers have. No worker waits for another, since each change is one atomic step.
+enum Counts {
+    Own(Box<[AtomicU64]>),
+    Shared(Common),
+}
+/// The words of a server.
+struct Status<'a> {
+    /// How far its turn is, below zero as well.
+    current: &'a AtomicU64,
+    fails: &'a AtomicU64,
+    /// The time of the last failure, or zero.
+    failed: &'a AtomicU64,
+    active: &'a AtomicU64,
+}
+const WORDS: usize = 4;
+impl Counts {
+    fn of(&self, number: usize) -> Status<'_> {
+        let all: &[AtomicU64] = match self {
+            Self::Own(words) => words,
+            Self::Shared(words) => words,
+        };
+        let own = &all[number * WORDS..][..WORDS];
+        Status {
+            current: &own[0],
+            fails: &own[1],
+            failed: &own[2],
+            active: &own[3],
+        }
+    }
+}
+impl Status<'_> {
+    /// Count so many requests less.
+    fn take_out(&self, count: u64) {
+        let less = |active: u64| Some(active.saturating_sub(count));
+        let _ = self.active.fetch_update(SeqCst, SeqCst, less);
+    }
 }
 struct Kept {
     peer: usize,
@@ -425,15 +512,45 @@ impl Group {
         Self {
             name: name.into(),
             port,
-            state: RefCell::new(State {
-                peers: vec![Status::default(); peers.len()],
-                kept: VecDeque::new(),
-                sessions: VecDeque::new(),
-            }),
+            counts: Counts::Own(
+                (0..peers.len() * WORDS)
+                    .map(|_| AtomicU64::new(0))
+                    .collect(),
+            ),
+            start: Instant::now(),
+            own: OnceCell::new(),
+            state: RefCell::default(),
             peers,
             way: Way::Turns,
             keep: None,
         }
+    }
+    /// Let the workers that come from this process share what is known of the servers.
+    pub fn share(&mut self) -> io::Result<()> {
+        self.counts = Counts::Shared(Common::new(self.peers.len() * WORDS)?);
+        Ok(())
+    }
+    /// What a worker counts here for itself, if others see it. One that is killed gives nothing
+    /// up, and `max_conns` would count its requests for good.
+    pub fn journal(&self) -> io::Result<Option<Common>> {
+        match self.counts {
+            Counts::Own(_) => Ok(None),
+            Counts::Shared(_) => Common::new(self.peers.len()).map(Some),
+        }
+    }
+    /// Begin to write it, in the worker.
+    pub fn begin(&self, journal: Common) {
+        let _ = self.own.set(journal);
+    }
+    /// Give up what a worker that is gone did not.
+    pub fn take_back(&self, journal: &Common) {
+        for (number, word) in journal.iter().enumerate() {
+            self.counts.of(number).take_out(word.load(SeqCst));
+        }
+    }
+    /// The time, which is never zero.
+    fn now(&self) -> u64 {
+        1 + self.start.elapsed().as_nanos() as u64
     }
     /// The group that an address alone makes, with a server for each address that its name has.
     pub fn of(url: &Url, peers: Vec<Peer>) -> Self {
@@ -446,53 +563,119 @@ impl Group {
     }
     /// Take a server that this request has not had. Nothing means that none is left.
     pub fn pick(&self, choice: &mut Choice) -> Option<usize> {
-        let now = Instant::now();
-        let mut state = self.state.borrow_mut();
+        let now = self.now();
         let is_alone = self.peers.len() == 1;
-        let mut found = None;
-        for is_backup in [false, true] {
-            let is_left = |number: &usize| {
-                let (peer, status) = (&self.peers[*number], &state.peers[*number]);
-                let is_failed = !is_alone
-                    && peer.fails != 0
-                    && status.fails >= peer.fails
-                    && status.failed.is_some_and(|when| now - when <= peer.time);
-                peer.is_backup == is_backup
-                    && !peer.is_down
-                    && !is_failed
-                    && (peer.most == 0 || status.active < peer.most)
-                    && !choice.tried.contains(number)
+        let is_left = |number: &usize| {
+            let (peer, status) = (&self.peers[*number], self.counts.of(*number));
+            let is_failed = !is_alone
+                && peer.fails != 0
+                && status.fails.load(SeqCst) >= peer.fails.into()
+                && !self.is_over(&status, now, peer);
+            !peer.is_down
+                && !is_failed
+                && (peer.most == 0 || status.active.load(SeqCst) < peer.most as u64)
+                && !choice.tried.contains(number)
+        };
+        let number = loop {
+            let left = (0..self.peers.len()).filter(is_left);
+            let (backups, left): (Vec<_>, Vec<_>) =
+                left.partition(|number| self.peers[*number].is_backup);
+            let choose = |left| self.choose(&choice.key, left);
+            let number = choose(&left).or_else(|| choose(&backups))?;
+            // Another worker can have been faster, and then the choice begins anew.
+            let most = match self.peers[number].most {
+                0 => u64::MAX,
+                most => most as u64,
             };
-            let left: Vec<usize> = (0..self.peers.len()).filter(is_left).collect();
-            found = match &self.way {
-                Way::Address | Way::Key(..) => self.by_key(&choice.key, &left),
-                Way::Least => {
-                    let load = |number: &usize| state.peers[*number].active as i64;
-                    // The fewest connections for its weight.
-                    let is_least = |one: &&usize| {
-                        left.iter().all(|other| {
-                            load(one) * self.peers[*other].weight
-                                <= load(other) * self.peers[**one].weight
-                        })
-                    };
-                    let least: Vec<usize> = left.iter().filter(is_least).copied().collect();
-                    turn(&self.peers, &mut state.peers, &least)
-                }
-                Way::Turns => turn(&self.peers, &mut state.peers, &left),
-            };
-            if found.is_some() {
-                break;
+            let more = |active: u64| (active < most).then_some(active + 1);
+            let active = self.counts.of(number).active;
+            // One that dies between these two steps gives up one that was not its own.
+            self.note(number, true);
+            if active.fetch_update(SeqCst, SeqCst, more).is_ok() {
+                break number;
             }
-        }
-        let number = found?;
-        let status = &mut state.peers[number];
-        status.active += 1;
+            self.note(number, false);
+        };
+        let status = self.counts.of(number);
         // One that failed gets one request at a time, until it answers.
-        if status.fails != 0 && self.peers[number].fails <= status.fails {
-            status.failed = Some(now);
+        let fails = status.fails.load(SeqCst);
+        if fails != 0 && u64::from(self.peers[number].fails) <= fails {
+            status.failed.store(now, SeqCst);
         }
         choice.tried.push(number);
         Some(number)
+    }
+    /// Whether the last failure of a server is so long ago that it says nothing.
+    fn is_over(&self, status: &Status<'_>, now: u64, peer: &Peer) -> bool {
+        let failed = status.failed.load(SeqCst);
+        failed == 0 || u128::from(now.saturating_sub(failed)) > peer.time.as_nanos()
+    }
+    /// Say that this worker has one more request at a server, or one less.
+    fn note(&self, number: usize, is_more: bool) {
+        if let Some(own) = self.own.get() {
+            match is_more {
+                true => own[number].fetch_add(1, SeqCst),
+                false => own[number].fetch_sub(1, SeqCst),
+            };
+        }
+    }
+    fn choose(&self, key: &[u8], left: &[usize]) -> Option<usize> {
+        // What stands on both sides is the number of connections, each for the weight of the other.
+        let load = |one: usize, other: usize| {
+            let active = self.counts.of(one).active.load(SeqCst);
+            u128::from(active) * self.peers[other].weight as u128
+        };
+        match &self.way {
+            Way::Address | Way::Key(..) => self.by_key(key, left),
+            Way::Least => {
+                // The fewest connections for its weight.
+                let is_least = |one: &&usize| {
+                    let mut others = left.iter();
+                    others.all(|other| load(**one, *other) <= load(*other, **one))
+                };
+                let least: Vec<usize> = left.iter().filter(is_least).copied().collect();
+                // The others may have changed that meanwhile.
+                self.turn(if least.is_empty() { left } else { &least })
+            }
+            Way::Random(has_two) => {
+                let first = self.by_chance(left)?;
+                let others: Vec<usize> = left.iter().copied().filter(|n| *n != first).collect();
+                let second = has_two.then(|| self.by_chance(&others)).flatten();
+                let is_less = |second: &usize| load(*second, first) < load(first, *second);
+                Some(second.filter(is_less).unwrap_or(first))
+            }
+            Way::Turns => self.turn(left),
+        }
+    }
+    /// Whose turn it is among some of the servers, by their weights: each gets its weight, and
+    /// the one with the most gives as much as all got.
+    fn turn(&self, left: &[usize]) -> Option<usize> {
+        let mut best: Option<(usize, i64)> = None;
+        let mut total = 0;
+        for &number in left {
+            let weight = self.peers[number].weight;
+            total += weight;
+            let current = self.counts.of(number).current;
+            let current = current.fetch_add(weight as u64, SeqCst) as i64 + weight;
+            if best.is_none_or(|(_, most)| current > most) {
+                best = Some((number, current));
+            }
+        }
+        let (best, _) = best?;
+        self.counts.of(best).current.fetch_sub(total as u64, SeqCst);
+        Some(best)
+    }
+    /// One of them by chance, as often as its weight says.
+    fn by_chance(&self, left: &[usize]) -> Option<usize> {
+        let total: i64 = left.iter().map(|number| self.peers[*number].weight).sum();
+        let mut chance = RandomState::new().build_hasher();
+        // The workers have the same start.
+        chance.write_u32(std::process::id());
+        let mut place = (chance.finish() % total.max(1) as u64) as i64;
+        left.iter().copied().find(|number| {
+            place -= self.peers[*number].weight;
+            place < 0
+        })
     }
     /// The server of a key: the same one as long as the servers that are left are the same.
     fn by_key(&self, key: &[u8], left: &[usize]) -> Option<usize> {
@@ -531,24 +714,28 @@ impl Group {
     }
     /// Give up a server that `pick` gave. True means that it is unavailable from now on.
     pub fn leave(&self, number: usize, has_failed: bool) -> bool {
-        let mut state = self.state.borrow_mut();
-        let (peer, status) = (&self.peers[number], &mut state.peers[number]);
-        status.active = status.active.saturating_sub(1);
+        self.forget(number);
+        let (peer, status) = (&self.peers[number], self.counts.of(number));
         if !has_failed {
-            (status.fails, status.failed) = (0, None);
+            // Most have nothing to forget, and a write would take the memory from other workers.
+            if status.fails.load(SeqCst) != 0 {
+                status.fails.store(0, SeqCst);
+                status.failed.store(0, SeqCst);
+            }
             return false;
         }
-        let now = Instant::now();
-        if status.failed.is_some_and(|when| now - when > peer.time) {
-            status.fails = 0;
+        let now = self.now();
+        if self.is_over(&status, now, peer) {
+            status.fails.store(0, SeqCst);
         }
-        (status.fails, status.failed) = (status.fails.saturating_add(1), Some(now));
-        self.peers.len() > 1 && peer.fails != 0 && status.fails >= peer.fails
+        status.failed.store(now, SeqCst);
+        let fails = status.fails.fetch_add(1, SeqCst) + 1;
+        self.peers.len() > 1 && peer.fails != 0 && fails >= peer.fails.into()
     }
     /// Give up a server of which nothing is known.
     pub fn forget(&self, number: usize) {
-        let status = &mut self.state.borrow_mut().peers[number];
-        status.active = status.active.saturating_sub(1);
+        self.counts.of(number).take_out(1);
+        self.note(number, false);
     }
 
     /// Where the session with a server is that a new connection can go on with.
@@ -628,21 +815,6 @@ impl Group {
     }
 }
 
-/// Whose turn it is among some of the servers, by their weights: each gets its weight, and the
-/// one with the most gives as much as all got.
-fn turn(peers: &[Peer], all: &mut [Status], left: &[usize]) -> Option<usize> {
-    let mut best: Option<usize> = None;
-    let mut total = 0;
-    for &number in left {
-        total += peers[number].weight;
-        all[number].current += peers[number].weight;
-        if best.is_none_or(|best| all[number].current > all[best].current) {
-            best = Some(number);
-        }
-    }
-    all[best?].current -= total;
-    best
-}
 /// A number that is the same for the same bytes, and as good as any other for others.
 fn mixed(parts: &[&[u8]]) -> u64 {
     // FNV-1a, whose lowest bits need the last step.
@@ -716,6 +888,42 @@ mod tests {
         assert_eq!(all.iter().filter(|number| **number == 1).count(), 4);
         group.forget(0);
         assert_eq!(group.pick(&mut Choice::default()), Some(0));
+    }
+    /// Two workers see each other's requests, and those of one that is killed are given up.
+    #[test]
+    fn counts_in_shared_memory() {
+        let mut group = group(&[2, 1]);
+        group.share().unwrap();
+        for (number, peer) in group.peers.iter_mut().enumerate() {
+            peer.most = number + 1;
+        }
+        let journal = group.journal().unwrap().unwrap();
+        group.begin(Common::new(2).unwrap());
+        let pick = || group.pick(&mut Choice::default());
+        let mut all = [pick(), pick(), pick()];
+        all.sort();
+        assert_eq!(all, [Some(0), Some(1), Some(1)]);
+        assert_eq!(pick(), None);
+        assert_eq!(group.own.get().unwrap()[1].load(SeqCst), 2);
+        journal[1].store(1, SeqCst);
+        group.take_back(&journal);
+        assert_eq!((pick(), pick()), (Some(1), None));
+    }
+    #[test]
+    fn servers_by_chance() {
+        let mut group = group(&[3, 1, 1]);
+        group.peers[2].is_down = true;
+        group.way = Way::Random(false);
+        let all = picks(&group, 4000, b"");
+        let count = all.iter().filter(|number| **number == 0).count();
+        assert!(
+            (2700..3300).contains(&count) && !all.contains(&2),
+            "{count}"
+        );
+        // Of two that are there, it is always the one with fewer connections for its weight.
+        group.way = Way::Random(true);
+        let all: Vec<_> = (0..8).map(|_| group.pick(&mut Choice::default())).collect();
+        assert_eq!(all.iter().filter(|one| **one == Some(0)).count(), 6);
     }
     /// A key keeps its server, and with `consistent` most of them do when one server goes.
     #[test]

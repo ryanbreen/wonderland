@@ -6,7 +6,7 @@ use crate::{
     log::{cause, report, Clock},
     serve::Link,
     signals::{self, Signals},
-    upstream::{Group, Net, Whose, UPSTREAM},
+    upstream::{Group, Net, Whose, LOOKUP, UPSTREAM},
 };
 use bu_sys::events::{Event, Interest, Poller};
 use std::{
@@ -169,7 +169,8 @@ impl Worker {
         let alarm = self.alarms.peek().map(|Reverse((when, _))| *when);
         let logs = self.configs().filter_map(|config| config.logs.due()).min();
         let kept = self.groups().filter_map(|group| group.due()).min();
-        let times = [alarm, self.resume, self.last, logs, kept];
+        let lookup = self.shared.net.due();
+        let times = [alarm, self.resume, self.last, logs, kept, lookup];
         let next = times.into_iter().flatten().min();
         let next = next.map(|next| next.saturating_duration_since(Instant::now()));
         // The keys of old tickets go in time even where no client comes.
@@ -323,6 +324,16 @@ impl Worker {
     }
 
     fn serve(&mut self, event: &Event) {
+        if event.token & LOOKUP == LOOKUP {
+            let news = self.shared.net.hear(event);
+            for text in news.texts {
+                self.log(Level::Error, &text);
+            }
+            for token in news.clients {
+                self.go_on(token);
+            }
+            return;
+        }
         if event.token & LISTENER != 0 {
             if self.is_accepting {
                 self.accept((event.token & !LISTENER) as usize);
@@ -545,6 +556,7 @@ impl Worker {
             };
             self.settle(index, next);
         }
+        self.shared.net.ring(now);
         for group in self.groups() {
             if group.due().is_some_and(|due| due <= now) {
                 group.sweep();

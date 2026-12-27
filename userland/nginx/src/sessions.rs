@@ -201,6 +201,9 @@ impl Memory {
             let size = zone.size.unwrap_or(1);
             let Some((text, key, period)) = &zone.key else {
                 memory.limits.push(None);
+                if zone.kind == Use::Servers {
+                    continue;
+                }
                 let zones = before.iter().flat_map(|before| &before.zones);
                 let mut same = zones.filter(|known| known.0 == zone.name && known.1 == size);
                 let kept = match same.next() {
