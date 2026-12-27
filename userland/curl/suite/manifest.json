@@ -16658,6 +16658,36 @@
       }
     },
     {
+      "id": "site-fail-told",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "-f",
+        "http://127.0.0.1:29416/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-fail-body-told",
+      "argv": [
+        "-sS",
+        "-A",
+        "t",
+        "-v",
+        "--fail-with-body",
+        "http://127.0.0.1:29416/gone"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
       "id": "site-upload-start-late",
       "argv": [
         "-sS",

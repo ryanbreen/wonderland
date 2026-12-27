@@ -63,6 +63,8 @@ pub(crate) struct Report {
     pub(crate) told: usize,
     /// How much of the body went out, if a reply came before the rest.
     pub(crate) stopped: Option<u64>,
+    /// The way of a login that the server refused, until -v shows it.
+    pub(crate) wrong: Option<&'static str>,
     /// The size of the body, if the server gave it.
     pub(crate) expected: Option<u64>,
     /// Whether the transfer knows the address of a server.
@@ -138,6 +140,7 @@ impl Report {
             header: Vec::new(),
             told: 0,
             stopped: None,
+            wrong: None,
             expected: None,
             reached: false,
             waited: false,
