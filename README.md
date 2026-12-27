@@ -117,7 +117,7 @@ the project's test tools and shared libraries.
 | **GNU Wget** | 1 | [`wget`](docs/commands/wget.md) |
 | **nginx** | 1 | [`nginx`](docs/commands/nginx.md) |
 | **Certbot** | 1 | [`certbot`](docs/commands/certbot.md) |
-| **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 5 | [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`sshd`](docs/commands/sshd.md) |
+| **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 8 | [`scp`](docs/commands/scp.md) [`sftp`](docs/commands/sftp.md) [`sftp-server`](docs/commands/sftp-server.md) [`ssh`](docs/commands/ssh.md) [`ssh-add`](docs/commands/ssh-add.md) [`ssh-agent`](docs/commands/ssh-agent.md) [`ssh-keygen`](docs/commands/ssh-keygen.md) [`sshd`](docs/commands/sshd.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
 | **iputils** | 4 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
@@ -221,6 +221,10 @@ their own right:
   against your known hosts, and reads OpenSSH's configuration files. It forwards ports, Unix
   sockets, and the agent, serves as a SOCKS proxy, and goes by way of other hosts. Several
   sessions can share one connection.
+- **`scp`** and **`sftp`** copy files and folders to and from servers, and from one server to
+  another, keep times and rights, and hold to a speed limit. `sftp` also runs lists of
+  commands, and goes on with copies that broke off. **`sftp-server`** is the other end, for
+  any SSH server.
 - **`ssh-keygen`** makes keys that OpenSSH takes too, changes their passphrases, converts them,
   signs certificates for users and servers, shows fingerprints and pictures, and looks after
   your known hosts. **`ssh-agent`** keeps
@@ -359,6 +363,8 @@ either, it isn't here.
 | [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
 | [`ssh`](docs/commands/ssh.md) | Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
+| [`scp`](docs/commands/scp.md) | The older protocol (`-O`), and copies that one server sends straight to another (`-R`). |
+| [`sftp`](docs/commands/sftp.md) | A history, and names completed with the Tab key. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, signatures of files, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
@@ -626,12 +632,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,428 cases. bcapture records the 14,219 marked
+The suites' manifests hold 15,432 cases. bcapture records the 14,223 marked
 `"source":"gnu"`, and the 1,209 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,814 rows, for 587 commands: 14,672 name a pinned reference
+ORACLE files hold 14,818 rows, for 588 commands: 14,676 name a pinned reference
 program (506 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 652 of 15,428
+no reference (`none`): Breenix-only cases with no reference golden. 652 of 15,432
 cases have no ORACLE row (652 of the 1,209 marked `manual`).
 <!-- goldens: end -->
 

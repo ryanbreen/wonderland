@@ -408,6 +408,7 @@ sa2
 sadc
 sadf
 sar
+scp
 script
 scriptlive
 scriptreplay
@@ -427,6 +428,7 @@ setsid
 setterm
 setvtrgb
 sfdisk
+sftp
 sftp-server
 sg
 sha1sum

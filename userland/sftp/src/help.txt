@@ -1,0 +1,32 @@
+Usage: sftp [OPTION...] [USER@]HOST[:PATH]
+   or: sftp [OPTION...] sftp://[USER@]HOST[:PORT][/PATH]
+Copy and manage files on another computer, over SSH. Without a PATH, or with that of
+a folder, sftp reads commands: help lists them. With the PATH of a file, it copies it here.
+
+  -b FILE       read commands from FILE, or from standard input for -, and end when
+                one fails; an @ in front of a command hides it, and a - lets it fail
+  -r            copy folders with all that is in them
+  -p            keep times and rights
+  -a            go on with copies that broke off
+  -f            have each copy on the disk before the next one begins
+  -l LIMIT      copy no faster than LIMIT kilobits a second
+  -q            show no progress and no messages of ssh
+  -N            show them with -b too
+  -B SIZE       read and write SIZE bytes at once
+  -R NUMBER     have at most NUMBER requests on their way
+  -X NAME=VALUE the same: buffer=SIZE or nrequests=NUMBER
+  -P PORT       the port of the server
+  -i FILE       log in with the private key in FILE
+  -J HOST       go by way of HOST, or of several with commas between them
+  -o OPTION     an option of ssh_config, such as -oConnectTimeout=5
+  -F FILE       read this file in place of the user's ssh_config
+  -c CIPHER     the cipher
+  -C            compress
+  -4, -6        use IPv4 only, or IPv6 only
+  -A            lend the server the agent
+  -v            say more of what ssh does; twice or three times for still more
+  -S PROGRAM    run PROGRAM in place of ssh
+  -s NAME       the subsystem of the server, or the path of its program
+  -D COMMAND    talk to a server that COMMAND starts on this computer
+      --help     display this help and exit
+      --version  output version information and exit

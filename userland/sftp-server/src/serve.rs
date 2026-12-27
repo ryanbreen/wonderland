@@ -10,6 +10,7 @@ use crate::{
     },
     Log, Terms,
 };
+use bu_sftp::line;
 use bu_ssh::{config::shown, log::Level};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -733,42 +734,16 @@ pub(crate) fn long_name(
     zone: &bu_time::Zone,
     now: i64,
 ) -> Vec<u8> {
-    let mode = metadata.mode();
-    let mut permissions = String::from(match mode & 0o170000 {
-        0o040000 => "d",
-        0o120000 => "l",
-        0o020000 => "c",
-        0o060000 => "b",
-        0o010000 => "p",
-        0o140000 => "s",
-        _ => "-",
-    });
-    for (shift, special, label) in [(6, 0o4000, 's'), (3, 0o2000, 's'), (0, 0o1000, 't')] {
-        permissions.push(if mode & (4 << shift) != 0 { 'r' } else { '-' });
-        permissions.push(if mode & (2 << shift) != 0 { 'w' } else { '-' });
-        let executable = mode & (1 << shift) != 0;
-        permissions.push(match (mode & special != 0, executable) {
-            (true, true) => label,
-            (true, false) => label.to_ascii_uppercase(),
-            (false, true) => 'x',
-            (false, false) => '-',
-        });
-    }
     let mut owner = |kind, id: u32| match owners.name(kind, id) {
         b"" => id.to_string(),
         name => String::from_utf8_lossy(name).into_owned(),
     };
-    // As ls -l has it: the time of day for the last half year, and else the year.
-    let time = metadata.mtime();
-    let recent = (0..15_778_476).contains(&(now - time));
-    let date = if recent { "%b %e %H:%M" } else { "%b %e  %Y" };
-    let mut line = format!(
-        "{permissions} {:>4} {:<8} {:<8} {:>8} {} ",
-        metadata.nlink(),
-        owner(0, metadata.uid()),
-        owner(1, metadata.gid()),
-        metadata.size(),
-        bu_utmp::date(zone, time, date),
+    let mut line = line::head(
+        metadata.mode(),
+        &metadata.nlink().to_string(),
+        [&owner(0, metadata.uid()), &owner(1, metadata.gid())],
+        &metadata.size().to_string(),
+        &line::date(metadata.mtime(), zone, now),
     )
     .into_bytes();
     // Control characters in valid UTF-8 (C0, DEL, and C1) show as ?, and so

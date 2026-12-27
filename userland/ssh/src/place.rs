@@ -1,6 +1,7 @@
 //! The places of -L, -R, -D, -W, and of the keywords for them: where one side listens, and what
 //! the other side goes to.
 use crate::keywords::port;
+use bu_ssh::config::decoded;
 
 /// A port of a host, or the path of a local socket.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -187,23 +188,6 @@ impl Target {
         }
         Some(Self { user, host, port })
     }
-}
-/// Text of a URL, in which % and two digits stand for a byte (RFC 3986 section 2.1).
-fn decoded(text: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut bytes = text.iter();
-    while let Some(byte) = bytes.next() {
-        out.push(match byte {
-            b'%' => {
-                let digits = [*bytes.next()?, *bytes.next()?];
-                let digits = std::str::from_utf8(&digits).ok()?;
-                let byte = u8::from_str_radix(digits, 16).ok()?;
-                (byte != 0).then_some(byte)?
-            }
-            byte => *byte,
-        });
-    }
-    Some(out)
 }
 
 #[test]

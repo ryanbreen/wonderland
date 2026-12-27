@@ -1,0 +1,13 @@
+# sftp cases
+
+The options are those of [sftp(1)](https://manpages.debian.org/trixie/openssh-client/sftp.1.en.html).
+
+A case cannot reach a server. `side_by_side.py` runs `sftp`, `scp`, and `sftp-server` with whole
+sessions, by hand and in a container: it makes an account, keys, and a server for the test, and
+compares what the programs say and which files are there at the end, with Debian's programs, with one of ours among
+them, and with ours alone. These differences are known:
+
+- Debian's sftp writes its errors before the command that they belong to, when both go to a pipe.
+- Debian's scp gives a new folder of a server the rights 0744, when it makes it for several files,
+  and the times of the source without `-p`, when it copies from one server to another.
+- The transcripts name the path of the server that `-D` starts.

@@ -74,6 +74,23 @@ pub fn seconds(value: &[u8]) -> Option<u32> {
     }
     (!value.is_empty() && total <= i32::MAX as u32).then_some(total)
 }
+/// Text of a URL, in which % and two digits stand for a byte (RFC 3986 section 2.1).
+pub fn decoded(text: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut bytes = text.iter();
+    while let Some(byte) = bytes.next() {
+        out.push(match byte {
+            b'%' => {
+                let digits = [*bytes.next()?, *bytes.next()?];
+                let digits = std::str::from_utf8(&digits).ok()?;
+                let byte = u8::from_str_radix(digits, 16).ok()?;
+                (byte != 0).then_some(byte)?
+            }
+            byte => *byte,
+        });
+    }
+    Some(out)
+}
 
 /// The number of a port.
 pub fn port_number(value: &[u8]) -> Option<u16> {

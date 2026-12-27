@@ -45,7 +45,9 @@ objcopy = { path = "../../objcopy" }
 objdump = { path = "../../objdump" }
 ranlib = { path = "../../ranlib" }
 readelf = { path = "../../readelf" }
+scp = { path = "../../scp" }
 setpriv = { path = "../../setpriv" }
+sftp = { path = "../../sftp" }
 sftp-server = { path = "../../sftp-server" }
 size = { path = "../../size" }
 strip = { path = "../../strip" }
