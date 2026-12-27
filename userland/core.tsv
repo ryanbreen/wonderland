@@ -449,6 +449,9 @@ sort
 split
 ss
 ssh
+ssh-add
+ssh-agent
+ssh-keygen
 sshd
 start-stop-daemon
 stat

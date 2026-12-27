@@ -214,3 +214,53 @@ fn hash(salt: &[u8; 32], password: &[u8]) -> Vec<u8> {
     bu_sys::wipe(&mut text);
     hash
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn message(number: u8, fields: &[&[u8]]) -> Vec<u8> {
+        let mut message = vec![number];
+        fields.iter().for_each(|field| message.string(field));
+        message
+    }
+    #[test]
+    fn limits_and_the_lock_hold() {
+        let mut store = Store::new(None, Print::USUAL);
+        let key = Key::make(Kind::Ed25519, 0).unwrap();
+        let sign = [
+            &message(SIGN_REQUEST, &[key.public(), b"text"])[..],
+            &[0; 4],
+        ]
+        .concat();
+        let add = |store: &mut Store, limits: &[u8]| {
+            let mut add = vec![ADD_ID_CONSTRAINED];
+            add.extend(key.fields(None).unwrap());
+            add.string(b"comment");
+            add.extend(limits);
+            store.answer(&add)
+        };
+        // A key does not come in without a limit that is unknown here.
+        assert_eq!(add(&mut store, &[1, 0, 0, 0, 9, 255]), [FAILURE]);
+        assert!(store.entries.is_empty());
+
+        assert_eq!(add(&mut store, &[]), [SUCCESS]);
+        assert_eq!(store.answer(&message(LOCK, &[b"word"])), [SUCCESS]);
+        assert_eq!(
+            store.answer(&[REQUEST_IDENTITIES]),
+            [IDENTITIES_ANSWER, 0, 0, 0, 0]
+        );
+        assert_eq!(store.answer(&sign), [FAILURE]);
+        assert_eq!(store.answer(&[REMOVE_ALL_IDENTITIES]), [FAILURE]);
+        assert_eq!(store.answer(&message(UNLOCK, &[b"wort"])), [FAILURE]);
+        assert_eq!(store.answer(&message(UNLOCK, &[b"word"])), [SUCCESS]);
+        assert_eq!(store.answer(&sign)[0], SIGN_RESPONSE);
+
+        // The same key again has the new limit, and is gone after it.
+        assert_eq!(add(&mut store, &[1, 0, 0, 0, 1]), [SUCCESS]);
+        assert_eq!(store.entries.len(), 1);
+        sleep(Duration::from_millis(1100));
+        assert_eq!(store.answer(&sign), [FAILURE]);
+        assert!(store.entries.is_empty());
+    }
+}

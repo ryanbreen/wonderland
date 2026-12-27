@@ -62,6 +62,7 @@ ssh [-46AaCfGgkNnqsTtVvx] [-B INTERFACE] [-b ADDRESS] [-c CIPHERS] [-D LISTEN]
     [-E FILE] [-e KEY] [-F FILE] [-i FILE] [-J HOSTS] [-L FORWARD] [-l USER]
     [-m MACS] [-o KEYWORD=VALUE] [-O REQUEST] [-P TAG] [-p PORT] [-R FORWARD]
     [-S PATH] [-W HOST:PORT] [USER@]HOST [COMMAND [ARGUMENT...]]
+ssh -Q KIND
 ```
 
 ssh connects to an SSH server, checks that it is the one you know, and logs you in. Without a COMMAND you get your shell there, with a terminal. With one, that command runs, and its input, output, and errors are those of ssh. All of it is encrypted.
@@ -84,7 +85,7 @@ When a server has another key than the file says, ssh warns and does not connect
 
 ssh tries what the server allows, in this order: keys, questions of the server (keyboard-interactive), and a password.
 
-The keys are those of your agent, when `SSH_AUTH_SOCK` names one, and the files `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25519`, or those that `-i` and IdentityFile name. A file has to be yours alone: when others can read it, it is not used. A certificate for a key is in the file with the same name and `-cert.pub` at its end.
+The keys are those of your agent (see [ssh-agent(1)](ssh-agent.md)), when `SSH_AUTH_SOCK` names one, and the files `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25519`, or those that `-i` and IdentityFile name. A file has to be yours alone: when others can read it, it is not used. A certificate for a key is in the file with the same name and `-cert.pub` at its end.
 
 A passphrase, a password, and the answer to a question come from the terminal and are not shown there. No option takes one. Without a terminal, or as `SSH_ASKPASS_REQUIRE` says, the program that `SSH_ASKPASS` names asks for it.
 
@@ -289,7 +290,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
 
 ssh asks for the passphrase of a key only when the server accepts that key, and up to NumberOfPasswordPrompts times. BatchMode never asks. Then the next key has its turn.
 
-A key that begins with BEGIN OPENSSH PRIVATE KEY, as ssh-keygen writes it, needs one more program: bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. It makes the secret that opens the key out of the passphrase. ssh looks for it in the folders of PATH. It passes over a folder that is not named from / on, and a program that someone other than you and root owns or can replace. When there is none, ssh says so and goes on with the next key. Keys without a passphrase, keys in PEM and PKCS#8 with one, the agent, and passwords do not need it.
+A key that begins with BEGIN OPENSSH PRIVATE KEY, as [ssh-keygen(1)](ssh-keygen.md) writes it, needs one more program: bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. It makes the secret that opens the key out of the passphrase. ssh looks for it in the folders of PATH. It passes over a folder that is not named from / on, and a program that someone other than you and root owns or can replace. When there is none, ssh says so and goes on with the next key. Keys without a passphrase, keys in PEM and PKCS#8 with one, the agent, and passwords do not need it.
 
 ## Exit status
 
@@ -364,10 +365,10 @@ Each ssh of Wonderland waits for the others before it changes the file, if the f
 
 - Both add a host. Both lines are there, because ssh adds its line in one write at the end of the file. When both add the same host, it is there twice, which does no harm.
 - UpdateHostKeys takes out a key that the server has no more. For that, ssh writes a new file and puts it in the place of the old one. If the old one has changed by then, ssh leaves it as it is. A line that comes in the instant after this last look is lost, and the other program asks about its host again.
-- The other program writes a new file, as `ssh-keygen -R` does. A line that ssh adds in the meantime can be lost, and ssh asks about the host again.
+- The other program writes a new file, as `ssh-keygen -R` of OpenSSH does. A line that ssh adds in the meantime can be lost, and ssh asks about the host again.
 
 ## Related
 
-[curl(1)](curl.md), [ftp(1)](ftp.md), [telnet(1)](telnet.md), [ssh\_config(5)](ssh_config.5.md), [sshd(8)](sshd.md)
+[curl(1)](curl.md), [ftp(1)](ftp.md), [ssh-add(1)](ssh-add.md), [ssh-agent(1)](ssh-agent.md), [ssh-keygen(1)](ssh-keygen.md), [telnet(1)](telnet.md), [ssh\_config(5)](ssh_config.5.md), [sshd(8)](sshd.md)
 
 [Manual page](../../userland/man/pages/man1/ssh.1) · [All commands](README.md)

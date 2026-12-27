@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "program": "ssh-agent",
+  "binary": "ssh-agent",
+  "cases": [
+    {
+      "id": "keys",
+      "argv": [
+        "-a",
+        "./s",
+        "/bin/sh",
+        "-c",
+        "ssh-add -q ed rsa; ssh-add -l; ssh-add -L; ssh-add -T ed.pub rsa.pub ec.pub; echo \"= $?\"; ssh-add -d rsa; ssh-add -D; ssh-add -l; echo \"= $?\"; exit 7"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
+      "id": "kill-none",
+      "argv": [
+        "-k"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-command",
+      "argv": [
+        "-a",
+        "./s",
+        "./absent"
+      ],
+      "source": "gnu"
+    }
+  ]
+}

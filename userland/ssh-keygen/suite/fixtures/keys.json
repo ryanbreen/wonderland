@@ -1,0 +1,88 @@
+{
+    "entries": [
+        {
+            "path": "ed",
+            "kind": "file",
+            "mode": "0600",
+            "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACAL/J30V4c13lJXjWlVvbD7B1jk4fA8thr7smqMNFYeTAAAAJByIArKciAK\nygAAAAtzc2gtZWQyNTUxOQAAACAL/J30V4c13lJXjWlVvbD7B1jk4fA8thr7smqMNFYeTA\nAAAEAnH3x/1ilQN1bP82Us0G8FFIOf20hz2wxipz4SoEkIzgv8nfRXhzXeUleNaVW9sPsH\nWOTh8Dy2Gvuyaow0Vh5MAAAAB3VuYUB3ZWIBAgMEBQY=\n-----END OPENSSH PRIVATE KEY-----\n"
+        },
+        {
+            "path": "ed.pub",
+            "kind": "file",
+            "mode": "0644",
+            "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M una@web\n"
+        },
+        {
+            "path": "ed-cert.pub",
+            "kind": "file",
+            "mode": "0644",
+            "text": "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIHXT6z8JwpN8YgHwqNGJsuRACuy48prCnbcIEyjxG3HjAAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5MAAAAAAAAAAAAAAABAAAAA3VuYQAAAAcAAAADdW5hAAAAAAAAAAD//////////wAAAAAAAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAAAAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2VyLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAINCzyXgltA8VEHAzorSvWKRc7jjZkJgiwQnnpcy66C/SAAAAUwAAAAtzc2gtZWQyNTUxOQAAAEC7qKO+2gAqH2LprzAELU9FjFaBEkF/rRS2OPyr+PssBVFvvzw+NRKmOO280oVNsbNDAUeAvwuknS9ysZ+N7O4D una@web\n"
+        },
+        {
+            "path": "rsa",
+            "kind": "file",
+            "mode": "0600",
+            "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAlwAAAAdzc2gtcn\nNhAAAAAwEAAQAAAIEAwvrCVcjUuxYbyhnvtWB9ijb5fyrfCdlT1eDZUPqdNZJeYX0F8BxP\n4o9C/TDSYrCH7QaccwQve2yb8RPKsksu/4uByYT5qZoXeCvYaDJ4JJ48NrqOMAfCg/uGDp\nbRIN0/PotINGyT6UmM0SW+qX7NnabDc29R5AWU0qTsC/LlcHcAAAIAd7wGSne8BkoAAAAH\nc3NoLXJzYQAAAIEAwvrCVcjUuxYbyhnvtWB9ijb5fyrfCdlT1eDZUPqdNZJeYX0F8BxP4o\n9C/TDSYrCH7QaccwQve2yb8RPKsksu/4uByYT5qZoXeCvYaDJ4JJ48NrqOMAfCg/uGDpbR\nIN0/PotINGyT6UmM0SW+qX7NnabDc29R5AWU0qTsC/LlcHcAAAADAQABAAAAgAX63t72q9\n+ZC/0k0n9DmFYW3YwS6ohIzBNxM/kR1qR/+rkOtpHorGKMdkeBqdIxC9ovK7kzVal5aUb5\njmvtdmF+O9S53mpfpSCqrYZJpQzou6LMsr42ed6aVxiXvcmWgizQMA6sBuP1mA8aulsNFF\nK8goWsdQu9j7HGOSFFHDPRAAAAQQDXHL546mselCWsrcoTlpZDW++vsZ6rrg4KSucPEdpC\nJUulz4q4FILxKyu0V1vDNyMpg4iJMy2hpPtWhxWS5/ANAAAAQQD9TmBgtZMVR/yPGxKXK0\nvreQCM8kFV8LeYc6t+Zd3f+MyZgFDoJ/mKSpesXh2FQVwmIBvwdPHHVE5hIXRqybqbAAAA\nQQDFDZbGotC3T1DXz85z5uKpA3ZTnyC4bpKJkuezf7mndmuHtCpSCqH+bbGa0KeOpHp0gX\nCWtzi5nI64Fg40HaFVAAAAA29sZAECAwQFBgc=\n-----END OPENSSH PRIVATE KEY-----\n"
+        },
+        {
+            "path": "rsa.pub",
+            "kind": "file",
+            "mode": "0644",
+            "text": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDC+sJVyNS7FhvKGe+1YH2KNvl/Kt8J2VPV4NlQ+p01kl5hfQXwHE/ij0L9MNJisIftBpxzBC97bJvxE8qySy7/i4HJhPmpmhd4K9hoMngknjw2uo4wB8KD+4YOltEg3T8+i0g0bJPpSYzRJb6pfs2dpsNzb1HkBZTSpOwL8uVwdw== old\n"
+        },
+        {
+            "path": "ec.pub",
+            "kind": "file",
+            "mode": "0644",
+            "text": "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBN0oByg2QZS8Eac79L2Dfip7z4CZTGMt/etbGj9hB/QwIf6HCKzvfTA0xindhTexmIjr/wfp3a6OFBag/I4kc4aYqWE8YLTCifdxBuMNFTYQrTAp0/PdQkjql2coomjzeg== ben\n"
+        },
+        {
+            "path": "pem",
+            "kind": "file",
+            "mode": "0600",
+            "text": "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,6226D77DE2DC110795B5DCABB59E3B4F\n\nh/IcGzNvH+Tg29K+qc9UdpPRp0dLXfaloOHWEe1aMrI7voqnC26lrL2iw0rzSR/g\nekvLAxIXZMK4nvkR9hOg+e2vmY+YZjmOAp0yUehrUIHFGnnBVXKQ31GUFx/iK14S\nyGqW8Gil/jSW8su+Y6YUF/yzPUxUGd6OzdyIEUgQ+jvxIvLL+kt3KoONJ3kbSDOf\n+1WPj78wOjb5HxkNn7rkPsHK+4KlVMFOM23P/5xMLzEhPrUXjpdYSUNgjbuxdv9M\n96b4Sh7kSRIm3D3WZXeDFGDyrIhU8aTjzISP5vPUAfFC85Z35ap1X1ekpMG6Rz+h\nrABNYzBfz7aJrYuh4YlAlYa4CF32O7e+u7TUwlPMnDTAEIZqkkPPkNc9m1vejlKW\najmZ5/Ub4IxflM6UmIy1u9+hLQ652GfP2TmCwGjbUx/CeGnsjp/Ek/Cv60cXiLMb\npIKhJVJK6JaWmxJoIQOUs/lu1hbsvJh6LV7W+5N9M6Fu0pAaxCrAV4Pvp7xQ1dOJ\nGWG3EyZS8EPdQgHb+65lJsfrMKi9WlnKx0aiRAN5SkVoEKoZ3vhsWA4Rzfb//g6R\nSQOB7NNc8aJQ2F9YfOqM6d2DgeoKTPXp0snwmrMLgAD8TcoSy7JnxWVel4i9u6Yp\n1zjA4s29UvyLBa8fvCAWiRp1MOqMVcutyMCCPfsBMrc942cdRP/vz5iBHzM9968x\nKtmB/gZeP/EJcDisN+7tAXa7VKSl26JRn8eRZD2yy5/qC1DPcJvnpBw3KMbugO0/\ntbC4XqunsEac0ewgUfLb1xpkBjxiulrlT9uIEskQAOfedOiCWZdC35pOO2fAhl3i\n-----END RSA PRIVATE KEY-----\n"
+        },
+        {
+            "path": "open",
+            "kind": "file",
+            "mode": "0644",
+            "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAiAAAABNlY2RzYS\n1zaGEyLW5pc3RwMzg0AAAACG5pc3RwMzg0AAAAYQTdKAcoNkGUvBGnO/S9g34qe8+AmUxj\nLf3rWxo/YQf0MCH+hwis730wNMYp3YU3sZiI6/8H6d2ujhQWoPyOJHOGmKlhPGC0won3cQ\nbjDRU2EK0wKdPz3UJI6pdnKKJo83oAAADQIjzDHiI8wx4AAAATZWNkc2Etc2hhMi1uaXN0\ncDM4NAAAAAhuaXN0cDM4NAAAAGEE3SgHKDZBlLwRpzv0vYN+KnvPgJlMYy3961saP2EH9D\nAh/ocIrO99MDTGKd2FN7GYiOv/B+ndro4UFqD8jiRzhpipYTxgtMKJ93EG4w0VNhCtMCnT\n891CSOqXZyiiaPN6AAAAMD21pgdK1EySLn4D+IyQ6utnD93I4cpiDnDXpJEyMY12YU6JfL\nMPvCKYihTuiSqXKwAAAANiZW4BAgMEBQ==\n-----END OPENSSH PRIVATE KEY-----\n"
+        },
+        {
+            "path": "sent",
+            "kind": "file",
+            "mode": "0644",
+            "text": "---- BEGIN SSH2 PUBLIC KEY ----\nComment: \"a comment that goes on \\\nin the next line\"\nx-Purpose: test\nAAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBN0oByg2QZS8Eac79L\n2Dfip7z4CZTGMt/etbGj9hB/QwIf6HCKzvfTA0xindhTexmIjr/wfp3a6OFBag/I4kc4aY\nqWE8YLTCifdxBuMNFTYQrTAp0/PdQkjql2coomjzeg==\n---- END SSH2 PUBLIC KEY ----\n"
+        },
+        {
+            "path": "ec.pkcs8",
+            "kind": "file",
+            "mode": "0644",
+            "text": "-----BEGIN PUBLIC KEY-----\nMHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE3SgHKDZBlLwRpzv0vYN+KnvPgJlMYy39\n61saP2EH9DAh/ocIrO99MDTGKd2FN7GYiOv/B+ndro4UFqD8jiRzhpipYTxgtMKJ\n93EG4w0VNhCtMCnT891CSOqXZyiiaPN6\n-----END PUBLIC KEY-----\n"
+        },
+        {
+            "path": "rsa.pem",
+            "kind": "file",
+            "mode": "0644",
+            "text": "-----BEGIN RSA PUBLIC KEY-----\nMIGJAoGBAML6wlXI1LsWG8oZ77VgfYo2+X8q3wnZU9Xg2VD6nTWSXmF9BfAcT+KP\nQv0w0mKwh+0GnHMEL3tsm/ETyrJLLv+LgcmE+amaF3gr2GgyeCSePDa6jjAHwoP7\nhg6W0SDdPz6LSDRsk+lJjNElvql+zZ2mw3NvUeQFlNKk7Avy5XB3AgMBAAE=\n-----END RSA PUBLIC KEY-----\n"
+        },
+        {
+            "path": "authorized",
+            "kind": "file",
+            "mode": "0644",
+            "text": "# the keys of una\n\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M una@web\nrestrict,command=\"echo \\\"hi\\\" there\" ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBN0oByg2QZS8Eac79L2Dfip7z4CZTGMt/etbGj9hB/QwIf6HCKzvfTA0xindhTexmIjr/wfp3a6OFBag/I4kc4aYqWE8YLTCifdxBuMNFTYQrTAp0/PdQkjql2coomjzeg== ben\nnot a key\n    ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDC+sJVyNS7FhvKGe+1YH2KNvl/Kt8J2VPV4NlQ+p01kl5hfQXwHE/ij0L9MNJisIftBpxzBC97bJvxE8qySy7/i4HJhPmpmhd4K9hoMngknjw2uo4wB8KD+4YOltEg3T8+i0g0bJPpSYzRJb6pfs2dpsNzb1HkBZTSpOwL8uVwdw==\n"
+        },
+        {
+            "path": "known",
+            "kind": "file",
+            "mode": "0644",
+            "text": "# hosts\nweb,192.0.2.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M a comment\n|1|Gs/BiesRTI+nrsZkXzkN/hq88c8=|AF6W5v2HoilVZ9J+koPmznJ29Wk= ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M\n[web]:2222 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDC+sJVyNS7FhvKGe+1YH2KNvl/Kt8J2VPV4NlQ+p01kl5hfQXwHE/ij0L9MNJisIftBpxzBC97bJvxE8qySy7/i4HJhPmpmhd4K9hoMngknjw2uo4wB8KD+4YOltEg3T8+i0g0bJPpSYzRJb6pfs2dpsNzb1HkBZTSpOwL8uVwdw==\n*.example.com,!mail.example.com ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBN0oByg2QZS8Eac79L2Dfip7z4CZTGMt/etbGj9hB/QwIf6HCKzvfTA0xindhTexmIjr/wfp3a6OFBag/I4kc4aYqWE8YLTCifdxBuMNFTYQrTAp0/PdQkjql2coomjzeg==\n@cert-authority *.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M\n@revoked db ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDC+sJVyNS7FhvKGe+1YH2KNvl/Kt8J2VPV4NlQ+p01kl5hfQXwHE/ij0L9MNJisIftBpxzBC97bJvxE8qySy7/i4HJhPmpmhd4K9hoMngknjw2uo4wB8KD+4YOltEg3T8+i0g0bJPpSYzRJb6pfs2dpsNzb1HkBZTSpOwL8uVwdw==\nweb,db ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBN0oByg2QZS8Eac79L2Dfip7z4CZTGMt/etbGj9hB/QwIf6HCKzvfTA0xindhTexmIjr/wfp3a6OFBag/I4kc4aYqWE8YLTCifdxBuMNFTYQrTAp0/PdQkjql2coomjzeg==\n"
+        },
+        {
+            "path": "broken",
+            "kind": "file",
+            "mode": "0644",
+            "text": "# hosts\nweb,192.0.2.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M a comment\n|1|Gs/BiesRTI+nrsZkXzkN/hq88c8=|AF6W5v2HoilVZ9J+koPmznJ29Wk= ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M\n[web]:2222 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDC+sJVyNS7FhvKGe+1YH2KNvl/Kt8J2VPV4NlQ+p01kl5hfQXwHE/ij0L9MNJisIftBpxzBC97bJvxE8qySy7/i4HJhPmpmhd4K9hoMngknjw2uo4wB8KD+4YOltEg3T8+i0g0bJPpSYzRJb6pfs2dpsNzb1HkBZTSpOwL8uVwdw==\n*.example.com,!mail.example.com ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBN0oByg2QZS8Eac79L2Dfip7z4CZTGMt/etbGj9hB/QwIf6HCKzvfTA0xindhTexmIjr/wfp3a6OFBag/I4kc4aYqWE8YLTCifdxBuMNFTYQrTAp0/PdQkjql2coomjzeg==\n@cert-authority *.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M\n@revoked db ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDC+sJVyNS7FhvKGe+1YH2KNvl/Kt8J2VPV4NlQ+p01kl5hfQXwHE/ij0L9MNJisIftBpxzBC97bJvxE8qySy7/i4HJhPmpmhd4K9hoMngknjw2uo4wB8KD+4YOltEg3T8+i0g0bJPpSYzRJb6pfs2dpsNzb1HkBZTSpOwL8uVwdw==\nbroken line\nweb,db ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBN0oByg2QZS8Eac79L2Dfip7z4CZTGMt/etbGj9hB/QwIf6HCKzvfTA0xindhTexmIjr/wfp3a6OFBag/I4kc4aYqWE8YLTCifdxBuMNFTYQrTAp0/PdQkjql2coomjzeg==\n"
+        }
+    ]
+}

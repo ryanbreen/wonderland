@@ -67,13 +67,13 @@ There may be cases that we have not found.
 The function that turns the passphrase of an OpenSSH key into its secret, bcrypt_pbkdf, has
 no published specification that is free of source code. It is a port of the original, so it is
 not in this repository: [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) is a
-program of its own, and `ssh` starts it when a key needs it. The agents that work here read its
+program of its own, and `ssh`, `ssh-keygen`, and `ssh-add` start it when a key needs it. The agents that work here read its
 manual and never its source.
 
 What OpenSSH's own documents say about its key files, its agent, and its additions to the
 protocol (PROTOCOL.key, PROTOCOL.agent, and PROTOCOL) was read by one agent, which answered
-written questions about them. The agents that write `ssh` and `sshd` had those answers and
-not the documents.
+written questions about them. The agents that write `ssh`, `sshd`, `ssh-keygen`,
+`ssh-agent`, and `ssh-add` had those answers and not the documents.
 
 ## Black-box references
 

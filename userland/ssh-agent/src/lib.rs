@@ -189,13 +189,18 @@ impl Place {
         };
         let path = &place.path;
         let door = Door::listen(path).map_err(|error| {
-            // This is what a socket says of a name that is taken.
-            let why = match error.kind() {
-                ErrorKind::AlreadyExists => "Address already in use".to_owned(),
-                _ => why(&error),
-            };
             let path = path.display();
-            log::error(&format!("unix_listener: cannot bind to path {path}: {why}"));
+            let text = match error.kind() {
+                ErrorKind::InvalidInput => {
+                    format!("path \"{path}\" too long for Unix domain socket")
+                }
+                // This is what a socket says of a name that is taken.
+                ErrorKind::AlreadyExists => {
+                    format!("cannot bind to path {path}: Address already in use")
+                }
+                _ => format!("cannot bind to path {path}: {}", why(&error)),
+            };
+            log::error(&format!("unix_listener: {text}"));
             Exit(1)
         })?;
         place.door = Some(door);

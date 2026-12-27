@@ -1,0 +1,142 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/ssh-agent.1. Do not edit it by hand. -->
+
+# ssh-agent
+
+Keep private keys in memory, and sign with them for ssh.
+
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [3 test cases](../../userland/ssh-agent/suite).
+
+> [!NOTE]
+> **What's missing:** Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). [Limits](#limits) has more.
+
+> [!WARNING]
+> This program has had no outside audit. Do not rely on it to protect secrets.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Signals](#signals) · [Environment](#environment) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
+
+## Examples
+
+Start an agent in this shell, give it the usual keys for one hour, and end it.
+
+```
+eval "$(ssh-agent)"
+ssh-add -t 1h
+ssh web.example.com
+ssh-agent -k
+```
+
+Have an agent for one script alone.
+
+```sh
+ssh-agent sh -c 'ssh-add ~/.ssh/backup && ./backup-all'
+```
+
+## Usage
+
+```
+ssh-agent [-c | -s] [-Dd] [-a PATH] [-E HASH] [-t LIFE]
+ssh-agent [-a PATH] [-E HASH] [-t LIFE] COMMAND [ARGUMENT...]
+ssh-agent [-c | -s] -k
+```
+
+ssh-agent keeps your private keys unlocked in its memory, so that you type a passphrase once and not for each login. [ssh-add(1)](ssh-add.md) gives it the keys. [ssh(1)](ssh.md) asks it for signatures, and never gets a key itself. No request returns a private key.
+
+Programs find the agent by the variable `SSH_AUTH_SOCK`, which names its socket. There are two ways to set it.
+
+With a COMMAND, the agent runs that command with the variable, and ends when the command does. The status is that of the command. This suits a session or a script.
+
+Without one, the agent goes to the background and prints lines for your shell to run:
+
+```
+eval "$(ssh-agent)"
+```
+
+It then stays until `-k` or a signal ends it.
+
+### Who can use the keys
+
+The socket is in a folder that only you can enter, and only you can connect to it. The agent also asks the system who is at the other end, and answers only you and root. Someone who is root on this computer can use your keys, and so can someone who is root on a server to which you forward the agent with `ssh -A`. `-c` of ssh-add makes the agent ask you before each use, and `-t` of either program limits how long it has a key.
+
+The keys are never in a file. The agent writes no core dump, and does not let another process of yours read its memory, on Linux and Breenix. What it says with `-d` has fingerprints and comments, but no keys.
+
+## Options
+
+- **`-a PATH`**\
+  Listen at PATH. Without this, the socket is in a new folder in TMPDIR, or in `/tmp`.
+
+- **`-c`**\
+  Print lines for csh. This is usual when SHELL ends in csh.
+
+- **`-s`**\
+  Print lines for sh. This is usual otherwise.
+
+- **`-D`**\
+  Stay in the foreground, for a program that starts and watches the agent.
+
+- **`-d`**\
+  The same, and say on standard error what is done.
+
+- **`-E HASH`**\
+  The hash of the fingerprints that the agent shows, in the question of a key with `-c` and with `-d`: sha256, which is usual, or md5.
+
+- **`-k`**\
+  End the agent whose process ID is in `SSH_AGENT_PID`, and print the lines that unset the two variables.
+
+- **`-t LIFE`**\
+  Forget each key after this time, if ssh-add gives no other one with `-t`. LIFE is a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m.
+
+- **`--help`**\
+  Show a summary of the options.
+
+- **`--version`**\
+  Show the version.
+
+`-D` and `-d` without `-a` take the socket that the program that started them hands over by `LISTEN_FDS` and `LISTEN_PID`, if there is one.
+
+## Signals
+
+SIGTERM, SIGINT, and SIGHUP end the agent, and take the socket away. SIGUSR1 removes all keys from it.
+
+## Environment
+
+- **`SSH_AUTH_SOCK`**, **`SSH_AGENT_PID`**\
+  The socket and the process ID of the agent. The agent sets them for COMMAND.
+
+- **`SSH_ASKPASS`**\
+  The program that asks you before a key with `-c` is used. It gets the question as its argument. Its status 0 is a yes, unless it prints something else than yes. Without a program, the answer is no.
+
+- **`TMPDIR`**\
+  The folder for the folder of the socket.
+
+- **`SHELL`**\
+  Whether the lines are for csh.
+
+## Exit status
+
+0 when all went well, that of COMMAND, 1 after an error, 2 when a signal ended the agent, and 255 for an option that is not supported.
+
+## Limits
+
+This is missing:
+
+- Keys in hardware: security keys, tokens, and smart cards. `-O` and `-P`, which are about them, end ssh-agent with an error.
+- Limits of where a key can be used (`-h` of the original ssh-add). The agent refuses a key that comes with a limit that it does not know, so that no such limit is lost.
+
+It differs from the original here:
+
+- The agent makes no signature with SHA-1 for a key of RSA. Servers from before 2016 need one.
+- An empty password cannot lock the agent.
+- A comment of a key cannot add lines to the question of `-c`.
+- The time that this computer sleeps counts for `-t`.
+- A PATH with special characters has quotes in the lines for the shell. The original prints it as it is, and the shell runs what is in it.
+- The agent removes the socket at its end only if it is still its own.
+- The agent ends at most 2 seconds after COMMAND, and not 10.
+- On macOS and FreeBSD, root and a debugger of yours can read the memory of the agent. It writes no core dump there either.
+
+## Related
+
+[ssh(1)](ssh.md), [ssh-add(1)](ssh-add.md), [ssh-keygen(1)](ssh-keygen.md), [sshd(8)](sshd.md)
+
+The protocol is that of RFC 9987.
+
+[Manual page](../../userland/man/pages/man1/ssh-agent.1) · [All commands](README.md)
