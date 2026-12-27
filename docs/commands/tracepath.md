@@ -89,7 +89,7 @@ A host that answers only the datagram that found a smaller size is walked past, 
 
 The end of a path that is wrong is shown as `iputils` does: the exit status is 0 all the same.
 
-A name server that says nothing costs up to 5 seconds for each row. When a router reports that it cannot be reached, the row has ??? at once. Routers limit how many reports they send, and one that is left out costs the same 5 seconds, as with `iputils`.
+A name server that says nothing costs up to 5 seconds for each row. When a router reports that it cannot be reached, the next one is asked at once, and without another the row has ???. Routers limit how many reports they send, and one that is left out costs the same 5 seconds, as with `iputils`.
 
 The address of a link, as in fe80::1, is shown without the interface that iputils puts after it.
 

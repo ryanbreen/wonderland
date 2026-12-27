@@ -20,13 +20,17 @@ is another one.
 An interface that is not configured is left alone, with a message.
 The VLANs on an interface go down before it, except those that
 .B \-X
-leaves out and, with
+leaves out, those that are not of the class of
+.BR \-\-allow ,
+and, with
 .BR \-a ,
 those on "no-auto-down" lines.
 With
 .BR \-\-force ,
 as with the original, that goes for each VLAN on it that has a stanza in the file, and
 not only for the ones that are configured.
+Each goes down once. The original starts over for every stanza that the VLAN has, and then
+says that the device is missing.
 Then ifdown deletes a VLAN; ifup(8) says which names are those of VLANs.
 .PP
 On SIGINT, SIGTERM, or SIGHUP, ifdown waits for the command that is running and

@@ -348,19 +348,17 @@ impl Session<'_> {
             How::Start => Refers::Iana,
             _ => servers::refers(host, &self.object, how != How::Named),
         };
-        // An answer without a registrar is that of a name that is free. A registry can
-        // name itself, and has said all.
-        if refers == Refers::Registrar && found.is_none() {
+        let next = found.filter(|next| !split(next).0.eq_ignore_ascii_case(host));
+        // An answer without another server is that of a name that is free.
+        if refers == Refers::Registrar && next.as_ref().is_none_or(String::is_empty) {
             return Ok(Some(1));
         }
         if self.settings.stay && how != How::Start {
             return Ok(Some(0));
         }
-        let next = found.filter(|next| !split(next).0.eq_ignore_ascii_case(host));
         match (refers, next) {
             (Refers::Iana, None) => return Ok(Some(1)),
             (_, None) => return Ok(Some(0)),
-            // An empty name is that of a registrar without a server.
             (_, Some(next)) if next.is_empty() => return Ok(Some(0)),
             (_, Some(next)) => {
                 if matches!(refers, Refers::Registry | Refers::Perhaps) {

@@ -70,7 +70,7 @@ An option can also be given to the command set, without its dash. Short forms ar
   Ask the server to ask other servers, or do not. The default is to ask.
 
 - **`-vc`**, **`-novc`**\
-  Ask over TCP, or over UDP. The default is UDP, except for a transfer and for the type ANY.
+  Ask over TCP, or over UDP. The default is UDP, except for the types AXFR and ANY.
 
 - **`-fail`**, **`-nofail`**\
   Take a server's failure (SERVFAIL) as the answer, or try the next server. The default is to try. As in the original, a failure from a server of `/etc/resolv.conf` that does not ask other servers for us is still passed over, unless `-norecurse` is set.

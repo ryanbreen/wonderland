@@ -920,7 +920,9 @@ impl Runner<'_> {
             others.retain(|child| seen.insert(child.clone()));
             for child in others {
                 let mut stays = self.config.no_auto_down.iter().filter(|_| self.all);
+                // As in the original, --allow holds for these too.
                 if self.excludes(&child)
+                    || self.only.as_ref().is_some_and(|names| !names.contains(&child))
                     || stays.any(|p| glob(p, &child))
                     || vlan(&child, &self.net.root).is_none_or(|v| v.0 != dev)
                 {

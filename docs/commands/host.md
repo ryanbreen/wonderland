@@ -85,7 +85,7 @@ Options come before NAME, and one after it is taken for SERVER.
   Ask for this type, by its name or as TYPE and a number. AXFR shows the whole zone, as `-l` `-v` does for every type. `IXFR=SERIAL` shows what changed in the zone since that serial number, over TCP. The number is 0 without one.
 
 - **`-T`**, **`-U`**\
-  Ask over TCP, or over UDP. UDP is the default, except for a transfer and for `-t` ANY. With `-a`, it is UDP too, as in the original. A reply that is too long for UDP is asked for again over TCP.
+  Ask over TCP, or over UDP. UDP is the default, also for `-a`, but not for a transfer or `-t` ANY. A reply that is too long for UDP is asked for again over TCP.
 
 - **`-w`**\
   Wait for a reply without end.

@@ -410,6 +410,24 @@
       "env": {
         "BU_NETCFG_ROOT": "."
       }
+    },
+    {
+      "id": "vlan-allowed",
+      "argv": [
+        "--state-dir=.",
+        "-i",
+        "kept",
+        "-n",
+        "--no-scripts",
+        "--force",
+        "--allow=hotplug",
+        "e0"
+      ],
+      "source": "gnu",
+      "fixture": "vlans",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
     }
   ]
 }

@@ -165,11 +165,14 @@ impl Host {
                     b'R' => h.rules.tries = number(given, "number of tries")?.max(1) + 1,
                     b's' => h.rules.fail = true,
                     b't' => match wire::type_number(&text) {
-                        Some(ty) => (h.ty, h.rules.serial, any) = (Some(ty), 0, ty == ANY),
+                        Some(ty) => {
+                            (h.ty, h.rules.serial) = (Some(ty), 0);
+                            any |= ty == ANY;
+                        }
                         None => match text.split_once('=') {
                             Some((ty, serial)) if ty.eq_ignore_ascii_case("IXFR") => {
                                 h.rules.serial = number(serial.as_bytes(), "serial number")?;
-                                (h.ty, any) = (Some(IXFR), false);
+                                h.ty = Some(IXFR);
                             }
                             _ => return stop(2, format!("invalid type: {text}\n")),
                         },
