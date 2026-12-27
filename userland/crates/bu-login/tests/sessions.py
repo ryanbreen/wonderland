@@ -14,6 +14,7 @@ import resource
 import select
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -467,6 +468,10 @@ def test_limits_of_sessions():
     seen = Terminal("/bin/login", "-f", "ua").end(1).replace(b"\r", b"")
     assert many + b"\n\nPermission denied\n" in seen, seen
     assert log().count("refused:too-many-logins") == 2, log()
+    # Another user's session that logind(8) knows does not hide these, which it does not.
+    put("/run/systemd/sessions/7", "USER=ub\nCLASS=user\nTTY=tty9\nLEADER=1\n")
+    assert shown()[0] == 1
+    shutil.rmtree("/run/systemd/sessions")
     second.send(b"exit\n").end(0)
     assert shown()[0] == 0
     first.send(b"exit\n").end(0)
@@ -475,7 +480,8 @@ def test_limits_of_sessions():
 def test_limits_of_sshd():
     """One count for a connection, and the limits for a command and a subsystem, as with Debian's sshd."""
     work = Path("/srv/sshd")
-    shutil.rmtree(work, ignore_errors=True)
+    for old in (work, "/srv/jail"):
+        shutil.rmtree(old, ignore_errors=True)
     work.mkdir(parents=True)
     for name in ("host", "key"):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", work / name], check=True)
@@ -484,13 +490,19 @@ def test_limits_of_sshd():
         f"AuthorizedKeysFile {work}/keys\nSubsystem show ulimit -n\nSubsystem sftp internal-sftp\n"
         "Match User ub\nChrootDirectory /users/ub\n")
     shutil.copy(BINS / "sshd", work / "sshd")
-    server = subprocess.Popen([work / "sshd", "-D", "-f", work / "config"], stderr=subprocess.DEVNULL)
+
+    def serve(*before):
+        with open(work / "log", "w") as text:
+            return subprocess.Popen([*before, work / "sshd", "-D", "-f", work / "config"], stdout=subprocess.DEVNULL, stderr=text)
+
+    server = serve()
+
+    options = ("StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "LogLevel=ERROR", "BatchMode=yes",
+               "ConnectionAttempts=20", "Port=2222")
+    common = ("-F", "none", "-i", work / "key", *(f"-o{o}" for o in options))
 
     def ask(*words, program="ssh", text=b""):
-        options = ("StrictHostKeyChecking=no", "UserKnownHostsFile=/dev/null", "LogLevel=ERROR", "BatchMode=yes",
-                   "ConnectionAttempts=20", "Port=2222")
-        done = subprocess.run([program, "-F", "none", "-i", work / "key", *(f"-o{o}" for o in options), *words],
-                              input=text, capture_output=True, timeout=60)
+        done = subprocess.run([program, *common, *words], input=text, capture_output=True, timeout=60)
         return done.returncode, done.stdout, done.stderr
 
     try:
@@ -514,6 +526,51 @@ def test_limits_of_sshd():
         put("/etc/security/limits.conf", "ua - chroot /absent\nub - chroot /home\n")
         assert [ask("-tt", f"{user}@127.0.0.1", "true")[0] for user in ("ua", "ub")] == [254, 254]
         assert kept() == before
+        # A connection that only forwards has the same limits, and none that is barred forwards.
+        put("/etc/security/limits.conf", "ua - nofile 78\nua - priority 3\n")
+        idle = subprocess.Popen(["ssh", *common, "-N", "-oExitOnForwardFailure=yes", "-R", "2223:127.0.0.1:2222", "ua@127.0.0.1"])
+        end = time.monotonic() + 20
+        while socket.socket().connect_ex(("127.0.0.1", 2223)):
+            assert time.monotonic() < end and idle.poll() is None
+            time.sleep(0.05)
+        own = int(Path(f"/proc/{server.pid}/task/{server.pid}/children").read_text().split()[-1])
+        assert resource.prlimit(own, resource.RLIMIT_NOFILE) == (78, 78)
+        assert os.getpriority(os.PRIO_PROCESS, own) == 3
+        idle.terminate()
+        idle.wait(20)
+        to = ("-W", "127.0.0.1:2222", "ua@127.0.0.1")
+        assert ask(*to)[1].startswith(b"SSH-2.0-")
+        for bar in ("maxlogins 0", "chroot /absent"):
+            put("/etc/security/limits.conf", f"ua - {bar}\n")
+            assert ask(*to) == (255, b"", b"stdio forwarding failed\r\n"), bar
+            assert ask("-oExitOnForwardFailure=yes", "-NR", "2223:127.0.0.1:2222", "ua@127.0.0.1")[0] == 255
+        # The socket of the client's agent is in the session's root directory.
+        put("/etc/security/limits.conf", "ua - chroot /home/ua\nub - chroot /srv/jail\n")
+        put("/srv/jail/users/ub/tmp/file", "")
+        os.chmod("/srv/jail/users/ub/tmp", 0o1777)
+        agent = subprocess.Popen(["ssh-agent", "-D", "-a", work / "agent"], stdout=subprocess.DEVNULL)
+        try:
+            while not (work / "agent").exists():
+                time.sleep(0.05)
+            os.environ["SSH_AUTH_SOCK"] = str(work / "agent")
+            status, out, _ = ask("-A", "-b", "-", "ub@127.0.0.1", program="sftp", text=b"ls /tmp\n")
+        finally:
+            os.environ.pop("SSH_AUTH_SOCK", None)
+            agent.terminate()
+            agent.wait(20)
+        assert status == 0 and b"/tmp/ssh-" in out, out
+        # SFTP starts only in a root directory that nobody else can change, and the log says so.
+        assert ask("-b", "-", "ua@127.0.0.1", program="sftp", text=b"ls /\n")[0] != 0
+        assert "session for 'ua' refused: bad ownership or modes for /\n" in (work / "log").read_text()
+        # Without the right to enter ChrootDirectory there is no login either.
+        server.terminate()
+        server.wait(20)
+        put("/etc/security/limits.conf", "")
+        put(work / "config", (work / "config").read_text().replace("/users/ub", "/srv/jail"))
+        server = serve("setpriv", "--bounding-set=-sys_chroot", "--inh-caps=-sys_chroot")
+        assert ask("-tt", "ub@127.0.0.1", "true")[0] == 254
+        assert kept() == before
+        assert ask("-tt", "ua@127.0.0.1", "true")[0] == 0
     finally:
         server.terminate()
         server.wait(20)

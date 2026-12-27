@@ -5,15 +5,15 @@
 The limits of sessions, for each user.
 
 > [!NOTE]
+> See [Differences](#differences) for what is missing or different.
+>
 > **Limits:** The kernels of Linux and Breenix take the limits rss and locks, and show them, but hold no program to them.
 >
 > [cron(8)](cron.md), and all programs that are not named above, do not read these files.
 >
 > Of the other files in `/etc/security`, no program reads any.
->
-> **Differences:** On Debian 13, a limit of one login does nothing: its programs ask for 2 or more, because a session is counted together with the one that starts. Here 1 means one. Debian 13 counts the sessions of logind alone, and without it none.
 
-**On this page:** [Examples](#examples) · [Description](#description) · [Domain](#domain) · [Type](#type) · [Item](#item) · [Which line counts](#which-line-counts) · [What the programs do](#what-the-programs-do) · [Counting logins](#counting-logins) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Description](#description) · [Domain](#domain) · [Type](#type) · [Item](#item) · [Which line counts](#which-line-counts) · [What the programs do](#what-the-programs-do) · [Counting logins](#counting-logins) · [Differences](#differences) · [Files](#files) · [Related](#related)
 
 ## Examples
 
@@ -97,7 +97,7 @@ A line with a domain and a dash alone means no limits for these users, not even 
   With 1, no program of the session can get more rights through a set-user-ID file, so sudo and su do not work in it. 0 is the default.
 
 - **`chroot`**\
-  The root directory of the session, as an absolute path. What the session runs must be there.
+  The root directory of the session, as an absolute path. What the session runs must be there. Choose one that only root can move or replace: a user who can write to a directory above it can put a link to / in its place, and the next session has the whole system.
 
 - **`maxlogins`**\
   How many sessions there can be. With as many there, the user gets no other one.
@@ -117,13 +117,19 @@ For priority, nonewprivs, and chroot, the last line counts, whatever its domain 
 
 su and runuser start from the caller's limits, but nice and rtprio go to 0, fsize and as have no limit, and the soft limit for nofile is 1024. login and sshd start from the limits that they have themselves. sudo starts from the caller's, and the `rlimit_` settings of [sudoers(5)](sudoers.5.md) count for more than these files. The editor of sudoedit runs with the limits of the user whose files it edits.
 
-The file holds for a shell, for a command, and for each subsystem of sshd, such as SFTP. It does not hold for sudo `-l` and sudo `-v`, which start nothing, for [sulogin(8)](sulogin.md), and for a connection of ssh that only forwards ports.
+The file holds for a shell, for a command, and for each subsystem of sshd, such as SFTP. sshd reads it once for each connection, and has the limits itself from then on, but for fsize. So they hold for a connection that only forwards ports too, and nofile limits how many it can forward at once. A user with too many logins, or whose priority or root directory cannot be set, gets no forwarding either. It does not hold for sudo `-l` and sudo `-v`, which start nothing, and for [sulogin(8)](sulogin.md).
 
 A limit that the system refuses goes to its log, and the session starts without it. A priority or a root directory that cannot be set ends the session.
 
 ## Counting logins
 
-The sessions are those that logind(8) knows. Without it, they are the ones in utmp(5) whose process still runs: those of login, of sshd with a terminal, and of others that write there. Those of su, runuser, and sudo are not in it, but the limit holds for them too, so a user with as many logins as allowed cannot use su. Nothing here limits how many sessions root has.
+The sessions are those that logind(8) knows, and the ones in utmp(5) that it does not know and whose process still runs: those of login, of sshd with a terminal, and of others that write there. A connection that only forwards ports is no session here. Those of su, runuser, and sudo are not in it, but the limit holds for them too, so a user with as many logins as allowed cannot use su. Nothing here limits how many sessions root has.
+
+## Differences
+
+On Debian 13, a limit of one login does nothing: its programs ask for 2 or more, because a session is counted together with the one that starts. Here 1 means one. Debian 13 counts the sessions of logind alone, and without it none.
+
+With a chroot, sshd looks up the hosts of a forwarding outside that directory, and Debian's inside, where a name of `/etc/hosts` may be unknown. Debian's SFTP server also starts in a root directory that somebody else than root can change. This one refuses it, and the log of sshd says why. sudoedit does not edit for a user with a chroot, where the original starts the editor in there. With nofile, a connection to sshd can forward about half as many ports at once as with Debian's, because each takes two open files.
 
 ## Files
 

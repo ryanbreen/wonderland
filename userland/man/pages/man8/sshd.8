@@ -240,8 +240,9 @@ A server that runs with \-D ends with 0 at SIGTERM, and with 255 at SIGQUIT.
 /var/log/auth.log
 .TP
 .I /etc/security/limits.conf, /etc/security/limits.d/*.conf
-The limits of each session, and how many the user can have. A client with too many reads so on its standard output, and the session
-ends with the status 254. So does one whose priority or root directory cannot be set. With another root directory from there too, ChrootDirectory is a path in it.
+The limits of each connection, also of one that only forwards ports, and how many sessions the user can have. A client with too many reads so on its standard output, and the session
+ends with the status 254. So does one whose priority or root directory cannot be set. Neither can forward anything, and sshd says in its log why. With another root directory from there, ChrootDirectory is a path in it, and so are
+those of forwarded Unix sockets and of the socket of the client's agent. SFTP starts there only if nobody but root can change that directory.
 Only a server that runs as root reads the files. See limits.conf(5).
 .SH LIMITS
 What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then

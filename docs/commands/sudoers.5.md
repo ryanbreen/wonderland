@@ -256,7 +256,7 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
   Let callers choose the time with `-T`. They can only make it shorter than that of the policy. Off by default.
 
 - **`rlimit_as`**, **`rlimit_core`**, **`rlimit_cpu`**, **`rlimit_data`**, **`rlimit_fsize`**, **`rlimit_locks`**, **`rlimit_memlock`**, **`rlimit_nofile`**, **`rlimit_nproc`**, **`rlimit_rss`**, **`rlimit_stack`**\
-  Resource limits for commands, as in setrlimit(2): one number, or a soft and a hard one with a comma between them, all in quotation marks. infinity is no limit, and user is the caller's limit, whatever [limits.conf(5)](limits.conf.5.md) says. With default, or an exclamation mark before the setting, the limit of [limits.conf(5)](limits.conf.5.md) for the user who runs the command holds, or the caller's if that has none. This is the default for all but `rlimit_core`, which is 0. When the system refuses a limit, for example because sudo has no right to raise one in a container, the caller's hard limit is the most. If [limits.conf(5)](limits.conf.5.md) has a lower one that sudo cannot raise either, that one stays, and sudo says so and runs the command. Linux and Breenix take the limits `rlimit_locks` and `rlimit_rss`, but hold no program to them.
+  Resource limits for commands, as in setrlimit(2): one number, or a soft and a hard one with a comma between them, all in quotation marks. infinity is no limit, and user is the caller's limit, whatever [limits.conf(5)](limits.conf.5.md) says. With default, or an exclamation mark before the setting, the limit of [limits.conf(5)](limits.conf.5.md) for the user who runs the command holds, or the caller's if that has none. This is the default for all but `rlimit_core`, which is 0. When the system refuses a limit, for example because sudo has no right to raise one in a container, the caller's hard limit is the most. If [limits.conf(5)](limits.conf.5.md) has a lower one that sudo cannot raise either, that one stays, and sudo says so and runs the command. Linux and Breenix take the limits `rlimit_locks` and `rlimit_rss`, but hold no program to them. On other systems [Limits](#limits) holds for these two and for `rlimit_memlock`.
 
 - **`listpw`**, **`verifypw`**\
   When `-l`, or `-v`, asks for a password: always, never, any (not if one of the caller's commands needs none), or all (not if none of them needs one, nor if the caller has no command). The defaults are any for `-l`, and all for `-v`.
@@ -450,7 +450,7 @@ These things are safer here than in the original. sudo refuses to put a log wher
 
 ## Mistakes
 
-sudo names each mistake with its file, line, and column at every call, also one with `-k`, `-K`, or `-V`, until it is repaired, and goes on without the line that has it. syslogd, the log file, and the mail of mailto get it as well. In a Defaults entry whose form is right, only the setting with a wrong name or value is left out. For visudo every mistake is an error.
+sudo names each mistake with its file, line, and column at every call, also one with `-k`, `-K`, or `-V`, until it is repaired, and goes on without the line that has it. syslogd, the log file, and the mail of mailto get it as well. Several mistakes are named in the order of their lines, where the original names those of the syntax first. In a Defaults entry whose form is right, only the setting with a wrong name or value is left out. For visudo every mistake is an error.
 
 A line that is left out must not let anybody do more than its author meant. So sudo refuses everyone, root too, when a mistake is one of these:
 
@@ -469,11 +469,11 @@ sudo refuses the whole policy, and names the place, when it has one of the follo
 
 - The tag INTERCEPT.
 - The options `APPARMOR_PROFILE`, LIMITPRIVS, PRIVS, ROLE, and TYPE.
-- The settings `apparmor_profile`, `group_plugin`, intercept, `log_servers`, `log_subcmds`, role, `stay_setuid`, and type. The same goes for `pam_service`, `pam_login_service`, and `pam_askpass_service` with another name than sudo, sudo-i, and sudo.
+- The settings `apparmor_profile`, `group_plugin`, intercept, `log_servers`, `log_subcmds`, role, `stay_setuid`, and type, and `rlimit_memlock` on systems other than Linux and Breenix. The same goes for `pam_service`, `pam_login_service`, and `pam_askpass_service` with another name than sudo, sudo-i, and sudo.
 
 It names the following ones and goes on without them, because nobody can do more then:
 
-- The settings `exec_background`, `log_format` other than sudo, `runas_allow_unknown_id`, `set_utmp`, `sudoers_locale` other than C.UTF-8, timestampdir, timestampowner other than root, and `utmp_runas`.
+- The settings `exec_background`, `log_format` other than sudo, `runas_allow_unknown_id`, `set_utmp`, `sudoers_locale` other than C.UTF-8, timestampdir, timestampowner other than root, and `utmp_runas`, and `rlimit_locks` and `rlimit_rss` on systems other than Linux and Breenix.
 - Rules, aliases, and Defaults entries with a group of another database (%:NAME). The line is left out, also for its other members, and what [Mistakes](#mistakes) says about a line holds for it.
 
 A netgroup that is not known has nobody in it. sudo names it and goes on, and the earlier rules lose what [Mistakes](#mistakes) says, for everyone if the name stands among the users of its rule. But it refuses the whole policy when the name stands in an alias, or in a line that [Mistakes](#mistakes) says must not be left out, such as one with an exclamation mark. That goes for each netgroup when `/etc/nsswitch.conf` has another service for them than files, such as sss, or nis with an NIS domain, because sudo asks no server, and for each one in such a line when `use_netgroups` is off.

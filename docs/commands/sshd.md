@@ -167,7 +167,7 @@ The ssh of OpenSSH hides the rhythm of your typing with a server that offers a m
 `/etc/ssh/sshd_config`, `/etc/ssh/ssh_host_ed25519_key`, `/etc/ssh/ssh_host_ecdsa_key`, `/etc/ssh/ssh_host_rsa_key`, `~/.ssh/authorized_keys`, `/etc/nologin`, `/etc/shells`, `/etc/environment`, `/etc/default/locale`, `/var/log/auth.log`
 
 - **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
-  The limits of each session, and how many the user can have. A client with too many reads so on its standard output, and the session ends with the status 254. So does one whose priority or root directory cannot be set. With another root directory from there too, ChrootDirectory is a path in it. Only a server that runs as root reads the files. See [limits.conf(5)](limits.conf.5.md).
+  The limits of each connection, also of one that only forwards ports, and how many sessions the user can have. A client with too many reads so on its standard output, and the session ends with the status 254. So does one whose priority or root directory cannot be set. Neither can forward anything, and sshd says in its log why. With another root directory from there, ChrootDirectory is a path in it, and so are those of forwarded Unix sockets and of the socket of the client's agent. SFTP starts there only if nobody but root can change that directory. Only a server that runs as root reads the files. See [limits.conf(5)](limits.conf.5.md).
 
 ## Related
 

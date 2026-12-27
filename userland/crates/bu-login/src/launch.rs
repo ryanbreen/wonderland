@@ -137,7 +137,7 @@ pub fn admit(program: &str, rules: &Rules) -> Result<(), u8> {
 /// The same for one whose priority or root directory cannot be set, for a program that
 /// records the session before it starts.
 pub fn rehearse(program: &str, rules: &Rules) -> Result<(), u8> {
-    rules.rehearse(|| Ok(())).map_err(|_| {
+    rules.rehearse(None).map_err(|_| {
         no_session(program);
         1
     })

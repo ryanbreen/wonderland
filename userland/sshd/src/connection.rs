@@ -48,8 +48,10 @@ const LATER: Duration = Duration::from_secs(1);
 /// How long a program or a socket can take none of what is left for it in a closed channel.
 const SLOW: Duration = Duration::from_secs(600);
 const SILENT: &str = "timeout, client not responding";
-/// The reasons of section 5.1 for a channel that is of no known kind, and for one too many.
+/// The reasons of section 5.1 for a channel that is of no known kind, and for one that the system
+/// has no room for.
 const UNKNOWN: u32 = 3;
+const SHORT: u32 = 4;
 
 const WRONG: Error = Error::Wrong("a message for a channel that is not there");
 
@@ -89,8 +91,8 @@ struct Channel {
     input: Option<File>,
     /// What goes to the client, and what goes to it as errors.
     outputs: [Option<File>; 2],
-    /// The same socket as both of these, for one that is no program.
-    socket: Option<TcpStream>,
+    /// Whether both of these are one socket, and no program.
+    socket: bool,
     session: Option<Session>,
     /// Whether the client sends no more, and whether it closed the channel.
     ended: bool,
@@ -114,7 +116,7 @@ impl Channel {
             waiting: VecDeque::new(),
             input: None,
             outputs: [None, None],
-            socket: None,
+            socket: false,
             session: None,
             ended: false,
             left_alone: false,
@@ -131,11 +133,9 @@ impl Channel {
     }
     /// Take a socket for both directions.
     fn connect(&mut self, socket: OwnedFd) -> io::Result<()> {
-        let socket = TcpStream::from(socket);
-        let half = |socket: &TcpStream| socket.try_clone().map(|s| File::from(OwnedFd::from(s)));
-        self.input = Some(half(&socket)?);
-        self.outputs = [Some(half(&socket)?), None];
-        self.socket = Some(socket);
+        self.input = Some(socket.try_clone()?.into());
+        self.outputs = [Some(socket.into()), None];
+        self.socket = true;
         Ok(())
     }
     /// Hand on what the client sent, as much as goes now.
@@ -210,7 +210,7 @@ impl Channel {
     }
     /// Let go of everything on this side.
     fn drop_all(&mut self) {
-        (self.input, self.outputs, self.socket) = (None, [None, None], None);
+        (self.input, self.outputs) = (None, [None, None]);
         self.session = None;
         self.waiting.clear();
         self.state = State::Open;
@@ -232,7 +232,7 @@ pub struct Connection<'a> {
     line: Server<Line>,
     visit: &'a Visit<'a>,
     channels: BTreeMap<u32, Channel>,
-    ears: Vec<Ear>,
+    ears: Vec<Ear<'a>>,
     /// Where programs find the client's agent.
     agent: Option<PathBuf>,
     pulse: Pulse,
@@ -277,6 +277,14 @@ impl<'a> Connection<'a> {
         this.limit = this.timeout(None);
         this.line.stream().be_patient(this.pulse.patience());
         this
+    }
+    /// Whether there can be this many more open files. A channel takes fewer, so that one too many
+    /// ends alone: without any left, the connection could not go on.
+    fn room(&self) -> io::Result<()> {
+        const FILES: usize = 4;
+        let own = self.line.stream().as_fd();
+        let more = (0..FILES).map(|_| own.try_clone_to_owned());
+        more.collect::<io::Result<Vec<_>>>().map(drop)
     }
     /// The time of ChannelTimeout for a kind of channel, or for all of them.
     fn timeout(&self, kind: Option<&str>) -> Option<Duration> {
@@ -396,6 +404,7 @@ impl<'a> Connection<'a> {
         let kind = fields.string()?;
         let wanted = fields.flag()?;
         let answer = match kind {
+            b"tcpip-forward" | b"streamlocal-forward@openssh.com" if self.room().is_err() => None,
             b"tcpip-forward" => forward::from_tcp(self.visit, fields, &mut self.ears)?,
             b"streamlocal-forward@openssh.com" => {
                 forward::from_unix(self.visit, fields, &mut self.ears)?
@@ -434,6 +443,9 @@ impl<'a> Connection<'a> {
         let (theirs, room, most) = (fields.number()?, fields.number()?, fields.number()?);
         let name = String::from_utf8_lossy(kind);
         let mut channel = Channel::new(theirs, room, most, self.timeout(Some(&name)));
+        if let Err(error) = self.room() {
+            return self.refuse(theirs, (SHORT, error_text(&error)));
+        }
         let reached = match &*name {
             "session" => {
                 let sessions = self.channels.values().filter(|c| c.session.is_some());
@@ -465,7 +477,7 @@ impl<'a> Connection<'a> {
                     channel.at = Instant::now();
                     return self.opened(own);
                 }
-                Err(error) => (4, error_text(&error)),
+                Err(error) => (SHORT, error_text(&error)),
             },
             Err(why) => why,
         };
@@ -500,6 +512,13 @@ impl<'a> Connection<'a> {
     /// A request about a channel. The answer is whether it is done.
     fn ask(&mut self, own: u32, kind: &[u8], mut fields: Fields) -> Result<bool> {
         let visit = self.visit;
+        const OPENS: [&[u8]; 5] =
+            [b"pty-req", b"shell", b"exec", b"subsystem", b"auth-agent-req@openssh.com"];
+        if let Err(e) = if OPENS.contains(&kind) { self.room() } else { Ok(()) } {
+            let user = &visit.account.name;
+            bu_sys::eprintln!("sshd: no session for '{user}': {}", error_text(&e));
+            return Ok(false);
+        }
         let channel = self.channels.get_mut(&own).ok_or(WRONG)?;
         let Some(session) = &mut channel.session else {
             return Ok(false);
@@ -660,9 +679,9 @@ impl<'a> Connection<'a> {
             // The client's end of input is one for a program, but not for a terminal.
             let typed = session.as_ref().is_some_and(|s| s.terminal.is_some());
             if channel.ended && channel.waiting.is_empty() && !typed && channel.input.is_some() {
-                channel.input = None;
-                if let Some(socket) = &channel.socket {
-                    let _ = socket.shutdown(Shutdown::Write);
+                let input = channel.input.take().map(OwnedFd::from);
+                if let Some(input) = input.filter(|_| channel.socket) {
+                    let _ = TcpStream::from(input).shutdown(Shutdown::Write);
                 }
             }
             let silent = channel.outputs.iter().all(Option::is_none);
@@ -864,7 +883,7 @@ impl<'a> Connection<'a> {
     /// Someone here connects to a socket that listens for the client.
     fn accept(&mut self, at: usize) -> Result<()> {
         let ear = &self.ears[at];
-        let (socket, kind, more) = match ear.next() {
+        let (socket, kind, more) = match self.room().and_then(|()| ear.next()) {
             Ok(next) => next,
             Err(e) => {
                 if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) {

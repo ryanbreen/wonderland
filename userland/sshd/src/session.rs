@@ -18,12 +18,11 @@ use bu_login::{
 use bu_sys::{
     accounts::session::{close_from, set_controlling_terminal, set_foreground_group},
     launch::redirect,
-    shell::{self, Environment, Fork},
+    shell::{self, Environment, Fork, Limit},
     signal::{self, Sigaction},
 };
 use bu_utmp::session::{Origin, Store};
 use std::{
-    cell::OnceCell,
     ffi::{CString, OsStr, OsString},
     fs::File,
     io::{self, Write},
@@ -45,20 +44,32 @@ pub struct Visit<'a> {
     pub grant: Grant,
     /// This program, which is the SFTP server of a session too.
     pub own: &'a Path,
-    /// What limits.conf(5) says about the account, and the line for a client who has too
-    /// many logins. Both hold for every session of this connection.
-    pub rules: OnceCell<(Rules, Result<(), String>)>,
+    /// What limits.conf(5) says about the account.
+    pub rules: Option<Rules>,
+    /// The line for a client who gets neither a session nor forwarding because of that. It is
+    /// empty when only the log has the reason.
+    pub barred: Option<String>,
+}
+/// Read limits.conf(5) for a connection, and give this process the limits. So they hold for what
+/// it forwards too, and all that it starts gets them from here. Nobody but root can.
+pub fn rules(account: &Account) -> (Option<Rules>, Option<String>) {
+    if bu_sys::user_ids().1 != 0 {
+        return (None, None);
+    }
+    let rules = Rules::read("sshd", account);
+    let begin = || {
+        // The records of a login may be larger than a file of the user.
+        rules.set_limits(|limit| limit != Limit::FileSize);
+        rules.rehearse(None).map_err(|why| (why, String::new()))
+    };
+    let begun = rules.admit().map_err(|line| (line.clone(), line)).and_then(|()| begin());
+    let barred = begun.err().map(|(why, line)| {
+        bu_sys::eprintln!("sshd: no session and no forwarding for '{}': {why}", account.name);
+        line
+    });
+    (Some(rules), barred)
 }
 impl Visit<'_> {
-    /// A server that is not root's sets no limits.
-    fn rules(&self) -> Option<&(Rules, Result<(), String>)> {
-        let read = || {
-            let rules = Rules::read("sshd", &self.account);
-            let admitted = rules.admit();
-            (rules, admitted)
-        };
-        (bu_sys::user_ids().1 == 0).then(|| self.rules.get_or_init(read))
-    }
     pub fn says_yes(&self, name: &str) -> bool {
         self.config.says_yes(name, Some(&self.to))
     }
@@ -68,10 +79,14 @@ impl Visit<'_> {
     pub fn word(&self, name: &str) -> &[u8] {
         self.config.word(name, Some(&self.to))
     }
+    /// The root directory that limits.conf(5) gives the account.
+    pub fn jail(&self) -> Option<&Path> {
+        self.rules.as_ref()?.root()
+    }
     /// The directory of ChrootDirectory, where only root can change what the
     /// account finds. If limits.conf(5) gives the session another root directory, the path
     /// is one in there, and `enter` looks at it.
-    pub fn confinement(&self, rules: Option<&Rules>) -> Result<Option<PathBuf>, String> {
+    pub fn confinement(&self) -> Result<Option<PathBuf>, String> {
         let Some(text) = self.config.given("chrootdirectory", Some(&self.to)) else {
             return Ok(None);
         };
@@ -84,7 +99,7 @@ impl Visit<'_> {
             home: &self.account.home,
         };
         let path = owner.path(text)?;
-        if rules.is_none_or(|rules| rules.root().is_none()) {
+        if self.jail().is_none() {
             access::check_path(&path, [0, 0], true)?;
         }
         if bu_sys::user_ids().1 != 0 {
@@ -233,7 +248,7 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
         _ => setting.variables,
     };
     let environment = variables(&visit.environment(client, more, last));
-    let confinement = visit.confinement(visit.rules().map(|(rules, _)| rules))?;
+    let confinement = visit.confinement()?;
     let plan = Plan::new(visit, program, confinement)?;
 
     let said = |what: &str| {
@@ -335,8 +350,6 @@ struct Plan<'a> {
     confinement: Option<PathBuf>,
     /// The program becomes the account by itself, because it is not in the directory.
     later: bool,
-    rules: Option<&'a Rules>,
-    admitted: Option<&'a Result<(), String>>,
 }
 impl<'a> Plan<'a> {
     fn new(
@@ -344,7 +357,6 @@ impl<'a> Plan<'a> {
         program: Program,
         confinement: Option<PathBuf>,
     ) -> Result<Self, String> {
-        let (rules, admitted) = visit.rules().map(|(rules, admitted)| (rules, admitted)).unzip();
         let shell = visit.account.shell.as_bytes();
         let name = shell.rsplit(|b| *b == b'/').next().unwrap_or(shell);
         let own = visit.own.as_os_str().as_bytes().to_vec();
@@ -365,9 +377,8 @@ impl<'a> Plan<'a> {
                 (b"/bin/sh".to_vec(), words, "exec request")
             }
             Program::Sftp(command) => {
-                let jail = rules.and_then(|rules| rules.root()).map(|_| Path::new("/"));
-                let outside = confinement.as_deref().or(jail);
-                let mut words = match outside {
+                let confinement = confinement.or_else(|| visit.jail().map(|_| "/".into()));
+                let mut words = match &confinement {
                     Some(dir) => vec![
                         b"sshd".to_vec(),
                         b"--confined-sftp-server".to_vec(),
@@ -378,7 +389,7 @@ impl<'a> Plan<'a> {
                 };
                 let options = bu_ssh::config::words(&command).unwrap_or_default();
                 words.extend(options.into_iter().skip(1));
-                let later = outside.is_some();
+                let later = confinement.is_some();
                 return Ok(Self {
                     visit,
                     path: own,
@@ -387,8 +398,6 @@ impl<'a> Plan<'a> {
                     greets: false,
                     confinement,
                     later,
-                    rules,
-                    admitted,
                 });
             }
         };
@@ -400,8 +409,6 @@ impl<'a> Plan<'a> {
             what,
             confinement,
             later: false,
-            rules,
-            admitted,
         })
     }
     /// Become the program. The answer is why that failed.
@@ -432,13 +439,11 @@ impl<'a> Plan<'a> {
         fresh_signals();
         // The session is the program's, whether it has a terminal or not.
         bu_sys::process::setsid().map_err(said("setsid"))?;
-        if let (Some(rules), Some(Ok(()))) = (self.rules, self.admitted) {
+        let barred = self.visit.barred.as_ref();
+        if let Some(rules) = self.visit.rules.as_ref().filter(|_| barred.is_none()) {
             // A session that cannot start is no login, so this comes before the records.
-            let inside = || match &self.confinement {
-                Some(dir) => access::check_path(dir, [0, 0], true),
-                None => Ok(()),
-            };
-            if let Err(why) = rules.rehearse(inside) {
+            let further = self.confinement.as_deref().map(|dir| move || confine(dir));
+            if let Err(why) = rules.rehearse(further.as_ref().map(|enter| enter as _)) {
                 bu_sys::eprintln!("sshd: session for '{}' refused: {why}", account.name);
                 exit(REFUSED);
             }
@@ -450,7 +455,7 @@ impl<'a> Plan<'a> {
                 let own = std::process::id() as i32;
                 set_foreground_group(slave.as_fd(), own).map_err(said("terminal"))?;
                 if let Some(terminal) = terminal {
-                    if bu_sys::user_ids().1 == 0 && !matches!(self.admitted, Some(Err(_))) {
+                    if bu_sys::user_ids().1 == 0 && barred.is_none() {
                         previous = self.visit.record(terminal, std::process::id());
                     }
                 }
@@ -468,12 +473,18 @@ impl<'a> Plan<'a> {
             redirect(end, to as u32).map_err(said("dup2"))?;
         }
         drop(ends);
-        if let Some(Err(line)) = self.admitted {
-            let _ = io::stdout().lock().write_all(format!("{line}\n").as_bytes());
+        if let Some(line) = barred {
+            if !line.is_empty() {
+                let _ = io::stdout().lock().write_all(format!("{line}\n").as_bytes());
+            }
             exit(REFUSED);
         }
         if !self.later {
-            enter(account, self.confinement.as_deref(), self.rules)?;
+            let home = enter(account, self.confinement.as_deref(), self.visit.rules.as_ref())?;
+            if let (Err(error), None) = (home, &self.confinement) {
+                let why = bu_diag::file_error(&error);
+                bu_sys::eprintln!("Could not chdir to home directory {}: {why}", account.home);
+            }
         }
         close_from(3).map_err(said("close"))?;
         if self.greets && bu_sys::terminal_attributes(io::stdin().as_fd()).is_ok() {
@@ -525,42 +536,43 @@ pub fn fresh_signals() {
 /// The status of a session that limits.conf(5) does not let begin, as in Debian's.
 const REFUSED: i32 = 254;
 
-/// Become the account, with the limits of limits.conf(5) and within the directory of
-/// ChrootDirectory, and enter its home.
+/// Enter the directory of ChrootDirectory for good.
+fn confine(dir: &Path) -> Result<(), String> {
+    access::check_path(dir, [0, 0], true)?;
+    let name =
+        CString::new(dir.as_os_str().as_bytes()).map_err(|_| "a NUL in the root directory")?;
+    let said = |error: io::Error| format!("chroot: {}", bu_diag::file_error(&error));
+    bu_sys::process::chroot(&name).map_err(said)?;
+    std::env::set_current_dir("/").map_err(said)
+}
+
+/// Become the account, with what limits.conf(5) gives it beyond the limits that this process has
+/// already, and within the directory of ChrootDirectory. The answer is whether it is in its home,
+/// and not in the root directory.
 pub fn enter(
     account: &Account,
     confinement: Option<&Path>,
     rules: Option<&Rules>,
-) -> Result<(), String> {
+) -> Result<io::Result<()>, String> {
     let root = Path::new("/");
     let mask = LoginDefs::read(root).session_umask(root, account, 0o022);
     if let Some(rules) = rules {
-        // The system's log has the reason.
-        if rules.apply().is_err() {
-            exit(REFUSED);
-        }
+        rules.set_limits(|limit| limit == Limit::FileSize);
+        rules.begin()?;
     }
     if let Some(dir) = confinement {
-        access::check_path(dir, [0, 0], true)?;
-        let name =
-            CString::new(dir.as_os_str().as_bytes()).map_err(|_| "a NUL in the root directory")?;
-        let said = |error: io::Error| format!("chroot: {}", bu_diag::file_error(&error));
-        bu_sys::process::chroot(&name).map_err(said)?;
-        std::env::set_current_dir("/").map_err(said)?;
+        confine(dir)?;
     }
     // A server that is not root's has only its own account.
     if bu_sys::user_ids().1 == 0 {
         session::take_identity(account)?;
     }
     bu_sys::replace_umask(mask);
-    if let Err(error) = std::env::set_current_dir(&account.home) {
-        if confinement.is_none() {
-            let why = bu_diag::file_error(&error);
-            bu_sys::eprintln!("Could not chdir to home directory {}: {why}", account.home);
-        }
+    let home = std::env::set_current_dir(&account.home);
+    if home.is_err() {
         let _ = std::env::set_current_dir("/");
     }
-    Ok(())
+    Ok(home)
 }
 
 /// The SFTP worker of a session with a ChrootDirectory: the arguments after
@@ -580,7 +592,7 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
         enter(&entry.account, Some(dir), Some(&rules))
     });
     match entered {
-        Ok(()) => crate::sftp_worker(task),
+        Ok(_) => crate::sftp_worker(task),
         Err(why) => {
             bu_sys::eprintln!("sshd: session for {user:?} refused: {why}");
             ExitCode::FAILURE
@@ -619,7 +631,8 @@ mod tests {
             },
             grant: Grant::default(),
             own: server,
-            rules: OnceCell::new(),
+            rules: None,
+            barred: None,
         };
         let setting = Setting {
             variables: &[b"LD_NONE=x".to_vec()],

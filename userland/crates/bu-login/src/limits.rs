@@ -410,10 +410,20 @@ impl Rules {
                     Count::Users | Count::All => true,
                 }
         };
-        let found = there.map_or(0, |there| match count {
-            // logind's, with those of login screens and service managers.
-            Count::All if there.registered || there.sessions > there.records.len() => there.sessions,
-            _ => there.records.iter().filter(|record| counted(record, there.registered)).count(),
+        let found = there.map_or(0, |there| {
+            // Our login and sshd register nothing with logind, and are in utmp(5) alone.
+            let written = Some(OsStr::new(bu_utmp::LIVE)).filter(|_| there.registered);
+            let written = written.and_then(|file| bu_utmp::listing(Some(file)).ok()).unwrap_or_default();
+            let known = |own: &bu_utmp::Record| {
+                there.records.iter().any(|r| r.pid == own.pid || !r.line.is_empty() && r.line == own.line)
+            };
+            let others = written.iter().filter(|own| own.active() && !known(own) && counted(own, false));
+            let others = others.count();
+            others + match count {
+                // logind's, with those of login screens and service managers.
+                Count::All if there.registered || there.sessions > there.records.len() => there.sessions,
+                _ => there.records.iter().filter(|record| counted(record, there.registered)).count(),
+            }
         });
         let found = i64::try_from(found).unwrap_or(i64::MAX);
         // limits.conf(5): maxsyslogins is the first number that is still good.
@@ -434,7 +444,13 @@ impl Rules {
     /// That takes root's rights. A limit that the system does not take goes to its log, and
     /// the session starts without it, as in the original. The rest is an error.
     pub fn apply(&self) -> Result<(), String> {
-        for Resource { item, limit, values, .. } in &self.resources {
+        self.set_limits(|_| true);
+        self.begin()
+    }
+
+    /// Set those of the limits that `wanted` picks.
+    pub fn set_limits(&self, wanted: impl Fn(Limit) -> bool) {
+        for Resource { item, limit, values, .. } in self.resources.iter().filter(|own| wanted(own.limit)) {
             let [soft, hard] = values.map(|value| {
                 // No process can have more files than the system lets one have.
                 let most = || fs::read_to_string(MOST_FILES).ok()?.trim().parse().ok();
@@ -452,25 +468,24 @@ impl Rules {
                 self.log(WRONG, &format!("{FILE}: cannot set {item} for {}: {why}", self.user));
             }
         }
-        self.begin()
     }
 
-    /// Find out whether the session can start, before the records say that it did. `inside`
-    /// looks at the root directory of the session, which this process then leaves again.
-    pub fn rehearse(&self, inside: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    /// Find out whether the session can start, before the records say that it did. `further`
+    /// enters one more root directory from there. This process then leaves both again.
+    pub fn rehearse(&self, further: Option<&dyn Fn() -> Result<(), String>>) -> Result<(), String> {
+        if self.root.is_none() && further.is_none() {
+            return self.begin();
+        }
         let said = |error: io::Error| format!("/: {}", bu_diag::file_error(&error));
-        let outside = self.root.as_ref().map(|_| fs::File::open("/")).transpose().map_err(said)?;
-        self.begin()?;
-        inside()?;
-        outside.map_or(Ok(()), |outside| {
-            bu_sys::change_directory(outside.as_fd())?;
-            process::chroot(c".")
-        })
-        .map_err(said)
+        let outside = fs::File::open("/").map_err(said)?;
+        let begun = self.begin().and_then(|()| further.map_or(Ok(()), |enter| enter()));
+        let back = bu_sys::change_directory(outside.as_fd()).and_then(|()| process::chroot(c"."));
+        // Whoever has no right to go back had none to leave.
+        begun.and(back.map_err(said))
     }
 
-    /// Set what a session cannot start without.
-    fn begin(&self) -> Result<(), String> {
+    /// Set what a session cannot start without: its priority, nonewprivs, and root directory.
+    pub fn begin(&self) -> Result<(), String> {
         let failed = |what: &str, error: &io::Error| {
             let why = format!("{FILE}: cannot {what} for {}: {}", self.user, bu_diag::file_error(error));
             self.log(WRONG, &why);
