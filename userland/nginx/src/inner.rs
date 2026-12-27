@@ -103,7 +103,7 @@ impl Inner {
     /// A request that gets a new answer for a cache, while the client gets the old one.
     pub fn update(x: &Exchange, net: &Rc<Net>, pass: &Rc<Pass>, claim: Claim) -> Option<Self> {
         let mut own = x.again();
-        own.update = Some(claim);
+        (own.update, own.is_update) = (Some(claim), true);
         if x.request.body != Length::Nothing && x.is_uploaded {
             own.have_upload(x.request.body, x.upload.copy().ok()?, x.uploaded);
         }

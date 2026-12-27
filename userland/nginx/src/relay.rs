@@ -170,6 +170,8 @@ const READS_HEAD: &str = "reading response header from upstream";
 impl Exchange {
     /// Give the request to another server.
     pub fn proxy(&mut self, pass: &Rc<Pass>) -> Outcome {
+        // What a cache said of another place counts no more.
+        (self.kept, self.known) = (None, [None, None]);
         let target = match self.target(pass) {
             Ok(target) => target,
             Err(code) => return Outcome::Status(code),
@@ -490,6 +492,10 @@ impl Relay {
             });
         }
         self.socket = None;
+        if x.is_inner && self.stage == Stage::Relay {
+            // The beginning of its answer was all that this server wanted.
+            self.settle_server();
+        }
         if let Some(number) = self.number.take() {
             self.target.group.forget(number);
         }

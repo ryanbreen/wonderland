@@ -264,7 +264,9 @@ impl Connection {
                     }
                     self.wait_for_rest();
                 }
-                State::Held(_) => {
+                State::Held(x) => {
+                    // What it has beside it can have to go on before.
+                    self.deadline = x.wake().map_or(self.until, |wake| wake.min(self.until));
                     // The body waits in the input, since another server may get it.
                     if self.may_read(&mut is_readable) {
                         self.receive(shared)?;
@@ -468,7 +470,7 @@ impl Connection {
             return self.converse(None, shared);
         }
         match std::mem::replace(&mut self.state, State::Linger) {
-            State::Held(mut x) => {
+            State::Held(mut x) if self.until <= Instant::now() => {
                 let reply = x.go_on();
                 let reply = self.pass_over_body(&mut x, reply);
                 self.reply(x, reply, shared)?;
@@ -480,6 +482,7 @@ impl Connection {
             State::Fetch(x) | State::Answer(x, _) | State::Rest(x) | State::Tunnel(x) => {
                 x.is_late()
             }
+            State::Held(_) => true,
             _ => false,
         };
         if is_late {
@@ -661,7 +664,7 @@ impl Connection {
                 return None;
             }
             Err(Pending::Time(pause)) => {
-                self.deadline = Instant::now() + pause;
+                self.until = Instant::now() + pause;
                 self.state = State::Held(x);
                 return Some(());
             }

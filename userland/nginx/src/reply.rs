@@ -614,6 +614,9 @@ fn first_fields(x: &Exchange, settings: &Settings, reply: &Reply, keeps: bool) -
     if let Some(realm) = &x.realm {
         line("WWW-Authenticate", &challenge(realm).1);
     }
+    for (name, value) in &x.carried {
+        line(&String::from_utf8_lossy(name), value);
+    }
     line("Connection", if keeps { b"keep-alive" } else { b"close" });
     if let Some(seconds) = settings.keepalive_timeout.1.filter(|_| keeps) {
         line("Keep-Alive", format!("timeout={seconds}").as_bytes());

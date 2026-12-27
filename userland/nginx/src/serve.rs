@@ -196,6 +196,8 @@ pub struct Exchange {
     pub is_inner: bool,
     /// Whether it goes on for a cache only.
     pub is_alone: bool,
+    /// Whether it gets a new answer for a cache while a client has the old one.
+    pub is_update: bool,
     /// The requests beside this one.
     pub beside: Option<Box<Beside>>,
     /// Whether a rewrite asks for another location.
@@ -299,6 +301,7 @@ impl Exchange {
             is_internal: false,
             is_inner: false,
             is_alone: false,
+            is_update: false,
             beside: None,
             is_moved: false,
             turns: TURNS,

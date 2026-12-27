@@ -915,8 +915,8 @@ fn a_server_behind_a_name_gets_its_own_requests() {
     fs::remove_dir_all(folder).unwrap();
 }
 
-/// A server behind that answers with what a cache keeps, late where the path says so. The body of
-/// an answer to /parts comes behind its head, and is another one each time.
+/// A server behind that answers with what a cache keeps, late or never where the path says so. The
+/// body of an answer to /parts comes behind its head, and is another one each time.
 fn behind() -> u16 {
     static COUNT: AtomicU8 = AtomicU8::new(0);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -930,6 +930,9 @@ fn behind() -> u16 {
             }
         }
         let has = |path: &[u8]| got.windows(path.len()).any(|part| part == path);
+        if has(b"/dies") {
+            return;
+        }
         if has(b"/slow") {
             std::thread::sleep(Duration::from_millis(700));
         }
@@ -1129,6 +1132,55 @@ fn what_goes_on_beside_a_request() {
     assert!(answer.contains(" 500 "), "{answer}");
     let field = "WWW-Authenticate: Basic realm=\"own\"";
     assert!(answer.contains(field), "{answer}");
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// An update whose page of an error is old too ends there, and what a cache said of one place is
+/// not for the next. And a server that begins an answer to a copy is there again.
+#[test]
+fn copies_and_updates_where_servers_fail() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-fail-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], other, spare) = (ports(), behind(), behind());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers; proxy_cache_path cache keys_zone=all:1m;
+        upstream gone {{ server 127.0.0.1:1 down; }}
+        upstream here {{ server 127.0.0.1:{other}; }}
+        upstream pair {{ server 127.0.0.1:{other} max_fails=1 fail_timeout=1s;
+            server 127.0.0.1:{spare} max_fails=0 backup; }}
+        add_header X-Server $upstream_addr; add_header X-Kept :$upstream_cache_status: always;
+        proxy_cache_key $uri; proxy_cache_valid 1s; proxy_ignore_headers Cache-Control;
+        server {{ listen 127.0.0.1:{port};
+        location / {{ proxy_pass http://127.0.0.1:{other}; }}
+        location /old/ {{ proxy_cache all; proxy_cache_use_stale updating;
+            proxy_cache_background_update on; error_page 502 = /old/page; proxy_pass http://$http_to; }}
+        location /kept/ {{ proxy_cache all; error_page 502 = /plain; proxy_pass http://$http_to; }}
+        location /pair/ {{ proxy_pass http://pair; }}
+        location = /copied {{ mirror /pair/endless; proxy_pass http://127.0.0.1:{other}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    let get =
+        |path: &str, to: &str| ask_for(port, path, &format!("To: {to}\r\n")).unwrap_or_default();
+    wait_for("the start", || get("/start", "").contains(" 200 "));
+    for path in ["/old/one", "/old/page", "/kept/one"] {
+        assert!(get(path, "here").ends_with("ok"));
+    }
+    assert!(get("/pair/dies", "").contains(" 502 "));
+    std::thread::sleep(Duration::from_millis(2100));
+    assert!(get("/old/one", "gone").contains(":STALE:"));
+    let answer = get("/kept/one", "gone");
+    assert!(
+        answer.contains(" 200 ") && answer.contains("::"),
+        "{answer}"
+    );
+    assert!(get("/copied", "").ends_with("ok"));
+    std::thread::sleep(Duration::from_millis(200));
+    let answer = get("/pair/one", "");
+    assert!(answer.contains(&format!(":{other}\r\n")), "{answer}");
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

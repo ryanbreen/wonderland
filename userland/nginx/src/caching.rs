@@ -263,7 +263,8 @@ impl Caching {
             }
             // An update cannot wait for a body that is still on its way.
             let has_all = x.is_uploaded || x.request.body == Length::Nothing;
-            if settings.proxy_cache_background_update && has_all {
+            // Nobody waits for an update, so it needs none for the page of its error.
+            if settings.proxy_cache_background_update && has_all && !x.is_update {
                 if let Some(claim) = self.claim.take() {
                     return Step::Update(claim, entry);
                 }
