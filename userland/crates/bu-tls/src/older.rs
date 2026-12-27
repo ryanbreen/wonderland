@@ -1,5 +1,6 @@
 //! The TLS 1.2 handshake (RFC 5246 section 7.3) with the extended master secret
-//! (RFC 7627).
+//! (RFC 7627), and that of TLS 1.1 and 1.0 (RFC 4346 and RFC 2246). The older two differ in
+//! the hash, which `Suite::under` sets, and in what a signature covers and says of itself.
 use super::client::Jury;
 use super::hello::{chosen, schemes, Reply};
 use super::keylog::Diary;
@@ -53,7 +54,7 @@ pub(super) fn finished(bits: usize, master: &[u8], who: &str, log: &[u8]) -> Vec
 }
 
 /// Finish a handshake whose ServerHello, the last message of the log, chose
-/// TLS 1.2. `random` is the client's.
+/// TLS 1.2 or an older version. `random` is the client's.
 pub(super) async fn handshake(
     stream: &mut (impl Read + Write),
     hs: &mut Handshake,
@@ -63,7 +64,8 @@ pub(super) async fn handshake(
     settings: &Settings<'_>,
     jury: &Jury<'_>,
 ) -> io::Result<Agreed> {
-    hs.older = true;
+    hs.version = reply.version;
+    let (old, minor) = (reply.version < Version::Tls12, reply.version.minor());
     let suite = reply.older_suite()?;
     let mut protocol = None;
     let mut extended = false;
@@ -99,7 +101,7 @@ pub(super) async fn handshake(
     }
 
     let kept = settings.session.filter(|kept| {
-        kept.version == Version::Tls12 && !kept.name.is_empty() && kept.name == reply.session
+        kept.version < Version::Tls13 && !kept.name.is_empty() && kept.name == reply.session
     });
     if let Some(kept) = kept {
         // RFC 7627 section 5.3: both connections or neither.
@@ -169,7 +171,7 @@ pub(super) async fn handshake(
     let half;
     let shared;
     if suite.by == By::Rsa {
-        (half, shared) = premaster::chosen(&chain)?;
+        (half, shared) = premaster::chosen(&chain, settings.newest.minor())?;
     } else {
         let mut body = &next[4..];
         let whole = body;
@@ -179,15 +181,18 @@ pub(super) async fn handshake(
         if group != 0 && !groups.contains(&group) {
             return Err(Fault::Curve.into());
         }
-        if suite.by != By::Password {
+        let curved = suite.by == By::Ecdsa;
+        let message = [random, reply.random, params].concat();
+        if suite.by != By::Password && old {
+            cert::proven_of_old(&chain, curved, &message, vector(&mut body, 2)?)?;
+        } else if suite.by != By::Password {
             let own = number(&mut body, 2)? as u16;
             let signature = vector(&mut body, 2)?;
-            let curved = suite.by == By::Ecdsa;
             ensure(schemes(settings).contains(&own) && curved == cert::curved(own))?;
             let proof = cert::Proof {
                 modern: false,
                 scheme: own,
-                message: &[random, reply.random, params].concat(),
+                message: &message,
                 signature,
             };
             cert::proven(&chain, &proof)?;
@@ -206,7 +211,10 @@ pub(super) async fn handshake(
     if next[0] == 13 {
         let mut request = &next[4..];
         vector(&mut request, 1)?;
-        let schemes = codes(&mut request)?.to_vec();
+        let schemes = match old {
+            true => Vec::new(),
+            false => codes(&mut request)?.to_vec(),
+        };
         vector(&mut request, 2)?;
         ensure(request.is_empty())?;
         requested = Some(schemes);
@@ -219,25 +227,31 @@ pub(super) async fn handshake(
     let mut out = Vec::new();
     let mut signer = None;
     if let Some(schemes) = requested {
-        let scheme = |own: &Identity| own.scheme(&schemes, false);
+        let scheme = |own: &Identity| match old {
+            true => own.signs_of_old().then_some(0),
+            false => own.scheme(&schemes, false),
+        };
         signer = settings.identity.and_then(|own| Some((own, scheme(own)?)));
         let list = signer.map(|(own, _)| &own.chain[..]).unwrap_or_default();
         let list: Vec<u8> = list.iter().flat_map(|der| sized(3, der)).collect();
         let own = message(11, &sized(3, &list));
-        hs.say(&mut out, 3, &own)?;
+        hs.say(&mut out, minor, &own)?;
         hs.log.extend(own);
     }
     let own = message(16, &half);
-    hs.say(&mut out, 3, &own)?;
+    hs.say(&mut out, minor, &own)?;
     hs.log.extend(own);
     let bits = suite.bits;
     let log = extended.then_some(&hs.log[..]);
     let master = master(bits, &shared, log, random, reply.random);
     Diary::new(settings, random).add("CLIENT_RANDOM", &master);
     if let Some((own, scheme)) = signer {
-        let signature = own.sign(scheme, &hs.log)?;
-        let verify = message(15, &extension(scheme, &signature));
-        hs.say(&mut out, 3, &verify)?;
+        let verify = match old {
+            true => sized(2, &own.sign_of_old(&hs.log)?),
+            false => extension(scheme, &own.sign(scheme, &hs.log)?),
+        };
+        let verify = message(15, &verify);
+        hs.say(&mut out, minor, &verify)?;
         hs.log.extend(verify);
     }
     let randoms = [reply.random, random].concat();
@@ -249,7 +263,7 @@ pub(super) async fn handshake(
     stream.flush()?;
     theirs(stream, hs, &mut rx, &master).await?;
     let session = Session {
-        version: Version::Tls12,
+        version: suite.version,
         suite,
         group,
         secret: master,

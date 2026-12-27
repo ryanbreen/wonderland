@@ -83,6 +83,12 @@ impl Exchange {
             return;
         }
         let mut lines = match &*settings.real_ip_header {
+            RealHeader::Proxied => {
+                let origin = self.link.origin.get();
+                let port = |port| Some(port).filter(|port| *port != 0);
+                self.real = origin.map(|origin| (origin.client.address, port(origin.client.port)));
+                return;
+            }
             RealHeader::Forwarded => self.lines(b"x-forwarded-for"),
             RealHeader::Named(name) => self.lines(name),
         };

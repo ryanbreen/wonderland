@@ -18680,6 +18680,320 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "lacks-ech",
+      "argv": [
+        "--ech",
+        "false",
+        "http://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "lacks-ssl-sessions",
+      "argv": [
+        "--ssl-sessions",
+        "f",
+        "http://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-embedded-authorities",
+      "argv": [
+        "--dump-ca-embed"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-manual",
+      "argv": [
+        "--no-manual"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "number-keepalive-cnt",
+      "argv": [
+        "--keepalive-cnt",
+        "x",
+        "http://h.test/"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "resolve-for-a-file",
+      "argv": [
+        "-sS",
+        "--resolve",
+        "x",
+        "file:///dev/null"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "web-weak-named",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tlsv1",
+        "--ciphers",
+        "DEFAULT:@SECLEVEL=0",
+        "-d",
+        "some=text",
+        "https://127.0.0.1:29443/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-weak-most",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls-max",
+        "1.0",
+        "--ciphers",
+        "DEFAULT:@SECLEVEL=0",
+        "https://127.0.0.1:29443/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-weak-later",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tlsv1.1",
+        "--ciphers",
+        "DEFAULT:@SECLEVEL=0",
+        "https://127.0.0.1:29442/a",
+        "https://127.0.0.1:29442/b"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-weak-later-most",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls-max",
+        "1.1",
+        "--ciphers",
+        "DEFAULT:@SECLEVEL=0",
+        "https://127.0.0.1:29442/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-weak-usual",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "https://127.0.0.1:29443/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-weak-level",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tlsv1.0",
+        "--ciphers",
+        "DEFAULT:@SECLEVEL=1",
+        "https://127.0.0.1:29443/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-weak-no-level",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls-max",
+        "1.1",
+        "https://127.0.0.1:29443/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-weak-too-new",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tlsv1.1",
+        "--ciphers",
+        "DEFAULT:@SECLEVEL=0",
+        "https://127.0.0.1:29443/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-camellia",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "CAMELLIA",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-short",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "AESCCM8:@SECLEVEL=0",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-short-level",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "AESCCM8",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-short-neither",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "AESCCM8",
+        "--tls13-ciphers",
+        "TLS_AES_128_CCM_8_SHA256",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-short-new",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls13-ciphers",
+        "TLS_AES_128_CCM_8_SHA256",
+        "--ciphers",
+        "DEFAULT:@SECLEVEL=0",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-short-new-level",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls13-ciphers",
+        "TLS_AES_128_CCM_8_SHA256",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "web-ciphers-not-usual",
+      "argv": [
+        "-sSk",
+        "-A",
+        "t",
+        "--http1.1",
+        "--tls-max",
+        "1.2",
+        "--ciphers",
+        "DEFAULT:CAMELLIA:!AES:!CHACHA20",
+        "https://127.0.0.1:29433/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

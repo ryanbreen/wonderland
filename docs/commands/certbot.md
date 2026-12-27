@@ -46,6 +46,8 @@ certbot renew [-q]
 certbot SUBCOMMAND [OPTION]...
 ```
 
+This is the Wonderland equivalent of Certbot: a drop-in clean-room reimplementation, compatible with the configuration and commands of the original. Certbot is a trademark of the Electronic Frontier Foundation, and Wonderland is not affiliated with the foundation or endorsed by it.
+
 certbot gets certificates from an authority that speaks ACME (RFC 8555), such as Let's Encrypt, and renews them before they end. The authority gives one to whoever controls the names in it. To see that, it asks each name for a file at port 80, at `http://NAME/.well-known/acme-challenge/TOKEN`, and certbot sees to it that the right answer is there. So every name has to lead to this machine from the internet.
 
 A web server that already runs can give the answer with `--webroot`, and where none runs, `--standalone` starts a small one that ends with the command. The certificate is then in `/etc/letsencrypt/live/NAME/fullchain.pem` and its key in `/etc/letsencrypt/live/NAME/privkey.pem`, for the settings of the web server. certbot changes no settings of a web server.

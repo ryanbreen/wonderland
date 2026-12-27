@@ -1,14 +1,15 @@
 //! The names that people use for what a handshake can agree on, so that a
-//! client can take a list of them. TLS 1.2 suites go by OpenSSL's names, in the
+//! client can take a list of them. Suites of TLS up to 1.2 go by OpenSSL's names, in the
 //! order that a list has them.
 use super::record::{By, Kind, Suite, MODERN, OLDER};
 use super::{exchange, Version};
 
-pub const SUITES: [(&str, Version, u16); 41] = [
+pub const SUITES: [(&str, Version, u16); 60] = [
     ("TLS_AES_128_GCM_SHA256", Version::Tls13, 0x1301),
     ("TLS_AES_256_GCM_SHA384", Version::Tls13, 0x1302),
     ("TLS_CHACHA20_POLY1305_SHA256", Version::Tls13, 0x1303),
     ("TLS_AES_128_CCM_SHA256", Version::Tls13, 0x1304),
+    ("TLS_AES_128_CCM_8_SHA256", Version::Tls13, 0x1305),
     ("ECDHE-ECDSA-AES256-GCM-SHA384", Version::Tls12, 0xc02c),
     ("ECDHE-RSA-AES256-GCM-SHA384", Version::Tls12, 0xc030),
     ("DHE-RSA-AES256-GCM-SHA384", Version::Tls12, 0x009f),
@@ -22,30 +23,48 @@ pub const SUITES: [(&str, Version, u16); 41] = [
     ("DHE-RSA-AES128-GCM-SHA256", Version::Tls12, 0x009e),
     ("ECDHE-ECDSA-AES128-CCM", Version::Tls12, 0xc0ac),
     ("DHE-RSA-AES128-CCM", Version::Tls12, 0xc09e),
+    ("ECDHE-ECDSA-AES256-CCM8", Version::Tls12, 0xc0af),
+    ("ECDHE-ECDSA-AES128-CCM8", Version::Tls12, 0xc0ae),
+    ("DHE-RSA-AES256-CCM8", Version::Tls12, 0xc0a3),
+    ("DHE-RSA-AES128-CCM8", Version::Tls12, 0xc0a2),
     ("ECDHE-ECDSA-AES256-SHA384", Version::Tls12, 0xc024),
     ("ECDHE-RSA-AES256-SHA384", Version::Tls12, 0xc028),
     ("DHE-RSA-AES256-SHA256", Version::Tls12, 0x006b),
+    ("ECDHE-ECDSA-CAMELLIA256-SHA384", Version::Tls12, 0xc073),
+    ("ECDHE-RSA-CAMELLIA256-SHA384", Version::Tls12, 0xc077),
+    ("DHE-RSA-CAMELLIA256-SHA256", Version::Tls12, 0x00c4),
     ("ECDHE-ECDSA-AES128-SHA256", Version::Tls12, 0xc023),
     ("ECDHE-RSA-AES128-SHA256", Version::Tls12, 0xc027),
     ("DHE-RSA-AES128-SHA256", Version::Tls12, 0x0067),
+    ("ECDHE-ECDSA-CAMELLIA128-SHA256", Version::Tls12, 0xc072),
+    ("ECDHE-RSA-CAMELLIA128-SHA256", Version::Tls12, 0xc076),
+    ("DHE-RSA-CAMELLIA128-SHA256", Version::Tls12, 0x00be),
     ("ECDHE-ECDSA-AES256-SHA", Version::Tls12, 0xc00a),
     ("ECDHE-RSA-AES256-SHA", Version::Tls12, 0xc014),
     ("DHE-RSA-AES256-SHA", Version::Tls12, 0x0039),
+    ("DHE-RSA-CAMELLIA256-SHA", Version::Tls12, 0x0088),
     ("ECDHE-ECDSA-AES128-SHA", Version::Tls12, 0xc009),
     ("ECDHE-RSA-AES128-SHA", Version::Tls12, 0xc013),
     ("DHE-RSA-AES128-SHA", Version::Tls12, 0x0033),
+    ("DHE-RSA-CAMELLIA128-SHA", Version::Tls12, 0x0045),
     ("AES256-GCM-SHA384", Version::Tls12, 0x009d),
     ("AES256-CCM", Version::Tls12, 0xc09d),
     ("AES128-GCM-SHA256", Version::Tls12, 0x009c),
     ("AES128-CCM", Version::Tls12, 0xc09c),
+    ("AES256-CCM8", Version::Tls12, 0xc0a1),
+    ("AES128-CCM8", Version::Tls12, 0xc0a0),
     ("AES256-SHA256", Version::Tls12, 0x003d),
+    ("CAMELLIA256-SHA256", Version::Tls12, 0x00c0),
     ("AES128-SHA256", Version::Tls12, 0x003c),
+    ("CAMELLIA128-SHA256", Version::Tls12, 0x00ba),
     ("SRP-RSA-AES-256-CBC-SHA", Version::Tls12, 0xc021),
     ("SRP-AES-256-CBC-SHA", Version::Tls12, 0xc020),
     ("AES256-SHA", Version::Tls12, 0x0035),
+    ("CAMELLIA256-SHA", Version::Tls12, 0x0084),
     ("SRP-RSA-AES-128-CBC-SHA", Version::Tls12, 0xc01e),
     ("SRP-AES-128-CBC-SHA", Version::Tls12, 0xc01d),
     ("AES128-SHA", Version::Tls12, 0x002f),
+    ("CAMELLIA128-SHA", Version::Tls12, 0x0041),
 ];
 
 /// The name of a suite.
@@ -255,12 +274,15 @@ fn standard(suite: &Suite) -> String {
         _ => "RSA",
     };
     let cipher = match suite.kind {
-        Kind::Aes128 | Kind::Ccm128 => "AES_128",
-        Kind::Aes256 | Kind::Ccm256 => "AES_256",
+        Kind::Aes128 | Kind::Ccm128 | Kind::Short128 => "AES_128",
+        Kind::Aes256 | Kind::Ccm256 | Kind::Short256 => "AES_256",
+        Kind::Camellia128 => "CAMELLIA_128",
+        Kind::Camellia256 => "CAMELLIA_256",
         Kind::ChaCha => "CHACHA20",
     };
     if suite.kind.ccm() {
-        return format!("TLS_{by}_WITH_{cipher}_CCM");
+        let size = if suite.kind.tag() == 8 { "_8" } else { "" };
+        return format!("TLS_{by}_WITH_{cipher}_CCM{size}");
     }
     let mode = match (suite.kind, suite.mac) {
         (Kind::ChaCha, _) => "POLY1305",
@@ -279,12 +301,15 @@ fn covers(word: &str, suite: &Suite, name: &str) -> bool {
     let ecdhe = matches!(suite.by, By::Ecdsa | By::Curve);
     let login = matches!(suite.by, By::Password | By::PasswordRsa);
     let aead = suite.mac == 0;
+    let camellia = suite.kind.camellia();
+    let aes = suite.kind != Kind::ChaCha && !camellia;
     word == name
         || word == standard(suite)
         || !word.is_empty()
             && word.split('+').all(|part| match part {
-                "ALL" | "HIGH" => true,
-                "FIPS" => suite.kind != Kind::ChaCha,
+                "ALL" => true,
+                "HIGH" => suite.kind.tag() == 16,
+                "FIPS" => aes,
                 "TLSv1.2" => aead || suite.mac > 160,
                 "TLSv1" | "TLSv1.0" => suite.mac == 160 && ecdhe,
                 "SSLv3" => suite.mac == 160 && !ecdhe,
@@ -295,11 +320,15 @@ fn covers(word: &str, suite: &Suite, name: &str) -> bool {
                 "aSRP" => suite.by == By::Password,
                 "aRSA" => !matches!(suite.by, By::Ecdsa | By::Password),
                 "ECDSA" | "aECDSA" => suite.by == By::Ecdsa,
-                "AES" => suite.kind != Kind::ChaCha,
-                "AESGCM" => suite.kind != Kind::ChaCha && aead && !suite.kind.ccm(),
+                "AES" => aes,
+                "AESGCM" => aes && aead && !suite.kind.ccm(),
                 "AESCCM" => suite.kind.ccm(),
-                "AES128" => suite.kind.key() == 16,
-                "AES256" => suite.kind != Kind::ChaCha && suite.kind.key() == 32,
+                "AESCCM8" => suite.kind.tag() == 8,
+                "AES128" => aes && suite.kind.key() == 16,
+                "AES256" => aes && suite.kind.key() == 32,
+                "CAMELLIA" => camellia,
+                "CAMELLIA128" => camellia && suite.kind.key() == 16,
+                "CAMELLIA256" => camellia && suite.kind.key() == 32,
                 "CHACHA20" => suite.kind == Kind::ChaCha,
                 "SHA1" | "SHA" => suite.mac == 160,
                 "SHA256" => suite.mac == 256,
@@ -310,11 +339,14 @@ fn covers(word: &str, suite: &Suite, name: &str) -> bool {
 /// The TLS 1.2 suites of a cipher list, in the order that it asks for, as
 /// ciphers(1ssl) describes it. Colons, commas, semicolons, and spaces separate its
 /// words. A word adds the suites that are not there yet, a - in front takes some
-/// away, a ! keeps them away, and a + moves them to the end. DEFAULT can come first.
-/// The other part tells whether keys of 1024 bits are enough, as with @SECLEVEL=1
-/// and 0. The suites for a login are in it too, though they go out only with one.
-/// None when the list leaves no suite, or has an unknown command.
-pub fn older_suites(list: &[u8]) -> Option<(Vec<u16>, bool)> {
+/// away, a ! keeps them away, and a + moves them to the end. DEFAULT can come first,
+/// and then no word adds what it lacks.
+/// Suites with Camellia and those with short tags need a word that names just that, and
+/// the latter need @SECLEVEL=0. The other part is that level, which is 2 without one. Keys
+/// of 1024 bits are enough below 2, and at 0 a client may ask for TLS before 1.2. The suites
+/// for a login are in it too, though they go out only with one. None when the list names no
+/// suite, or has an unknown command.
+pub fn older_suites(list: &[u8]) -> Option<(Vec<u16>, u8)> {
     let list = std::str::from_utf8(list).ok()?;
     let all = SUITES.iter().filter_map(|(name, _, id)| {
         let suite = OLDER.iter().find(|suite| suite.id == *id)?;
@@ -324,10 +356,11 @@ pub fn older_suites(list: &[u8]) -> Option<(Vec<u16>, bool)> {
     let mut found: Vec<&Suite> = Vec::new();
     let mut gone: Vec<&Suite> = Vec::new();
     let mut rest = list;
-    let mut short = false;
+    let mut level = 2;
     if let Some(more) = list.strip_prefix("DEFAULT") {
-        found.extend(all.iter().map(|(_, suite)| *suite));
-        found.retain(|suite| !suite.kind.ccm());
+        // It keeps all others away for good.
+        let own = all.iter().map(|(_, suite)| *suite);
+        (gone, found) = own.partition(|suite| suite.kind.ccm() || suite.kind.rare());
         rest = more;
     }
     let rest = rest.replace('@', ":@");
@@ -336,12 +369,8 @@ pub fn older_suites(list: &[u8]) -> Option<(Vec<u16>, bool)> {
             found.sort_by_key(|suite| suite.kind.key() == 16);
             continue;
         }
-        if let Some(level) = word.strip_prefix("@SECLEVEL=") {
-            short = match level {
-                "0" | "1" => true,
-                "2" => false,
-                _ => return None,
-            };
+        if let Some(own) = word.strip_prefix("@SECLEVEL=") {
+            level = own.parse().ok().filter(|own| *own <= 2)?;
             continue;
         }
         if word.starts_with('@') {
@@ -359,27 +388,37 @@ pub fn older_suites(list: &[u8]) -> Option<(Vec<u16>, bool)> {
             Some(b'-') => found = others,
             Some(b'+') => found = [others, some].concat(),
             _ => {
-                let fresh = |suite: &&Suite| !some.contains(suite) && !gone.contains(suite);
+                let mut parts = bare.split('+');
+                let named = parts.any(|part| part.contains("CAMELLIA") || part.contains("CCM"));
+                let fresh = |suite: &&Suite| {
+                    let fits = named || !suite.kind.rare();
+                    fits && !some.contains(suite) && !gone.contains(suite)
+                };
                 found.extend(own.into_iter().filter(fresh));
             }
         }
     }
-    let ids = found.iter().map(|suite| suite.id).collect();
-    (!found.is_empty()).then_some((ids, short))
+    let fits = found
+        .iter()
+        .filter(|suite| level == 0 || suite.kind.tag() == 16);
+    let ids = fits.map(|suite| suite.id).collect();
+    (!found.is_empty()).then_some((ids, level))
 }
 /// The suites that go out without a list, the preferred one first.
 pub fn usual(version: Version) -> Vec<u16> {
     let own: &[Suite] = match version {
         Version::Tls13 => &MODERN,
-        Version::Tls12 => &OLDER,
+        _ => &OLDER,
     };
     let own = own.iter().map(|suite| suite.id);
-    own.filter(|id| common(*id)).collect()
+    own.filter(|id| common(*id, false)).collect()
 }
-/// Whether a suite goes out without a list. Those with AES-CCM do only on request.
-pub(super) fn common(id: u16) -> bool {
+/// Whether a suite goes out without a list. Those with AES-CCM do only on request, and those
+/// that are for a user who names them never do.
+pub(super) fn common(id: u16, ccm: bool) -> bool {
     let mut own = MODERN.iter().chain(&OLDER);
-    own.all(|suite| suite.id != id || !suite.kind.ccm())
+    let fits = |kind: Kind| !kind.rare() && (ccm || !kind.ccm());
+    own.all(|suite| suite.id != id || fits(suite.kind))
 }
 /// The TLS 1.3 suites of a list. None when it names none of them.
 pub fn modern_suites(list: &[u8]) -> Option<Vec<u16>> {
@@ -404,18 +443,31 @@ pub fn codes(table: &[(&str, u16)], list: &[u8]) -> Option<Vec<u16>> {
 
 #[test]
 fn lists() {
-    for (list, count, short) in [
-        ("DEFAULT", 31, false),
-        ("DEFAULT@SECLEVEL=1", 31, true),
-        ("ALL:@SECLEVEL=0:@SECLEVEL=2", OLDER.len(), false),
+    for (list, count, level) in [
+        ("DEFAULT", 31, 2),
+        ("DEFAULT@SECLEVEL=1", 31, 1),
+        // Not one more, whatever the level is.
+        ("ALL:@SECLEVEL=0:@SECLEVEL=2", 37, 2),
+        ("ALL:HIGH:DHE:kRSA:SHA:@SECLEVEL=0", 37, 0),
+        ("AESCCM8:@SECLEVEL=1", 0, 1),
+        ("AESCCM8:@SECLEVEL=0", 6, 0),
     ] {
         let (all, own) = older_suites(list.as_bytes()).unwrap();
-        assert_eq!((all.len(), own), (count, short));
+        assert_eq!((all.len(), own), (count, level), "{list}");
     }
     // What the pinned curl offers for each with a login, without the suites that
     // are not here.
     for (list, want) in [
         ("DEFAULT:!AES", &[0xcca9, 0xcca8, 0xccaa][..]),
+        (
+            "CAMELLIA:!SHA:-CAMELLIA128",
+            &[0xc073, 0xc077, 0x00c4, 0x00c0],
+        ),
+        (
+            "CAMELLIA128+kRSA:TLS_DHE_RSA_WITH_CAMELLIA_256_CBC_SHA",
+            &[0x00ba, 0x0041, 0x0088],
+        ),
+        ("AES128-CCM8:AES128-CCM", &[0xc09c]),
         ("nope,ECDHE-RSA-AES128-GCM-SHA256", &[0xc02f]),
         (
             "TLS_DHE_RSA_WITH_AES_128_CBC_SHA:TLS_RSA_WITH_AES_256_GCM_SHA384",
@@ -447,7 +499,7 @@ fn lists() {
     ] {
         assert_eq!(
             older_suites(list.as_bytes()),
-            Some((want.to_vec(), false)),
+            Some((want.to_vec(), 2)),
             "{list}"
         );
     }

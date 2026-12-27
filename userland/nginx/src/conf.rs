@@ -11,6 +11,7 @@ use crate::{
     referer::Referers,
     resolver::Resolver,
     sessions::Memory,
+    split::Shares,
     tls::Cache,
     upstream::Group,
     value::{Names, Pattern, Value, Var},
@@ -107,6 +108,8 @@ pub struct Rule {
 pub enum RealHeader {
     /// X-Forwarded-For, all of whose lines count.
     Forwarded,
+    /// The header of the PROXY protocol, and no field.
+    Proxied,
     Named(Vec<u8>),
 }
 
@@ -196,7 +199,11 @@ settings! {
     index: Rc<Vec<Value>> = Rc::new(vec![Value::text(b"index.html")]);
     default_type: Rc<Vec<u8>> = Rc::new(b"text/plain".to_vec());
     types: Rc<Types> = Rc::new(default_types());
+    random_index: bool = false;
     autoindex: bool = false;
+    secure_link: Option<Value> = None;
+    secure_link_md5: Option<Value> = None;
+    secure_link_secret: Option<Vec<u8>> = None;
     autoindex_exact_size: bool = true;
     autoindex_localtime: bool = false;
     autoindex_format: Listing = Listing::Html;
@@ -335,6 +342,8 @@ settings! {
     gzip: bool = false;
     gzip_static: Extent = Extent::Off;
     gzip_buffers: (usize, usize) = (32, 4096);
+    gunzip: bool = false;
+    gunzip_buffers: (usize, usize) = (32, 4096);
     gzip_comp_level: u8 = 1;
     gzip_min_length: u64 = 20;
     gzip_http_version: u16 = 11;
@@ -501,6 +510,15 @@ pub enum Fallback {
     To(Value),
 }
 
+/// What makes the answers of a location.
+#[derive(Clone, Copy)]
+pub enum Maker {
+    /// stub_status.
+    Tally,
+    /// empty_gif.
+    Pixel,
+}
+
 /// Which requests a location is for.
 pub enum Kind {
     /// The settings of http, of a server, of an if block, or of limit_except.
@@ -522,8 +540,8 @@ pub struct Node {
     pub tries: Option<Tries>,
     pub internal: bool,
     pub pass: Option<Rc<Pass>>,
-    /// Whether it has the page of stub_status.
-    pub has_tally: bool,
+    /// What makes its answers in place of files and other servers.
+    pub maker: Option<Maker>,
     /// Whether it is a whole server or location, whose sizes have to fit together.
     pub is_place: bool,
     /// The methods of limit_except, and the block for all others.
@@ -546,7 +564,7 @@ impl Node {
             tries: None,
             internal: false,
             pass: None,
-            has_tally: false,
+            maker: None,
             is_place: false,
             limit: None,
             exact: HashMap::new(),
@@ -577,6 +595,8 @@ impl Server {
 pub enum Lookup {
     Map(Map),
     Geo(Geo),
+    /// Shares of the keys that the text gives.
+    Split(Value, Shares),
 }
 pub struct Map {
     pub of: Value,

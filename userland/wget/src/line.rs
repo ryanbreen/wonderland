@@ -47,9 +47,11 @@ pub(super) struct Security {
 /// The versions of TLS that --secure-protocol leaves.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) enum Protocol {
-    /// From TLS 1.2 up, also for a name of an older version of TLS.
+    /// From TLS 1.2 up.
     #[default]
     Any,
+    /// From an older version up, which is weak and takes its name.
+    Old(Version),
     /// The same, without the key exchange that the key of a certificate opens.
     Secret,
     Newest,
@@ -59,7 +61,9 @@ pub(super) enum Protocol {
 impl Protocol {
     pub fn read(name: &[u8]) -> Option<Self> {
         Some(match &name.to_ascii_lowercase()[..] {
-            b"auto" | b"tlsv1" | b"tlsv1_1" | b"tlsv1_2" => Self::Any,
+            b"auto" | b"tlsv1_2" => Self::Any,
+            b"tlsv1" => Self::Old(Version::Tls10),
+            b"tlsv1_1" => Self::Old(Version::Tls11),
             b"pfs" => Self::Secret,
             b"tlsv1_3" => Self::Newest,
             b"sslv2" | b"sslv3" => Self::Never,
@@ -236,8 +240,12 @@ impl Security {
         let fail = |text: &dyn std::fmt::Display, code| end(format!("wget: {text}"), code);
         let oldest = match self.protocol {
             Protocol::Any | Protocol::Secret => Version::Tls12,
+            Protocol::Old(version) => version,
             Protocol::Newest => Version::Tls13,
-            Protocol::Never => return Err(fail(&"SSL is not supported, only TLS", 4)),
+            Protocol::Never => {
+                let text = "GnuTLS: No or insufficient priorities were set.";
+                return Err(end(text.into(), 4));
+            }
         };
         self.ready(opt)?;
         let ciphers = self.ciphers.as_ref();
@@ -311,6 +319,9 @@ impl Security {
                         "GnuTLS: A TLS fatal alert has been received.\n"
                     ));
                     refuse(&format!("received alert [{code}]: {name}"))
+                }
+                Some(Fault::Version) => {
+                    refuse("A packet with illegal or unsupported version was received.")
                 }
                 Some(Fault::Foreign) => refuse("An unexpected TLS packet was received."),
                 _ if error.kind() == io::ErrorKind::UnexpectedEof => {

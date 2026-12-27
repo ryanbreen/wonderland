@@ -377,10 +377,11 @@ fn ntlm(request: &Request, way: &mut Way, front: bool) -> Option<String> {
 }
 
 pub(super) fn serve(first: TcpStream, listener: TcpListener, port: u16) -> io::Result<()> {
-    let newest = if matches!(port, 29434 | 29441) {
-        Version::Tls12
-    } else {
-        Version::Tls13
+    let newest = match port {
+        29434 | 29441 => Version::Tls12,
+        29442 => Version::Tls11,
+        29443 => Version::Tls10,
+        _ => Version::Tls13,
     };
     let keep = fixture::Keep::default();
     let keep = Some(&keep).filter(|_| matches!(port, 29439 | 29440));
@@ -455,7 +456,7 @@ fn talk(mut stream: Start, mut way: Way, site: fixture::Site) -> io::Result<()> 
                 let mut tls = fixture::accept(stream, &site)?;
                 let two = tls.protocol.as_deref() == Some(b"h2");
                 let agreed = tls.protocol.take().map(text).transpose()?;
-                let version = if tls.version == Version::Tls12 { 2 } else { 3 };
+                let version = tls.version as u8;
                 let agreed = agreed.unwrap_or("none".into());
                 way.text += &format!(", TLS 1.{version}, ALPN {agreed}");
                 if tls.known {

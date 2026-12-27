@@ -84,6 +84,15 @@ impl Spool {
         self.memory.clear();
         Ok(())
     }
+    /// Where the next bytes are, if they are in a file: from one offset to another.
+    pub fn filed_part(&self) -> Option<(&File, u64, u64)> {
+        let file = self.file.as_ref().filter(|_| self.at < self.filed)?;
+        Some((file, self.base + self.at, self.base + self.filed))
+    }
+    /// Go on behind so many bytes, which went another way.
+    pub fn skip(&mut self, count: u64) {
+        self.at += count;
+    }
     /// Append at most so many bytes to `out`.
     pub fn read(&mut self, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
         let start = out.len();

@@ -300,7 +300,9 @@ impl Parser {
                 }
             };
             let plain = matches!(rule.takes, Takes::Switch | Takes::Fixed);
-            if !on && rule.takes != Takes::Switch {
+            // The original takes these two, and they ask for nothing.
+            let idle = ["manual", "version"].contains(&rule.name);
+            if !on && rule.takes != Takes::Switch && !idle {
                 return Err(Fault::Fixed);
             }
             if plain {
@@ -316,7 +318,9 @@ impl Parser {
                         "--{name} is an insecure option, consider --ssl-reqd instead"
                     ));
                 }
-                return self.switch(rule, on, next).map(|()| false);
+                // In a file, the subject of a help that is over, and whatever follows these two.
+                let taken = self.depth > 0 && on && (idle || rule.name == "help");
+                return self.switch(rule, on, next).map(|()| taken);
             }
             let mut value = next.ok_or(Fault::Bare)?;
             // With variables too, whose names go with the rest. The original leaves all of it.
@@ -349,7 +353,16 @@ impl Parser {
                 if rest.is_empty() && self.no {
                     return Err(Fault::Misused);
                 }
+                // As above. The original shows help only for the last letter.
+                match letter {
+                    b'V' | b'M' if self.depth > 0 => return Ok(true),
+                    b'h' if self.depth > 0 && !rest.is_empty() => continue,
+                    _ => {}
+                }
                 self.switch(rule, !table::negative(letter), next)?;
+                if letter == b'h' {
+                    return Ok(true);
+                }
             } else if rest.is_empty() {
                 let value = next.ok_or(Fault::Bare)?;
                 self.hide(rule, value, 1);
@@ -413,8 +426,12 @@ impl Parser {
             }
             "trace-time" => trace::time(on),
             "trace-ids" => trace::ids(on),
-            // The files of the original never show it.
-            "version" if self.depth > 0 => return Ok(()),
+            // The files of the original never show these, and go on after the help.
+            "version" | "manual" if !on || self.depth > 0 => return Ok(()),
+            "help" if self.depth > 0 => {
+                super::help::show(name, next);
+                return Ok(());
+            }
             "help" | "version" | "manual" | "dump-ca-embed" => {
                 super::help::show(name, next);
                 return Err(Fault::Shown);

@@ -1,0 +1,16 @@
+error: line number 21 in file `lib.awk' is out of range
+error: invalid breakpoint/watchpoint number
+error: `silent' valid only in command `commands'
+`list' is not an array
+error: `end' valid only in command `commands' or `eval'
+Starting program:
+begin
+3 6
+4 24
+total 30
+Program exited normally with exit value: 3
+total = 30
+error: unknown command - `nonsense', try help
+error: program not running
+error: program not running
+total = 30

@@ -353,6 +353,106 @@ fn members<I: Inflate>(
     }
 }
 
+/// Decodes gzip members that come in parts, for a caller that cannot wait for the next one.
+#[derive(Default)]
+pub struct GzipUnpacker {
+    inflater: Unpacker,
+    stats: Stats,
+    place: Place,
+    /// The start of a header or of a trailer whose rest is still to come.
+    held: Vec<u8>,
+}
+/// Where in a member the last part ended.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Place {
+    #[default]
+    Header,
+    Data,
+    Trailer,
+}
+impl GzipUnpacker {
+    /// The longest header that this keeps until the rest of it is there.
+    const HEADER: usize = 1 << 17;
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Append what the next part holds. Up to about 1032 bytes come out of each byte, so it stops
+    /// when about `most` of them did, and at the latest 128 KiB later. True means that more is
+    /// there, which a call with an empty part gives.
+    pub fn unpack(&mut self, part: &[u8], out: &mut Vec<u8>, most: usize) -> io::Result<bool> {
+        let goes_on = |work: &Work| work.steps < most as u64;
+        let mut work = Work::default();
+        let held = std::mem::take(&mut self.held);
+        let joined;
+        let mut rest = part;
+        if !held.is_empty() {
+            joined = [&held[..], part].concat();
+            rest = &joined;
+        }
+        while !rest.is_empty() {
+            if !goes_on(&work) {
+                self.held = rest.to_vec();
+                return Ok(true);
+            }
+            match self.place {
+                Place::Header => {
+                    let mut input = rest;
+                    match gzip_header(&mut input, &mut work, &mut Stats::default()) {
+                        Ok(_) => rest = input,
+                        Err(error)
+                            if error.kind() == io::ErrorKind::UnexpectedEof
+                                && rest.len() < Self::HEADER =>
+                        {
+                            break
+                        }
+                        Err(error) => return Err(error),
+                    }
+                    self.inflater.again(WINDOW);
+                    self.stats = Stats {
+                        members: self.stats.members + 1,
+                        ..Default::default()
+                    };
+                    self.place = Place::Data;
+                }
+                Place::Data => {
+                    let mut checked = Checked {
+                        out: &mut *out,
+                        stats: std::mem::take(&mut self.stats),
+                        format: Format::Gzip,
+                    };
+                    let inflater = &mut self.inflater;
+                    let result = inflater.unpack_while(rest, &mut checked, &mut work, goes_on);
+                    self.stats = checked.stats;
+                    result?;
+                    rest = &rest[rest.len() - self.inflater.after()..];
+                    if self.inflater.over() {
+                        self.place = Place::Trailer;
+                    } else if !goes_on(&work) {
+                        self.held = self.inflater.take_rest();
+                        return Ok(!self.held.is_empty());
+                    }
+                }
+                Place::Trailer => {
+                    let Some((trailer, after)) = rest.split_first_chunk::<8>() else {
+                        break;
+                    };
+                    let [a, b, c, d, sizes @ ..] = *trailer;
+                    self.stats
+                        .verify(u32::from_le_bytes([a, b, c, d]), u32::from_le_bytes(sizes))?;
+                    rest = after;
+                    self.place = Place::Header;
+                }
+            }
+        }
+        self.held = rest.to_vec();
+        Ok(false)
+    }
+    /// Whether the last part ended with a whole member.
+    pub fn is_whole(&self) -> bool {
+        self.stats.members > 0 && self.place == Place::Header && self.held.is_empty()
+    }
+}
+
 /// Write one member. The optional name is a basename in native bytes.
 /// Level 0 writes stored blocks, and levels 1 through 9 search for matches.
 pub fn encode(

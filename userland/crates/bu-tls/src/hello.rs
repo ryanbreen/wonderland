@@ -20,7 +20,7 @@ pub(super) fn schemes(settings: &Settings) -> Vec<u16> {
         0x81a..=0x81c => settings.newest == Version::Tls13,
         // No signature with SHA-1 is good enough for anything.
         0x201 | 0x203 => false,
-        0x303 | 0x301 => settings.oldest == Version::Tls12,
+        0x303 | 0x301 => settings.oldest <= Version::Tls12,
         _ => true,
     };
     own.iter().copied().filter(fits).collect()
@@ -31,6 +31,7 @@ pub(super) struct Offer<'a> {
     pub(super) host: &'a [u8],
     pub(super) protocols: &'a [&'a [u8]],
     pub(super) modern: bool,
+    /// Whether TLS 1.2, or what came before it, is on offer.
     pub(super) older: bool,
     /// Which lists to keep to.
     pub(super) settings: &'a Settings<'a>,
@@ -52,7 +53,8 @@ impl Offer<'_> {
     pub(super) fn message(&self, secrets: &Secrets, random: &[u8; 32]) -> io::Result<Vec<u8>> {
         let host = self.host;
         ensure((1..=253).contains(&host.len()) && host.is_ascii() && !host.contains(&0))?;
-        let mut hello = vec![3, 3];
+        let newest = self.settings.newest;
+        let mut hello = vec![3, newest.minor()];
         hello.extend(random);
         hello.extend(sized(1, &self.session));
         // Without instructions for AES, ChaCha20 is many times as fast.
@@ -125,10 +127,17 @@ impl Offer<'_> {
             // The extended master secret (RFC 7627).
             ext.extend(extension(23, &[]));
         }
-        ext.extend(extension(13, &codes(self.schemes)));
+        if newest >= Version::Tls12 {
+            ext.extend(extension(13, &codes(self.schemes)));
+        }
         if self.modern {
-            let versions: &[u8] = if self.older { &[3, 4, 3, 3] } else { &[3, 4] };
-            ext.extend(extension(43, &sized(1, versions)));
+            let mut versions = vec![3, 4];
+            for own in [Version::Tls12, Version::Tls11, Version::Tls10] {
+                if self.older && own >= self.settings.oldest {
+                    versions.extend([3, own.minor()]);
+                }
+            }
+            ext.extend(extension(43, &sized(1, &versions)));
             // A ticket counts only together with a key exchange (section 4.2.9).
             ext.extend(extension(45, &[1, 1]));
             ext.extend(extension(51, &sized(2, &secrets.shares())));
@@ -160,6 +169,8 @@ pub(super) const RETRY: [u8; 32] = [
 
 /// A ServerHello or HelloRetryRequest, before its extensions are judged.
 pub(super) struct Reply<'a> {
+    /// With TLS 1.3, which is in an extension, this is 1.2.
+    pub(super) version: Version,
     pub(super) random: &'a [u8],
     pub(super) session: &'a [u8],
     pub(super) suite: u16,
@@ -167,13 +178,13 @@ pub(super) struct Reply<'a> {
 }
 impl<'a> Reply<'a> {
     pub(super) fn parse(mut body: &'a [u8]) -> io::Result<Self> {
-        match number(&mut body, 2)? {
-            0x303 => {}
-            0x300..=0x302 => {
-                return Err(invalid("the server has no TLS version newer than 1.1"));
-            }
+        let version = match number(&mut body, 2)? {
+            0x303 => Version::Tls12,
+            0x302 => Version::Tls11,
+            0x301 => Version::Tls10,
+            0x300 => return Err(invalid("the server has no TLS")),
             _ => return Err(invalid("invalid TLS version")),
-        }
+        };
         let random = take(&mut body, 32)?;
         let session = vector(&mut body, 1)?;
         let suite = number(&mut body, 2)? as u16;
@@ -191,6 +202,7 @@ impl<'a> Reply<'a> {
             }
         }
         Ok(Self {
+            version,
             random,
             session,
             suite,
@@ -206,14 +218,15 @@ impl<'a> Reply<'a> {
     }
     /// The suite of a TLS 1.3 reply to a hello with this session.
     fn modern_suite(&self, session: &[u8]) -> io::Result<Suite> {
-        ensure(self.session == session)?;
+        ensure(self.session == session && self.version == Version::Tls12)?;
         ensure(self.extensions.contains(&(43, &[3, 4])))?;
         let suite = MODERN.into_iter().find(|suite| suite.id == self.suite);
         suite.ok_or_else(|| invalid("unsupported TLS suite"))
     }
-    /// The suite of a TLS 1.2 reply.
+    /// The suite of a reply with TLS 1.2 or an older version.
     pub(super) fn older_suite(&self) -> io::Result<Suite> {
         let suite = OLDER.into_iter().find(|suite| suite.id == self.suite);
+        let suite = suite.and_then(|suite| suite.under(self.version));
         suite.ok_or_else(|| invalid("unsupported TLS suite"))
     }
 }

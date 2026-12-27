@@ -109,6 +109,18 @@ curl -sS -H 'Host: shown.test' -H 'X-Forwarded-For: 192.0.2.9' -e http://www.goo
 curl -sS -H 'Host: shown.test' -e http://bad.test/ http://127.0.0.1:18099/who
 curl -sS -H 'Host: shown.test' -i http://127.0.0.1:18099/a=Get | grep -v '^Date'
 curl -sS -H 'Host: shown.test' http://127.0.0.1:18099/status | grep -o 'Reading: 0 Writing: 1'
+# Links that end, an answer that is unpacked for the client, a share of the clients, a page by
+# chance, a picture of one point, and a client that a header ahead of its request names.
+curl -sS -H 'Host: more.test' 'http://127.0.0.1:18099/links/a?sum=doxrcBB8S9u0q4ehXLSPYw&until=32503680000'
+curl -sS -H 'Host: more.test' 'http://127.0.0.1:18099/links/b?sum=doxrcBB8S9u0q4ehXLSPYw&until=32503680000'
+curl -sS -H 'Host: more.test' 'http://127.0.0.1:18099/links/a?sum=R1L0eLdcyBYvldOi9_4J-Q&until=1000000000'
+curl -sS -H 'Host: more.test' -i http://127.0.0.1:18099/files/letters.txt | grep -v '^Date'
+curl -sS -H 'Host: more.test' -H 'Accept-Encoding: gzip' -r 0-1 -o none.txt -w '%{http_code} %header{content-encoding} %header{vary}\n' http://127.0.0.1:18099/files/letters.txt
+curl -sS -H 'Host: more.test' http://127.0.0.1:18099/share
+curl -sS -H 'Host: more.test' http://127.0.0.1:18099/any/
+curl -sS -H 'Host: more.test' -o point.gif -w '%{content_type} %header{last-modified}\n' http://127.0.0.1:18099/point.gif
+nc -U ahead.sock < ahead.req | grep -v '^Date'
+nc -U ahead.sock < old-version.req
 # A location that another server decides about, a copy of a request, and answers from a cache,
 # also in place of a server that is gone.
 curl -sS -H 'Host: front.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/doors/x

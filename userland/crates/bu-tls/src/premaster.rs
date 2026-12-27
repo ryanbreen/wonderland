@@ -1,4 +1,4 @@
-//! How the two sides of TLS 1.2 come to a secret (RFC 5246 sections 7.4.3 and
+//! How the two sides of TLS up to 1.2 come to a secret (RFC 5246 sections 7.4.3 and
 //! 7.4.7, and RFC 8422 sections 5.4 and 5.7).
 use super::exchange::Secrets;
 use super::*;
@@ -66,9 +66,10 @@ pub(super) fn bare(mut shared: Vec<u8>) -> Vec<u8> {
 
 /// A secret of the client's choice, encrypted with the RSA key of the server's
 /// certificate (RFC 5246 section 7.4.7.1, and RFC 8017 section 7.2.1). So whoever
-/// gets that key can read the connection later.
-pub(super) fn chosen(chain: &[Vec<u8>]) -> io::Result<(Vec<u8>, Vec<u8>)> {
-    let mut secret = vec![3, 3];
+/// gets that key can read the connection later. `minor` is of the version that the client asked
+/// for.
+pub(super) fn chosen(chain: &[Vec<u8>], minor: u8) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    let mut secret = vec![3, minor];
     secret.extend(random::<46>()?);
     let (modulus, exponent) =
         cert::rsa_key(chain).ok_or_else(|| invalid("the server has no RSA key for a secret"))?;
@@ -78,6 +79,6 @@ pub(super) fn chosen(chain: &[Vec<u8>]) -> io::Result<(Vec<u8>, Vec<u8>)> {
         padding.extend(random::<128>()?.iter().filter(|b| **b != 0));
     }
     let text = [&[0, 2], &padding[..room], &[0], &secret].concat();
-    let sealed = dh::power(modulus, &text, &exponent.to_be_bytes());
+    let sealed = dh::power(modulus, &text, exponent);
     Ok((sized(2, &sealed), secret))
 }

@@ -344,7 +344,8 @@ impl<'a> Client<'a> {
         };
         self.flight.over()?;
         let reply = Reply::parse(&raw[4..])?;
-        ensure(reply.modern() && settings.takes(reply.suite))?;
+        // TLS_AES_128_CCM_8_SHA256 is not for QUIC (RFC 9001 section 5.3).
+        ensure(reply.modern() && settings.takes(reply.suite) && reply.suite != 0x1305)?;
         if reply.retries() {
             ensure(promised.is_none())?;
             let retry = retry_request(&reply, &[])?;

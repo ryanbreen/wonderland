@@ -982,7 +982,8 @@ pub struct Tunnel<S> {
     id: u32,
     input: Vec<u8>,
     at: usize,
-    /// What waits for the proxy's window, when the stream below does not wait.
+    /// What waits for the proxy's window, when the stream below does not wait, or when something
+    /// arrived that the user of the tunnel has to see first.
     queue: Vec<u8>,
     /// Why no more can go out. A server can reply before it has all, so what
     /// arrived is still there to read, and the error comes after it.
@@ -1012,6 +1013,10 @@ impl<S: Read + Write> Tunnel<S> {
     /// What carries the bytes.
     pub fn below(&mut self) -> &mut S {
         self.mux.below()
+    }
+    /// Whether something arrived that no one has read.
+    pub fn holds(&self) -> bool {
+        self.at < self.input.len() || self.mux.ready(self.id)
     }
     /// Send what waits, as far as there is room, and tell whether some still
     /// does.
@@ -1075,6 +1080,12 @@ impl<S: Read + Write> Write for Tunnel<S> {
                 } else {
                     size
                 });
+            }
+            // The proxy can wait for the reader of what it sent. More than this would only pile up.
+            const MOST: usize = 1 << 17;
+            if self.holds() && self.queue.len() < MOST {
+                self.queue.extend(data);
+                break;
             }
             match self.mux.turn() {
                 Ok(true) => {}

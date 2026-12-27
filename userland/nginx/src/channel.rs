@@ -6,6 +6,8 @@ use std::{io, os::fd::BorrowedFd, rc::Rc};
 
 pub struct Channel {
     stream: Stream,
+    /// What came along with the header of the PROXY protocol.
+    ahead: Vec<u8>,
     tls: Option<Box<Tls>>,
 }
 struct Tls {
@@ -89,6 +91,7 @@ impl Channel {
         };
         Self {
             stream,
+            ahead: Vec::new(),
             tls: has_tls.then(tls),
         }
     }
@@ -111,6 +114,18 @@ impl Channel {
         self.tls.as_ref().map(|tls| &tls.server.agreed)
     }
 
+    /// Take what comes ahead of everything else, so much of it that `greet` can have the rest.
+    pub fn read_ahead(&mut self, room: &mut [u8]) -> io::Result<usize> {
+        let half = room.len() / 2;
+        self.stream.read(&mut room[..half])
+    }
+    /// Give back what does not belong there. False means that this has no TLS, and no use for it.
+    pub fn put_back(&mut self, bytes: &mut Vec<u8>) -> bool {
+        if self.has_tls() {
+            self.ahead = std::mem::take(bytes);
+        }
+        self.has_tls()
+    }
     /// Go on with the handshake.
     pub fn greet(&mut self, is_readable: bool, room: &mut [u8], choice: &Choice<'_>) -> Greeting {
         let Some(tls) = &mut self.tls else {
@@ -118,7 +133,13 @@ impl Channel {
         };
         if is_readable {
             let half = room.len() / 2;
-            let count = match self.stream.read(&mut room[..half]) {
+            let ahead = std::mem::take(&mut self.ahead);
+            room[..ahead.len()].copy_from_slice(&ahead);
+            let result = match ahead.len() {
+                0 => self.stream.read(&mut room[..half]),
+                size => Ok(size),
+            };
+            let count = match result {
                 Ok(0) => return Greeting::Gone,
                 Ok(count) => count,
                 Err(error) if crate::conn::is_early(&error) => 0,

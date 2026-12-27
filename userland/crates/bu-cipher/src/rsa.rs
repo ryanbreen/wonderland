@@ -1,7 +1,7 @@
 //! RSA signatures with a private key (RFC 8017 section 5.2.1), with its primes where they are
 //! there. The time depends only on the size of the key.
 use super::{
-    dh::{power, small_power},
+    dh::{power, public_power},
     num::{product, Field, Num},
 };
 
@@ -96,7 +96,7 @@ impl Private {
         });
         // Who gets a signature that is right modulo one prime alone can compute that prime. So one
         // that a fault of the machine or a wrong number in the file changed never leaves here.
-        let right = |own: &Vec<u8>| small_power(&self.n, own, self.e.into()) == encoded;
+        let right = |own: &Vec<u8>| public_power(&self.n, own, &self.e.to_be_bytes()) == encoded;
         let quick = quick.filter(right);
         quick.unwrap_or_else(|| power(&self.n, encoded, &self.d))
     }
@@ -164,7 +164,7 @@ fn primes_change_no_signature() {
                 _ => joined::<32>(halves, &encoded),
             };
             assert!(quick == plain && own.sign(&encoded) == plain);
-            assert!(small_power(n, &plain, 65537) == encoded);
+            assert!(public_power(n, &plain, &[1, 0, 1]) == encoded);
             if i != 1 {
                 continue;
             }
