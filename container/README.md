@@ -14,7 +14,7 @@ docker run -it --rm wonderland-debian
 ```
 
 The build compiles every command, which takes a while and a lot of memory. If you have a
-[static `bu`](../README.md#a-static-linux-binary) already, and the commands of
+[static `bu`](../README.md#one-file-with-every-command) already, and the commands of
 [`own-files`](own-files) as static programs of their own, put them in one folder with nothing
 else, and add `--build-context wonderland=FOLDER`.
 

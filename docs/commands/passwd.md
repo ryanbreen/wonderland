@@ -9,7 +9,7 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 **[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: only other trees (`-R`) · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#passwords-and-static-binaries).
 >
 > **Limits:** The options `-l`, `-u`, and `-d` of one run exclude each other here.
 
