@@ -9,7 +9,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **918,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **928,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **More than 15,500 test cases.** For more than 14,200 of them, the expected output was
   recorded by running the real tool.
@@ -186,21 +186,22 @@ their own right:
   `pushd`, `read`, and `type`, and completes names, properties, and arguments with Tab, by
   rules of `complete` whose words a function can give.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input,
-  arithmetic of any precision, TCP and UDP connections, profiles, editing in place, a
-  sandbox mode, and warnings about likely mistakes (`--lint`). `--posix` and
-  `--traditional` turn its extensions off.
+  arithmetic of any precision, TCP and UDP connections, profiles, a debugger (`-D`),
+  editing in place, a sandbox mode, and warnings about likely mistakes (`--lint`).
+  `--posix` and `--traditional` turn its extensions off.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
-  certificate checks included. Both speak FTP over TLS, and log in with Basic, Digest, and
-  NTLM. `curl` also signs in to web, mail, and directory servers with a Kerberos ticket,
-  speaks HTTP/2 and HTTP/3, looks names up over HTTPS, goes through HTTPS and SOCKS proxies,
-  sends forms and mail, reads IMAP and POP3 mailboxes, prints what a WebSocket sends, copies
-  files over SSH with SFTP and SCP, searches LDAP directories, sends and receives MQTT
-  messages, moves files to and from SMB 1 shares, records and publishes RTMP streams,
-  unpacks brotli and zstd replies, runs transfers in parallel, which share connections over
-  HTTP/2 and HTTP/3, and keeps cookies. `wget` downloads recursively, from FTP servers too,
-  goes through proxies, and writes WARC archives.
+  certificate checks included, which speaks TLS 1.0 and 1.1 only when you ask for them. Both
+  speak FTP over TLS, and log in with Basic, Digest, and NTLM. `curl` also signs in to web,
+  mail, and directory servers with a Kerberos ticket, speaks HTTP/2 and HTTP/3, looks names
+  up over HTTPS, goes through HTTPS and SOCKS proxies, sends forms and mail, reads IMAP and
+  POP3 mailboxes, prints what a WebSocket sends, copies files over SSH with SFTP and SCP,
+  searches LDAP directories, sends and receives MQTT messages, moves files to and from SMB 1
+  shares, records and publishes RTMP streams, unpacks brotli and zstd replies, runs
+  transfers in parallel, which share connections over HTTP/2 and HTTP/3, and keeps cookies.
+  `wget` downloads recursively, from FTP servers too, goes through proxies, and writes WARC
+  archives.
 - **`objdump`** disassembles AArch64 code, reads DWARF debugging data, and can print the
   source lines beside the instructions.
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
@@ -302,7 +303,8 @@ their own right:
 - **`sudo`** follows a sudoers policy that `visudo` checks before it installs it. The
   policy can use the netgroups in `/etc/netgroup`, and can let `sudo` run a command in
   another root directory. `sudoedit` runs your editor without the other user's rights, and
-  `sudoreplay` plays the sessions that the policy has `sudo` log.
+  `sudoreplay` plays the sessions that the policy has `sudo` log. `sudo`, `su`, `runuser`,
+  `login`, and `sshd` apply the limits in `/etc/security/limits.conf`.
 
 And some things about the whole pile:
 
@@ -314,7 +316,7 @@ And some things about the whole pile:
   we compared against does something risky, so we do something safer. For example, `tar`,
   `cpio`, and `unzip` won't write an archive member through an existing symbolic link.
 - **We test the commands together.** Nine [shell batteries](userland/batteries/README.md)
-  push data through 118 commands in 1,274 steps, and check the output, the exit status,
+  push data through 118 commands in 1,284 steps, and check the output, the exit status,
   and the files after each one.
 - **We run other people's scripts.** We took
   [100 scripts from 100 projects](userland/batteries/real-world/README.md) that use `curl`
@@ -339,7 +341,7 @@ stand:
   `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 9,236 options and modes](tools/breplay/options.tsv), and
-  5,567 of them (60.2%) are used in at least one test. For the ones people use every day,
+  5,569 of them (60.3%) are used in at least one test. For the ones people use every day,
   it's 89%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -396,6 +398,7 @@ either, it isn't here.
 | [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`c++filt`](docs/commands/c++filt.md) | C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are. |
+| [`cron`](docs/commands/cron.md) | PAM, so neither `/etc/environment` nor `/etc/security/limits.conf` reaches a job. |
 | [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
