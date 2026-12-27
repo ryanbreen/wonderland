@@ -488,7 +488,7 @@ scp copies a whole file one way or the other, and the server runs its own progra
 
 ### The key of the server
 
-Before the login, the server has to prove that it has a key that the file `~/.ssh/known_hosts` lists for it. A key that is not there, or that is another one, ends the transfer with status 60, and nothing about the user goes out. Without that file, the status is 2. The file is only read, and ssh(1) can add a server to it.
+Before the login, the server has to prove that it has a key that the file `~/.ssh/known_hosts` lists for it. A key that is not there, or that is another one, ends the transfer with status 60, and nothing about the user goes out. Without that file, the status is 2. The file is only read, and [ssh(1)](ssh.md) can add a server to it.
 
 A line there has the names of a host, separated by commas, the kind of the key, and the key in Base64. A name can be hashed, have a port as in \[host]:2222, or hold the patterns \* and ?, and one after an exclamation mark takes a host out again. A name without a port stands for each port but those that have a line of their own. A pattern for any port, such as \*, is no such line. The original takes the key of either line then. A line that starts with `@revoked` ends any transfer from a server with its key, also when another line lists that key, where the original goes on then. Lines with `@cert-authority` do not count.
 

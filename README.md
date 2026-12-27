@@ -8,9 +8,9 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 - **596 commands.** 594 stand in for programs from 91 existing packages. The other two are
   a new POSIX shell, and a player of tones that we made just for Breenix.
   [Every one is listed below](#every-command).
-- **806,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **869,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 15,100 test cases.** For more than 13,900 of them, the expected output was
+- **More than 15,300 test cases.** For more than 14,000 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -224,7 +224,8 @@ their own right:
 - **`certbot`** gets free certificates for the names of a web site from Let's Encrypt, or from
   another authority that speaks ACME, and renews them before they end. It answers through a
   running web server or with a small one of its own. It and the original can each renew what the
-  other made, and a run that is cut off leaves the old certificate in use.
+  other made. It puts a new certificate in place in one step where the system can, so that a
+  run that is cut off leaves the old one in use, or the new one.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers.
 - **`ntpd`** keeps the clock by the servers that agree, serves the time to other hosts within
@@ -266,7 +267,7 @@ their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 603 manual pages come with the commands.
+  set that their language had before UTF-8. 605 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -310,8 +311,8 @@ stand:
   only with Debian stable's version, 19 with a different version in some or all cases, and
   6 with no original yet. The last two are `psh` and `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 8,909 options and modes](tools/breplay/options.tsv), and
-  5,451 of them (61.2%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 9,074 options and modes](tools/breplay/options.tsv), and
+  5,526 of them (60.9%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -465,7 +466,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 701 workspace members.
+one, and `--workspace` builds the 703 workspace members.
 
 ### A static Linux binary
 
