@@ -224,7 +224,9 @@ impl Listing<'_> {
         let link = (mode & KIND == SYMLINK && (long || need_type)).then(|| {
             let target = if long && look.is_some() {
                 fs::read_link(path)
-                    .inspect_err(|e| self.fail("read symbolic link", path, e, 1))
+                    .inspect_err(|e| {
+                        self.fail("read symbolic link", path, e, 1 + u8::from(operand))
+                    })
                     .ok()
             } else {
                 None
