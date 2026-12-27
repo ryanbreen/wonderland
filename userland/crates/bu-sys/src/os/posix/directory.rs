@@ -339,6 +339,37 @@ impl Entry<'_> {
         checked(unsafe { renameat(from, old.as_ptr(), to, name.as_ptr()) })
     }
 
+    /// Rename, and leave what is at `new` alone, which is an error then. A system without
+    /// such a rename says that it is not supported.
+    pub fn rename_new(&self, new: &Entry<'_>) -> io::Result<()> {
+        let ((from, old), (to, name)) = (self.parts()?, new.parts()?);
+        #[cfg(target_os = "linux")]
+        return crate::storage::rename_as((from, &old), (to, &name), crate::storage::NOREPLACE);
+        #[cfg(target_os = "macos")]
+        {
+            extern "C" {
+                fn renameatx_np(
+                    from: i32,
+                    old: *const c_char,
+                    to: i32,
+                    new: *const c_char,
+                    flags: u32,
+                ) -> i32;
+            }
+            const RENAME_EXCL: u32 = 4;
+            // SAFETY: renameatx_np(2) only reads the two terminated names, which outlive the
+            // call.
+            checked(unsafe {
+                renameatx_np(from, old.as_ptr(), to, name.as_ptr(), RENAME_EXCL)
+            })
+        }
+        #[cfg(target_os = "freebsd")]
+        {
+            let _ = (from, old, to, name);
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+
     /// Move a finished file to its final name, replacing one only on request.
     /// POSIX linkat(2) creates a name without following the source or
     /// replacing the leaf, so no host needs a nonportable rename flag.

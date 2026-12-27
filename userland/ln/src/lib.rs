@@ -230,26 +230,44 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             // Stage in the same directory. A failed link keeps the old name.
             let temp = parent.join(format!(".ln-{}", std::process::id()));
             create(&temp)?;
-            let change = (|| -> io::Result<()> {
-                if let Some(path) = backups.name(&dst)? {
-                    if same_entry(&path, src)
-                        || same_entry(&path, &dst)
-                        || path
-                            .symlink_metadata()
-                            .is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino()))
-                    {
-                        return Err(io::Error::from_raw_os_error(17));
-                    }
-                    fs::rename(&dst, &path)?;
-                    saved = Some(path)
+            let change = (|| loop {
+                let Some(path) = backups.name(&dst)? else {
+                    return fs::rename(&temp, &dst);
+                };
+                if same_entry(&path, src)
+                    || same_entry(&path, &dst)
+                    || path
+                        .symlink_metadata()
+                        .is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino()))
+                {
+                    return Err(io::Error::from_raw_os_error(17));
                 }
-                if let Err(e) = fs::rename(&temp, &dst) {
-                    if let Some(path) = &saved {
-                        fs::rename(path, &dst)?
+                let taken = |e: &io::Error| e.kind() == io::ErrorKind::AlreadyExists;
+                let kept = match backups.set_aside(&dst, &path) {
+                    // Another program has taken the name. A numbered backup gets the next one.
+                    Err(e) if taken(&e) => continue,
+                    // Another program has moved the file away.
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                    done => done.map(|()| true)?,
+                };
+                // What another program puts at the destination meanwhile stays, and so does
+                // the backup then. With numbers, it gets one too.
+                match bu_copy::rename_new(&temp, &dst) {
+                    Err(e) if taken(&e) && (!kept || matches!(backups, Backup::Numbered)) => {
+                        continue
                     }
-                    return Err(e);
+                    Err(e) if !kept => return Err(e),
+                    Err(e) => {
+                        return match bu_copy::rename_new(&path, &dst) {
+                            Err(back) if !taken(&back) => Err(back),
+                            _ => Err(e),
+                        }
+                    }
+                    Ok(()) => {
+                        saved = kept.then_some(path);
+                        return Ok(());
+                    }
                 }
-                Ok(())
             })();
             // A rename between two links to one inode succeeds but keeps both names.
             let _ = fs::remove_file(temp);

@@ -1,10 +1,50 @@
+use bu_sys::{Entry as Place, Status};
 use std::{
     env,
     ffi::{OsStr, OsString},
-    fs, io,
+    fs::{self, File},
+    io,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
+
+/// Where the last name of `path` is: in the open directory, if there is one.
+pub(crate) fn place<'a>(dir: Option<&'a File>, path: &'a Path) -> Place<'a> {
+    match (dir, path.file_name()) {
+        (Some(dir), Some(name)) => Place {
+            parent: Some(dir),
+            name: Path::new(name),
+        },
+        _ => Place {
+            parent: None,
+            name: path,
+        },
+    }
+}
+pub(crate) fn status(place: &Place) -> io::Result<Option<Status>> {
+    match place.status() {
+        Ok(status) => Ok(Some(status)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+/// Rename unless there is something at `to`, which is the error AlreadyExists.
+pub(crate) fn move_new(from: &Place, to: &Place) -> io::Result<()> {
+    match from.rename_new(to) {
+        // Not every file system can do this in one step, so look once more there.
+        Err(e) if crate::attributes::unsupported(&e) || e.kind() == io::ErrorKind::InvalidInput => {
+            match status(to)? {
+                Some(_) => Err(io::ErrorKind::AlreadyExists.into()),
+                None => from.rename(to),
+            }
+        }
+        renamed => renamed,
+    }
+}
+/// The same for paths.
+pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    move_new(&place(None, from), &place(None, to))
+}
 
 #[derive(Default, Clone, Debug)]
 pub enum Backup {
@@ -52,6 +92,10 @@ impl Backup {
     }
 
     pub fn name(&self, path: &Path) -> io::Result<Option<PathBuf>> {
+        self.name_in(None, path)
+    }
+    /// The same for a file in an open directory, whatever has the name of that by now.
+    pub(crate) fn name_in(&self, dir: Option<&File>, path: &Path) -> io::Result<Option<PathBuf>> {
         let Some(name) = path.file_name() else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
@@ -59,18 +103,8 @@ impl Backup {
             Self::None => return Ok(None),
             Self::Simple(s) => s.clone(),
             Self::Existing(_) | Self::Numbered => {
-                let dir = path
-                    .parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .unwrap_or(Path::new("."));
                 let mut highest = String::new();
-                // A folder that is not there yet has no backups.
-                let entries = match fs::read_dir(dir) {
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-                    entries => Some(entries?),
-                };
-                for entry in entries.into_iter().flatten() {
-                    let entry = entry?.file_name();
+                for entry in names(dir, path)? {
                     if let Some(number) = entry
                         .as_bytes()
                         .strip_prefix(name.as_bytes())
@@ -94,7 +128,8 @@ impl Backup {
                         let suffix = OsString::from(format!(".~{highest}~"));
                         // On a file system that takes no account of case, the backup of
                         // another spelling can have the name.
-                        if with(path, name, &suffix).symlink_metadata().is_err() {
+                        let next = with(path, name, &suffix);
+                        if place(dir, &next).status().is_err() {
                             break suffix;
                         }
                     },
@@ -107,9 +142,31 @@ impl Backup {
         Ok(Some(with(path, name, &suffix)))
     }
 
+    /// Give the file at `path` the name of its backup. If another program takes a free name
+    /// first, the error is AlreadyExists, and `name` has the next one.
+    pub fn set_aside(&self, path: &Path, saved: &Path) -> io::Result<()> {
+        self.set_aside_in(None, path, saved)
+    }
+    pub(crate) fn set_aside_in(
+        &self,
+        dir: Option<&File>,
+        path: &Path,
+        saved: &Path,
+    ) -> io::Result<()> {
+        let (from, to) = (place(dir, path), place(dir, saved));
+        if self.replaces(path, saved) && status(&to)?.is_some() {
+            return from.rename(&to).map_err(|e| match e.kind() {
+                // XFS says so of a directory that is not empty.
+                io::ErrorKind::AlreadyExists => io::ErrorKind::DirectoryNotEmpty.into(),
+                _ => e,
+            });
+        }
+        move_new(&from, &to)
+    }
+
     /// Whether the backup `saved` of `path` takes the place of an earlier one. A numbered
     /// backup never does.
-    pub(crate) fn replaces(&self, path: &Path, saved: &Path) -> bool {
+    fn replaces(&self, path: &Path, saved: &Path) -> bool {
         match self {
             Self::None | Self::Numbered => false,
             Self::Simple(suffix) | Self::Existing(suffix) => path
@@ -117,6 +174,21 @@ impl Backup {
                 .is_some_and(|name| with(path, name, suffix) == saved),
         }
     }
+}
+/// The names beside `path`. A folder that is not there yet has none.
+fn names(dir: Option<&File>, path: &Path) -> io::Result<Vec<OsString>> {
+    let Some(dir) = dir else {
+        return match fs::read_dir(crate::tree::parent(path)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            entries => entries?.map(|entry| Ok(entry?.file_name())).collect(),
+        };
+    };
+    // The open directory may be a handle that cannot be read.
+    let here = Place {
+        parent: Some(dir),
+        name: Path::new("."),
+    };
+    bu_sys::directory_names(&here.open_component(true)?)
 }
 fn with(path: &Path, name: &OsStr, suffix: &OsStr) -> PathBuf {
     let mut backup = name.to_owned();

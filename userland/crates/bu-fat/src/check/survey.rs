@@ -45,11 +45,26 @@ pub struct Survey {
     pub faults: u64,
     /// The clusters that files have too few, by their sizes.
     missing: u64,
+    /// The files of more than one cluster with nothing wrong.
+    whole: u64,
+    /// Where the clusters of a file are told apart, those of the one being read. A chain that
+    /// goes in a circle does not have as many as its size needs.
+    apart: Option<HashSet<u32>>,
     /// The clusters that no file has. They count as faults too.
     lost: u64,
     /// A cluster of a directory that the disk does not give out. What it names is not
     /// known.
     pub unread: Option<u32>,
+}
+/// What tells whether the tables have entries of a width.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Fit {
+    /// How much is wrong.
+    pub faults: u64,
+    /// How much of that is wrong with files.
+    pub in_files: u64,
+    /// The files of more than one cluster with nothing wrong. By chance there are none.
+    pub whole: u64,
 }
 impl Survey {
     /// Whether a cluster of a directory has the text of a file too, or the entries of
@@ -176,6 +191,9 @@ impl Reader<'_> {
     /// The clusters that files name in the table in use, and the count of
     /// what is wrong. A link that leaves the volume ends a file.
     pub fn survey(&self) -> Survey {
+        self.look(None)
+    }
+    fn look(&self, apart: Option<HashSet<u32>>) -> Survey {
         let volume = self.volume;
         let new = || Bits::new(volume.count + 2);
         let mut found = Survey {
@@ -185,6 +203,8 @@ impl Reader<'_> {
             twice: new(),
             faults: 0,
             missing: 0,
+            whole: 0,
+            apart,
             lost: 0,
             unread: None,
         };
@@ -250,6 +270,10 @@ impl Reader<'_> {
     /// Follow the chain of a file as far as its size goes.
     fn trace_file(&self, start: u32, size: u32, found: &mut Survey) {
         let need = size.div_ceil(self.volume.cluster);
+        let before = found.faults;
+        if let Some(apart) = &mut found.apart {
+            apart.clear();
+        }
         if !self.volume.has(start) {
             found.faults += 1;
             return;
@@ -275,6 +299,9 @@ impl Reader<'_> {
                     }
                 }
                 found.text.add(at);
+                if let Some(apart) = &mut found.apart {
+                    apart.insert(at);
+                }
                 count += 1;
                 let now = self.volume.link(at);
                 let mut link = self.link_before_cut(at);
@@ -300,11 +327,13 @@ impl Reader<'_> {
             }
             longest = longest.max(count);
         }
+        let own = found.apart.as_ref().map_or(longest, |a| a.len() as u32);
+        found.missing += u64::from(need.saturating_sub(own));
         if longest >= need {
+            found.whole += u64::from(need > 1 && found.faults == before);
             return;
         }
         found.faults += 1;
-        found.missing += u64::from(need - longest);
         let mut at = start;
         for _ in 0..need.min(self.volume.count) {
             match self.volume.link_in_other(at) {
@@ -382,19 +411,21 @@ impl Reader<'_> {
             }
         }
     }
-    /// How much is wrong if the tables have entries of the width in use, and how much of that
-    /// is wrong with files. Unlike in a survey, each cluster counts that no file has, or that
-    /// one lacks: with the wrong width, there are more.
-    pub fn faults(&self) -> (u64, u64) {
-        let found = self.survey();
+    /// How well the tables fit the width in use. Unlike in a survey, each cluster counts that
+    /// no file has, or that one lacks: with the wrong width, there are more.
+    pub fn fit(&self) -> Fit {
+        let found = self.look(Some(HashSet::new()));
         let is_odd = |n: u32| {
             !found.named.has(n)
                 && !matches!(self.volume.link(n), Link::Free | Link::Bad | Link::End)
         };
         let has_begin = self.volume.link(1) == Link::End;
         let odd = (2..self.volume.count + 2).filter(|&n| is_odd(n)).count();
-        let all = found.faults + found.missing + odd as u64 + u64::from(!has_begin);
-        (all, found.faults - found.lost + found.missing)
+        Fit {
+            faults: found.faults + found.missing + odd as u64 + u64::from(!has_begin),
+            in_files: found.faults - found.lost + found.missing,
+            whole: found.whole,
+        }
     }
 }
 

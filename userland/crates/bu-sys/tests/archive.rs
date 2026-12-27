@@ -123,6 +123,25 @@ fn archive_entries() -> io::Result<()> {
         assert_eq!(inode(name).unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 
+    // A rename that replaces nothing moves a directory too.
+    #[cfg(not(target_os = "freebsd"))]
+    {
+        let inner = Entry {
+            parent: Some(&sub),
+            name: Path::new("moved"),
+        };
+        let taken = at("free").rename_new(&inner).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        fs::create_dir(root.join("folder"))?;
+        let inner = Entry {
+            parent: Some(&sub),
+            name: Path::new("folder"),
+        };
+        at("folder").rename_new(&inner)?;
+        assert!(root.join("sub/folder").is_dir() && !root.join("folder").exists());
+        fs::remove_dir(root.join("sub/folder"))?;
+    }
+
     at("pipe").make_node(bu_sys::S_IFIFO | 0o600, 0)?;
     let mode = fs::symlink_metadata(root.join("pipe"))?.mode();
     assert_eq!(mode & 0o170700, bu_sys::S_IFIFO | 0o600);

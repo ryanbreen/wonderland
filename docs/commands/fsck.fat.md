@@ -136,7 +136,7 @@ Lost clusters become files, also those of a directory whose entry is gone. In a 
 
 A FAT32 volume whose boot sector has a number of entries for a root directory in front of the clusters is refused, because the clusters may not be where they seem to be. The reference goes on, and its repairs can be written over files.
 
-The FAT of an Atari floppy disk has entries of 12 bits, and that of a larger volume has 16, but not always. Where both fit, the files say which: if there is nothing wrong with the other width, it is taken, and if there is much more wrong, the usual one. In between, the check ends with an error and writes nothing, and `--variant=atari12`, `--variant=atari16`, or `-F` has to say it.
+The FAT of an Atari floppy disk has entries of 12 bits, and that of a larger volume has 16, but not always. Where both fit, the files say which: if there is nothing wrong with the other width, it is taken, and if there is much more wrong, and no file of two clusters or more is whole with that other width, the usual one is taken. In between, the check ends with an error and writes nothing, and `--variant=atari12`, `--variant=atari16`, or `-F` has to say it.
 
 Where a full volume has an unreadable directory cluster (`-t`) whose directory cannot be changed either, because files share its clusters, the check ends with an error.
 

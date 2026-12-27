@@ -620,6 +620,40 @@ fn a_floppy_disk_with_faults_at_the_end_of_its_tables_loses_no_file() {
     assert!(*bytes.borrow() == old, "{said}");
 }
 
+/// The size of one file is damaged. With 12 bits, its chain goes in a circle that is as long
+/// as any size.
+#[test]
+fn a_circle_in_entries_of_the_wrong_width_is_no_file() {
+    let mut bytes = made(
+        360,
+        Settings {
+            atari: true,
+            width: Some(16),
+            ..Settings::default()
+        },
+    );
+    let table = usize::from(word(&bytes, 14)) * SECTOR;
+    let len = usize::from(word(&bytes, 22)) * SECTOR;
+    let root = table + usize::from(bytes[16]) * len;
+    for table in [table, table + len] {
+        for (n, link) in [(2, 48_u16), (3, 0xffff), (48, 0xffff)] {
+            bytes[table + n * 2..table + n * 2 + 2].copy_from_slice(&link.to_le_bytes());
+        }
+    }
+    for (slot, (start, count)) in [(2_u16, 2), (3, 33)].into_iter().enumerate() {
+        let at = root + slot * 32;
+        bytes[at..at + 12].copy_from_slice(format!("FILE{slot}   TXT ").as_bytes());
+        bytes[at + 26..at + 28].copy_from_slice(&start.to_le_bytes());
+        bytes[at + 28..at + 32].copy_from_slice(&(count * 1024_u32).to_le_bytes());
+    }
+    let old = bytes.clone();
+    let bytes = Rc::new(RefCell::new(bytes));
+    let (status, said) = run(&["-a", "-A"], &bytes, 0..0);
+    let refused = status.expect_err(&said).to_string();
+    assert!(refused.contains("--variant=atari16"), "{refused}");
+    assert!(*bytes.borrow() == old, "{said}");
+}
+
 #[test]
 fn the_width_is_told_without_a_table_that_cannot_be_read() {
     let old = made(

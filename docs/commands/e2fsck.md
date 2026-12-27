@@ -250,6 +250,8 @@ The options `-d`, `-F`, and `-j` are missing, and are refused. So are the words 
 
 An inode above 10 that has blocks, although the superblock counts it among the reserved ones, ends the check with status 4: that count may be what is wrong. The original clears or changes such an inode, which can be a file.
 
+When the directories in the only table of inodes say that they have other numbers, the descriptor leads to the wrong place, and the check ends with status 4 and repairs nothing. It ends in the same way when no directory shows that the table is in its place, and a reserved inode looks like a file. The original clears the reserved inodes there, which can be files.
+
 A damaged block that the volume needs for itself, such as one of its maps, is told and not listed. The original lists it, and does not move what is in it either. When such a block, or a block of pointers or extents, cannot be read at all, the check ends with status 8, and nothing is changed. The original also packs directories and trees of extents without being asked, when it finds a long directory without an index or a tree with more levels than it needs. This check leaves them, and `-D` gives no index to a directory that has none.
 
 The original counts its memory in another way, so the figures of `-t` are not to be compared.

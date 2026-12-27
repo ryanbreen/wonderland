@@ -46,6 +46,9 @@ struct State {
     failing: AtomicBool,
     /// What went wrong with the host, for the log.
     told: Mutex<Vec<String>>,
+    /// The owner has told how many messages were not sent, so none goes out any more. The
+    /// thread holds it while it sends one and counts it.
+    over: Mutex<bool>,
 }
 impl State {
     fn say(&self, name: &[u8], what: &str) {
@@ -155,6 +158,11 @@ fn work(host: &[u8], queue: &Receiver<Option<Vec<u8>>>, state: &State, look_up: 
         }
         if let Some((socket, address)) = &target {
             for message in waiting.drain(..) {
+                // Its owner may give up during a lookup that takes long.
+                let over = state.over.lock().unwrap_or_else(PoisonError::into_inner);
+                if *over {
+                    return;
+                }
                 let sent = socket.send_to(&message, address);
                 let failed = state.failing.swap(sent.is_err(), Ordering::Relaxed);
                 if let Err(e) = sent {
@@ -231,7 +239,7 @@ impl Forward {
         let _ = self.queue.try_send(None);
     }
     /// Send what waits, unless the host's address is not known, for no longer than this. The
-    /// result is what went wrong.
+    /// result is what went wrong, and what it counts as not sent never is.
     pub fn finish(self, limit: Duration) -> Vec<String> {
         drop(self.queue);
         let end = Instant::now() + limit;
@@ -239,6 +247,7 @@ impl Forward {
             std::thread::sleep(Duration::from_millis(5));
         }
         let state = &self.state;
+        *state.over.lock().unwrap_or_else(PoisonError::into_inner) = true;
         let left = state.count.load(Ordering::Relaxed) + state.lost.load(Ordering::Relaxed);
         if left > 0 {
             state.say_lost(&self.name, left);
@@ -355,6 +364,35 @@ mod tests {
         forward.send(b"text");
         let told = forward.finish(limit);
         assert_eq!(told.last().unwrap(), "host: 2 messages were not sent");
+    }
+
+    static LATE: Mutex<Option<SocketAddr>> = Mutex::new(None);
+    fn late(_: &[u8]) -> io::Result<Target> {
+        let address = LATE.lock().unwrap().ok_or(io::ErrorKind::NotFound)?;
+        Ok((UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?, address))
+    }
+
+    #[test]
+    fn what_was_told_as_lost_is_not_sent_later() {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        socket.set_nonblocking(true).unwrap();
+        // The answer of the name server takes until the host is named no more.
+        let mut answer = LATE.lock().unwrap();
+        let mut forward = Forward::with(b"host", late);
+        forward.send(b"text");
+        let state = Arc::clone(&forward.state);
+        let told = forward.finish(Duration::from_millis(20));
+        assert_eq!(told, ["host: 1 message was not sent"]);
+        *answer = socket.local_addr().ok();
+        drop(answer);
+        // The thread has its own share of the state until it ends.
+        let end = Instant::now() + Duration::from_secs(10);
+        while Arc::strong_count(&state) > 1 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(Arc::strong_count(&state), 1);
+        let got = socket.recv(&mut [0; 16]).unwrap_err();
+        assert_eq!(got.kind(), io::ErrorKind::WouldBlock);
     }
 
     #[test]

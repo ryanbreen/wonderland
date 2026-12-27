@@ -737,7 +737,7 @@ impl<'a> Volume<'a> {
     }
     /// Whether the descriptor of a group, which has no checksum or a wrong one,
     /// leads to the right places. Its copies tell, or else the checksums of
-    /// the inodes that lie there.
+    /// the inodes that lie there, or the directories among them.
     fn misled(&mut self, g: usize) -> Result<Word> {
         if self.looks() {
             return Ok(Word::Right);
@@ -780,8 +780,15 @@ impl<'a> Volume<'a> {
         if other {
             return Ok(Word::Wrong("names other bitmaps or inodes than its copy"));
         }
-        if !self.disk.has_sums() || !self.disk.places(g, group.table, self.disk.table) {
+        if !self.disk.places(g, group.table, self.disk.table) {
             return Ok(Word::Nothing);
+        }
+        if !self.disk.has_sums() {
+            let (own, others) = self.directories(g)?;
+            return Ok(match others > own {
+                true => Word::Wrong("leads to the inodes of other files"),
+                false => Word::Nothing,
+            });
         }
         let table = self.run(group.table, self.disk.table)?;
         let inodes = table.chunks_exact(self.disk.inode_bytes());
@@ -801,6 +808,43 @@ impl<'a> Volume<'a> {
         } else {
             Word::Nothing
         })
+    }
+    /// How many directories in the table of a group say that they have the number of their
+    /// place there, and how many that they have another one. A few are enough to tell.
+    pub(super) fn directories(&mut self, g: usize) -> Result<(usize, usize)> {
+        const FEW: usize = 64;
+        let table = self.run(self.group(g).table, self.disk.table)?;
+        let (mut own, mut others) = (0, 0);
+        let inodes = table.chunks_exact(self.disk.inode_bytes());
+        for (i, inode) in inodes.take(self.disk.ipg).enumerate() {
+            if own + others == FEW {
+                break;
+            }
+            if kind_of(inode) != 2 || word(inode, 26) == 0 {
+                continue;
+            }
+            let n = g * self.disk.ipg + i + 1;
+            // A damaged one can lead anywhere, and says nothing.
+            let Ok(parts) = self.disk.map(self.f, n, inode) else {
+                continue;
+            };
+            let first = |run: &&files::Run| matches!(run.place, files::Use::Data(0));
+            let Some(first) = parts.iter().find(first).map(|run| run.block) else {
+                continue;
+            };
+            let Ok(block) = self.block(first) else {
+                continue;
+            };
+            if word(&block, 4) != 12 || block[6] != 1 || block[8] != b'.' {
+                continue;
+            }
+            match long(&block, 0) {
+                named if named == n => own += 1,
+                named if (1..=self.inodes()).contains(&named) => others += 1,
+                _ => {}
+            }
+        }
+        Ok((own, others))
     }
     /// A time that is still to come was set by a clock that was wrong.
     fn times(&mut self) -> Result<()> {
@@ -952,6 +996,29 @@ pub(super) mod tests {
         assert!(repair(&mut f).unwrap().repaired);
         assert!(!repair(&mut f).unwrap().repaired);
         (f, node, root + 44 + 7)
+    }
+
+    /// Nothing but the directories shows that the one descriptor of a small volume leads to
+    /// the wrong inodes. Those of files would then be the reserved ones, which are cleared.
+    #[test]
+    fn a_table_of_inodes_in_the_wrong_place_costs_no_file() {
+        for (inode, folder) in [(128, true), (128, false), (256, true), (256, false)] {
+            let options = Format {
+                inode,
+                ..Format::default()
+            };
+            let (mut f, _, _) = volume_of("elsewhere", options);
+            let table = long(&read(&mut f, 2048, 32).unwrap(), 8);
+            if !folder {
+                let mode = 0o100644_u16.to_le_bytes();
+                write(&mut f, table * 1024 + 10 * inode as usize, &mode).unwrap();
+            }
+            write(&mut f, 2048 + 8, &(table as u32 + 1).to_le_bytes()).unwrap();
+            let before = all(&mut f);
+            let error = repair(&mut f).err().expect("no repair").to_string();
+            assert!(all(&mut f) == before, "{inode} {folder} {error}");
+            assert_eq!(error.contains("inodes of other files"), folder, "{error}");
+        }
     }
 
     /// A new volume of 4 MiB.

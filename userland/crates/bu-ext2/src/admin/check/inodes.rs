@@ -435,6 +435,13 @@ impl Volume<'_> {
                     8 => "Journal inode is not in use, but contains data.".into(),
                     _ => reserved(n, &format!("Reserved inode {n}")),
                 };
+                // Without a checksum or a directory that says so, nothing shows that the
+                // inodes of the group lie here, and this can be one of a file.
+                let is_file = kind(inode) != 0 && word(inode, 26) != 0;
+                if is_file && self.group(0).expected.is_none() && self.directories(0)?.0 == 0 {
+                    self.give_up(Problem::new(text).clear().stop())?;
+                    return Ok(true);
+                }
                 if self.ask(Problem::new(text).clear())? {
                     inode.fill(0);
                     self.stage_inode(n, inode.clone())?;

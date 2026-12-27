@@ -397,6 +397,11 @@ An inode above 10 that has blocks, although the superblock counts it among the r
 ones, ends the check with status 4: that count may be what is wrong. The original clears
 or changes such an inode, which can be a file.
 .PP
+When the directories in the only table of inodes say that they have other numbers, the
+descriptor leads to the wrong place, and the check ends with status 4 and repairs nothing. It
+ends in the same way when no directory shows that the table is in its place, and a reserved
+inode looks like a file. The original clears the reserved inodes there, which can be files.
+.PP
 A damaged block that the volume needs for itself, such as one of its maps, is told and not
 listed. The original lists it, and does not move what is in it either. When such a block,
 or a block of pointers or extents, cannot be read at all, the check ends with status 8, and
