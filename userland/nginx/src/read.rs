@@ -430,7 +430,7 @@ impl Reader<'_> {
         match result {
             Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
                 let text = failure("mkdir()", path, &error);
-                return Err(Fault::Placed(Level::Emerg, text));
+                Err(Fault::Placed(Level::Emerg, text))
             }
             _ => Ok(()),
         }

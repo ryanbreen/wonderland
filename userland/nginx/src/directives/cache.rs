@@ -89,7 +89,7 @@ pub fn path(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
     let place = source.place();
     if let Some((own, before)) = reader.caches.iter().find(|(own, _)| own.path == plan.path) {
         let path = text(&own.path);
-        let text = format!("the same path name \"{path}\" used{place} and{before}");
+        let text = format!("the same path name \"{path}\" used{before} and{place}");
         return Err(Fault::Placed(Level::Emerg, text));
     }
     reader.caches.push((plan, place));

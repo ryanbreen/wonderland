@@ -2,14 +2,15 @@
 //! know of them together.
 //!
 //! The file of an answer is this server's own format, numbers with the low byte first:
-//!
-//!     8 bytes  "BUCACHE1"
-//!     8 bytes  when it stops being fresh, in seconds since 1970
-//!     8 bytes  for how many seconds after that it may go out while a new one is on its way
-//!     8 bytes  for how many seconds after that it may go out in place of an error
-//!     4 bytes  the size of the key, and as many for each of the next two parts
-//!     the key, the names that Vary has with a digest of what the client sent for them, and the
-//!     head of the answer as text; the body is the rest of the file, without chunks
+//! ```text
+//! 8 bytes  "BUCACHE1"
+//! 8 bytes  when it stops being fresh, in seconds since 1970
+//! 8 bytes  for how many seconds after that it may go out while a new one is on its way
+//! 8 bytes  for how many seconds after that it may go out in place of an error
+//! 4 bytes  the size of the key, and as many for each of the next two parts
+//! the key, the names that Vary has with a digest of what the client sent for them, and the
+//! head of the answer as text; the body is the rest of the file, without chunks
+//! ```
 use crate::{
     log::{cause, shown, since_epoch},
     proxy::Head,

@@ -160,7 +160,7 @@ impl Exchange {
         let clock = Rc::clone(&self.clock);
         let (config, link) = (Rc::clone(&self.config), Rc::clone(&self.link));
         let mut x = Self::new(config, clock, link, self.request.clone(), self.server);
-        (x.number, x.real, x.started) = (self.number, self.real.clone(), self.started);
+        (x.number, x.real, x.started) = (self.number, self.real, self.started);
         (x.path, x.args) = (path.into(), None);
         x.drop_body();
         x.begin_inner();
