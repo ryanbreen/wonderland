@@ -4,7 +4,7 @@
 
 Edit bytes in a file or a device.
 
-Compared with **hexedit 1.6**, the version in Debian 13, in 14 of its [16 test cases](../../userland/hexedit/suite).
+Compared with **hexedit 1.6**, the version in Debian 13, in 14 of its [17 test cases](../../userland/hexedit/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -23,7 +23,7 @@ hexedit [-s] [-m] [-l N] [--color] [FILE]
 
 Use the arrows to move and Tab to switch between hexadecimal and text. F1 shows the keys. Left and Right move by one hexadecimal digit, or by one byte in the text. At the first digit of the file, Left goes to the second one, as in the original. Type a hexadecimal digit to change the one at the cursor. Bytes that are not saved yet are bold. Without FILE, the command asks for its name.
 
-Digits or text typed at the end make the file longer. In the text, \<, >, and / are keys too, and `Ctrl-Q` before one of them enters it as a byte.
+Digits or text typed at the end make the file longer. In the text, \<, >, and / are keys too, and `Ctrl-Q` before one of them enters it as a byte. Among the hexadecimal digits, `Ctrl-Q` does nothing, and only a digit counts after it.
 
 The file is read a piece at a time, so it can be larger than memory, and it can be a device that allows reads at a position, such as `/dev/zero`. Only the edits stay in memory until they are written. A device cannot grow. The bottom line omits the size of a device that does not report one.
 
@@ -32,7 +32,7 @@ The file is read a piece at a time, so it can be larger than memory, and it can 
 A key after Esc can also be typed with Alt.
 
 - **`Arrows`**, **`Ctrl-F`**, **`Ctrl-B`**, **`Ctrl-N`**, **`Ctrl-P`**\
-  Move. After Esc, or with Ctrl and an arrow, move four times.
+  Move. After Esc, or with Ctrl and an arrow, move four times, unless that would pass the start or the end of the file.
 
 - **`Home`**, **`Ctrl-A`**, **`End`**, **`Ctrl-E`**\
   Go to the start or the end of the row.
@@ -103,7 +103,7 @@ A key after Esc can also be typed with Alt.
 
 F1 shows a list of the keys, and the original its manual page. A region that is copied or filled can have at most 256 MiB, since it is in memory. The copied bytes cannot replace the file that is on the screen.
 
-Escape ends a question without an answer, and the original takes it as text. `Ctrl-C` at a question leaves hexedit without saving, and the original stays. Among the hexadecimal digits, `Ctrl-Q` and a letter such as A enter the byte of that letter, and in the original the digit.
+Escape ends a question without an answer, and the original takes it as text. `Ctrl-C` at a question leaves hexedit without saving, and the original stays. Ctrl and an arrow, as xterm sends them, are no key to the original, which takes the last letter for a digit or text.
 
 ## Related
 
