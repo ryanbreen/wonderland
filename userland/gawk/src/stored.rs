@@ -7,6 +7,7 @@
 use super::{
     exact::Exact,
     inplace::Edits,
+    modules::reason,
     table::Table,
     value::{Array, Value},
 };
@@ -14,8 +15,9 @@ use bu_num::Context;
 use bu_sys::ScratchFile;
 use std::{
     cell::RefCell,
+    env,
     fs::{self, File, Metadata, Permissions},
-    io::{self, Seek, Write},
+    io::{self, Read, Seek, Write},
     os::unix::fs::{fchown, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     rc::Rc,
@@ -47,16 +49,40 @@ pub(super) fn save(name: &Path, data: &[u8], edits: &mut Edits) -> io::Result<()
             return new.keep();
         }
     }
-    // Only the part behind the old end needs more room, so it goes first.
-    let (front, behind) = data.split_at(data.len().min(old.len() as usize));
-    file.seek(io::SeekFrom::End(0))?;
-    if let Err(e) = file.write_all(behind) {
-        file.set_len(old.len())?;
-        return Err(e);
+    let copy = match old.len() {
+        0 => None,
+        _ => Some(copy(name, edits)?),
+    };
+    let mut put = |from: &mut dyn Read| {
+        file.rewind()?;
+        let len = io::copy(from, &mut file)?;
+        file.set_len(len)
+    };
+    let written = put(&mut &data[..]);
+    let Some(copy) = copy else {
+        return written;
+    };
+    if let Err(e) = &written {
+        if File::open(&copy).and_then(|mut old| put(&mut old)).is_err() {
+            let (why, copy) = (reason(e), copy.display());
+            return Err(io::Error::other(format!("{why}; the old file is {copy}")));
+        }
     }
-    file.rewind()?;
-    file.write_all(front)?;
-    file.set_len(data.len() as u64)
+    // The file is whole again, or new.
+    let _ = fs::remove_file(copy);
+    written
+}
+
+/// A full copy of the file NAME, next to it or among the temporary files. It outlives this
+/// process, because the file is written over while it is there.
+fn copy(name: &Path, edits: &mut Edits) -> io::Result<PathBuf> {
+    let mut old = File::open(name)?;
+    let near = fs::canonicalize(name).and_then(|path| edits.create(&path));
+    let (copy, mut output) = near.or_else(|_| edits.create(&env::temp_dir().join("array")))?;
+    io::copy(&mut old, &mut output)?;
+    let path = copy.path().to_owned();
+    copy.keep()?;
+    Ok(path)
 }
 
 /// A new file that can take the place of the file NAME, which OLD describes, and the path of

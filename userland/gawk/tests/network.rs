@@ -5,6 +5,7 @@ use std::{
     net::{TcpListener, UdpSocket},
     process::Command,
     thread,
+    time::Duration,
 };
 
 #[test]
@@ -107,4 +108,66 @@ fn a_server_waits_no_longer_than_it_may() {
         let out = run(&name, program);
         assert_eq!(out, format!("-1 {late}\n0\n-2 {late}\n-2\n0\n"), "{name}");
     }
+}
+
+#[test]
+fn a_process_can_end_the_output_of_both_after_its_own_input() {
+    let program = r#"BEGIN {
+        print "one" |& N
+        if (fork() == 0) {close(N, "from"); close(N, "to"); exit}
+        N |& getline; print; wait()
+    }"#;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let name = format!("/inet/tcp/0/{}", address(&listener.local_addr().unwrap()));
+    let server = thread::spawn(move || {
+        let mut stream = listener.accept().unwrap().0;
+        let limit = Some(Duration::from_secs(10));
+        stream.set_read_timeout(limit).unwrap();
+        let mut text = String::new();
+        let ended = stream.read_to_string(&mut text).is_ok();
+        writeln!(stream, "{ended} {text}").unwrap();
+    });
+    assert_eq!(run(&name, program), "true one\n");
+    server.join().unwrap();
+}
+
+#[test]
+fn an_empty_datagram_can_begin() {
+    let free = UdpSocket::bind("127.0.0.1:0").unwrap().local_addr();
+    let port = free.unwrap().port();
+    let client = UdpSocket::bind("127.0.0.1:0").unwrap();
+    client.connect(("127.0.0.1", port)).unwrap();
+    let client = thread::spawn(move || {
+        // Each is refused until the server is there. The first that is not begins.
+        let begun = || {
+            let _ = client.send(b"");
+            thread::sleep(Duration::from_millis(100));
+            client.send(b"data\n").is_ok()
+        };
+        (0..100).any(|_| begun())
+    });
+    let program = r#"BEGIN {
+        PROCINFO[N, "READ_TIMEOUT"] = 9000; print (N |& getline line), line
+    }"#;
+    let name = format!("/inet4/udp/{port}/0/0");
+    assert_eq!(run(&name, program), "1 data\n");
+    assert!(client.join().unwrap());
+}
+
+#[test]
+fn a_server_can_start_later() {
+    let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
+    let at = free.unwrap();
+    let server = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(700));
+        writeln!(TcpListener::bind(at).unwrap().accept().unwrap().0, "late").unwrap();
+    });
+    let output = Command::new(env!("CARGO_BIN_EXE_gawk"))
+        .env("GAWK_MSEC_SLEEP", "200")
+        .args(["-v", &format!("N=/inet/tcp/0/{}", address(&at))])
+        .arg("BEGIN { r = (N |& getline line); print r, line; exit r != 1 }")
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1 late\n");
+    server.join().unwrap();
 }

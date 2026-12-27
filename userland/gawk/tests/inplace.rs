@@ -307,3 +307,24 @@ fn a_process_that_fork_makes_leaves_the_edit_to_the_old_one() {
     let edited = [("a", "new\n"), ("b", "3\n")];
     assert_eq!(dir.files(), owned(&edited));
 }
+
+#[test]
+fn a_file_stays_if_a_process_that_fork_made_cannot_write_its_part() {
+    let script = r#"trap "" XFSZ; ulimit -f 1; exec "$0" "$@""#;
+    // The part is lost at once, or when the process ends.
+    for size in [999, 99999] {
+        let dir = Folder::new(&format!("fork-full-{size}"));
+        let program = r#"{if (fork() == 0) {while (n++ < size) print "child"; exit} wait()}"#;
+        let mut shell = Command::new("/bin/sh");
+        shell.current_dir(&dir.0).args(["-c", script]);
+        shell.args([env!("CARGO_BIN_EXE_gawk"), "-l", "fork", "-i", "inplace"]);
+        shell.args(["-v", &format!("size={size}"), "-v", "inplace::suffix=.old"]);
+        let result = shell.args([program, "b"]).output().unwrap();
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        let error = String::from_utf8(result.stderr).unwrap();
+        // Both say it.
+        assert_eq!(error.matches("fatal: ").count(), 2, "{error}");
+        assert!(error.contains("cannot replace `b'"), "{error}");
+        assert_eq!(dir.files(), owned(&[("a", "1\n2\n"), ("b", "3\n")]));
+    }
+}

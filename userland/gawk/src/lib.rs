@@ -188,9 +188,9 @@ pub fn run_with_args(
     };
     let result = if listed { vm.assign() } else { vm.execute() };
     let ended = result.is_ok();
-    vm.drop_edit();
+    let left = vm.drop_edit();
     let closed = vm.close_all(ended);
-    let finish = closed.and(vm.streams.finish());
+    let finish = left.and(closed).and(vm.streams.finish());
     if let Err(f) = result.and(finish) {
         let mut message = vm.fatal(ended).into_bytes();
         match f {

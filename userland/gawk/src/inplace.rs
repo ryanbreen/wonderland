@@ -89,13 +89,14 @@ impl Edits {
     }
     /// Leave the edit to the process that this one is a copy of, and the files behind it too.
     /// The name of the new file, and the old contents under the suffix, exist only once.
-    pub(super) fn leave(&mut self) {
-        let edit = self.active.as_mut();
-        if let Some(new) = edit.and_then(|edit| edit.new.take()) {
-            self.left = true;
-            // Only this process forgets it.
-            let _ = new.keep();
-        }
+    /// Return the path of the new file, if this process prints to it.
+    pub(super) fn leave(&mut self) -> Option<PathBuf> {
+        let new = self.active.as_mut()?.new.take()?;
+        self.left = true;
+        let path = new.path().to_owned();
+        // Only this process forgets it.
+        let _ = new.keep();
+        Some(path)
     }
     /// A new name in the folder of FILE.
     fn name(&mut self, file: &Path) -> PathBuf {
@@ -220,16 +221,21 @@ impl Vm {
         self.streams.flush_standard().map_or(Ok(()), cut_short)?;
         let edit = self.edits.active.as_ref();
         if edit.is_some_and(|e| e.file.metadata().is_ok_and(|m| m.len() == 0)) {
-            self.drop_edit();
+            self.drop_edit()?;
         }
         Ok(())
     }
 
-    /// Remove a new file that is not finished. The old one stays.
-    pub(super) fn drop_edit(&mut self) {
+    /// Remove a new file that is not finished. The old one stays. In a process that fork()
+    /// made, this only ends what it prints there.
+    pub(super) fn drop_edit(&mut self) -> Res<()> {
         self.edits.started = None;
-        if let Some(edit) = self.edits.active.take() {
-            let _ = self.streams.restore(edit.stdout);
+        let Some(edit) = self.edits.active.take() else {
+            return Ok(());
+        };
+        match (self.streams.restore(edit.stdout), edit.new) {
+            (Ok(Some(lost)), None) => cut_short(lost),
+            _ => Ok(()),
         }
     }
 
@@ -315,6 +321,11 @@ impl Vm {
             self.unwritten(lost.by("flush to", &path))?;
         }
         let shown = name.diagnostic();
+        if !new.path().exists() {
+            // See Streams::share().
+            let what = "a process that fork() made could not write all of it";
+            return Err(format!("inplace::end: cannot replace `{shown}' ({what})").into());
+        }
         let file = edit.folder.join(path(name));
         let before = identity(&file).ok().and_then(|id| self.edits.kept.get(&id));
         let mut kept = before.cloned().unwrap_or_default();

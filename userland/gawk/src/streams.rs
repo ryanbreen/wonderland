@@ -18,6 +18,7 @@ use std::{
         fd::{AsFd, OwnedFd},
         unix::{ffi::OsStringExt, process::CommandExt},
     },
+    path::PathBuf,
     process::{Child, ChildStdout, Command, Stdio},
     rc::Rc,
     sync::OnceLock,
@@ -631,6 +632,9 @@ pub(super) struct Stream {
     /// The names under which what is held was printed.
     names: Vec<Vec<u8>>,
     lost: Option<Lost>,
+    /// The new file of an edit that another process finishes. It is removed when something is
+    /// lost, and that process finds it gone and keeps the old file.
+    edited: Option<PathBuf>,
 }
 impl Default for Stream {
     fn default() -> Self {
@@ -661,6 +665,7 @@ impl Stream {
             standard: false,
             names: Vec::new(),
             lost: None,
+            edited: None,
         }
     }
     fn file(file: File) -> Self {
@@ -721,6 +726,9 @@ impl Stream {
     /// Keep what an error lost with what was lost before.
     #[cold]
     fn keep(&mut self, e: io::Error) -> &Lost {
+        if let Some(path) = self.edited.take() {
+            let _ = std::fs::remove_file(path);
+        }
         let why = || bu_diag::file_error(&outlived(e, self.standard)).to_string();
         let lost = self.lost.get_or_insert_with(|| Lost {
             names: Vec::new(),
@@ -891,7 +899,7 @@ impl Channel {
             .map(|lost| lost.by("flush to", &self.path));
         let over = self.input.is_none() && self.output.is_none();
         if let (Some(link), None) = (&self.link, &self.output) {
-            if !(over && self.lent) {
+            if direction == b"to" || !self.lent {
                 link.finish();
             }
         }
@@ -914,8 +922,12 @@ impl Streams {
             ..Self::default()
         }
     }
-    /// This process is a copy, and has the connections of the old one too.
-    pub(super) fn share(&mut self) {
+    /// This process is a copy, and has the connections of the old one too. If standard output is
+    /// the new file at EDITED, only the old process knows when that is whole.
+    pub(super) fn share(&mut self, edited: Option<PathBuf>) {
+        if edited.is_some() {
+            self.stdout.get_mut().edited = edited;
+        }
         for channel in &mut self.open {
             channel.lent = true;
         }

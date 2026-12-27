@@ -145,13 +145,16 @@ pub(super) fn volume(path: &[u8]) -> io::Result<Table> {
     Ok(items)
 }
 
-/// What fts() finds from each of PATHS on, with the last part of its name. None if FLAGS ask for both ways to read links, or
-/// for neither.
-pub(super) fn walk(paths: &[Vec<u8>], flags: i32) -> Option<Vec<(&[u8], Value)>> {
+/// What fts() finds from each of PATHS on, with the last part of its name. An error if one is
+/// empty, or if FLAGS ask for both ways to read links, or for neither.
+pub(super) fn walk(paths: &[Vec<u8>], flags: i32) -> Result<Vec<(&[u8], Value)>, &'static str> {
     if (flags & LOGICAL != 0) == (flags & PHYSICAL != 0) {
-        return None;
+        return Err("Invalid argument");
     }
-    let each = paths.iter().map(|path| {
+    if paths.iter().any(Vec::is_empty) {
+        return Err("No such file or directory");
+    }
+    let each = paths.iter().filter_map(|path| {
         let name = match path.iter().rposition(|b| *b == b'/') {
             Some(_) if path.iter().all(|b| *b == b'/') => &path[..1],
             Some(at) => &path[at + 1..],
@@ -161,9 +164,9 @@ pub(super) fn walk(paths: &[Vec<u8>], flags: i32) -> Option<Vec<(&[u8], Value)>>
             flags,
             above: Vec::new(),
         };
-        (name, walk.visit(path, name))
+        Some((name, walk.visit(path, name)?))
     });
-    Some(each.collect())
+    Ok(each.collect())
 }
 
 struct Walk {
@@ -188,7 +191,8 @@ impl Walk {
         self.flags & flag != 0
     }
     /// The array for the file at PATH, which is called NAME, with all that is below it.
-    fn visit(&mut self, path: &[u8], name: &[u8]) -> Value {
+    /// As in the original, there is none for a device, a pipe, or a socket.
+    fn visit(&mut self, path: &[u8], name: &[u8]) -> Option<Value> {
         let top = self.above.is_empty();
         let follow = self.on(LOGICAL) || top && self.on(COMFOLLOW);
         let followed = follow.then(|| fs::metadata(file(path)).ok()).flatten();
@@ -196,10 +200,11 @@ impl Walk {
         let data = followed.map_or_else(|| fs::symlink_metadata(file(path)), Ok);
         let data = match data {
             Ok(data) => data,
-            Err(e) => return array(entry(name, path, Err(e))),
+            Err(e) => return Some(array(entry(name, path, Err(e)))),
         };
         if !data.is_dir() {
-            return array(entry(name, path, Ok(&data)));
+            let told = data.is_file() || data.is_symlink();
+            return told.then(|| array(entry(name, path, Ok(&data))));
         }
         let own = (data.dev(), data.ino());
         if self.above.contains(&own) {
@@ -207,7 +212,7 @@ impl Walk {
             let mut items = Table::default();
             items.set(b"path", Value::text(path));
             items.set(b"error", Value::text(b"Success"));
-            return array(items);
+            return Some(array(items));
         }
         let mut items = Table::default();
         let mut itself = entry(name, path, Ok(&data));
@@ -215,7 +220,8 @@ impl Walk {
         if !path.ends_with(b"/") {
             start.push(b'/');
         }
-        if self.on(SEEDOT) {
+        let alone = top && self.on(SKIP);
+        if self.on(SEEDOT) && !alone {
             let path = [&start[..], b".."].concat();
             let data = fs::metadata(file(&path));
             items.set(
@@ -224,7 +230,7 @@ impl Walk {
             );
         }
         let other = self.on(XDEV) && self.above.first().is_some_and(|first| first.0 != own.0);
-        if !(other || top && self.on(SKIP)) {
+        if !(other || alone) {
             self.above.push(own);
             if let Err(e) = self.each(&start, &mut items) {
                 itself.set(b"error", Value::text(reason(&e).as_bytes()));
@@ -232,7 +238,7 @@ impl Walk {
             self.above.pop();
         }
         items.set(b".", array(itself));
-        array(items)
+        Some(array(items))
     }
     /// Visit all that is in the folder START, which ends in a slash.
     fn each(&mut self, start: &[u8], items: &mut Table) -> io::Result<()> {
@@ -242,8 +248,9 @@ impl Walk {
             .collect::<io::Result<_>>()?;
         for name in names {
             let name = name.as_bytes();
-            let value = self.visit(&[start, name].concat(), name);
-            items.set(name, value);
+            if let Some(value) = self.visit(&[start, name].concat(), name) {
+                items.set(name, value);
+            }
         }
         Ok(())
     }

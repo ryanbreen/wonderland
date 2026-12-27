@@ -81,7 +81,8 @@ impl Socket {
                 let (len, from) = socket.recv_from(&mut data)?;
                 socket.connect(from)?;
                 data.truncate(len);
-                (*known, *first) = (true, Some(data));
+                // One that only says who is there is not the end of what comes.
+                (*known, *first) = (true, (len > 0).then_some(data));
             }
             _ => {}
         }
@@ -114,8 +115,7 @@ impl Link {
         };
         let tries = match setting(b"GAWK_SOCK_RETRIES") {
             Some(n) if n >= 1. => n as u32,
-            Some(_) => 20,
-            None => 1,
+            _ => 20,
         };
         let pause = Duration::from_millis(setting(b"GAWK_MSEC_SLEEP").unwrap_or(0.) as u64);
         let mut tried = 1;
@@ -158,12 +158,15 @@ impl Link {
     pub(super) fn ready(&self, limit: i32) -> io::Result<bool> {
         let start = Instant::now();
         let mut socket = self.0.borrow_mut();
-        if let Socket::Door(door) = &*socket {
-            if !readable(door, limit)? {
-                return Ok(false);
-            }
-            socket.meet()?;
+        let begins = match &*socket {
+            Socket::Door(door) => readable(door, limit)?,
+            Socket::Udp { socket, known, .. } if !known => readable(socket, limit)?,
+            _ => true,
+        };
+        if !begins {
+            return Ok(false);
         }
+        socket.meet()?;
         let left = limit.saturating_sub(start.elapsed().as_millis() as i32);
         match &*socket {
             Socket::Door(door) => readable(door, left.max(0)),

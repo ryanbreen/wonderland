@@ -54,6 +54,34 @@ fn a_saved_array_outlives_a_write_without_room() {
     assert_eq!(run(program), "0 1 0\n1 1 old\n0 1 0\n1 1 old\n1 1 short\n");
     // No other file stays.
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 3);
+    // The older array has more than one block, and the new one has fewer.
+    let big = r#"BEGIN {while (n++ < 99) a[n] = "old"; print writea("g", a)}"#;
+    let mut plain = Command::new(gawk);
+    plain.current_dir(&dir.0).args(["-l", "rwarray", big]);
+    assert_eq!(text(&plain.output().unwrap()), "1\n");
+    let program = r#"BEGIN {
+        while (n++ < 49) b[n] = "new"
+        print writea("g", b), ERRNO != "", reada("h", a), length(a), a[1], a[99]
+    }"#;
+    assert_eq!(run(program), "0 1 1 99 old old\n");
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 3);
+}
+
+#[test]
+fn fts_tells_of_what_the_original_does() {
+    let dir = Folder::new("fts");
+    let program = r#"BEGIN {
+        system("mkdir d; mkfifo d/pipe; echo > d/file")
+        paths[1] = "d"
+        print fts(paths, FTS_PHYSICAL + FTS_SKIP + FTS_SEEDOT, tree), length(tree["d"])
+        print fts(paths, FTS_PHYSICAL + FTS_XDEV, tree), length(tree["d"]), "pipe" in tree["d"]
+        paths[2] = ""; delete tree
+        print fts(paths, FTS_PHYSICAL, tree), ERRNO, length(tree)
+    }"#;
+    let mut gawk = Command::new(env!("CARGO_BIN_EXE_gawk"));
+    gawk.current_dir(&dir.0).args(["-l", "filefuncs", program]);
+    let out = text(&gawk.output().unwrap());
+    assert_eq!(out, "0 1\n0 2 0\n-1 No such file or directory 0\n");
 }
 
 #[test]

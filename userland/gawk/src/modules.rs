@@ -249,17 +249,20 @@ impl Vm {
                 self.answer(found, Num(-1.))
             }
             "fts" => {
-                let mut paths = Vec::new();
+                let (mut paths, mut nested) = (Vec::new(), false);
                 for (_, v) in found[0].borrow().iter() {
-                    if v.array().is_some() {
-                        self.failed("Invalid argument");
+                    match v.array() {
+                        Some(_) => nested = true,
+                        None => paths.push(self.text(v)?.to_vec()),
+                    }
+                }
+                let items = match hierarchy::walk(&paths, values[1].num() as i32) {
+                    Ok(items) if !nested => items,
+                    walked => {
+                        let why = walked.err().unwrap_or("Invalid argument");
+                        self.failed(why);
                         return Ok(Num(-1.));
                     }
-                    paths.push(self.text(v)?.to_vec());
-                }
-                let Some(items) = hierarchy::walk(&paths, values[1].num() as i32) else {
-                    self.failed("Invalid argument");
-                    return Ok(Num(-1.));
                 };
                 // As in the original, what was in the array before stays.
                 for (name, item) in items {
@@ -285,8 +288,8 @@ impl Vm {
                     Fork::Parent(pid) => pid,
                 });
                 if let Ok(0) = forked {
-                    self.edits.leave();
-                    self.streams.share();
+                    let edited = self.edits.leave();
+                    self.streams.share(edited);
                 }
                 if let (Ok(0), Some(info)) = (&forked, self.settings()) {
                     let ids = [

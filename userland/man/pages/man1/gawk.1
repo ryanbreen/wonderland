@@ -155,7 +155,9 @@ element of PATHS, and returns 0, or \-1 after a mistake. TREE has an element for
 with path, stat, and error for a file, and for a folder an array with an element for each name in it,
 where "." is the folder itself. FLAGS is the sum of FTS_PHYSICAL or FTS_LOGICAL, which describe a
 symbolic link or what it names, and of FTS_COMFOLLOW, FTS_XDEV, FTS_SEEDOT, FTS_NOCHDIR, and
-FTS_SKIP, which reads only what is in the paths themselves.
+FTS_SKIP, which describes only the paths themselves, and lists nothing inside a folder. Devices,
+pipes, and sockets get no element, as in the original. For an empty path fts() returns \-1, and
+TREE stays as it was.
 .TP
 .B readdir
 A directory among the files is read as INODE/NAME/TYPE records.
@@ -251,6 +253,9 @@ Standard input, folders, and devices are read as usual, with a warning.
 A process that fork() makes while a file is edited prints to the new file too, until the next file
 or the END rules. Only the old process puts the new file in its place, and edits the files
 behind it: the new process prints to standard output from there on, and inplace::end returns \-1 in it.
+If the new process cannot write all of its part, as on a full disk, the old one ends with an error,
+and the file keeps its old contents. This needs a wait() in the old process, because it does not
+know of what comes later.
 .PP
 The original can lose a file where this gawk does not:
 .IP \(bu 2
@@ -308,13 +313,15 @@ The milliseconds that a read may wait where PROCINFO names no time.
 .TP
 .BR GAWK_SOCK_RETRIES ", " GAWK_MSEC_SLEEP
 How many times a connection is tried, and the milliseconds between two of them. Without the first,
-it is tried once.
+it is tried 20 times, and without the second, there is no pause.
 .SH LIMITS
 After a connection that failed, ERRNO names the reason, such as Connection refused. The original
 often names another, such as Address family not supported by protocol, and prints a warning for
 a host or port that is not known. It heeds GAWK_READ_TIMEOUT only with \-\-posix or \-\-traditional, and
 waits at LPORT without a limit.
 There, a process that fork() made ends a TCP connection for the old one too when it ends.
+An empty datagram is the end of the input, but a server passes over one that comes first, where the
+original ends there too.
 .PP
 \-D
  (\-\-debug) and \-I (\-\-trace) are refused, and so are modules not listed
@@ -327,13 +334,18 @@ original prints awk::gensub() as gensub(), which is another function there.
 A pattern of fnmatch() cannot name an equivalence class with accented letters, so [[=e=]] matches e
 alone.
 .PP
-fts() returns \-1 where an element of PATHS is an array, and the original gives 0. The original ends on
-an empty path. A
+fts() returns \-1 where an element of PATHS is an array, and the original gives 0. If PATHS is empty,
+it returns 0, and the original \-1 with a warning. For a dead link under FTS_LOGICAL, and for each
+link under FTS_NOCHDIR, the original warns that it is unable to read the link, and gives no linkval.
+Ours gives linkval without a warning. A
 folder that cannot be read is told as an error under its own ".", and what follows keeps its place,
 where the original puts it inside that folder.
 .PP
 The writea() of the original empties an older file first, and loses it on a full disk. Ours
-keeps empty arrays, and refuses one that is more than 1000 levels deep. The original writes
+puts a new file in its place. Where that cannot be, as for a file with a second name, it first makes
+a full copy next to the file or in TMPDIR, and leaves the file alone if there is no room for one. The
+copy goes when the file is written. If gawk is killed before that, it stays, with a name that starts
+with .gawk\-. Ours keeps empty arrays, and refuses one that is more than 1000 levels deep. The original writes
 no empty array. A fraction written under \-M comes back with every digit it had. Without \-M, a long
 number is read as the nearest that fits, where the original ends.
 .PP
@@ -395,10 +407,10 @@ as in the original, so @/a/ and @/b/ are equal. Beside anything else it is its t
 takes it for 0 beside a field too, once something has used that field as a number. As a subscript
 it is its text, where the original can take 0 for each of them.
 .PP
-\-L says nothing about @include, SYMTAB, an empty program, a source without a last newline,
+\-L says nothing about @include, @load, SYMTAB, an empty program, a source without a last newline,
 an assignment behind && or || in a condition, the RT of a last record without a separator, or the
 fractions that and(), or(), xor(), lshift(), rshift(), and compl() lose under \-M. For an OFMT that
-is no number format, such as abc, it has one warning fewer. In a function that was given a field
+is no number format, such as abc, and for a fourth argument of fts(), it has one warning fewer. In a function that was given a field
 that the record does not have, it can warn of the parameter too. In a function that was
 given an array by another function, it can name the array by the parameter of either.
 .PP
