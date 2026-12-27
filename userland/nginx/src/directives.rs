@@ -1279,6 +1279,16 @@ fn root(reader: &mut Reader<'_>, words: Words<'_>, is_alias: bool) -> Outcome {
         }
         _ => Strip::Whole,
     };
+    // Both are made of the root itself.
+    for part in value.0.iter() {
+        let own = match part {
+            value::Part::Var(value::Var::DocumentRoot) => "document_root",
+            value::Part::Var(value::Var::RealpathRoot) => "realpath_root",
+            _ => continue,
+        };
+        let text = format!("the ${own} variable cannot be used in the \"{name}\" directive");
+        return Err(text.into());
+    }
     reader.said().root = Some(Root { value, strip });
     Ok(())
 }

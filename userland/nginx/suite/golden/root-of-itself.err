@@ -1,0 +1,2 @@
+{prog}: [emerg] the $document_root variable cannot be used in the "root" directive in ./root-of-itself:7
+{prog}: configuration file ./root-of-itself test failed

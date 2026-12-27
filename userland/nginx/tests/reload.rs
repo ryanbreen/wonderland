@@ -6,7 +6,8 @@
 //! when exactly the buffer is full. And requests that could reach such a server as two, or
 //! without their body. And one whose large body goes to two servers. And name servers that do not answer or cannot be asked, and names that
 //! would add a line to a request. And clients that leave while a server answers, or that ask for
-//! something else while a copy of their request is on its way.
+//! something else while a copy of their request is on its way. And variables that need themselves,
+//! and a cache whose body the client has in another coding.
 use bu_tls::{
     server::{self, Site, Sites},
     Client, Identity, Settings, Trust,
@@ -1323,6 +1324,47 @@ fn clients_of_http_2_that_leave() {
     std::thread::sleep(Duration::from_millis(1200));
     let body = |answer: &str| answer.rsplit("\r\n").next().unwrap().to_owned();
     assert_ne!(body(&get("/parts")), body(&first));
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A value that needs itself is empty there, and neither ends the worker nor takes for ever. And a
+/// 304 names no coding: a client whose body was unpacked would take it for a packed one.
+#[test]
+fn values_that_need_themselves_and_a_304_from_a_cache() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("nginx-round-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port, behind] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers; proxy_cache_path cache keys_zone=z:1m; proxy_cache_valid 1m; gzip_http_version 1.0;
+        split_clients $a $a {{ * a; }} geo $b $b {{ default b; }}
+        map $c$d $c {{ volatile; default \"c$c$d\"; }} map $d$c $d {{ volatile; default \"d$d$c\"; }}
+        server {{ listen 127.0.0.1:{behind}; return 200 text;
+            add_header Content-Encoding gzip; add_header ETag 'W/\"x\"'; }}
+        server {{ listen 127.0.0.1:{port}; root $request_filename;
+            location = /all {{ return 200 \"$a $b $c $request_filename\"; }}
+            location = /link {{ secure_link w; secure_link_md5 $secure_link; return 200 [$secure_link]; }}
+            location /kept {{ proxy_pass http://127.0.0.1:{behind}; proxy_cache z; gunzip on; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let all = ask_for(port, "/all", "").unwrap();
+    assert!(all.contains("\r\n\r\na b cd "), "{all}");
+    assert!(ask_for(port, "/link", "").unwrap().ends_with("[]"));
+    let packed = "Accept-Encoding: gzip\r\n";
+    let first = ask_for(port, "/kept", packed).unwrap();
+    assert!(first.contains("Content-Encoding: gzip\r\n"), "{first}");
+    for fields in ["", packed] {
+        let fields = format!("If-None-Match: \"x\"\r\n{fields}");
+        let answer = ask_for(port, "/kept", &fields).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 304 "), "{answer}");
+        assert!(!answer.contains("Content-Encoding"), "{answer}");
+    }
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

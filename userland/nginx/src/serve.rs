@@ -19,6 +19,7 @@ use crate::{
     spool::Spool,
     tally::Doing,
     value::{Part, Value, Var},
+    vars::ROOT,
 };
 use bu_tls::server::Agreed;
 use std::{
@@ -268,6 +269,8 @@ pub struct Exchange {
     pub kind: Option<Vec<u8>>,
     /// The charset of X-Accel-Charset.
     pub charset: Option<Vec<u8>>,
+    /// What `once` works out now, each for the one before it.
+    pub under_way: Vec<usize>,
     /// What $secure_link says, once somebody asked, and $secure_link_expires.
     pub link_verdict: Option<Option<Vec<u8>>>,
     pub link_end: Option<Vec<u8>>,
@@ -348,6 +351,7 @@ impl Exchange {
             carried: Vec::new(),
             kind: None,
             charset: None,
+            under_way: Vec::new(),
             link_verdict: None,
             link_end: None,
         }
@@ -1019,7 +1023,14 @@ impl Exchange {
     pub fn root(&mut self) -> Vec<u8> {
         let settings = self.settings();
         let value = &settings.root.value;
-        let root = self.expand(value);
+        let root = match value.plain() {
+            Some(root) => root.into(),
+            // It can have a variable that has the root in it, such as $request_filename.
+            None => {
+                let root = self.once(ROOT, "document_root", |x| x.expand(value));
+                root.unwrap_or_default()
+            }
+        };
         // A value that begins with text got the prefix when the configuration was read.
         let is_whole = root.starts_with(b"/") || matches!(value.0.first(), Some(Part::Text(_)));
         match is_whole {

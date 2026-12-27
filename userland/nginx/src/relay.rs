@@ -76,7 +76,7 @@ impl Stage {
 
 /// The largest part that is read or written at once.
 const PART: usize = 1 << 16;
-/// How much of an answer goes to a file at once.
+/// How much of a request goes out at once, and how much of an answer goes to a file.
 const TURN: u64 = 1 << 20;
 /// What came of a look for more of an answer.
 pub enum Pulled {
@@ -787,8 +787,13 @@ impl Relay {
         Failure::new(next::ERROR, level, text)
     }
 
-    /// Send what there is of the request. True means that all of it is out.
+    /// Send what there is of the request, or so much of it that other connections have their turn.
+    /// True means that all of it is out.
     fn push(&mut self, x: &mut Exchange) -> io::Result<bool> {
+        let mut left = match (self.uses_sendfile, self.settings.sendfile_max_chunk) {
+            (false, _) | (_, 0) => TURN as usize,
+            (true, most) => most,
+        };
         loop {
             let is_filed = self.gone == self.out.len() && self.has_filed(x);
             let Some(socket) = &mut self.socket else {
@@ -796,14 +801,14 @@ impl Relay {
             };
             if is_filed {
                 if let Some((file, from, to)) = x.upload.filed_part() {
+                    if left == 0 {
+                        return Ok(false);
+                    }
                     let size = usize::try_from(to - from).unwrap_or(usize::MAX);
-                    let size = match self.settings.sendfile_max_chunk {
-                        0 => size,
-                        most => size.min(most),
-                    };
-                    match socket.send_file(file, from, size) {
+                    match socket.send_file(file, from, size.min(left)) {
                         Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
                         Ok(count) => {
+                            left -= count;
                             x.upload.skip(count as u64);
                             self.is_all = x.upload.len() == 0;
                             self.until = Some(Instant::now() + self.settings.proxy_send_timeout);
@@ -850,8 +855,13 @@ impl Relay {
                 let is_out = socket.flush()? || self.is_cut;
                 return Ok(is_out && (self.is_all || self.is_cut));
             }
+            // Something waits here in any case, so that the server is watched for room.
+            if left == 0 {
+                return Ok(false);
+            }
             match socket.write(&self.out[self.gone..]) {
                 Ok(count) => {
+                    left = left.saturating_sub(count);
                     self.gone += count;
                     let now = Instant::now();
                     let since = now - self.began;

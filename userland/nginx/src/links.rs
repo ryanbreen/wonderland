@@ -1,5 +1,5 @@
 //! Links that nobody can make up, and that can end: secure_link.
-use crate::{log::since_epoch, serve::Exchange, units};
+use crate::{log::since_epoch, serve::Exchange, units, vars::LINK};
 use bu_hash::{Digest, Md5};
 use bu_http::auth;
 
@@ -40,7 +40,8 @@ impl Exchange {
     /// The value of $secure_link, which stays what it was first.
     pub fn secure_link(&mut self) -> Option<Vec<u8>> {
         if self.link_verdict.is_none() {
-            self.link_verdict = Some(self.weigh_link());
+            // The texts of the directives can have the variable itself.
+            self.link_verdict = Some(self.once(LINK, "secure_link", Self::weigh_link)?);
         }
         self.link_verdict.clone().flatten()
     }

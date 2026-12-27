@@ -4,7 +4,7 @@
 
 Serve files over HTTP, and give requests to other servers.
 
-Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [82 test cases](../../userland/nginx/suite).
+Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [84 test cases](../../userland/nginx/suite).
 
 > [!NOTE]
 > **What's missing:** HTTP/3, FastCGI, gRPC, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.

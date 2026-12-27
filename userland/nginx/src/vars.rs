@@ -9,6 +9,10 @@ use crate::{
 };
 use std::{fmt::Write as _, net::SocketAddr, rc::Rc};
 
+/// What else `once` works out, behind the numbers of all variables.
+pub const LINK: usize = usize::MAX;
+pub const ROOT: usize = usize::MAX - 1;
+
 /// The value of an argument of a query, as it came.
 fn argument<'a>(args: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
     args.split(|byte| *byte == b'&').find_map(|pair| {
@@ -325,35 +329,9 @@ impl Exchange {
         }
         let config = Rc::clone(&self.config);
         if let Source::Map(number_of_map) = config.names.sources[number] {
-            let map = match &config.maps[number_of_map] {
-                Lookup::Map(map) => map,
-                Lookup::Split(of, shares) => {
-                    let key = self.expand(of);
-                    let value = shares.of(&key);
-                    self.set_own(number, value.clone());
-                    return Some(value);
-                }
-                Lookup::Geo(geo) => {
-                    let value = self.place_of(geo);
-                    self.set_own(number, value.clone());
-                    return Some(value);
-                }
-            };
-            let key = self.expand(&map.of);
-            let found = map.names.find(&key.to_ascii_lowercase(), &key);
-            let value = match found {
-                Some(found) => {
-                    if let Some((pattern, groups)) = found.by {
-                        self.matched(pattern, key, groups);
-                    }
-                    self.expand(found.value)
-                }
-                None => self.expand(&map.default),
-            };
-            if !map.is_volatile {
-                self.set_own(number, value.clone());
-            }
-            return Some(value);
+            let map = &config.maps[number_of_map];
+            let name = &config.names.names[number];
+            return self.once(number, name, |x| x.looked_up(number, map));
         }
         if let Some(var) = &config.stands[number] {
             return self.value(var);
@@ -373,6 +351,47 @@ impl Exchange {
             self.log(Level::Warn, &text);
         }
         Some(Vec::new())
+    }
+    /// The value that a map, split_clients, or geo has for a variable now.
+    fn looked_up(&mut self, number: usize, lookup: &Lookup) -> Vec<u8> {
+        let (value, stays) = match lookup {
+            Lookup::Map(map) => {
+                let key = self.expand(&map.of);
+                let value = match map.names.find(&key.to_ascii_lowercase(), &key) {
+                    Some(found) => {
+                        if let Some((pattern, groups)) = found.by {
+                            self.matched(pattern, key, groups);
+                        }
+                        self.expand(found.value)
+                    }
+                    None => self.expand(&map.default),
+                };
+                (value, !map.is_volatile)
+            }
+            Lookup::Split(of, shares) => (shares.of(&self.expand(of)), true),
+            Lookup::Geo(geo) => (self.place_of(geo), true),
+        };
+        if stays {
+            self.set_own(number, value.clone());
+        }
+        value
+    }
+    /// Work a value out, unless that is under way already: one that needs itself has none.
+    pub fn once<T>(
+        &mut self,
+        number: usize,
+        name: &str,
+        work: impl FnOnce(&mut Self) -> T,
+    ) -> Option<T> {
+        if self.under_way.contains(&number) {
+            let text = format!("cycle while evaluating variable \"{name}\"");
+            self.log(Level::Error, &text);
+            return None;
+        }
+        self.under_way.push(number);
+        let value = work(self);
+        self.under_way.pop();
+        Some(value)
     }
     pub fn set_own(&mut self, number: usize, value: Vec<u8>) {
         if self.own.len() <= number {

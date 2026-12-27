@@ -279,13 +279,14 @@ pub fn finish(
             }
             None => true,
         };
-    // A part of a packed body cannot be unpacked without the parts ahead of it.
+    // A part of a packed body cannot be unpacked without the parts ahead of it. A 304 speaks of the
+    // body that the client has, and has the same fields as that.
     let may_unpack = settings.gunzip
         && is_gzip
         && !x.is_inner
-        && reply.length != Some(0)
+        && (reply.length != Some(0) || status == 304)
         && !matches!(reply.status, 206)
-        && !matches!(status, 101 | 204 | 304);
+        && !matches!(status, 101 | 204);
     let unpacks = may_unpack
         && !(takes_gzip(x, &settings) && suits_proxy(x, &settings, &Fields::default(), &reply));
     if unpacks {

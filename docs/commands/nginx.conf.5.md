@@ -397,7 +397,7 @@ These stand in events.
   Let the kernel send files (default off).
 
 - **`sendfile_max_chunk SIZE`**\
-  How much of a file goes out before other connections have their turn (default 2m).
+  How much of a file, or of a body on its way to another server, goes out before other connections have their turn (default 2m).
 
 - **`tcp_nopush on|off`**, **`tcp_nodelay on|off`**\
   Fill packets while sendfile sends a file (default off), and send what is left at once (default on).
@@ -928,7 +928,7 @@ Where the server block refuses a request with 403, and its body is above `client
 
 A name server that refuses a connection makes way for the next one at once, where the original waits until its time is over. An answer that is good for no time (a TTL of 0) serves only the clients that wait for it. A resolver that has a path of a Unix socket for its server is an error, where the original starts and finds no name. Where `set_real_ip_from` stands in a location, set in front of it still sees the address of the connection, and `$remote_addr` has the client's from then on; with the original, it keeps the first of the two that anyone asked for.
 
-The shares of `split_clients` come from a hash of this program's own, so that a client can be in another share than with the original. A line there that does not have two words is an error. A header of the PROXY protocol may come in several parts and be as long as its version 2 allows, where the original gives up. One of version 1 with something in place of an address, or with a line that is longer than 107 bytes, is refused. A part of an answer in gzip that another server sends (206) goes to every client as it is, since nobody can unpack it without the parts ahead of it.
+The shares of `split_clients` come from a hash of this program's own, so that a client can be in another share than with the original. A line there that does not have two words is an error. A variable whose value needs the variable itself is empty in there, and `error_log` says so. The original goes around about 100 times first, so that the value can be another one. A header of the PROXY protocol may come in several parts and be as long as its version 2 allows, where the original gives up. One of version 1 with something in place of an address, or with a line that is longer than 107 bytes, is refused. A part of an answer in gzip that another server sends (206) goes to every client as it is, since nobody can unpack it without the parts ahead of it. With gunzip, a 304 of another server that names gzip loses that name for a client without gzip, where the original closes the connection without an answer.
 
 A name from a variable that has a space or a control character in it gets 502, and no name server is asked for it. The original sends it on in the Host field, so that a client whose text is a part of the name can add lines to the request. The original changes the texts of a part of a page (206) too, and its Content-Range is wrong then. An answer that `sub_filter` changed has no Accept-Ranges here, since the ranges of the other server are those of the page before that.
 

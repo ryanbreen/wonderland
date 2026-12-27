@@ -1082,6 +1082,20 @@
       "fixture": "config"
     },
     {
+      "id": "root-of-itself",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "root-of-itself"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "split-more-than-all",
       "argv": [
         "-t",

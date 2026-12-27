@@ -142,6 +142,8 @@ pub fn weigh(x: &Exchange, settings: &Settings, mut reply: Reply) -> Outcome {
             Some(304) => {
                 if let Some(theirs) = &mut reply.theirs {
                     theirs.reason = crate::pages::reason(304).into();
+                    // A client can have the body in another coding than the cache.
+                    theirs.remove("content-encoding");
                 }
                 reply = Reply {
                     status: 304,
@@ -200,6 +202,7 @@ pub fn has_tag(list: &[u8], etag: Option<&str>, is_weak: bool) -> bool {
     let Some(etag) = etag else {
         return false;
     };
+    let etag = etag.strip_prefix("W/").filter(|_| is_weak).unwrap_or(etag);
     list.split(|byte| *byte == b',')
         .map(<[u8]>::trim_ascii)
         .any(|tag| {
