@@ -1,0 +1,30 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 11 8 visible true
+1|bsh /> cat <<EOF
+2|pwd
+3|EOF
+4|echo after
+5|pwd
+6|after
+7|bsh /> let x = = 2
+8|pwd
+9|bsh: the rest of the paste does not run, after this error:
+10|bsh: prompt:1:9: SyntaxError: expected an expression, but found '='
+11|bsh />
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 12 1 visible true
+1|bsh /> cat <<EOF
+2|pwd
+3|EOF
+4|echo after
+5|pwd
+6|after
+7|bsh /> let x = = 2
+8|pwd
+9|bsh: the rest of the paste does not run, after this error:
+10|bsh: prompt:1:9: SyntaxError: expected an expression, but found '='
+11|bsh /> exit 0

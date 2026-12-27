@@ -1,0 +1,8 @@
+env("SLOW", spawn("sh", "-c", "sleep 0.2; exit 3"))
+env("FAST", spawn("sh", "-c", "exit 4"))
+wait $FAST
+echo $?
+wait $SLOW $FAST
+echo $?
+wait $FAST $SLOW
+echo $?

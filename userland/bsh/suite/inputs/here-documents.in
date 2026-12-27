@@ -1,0 +1,21 @@
+echo old > conf
+cat > conf <<EOF
+touch ran
+'
+EOF
+no-such-program 2> /dev/null <<'E F'
+touch ran
+E F
+echo "$(cat <<EOF
+one
+EOF
+) two"
+echo conf | while read name; do
+  echo "[$name]"
+done
+for name in conf; do
+  echo "($name)"
+done
+echo kept > report
+// cat conf > report
+echo next

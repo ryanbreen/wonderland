@@ -1,0 +1,8 @@
+const done = exec("echo", "one", "two  words");
+print(done.exitCode, done.stdout, typeof done.pid);
+const { exitCode, stdout, stderr } = await exec("sh", "-c", "echo out; echo err >&2; exit 3");
+print(exitCode, stdout, stderr);
+print(exec("no-such-program").exitCode, exec("false").exitCode, exec("true").exitCode);
+print((await exec("sh", "-c", "kill -TERM $$")).signal);
+exec("echo", "again").then(r => print(r.stdout));
+print("first");

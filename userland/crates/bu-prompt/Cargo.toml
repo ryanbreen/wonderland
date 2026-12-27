@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 bu-color = { path = "../bu-color" }
 bu-locale = { path = "../bu-locale" }
+bu-sys = { path = "../bu-sys" }
+bu-terminfo = { path = "../bu-terminfo" }
 
 [lints]
 workspace = true

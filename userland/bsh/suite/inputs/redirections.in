@@ -1,0 +1,7 @@
+echo one > f
+echo two >> f
+cat < f
+cat f no-such-file 2> errors | wc -l > count
+cat no-such-file > both 2>&1
+echo "$?" 'single $?' \$x
+wc -c < f; cat f && echo yes

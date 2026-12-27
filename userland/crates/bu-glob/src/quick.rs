@@ -1,6 +1,6 @@
 //! Patterns of ASCII text, `*`, and `?`, as most are. They match byte by byte
 //! and need no other form.
-use crate::expand::QUOTED;
+use crate::QUOTED;
 
 pub struct Quick<'a> {
     pattern: &'a [u8],
@@ -130,10 +130,7 @@ impl<'a> Quick<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        expand::Text,
-        pattern::{Pattern, Rules},
-    };
+    use crate::{Pattern, Rules, Text};
 
     /// Every short pattern gives what the compiled form gives.
     #[test]

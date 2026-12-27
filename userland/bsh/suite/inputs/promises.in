@@ -1,0 +1,7 @@
+const slow = exec("sh", "-c", "sleep 0.2; echo slow"), fast = exec("echo", "fast");
+slow.then(() => print("slow is done"));
+fast.then(() => print("fast is done"));
+print((await Promise.all([slow, fast])).map(r => r.stdout.trim()));
+print((await Promise.race([exec("sleep", "0.3"), exec("echo", "won")])).stdout.trim());
+const all = await Promise.all([1, 2, 3].map(n => exec("echo", n)));
+print(all.map(r => r.stdout.trim()).join());

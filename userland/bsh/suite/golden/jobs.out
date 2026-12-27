@@ -1,0 +1,75 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 7 8 visible true
+1|bsh /> sh -c 'echo ready; while :; do :; done'
+2|ready
+3|^Z
+4|[1] + Stopped sh -c 'echo ready; while :; do :; done'
+5|bsh /> jobs
+6|[1] + Stopped sh -c 'echo ready; while :; do :; done'
+7|bsh />
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 24 8 visible true
+1|bsh /> sh -c 'echo ready; while :; do :; done'
+2|ready
+3|^Z
+4|[1] + Stopped sh -c 'echo ready; while :; do :; done'
+5|bsh /> jobs
+6|[1] + Stopped sh -c 'echo ready; while :; do :; done'
+7|bsh /> fg
+8|sh -c 'echo ready; while :; do :; done'
+9|^C
+10|bsh /> jobs
+11|bsh /> sh -c 'echo on; cat' | cat
+12|on
+13|c
+14|c
+15|^Z
+16|[1] + Stopped sh -c 'echo on; cat' | cat
+17|bsh /> exit
+18|bsh: there are stopped jobs
+19|bsh /> kill %1; wait %1
+20|bsh /> await exec`sh -c 'echo on >&2; cat' 2> /dev/tty`.stdout
+21|on
+22|d
+23|'d\n'
+24|bsh />
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 1 visible true
+1|ready
+2|^Z
+3|[1] + Stopped sh -c 'echo ready; while :; do :; done'
+4|bsh /> jobs
+5|[1] + Stopped sh -c 'echo ready; while :; do :; done'
+6|bsh /> fg
+7|sh -c 'echo ready; while :; do :; done'
+8|^C
+9|bsh /> jobs
+10|bsh /> sh -c 'echo on; cat' | cat
+11|on
+12|c
+13|c
+14|^Z
+15|[1] + Stopped sh -c 'echo on; cat' | cat
+16|bsh /> exit
+17|bsh: there are stopped jobs
+18|bsh /> kill %1; wait %1
+19|bsh /> await exec`sh -c 'echo on >&2; cat' 2> /dev/tty`.stdout
+20|on
+21|d
+22|'d\n'
+23|bsh /> exit 0

@@ -16,6 +16,24 @@ use crate::{
 };
 use std::rc::Rc;
 
+/// A text that is not a program, and where that shows.
+#[derive(Clone, Debug)]
+pub struct Fault {
+    pub message: String,
+    pub line: u32,
+    pub column: u32,
+    /// The text only stops too early, and more of it could make it right.
+    pub unfinished: bool,
+}
+/// How far a script came at once.
+pub enum Ran {
+    /// To its end, with the value of its last statement.
+    Done(Value),
+    /// To an `await`. The promise gets the value once the script is through, which takes
+    /// `run_jobs` and what the host settles.
+    Waits(ObjId),
+}
+
 /// Where a name was found.
 #[derive(Clone, Copy)]
 enum Found {
@@ -55,7 +73,8 @@ impl Vm {
             strict: program.strict,
             ..info.clone()
         };
-        let compiler = Compiler::new(&mut self.heap, scopes, source.clone(), info);
+        let drops = self.dropped.is_some();
+        let compiler = Compiler::new(&mut self.heap, scopes, source.clone(), info, drops);
         let code = compiler.program(&program, goal)?;
         self.heap.add_code(&code);
         Ok(code)
@@ -75,7 +94,9 @@ impl Vm {
             let parser = Parser::new(&mut self.heap, source.text.clone(), ctx)?;
             let mut program = parser.program()?;
             let scopes = Scopes::program(&mut program, Goal::Module, vec![])?;
-            let compiler = Compiler::new(&mut self.heap, scopes, source.clone(), outside(true));
+            let drops = self.dropped.is_some();
+            let info = outside(true);
+            let compiler = Compiler::new(&mut self.heap, scopes, source.clone(), info, drops);
             let code = compiler.program(&program, Goal::Module)?;
             self.heap.add_code(&code);
             Ok((code, program))
@@ -87,6 +108,116 @@ impl Vm {
     pub fn run_script(&mut self, name: &str, text: impl Into<JsStr>) -> Res {
         self.forget_temps(0);
         self.run_text(name, text)
+    }
+    /// Run a script that may use `await` outside its functions. With `again` it is a line of a
+    /// prompt, which may declare what an earlier line declared with `let`, `const`, or `class`.
+    pub fn start(&mut self, name: &str, text: impl Into<JsStr>, again: bool) -> Res<Ran> {
+        self.forget_temps(0);
+        let source = Source::new(name, text.into());
+        let mark = self.heap.temps.len();
+        let r = self.start_source(&source, again);
+        self.heap.temps.truncate(mark);
+        self.heap.temps.push(match r {
+            Ok(Ran::Done(v)) | Err(v) => v,
+            Ok(Ran::Waits(p)) => Value::Obj(p),
+        });
+        r
+    }
+    fn start_source(&mut self, source: &Rc<Source>, again: bool) -> Res<Ran> {
+        let code = match self.compile_waiting(source) {
+            Ok(code) => code,
+            Err(e) => return Err(self.syntax_error(&e, source)),
+        };
+        if again {
+            self.forget_globals(&code);
+        }
+        self.declare_globals(&code)?;
+        if !code.is_async {
+            let this = Value::Obj(self.global());
+            let r = self.run_code(code, EnvId::NONE, this, ObjId::NONE);
+            return r.map(Ran::Done);
+        }
+        let promise = self.new_promise();
+        self.heap.temps.push(Value::Obj(promise));
+        let gen = self.start_script(&code, Value::Obj(promise));
+        self.resume(gen, crate::generator::NEXT, Value::Undefined)?;
+        Ok(match self.promise_result(promise) {
+            Some(Ok(v)) => Ran::Done(v),
+            Some(Err(e)) => {
+                self.handle_promise(promise);
+                return Err(e);
+            }
+            None => Ran::Waits(promise),
+        })
+    }
+    /// A script in which `await` is a keyword, or its name if it cannot be read that way.
+    fn compile_waiting(&mut self, source: &Rc<Source>) -> Result<Rc<Code>, SyntaxError> {
+        let ctx = Ctx {
+            awaits: true,
+            ..Ctx::default()
+        };
+        let info = outside(false);
+        self.compile(source, ctx, Goal::Script, &info).or_else(|e| {
+            match source.text.find(&"await".into(), 0).is_some() {
+                true => self
+                    .compile(source, Ctx::default(), Goal::Script, &info)
+                    .map_err(|_| e),
+                false => Err(e),
+            }
+        })
+    }
+    /// Whether a text is a script that `start` would run.
+    pub fn check(&mut self, text: impl Into<JsStr>) -> Result<(), Fault> {
+        let text: JsStr = text.into();
+        let source = Source::new("", text.clone());
+        let e = match self.compile_waiting(&source) {
+            Ok(_) => return Ok(()),
+            Err(e) => e,
+        };
+        let end = text.to_units();
+        let end = end.iter().rposition(|u| !crate::string::is_space(*u));
+        let open = ["a comment has no end", "a template has no end"];
+        let (line, column) = source.place(e.pos);
+        Err(Fault {
+            unfinished: e.pos as usize > end.unwrap_or(0) || open.contains(&&*e.message),
+            message: e.message,
+            line,
+            column,
+        })
+    }
+    /// Take back the global variables of earlier lines that this one declares again.
+    fn forget_globals(&mut self, code: &Rc<Code>) {
+        let d = &code.declared;
+        let functions = d.functions.iter().map(|f| f.0);
+        let names = d.lexical.iter().map(|l| l.0).chain(d.vars.iter().copied());
+        let names: Vec<_> = names.chain(functions).collect();
+        let realm = &mut self.realms[self.realm as usize];
+        for name in &names {
+            if let Some((at, _)) = realm.lexical.remove(name) {
+                // Code that remembers this place finds it empty, and looks again.
+                realm.values[at as usize] = Value::Empty;
+            }
+        }
+        for (name, _) in &d.lexical {
+            // A `var` of the same name lies in the global object, and only gets out of the way.
+            let key = self.heap.key_of(*name);
+            let global = self.global();
+            if self
+                .own_plain(global, key)
+                .is_some_and(|p| p.1 & (W | E | C) == W | E)
+            {
+                self.heap.remove_prop(global, key);
+            }
+        }
+    }
+    /// Forget the global variables that have no value, because the line that declares them ended
+    /// in an error before that.
+    pub fn forget_unset(&mut self) {
+        let realm = &mut self.realms[self.realm as usize];
+        let values = &realm.values;
+        realm
+            .lexical
+            .retain(|_, (at, _)| !values[*at as usize].is_empty());
     }
     fn run_text(&mut self, name: &str, text: impl Into<JsStr>) -> Res {
         let source = Source::new(name, text.into());
@@ -672,7 +803,9 @@ impl Vm {
             let mut f = parser.only_function()?;
             f.expression = false;
             let scopes = Scopes::function_alone(&mut f)?;
-            let compiler = Compiler::new(&mut self.heap, scopes, source.clone(), outside(false));
+            let drops = self.dropped.is_some();
+            let info = outside(false);
+            let compiler = Compiler::new(&mut self.heap, scopes, source.clone(), info, drops);
             compiler.function_alone(&f)
         })();
         let code = made.map_err(|e| self.syntax_error(&e, &source))?;

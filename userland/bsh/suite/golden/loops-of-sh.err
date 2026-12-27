@@ -1,0 +1,1 @@
+{prog}: stdin:11:12: SyntaxError: expected '(', but found '{'

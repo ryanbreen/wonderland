@@ -9,7 +9,7 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-26. The original's own version decides, so the revision of
-Debian's package can differ. The 613 installed names stand like this:
+Debian's package can differ. The 614 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
@@ -17,11 +17,11 @@ Debian's package can differ. The 613 installed names stand like this:
 | 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 15 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
-| 2 | nothing to match: `psh` and `tones` are Wonderland's own |
+| 3 | nothing to match: `bsh`, `psh`, and `tones` are Wonderland's own |
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 613 names are installed, second
+expected output, or that read ours back, and its version. 614 names are installed, second
 spellings such as `mkfs-ext2` for `mkfs.ext2` included. 605 of them have such records,
 from 91 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
@@ -304,6 +304,8 @@ written by hand.
 
 ## Programs with no original, or no record of one
 
+`bsh` is Wonderland's own and stands in for no program.
+
 `psh` is Wonderland's own and stands in for no program. 172 of its cases are compared with
 GNU Bash 5.2.37 (bash 5.2.37-2+b10), 1 of its cases are compared with util-linux 2.41.5
 (util-linux 2.41.5-0+deb13u1).
@@ -326,9 +328,9 @@ version. Their cases were written by hand.
 
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
-version for 47 names, below. The lists of `crond`, `klogd`, and `tones` are of our own
-manuals' options, and `psh` has no original manual. For the other 562 names the version is
-unknown.
+version for 47 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
+own manuals' options, and `psh` has no original manual. For the other 562 names the
+version is unknown.
 
 | Project | Manual | Commands |
 |---|---|---|
@@ -413,7 +415,7 @@ for each installed name:
 - `standing`: `same` for a command whose recorded cases all came from Debian stable's
   version, `other` for one with cases from another version or another project's program,
   `no package` for one that no package in Debian stable has, `not compared` for one with
-  no record, and `own` for `psh` and `tones`.
+  no record, and `own` for `bsh`, `psh`, and `tones`.
 
 A program measured against several packages has a list in each of `project`, `version`,
 `package`, `cases`, and `announced`, separated by a semicolon and a space, in one order:

@@ -1,0 +1,4 @@
+{prog}: no-such-program: command not found
+{prog}: stdin:17:3: ReferenceError: missing is not defined
+    at stdin:17:3
+    at stdin:16:5

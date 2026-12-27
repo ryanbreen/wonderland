@@ -1,0 +1,3 @@
+spawn("sh", "-c", "sleep 0.1; echo behind");
+print("before");
+print(wait());

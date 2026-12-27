@@ -5,8 +5,9 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **596 commands.** 594 stand in for programs from 91 existing packages. The other two are
-  a new POSIX shell, and a player of tones that we made just for Breenix.
+- **597 commands.** 594 stand in for programs from 91 existing packages. The other three are
+  a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
+  made just for Breenix.
   [Every one is listed below](#every-command).
 - **869,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -156,7 +157,9 @@ the project's test tools and shared libraries.
 
 | Package | Count | Commands |
 |---|---:|---|
-| **Wonderland**<br>commands of our own, with no counterpart package | 1 | [`tones`](docs/commands/tones.md) |
+| **Wonderland**<br>commands of our own, with no counterpart package | 2 | [`bsh`](docs/commands/bsh.md), [`tones`](docs/commands/tones.md) |
+
+`bsh` works on the other systems too.
 
 ## A closer look
 
@@ -175,6 +178,11 @@ their own right:
   for scripts of older versions, back to 3.1. At a prompt it reads `~/.bashrc` and
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
   expands `!`, and completes words by the rules of `complete`.
+- **`bsh`** is a shell whose language is JavaScript, on an engine written here. A line at its
+  prompt is a command, such as `ls -l | wc -l`, or an expression, such as
+  `exec("ls").stdout.split("\n").length`. From JavaScript, it passes a program its words as
+  they are, so a file name with blanks needs no quotes. It has job control, history, and
+  completion of names and properties with Tab.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input,
   arithmetic of any precision, profiles, editing in place, a sandbox mode, and warnings
   about likely mistakes (`--lint`). `--posix` and `--traditional` turn its extensions off.
@@ -268,7 +276,7 @@ their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 605 manual pages come with the commands.
+  set that their language had before UTF-8. 606 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -308,12 +316,13 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 613 names, 586 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 614 names, 586 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
-  6 with no original yet. The last two are `psh` and `tones`, which have no original.
+  6 with no original yet. The last three are `bsh`, `psh`, and
+  `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 9,074 options and modes](tools/breplay/options.tsv), and
-  5,526 of them (60.9%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 9,080 options and modes](tools/breplay/options.tsv), and
+  5,531 of them (60.9%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -467,7 +476,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 703 workspace members.
+one, and `--workspace` builds the 706 workspace members.
 
 ### A static Linux binary
 
@@ -610,13 +619,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,328 cases. bcapture records the 14,190 marked
-`"source":"gnu"`, and the 1,138 marked `"source":"manual"` are written by hand. The
+The suites' manifests hold 15,392 cases. bcapture records the 14,190 marked
+`"source":"gnu"`, and the 1,202 marked `"source":"manual"` are written by hand. The
 ORACLE files hold 14,778 rows, for 584 commands: 14,636 name a pinned reference
 program (499 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 588 of 15,328
-cases have no ORACLE row (588 of the 1,138 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 652 of 15,392
+cases have no ORACLE row (652 of the 1,202 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

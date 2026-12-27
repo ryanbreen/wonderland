@@ -1,0 +1,14 @@
+for name in one two; do
+  echo "in $name"
+  last=$name
+done
+for name in three; do echo "in $name"; done
+if test -d /
+then
+  echo yes
+fi
+for (const name of ["four"]) print("in", name);
+function f {
+  touch ran
+}
+print("last")

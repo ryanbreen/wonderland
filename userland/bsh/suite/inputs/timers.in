@@ -1,0 +1,11 @@
+const order = [];
+setTimeout(() => order.push("c"), 30);
+setTimeout((a, b) => order.push(a + b), 10, "b", 1);
+Promise.resolve().then(() => order.push("a"));
+let count = 0;
+const every = setInterval(() => { if (++count === 3) clearInterval(every); }, 1);
+clearTimeout(setTimeout(() => order.push("never"), 1));
+setTimeout(() => print(order, count), 60);
+const start = Date.now();
+await new Promise(done => setTimeout(done, 20));
+print(Date.now() - start >= 20);

@@ -1,0 +1,13 @@
+writeFile("one.txt", "1\n");
+appendFile("one.txt", "2\n");
+writeFile("two.txt", new Uint8Array([0, 255]));
+print(readFile("one.txt"), [...readFile("two.txt", { encoding: "bytes" })]);
+print(glob("*.txt"), glob("t*"), glob("none*"));
+exec("mkdir", "sub");
+cd("sub");
+print(pwd().endsWith("/sub"), env("PWD").endsWith("/sub"));
+print(glob("../*.txt"));
+cd("..");
+for (const action of [() => readFile("none"), () => writeFile("sub", ""), () => cd("none")]) {
+  try { action(); } catch (error) { print(`${error}`); }
+}

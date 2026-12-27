@@ -1,0 +1,3 @@
+print(run("echo", "through"), run("false"), run("no-such-program"));
+print(run("cat", { input: "text\n" }));
+print(run("sh", "-c", "exit 7"));

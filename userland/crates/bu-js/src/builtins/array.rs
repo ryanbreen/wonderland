@@ -378,7 +378,10 @@ pub fn some(vm: &mut Vm, c: &Call) -> Res {
 }
 pub fn for_each(vm: &mut Vm, c: &Call) -> Res {
     let (o, len, f) = with_function(vm, c)?;
-    walk(vm, c, o, len, f, FORWARD, |_, _, _, _| GO)?;
+    walk(vm, c, o, len, f, FORWARD, |vm, _, _, r| {
+        vm.drop_value(r)?;
+        GO
+    })?;
     Ok(Value::Undefined)
 }
 fn map(vm: &mut Vm, c: &Call) -> Res {
