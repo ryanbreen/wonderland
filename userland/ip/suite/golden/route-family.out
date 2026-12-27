@@ -1,0 +1,10 @@
+:: from 2001:db8::1 via 2001:db8::fe dev test0 src 2001:db8::1 metric 1024 pref medium
+:: from 2001:db8::1 via 2001:db8::fe dev test0 src 2001:db8::1 metric 1024 pref medium
+2001:db8::7 from :: dev test0 proto kernel src 2001:db8::1 metric 256 pref medium
+local 0.0.0.0 dev lo src 127.0.0.1 uid 0 
+    cache <local> 
+192.0.2.0/24 dev test0 proto kernel scope link src 192.0.2.1 
+198.51.100.0/24 via inet6 2001:db8::9 dev test0 
+default dev test0 src 2001:db8::1 metric 6 pref medium
+default via 2001:db8::9 dev test0 metric 7 pref medium
+default via 2001:db8::fe dev test0 metric 1024 pref medium

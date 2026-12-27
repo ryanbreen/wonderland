@@ -1,0 +1,12 @@
+route get default from 2001:db8::1
+route get from 2001:db8::1 default
+route get from default 2001:db8::7
+route get default from default
+route add default from 2001:db8:1::/64 dev test0 metric 5
+route add default src 2001:db8::1 dev test0 metric 6
+route add via 2001:db8::9 default metric 7
+route add 198.51.100.0/24 via inet6 2001:db8::9
+route del default from 2001:db8:1::/64 dev test0 metric 5
+route show
+route show table all default
+route add 198.51.100.0/24 from 2001:db8:1::/64 dev test0
