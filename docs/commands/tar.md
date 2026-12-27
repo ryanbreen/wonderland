@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 407 of its [423 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 407 of its [425 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -263,7 +263,7 @@ tar -xM -V backup -f first -f second
   Report each Nth record on standard error. The default interval is ten records. Use a leading dot, as in `--checkpoint=.5`, to put a dot in the listing after each interval instead.
 
 - **`--totals[=SIGNAL]`**\
-  Print the archive byte count and average transfer rate on standard error. Counts use uncompressed records, including padding. Without an argument, print at completion. With HUP, INT, QUIT, USR1, or USR2 (optionally prefixed by SIG), report on request at a record boundary. Use both forms to request both reports.
+  Print the archive byte count and average transfer rate on standard error. Counts use uncompressed records, including padding. Without an argument, print at completion. With HUP, INT, QUIT, USR1, or USR2 (optionally prefixed by SIG), report on request at a record boundary. Use both forms to request both reports. `-r`, `-u`, and `-A` count from the start of the record that held the old end of the archive. With `--delete` the count is 0. GNU tar prints there what it read, what it wrote, and what it deleted.
 
 - **`--index-file=FILE`**\
   Write the listing to FILE. Ordinarily it goes to standard output, or to standard error when standard output carries the archive.

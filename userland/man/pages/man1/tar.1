@@ -344,6 +344,14 @@ Counts use uncompressed records, including padding. Without an argument,
 print at completion. With HUP, INT, QUIT, USR1, or USR2 (optionally
 prefixed by SIG), report on request at a record boundary. Use both forms
 to request both reports.
+.BR \-r ,
+.BR \-u ,
+and
+.B \-A
+count from the start of the record that held the old end of the archive.
+With
+.B \-\-delete
+the count is 0. GNU tar prints there what it read, what it wrote, and what it deleted.
 .TP
 .B \-\-index\-file=FILE
 Write the listing to FILE. Ordinarily it goes to standard output,

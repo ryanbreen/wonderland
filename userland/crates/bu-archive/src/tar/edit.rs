@@ -165,6 +165,8 @@ fn concatenate(o: &Options, dest: Identity, file: &mut File, pos: u64) -> Result
     }
     if w.pos != pos || failure.is_none() {
         finish(&mut w, o)?;
+        let bytes = &o.progress.bytes;
+        bytes.set(bytes.get() + w.pos - pos);
     }
     failure.map_or(Ok(()), Err)
 }
@@ -374,6 +376,8 @@ pub(crate) fn run(
     let dest = (meta.dev(), meta.ino());
     let (pos, previous) = end(&mut file, o)?;
     file.seek(SeekFrom::Start(pos))?;
+    // The totals count whole records, from the one that held the old end.
+    o.progress.bytes.set(pos % o.blocking.size as u64);
     if o.op == b'A' {
         concatenate(o, dest, &mut file, pos)
     } else {

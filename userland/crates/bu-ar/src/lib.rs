@@ -37,8 +37,8 @@ impl Error {
     }
     /// The reference names a file that extraction cannot make, and not itself.
     fn unmade(path: &[u8], e: io::Error) -> Self {
-        let text = [path, b": ", bu_sys::errno::reason(&e).as_bytes(), b"\n"].concat();
-        let _ = io::stderr().lock().write_all(&text);
+        let text = [path, b": ", bu_sys::errno::reason(&e).as_bytes()].concat();
+        let _ = tell(&text);
         Self(Vec::new(), FAILURE)
     }
     fn context(self, path: &Path) -> Self {
@@ -74,10 +74,44 @@ fn line(s: &[u8]) -> io::Result<()> {
 fn shown(name: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     bu_quote::shown(name, io::stdout().is_terminal())
 }
+/// A message in a line of its own. The names in it can have control characters, which would act
+/// on a terminal.
+fn tell(text: &[u8]) -> io::Result<()> {
+    let text = bu_quote::shown(text, io::stderr().is_terminal());
+    let mut out = bu_sys::messages().lock();
+    out.write_all(&[&text[..], b"\n"].concat())
+}
 fn warning(s: &[u8]) -> io::Result<()> {
-    bu_sys::messages()
-        .lock()
-        .write_all(&[&b"ar: "[..], s, b"\n"].concat())
+    tell(&[&b"ar: "[..], s].concat())
+}
+
+/// Where the data of a member goes, with the name to give if that fails.
+struct Outlet<'a, W> {
+    out: W,
+    name: &'a [u8],
+    failed: Option<io::Error>,
+}
+impl<W: Write> Write for Outlet<'_, W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.out.write(data).map_err(|err| {
+            let kind = err.kind();
+            self.failed = Some(err);
+            kind.into()
+        })
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+}
+impl Member {
+    fn copy_to(&self, archive: &mut Option<File>, out: impl Write, name: &[u8]) -> Result<()> {
+        let mut out = Outlet { out, name, failed: None };
+        let result = self.copy(archive, &mut out);
+        match out.failed {
+            Some(e) => Err(Error::at(out.name, &bu_sys::errno::reason(&e))),
+            None => result,
+        }
+    }
 }
 
 // Stage the edit before changing its destination. Extraction passes

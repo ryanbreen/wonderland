@@ -1241,6 +1241,8 @@
     {"id": "gzip-variable-wrong", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "x"}},
     {"id": "gzip-variable-quiet", "argv": ["-tzf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "GZIP": "-q"}},
     {"id": "bzip2-variable-verbose", "argv": ["-tjf", "-"], "source": "gnu", "env": {"LC_ALL": "C", "BZIP2": "-ct", "BZIP": "-v"}},
-    {"id": "bzip2-variable-force", "argv": ["-tjf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"LC_ALL": "C", "BZIP2": "-f"}}
+    {"id": "bzip2-variable-force", "argv": ["-tjf", "t.tar"], "source": "gnu", "fixture": "folder", "env": {"LC_ALL": "C", "BZIP2": "-f"}},
+    {"id": "label-with-mode", "argv": ["-tvf", "label.tar"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "label-with-mode"},
+    {"id": "pax-wide-name", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "--format=pax", "--pax-option=delete=atime,delete=ctime,exthdr.name=%d/E/%f", "é"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "wide-name"}
   ]
 }

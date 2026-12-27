@@ -240,7 +240,9 @@ A file whose checksum is wrong is extracted and reported, and cpio ends with sta
 
 Copy-in stops behind the last block of an archive on standard input, so that another cpio can read the archive that follows. With `-B` or `-C` that is a block of the size given.
 
-Copy-out leaves out a file that it cannot read, whatever the format. GNU cpio can store such a file with several links as an empty one. Time stamps before 1970 do not fit the formats, and copy-out refuses them.
+Copy-out leaves out a file that it cannot read, whatever the format. GNU cpio can store such a file with several links as an empty one.
+
+A time stamp before 1970 does not fit the formats, nor does one after February 2106 in newc, crc, bin, and hpbin, or after March 2242 in odc and hpodc. Copy-out says so, and stores the nearest time that fits. GNU cpio stores a wrong one without a word, such as 2106 for a file from 1969.
 
 Copy-pass refuses to copy a file onto itself and leaves it alone. GNU cpio removes the file.
 

@@ -97,7 +97,7 @@ Files and new directories get the Unix permissions in the archive, whatever the 
   Show a screenful at a time, if standard output is a terminal. At the prompt, Enter shows one more line, Space another screenful, and q ends unzip once the links and directories that are out are complete. If nobody can answer, the rest comes at once.
 
 - **`-K`**\
-  Keep the set-user-ID, set-group-ID, and sticky bits.
+  Keep the set-user-ID, set-group-ID, and sticky bits. If the archive names an owner, a file gets the set-user-ID bit only if it has that owner, and the set-group-ID bit only if it has that group. Without `-X` or the right to change owners the bits would be those of another user. The original sets them.
 
 - **`-X`**\
   Give files the owner and group in the archive.
@@ -223,7 +223,7 @@ When the caller ignores SIGPIPE and the reader of standard output goes away, `-p
   Members share data, as in a ZIP bomb.
 
 - **`50`**\
-  The disk is full.
+  The disk is full. The original asks whether to go on, and ends with status 0 when standard output is what has no room.
 
 - **`81`**\
   A member has an unsupported method or encryption.

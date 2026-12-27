@@ -340,13 +340,13 @@ impl Zip {
         // An option that works on entries alone needs an archive to read.
         let must = self.o.out.is_some() || self.o.lists() && self.o.paths.len() == 1;
         let mut found = self.name != b"-";
+        let tests = self.o.paths.len() == 1
+            && self.o.has("T")
+            && !self.o.has("z")
+            && self.o.mode == Mode::Add;
         if found {
             // The new archive replaces this one, so only its folder has to be writable. An
             // archive without write permission stays as it is all the same.
-            let tests = self.o.paths.len() == 1
-                && self.o.has("T")
-                && !self.o.has("z")
-                && self.o.mode == Mode::Add;
             let changes = !must && !self.o.lists() && !tests;
             let reached = archive.try_exists().and_then(|found| {
                 if found && archive.is_file() && changes {
@@ -355,6 +355,9 @@ impl Zip {
                 Ok(found)
             });
             found = match reached {
+                Err(e) if self.o.mode == Mode::Delete || tests => {
+                    return Err(self.report.fail_file(&e, "Nothing to do!", &self.name, 12));
+                }
                 Err(e) if !must => {
                     return Err(self.report.fail_file(&e, NO_OUTPUT, &self.name, 15));
                 }
@@ -369,6 +372,9 @@ impl Zip {
             // What reading a directory gives depends on its file system.
             Err(_) if archive.is_dir() => {
                 return Err(self.invalid(&bad(directory::MISSING_END)));
+            }
+            Err((_, e)) if tests && e.kind() == io::ErrorKind::PermissionDenied => {
+                return Err(self.report.fail_file(&e, "Nothing to do!", &self.name, 12));
             }
             Err((file, e)) => {
                 let file = file.into_os_string().into_vec();
@@ -1370,15 +1376,11 @@ impl Zip {
     }
     /// The report of an archive that could not be written.
     fn unwritten(&mut self, e: io::Error) -> io::Error {
-        use io::ErrorKind::{BrokenPipe, FileTooLarge, QuotaExceeded, StorageFull};
-        let full = matches!(e.kind(), FileTooLarge | QuotaExceeded | StorageFull);
-        let lost = e.kind() == BrokenPipe || bu_sys::stdout_ready().is_err();
+        let full = is_full(&e);
+        let lost = e.kind() == io::ErrorKind::BrokenPipe || bu_sys::stdout_ready().is_err();
         if full || lost && self.target == b"-" {
-            // The line of an entry is still open.
-            if self.target != b"-" {
-                if let Err(e) = self.report.say(&[b"\n"]) {
-                    return e;
-                }
+            if let Err(e) = self.report.end_line() {
+                return e;
             }
             let what = "Output file write failure";
             self.report

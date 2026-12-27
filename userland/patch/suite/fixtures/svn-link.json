@@ -1,0 +1,1 @@
+{"entries": [{"path": "one", "kind": "file", "text": "one\n"}, {"path": "change", "kind": "file", "text": "Index: link\n===================================================================\ndiff --git a/link b/link\nnew file mode 120644\n--- a/link\t(nonexistent)\n+++ b/link\t(working copy)\n@@ -0,0 +1 @@\n+one\n\\ No newline at end of file\n"}]}

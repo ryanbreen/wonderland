@@ -316,7 +316,19 @@ pub fn header(w: &mut impl Write, f: Format, e: &Entry) -> Result<()> {
         e.nlink,
         rdev,
     ];
-    let time = u64::try_from(e.mtime.0).map_err(|_| bad("negative cpio time"))?;
+    // A file outside the years of the format is stored all the same, with the nearest time.
+    let latest = match f {
+        Odc | Hpodc => 0o777_7777_7777,
+        _ => i64::from(u32::MAX),
+    };
+    let time = e.mtime.0.clamp(0, latest);
+    if time != e.mtime.0 {
+        let limits = format!("out of allowed range 0..{latest}, stored as {time}");
+        let why = format!(": value mtime {} {limits}\n", e.mtime.0);
+        let name = reporting::named(&e.name);
+        let _ = io::stderr().write_all(&[b"cpio: ", &name[..], why.as_bytes()].concat());
+    }
+    let time = time as u64;
     let mut h = Vec::new();
     match f {
         Newc | Crc => {

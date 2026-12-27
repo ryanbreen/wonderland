@@ -807,15 +807,9 @@ fn scan(
                 return Err(bad("conflicting dumpdir metadata"));
             }
             // A GNU inventory is a member body. Only restore and detailed
-            // incremental listings need its records. Grow with actual input
-            // so a short stream cannot allocate the declared size up front.
+            // incremental listings need its records.
             if o.incremental && (o.op == b'x' || o.op == b't' && o.display.detailed) {
-                if e.stored > unpack::METADATA_LIMIT as u64 {
-                    return Err(bad("archive metadata too large"));
-                }
-                let mut data = Vec::new();
-                exact(r, &mut data, e.stored)?;
-                e.dumpdir = Some(data);
+                e.dumpdir = Some(dumpdir::read(r, e.stored)?);
             } else {
                 skip(r, e.stored)?;
             }
