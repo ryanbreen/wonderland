@@ -208,15 +208,17 @@ pub fn shown(row: &mut Row, a: &Attrs) -> Fields {
             on,
         )
     }
-    if let Some(id) = a.u32(1) {
-        put(row, &mut json, "user", &format!("user {id}"), id)
-    }
-    if let Some(id) = a.u32(2) {
-        let name = accounts::group_by_id(id).map_or(id.to_string().into(), |g| g.name);
-        row.text("group ");
-        row.text(&name);
-        row.text(" ");
-        json.push(("group", name.into()))
+    let user = a
+        .u32(1)
+        .map(|id| (id, accounts::user_by_id(id).map(|u| u.name)));
+    let group = a
+        .u32(2)
+        .map(|id| (id, accounts::group_by_id(id).map(|g| g.name)));
+    for (word, owner) in [("user", user), ("group", group)] {
+        let Some((id, name)) = owner else { continue };
+        let name = name.unwrap_or_else(|| id.to_string().into());
+        row.text([word.as_bytes(), b" ", &name, b" "].concat());
+        json.push((word, name.into()))
     }
     json
 }
@@ -295,7 +297,8 @@ mod tests {
         };
         let tun: [(u16, &[u8]); 5] = [(3, &[1]), (4, &[1]), (5, &[0]), (6, &[1]), (7, &[0])];
         assert_eq!(shown_as(&tun), "type tun pi on vnet_hdr off persist on ");
-        let one = 1u32.to_ne_bytes();
+        // An owner without an account shows as a number.
+        let (one, nobody) = (1u32.to_ne_bytes(), 4_000_000_001u32.to_ne_bytes());
         let tap: [(u16, &[u8]); 8] = [
             (3, &[2]),
             (4, &[0]),
@@ -304,11 +307,11 @@ mod tests {
             (7, &[1]),
             (8, &one),
             (9, &one),
-            (1, &one),
+            (1, &nobody),
         ];
         assert_eq!(
             shown_as(&tap),
-            "type tap pi off vnet_hdr on multi_queue numqueues 1 numdisabled 1 persist off user 1 "
+            "type tap pi off vnet_hdr on multi_queue numqueues 1 numdisabled 1 persist off user 4000000001 "
         );
     }
 }

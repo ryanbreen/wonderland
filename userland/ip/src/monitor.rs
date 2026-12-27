@@ -51,7 +51,8 @@ fn family_of(group: u32) -> u8 {
     }
 }
 
-const HELP: &str = "Usage: ip monitor [all | OBJECT]... [label] [dev NAME] [file FILE]
+const HELP: &str = "Usage: ip monitor [all | OBJECT]... [label] [all-nsid] [dev NAME]
+                  [file FILE]
 
   acaddress address link maddress mroute neigh netconf nexthop nsid prefix
   route rule stats

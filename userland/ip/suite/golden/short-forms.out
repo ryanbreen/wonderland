@@ -1,0 +1,18 @@
+blackhole 10.1.0.0/16 
+10.2.0.0/16 dev test0 scope link 
+192.0.2.0/24 dev test0 proto kernel scope link src 192.0.2.1 
+198.51.100.0/24 dev test0 scope link realms 1/2 rtt 2ms rttvar 2ms reordering 5 
+203.0.113.0/24 dev test0 realm 3 
+blackhole 10.1.0.0/16 
+2001:db8:3::/64 dev test0 metric 1024 pref low
+0:	from all lookup local
+5:	from all lookup 5 blackhole
+7:	from all lookup main masquerade
+8:	from all xresolve
+9:	from all unreachable
+32766:	from all lookup main
+32767:	from all lookup default
+id 5 dev test0 scope host proto 77 
+101: test0: <BROADCAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UNKNOWN group default qlen 1000
+    inet 192.0.2.9/24 metric 9 brd 192.0.2.255 scope global secondary test0
+       valid_lft forever preferred_lft forever

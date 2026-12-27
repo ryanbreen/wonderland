@@ -4,6 +4,8 @@
 
 Let your keys log in to an account on another computer.
 
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [1 test case](../../userland/ssh-copy-id/suite).
+
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 

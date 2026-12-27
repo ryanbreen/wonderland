@@ -372,7 +372,7 @@ either, it isn't here.
 | [`nginx`](docs/commands/nginx.md) | HTTP/3, proxying, FastCGI, and caches. It refuses a directive that it lacks, and names its line. |
 | [`certbot`](docs/commands/certbot.md) | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
-| [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
+| [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
 | [`ftp`](docs/commands/ftp.md) | Line editing, history, and completion at the prompt. |
@@ -633,12 +633,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,449 cases. bcapture records the 14,235 marked
+The suites' manifests hold 15,454 cases. bcapture records the 14,240 marked
 `"source":"gnu"`, and the 1,214 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,832 rows, for 592 commands: 14,690 name a pinned reference
+ORACLE files hold 14,837 rows, for 592 commands: 14,695 name a pinned reference
 program (510 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 655 of 15,449
+no reference (`none`): Breenix-only cases with no reference golden. 655 of 15,454
 cases have no ORACLE row (655 of the 1,214 marked `manual`).
 <!-- goldens: end -->
 

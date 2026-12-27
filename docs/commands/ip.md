@@ -4,12 +4,12 @@
 
 Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnel devices, and network namespaces.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [173 test cases](../../userland/ip/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [177 test cases](../../userland/ip/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. [Limits](#limits) and [Differences](#differences) have more.
+> **What's missing:** IPsec, MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. [Limits](#limits) and [Differences](#differences) have more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Addresses](#addresses) · [Links](#links) · [Kinds of link](#kinds-of-link) · [Routes](#routes) · [Encapsulation](#encapsulation) · [Next hops](#next-hops) · [Neighbours](#neighbours) · [Rules](#rules) · [Neighbour tables](#neighbour-tables) · [IPv6 tokens](#ipv6-tokens) · [TCP metrics](#tcp-metrics) · [Statistics of links](#statistics-of-links) · [Monitor](#monitor) · [Multicast addresses](#multicast-addresses) · [Multicast routes](#multicast-routes) · [Tunnel devices](#tunnel-devices) · [VRF devices](#vrf-devices) · [Settings of protocols](#settings-of-protocols) · [Network namespaces](#network-namespaces) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Differences](#differences) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -47,7 +47,7 @@ ip [OPTION]... OBJECT [COMMAND [ARGUMENT]...]
 ip [-force] -batch FILE
 ```
 
-OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf, netns, nexthop, ntable, route, rule, stats, `tcp_metrics`, token, tuntap, or vrf. It and its command may be cut short, as in "ip a" and "ip r s". Without a command, ip shows the object, and with the command help, the arguments that the object takes, with exit status 255. A device may be named with a label, as in eth0:1, which stands for eth0. link show alone refuses that.
+OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf, netns, nexthop, ntable, route, rule, stats, `tcp_metrics`, token, tuntap, or vrf. It and its command may be cut short, as in "ip a" and "ip r s". Without a command, ip shows the object, and with the command help, the arguments that the object takes, with exit status 255. The words that choose routes, rules, and neighbors may be cut short too, as in "ip r s t all", and so may many of the ones that describe a new one, and types such as blackhole. A device may be named with a label, as in eth0:1, which stands for eth0. link show alone refuses that.
 
 ## Options
 
@@ -96,7 +96,7 @@ Each option may start with one dash or two.
   Print numbers in place of the names of protocols, scopes, and tables.
 
 - **`-echo`**\
-  Print what the kernel recorded for a change.
+  Print what the kernel recorded for a change: links that are added or deleted, and changes of addresses, routes, rules, and next hops. Other changes print nothing, and link set with `-j` an empty object.
 
 - **`-l`**, **`-loops COUNT`**\
   Flush in at most COUNT rounds. 0 sets no limit. The default is 10.
@@ -153,7 +153,7 @@ Each option may start with one dash or two.
   List links. With `-d`, each comes with the settings of its kind. `KIND_slave`, such as `bond_slave`, selects the ports of that kind. A device that is split into virtual functions (SR-IOV) has a row for each of them, and `-s` adds what they counted. novf leaves these out.
 
 - **`link set [dev] IFACE [SETTING]...`**\
-  SETTING is up, down, name NAME, alias TEXT, address LLADDR, broadcast LLADDR, mtu N, txqueuelen N, group GROUP, master DEVICE, nomaster, vrf VRF, netns PID, netns NAME, link-netns NAME, link-netnsid NUMBER, addrgenmode MODE, mode default or dormant, state STATE, parentdev DEVICE, xdp off, xdpgeneric off, xdpdrv off, xdpoffload off, `protodown_reason` N on or off, or one of these with on or off: arp, dynamic, multicast, allmulticast, promisc, trailers, carrier, and protodown. The offload limits are `gso_max_size`, `gso_max_segs`, `gro_max_size`, `gso_ipv4_max_size`, and `gro_ipv4_max_size`. index N gives the link another number in the namespace that netns moves it to. The first letters are enough for address, addrgenmode, alias, broadcast, dynamic, master, nomaster, numrxqueues, numtxqueues, txqueuelen, and type.
+  SETTING is up, down, name NAME, alias TEXT, address LLADDR, broadcast LLADDR, mtu N, txqueuelen N, group GROUP, master DEVICE, nomaster, vrf VRF, netns PID, netns NAME, link-netns NAME, link-netnsid NUMBER, addrgenmode MODE, mode default or dormant, state STATE, parentdev DEVICE, xdp off, xdpgeneric off, xdpdrv off, xdpoffload off, `protodown_reason` N on or off, or one of these with on or off: arp, dynamic, multicast, allmulticast, promisc, trailers, carrier, and protodown. The offload limits are `gso_max_size`, `gso_max_segs`, `gro_max_size`, `gso_ipv4_max_size`, and `gro_ipv4_max_size`. index N gives the link another number in the namespace that netns moves it to. netns PID needs a `/proc` that shows the process. The first letters are enough for address, addrgenmode, alias, broadcast, dynamic, master, nomaster, numrxqueues, numtxqueues, txqueuelen, and type.
 
 - **`link set [dev] IFACE vf N FUNCTION...`**\
   Change virtual function N of a device, before a virtual machine or a container gets it. FUNCTION is one or more of mac LLADDR, vlan ID \[qos N] \[proto PROTO], rate N, `max_tx_rate` N, `min_tx_rate` N, state auto, enable, or disable, `node_guid` GUID, `port_guid` GUID, and spoofchk, `query_rss`, or trust with on or off. vlan 0 takes the VLAN away, PROTO is 802.1Q or 802.1ad, the rates are in Mbit/s, and 0 sets no limit. rate is the older form of `max_tx_rate`. Another vf N in the same command changes another function.
@@ -227,16 +227,19 @@ A switch is on or off, or 0 or 1. The kernel checks the numbers, and refuses the
 
 ## Routes
 
-- **`route show [[to] [root | match | exact] PREFIX] [dev IFACE] [via [FAMILY] PREFIX] [src PREFIX] [from [root | match | exact] PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS] [vrf VRF]`**\
-  List routes. nhid N says that a route uses the next hop with this number.  root PREFIX selects the routes within PREFIX, match the ones that hold it, and exact only its own, which is the default. TABLE is a name, a number, all, or cache, which selects the routes that the kernel cached. via compares the gateway of the route itself, not the gateways of its next hops. FAMILY is inet or inet6. A PREFIX selects only routes of its own IP version, even ::/0. For via, that is the version of the gateway when the route has one, and otherwise that of the route. `-6` limits the destinations to IPv6, and the IPv6 routes of one table need it. REALMS is FROM/TO, FROM/ for any TO, or TO alone. vrf selects the table of a VRF, without the local and broadcast routes that the kernel keeps there. A later type or table takes its place.
+- **`route show [[to] [root | match | exact] PREFIX] [dev IFACE] [via [FAMILY] PREFIX] [src PREFIX] [from [root | match | exact] PREFIX] [table TABLE] [proto PROTO] [type TYPE] [scope SCOPE] [metric N] [tos TOS] [realms REALMS] [mark N] [vrf VRF]`**\
+  List routes. nhid N says that a route uses the next hop with this number.  root PREFIX selects the routes within PREFIX, match the ones that hold it, and exact only its own, which is the default. TABLE is a name, a number, all, or cache, which selects the routes that the kernel cached. via compares the gateway of the route itself, not the gateways of its next hops. FAMILY is inet or inet6. A PREFIX selects only routes of its own IP version, even ::/0. For via, that is the version of the gateway when the route has one, and otherwise that of the route. `-6` limits the destinations to IPv6, and the IPv6 routes of one table need it. REALMS is FROM/TO, FROM/ for any TO, or TO alone. vrf selects the table of a VRF, without the local and broadcast routes that the kernel keeps there. A later type or table takes its place. mark N lists nothing unless N is 0, because no route has a mark.
 
-- **`route get [to] ADDRESS [from ADDRESS] [iif IFACE] [oif IFACE | vrf VRF] [mark N] [tos TOS] [uid N] [ipproto PROTO] [sport N] [dport N] [fibmatch] [connected]`**\
-  Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from, and connected asks again from the source address found.
+- **`route get [to] ADDRESS [from ADDRESS] [iif IFACE] [oif IFACE | vrf VRF] [mark N] [tos TOS] [uid N] [ipproto PROTO] [sport N] [dport N] [flowlabel N] [fibmatch] [connected] [notify]`**\
+  Ask the kernel for the way to ADDRESS. fibmatch shows the route it came from, and connected asks again from the source address found. flowlabel is the label of an IPv6 packet, and notify asks the kernel to tell of a change of the route. The length of a prefix is left out, with a warning. An ADDRESS of default is of the IP version of the other one, or else IPv4. With `-M`, as \[to] LABEL\[/LABEL]... says which labels the packet leaves with.
 
 - **`route add|change|append|replace|del [TYPE] PREFIX [via ADDRESS] [dev IFACE] [src ADDRESS] [from PREFIX] [table TABLE | vrf VRF] [metric N] [proto PROTO] [scope SCOPE] [tos TOS] [realms REALMS] [pref low|medium|high] [expires SECONDS] [onlink] [METRIC]... [encap ENCAP] [ttl-propagate enabled|disabled] [nexthop HOP]... [nhid N]`**\
-  PREFIX may be default. Without a table, a route goes to main, and a local, broadcast, or anycast one to local. TYPE is unicast, local, broadcast, multicast, anycast, blackhole, unreachable, prohibit, or throw. METRIC is mtu, advmss, window, rtt, rttvar, reordering, cwnd, ssthresh, `rto_min`, initcwnd, initrwnd, quickack, `fastopen_no_cookie`, or hoplimit with a number, features ecn, or congctl NAME. lock before the number keeps the kernel from changing it. HOP is encap ENCAP, via \[FAMILY] ADDRESS, dev IFACE, weight N, onlink, and realms REALMS. nhid N sends the route to a next hop, or a group of them, that ip nexthop made.
+  PREFIX may be default. It is then of the IP version of the other addresses, or else IPv4, and addresses of both versions are an error, except after via FAMILY. Without a table, a route goes to main, and a local, broadcast, or anycast one to local. TYPE is unicast, local, broadcast, multicast, anycast, blackhole, unreachable, prohibit, or throw. METRIC is mtu, advmss, window, rtt, rttvar, reordering, cwnd, ssthresh, `rto_min`, initcwnd, initrwnd, quickack, `fastopen_no_cookie`, or hoplimit with a number, features ecn, or congctl NAME. lock before the number keeps the kernel from changing it. HOP is encap ENCAP, via \[FAMILY] ADDRESS, dev IFACE, weight N, onlink, and realms REALMS. nhid N sends the route to a next hop, or a group of them, that ip nexthop made.
 
   With `-M`, PREFIX is an MPLS label, and as \[to] LABEL\[/LABEL]... in the route or in a HOP puts these labels in its place. via link LLADDR names a neighbour by its hardware address. ttl-propagate says whether the time to live of the label goes on to the packet inside.
+
+- **`route test [the words of add]`**\
+  Ask for a route that is there already: the kernel answers that the file exists. It answers that there is no such file when it has no such route.
 
 - **`route flush [the words of show]`**\
   Delete every route that show would list. It needs at least one word. With table cache it empties the IPv4 routing cache, and deletes no other route.
@@ -319,8 +322,8 @@ A next hop is a way out that many routes can share. A route names it by its numb
 - **`rule show [SELECTOR]... [table TABLE]`**\
   List the rules that choose a routing table. A PREFIX without a word before it stands for to PREFIX. from all, to all, and 0 for a table, a mark, a tunnel, or an ipproto select every rule. TOS is hexadecimal, here and for routes. An action, such as goto, or realms is an error here and in flush. protocol PROTO selects by who added the rule, and only in flush.
 
-- **`rule add|del [SELECTOR]... [priority N] [table TABLE | goto N | nop | blackhole | unreachable | prohibit] [realms REALMS] [protocol PROTO] [suppress_prefixlength N] [suppress_ifgroup GROUP]`**\
-  SELECTOR is not, from PREFIX, to PREFIX, iif IFACE, oif IFACE, fwmark N\[/MASK], tos TOS, dscp N\[/MASK], ipproto PROTO, sport and dport `N[-N]` or N\[/MASK], uidrange N-N, `tun_id` N, or l3mdev.
+- **`rule add|del [SELECTOR]... [priority N] [table TABLE | goto N | nop | nat ADDRESS | blackhole | unreachable | prohibit] [realms REALMS] [protocol PROTO] [suppress_prefixlength N] [suppress_ifgroup GROUP]`**\
+  SELECTOR is not, from PREFIX, to PREFIX, iif IFACE, oif IFACE, fwmark N\[/MASK], tos TOS, dscp N\[/MASK], ipproto PROTO, sport and dport `N[-N]` or N\[/MASK], uidrange N-N, `tun_id` N, or l3mdev. The kernel takes a rule with nat, but does not change addresses any more, and ip warns of that.
 
 - **`rule flush [SELECTOR]...`**\
   Delete the rules that rule show would list, except the one of priority 0.
@@ -495,13 +498,15 @@ A batch that runs with `-n` in a namespace that has files in `/etc/netns` cannot
 
 These parts of ip are left out: the other objects, which are fou, ila, ioam, l2tp, macsec, mptcp, sr, tunnel, and xfrm; a program for xdp, xdpgeneric, xdpdrv, or xdpoffload; and, for a new route or next hop, encap bpf, ioam6, and rpl, and endpoint of encap seg6local, though one that is there is shown. Each is refused with an error.
 
-Of the tunnels, ip makes geneve and vxlan alone: amt, bareudp, erspan, gre, gretap, gtp, ip6erspan, ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 are refused before the kernel is asked. can, dsa, ipoib, macsec, netdevsim, pfcp, rmnet, team, `virt_wifi`, and wwan links take no arguments here, and one is refused by name. `-d` shows only the name of these kinds, and not their settings.
+Of the tunnels, ip makes geneve and vxlan alone: amt, bareudp, erspan, gre, gretap, gtp, ip6erspan, ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 are refused before the kernel is asked. can, dsa, ipoib, macsec, netdevsim, pfcp, rmnet, team, `virt_wifi`, and wwan links take no arguments here, and one is refused by name. `-d` shows the settings of a link of the kinds erspan, gre, gretap, ip6erspan, ip6gre, ip6gretap, ip6tnl, ipip, sit, vti, and vti6 that is there, and only the name of the others.
 
 ## Differences
 
 Where the original program does something else, ip is stricter or says more:
 
 - More than 16 addresses for a bond are an error. The original leaves out the rest and says nothing.
+- `-echo` with `-j` prints a list of objects for a route, a rule, and a next hop. The JSON of the original has two braces for one there, and cannot be parsed.
+- A batch with `-echo` prints a link when a line makes it, and again when a later line deletes it. The original leaves out the second.
 - A setting after the name in link delete is an error, and the original ignores it.
 - `protodown_reason` 31 is listed like the others. The original leaves it out.
 - Every vf N of a link set counts. The original sends each in a list of its own, and the kernel heeds only the last. A vf is an error in link add, where the original ignores it, and a mac of the wrong length is refused.

@@ -42,8 +42,8 @@ const LINK: &str = "Usage: ip link [show [[dev] NAME] [SELECTOR]...]
 const ROUTE: &str = "Usage: ip route [show [SELECTOR]...]
        ip route get ADDRESS [from ADDRESS] [iif NAME] [oif NAME | vrf NAME]
           [mark NUMBER] [tos TOS] [uid NUMBER] [ipproto PROTO] [sport PORT]
-          [dport PORT] [fibmatch] [connected]
-       ip route {add | del | change | append | replace} [TYPE] PREFIX HOP
+          [dport PORT] [flowlabel NUMBER] [fibmatch] [connected] [notify]
+       ip route {add | del | change | append | replace | test} [TYPE] PREFIX HOP
           [table TABLE | vrf NAME] [metric NUMBER] [proto PROTO] [scope SCOPE]
           [tos TOS] [src ADDRESS] [from PREFIX] [pref {low | medium | high}]
           [expires SECONDS] [METRIC [lock] NUMBER]... [nexthop HOP]...
