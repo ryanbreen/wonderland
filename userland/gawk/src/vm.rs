@@ -12,7 +12,7 @@ use super::{
     lint::Once,
     modules, parser, pattern,
     record::{Record, Span, Splitter},
-    streams::{nameless, standard, Environment, Kind, Lost, Separator, Streams, DEFAULTS},
+    streams::{nameless, standard, Environment, Kind, Lost, Room, Separator, Streams, DEFAULTS},
     syntax,
     table::{Key, Look, Table},
     units,
@@ -2512,17 +2512,27 @@ impl Vm {
             // What was printed comes before what the command prints.
             let path = path.to_vec();
             self.flush_all()?;
-            let printed = self.streams.output(dest, &path, data);
+            let printed = self.with_room(|vm| vm.streams.output(dest, &path, data))?;
             return printed.or_else(|lost| self.unwritten(lost));
         }
-        let crowded = self.streams.crowded;
-        let printed = self.streams.output(dest, &path, data);
-        if self.lint && self.streams.crowded != crowded {
+        let printed = self.with_room(|vm| vm.streams.output(dest, &path, data))?;
+        printed.or_else(|lost| self.unwritten(lost))
+    }
+    /// Do ACT, which can open something. If an output file has to give up its place for that, and
+    /// it is the first one, --lint says so before anything is opened or written.
+    #[inline]
+    pub(super) fn with_room<T>(&mut self, mut act: impl FnMut(&mut Self) -> T) -> Res<T> {
+        let done = act(self);
+        if self.streams.room != Room::Short {
+            return Ok(done);
+        }
+        self.streams.room = Room::Shared;
+        if self.lint {
             self.remark(
                 "reached system limit for open files: starting to multiplex file descriptors",
             )?;
         }
-        printed.or_else(|lost| self.unwritten(lost))
+        Ok(act(self))
     }
     /// PROCINFO, where the program can say how gawk is to work.
     pub(super) fn settings(&self) -> Option<&Array> {

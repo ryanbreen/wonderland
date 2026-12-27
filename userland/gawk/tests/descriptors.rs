@@ -77,3 +77,86 @@ fn more_files_than_a_process_may_have() {
         assert_eq!(*text, format!("{i}\nmore\n"));
     }
 }
+
+// Each process goes on at the end of a file that both have open, whichever of them gave it up.
+#[test]
+fn a_file_of_two_processes_gives_up_its_place() {
+    let folder = std::env::temp_dir().join(format!("gawk-fork-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let program = r#"function crowd(name) { for (i = 0; i < 40; i++) print i > (name i) }
+    BEGIN {
+        print "first" > "report"
+        fflush()
+        if (fork() == 0) {
+            if (who == "child") crowd("c")
+            print "child" > "report"
+            exit
+        }
+        wait()
+        if (who == "parent") crowd("p")
+        print "parent" > "report"
+        fflush()
+        if (fork() == 0) {
+            print "second child" > "report"
+            exit
+        }
+        wait()
+        print "end" > "report"
+    }"#;
+    for who in ["child", "parent"] {
+        let out = Command::new("/bin/sh")
+            .args(["-c", r#"ulimit -n 20; exec "$0" -l fork -v who="$1" "$2""#])
+            .args([env!("CARGO_BIN_EXE_gawk"), who, program])
+            .current_dir(&folder)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stderr), "", "{who}");
+        let text = fs::read_to_string(folder.join("report")).unwrap();
+        assert_eq!(text, "first\nchild\nparent\nsecond child\nend\n", "{who}");
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+// The program ends before anything is opened, whatever it is that finds no room.
+#[test]
+fn a_fatal_warning_of_too_many_files_comes_first() {
+    let folder = std::env::temp_dir().join(format!("gawk-fatal-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("victim"), "kept\n").unwrap();
+    let last = [
+        r#"print "new" > "victim""#,
+        r#"print "new" | "cat > victim""#,
+        r#""echo new > victim" | getline"#,
+        r#"getline < "victim""#,
+        "getline",
+        // On macOS a command needs no room here.
+        #[cfg(target_os = "linux")]
+        r#"system("echo new > victim")"#,
+    ];
+    for last in last {
+        let program = format!(
+            r#"BEGIN {{
+                PROCINFO["NONFATAL"] = 1
+                for (i = 0; i < 17; i++) print i > ("f" i)
+                {last}
+                print "not here"
+            }}"#
+        );
+        let script = r#"ulimit -n 20; exec "$0" --lint=fatal "$1" victim"#;
+        let out = Command::new("/bin/sh")
+            .args(["-c", script, env!("CARGO_BIN_EXE_gawk"), &program])
+            .current_dir(&folder)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            said.contains("fatal: reached system limit"),
+            "{last}: {said}"
+        );
+        assert_eq!(out.status.code(), Some(2), "{last}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "", "{last}");
+        let text = fs::read_to_string(folder.join("victim")).unwrap();
+        assert_eq!(text, "kept\n", "{last}");
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}

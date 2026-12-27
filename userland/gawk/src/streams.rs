@@ -21,7 +21,7 @@ use std::{
     path::PathBuf,
     process::{Child, ChildStdout, Command, Stdio},
     rc::Rc,
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
 };
 
 /// What ends a record, by RS.
@@ -557,8 +557,18 @@ pub(super) struct Streams {
     pub(super) turns: bool,
     /// How often something open was used.
     uses: u64,
-    /// Whether output files had to give up their places for others.
-    pub(super) crowded: bool,
+    pub(super) room: Room,
+}
+/// Whether there is room for more open files.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Room {
+    #[default]
+    Enough,
+    /// Something could not be opened, and no output file gave up its place yet. The program can
+    /// be told, and then try again.
+    Short,
+    /// Output files give up their places for others.
+    Shared,
 }
 #[derive(Clone, Copy, PartialEq, PartialOrd, Eq, Ord)]
 pub(super) enum Kind {
@@ -809,8 +819,8 @@ struct Channel {
     lent: bool,
     /// Where the file is, if it is one that can be closed and opened again.
     place: Option<PathBuf>,
-    /// It is closed for now, and the program does not know.
-    away: bool,
+    /// That file, unless it is closed for now, which the program does not know.
+    file: Option<Arc<File>>,
     /// The number of its last use.
     used: u64,
 }
@@ -854,26 +864,37 @@ impl Channel {
             link: None,
             lent: false,
             place: None,
-            away: false,
+            file: None,
             used: 0,
         }
     }
     /// Give up the place among the open files, until the next print.
     fn leave(&mut self) {
-        if let Some(out) = &mut self.output {
-            out.flush();
-            out.sink = Box::new(Away);
-            out.held = Vec::new();
-            self.away = true;
+        let (Some(out), Some(file)) = (&mut self.output, self.file.take()) else {
+            return;
+        };
+        // After a fork the other process has the same open file. Its position there does not move
+        // any more with what is printed here, so it goes on at the end of the file too.
+        let end = bu_sys::shell::O_APPEND as i32;
+        if !bu_sys::change_status(file.as_fd(), end, 0).is_ok_and(|now| now & end != 0) {
+            self.place = None;
+            return;
         }
+        out.flush();
+        out.sink = Box::new(Away);
+        out.held = Vec::new();
+    }
+    /// Whether it gave up its place.
+    fn away(&self) -> bool {
+        self.place.is_some() && self.file.is_none()
     }
     /// Go on at the end of the file, or in a new one if it is not there any more.
     fn come_back(&mut self) -> Res<()> {
         if let (Some(out), Some(place)) = (&mut self.output, &self.place) {
             let file = OpenOptions::new().create(true).append(true).open(place)?;
-            out.sink = Box::new(file);
+            let file = self.file.insert(file.into());
+            out.sink = Box::new(file.clone());
         }
-        self.away = false;
         Ok(())
     }
     fn open(
@@ -901,8 +922,8 @@ impl Channel {
                     _ if path == b"/dev/stderr" || numbered(path) == Some(2) => {
                         Stream::new(Box::new(io::stderr()), 0)
                     }
-                    _ => Stream::file(match descriptor(path) {
-                        Some(file) => file,
+                    _ => match descriptor(path) {
+                        Some(file) => Stream::file(file),
                         None => {
                             let place = OsStr::from_bytes(path);
                             let file = OpenOptions::new()
@@ -913,10 +934,13 @@ impl Channel {
                                 .open(place)?;
                             if file.metadata()?.is_file() {
                                 channel.place = Some(place.into());
+                                let file = channel.file.insert(file.into());
+                                Stream::new(Box::new(file.clone()), Stream::ROOM)
+                            } else {
+                                Stream::file(file)
                             }
-                            file
                         }
-                    }),
+                    },
                 });
             }
             _ => {
@@ -995,20 +1019,21 @@ impl Streams {
             .map_or(self.turns, |c| c.turned)
     }
     /// Open something. While there are as many open files as this process may have, the output
-    /// file that was not used for the longest time gives up its place.
+    /// file that was not used for the longest time gives up its place. The first time, this fails
+    /// and leaves `room` as Short.
     pub(super) fn with_room<T>(&mut self, mut open: impl FnMut(&mut Self) -> Res<T>) -> Res<T> {
         loop {
             let opened = open(self);
             let full = matches!(&opened, Err(Flow::Fail(e)) if e.text() == full());
-            let files = self
-                .open
-                .iter_mut()
-                .filter(|c| c.place.is_some() && !c.away);
+            let files = self.open.iter_mut().filter(|c| c.file.is_some());
             match files.min_by_key(|c| c.used).filter(|_| full) {
-                Some(file) => file.leave(),
+                Some(file) if self.room == Room::Shared => file.leave(),
+                Some(_) => {
+                    self.room = Room::Short;
+                    return opened;
+                }
                 None => return opened,
             }
-            self.crowded = true;
         }
     }
     /// The working directory is about to change, which must not change where files are.
@@ -1032,7 +1057,7 @@ impl Streams {
         let mut open = self.open.iter();
         if let Some(i) = open.rposition(|c| c.kind == kind && c.path == path) {
             self.open[i].used = used;
-            if self.open[i].away {
+            if self.open[i].away() {
                 self.with_room(|streams| streams.open[i].come_back())
                     .map_err(refused)?;
             }

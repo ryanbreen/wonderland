@@ -397,6 +397,9 @@ of more than one byte, and makes groups of three in %f and %g in every locale.
 When too many files are open, an output file gives up its place also for a command or a file to
 read, where the original ends or getline returns \-1. It is found again after chdir() of the module
 filefuncs, where the original goes on in another file, and fflush() of it is 0 and not \-1.
+After fork(), both processes go on at the end of a file that one of them closed in this way, where
+the original writes over what the other one printed. The warning of \-\-lint also comes when a
+command or a file to read needs the place, and \-\-lint=fatal ends the program before that.
 .PP
 With PROCINFO["NONFATAL"], close() of a file is \-1 when the last of what was printed could not be
 written. The original gives 0 there, as if the file were complete, and fflush("/dev/stdout") is 1.

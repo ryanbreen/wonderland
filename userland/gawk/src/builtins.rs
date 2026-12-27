@@ -650,7 +650,7 @@ impl Vm {
                 let status = match name {
                     Builtin::System => {
                         self.flush_all()?;
-                        self.streams.system(&path)
+                        self.with_room(|vm| vm.streams.system(&path))?
                     }
                     Builtin::Close => self.close(&path, &direction, n > 1),
                     _ => self.flush(&path).map(|done| if done { 0 } else { -1 }),
