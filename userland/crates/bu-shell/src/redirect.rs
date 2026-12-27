@@ -610,11 +610,12 @@ fn can_name_descriptor(name: &[u8]) -> bool {
             .any(Path::is_symlink)
 }
 
-/// The number of a descriptor, which has only digits.
+/// The number of a descriptor, which has only digits. One that is too large is
+/// that of no open file.
 fn descriptor(text: &[u8]) -> Option<i32> {
-    let digits = text.iter().all(u8::is_ascii_digit);
+    let digits = !text.is_empty() && text.iter().all(u8::is_ascii_digit);
     let text = std::str::from_utf8(text).ok().filter(|_| digits)?;
-    text.parse().ok()
+    Some(text.parse().unwrap_or(i32::MAX))
 }
 
 /// Copy an open descriptor out of the script's way.

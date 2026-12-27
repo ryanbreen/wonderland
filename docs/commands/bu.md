@@ -36,7 +36,7 @@ bu --version
 bu --install DIR [--symlink|--hardlink] [--privileged] [--object-tools]
 ```
 
-bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after, whatever name the program that starts it gives, as with exec `-a` in a shell. sh and ash are other names for psh. They are not in the list, so `--install` does not put another sh ahead of the system's.
+bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after, whatever name the program that starts it gives, as with exec `-a` in a shell. sh and ash are other names for psh. They are not in the list, so `--install` does not put another sh ahead of the system's. rbash is another name for bash, which starts it as a restricted shell. `--install` links it, though it is not in the list either.
 
 ## Options
 

@@ -1,2 +1,8 @@
 o
 {prog}: line 1: echo: write error: Bad file descriptor
+{prog}: line 2: 99999999999: Bad file descriptor
+{prog}: line 2: 99999999999999999999: Bad file descriptor
+{prog}: line 2: $n: Bad file descriptor
+{prog}: line 2: read: 99999999: invalid file descriptor: Bad file descriptor
+{prog}: line 2: read: -1: invalid file descriptor specification
+{prog}: line 2: read: read error: 9: Bad file descriptor

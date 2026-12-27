@@ -1,1 +1,2 @@
 f() { echo o; echo e >&2; }; f &> x; cat x; f &>> x; cat x; f >& y; cat y; f |& cat; f 2>&1 >/dev/null | cat; f > z 2>&1; cat z; f >&2 2>/dev/null; echo hi >&-; echo $?
+echo a >&99999999999; echo $?; cat <&99999999999999999999; echo $?; n=99999999999; echo a >&$n; read -u 99999999 x; echo $?; read -u -1 x; echo $?; exec 9> z; read -u 9 x; echo $?

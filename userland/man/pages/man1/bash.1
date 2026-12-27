@@ -248,6 +248,13 @@ every function first uses one of the two, or turns
 .B extdebug
 on.
 .TP
+.B BASH_XTRACEFD
+The number of an open file for the trace of
+.BR "set \-x" ,
+in place of the standard error. Another number leaves the file before it open, and the end
+of the variable closes the file. When a redirection closes it, the trace goes to the standard
+error again.
+.TP
 .B GLOBIGNORE
 Patterns, with colons between them, for names that no pathname pattern finds. A new value
 also turns on
@@ -1285,6 +1292,12 @@ A child of the shell that ends while the action runs has its turn after it.
 .IP \(bu 2
 What a trap for QUIT or TSTP writes when a key sends the signal at a prompt comes below the
 line, which is then drawn again.
+.IP \(bu 2
+The programs of a release for Linux have a C library that keeps SIGRTMIN for itself. There
+.B trap
+refuses an action for SIGRTMIN, but not for SIGRTMIN+1 and the ones after it.
+.B kill
+sends all of them.
 .IP \(bu 2
 Several coprocesses can run at once without a warning.
 .IP \(bu 2

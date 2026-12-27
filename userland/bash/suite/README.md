@@ -146,6 +146,15 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
 - A command that `hash` remembers and that is gone is looked for again. A file that cannot
   run is not remembered.
+- In `{ prog </dev/fd/10; } <a`, the number is not open. The reference reads the standard
+  input from before the group, which it keeps there.
+- `$( )` in `PS4` does not see `x=1` in the trace of `x=1 prog`. `unset BASH_XTRACEFD` after
+  `BASH_XTRACEFD=2` leaves the standard error open, which the reference closes.
+- `hash` and `hash -l` list the commands by name. In the reference the order has no meaning.
+- `declare -in r=x` makes a reference to `x`. The reference evaluates `x` as a number, and makes
+  an integer variable.
+- `LINENO` in the action for RETURN is the line where the function was called, also for one
+  whose body is `( )` or an `if`, where the reference has other numbers.
 - `printf` writes the whole date of a `%(...)T` with many parts. The reference writes nothing
   for one of more than about 128 bytes.
 - Without `PATH` in the environment, the path has no `.` at its end, so that a program in

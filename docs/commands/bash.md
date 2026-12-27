@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 268 of its [270 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 268 of its [271 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -114,6 +114,9 @@ The shell sets `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ALIASES`, `BASH_ARGC`, `BASH
 
 - **`BASH_ARGC`**, **`BASH_ARGV`**\
   The number of arguments of each function call and each file of `source`, the innermost first, and all of the arguments, the last one first. The calls are there only while `extdebug` is on. The parameters of the script are the last ones, as they are when a command outside every function first uses one of the two, or turns `extdebug` on.
+
+- **`BASH_XTRACEFD`**\
+  The number of an open file for the trace of `set -x`, in place of the standard error. Another number leaves the file before it open, and the end of the variable closes the file. When a redirection closes it, the trace goes to the standard error again.
 
 - **`GLOBIGNORE`**\
   Patterns, with colons between them, for names that no pathname pattern finds. A new value also turns on `dotglob`, and without the variable that is off. A value from the environment does not count.
@@ -557,6 +560,7 @@ Different from bash:
 - Function calls that nest too deeply end with a message, after about 16,000 levels on Linux. The original has no limit of its own, and crashes when its stack is full.
 - A trap for CHLD does not run for the children of its own action. A child of the shell that ends while the action runs has its turn after it.
 - What a trap for QUIT or TSTP writes when a key sends the signal at a prompt comes below the line, which is then drawn again.
+- The programs of a release for Linux have a C library that keeps SIGRTMIN for itself. There `trap` refuses an action for SIGRTMIN, but not for SIGRTMIN+1 and the ones after it. `kill` sends all of them.
 - Several coprocesses can run at once without a warning.
 - What a function does to NAME after `local -n NAME=NAME` reaches the variable outside, also where that is a reference to another one. The original then reads the name of the other one, and can lose a value that is assigned.
 - A program that a function runs never gets a variable whose local one is an array. The original can still give it the value from outside, or text that starts with `NAME=`.
