@@ -437,7 +437,7 @@ impl Report {
             }
             out.push(b',');
         }
-        let own = concat!("curl/", env!("CARGO_PKG_VERSION"));
+        let own = super::request::OWN;
         out.extend(format!("\"curl_version\":\"{own}\"}}").bytes());
         out
     }

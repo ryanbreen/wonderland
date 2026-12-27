@@ -43,6 +43,17 @@ const PLACES: &[(&str, &[&str], bool)] = &[
     ("th", &["background"], true),
     ("video", &["poster", "src"], true),
 ];
+/// Of two attributes with one of these names in a tag, only the first counts. That is so for
+/// the href of a base or a link alone.
+const ONCE: [&str; 7] = [
+    "href",
+    "style",
+    "srcset",
+    "content",
+    "http-equiv",
+    "name",
+    "rel",
+];
 
 /// Where in a document the scan is.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -93,6 +104,10 @@ struct Tag {
     /// that the page needs.
     first: usize,
     needed: bool,
+    /// Which names of `ONCE` it had, one bit for each.
+    had: u8,
+    /// A slash was the last thing in it.
+    slash: bool,
     /// The http-equiv and the name of a meta, and its content with the place.
     header: Vec<u8>,
     kind: Vec<u8>,
@@ -228,7 +243,7 @@ fn tag(text: &[u8]) -> Markup {
             }
             at = skip(text, at + 1, blank)?;
             let quote = text[at];
-            if quote == b'<' {
+            if matches!(quote, b'<' | b'>') {
                 return NONE;
             }
             if !matches!(quote, b'"' | b'\'') {
@@ -471,8 +486,10 @@ impl Links {
         let gap = |b: &&u8| blank(b) || b"/=".contains(b);
         let n = page.iter().take_while(gap).count();
         if n > 0 {
+            self.tag.slash = page[n - 1] == b'/';
             return Some(n);
         }
+        self.tag.slash = false;
         let ends = |b: &u8| blank(b) || b"/<=>".contains(b);
         let n = page.iter().position(ends);
         if n.is_none() && !last {
@@ -527,6 +544,14 @@ impl Links {
     /// value after `offset`.
     fn value(&mut self, name: &[u8], value: &[u8], start: usize, quoted: bool) {
         let at = self.offset + start;
+        let once = ONCE.iter().position(|own| same(name, own));
+        let once = once.filter(|n| *n > 0 || matches!(&self.tag.name[..], b"base" | b"link"));
+        if let Some(n) = once {
+            if self.tag.had & 1 << n != 0 {
+                return;
+            }
+            self.tag.had |= 1 << n;
+        }
         if same(name, "style") {
             let mut from = 0;
             while from < value.len() {
@@ -539,10 +564,9 @@ impl Links {
         }
         let tag = std::mem::take(&mut self.tag.name);
         match &tag[..] {
-            b"base" if same(name, "href") && self.tag.kind.is_empty() => {
+            b"base" if same(name, "href") => {
                 let mark = self.mark(value, at, quoted, "base", false);
                 let base = self.text(value.trim_ascii());
-                self.tag.kind = tag.clone();
                 if !base.is_empty() {
                     self.bases.push((base, mark));
                 }
@@ -560,7 +584,7 @@ impl Links {
             b"link" if same(name, "rel") => {
                 let mut words = value.split(u8::is_ascii_whitespace);
                 let needed = ["stylesheet", "icon", "manifest"];
-                self.tag.needed |= words.any(|word| needed.iter().any(|own| same(word, own)));
+                self.tag.needed = words.any(|word| needed.iter().any(|own| same(word, own)));
             }
             _ => {
                 let place = PLACES.iter().find(|(element, names, _)| {
@@ -628,7 +652,8 @@ impl Links {
     fn end_tag(&mut self, used: usize) {
         let tag = std::mem::take(&mut self.tag);
         self.place = Place::Text;
-        self.script |= tag.name == b"script";
+        // In XHTML a slash at the end of the tag is the end of the element.
+        self.script |= tag.name == b"script" && !tag.slash;
         if tag.name == b"style" {
             let from = self.offset + used;
             let sheet = self.sheet.get_or_insert_with(|| {
@@ -1213,6 +1238,17 @@ fn links_of_broken_pages() {
             &["1", "2", "3"],
         ),
         ("<script>s='<a href=\"1\">'</script>", &["1"]),
+        // An equals sign without a value.
+        (
+            "<img src=1 alt=><img src=2 alt= \n><img src=3 alt=/><a href=4 x=''>",
+            &["3", "4"],
+        ),
+        // What comes twice.
+        (
+            "<link href=1 rel=icon HREF=2><a href=3 href=4 style=x:url(5) style=x:url(6)>",
+            &["1", "3", "4", "5"],
+        ),
+        ("<img srcset=1 src=2 srcset=3 src=4>", &["1", "2", "4"]),
         // A reference of a style that is not whole.
         (
             "<style>url(1 2)url('3'4)url(5'6)url('7\n)#url(8)\\url(9)url( 'a' )@import'b",

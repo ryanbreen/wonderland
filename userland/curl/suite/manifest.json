@@ -456,7 +456,7 @@
         "jar",
         "http://127.0.0.1:29416/login"
       ],
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       },
@@ -6762,7 +6762,7 @@
         "http://127.0.0.1:29416/echo"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -13230,7 +13230,7 @@
         "https://x.test:29380/x"
       ],
       "fixture": "services",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       },
@@ -13252,7 +13252,7 @@
         "https://y.test:29380/x"
       ],
       "fixture": "services",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       },
@@ -13293,7 +13293,7 @@
         "https://x.test:29380/x"
       ],
       "fixture": "services",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       },
@@ -13338,7 +13338,7 @@
         "https://y.test:29380/x"
       ],
       "fixture": "services",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13606,7 +13606,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13643,7 +13643,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13667,7 +13667,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13691,7 +13691,7 @@
         "http://127.0.0.1:29380/p?z"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -13721,7 +13721,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13742,7 +13742,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13793,7 +13793,7 @@
         "ftp://127.0.0.1:29380/d/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13818,7 +13818,7 @@
         "ftp://127.0.0.1:29380/d/f"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13845,7 +13845,7 @@
         "smtp://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13879,7 +13879,7 @@
         "https://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13904,7 +13904,7 @@
         "http://h.test/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13924,7 +13924,7 @@
         "http://h.test/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13958,7 +13958,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -13985,7 +13985,7 @@
         "http://h.test/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -14011,7 +14011,7 @@
         "127.0.0.1:29380/a/../b"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -14035,7 +14035,7 @@
         "http://127.0.0.1:29380/b"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -14104,7 +14104,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -14132,7 +14132,7 @@
         "http://127.0.0.1:29380/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1",
         "BTEST_TIME": "1"
@@ -14186,7 +14186,7 @@
         "http://h.test:99999/"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -14260,7 +14260,7 @@
         "http://127.0.0.1:29416/files/one"
       ],
       "fixture": "options",
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -16299,7 +16299,7 @@
         "--http3",
         "https://127.0.0.1:29380/"
       ],
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }
@@ -16316,7 +16316,7 @@
         "--http3-only",
         "https://127.0.0.1:29380/"
       ],
-      "source": "gnu",
+      "source": "manual",
       "env": {
         "LOOPBACK_PEER": "1"
       }

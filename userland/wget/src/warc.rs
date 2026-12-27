@@ -302,12 +302,12 @@ impl State {
         self.ids.push(self.id.clone());
         let robots = if opt.no_robots { "off" } else { "classic" };
         let mut block = format!(
-            "software: Wget/{} ({})\r\n\
+            "software: {} ({})\r\n\
              format: WARC File Format 1.0\r\n\
              conformsTo: http://bibnum.bnf.fr/WARC/WARC_ISO_28500_version1_latestdraft.pdf\r\n\
              robots: {robots}\r\n\
              wget-arguments: ",
-            env!("CARGO_PKG_VERSION"),
+            web::OWN,
             std::env::consts::OS,
         )
         .into_bytes();

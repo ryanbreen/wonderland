@@ -253,7 +253,8 @@ A body of more than a megabyte asks first, and so does one with an
 "Expect: 100\-continue" field.
 .TP
 .B \-A, \-\-user\-agent STRING, \-e, \-\-referer URL, \-r, \-\-range RANGE
-Set the user agent, referring URL, or byte range. After ;auto, the referring URL
+Set the user agent, referring URL, or byte range. The usual user agent is curl/VERSION (Wonderland) with the version of
+this program, so a server that looks for curl/ at the start finds it. After ;auto, the referring URL
 follows the redirects. Over FTP and SFTP, a range that ends beyond the file gives what
 there is, and one that starts beyond it ends with status 36. When an SFTP server does not tell the size of the file, \fBA\-B\fR and \fBA\-\fR give
 what there is from A on, and \fB\-N\fR ends with status 33. So does \fB\-N\fR when the server tells the size of a path alone, and the open file
@@ -286,7 +287,8 @@ cookie of a shared domain itself goes back to that host alone, also when a cooki
 .B \-\-hsts
 and
 .BR \-\-alt\-svc ,
-FILE stays as it is when nothing asked a web server. Each of the three is a new file that takes the place
+FILE stays as it is when nothing asked a web server. The head of each names curl (Wonderland), and the original reads
+all of them. Each of the three is a new file that takes the place
 of the old one in one step, with its owner, group, and permissions. Where the user may not do that, or the
 directory takes no new file, the old one gets the text. The original makes the file one of the user, and
 leaves it empty in such a directory. A symbolic link gives way to a new file of the user, as in the original,
@@ -1621,7 +1623,7 @@ takes that for the default and lets everyone read it. The files of \-o and \-O h
 .B \-\-libcurl FILE
 Write a program in C to FILE that makes the same transfers with the library libcurl, or to standard
 output for a dash. It has a setting for each option, and the text of the original curl for the
-same command line, except that the user agent names this curl, the lists of protocols
+same command line, except that the first line and the user agent name this curl, the lists of protocols
 hold those of this one, a character that is not ASCII stands as %XX in a URL that the command adds something to, and
 its transfers come out right in the cases that LIMITS names. FILE also holds
 the passwords of the command line. With
@@ -1909,6 +1911,16 @@ does with the original, until
 ends the transfer. Over HTTP/2 and HTTP/3,
 .B %{size_upload}
 is what went out, where the original adds what it still held.
+.PP
+With
+.BR \-\-limit\-rate ,
+a reply that comes before the end of an upload is seen sooner than by the original, which first sends the data of a
+whole second. So
+.B %{size_upload}
+is smaller then, and with a
+.B \-\-max\-time
+below a second a reply such as 413 or 307 can end the transfer with its own status, where the original
+gives 28 and writes nothing. After a 200 the status is 28 in both, but here the body of the reply is in the output.
 .PP
 A server can close an open connection just as the next request goes out. If
 that ends an HTTP/1.1 or HTTP/3 connection without a word, the request goes out once more over

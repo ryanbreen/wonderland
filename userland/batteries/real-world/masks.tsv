@@ -3,7 +3,7 @@
 # or names from `run.py list` with commas between them. It is applied where the second column says:
 # to stdout, stderr, requests, files (the path and bytes of each file made), or one file by its path.
 name	where	scripts	pattern	replacement	reason
-version	requests	*	^((?i:user-agent): )(curl|Wget)/[0-9][0-9.]*	\1\2/{version}	The program's version in User-Agent. The rest of the header is compared.
+version	requests	*	^((?i:user-agent): )(curl|Wget)/[0-9][0-9.]*( \(Wonderland\))?	\1\2/{version}	The program's version in User-Agent, and the name that ours has behind it. The rest of the header is compared.
 boundary	requests	*	-{24}[A-Za-z0-9]{22}	{boundary}	curl draws a multipart boundary at random. Its form and its place are compared.
 temporary	stdout,stderr,files	*	\btmp\.(?!X{10})[A-Za-z0-9]{10}\b	{temporary}	mktemp draws the name at random. Its template is compared.
 meter-updates	stderr	*	\r[ 0-9.kMGTP:d-]+(?=\r)		curl redraws its progress meter once a second and at the end. The last drawing is kept.

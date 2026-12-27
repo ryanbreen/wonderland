@@ -3472,7 +3472,7 @@
         "-",
         "https://localhost:29433/hsts-end"
       ],
-      "source": "gnu",
+      "source": "manual",
       "fixture": "hosts",
       "tree": [
         "known"

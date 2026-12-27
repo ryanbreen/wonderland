@@ -1746,6 +1746,11 @@ fn conversion_keeps_scripts_and_sheets_whole() {
             "<script>s='<a href=\"'+x+'\">'+\"<a href=\\\"y\\\"><a href=\";t=\">\"</script><a href=z>",
             "<script>s='<a href=\"'+x+'\">'+\"<a href=\\\"y\\\"><a href=\";t=\">\"</script><a href=\"H/z\">",
         ),
+        // In XHTML a script can have its end in its start.
+        (
+            "<script src='s.js'/><a href=/q?q=a+b><script async /><a href='/q?q=(a)'>",
+            "<script src='H/s.js'/><a href=\"H/q?q=a+b\"><script async /><a href='H/q?q=(a)'>",
+        ),
         // The script ends in a value.
         (
             "<script>if(a<b &&(x='</script><p title='><a href=(z)>",

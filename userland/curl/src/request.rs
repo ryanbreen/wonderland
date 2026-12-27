@@ -13,9 +13,11 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+/// The User-Agent. Servers know a client from a terminal by the name before the slash.
+pub(crate) const OWN: &str = concat!("curl/", env!("CARGO_PKG_VERSION"), " (Wonderland)");
+
 pub(crate) fn agent(opts: &Options) -> &[u8] {
-    opts.get("user-agent")
-        .unwrap_or(concat!("curl/", env!("CARGO_PKG_VERSION")).as_bytes())
+    opts.get("user-agent").unwrap_or(OWN.as_bytes())
 }
 
 pub(crate) fn field(buf: &mut Vec<u8>, name: &[u8], value: &[u8]) -> Result<()> {

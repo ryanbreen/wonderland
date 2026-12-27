@@ -25,7 +25,7 @@ config	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 c
 startup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-startup-elsewhere	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-closed-output	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-jar	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+jar	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sL -b '' -c jar http://127.0.0.1:29416/login; the output and the file are the reference's, but for the third line of the cookie file, which names the program	curl 8.14.1-2+deb13u7
 jar-sent	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 proxy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 connect-to	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
@@ -410,7 +410,7 @@ site-redirect-characters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4
 site-redirect-choices	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-careless-reply	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-jar-and-field	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-site-jar-each	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-jar-each	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t -c - http://127.0.0.1:29416/login http://127.0.0.1:29416/echo; the output is the reference's, but for the third line of a cookie file, which names the program	curl 8.14.1-2+deb13u7
 site-netrc-users	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-redirect-schemes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-redirect-malformed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
@@ -741,12 +741,12 @@ web-doh-staple	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 web-doh-given	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-doh-local	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-doh-proxy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-web-services	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-web-services-http1	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-services	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl --no-progress-meter -A t -k --alt-svc services -d text https://x.test:29380/x; the output and the file are the reference's, but for the second line of the file of services, which names the program	curl 8.14.1-2+deb13u7
+web-services-http1	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl --no-progress-meter -A t -k --alt-svc services --http1.1 https://y.test:29380/x https://y.test:29380/x; the output and the file are the reference's, but for the second line of the file of services, which names the program	curl 8.14.1-2+deb13u7
 web-services-connect-to	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-web-services-own	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-services-own	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl --no-progress-meter -A t -k --alt-svc services -H 'Alt-Used: me' https://x.test:29380/x; the output and the file are the reference's, but for the second line of the file of services, which names the program	curl 8.14.1-2+deb13u7
 web-services-lookup	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-web-services-down	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+web-services-down	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl --no-progress-meter -A t -k --alt-svc services -w '%{exitcode}\n' https://y.test:29380/x; the output and the file are the reference's, but for the second line of the file of services, which names the program	curl 8.14.1-2+deb13u7
 web-services-noted	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-host-letters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-host-letters-escaped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
@@ -762,34 +762,34 @@ host-mark	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f583
 host-at	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 host-six	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 host-port	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-plain	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-fields	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-json	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-query	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-form	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-form-stdin	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+refused-libcurl-plain	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - http://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-fields	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -H 'X-One: 1' -H 'X-Two;' -H Accept: --proxy-header 'P: 1' -b a=1 -b b=2 -e 'r;auto' -u 'ann:pa"ss\w?' -X PATCH --data-binary $'a\tb\nc' http://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-json	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --json '{"a": "b??=c"}' --compressed -L --max-redirs 3 --post301 http://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-query	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -G -d 'a=b c' --url-query 'q=x y' --data-urlencode 'd=é' 'http://127.0.0.1:29380/p?z'; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-form	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -F 'a=1;type=text/plain' -F 'up=@up.txt;filename=n;headers="X-A: 1"' -F 't=<up.txt' -F '=(;type=multipart/alternative' -F =one -F '=two;type=text/html;encoder=base64' -F '=)' http://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-form-stdin	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -F a=@- -F b=2 http://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
 refused-libcurl-upload	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-ftp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-ftps	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-mail	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-tls	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-proxy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-socks	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-time	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-protocols	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-head	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-next	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -d a http://127.0.0.1:29380/a --next -sS -A u -H X:1 http://127.0.0.1:29380/b; the output is the reference's, but for curl_easy_reset(), without which the program sends the data of the first transfer again	curl 8.14.1-2+deb13u7
-refused-libcurl-parallel	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t -Z --libcurl - -d a http://127.0.0.1:29380/a http://127.0.0.1:29380/b; the reference writes the settings of both transfers and no transfer, so that its program returns a value that it never set	curl 8.14.1-2+deb13u7
-refused-libcurl-retry	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-store	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-cut	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -d X http://127.0.0.1:29380/, where X is 2,100 letters; the output is the reference's, but for the last 100 letters, which the reference replaces with three dots, so that its program reads beyond the text	curl 8.14.1-2+deb13u7
-refused-libcurl-unread	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -F a=@none http://127.0.0.1:29380/; the output is the reference's, but for the first value of ret, which its program returns without one	curl 8.14.1-2+deb13u7
-refused-libcurl-bad-url	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-no-url	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl -; the output is the reference's, but for the first value of ret, which its program returns without one	curl 8.14.1-2+deb13u7
-refused-libcurl-skip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --skip-existing -o up.txt -w '%{filename_effective}|%{http_code}' -C - http://127.0.0.1:29380/; the output is the reference's, but for the first value of ret, which its program returns without one	curl 8.14.1-2+deb13u7
+refused-libcurl-ftp	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -u ann:pw -Q NOOP -Q -PWD -Q +SYST -l --ftp-create-dirs --ftp-method nocwd --disable-epsv ftp://127.0.0.1:29380/d/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-ftps	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --ssl-reqd -P - --ftp-ssl-ccc --ftp-skip-pasv-ip -a -T up.txt ftp://127.0.0.1:29380/d/f; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-mail	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --mail-from a@h.test --mail-rcpt b@h.test --mail-rcpt c@h.test --mail-auth x@h.test -T up.txt smtp://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-tls	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -k --cacert key.pem --ciphers DEFAULT --tls13-ciphers TLS_AES_128_GCM_SHA256 --tlsv1.2 --tls-max 1.2 --pinnedpubkey key.pem -E key.pem:pw --key key.pem --cert-status https://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-proxy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -x http://ann:pw@127.0.0.1:29380/ --proxy-digest -p --noproxy other.test --preproxy socks5h://127.0.0.1:29380/ http://h.test/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-socks	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --socks5-hostname 127.0.0.1:29380 --socks5-basic http://h.test/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-time	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -z +2026-01-02 -m 9 --connect-timeout 2.5 -y 5 -Y 100 --limit-rate 1k --max-filesize 5 --keepalive-time 7 --no-buffer http://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-place	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --no-show-error --resolve h.test:29380:127.0.0.1 --connect-to ::127.0.0.1:29380 --local-port 5000-5002 --interface 127.0.0.1 -4 http://h.test/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-protocols	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --proto =http,https --proto-redir -all,https --proto-default http --http1.0 --path-as-is --request-target /x 127.0.0.1:29380/a/../b; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-head	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -I -i -f --raw --tr-encoding --ignore-content-length http://127.0.0.1:29380/a http://127.0.0.1:29380/b; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-next	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -d a http://127.0.0.1:29380/a --next -sS -A u -H X:1 http://127.0.0.1:29380/b; the output is the reference's, but for curl_easy_reset(), without which the program sends the data of the first transfer again; the first line names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-parallel	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t -Z --libcurl - -d a http://127.0.0.1:29380/a http://127.0.0.1:29380/b; the reference writes the settings of both transfers and no transfer, so that its program returns a value that it never set; the first line names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-retry	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --retry 1 --retry-delay 1 --retry-connrefused http://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-store	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -c new -b jar --hsts hsts --etag-compare tag --etag-save tag2 -R http://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-cut	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -d X http://127.0.0.1:29380/, where X is 2,100 letters; the output is the reference's, but for the last 100 letters, which the reference replaces with three dots, so that its program reads beyond the text; the first line names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-unread	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - -F a=@none http://127.0.0.1:29380/; the output is the reference's, but for the first value of ret, which its program returns without one; the first line names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-bad-url	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - http://h.test:99999/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-no-url	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl -; the output is the reference's, but for the first value of ret, which its program returns without one; the first line names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-skip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --skip-existing -o up.txt -w '%{filename_effective}|%{http_code}' -C - http://127.0.0.1:29380/; the output is the reference's, but for the first value of ret, which its program returns without one; the first line names the program	curl 8.14.1-2+deb13u7
 site-libcurl-twice	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-site-libcurl-body	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-libcurl-body	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -A t --libcurl - --retry 2 http://127.0.0.1:29416/files/one; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
 site-libcurl-unwritable	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-libcurl-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 file-report	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
@@ -902,8 +902,8 @@ web-after	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f583
 refused-http3	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 http3-only-plain	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 http3-only-proxy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-http3	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
-refused-libcurl-http3-only	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+refused-libcurl-http3	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -s -A t -k --libcurl - --http3 https://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
+refused-libcurl-http3-only	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -s -A t -k --libcurl - --http3-only https://127.0.0.1:29380/; the output is the reference's, but for its first line, which names the program	curl 8.14.1-2+deb13u7
 h3-service	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 http3-only-bare-plain	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-http3-only-bare	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7

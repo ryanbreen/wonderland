@@ -385,8 +385,8 @@ does not get a Host, Authorization, Proxy-Authorization, or Cookie field, but th
 redirect from HTTP leads there.
 .TP
 .BI "\-U, \-\-user\-agent=" NAME ", \-\-referer=" URL
-Set these fields. An empty NAME sends no User-Agent, and the usual one is Wget
-with the version of this program. A file that a page links to gets the URL of
+Set these fields. An empty NAME sends no User-Agent, and the usual one is Wget/VERSION (Wonderland)
+with the version of this program. For the rules of robots.txt the name is Wget, as that of GNU wget. A file that a page links to gets the URL of
 that page as its Referer in any case.
 .TP
 .B \-\-save\-headers
@@ -419,7 +419,8 @@ or
 in the same way.
 .TP
 .BI "\-\-load\-cookies=" FILE ", \-\-save\-cookies=" FILE
-Start with the cookies in FILE, or write them to FILE at the end. Session
+Start with the cookies in FILE, or write them to FILE at the end. Its head names Wget (Wonderland), and
+GNU wget reads the file too. Session
 cookies are left out unless
 .B \-\-keep\-session\-cookies
 is given.
@@ -522,11 +523,13 @@ k, m, g, and t stand for powers of 1024. Use 0 or inf for no limit.
 Follow same-origin links to depth five and create directories under
 the server name. Scan href, src, and CSS url() references. An escape in a reference of a style
 sheet, such as "a\e20 b" or "a\e(b", is the character that it stands for, where GNU wget asks for a name
-with the backslash. A tag in the text of a script counts too, and a base holds for the links up to
+with the backslash. A blank at the start or the end of a reference in quotes there does not count, where GNU wget asks for %20. A tag in the text of a script counts too, and a base holds for the links up to
 the next one.
 In a broken page, a tag ends where the next one starts, one without its end is none, and a value in
 quotes that has both a line break and < or > is taken for one that lost its closing quote, so its tag
-is none either. All of this is as in GNU wget, but a tag of more than 1 MiB is always one, and a
+is none either. Nor is one that ends right after an equals sign, as in \fB<img src=a alt=>\fR. When a link element has
+two href, only the first counts, and so it is with two style or srcset in any tag. All of this is as in GNU wget, but
+only the first 1 MiB of a tag can show that it is none, and a
 comment of that length without an end hides the rest of the page.
 After a redirect from HTTP to HTTPS on the same host, accept links to both.
 What came already is not asked for again, also when a redirect led to it.
@@ -771,7 +774,8 @@ because anyone can have sent them.
 In a recursive run, follow only links with HTTPS. Those with FTPS do not count.
 .TP
 .BI "\-\-hsts\-file=" FILE
-Keep the hosts that ask for HTTPS (RFC 6797) in FILE, not in ~/.wget\-hsts. A
+Keep the hosts that ask for HTTPS (RFC 6797) in FILE, not in ~/.wget\-hsts. Its head names Wget (Wonderland), and
+GNU wget reads it too. A
 request to such a host goes out with HTTPS even when its URL has HTTP. A file
 that everyone can write is not used. At the end, what this run learned is added
 to the file as it is then, in a new file that takes the place of the old one.
@@ -1039,7 +1043,7 @@ no request.
 .PP
 The log is that of GNU wget 1.25.0, with these differences. With
 .B \-d
-it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the
+its head names Wget VERSION (Wonderland), and it leaves out the notes of GNU wget about its own workings, such as its sockets. It hides the
 password of a URL or an option, also where a request has it for a proxy or for a login
 with Basic, and the page that an FTP directory becomes leaves
 the login out. Control characters from a server show as escapes, such as \e033, and
@@ -1059,10 +1063,12 @@ does not touch a page that an earlier run converted and that is still
 current.
 .PP
 A URL in quotes in a refresh has no quotes, and a number such as &#233; in a link is its
-character. In a style attribute, &quot; is a quote. In a tag in the text of a script or a style
+character. In \fBurl(&quot;a&quot;)\fR in a style attribute, the quotes count as a part of the name, so the request is
+for %22a%22. GNU wget asks for &quot;a&quot;, and a browser for a. In a tag in the text of a script or a style
 element, a converted link gets no quotes that it did not have, and one that has more than the plain
-characters of a URL stays as it is, as in "<a href='" + base + "'>". GNU wget changes both, and can so
-end a string of the script. An attribute without a value, whose name counts as a link, also stays as it
+characters of a URL stays as it is, as in \fB"<a href='" + base + "'>"\fR. GNU wget changes both, and can so
+end a string of the script. A script element that ends in its own tag, as \fB<script src="a.js"/>\fR does in XHTML, has no
+such text. An attribute without a value, whose name counts as a link, also stays as it
 is, and where a tag is inside a url() only the outer link changes. GNU wget damages such pages. A converted link has %XX for each byte that a URL cannot have, and keeps
 its fragment in a style sheet. An apostrophe in it is escaped in an attribute between
 apostrophes, which it ends in a page that GNU wget converted. In CSS it also has %XX for quotes, parentheses, and
@@ -1085,11 +1091,14 @@ and one from an FTP server.
 .PP
 Of the rules of a robots.txt file that fit a path, the longest counts, as RFC 9309
 asks, and not the first, and # starts a comment anywhere. The rules say nothing about
-a query, and * stands for more only at the end of one. Cookies go by RFC 6265. So a server can set one for another
+a query, and * stands for more only at the end of one. Cookies go by RFC 6265, but for the path of one that
+names none: that is the directory of the URL with the slash at its end, as in GNU wget, so such a cookie from /a/set goes to
+/a/b and not to /a. One for /a goes to /a/b and not to /ab, where GNU wget sends it too. A server can set one for another
 path than that of the request, only HTTPS or this machine can set one that is for HTTPS only,
 one that GNU wget calls a syntax error can count here, and the cookie of a shared domain itself goes back to that host alone.
 .PP
-An archive differs from that of GNU wget 1.25.0 in these ways. Its URLs leave
+An archive differs from that of GNU wget 1.25.0 in these ways. Its first record names Wget/VERSION (Wonderland) as
+the software. Its URLs leave
 the login out. The record of a request still has all that was sent, and that of the
 arguments all that was typed, so both can hold a password, as with GNU wget.
 The record of a repetition has the digest of what it holds. The
