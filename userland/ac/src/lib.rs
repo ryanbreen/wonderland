@@ -10,8 +10,7 @@ use bu_utmp::{Layout, Record, BOOT, DEAD, INIT, LOGIN, NEW_TIME, OLD_TIME, RUN_L
 use std::{
     ffi::{OsStr, OsString},
     fmt::Display,
-    fs,
-    io::{self, BufWriter, Write},
+    io::{self, BufWriter, Read, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
@@ -311,14 +310,15 @@ impl Ledger<'_> {
 /// end, holds no records.
 fn total(files: &[&OsStr], ledger: &mut Ledger<'_>, now: i64, err: &mut dyn Write) -> Result<(), Stop> {
     for file in files {
-        let data = match fs::read(file) {
-            Ok(data) => data,
-            Err(e) if e.kind() == io::ErrorKind::IsADirectory => Vec::new(),
+        let mut data = Vec::new();
+        match bu_utmp::log(file).and_then(|mut log| log.read_to_end(&mut data)) {
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::IsADirectory => {}
             Err(e) => {
                 let _ = writeln!(err, "{}", bu_acct::open_message(file, &e));
                 continue;
             }
-        };
+        }
         let layout = Layout::guess(&data);
         ledger.file = file.as_bytes().to_vec();
         for (n, raw) in data.chunks_exact(layout.size()).enumerate() {
@@ -416,7 +416,7 @@ pub fn run(args: &[OsString], zone: &Zone, now: i64, out: &mut dyn Write, err: &
         return fail(err, "time warp suspicious value has to greater than the time warp leniency value");
     }
     if files.is_empty() {
-        files.push(OsStr::new(bu_utmp::HISTORY));
+        files.push(OsStr::new(bu_utmp::LOG));
     }
     let mut ledger = Ledger {
         settings: &s,

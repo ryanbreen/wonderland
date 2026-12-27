@@ -173,6 +173,8 @@ than a tenth. With one interval, or where only one of the clocks ran undisturbed
 The kernel decides which values it has. Breenix sets the tick, the frequency, and a gradual
 change, and refuses the rest. There \-p shows 0 for the values that Breenix lacks, the time
 among them.
+.SH HOSTS
+FreeBSD and macOS have no adjtimex(2), so the values cannot be read or set there.
 .SH EXAMPLES
 Show the values of the kernel's clock.
 .EX

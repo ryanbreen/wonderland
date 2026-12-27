@@ -132,7 +132,7 @@ fn page(data: &[u8]) -> io::Result<()> {
 fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let Some(o) = Options::parse(&args, io::stdout().is_terminal())? else {
+    let Some(mut o) = Options::parse(&args, io::stdout().is_terminal())? else {
         return Ok(());
     };
     if let Some(action) = o.control {
@@ -144,6 +144,9 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
                 };
                 format!("{what}: {}", bu_diag::file_error(&e)).into()
             });
+    }
+    if cfg!(target_os = "freebsd") && o.file.is_none() {
+        o.without_times()?;
     }
     // Without a device, or without one that this user may read, the log comes
     // from syslog(2), as in a container.

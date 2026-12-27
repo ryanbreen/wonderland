@@ -1,13 +1,13 @@
 //! FreeBSD backend. sched_setscheduler(2) and its family are POSIX's, with
 //! FreeBSD's own policy numbers, and CPU affinity is cpuset_getaffinity(2) and
 //! cpuset_setaffinity(2). The numbers are the rust-lang libc crate's. The
-//! kernel log, clock discipline, I/O priority, and rtc(4) have no counterpart
-//! here.
+//! kernel log is the sysctl(3) variable kern.msgbuf, which can only be read. The
+//! clock discipline, I/O priority, and rtc(4) have no counterpart here.
 use crate::Timespec;
-use std::io::{Error, Result};
+use std::io::{Error, ErrorKind, Result};
 
 pub use super::macos::{
-    adjtimex, ioprio, published_rate, rtc, rtc_alarm, rtc_request, seek, set_zone, slew, syslog,
+    adjtimex, ioprio, published_rate, rtc, rtc_alarm, rtc_request, seek, set_zone, slew,
 };
 
 use crate::numbers;
@@ -47,6 +47,31 @@ fn invalid() -> Error {
     Error::from_raw_os_error(22)
 }
 
+/// syslog(2) of Linux: 10 is the size of the log, and 3 reads its last lines. A line of
+/// kern.msgbuf that a program wrote starts with its priority, as in `<118>`. The kernel's own
+/// have none, and get the 6 of an information.
+pub fn syslog(action: i32, buffer: &mut [u8], _: usize) -> Result<usize> {
+    if !matches!(action, 3 | 10) {
+        return Err(ErrorKind::Unsupported.into());
+    }
+    let log = crate::sysctl::read(&crate::sysctl::mib(c"kern.msgbuf")?)?;
+    let log = log.strip_suffix(&[0]).unwrap_or(&log);
+    let mut text = Vec::with_capacity(log.len() * 2);
+    for line in log.split_inclusive(|&b| b == b'\n').filter(|line| *line != b"\n") {
+        if !line.starts_with(b"<") {
+            text.extend_from_slice(b"<6>");
+        }
+        text.extend_from_slice(line);
+    }
+    if action == 10 {
+        // Room for what comes until the log is read.
+        return Ok(text.len() + 4096);
+    }
+    let last = &text[text.len().saturating_sub(buffer.len())..];
+    buffer[..last.len()].copy_from_slice(last);
+    Ok(last.len())
+}
+
 /// Linux's SCHED_OTHER, SCHED_FIFO, and SCHED_RR are 0, 1, and 2. Its other
 /// policies, and its flag that resets the policy on fork, do not exist here.
 const POLICIES: [i32; 3] = [2, 1, 3];
@@ -65,7 +90,9 @@ pub fn sched_getparam(pid: u32) -> Result<i32> {
     let mut priority = 0;
     // SAFETY: the call writes one int to the private value.
     checked(unsafe { c::sched_getparam(pid as i32, &mut priority) })?;
-    Ok(priority)
+    // Under SCHED_OTHER this is the value of the scheduler itself, not one that
+    // anybody set.
+    Ok(if sched_getscheduler(pid)? == 0 { 0 } else { priority })
 }
 
 pub fn sched_setparam(pid: u32, priority: i32) -> Result<()> {

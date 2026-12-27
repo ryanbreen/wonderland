@@ -237,7 +237,9 @@ impl<'a, W: Write> Output<'a, W> {
             } else {
                 writeln!(line, "         \"pri\": {},", r.pri)?;
             }
-            writeln!(line, "         \"time\": {},", seconds(r.us))?;
+            if !o.timeless {
+                writeln!(line, "         \"time\": {},", seconds(r.us))?;
+            }
             if let Some((caller, _)) = r.caller {
                 line.extend_from_slice(b"         \"caller\": \"");
                 escaped(&mut line, caller, true)?;

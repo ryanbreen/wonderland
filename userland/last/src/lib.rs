@@ -77,7 +77,10 @@ pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -
                 .filter_map(|o| o.value)
                 .collect();
             if files.is_empty() {
-                files.push(OsStr::new(if bad { db::FAILED } else { db::HISTORY }));
+                if bad && cfg!(target_os = "freebsd") {
+                    return Err(db::cli::fail("FreeBSD keeps no log of failed logins"));
+                }
+                files.push(OsStr::new(if bad { db::FAILED } else { db::LOG }));
             }
             let mut view = View::new(&p)?;
             let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
@@ -267,7 +270,7 @@ fn report(
     let wide = has("fullnames");
     let hostlast = has("hostlast");
     let limit = limit(p)?;
-    let mut file = std::fs::File::open(path).map_err(|e| db::cli::cannot_open(path, &e))?;
+    let mut file = db::log(path).map_err(|e| db::cli::cannot_open(path, &e))?;
     let layout = db::Layout::of_log(&mut file)?;
     // A crash can cut the last entry short. The whole ones before it still count.
     let len = file.metadata()?.len();

@@ -36,6 +36,10 @@ With \-v or \-\-verbose, the command says how many bytes it reserved, cleared,
 or moved.
 .SH EXIT STATUS
 Success returns 0. Errors return 1.
+.SH HOSTS
+FreeBSD has posix_fallocate(2), so \-l and \-x work there where the file system can
+reserve space, as UFS can. The other operations are not supported there, and
+on macOS only \-x works, by writing zeros.
 .SH EXAMPLE
 Reserve 1 GiB for a file at once.
 .EX

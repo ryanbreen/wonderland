@@ -507,6 +507,9 @@ pub(super) fn open(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
             Err(become_program(ctx, a, theirs, with_terminal, mask))
         }
         Fork::Parent(id) => {
+            // Before anything else: FreeBSD throws away the last output on a terminal that
+            // is open here when its program ends.
+            drop(theirs);
             ctx.log
                 .say(Notice, format!("forked off child process {id}"));
             ctx.programs.running.push((id, false));

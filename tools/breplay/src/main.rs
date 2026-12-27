@@ -767,6 +767,11 @@ fn run_case(
     if program == "chroot" && case.id == "shell" {
         cmd.env("SHELL", binary.with_file_name("psh"));
     }
+    // The refused address is no name to look up, but the host's own resolver asks for it. The
+    // name server of a virtual machine can leave a name without a dot unanswered, for 30 seconds.
+    if cfg!(target_os = "freebsd") && program == "tftpd" {
+        cmd.env("RES_OPTIONS", "timeout:1 attempts:1");
+    }
     // Let which use its documented default search path when PATH is absent.
     if program != "which" {
         cmd.env("PATH", binary.parent().unwrap());

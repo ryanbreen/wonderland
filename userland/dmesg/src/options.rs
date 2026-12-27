@@ -122,6 +122,8 @@ pub struct Options<'a> {
     pub decode: bool,
     pub prefix: bool,
     pub noescape: bool,
+    /// The records have no times.
+    pub timeless: bool,
     levels: Vec<usize>,
     facilities: Vec<usize>,
 }
@@ -364,6 +366,20 @@ impl<'a> Options<'a> {
             o.formats.clear();
         }
         Ok(Some(o))
+    }
+
+    /// FreeBSD's kernel does not say when it wrote a line, or that there is a new one.
+    pub fn without_times(&mut self) -> Result<()> {
+        if self.follow != Follow::Off {
+            return Err("cannot follow the log of FreeBSD's kernel".into());
+        }
+        let asked = |f: &Format| !matches!(f, Format::Raw | Format::Rel);
+        if self.since.is_some() || self.until.is_some() || self.formats.iter().any(asked) {
+            return Err("the log of FreeBSD's kernel has no times".into());
+        }
+        self.formats.clear();
+        self.timeless = true;
+        Ok(())
     }
 
     /// Check that the options suit syslog records, which are lines of text.

@@ -30,6 +30,8 @@ const HELP: &str = "Usage: sysctl [OPTIONS] KEY[=VALUE] ...
   -d, -h, --help       show this guide
   -V, --version        show the version";
 const PROC: &str = "proc/sys"; // sysctl(8), FILES
+/// What there is instead on FreeBSD.
+const ELSEWHERE: &[u8] = b"not supported on FreeBSD, whose own variables /sbin/sysctl shows";
 /// The names sysctl(8), --deprecated, keeps out of a listing: arp(7) and
 /// ip-sysctl say to use the ones that end in _ms.
 const DEPRECATED: [&str; 2] = ["base_reachable_time", "retrans_time"];
@@ -152,6 +154,10 @@ impl Settings<'_> {
         });
         let mut names = match entries {
             Ok(names) => names,
+            Err(_) if cfg!(target_os = "freebsd") => {
+                diagnostic(&[ELSEWHERE]);
+                return Ok(false);
+            }
             Err(e) => {
                 let why = reason(&e);
                 diagnostic(&[
@@ -242,6 +248,10 @@ impl Settings<'_> {
     fn missing(&self, relative: &[u8], e: &io::Error) -> bool {
         if self.ignore && e.kind() == io::ErrorKind::NotFound {
             return true;
+        }
+        if cfg!(target_os = "freebsd") {
+            diagnostic(&[ELSEWHERE]);
+            return false;
         }
         let why = reason(e);
         diagnostic(&[b"cannot stat /proc/sys/", relative, b": ", why.as_bytes()]);

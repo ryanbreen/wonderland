@@ -82,6 +82,43 @@ pub(crate) struct StatFs {
     pub target: [u8; 1024],
 }
 
+impl StatFs {
+    /// The flags of statfs(2) that Linux has too, in its words.
+    pub(crate) fn options(&self) -> String {
+        const WORDS: [(u64, &str); 6] = [
+            (8, "nosuid"),
+            (4, "noexec"),
+            (0x1000_0000, "noatime"),
+            (2, "sync"),
+            (0x40, "async"),
+            (0x40_0000, "nosymfollow"),
+        ];
+        let access = if self.flags & 1 != 0 { "ro" } else { "rw" };
+        let set = WORDS.iter().filter(|(flag, _)| self.flags & flag != 0);
+        let words: Vec<_> = std::iter::once(access).chain(set.map(|(_, word)| *word)).collect();
+        words.join(",")
+    }
+}
+
+/// Reserve the space of a range, and make the file longer where the range goes past its end,
+/// with posix_fallocate(2). A file system that cannot says EINVAL.
+pub fn reserve(file: &std::fs::File, start: u64, len: u64) -> std::io::Result<()> {
+    // SAFETY: the signature follows posix_fallocate(2).
+    unsafe extern "C" {
+        safe fn posix_fallocate(fd: i32, start: i64, len: i64) -> i32;
+    }
+    let range = i64::try_from(start).ok().zip(i64::try_from(len).ok());
+    let Some((start, len)) = range else {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    };
+    match posix_fallocate(std::os::fd::AsRawFd::as_raw_fd(file), start, len) {
+        0 => Ok(()),
+        // intro(2): EINVAL.
+        22 => Err(std::io::ErrorKind::Unsupported.into()),
+        errno => Err(std::io::Error::from_raw_os_error(errno)),
+    }
+}
+
 // mknod(2) and umask(2), checked by node_mode and device_numbers.
 pub(crate) type Mode = u16;
 pub(crate) type Device = u64;

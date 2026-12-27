@@ -159,10 +159,7 @@ fn run(o: Options<'_>, mut logs: Logs) -> io::Result<u8> {
         }
         cmd
     };
-    command
-        .stdin(slave.try_clone()?)
-        .stdout(slave.try_clone()?)
-        .stderr(slave);
+    launch::give_terminal(&mut command, slave, [true; 3])?;
     launch::new_session(&mut command, false);
     launch::controlling_stdout(&mut command);
     for sig in [SIGUSR1, SIGWINCH].into_iter().chain(STOP) {

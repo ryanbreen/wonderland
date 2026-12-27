@@ -30,6 +30,28 @@ mod bsd {
         Ok(out.stdout)
     }
 
+    /// FreeBSD threw the word away about once in 25 times while this process still had the
+    /// terminal open when echo(1) ended.
+    #[test]
+    fn output_of_a_short_program_stays() -> io::Result<()> {
+        for _ in 0..200 {
+            let (mut master, slave) = process::terminal_pair()?;
+            let mut command = Command::new("/bin/echo");
+            command.arg("here");
+            launch::give_terminal(&mut command, slave, [true; 3])?;
+            launch::new_session(&mut command, false);
+            launch::controlling_stdout(&mut command);
+            let mut child = command.spawn()?;
+            drop(command);
+            let mut text = [0; 6];
+            let read = master.read_exact(&mut text);
+            assert!(child.wait()?.success());
+            read?;
+            assert_eq!(&text, b"here\r\n");
+        }
+        Ok(())
+    }
+
     #[test]
     fn modes() -> io::Result<()> {
         let (_, slave) = &process::terminal_pair()?;

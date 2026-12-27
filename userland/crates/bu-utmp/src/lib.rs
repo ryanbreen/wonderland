@@ -23,6 +23,8 @@ pub mod message;
 pub mod session;
 pub const LIVE: &str = "/run/utmp";
 pub const HISTORY: &str = "/var/log/wtmp";
+/// Where `log` finds the history of this system.
+pub const LOG: &str = if cfg!(target_os = "freebsd") { "/var/log/utx.log" } else { HISTORY };
 pub const FAILED: &str = "/var/log/btmp";
 pub const LASTLOG: &str = "/var/log/lastlog";
 pub const RUN_LEVEL: i16 = 1;
@@ -237,6 +239,54 @@ pub fn read(data: &[u8]) -> io::Result<Vec<Record>> {
         .map(|b| Record::decode(b, layout))
         .collect())
 }
+/// Open a log of utmp(5) records. FreeBSD has a form of its own for its log, utx.log, which only
+/// getutxent(3) reads, so the records of a file with that name are written out in this one.
+pub fn log(file: impl AsRef<Path>) -> io::Result<File> {
+    let file = file.as_ref();
+    #[cfg(target_os = "freebsd")]
+    if file.file_name().is_some_and(|name| name.as_bytes().starts_with(b"utx.log")) {
+        use bu_sys::utmpx::{database, unnamed_file, Database};
+        let path = std::ffi::CString::new(file.as_os_str().as_bytes())?;
+        let mut text = Vec::new();
+        for record in written_out(database(Database::Log, Some(&path))?) {
+            text.extend(record.encode(Layout::Wide)?);
+        }
+        let mut out = unnamed_file()?;
+        out.write_all(&text)?;
+        out.rewind()?;
+        return Ok(out);
+    }
+    File::open(file)
+}
+/// The end of a session has no terminal there, but the same mark as its start. A boot and a
+/// shutdown have the names that Linux gives them.
+#[cfg(target_os = "freebsd")]
+fn written_out(rows: Vec<bu_sys::utmpx::Session>) -> Vec<Record> {
+    let mut lines = std::collections::HashMap::new();
+    let record = |row: bu_sys::utmpx::Session| {
+        let (line, user) = match row.kind {
+            BOOT => (b"~".to_vec(), b"reboot".to_vec()),
+            RUN_LEVEL => (b"~".to_vec(), b"shutdown".to_vec()),
+            DEAD => (lines.remove(&row.id).unwrap_or_default(), Vec::new()),
+            USER => {
+                lines.insert(row.id, row.line.clone());
+                (row.line, row.user)
+            }
+            _ => (row.line, row.user),
+        };
+        Record {
+            kind: row.kind,
+            seconds: row.seconds,
+            pid: row.pid,
+            host: row.host,
+            line,
+            user,
+            ..Default::default()
+        }
+    };
+    rows.into_iter().map(record).collect()
+}
+
 pub fn current(file: Option<&OsStr>) -> io::Result<Vec<Record>> {
     if let Some(path) = file {
         return read(&fs::read(path)?);
@@ -426,6 +476,31 @@ mod tests {
         assert!(named(OsStr::new("short"), Ok(vec![7])).unwrap().is_empty());
     }
 
+    /// The log of a FreeBSD system, whose ends of sessions name no terminal.
+    #[cfg(target_os = "freebsd")]
+    #[test]
+    fn an_end_has_the_terminal_of_its_start() {
+        let row = |kind, id: &[u8], line: &[u8], user: &[u8]| bu_sys::utmpx::Session {
+            kind,
+            id: id.to_vec(),
+            line: line.to_vec(),
+            user: user.to_vec(),
+            host: Vec::new(),
+            seconds: 5,
+            pid: 1,
+        };
+        let rows = vec![
+            row(BOOT, b"", b"", b""),
+            row(USER, b"a", b"pts/0", b"ann"),
+            row(USER, b"b", b"ttyv0", b"zoe"),
+            row(DEAD, b"a", b"", b""),
+            row(RUN_LEVEL, b"", b"", b""),
+        ];
+        let lines: Vec<_> = written_out(rows).into_iter().map(|r| (r.line, r.user)).collect();
+        let expected = [("~", "reboot"), ("pts/0", "ann"), ("ttyv0", "zoe"), ("pts/0", ""), ("~", "shutdown")];
+        assert_eq!(lines, expected.map(|(line, user)| (line.into(), user.into())));
+    }
+
     #[test]
     fn a_partial_file_is_read_at_the_width_its_records_have() {
         for layout in [Layout::Compat, Layout::Wide] {
@@ -585,12 +660,21 @@ impl LastLogin {
         }
     }
     /// The record that the system keeps for an account outside the file.
-    pub fn native(uid: u32) -> Self {
+    pub fn native(uid: u32, name: &[u8]) -> Self {
+        #[cfg(target_os = "freebsd")]
+        {
+            use bu_sys::utmpx::{database, Database, Session};
+            static LAST: std::sync::LazyLock<Vec<Session>> =
+                std::sync::LazyLock::new(|| database(Database::LastLogin, None).unwrap_or_default());
+            if let Some(last) = LAST.iter().find(|last| last.user == name) {
+                return Self { seconds: last.seconds, line: last.line.clone(), host: last.host.clone() };
+            }
+        }
         #[cfg(target_os = "macos")]
         if let Some((seconds, line, host)) = bu_sys::utmpx::last_login(uid) {
             return Self { seconds, line, host };
         }
-        let _ = uid;
+        let _ = (uid, name);
         Self::default()
     }
     pub fn load(file: &mut File, uid: u32) -> io::Result<Self> {

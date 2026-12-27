@@ -34,6 +34,10 @@ fn allocate(file: &File, mode: u32, start: u64, len: u64) -> io::Result<()> {
     {
         bu_sys::fallocate(file, mode, start, len)
     }
+    #[cfg(target_os = "freebsd")]
+    if mode == 0 {
+        return bu_sys::reserve(file, start, len);
+    }
     #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
     {
         let _ = (file, mode, start, len);

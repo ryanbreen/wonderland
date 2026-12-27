@@ -372,7 +372,8 @@ Missing goldens, timeouts, and comparison differences fail. The diagnostic
 excerpt is limited to 4,096 characters after comparison.
 
 The supervisor uses the suite's case deadlines, a 1 MiB limit per captured stream, and
-btest's 64 MiB scratch accounting.
+btest's 64 MiB scratch accounting, which is 128 MiB on FreeBSD, where UFS
+gives a file its room in larger pieces.
 Each case starts with default signal actions and an empty signal mask. A
 runner launched by nohup or from a background shell ignores HUP, INT, or
 QUIT, and the case would otherwise inherit that through exec.

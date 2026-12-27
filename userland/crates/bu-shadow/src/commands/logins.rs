@@ -138,7 +138,7 @@ fn logfile(root: &Path, option: Option<&[u8]>, default: &str) -> Result<Option<L
         value.to_path_buf()
     };
     let name = shown(value.as_os_str().as_bytes()).to_string();
-    match fs::File::open(file) {
+    match ut::log(file) {
         Ok(file) if file.metadata().is_ok_and(|m| m.is_dir()) => {
             Err(Log::wrong(&name, io::ErrorKind::IsADirectory.into()))
         }
@@ -500,7 +500,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     let last = history_ok(&["LAST-LOGIN", "LAST-TTY", "LAST-HOSTNAME"]);
     let success = history(
         if last {
-            logfile(root, a.get("wtmp-file"), ut::HISTORY)?
+            logfile(root, a.get("wtmp-file"), ut::LOG)?
         } else {
             None
         },

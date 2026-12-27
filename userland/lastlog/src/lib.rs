@@ -106,7 +106,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 found = true;
                 let r = match file.as_mut() {
                     Some(f) => LastLogin::load(f, *uid)?,
-                    None if root == Path::new("/") => LastLogin::native(*uid),
+                    None if root == Path::new("/") => LastLogin::native(*uid, name),
                     None => LastLogin::default(),
                 };
                 if before.is_some_and(|v| r.seconds > v) || recent.is_some_and(|v| r.seconds < v) {

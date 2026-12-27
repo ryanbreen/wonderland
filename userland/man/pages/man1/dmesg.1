@@ -58,6 +58,13 @@ has nothing else keeps them.
 .PP
 An empty message has its time as others do, and -J has it too. The original prints an
 empty line for it, and leaves it out of -J.
+.SH HOSTS
+On FreeBSD the messages come from the variable kern.msgbuf of sysctl(3). The kernel
+there keeps no time with a message, so none is shown, and \-T, \-\-since, and the other
+options that need one are refused, as \-w is. A message that a program wrote has its priority,
+and one of the kernel's own counts as kern.info. The log cannot be cleared.
+.PP
+macOS gives its log to log(1) alone, so dmesg only reads files there.
 .SH EXAMPLE
 Show the errors and worse of the kernel, with readable times.
 .EX

@@ -59,37 +59,48 @@ pub struct Session {
     pub kind: i16,
     pub seconds: i64,
     pub pid: i32,
+    pub id: Vec<u8>,
     pub line: Vec<u8>,
     pub user: Vec<u8>,
     pub host: Vec<u8>,
 }
 
-pub fn sessions() -> Vec<Session> {
+/// The kind of a record as utmp(5) numbers it on Linux. FreeBSD's number for an end is 7,
+/// and for a shutdown 8, which is a change of the run level on Linux.
+fn kind(row: &Entry) -> Option<i16> {
+    #[cfg(target_os = "freebsd")]
+    return match row.kind {
+        // getutxent(3) discards unused fields. Only user records carry a name
+        // (init entries are ignored).
+        _ if row.user[0] != 0 => Some(7),
+        1 => Some(2),
+        2 => Some(4),
+        3 => Some(3),
+        7 => Some(8),
+        8 => Some(1),
+        _ => None,
+    };
+    #[cfg(target_os = "macos")]
+    Some(row.kind)
+}
+
+/// Read the database that this opens.
+fn read(open: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<Vec<Session>> {
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut result = Vec::new();
     let field = |s: &[u8]| s.split(|b| *b == 0).next().unwrap_or_default().to_vec();
+    open()?;
     // SAFETY: Nothing else here uses the process-wide cursor. Hold the lock through
     // endutxent and copy each field before advancing it.
     unsafe {
-        setutxent();
         while let Some(row) = getutxent().as_ref() {
-            #[cfg(target_os = "freebsd")]
-            // getutxent(3) discards unused fields. Only user records in
-            // the active database carry a name (init entries are ignored).
-            let kind = match row.kind {
-                _ if row.user[0] != 0 => 7,
-                1 => 2,
-                2 => 4,
-                3 => 3,
-                _ => continue,
-            };
-            #[cfg(target_os = "macos")]
-            let kind = row.kind;
+            let Some(kind) = kind(row) else { continue };
             result.push(Session {
                 kind,
                 seconds: row.seconds,
                 pid: row.pid,
+                id: row.id.to_vec(),
                 line: field(&row.line),
                 user: field(&row.user),
                 host: field(&row.host),
@@ -97,5 +108,61 @@ pub fn sessions() -> Vec<Session> {
         }
         endutxent();
     }
-    result
+    Ok(result)
+}
+
+pub fn sessions() -> Vec<Session> {
+    let open = || {
+        // SAFETY: the call takes nothing, and `read` holds the lock on its cursor.
+        unsafe { setutxent() };
+        Ok(())
+    };
+    let mut rows = read(open).unwrap_or_default();
+    // The active database of FreeBSD keeps the end of a session until another one begins.
+    rows.retain(|row| cfg!(target_os = "macos") || row.kind != 8);
+    rows
+}
+
+/// The databases of getutxent(3) that setutxdb(3) opens beside the active one.
+#[cfg(target_os = "freebsd")]
+#[derive(Clone, Copy)]
+pub enum Database {
+    /// The last login of each user.
+    LastLogin = 1,
+    /// Every event, the oldest first.
+    Log = 2,
+}
+
+/// The records of a database: the system's own, or one in this file.
+#[cfg(target_os = "freebsd")]
+pub fn database(which: Database, file: Option<&std::ffi::CStr>) -> std::io::Result<Vec<Session>> {
+    // SAFETY: the signature follows setutxdb(3).
+    unsafe extern "C" {
+        fn setutxdb(which: i32, file: *const std::ffi::c_char) -> i32;
+    }
+    read(|| {
+        let file = file.map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
+        // SAFETY: the name is null or ends with a NUL, and `read` holds the lock.
+        if unsafe { setutxdb(which as i32, file) } < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    })
+}
+
+/// A file in memory that no folder names (memfd_create(2)), closed on exec.
+#[cfg(target_os = "freebsd")]
+pub fn unnamed_file() -> std::io::Result<std::fs::File> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: the signature follows memfd_create(2).
+    unsafe extern "C" {
+        fn memfd_create(name: *const std::ffi::c_char, flags: u32) -> i32;
+    }
+    // SAFETY: the name ends with a NUL. The flag is MFD_CLOEXEC.
+    let fd = unsafe { memfd_create(c"utmp".as_ptr(), 1) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: the call returned this new descriptor, so this is its only owner.
+    Ok(unsafe { std::fs::File::from_raw_fd(fd) })
 }

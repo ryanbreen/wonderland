@@ -3,7 +3,9 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-pub const SCRATCH_LIMIT: u64 = 64 * 1024 * 1024;
+/// The files of a suite, in the room that they take. UFS gives it out 32 KiB at a time, so on
+/// FreeBSD the same files take more.
+pub const SCRATCH_LIMIT: u64 = (if cfg!(target_os = "freebsd") { 128 } else { 64 }) << 20;
 
 pub struct Scratch<'a> {
     pub dir: &'a Path,
@@ -54,7 +56,9 @@ pub fn charge_scratch(root: &Path, remaining: &mut u64) -> io::Result<()> {
         } else if meta.is_file() && (meta.nlink() == 1 || seen.insert((meta.dev(), meta.ino()))) {
             *remaining = remaining
                 .checked_sub(meta.blocks().saturating_mul(512))
-                .ok_or_else(|| io::Error::other("suite scratch exceeds 64 MiB"))?;
+                .ok_or_else(|| {
+                    io::Error::other(format!("suite scratch exceeds {} MiB", SCRATCH_LIMIT >> 20))
+                })?;
         }
     }
     Ok(())

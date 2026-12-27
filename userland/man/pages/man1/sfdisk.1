@@ -317,5 +317,7 @@ Without a DISK, \-\-list, \-\-list\-free, \-\-verify, \-\-show\-geometry, and \-
 disks. When one of several disks can't be opened, the others still follow; the reference stops there
 with \-\-verify and \-\-show\-geometry. Every disk has 255 heads and 63 sectors here, where the reference
 shows what the kernel says of a device.
+.SH HOSTS
+On FreeBSD and macOS the disks cannot be listed, so \-l needs the name of an image file.
 .SH SEE ALSO
 fdisk(1), lsblk(1), partx(8)

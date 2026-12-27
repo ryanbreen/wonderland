@@ -350,6 +350,12 @@ pub fn command(
     Ok(cmd)
 }
 
+/// Give the command the PTY for these standard streams. prepare_child makes it the terminal of
+/// the session.
+fn lend(cmd: &mut Command, slave: File, streams: [bool; 3]) -> io::Result<()> {
+    bu_sys::launch::give_terminal(cmd, slave, streams)
+}
+
 pub fn pair(raw: bool) -> io::Result<(File, File)> {
     let (mut master, mut slave) = (-1, -1);
     // SAFETY: both descriptor slots are live and transfer ownership on success.

@@ -22,3 +22,5 @@ This command has had no outside audit. Outside Breenix, do not install it set\-u
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so sg refuses there with status 1.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).
+.PP
+On FreeBSD only root can use sg, because the newgrp there takes no command.
