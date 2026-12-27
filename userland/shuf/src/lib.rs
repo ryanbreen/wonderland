@@ -432,10 +432,14 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             // With all records there, the draws are those of the original.
             let mut data = Vec::new();
             input.by_ref().take(SMALL + 1).read_to_end(&mut data).map_err(reading)?;
-            if data.len() as u64 <= SMALL {
+            // That was the end then. A terminal would go on after it if it were asked again.
+            let start = io::Cursor::new(data);
+            input = if start.get_ref().len() as u64 <= SMALL {
                 capacity = usize::MAX;
-            }
-            input = Box::new(io::Cursor::new(data).chain(input));
+                Box::new(start)
+            } else {
+                Box::new(start.chain(input))
+            };
         }
         if capacity == usize::MAX {
             let mut data = Vec::new();
@@ -454,6 +458,10 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                     if slot < capacity {
                         kept[slot].clone_from(&record);
                     }
+                }
+                // Only the last one can be without an end.
+                if record.last() != Some(&end) {
+                    break;
                 }
                 record.clear();
             }
