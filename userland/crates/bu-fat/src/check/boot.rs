@@ -408,8 +408,9 @@ impl Check<'_> {
 
     /// Find out how wide the entries of an Atari volume are, where the boot sector fits
     /// both widths: the volume is whole with one of them only. A damaged one is read with
-    /// the width that GEMDOS would take if the other makes more than twice as many faults,
-    /// and enough of them that one small file cannot be the reason.
+    /// the width that GEMDOS would take if the other makes more than twice as many faults.
+    /// Where files are damaged, it takes enough of them that one small file cannot be the
+    /// reason.
     pub fn tell_width(&mut self) -> Result<()> {
         let (usual, wanted) = (self.volume.width, self.set.table);
         let Some(other) = self.volume.other_width.take() else {
@@ -433,9 +434,10 @@ impl Check<'_> {
             faults.min()
         });
         let width = match (with_usual, with_other) {
-            (Some(1..), Some(0)) => other,
-            (Some(0), Some(1..)) => usual,
-            (Some(a), Some(b)) if b > 2 * a + SPARE => usual,
+            (Some((1.., _)), Some((0, _))) => other,
+            (Some((0, _)), Some((1.., _))) => usual,
+            (Some((a, 0)), Some((b, _))) if b > 2 * a => usual,
+            (Some((a, _)), Some((b, _))) if b > 2 * a + SPARE => usual,
             _ => return Err(fail(
                 1,
                 "It is not certain whether the FAT has entries of 12 bits or of 16. Say it with\n\

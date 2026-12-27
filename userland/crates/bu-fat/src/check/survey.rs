@@ -45,6 +45,8 @@ pub struct Survey {
     pub faults: u64,
     /// The clusters that files have too few, by their sizes.
     missing: u64,
+    /// The clusters that no file has. They count as faults too.
+    lost: u64,
     /// A cluster of a directory that the disk does not give out. What it names is not
     /// known.
     pub unread: Option<u32>,
@@ -183,6 +185,7 @@ impl Reader<'_> {
             twice: new(),
             faults: 0,
             missing: 0,
+            lost: 0,
             unread: None,
         };
         let mut seen = Seen {
@@ -240,7 +243,8 @@ impl Reader<'_> {
         // Lost clusters count too, but one for each chain: a file that was
         // deleted leaves one behind in the older table.
         let is_lost = |n: u32| !found.named.has(n) && volume.link(n) == Link::End;
-        found.faults += (2..volume.count + 2).filter(|&n| is_lost(n)).count() as u64;
+        found.lost = (2..volume.count + 2).filter(|&n| is_lost(n)).count() as u64;
+        found.faults += found.lost;
         found
     }
     /// Follow the chain of a file as far as its size goes.
@@ -378,10 +382,10 @@ impl Reader<'_> {
             }
         }
     }
-    /// How much is wrong if the tables have entries of the width in use. Unlike in a
-    /// survey, each cluster counts that no file has, or that one lacks: with the wrong
-    /// width, there are more.
-    pub fn faults(&self) -> u64 {
+    /// How much is wrong if the tables have entries of the width in use, and how much of that
+    /// is wrong with files. Unlike in a survey, each cluster counts that no file has, or that
+    /// one lacks: with the wrong width, there are more.
+    pub fn faults(&self) -> (u64, u64) {
         let found = self.survey();
         let is_odd = |n: u32| {
             !found.named.has(n)
@@ -389,7 +393,8 @@ impl Reader<'_> {
         };
         let has_begin = self.volume.link(1) == Link::End;
         let odd = (2..self.volume.count + 2).filter(|&n| is_odd(n)).count();
-        found.faults + found.missing + odd as u64 + u64::from(!has_begin)
+        let all = found.faults + found.missing + odd as u64 + u64::from(!has_begin);
+        (all, found.faults - found.lost + found.missing)
     }
 }
 
