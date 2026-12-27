@@ -120,7 +120,7 @@ e2image	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	6	https://www.kernel.org/pub/lin
 e2label	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	11	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 e2undo	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	4	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 echo	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-ed	GNU ed	1.21.1	ed 1.21.1-1	64	https://ftp.gnu.org/gnu/ed/	unknown	1	none	1.21.1	ed 1.21.1-1	same
+ed	GNU ed	1.21.1	ed 1.21.1-1	68	https://ftp.gnu.org/gnu/ed/	unknown	1	none	1.21.1	ed 1.21.1-1	same
 egrep	GNU Grep	3.11	grep 3.11-4+b1	3	https://ftp.gnu.org/gnu/grep/	unknown	0	none	3.11	grep 3.11-4+b1	same
 elfedit	GNU Binutils	2.44	binutils 2.44-3	8	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 enosys	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	26	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
@@ -279,7 +279,7 @@ lsns	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	24	https://www.kernel.org/pub
 lsof	lsof	4.99.4	lsof 4.99.4+dfsg-2	17	https://github.com/lsof-org/lsof/releases	unknown	0	none	4.99.4	lsof 4.99.4+dfsg-2	same
 lspci	pciutils	3.13.0	pciutils 1:3.13.0-2	70	https://www.kernel.org/pub/software/utils/pciutils/	unknown	0	none	3.13.0	pciutils 1:3.13.0-2	same
 lsusb	usbutils	018	usbutils 1:018-2	9	https://www.kernel.org/pub/linux/utils/usb/usbutils/	unknown	0	none	018	usbutils 1:018-2	same
-lzcat	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	8	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
+lzcat	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	9	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 lzcmp	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	13	https://github.com/tukaani-project/xz/releases	5.8.1	0	freebsd 3 (unknown)	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 lzdiff	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	13	https://github.com/tukaani-project/xz/releases	5.8.1	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 lzegrep	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	12	https://github.com/tukaani-project/xz/releases	5.8.1	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
@@ -587,7 +587,7 @@ write	util-linux	2.38.1	bsdextrautils 2.38.1-5+deb12u4	5	https://www.kernel.org/
 x86_64	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	47	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	x86_64 7 (util-linux 2.41.5-0+deb13u1)	2.41.5	util-linux 2.41.5-0+deb13u1	same
 xargs	GNU Findutils	4.10.0	findutils 4.10.0-3	49	https://ftp.gnu.org/gnu/findutils/	unknown	0	none	4.10.0	findutils 4.10.0-3	same
 xxd	Vim	9.1.1230	xxd 2:9.1.1230-2+deb13u2	38	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	xxd 2:9.1.1230-2+deb13u2	same
-xz	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	150	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
+xz	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	152	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 xzcat	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	5	https://github.com/tukaani-project/xz/releases	unknown	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 xzcmp	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	23	https://github.com/tukaani-project/xz/releases	5.8.1	0	freebsd 6 (unknown)	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 xzdec	XZ Utils	5.8.1	xzdec 5.8.1-1+deb13u2	32	https://github.com/tukaani-project/xz/releases	5.8.1	0	none	5.8.1	xzdec 5.8.1-1+deb13u2	same
