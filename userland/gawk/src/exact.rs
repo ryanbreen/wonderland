@@ -542,6 +542,20 @@ impl Exact {
     }
 }
 
+/// A long number times one of 64 bits, as in a factorial.
+fn by_limb(long: &[u64], m: u64) -> Natural {
+    let mut product = Vec::with_capacity(long.len() + 1);
+    let mut carry = 0;
+    product.extend(long.iter().map(|&x| {
+        // The largest product leaves room for a carry of 64 bits.
+        let limb = (u128::from(x) * u128::from(m)).wrapping_add(carry);
+        carry = limb >> 64;
+        limb as u64
+    }));
+    product.push(carry as u64);
+    Natural::new(product)
+}
+
 /// X M Y if it is a whole number. Y is not zero for a division.
 fn whole_math(m: Math, x: (bool, &Natural), y: (bool, &Natural)) -> Option<Exact> {
     let ((negative, a), (below, b)) = (x, y);
@@ -558,7 +572,10 @@ fn whole_math(m: Math, x: (bool, &Natural), y: (bool, &Natural)) -> Option<Exact
         }
         Math::Mul if a.is_zero() || b.is_zero() => 0.into(),
         Math::Mul if a.bits() + b.bits() > LONGEST + 1 => Float(Float::infinity(sign)),
-        Math::Mul => new(sign, a.mul(b)),
+        Math::Mul => match (a.limbs(), b.limbs()) {
+            (long, &[m]) | (&[m], long) => new(sign, by_limb(long, m)),
+            _ => new(sign, a.mul(b)),
+        },
         Math::Div => {
             let (q, rest) = a.div_rem(b);
             if !rest.is_zero() {

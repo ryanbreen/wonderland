@@ -75,45 +75,77 @@ fn local(name: Option<String>) -> Zone {
     Zone::load(name.as_deref()).unwrap_or_else(|_| Zone::utc())
 }
 
+/// The days from 1970 to the first of a month of the Gregorian calendar, whose year starts in March.
+fn first_day(year: i64, month: i64) -> i64 {
+    let (year, month) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let leaps = year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400);
+    year * 365 + leaps + (month * 153 + 2) / 5 - 719_468
+}
+
+/// Take a number of a time from the front of S. What does not fit wraps, as in scanf().
+fn taken(s: &mut &[u8]) -> Option<i64> {
+    *s = s.trim_ascii_start();
+    let (sign, digits) = match s.first()? {
+        b'-' => (-1, &s[1..]),
+        b'+' => (1, &s[1..]),
+        _ => (1, *s),
+    };
+    let len = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+    let (number, rest) = digits.split_at(len);
+    *s = rest;
+    let add = |n: i64, b: &u8| {
+        n.saturating_mul(10)
+            .saturating_add(sign * i64::from(b - b'0'))
+    };
+    (len > 0).then(|| number.iter().fold(0, add))
+}
+
 // Normalize overflowing months, days and times before applying the local
 // zone. Relative days are calendar days even across a daylight saving change.
 // A seventh number says whether the clock was in daylight saving time.
-fn mktime(s: &str, zone: &Zone, utc: bool, near: &mut i64) -> Option<i64> {
-    let mut parts = s.split_whitespace();
-    let mut next = || parts.next()?.parse::<i32>().ok().map(i64::from);
-    let y = next()?;
+fn mktime(mut s: &[u8], zone: &Zone, utc: bool, near: &mut i64) -> Option<i64> {
+    let y = taken(&mut s)?;
+    let mut next = || taken(&mut s).map(|n| i64::from(n as i32));
     let month = next()? - 1;
     let days = next()? - 1;
     let clock = next()? * 3600 + next()? * 60 + next()?;
     let dst = next().filter(|&n| n >= 0).map(|n| n > 0);
-    let year = y + month.div_euclid(12);
-    let month = month.rem_euclid(12) + 1;
-    let day = days + clock.div_euclid(86400);
-    let sec = clock.rem_euclid(86400);
-    let stamp = format!(
-        "{day} days {year:04}-{month:02}-01 {:02}:{:02}:{:02}",
-        sec / 3600,
-        sec / 60 % 60,
-        sec % 60
-    );
-    let wall = Zone::utc().parse(&stamp, Timestamp::new(0, 0).ok()?).ok()?;
+    // The C library counts years from 1900, in 32 bits.
+    let fits = |y: &i64| i32::try_from(y.saturating_sub(1900)).is_ok();
+    let y = Some(y).filter(fits)?;
+    let year = Some(y + month.div_euclid(12)).filter(fits)?;
+    let wall = (first_day(year, month.rem_euclid(12) + 1) + days) * 86400 + clock;
     let mut other = *near;
-    let time = zone.told(wall.seconds(), dst, near).ok()?;
+    let time = zone.told(wall, dst, near).ok()?;
     // A zone that never had daylight saving time gets an hour of it, except UTC by its own name.
-    let none = dst == Some(true)
-        && !utc
-        && zone.told(wall.seconds(), Some(false), &mut other).ok() == Some(time);
+    let none =
+        dst == Some(true) && !utc && zone.told(wall, Some(false), &mut other).ok() == Some(time);
     Some(if none { time - 3600 } else { time })
 }
 
 impl Vm {
-    fn zone(&self, utc: bool) -> Zone {
-        if utc {
-            // The C library calls it GMT.
-            return local(Some("GMT0".into()));
+    /// The zone of a time. It is read again when TZ has changed.
+    fn zone(&self, utc: bool) -> Rc<Zone> {
+        // The C library calls it GMT.
+        let name = if utc {
+            Some(b"GMT0".to_vec())
+        } else {
+            self.streams.environ.get(b"TZ")
+        };
+        let mut kept = self.zones[usize::from(utc)].borrow_mut();
+        match &*kept {
+            Some((known, zone)) if *known == name => zone.clone(),
+            _ => {
+                let text = name.clone().and_then(|name| String::from_utf8(name).ok());
+                let zone = Rc::new(local(text));
+                *kept = Some((name, zone.clone()));
+                zone
+            }
         }
-        let name = self.streams.environ.get(b"TZ");
-        local(name.and_then(|name| String::from_utf8(name).ok()))
     }
     pub(super) fn split(&mut self, by: Separator, content: bool, keep: bool) -> Res<usize> {
         let separators_in = keep.then(|| self.pop_array());
@@ -795,7 +827,7 @@ impl Vm {
                 if self.lint {
                     self.date(&text)?;
                 }
-                let time = mktime(&text, &zone, utc, &mut near);
+                let time = mktime(text.as_bytes(), &zone, utc, &mut near);
                 if !utc {
                     self.offset.set(near);
                 }
