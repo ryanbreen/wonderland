@@ -102,6 +102,7 @@ impl Shell {
             self.saved.push(Saved {
                 fd: number,
                 copy: None,
+                traced: false,
             });
         }
         Ok(true)
@@ -204,7 +205,11 @@ impl Shell {
                 let from = file.into_raw_fd();
                 // The file can open on the very number it is meant for.
                 let done = if from == fd {
-                    self.saved.push(Saved { fd, copy: None });
+                    self.saved.push(Saved {
+                        fd,
+                        copy: None,
+                        traced: false,
+                    });
                     sys::replace(from, fd)
                 } else {
                     let done = self.save(fd).and_then(|()| sys::replace(from, fd));
@@ -557,7 +562,11 @@ impl Shell {
             Ok(_) => Some(copy(fd)?),
             Err(_) => None,
         };
-        self.saved.push(Saved { fd, copy });
+        self.saved.push(Saved {
+            fd,
+            copy,
+            traced: false,
+        });
         Ok(())
     }
 

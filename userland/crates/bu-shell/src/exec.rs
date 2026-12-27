@@ -816,12 +816,12 @@ impl Shell {
             .and_then(|()| sys::replace(writer.as_raw_fd(), 1));
         drop(writer);
         if ready.is_err() {
-            self.restore(scope);
+            self.restore_apart(scope);
             return Ok(None);
         }
         let opened = self.redirect(redirects);
         if !matches!(opened, Ok(true)) {
-            self.restore(scope);
+            self.restore_apart(scope);
             opened?;
             self.end_capture(FAILURE.into());
             return Ok(Some(Vec::new()));
@@ -829,7 +829,7 @@ impl Shell {
         let pid = match self.start(&fields, &path, defaults) {
             Ok(pid) => Ok(pid),
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                self.restore(scope);
+                self.restore_apart(scope);
                 return Err(self.cannot_fork(&error));
             }
             // The copy has the files that are open now, because opening one again
@@ -839,7 +839,7 @@ impl Shell {
                 shell.execute(&fields, Found::Path(path))
             }),
         };
-        self.restore(scope);
+        self.restore_apart(scope);
         let pid = pid?;
         // In bash, a program with redirections has a process in that of the subshell,
         // which does not say how it died.
@@ -1047,7 +1047,11 @@ impl Shell {
             }
             Err(error) => Err(error),
         };
-        self.restore(scope);
+        if let Kind::Subshell(_) = command.kind {
+            self.restore_apart(scope);
+        } else {
+            self.restore(scope);
+        }
         result
     }
 
@@ -1527,7 +1531,11 @@ impl Shell {
         let plain = redirects.iter().all(Redirect::is_plain);
         let outer = (!plain).then(|| (self.variables.clone(), self.getopts.clone()));
         let result = self.redirect(redirects);
-        self.restore(scope);
+        if let Ok(true) = result {
+            self.restore(scope);
+        } else {
+            self.restore_apart(scope);
+        }
         if let Some(outer) = outer {
             (self.variables, self.getopts) = outer;
         }
@@ -1575,9 +1583,17 @@ impl Shell {
             let name: &[u8] = if self.behind { b"bg" } else { b"fg" };
             words.insert(0, name.to_vec());
         }
+        // Those of `command prog` are the program's.
+        let apart = !redirects.is_empty()
+            && builtins::command_starts(&words, self)
+            && !self.functions.contains_key(&words[0]);
         let result = self.run_words(words, &simple.assignments, redirects, Lookup::All, tail);
         self.last_word = last.unwrap_or_default();
-        self.restore(scope);
+        if apart {
+            self.restore_apart(scope);
+        } else {
+            self.restore(scope);
+        }
         self.compounds.truncate(compounds);
         result
     }
@@ -2424,19 +2440,19 @@ impl Shell {
             if let Some(defaults) = direct.then(|| self.traps.defaults()).flatten() {
                 let opened = self.redirect(redirects);
                 if !matches!(opened, Ok(true)) {
-                    self.restore(scope);
+                    self.restore_apart(scope);
                     self.status = FAILURE.into();
                     return opened.map(|_| ());
                 }
                 match self.start(words, path, defaults) {
                     Ok(pid) => {
-                        self.restore(scope);
+                        self.restore_apart(scope);
                         let mut job = self.new_job(self.text.clone());
                         job.join(pid);
                         return self.finish_foreground(job).map(|_| ());
                     }
                     Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                        self.restore(scope);
+                        self.restore_apart(scope);
                         return Err(self.cannot_fork(&error));
                     }
                     // A copy of the shell says why, or runs the commands of the file.
@@ -2450,7 +2466,7 @@ impl Shell {
             let mut job = self.new_job(self.text.clone());
             let result = self.spawn(Some((&mut job, true)));
             if !matches!(result, Ok(Fork::Child)) {
-                self.restore(scope);
+                self.restore_apart(scope);
             }
             if result.is_err() {
                 self.take_terminal(&mut job);

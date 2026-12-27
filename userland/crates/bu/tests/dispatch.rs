@@ -205,9 +205,16 @@ fn installed_names_match_list_and_preserve_existing_files() {
             .status()
             .unwrap()
             .success());
-        let mut restricted = Command::new(dir.join("rbash"));
-        let restricted = restricted.args(["-c", "cd /"]).output().unwrap();
-        assert_eq!(restricted.status.code(), Some(1), "{restricted:?}");
+        // The link says that it is restricted, and not the name that a program gives it.
+        for name in ["rbash", "bash", "-bash"] {
+            let mut restricted = Command::new(dir.join("rbash"));
+            let restricted = restricted
+                .arg0(name)
+                .args(["--noprofile", "-c", "echo $0; cd /"]);
+            let restricted = restricted.output().unwrap();
+            assert_eq!(restricted.status.code(), Some(1), "{restricted:?}");
+            assert_eq!(restricted.stdout, format!("{name}\n").as_bytes());
+        }
         assert_eq!(
             Command::new(dir.join("false")).status().unwrap().code(),
             Some(1)

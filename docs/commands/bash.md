@@ -116,7 +116,7 @@ The shell sets `BASH`, `BASHOPTS`, `BASHPID`, `BASH_ALIASES`, `BASH_ARGC`, `BASH
   The number of arguments of each function call and each file of `source`, the innermost first, and all of the arguments, the last one first. The calls are there only while `extdebug` is on. The parameters of the script are the last ones, as they are when a command outside every function first uses one of the two, or turns `extdebug` on.
 
 - **`BASH_XTRACEFD`**\
-  The number of an open file for the trace of `set -x`, in place of the standard error. Another number leaves the file before it open, and the end of the variable closes the file. When a redirection closes it, the trace goes to the standard error again.
+  The number of an open file for the trace of `set -x`, in place of the standard error. Another number leaves the file before it open, and the end of the variable closes the file. When a redirection closes it, the trace goes to the standard error again. One of a program or of a list in ( ) closes it only for that.
 
 - **`GLOBIGNORE`**\
   Patterns, with colons between them, for names that no pathname pattern finds. A new value also turns on `dotglob`, and without the variable that is off. A value from the environment does not count.

@@ -260,6 +260,8 @@ fn catalog_entry(text: &[u8]) -> Bytes {
 pub struct Saved {
     pub fd: i32,
     pub copy: Option<i32>,
+    /// Whether the trace went there when a redirection closed it.
+    pub traced: bool,
 }
 
 pub struct Shell {
@@ -1193,11 +1195,23 @@ impl Shell {
     }
 
     /// Trace to standard error again when a redirection closed the descriptor of the trace,
-    /// also after that redirection has ended.
+    /// also after that redirection has ended. `restore_apart` takes this back.
     pub fn lose_trace(&mut self, closed: i32) {
         if self.trace_file == Some(closed) {
             self.trace_file = None;
+            if let Some(saved) = self.saved.last_mut() {
+                saved.traced = true;
+            }
         }
+    }
+
+    /// Undo the redirections made since `scope` for a process of its own. In bash they were
+    /// never those of the shell, so its trace goes where it went, also if they closed that.
+    pub fn restore_apart(&mut self, scope: usize) {
+        let mut own = self.saved.iter().skip(scope);
+        let traced = own.find(|saved| saved.traced).map(|saved| saved.fd);
+        self.restore(scope);
+        self.trace_file = traced.or(self.trace_file);
     }
 
     /// Write to the standard error that the command itself does not have, if

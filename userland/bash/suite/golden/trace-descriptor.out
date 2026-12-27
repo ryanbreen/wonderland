@@ -59,3 +59,43 @@ on
 
 + : in
 = 0
+bash: line 1: none: No such file or directory
+bash: line 1: no-such: command not found
++ : in
+bash: line 1: none: No such file or directory
++ cat
++ cat
++ no-such
++ command cat
+++ cat
++ x=
++ : after
++ set +x
+= 0
++ : after
++ set +x
+= 0
++ : after
+= 0
++ : out
++ set +x
+bash: line 1: 7: Bad file descriptor
++ : in
+= 0
++ : out
++ set +x
+bash: line 1: 7: Bad file descriptor
++ : in
+= 0
++ : out
++ set +x
+bash: line 1: 7: Bad file descriptor
++ : in
+= 0
++ : out
++ set +x
+bash: line 1: 7: Bad file descriptor
++ BASH_XTRACEFD=7
++ eval ': in'
+++ : in
+= 0

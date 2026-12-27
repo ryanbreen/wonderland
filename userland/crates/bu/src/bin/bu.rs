@@ -133,11 +133,16 @@ fn main() -> ExitCode {
             _ => name = command,
         }
     }
+    let restricted = name == OsStr::from_bytes(RESTRICTED);
     let Some((_, _, entry)) = find(name) else {
         let _ =
             io::stderr().write_all(&[b"bu: unknown command: ", name.as_bytes(), b"\n"].concat());
         return ExitCode::from(127);
     };
+    if restricted {
+        // A link has this name, whatever name the program that started it gave.
+        argv.insert(1, "--restricted".into());
+    }
     entry(argv.into_iter())
 }
 

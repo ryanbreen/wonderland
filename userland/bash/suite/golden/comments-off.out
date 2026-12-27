@@ -19,4 +19,6 @@ exit
 -o: on
 --noediting -o: off
 -o vi -o: off
+-o vi +o vi -o: off
++o vi -o: on
 -c set\ -o: off

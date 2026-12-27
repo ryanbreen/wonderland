@@ -18,6 +18,6 @@ kill -USR1 $$
 PROMPT_COMMAND='echo prompt # five'
 exit
 E
-for o in -o '--noediting -o' '-o vi -o' '-c set\ -o'; do
+for o in -o '--noediting -o' '-o vi -o' '-o vi +o vi -o' '+o vi -o' '-c set\ -o'; do
   eval "bash $o" | while read -r name on; do [[ $name == emacs ]] && echo "$o: $on"; done
 done
