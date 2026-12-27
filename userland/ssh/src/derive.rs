@@ -39,15 +39,12 @@ fn program(path: &[PathBuf]) -> Result<PathBuf, String> {
             continue;
         }
         // It can be a link to a file elsewhere.
-        let whole = [
-            fs::canonicalize(folder).map(|own| own.join(NAME)),
-            fs::canonicalize(&file),
-        ];
-        if whole
-            .iter()
-            .all(|one| one.as_ref().is_ok_and(|one| safe(one)))
-        {
-            return Ok(file);
+        let folder = fs::canonicalize(folder).map(|own| own.join(NAME));
+        if let (Ok(link), Ok(whole)) = (folder, fs::canonicalize(&file)) {
+            if safe(&link) && safe(&whole) {
+                // By this path, no link that others can change leads elsewhere later.
+                return Ok(whole);
+            }
         }
         open.get_or_insert(file);
     }
@@ -178,6 +175,9 @@ fn only_a_program_that_nobody_else_can_change() {
     let own = Ok(good.join(NAME));
     assert_eq!(find(&[&good]), own);
     assert_eq!(find(&[&open, &linked, &good]), own);
+    let by_link = base.join("link");
+    std::os::unix::fs::symlink(&good, &by_link).unwrap();
+    assert_eq!(find(&[&by_link]), own);
     let refused = |path: &[&PathBuf]| find(path).unwrap_err();
     assert!(refused(&[&open]).contains("others can change"));
     assert!(refused(&[&linked]).contains("others can change"));

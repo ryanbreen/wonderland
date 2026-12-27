@@ -6,6 +6,7 @@
 //! channels (RFC 4254 section 5), and the master hands them on with other numbers of channels. The
 //! rest are requests to the master itself, in the form of a global request (section 4).
 use crate::{
+    forward::Terms,
     log::{self, Level},
     options::{Exit, Plan},
     place::{Forward, Place, Way},
@@ -469,8 +470,14 @@ pub fn join(plan: &Plan) -> std::result::Result<Joined, Exit> {
             return Err(Exit(255));
         }
     } else if settings.word("sessiontype") != b"none" {
-        match pipe.ask("session", &[]).map_err(lost)? {
-            Ok(answer) => pipe.agent = answer.first() == Some(&1),
+        // A master that did not get the known key of the host is good enough only for one that
+        // does not mind.
+        let loose = settings.word("stricthostkeychecking") == b"false";
+        match pipe.ask("session", &[loose.into()]).map_err(lost)? {
+            // The agent is the one of the master, and whether it is wanted is up to this process.
+            Ok(answer) => {
+                pipe.agent = answer.first() == Some(&1) && settings.word("forwardagent") != b"no"
+            }
             Err(why) => {
                 log::error(&format!("Master refused session request: {why}"));
                 return Ok(Joined::Alone);
@@ -478,8 +485,12 @@ pub fn join(plan: &Plan) -> std::result::Result<Joined, Exit> {
         }
     }
     for one in &settings.forwards {
-        if let (_, Some(port)) = forward(&mut pipe, one)? {
-            log::info(&allocated(one.to.as_ref(), port));
+        match forward(plan, &mut pipe, one)? {
+            (true, Some(port)) => log::info(&allocated(one.to.as_ref(), port)),
+            (true, None) => {}
+            // As in the original, a connection of its own shows whether that can do it, and what
+            // ExitOnForwardFailure makes of it.
+            (false, _) => return Ok(Joined::Alone),
         }
     }
     Ok(Joined::Road(pipe))
@@ -497,8 +508,14 @@ pub fn allocated(to: Option<&Place>, port: u32) -> String {
 }
 /// Have the master forward something. The answer is whether it does, after an error is said here,
 /// and the port, if the server chose it.
-fn forward(pipe: &mut Pipe, one: &Forward) -> std::result::Result<(bool, Option<u32>), Exit> {
-    match pipe.ask("forward", &packed(one)).map_err(lost)? {
+fn forward(
+    plan: &Plan,
+    pipe: &mut Pipe,
+    one: &Forward,
+) -> std::result::Result<(bool, Option<u32>), Exit> {
+    let mut more = packed(one);
+    Terms::of(&plan.settings, one).pack(&mut more);
+    match pipe.ask("forward", &more).map_err(lost)? {
         Ok(answer) => Ok((true, Fields(&answer).number().ok())),
         Err(why) => {
             log::error(&match why == DENIED {
@@ -511,7 +528,7 @@ fn forward(pipe: &mut Pipe, one: &Forward) -> std::result::Result<(bool, Option<
     }
 }
 /// What is to be forwarded, as a request has it.
-fn packed(one: &Forward) -> Vec<u8> {
+pub fn packed(one: &Forward) -> Vec<u8> {
     let mut out = vec![match one.way {
         Way::Local => 0,
         Way::Remote => 1,
@@ -601,7 +618,7 @@ pub fn order(plan: &Plan, order: &str) -> std::result::Result<u8, Exit> {
         "check" => log::info(&format!("Master running (pid={pid})")),
         "forward" => {
             for one in &settings.forwards {
-                let (done, port) = forward(&mut pipe, one)?;
+                let (done, port) = forward(plan, &mut pipe, one)?;
                 if !done {
                     return Err(Exit(255));
                 }

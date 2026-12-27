@@ -1,6 +1,6 @@
 //! One channel: what is at this end of it, and how much can go each way now.
 use crate::{
-    forward::{writable, Caller, Dial},
+    forward::{writable, Caller, Dial, Terms},
     place::Place,
 };
 use bu_ssh::wire::Put;
@@ -159,6 +159,8 @@ pub struct Channel {
     /// Where the connection goes, and who made one here that has yet to say so.
     pub to: Option<Place>,
     pub caller: Option<Caller>,
+    /// What a program of the far side that says so can reach.
+    pub terms: Option<Terms>,
     /// Whether the far side knows that the channel is open.
     pub answered: bool,
     /// Whether the far side sends no more, and whether it closed the channel.
@@ -192,6 +194,7 @@ impl Channel {
             answer: Vec::new(),
             to: None,
             caller: None,
+            terms: None,
             answered: false,
             ended: false,
             left_alone: false,

@@ -9,7 +9,7 @@ use crate::{
     config::shell,
     escape::{self, Escape, Step},
     forward::{
-        self, dial, listen, socks, wanted, Caller, Ear, Reached, Socks, FROM_TCP, FROM_UNIX,
+        self, dial, listen, socks, wanted, Caller, Ear, Reached, Socks, Terms, FROM_TCP, FROM_UNIX,
         TO_AGENT,
     },
     keywords::key_of,
@@ -111,6 +111,7 @@ struct Far {
     name: Vec<u8>,
     port: u32,
     up: bool,
+    terms: Terms,
     /// Which of the processes that share the connection wants to know.
     share: Option<u32>,
 }
@@ -168,6 +169,9 @@ pub struct Client<'a> {
     /// Those of other processes that share the connection have such numbers too.
     relays: BTreeMap<u32, Relay>,
     shares: BTreeMap<u32, Share>,
+    /// The number of the next one. None comes back, because an answer of the server can be for one
+    /// that is gone.
+    next: u32,
     door: Option<Door>,
     /// How long the connection stays without any channel, and since when it has none.
     unused: Option<Duration>,
@@ -193,6 +197,8 @@ pub struct Client<'a> {
     broken: bool,
     /// How many signals came before.
     seen: [u32; 5],
+    /// What the signals did before they were counted.
+    before: Vec<(i32, Sigaction)>,
     pulse: Pulse,
     /// How long all channels together may be silent.
     limit: Option<Duration>,
@@ -209,6 +215,16 @@ fn seconds(number: u32) -> Option<Duration> {
 /// Write for the user, past the log.
 fn tell(text: &str) {
     let _ = io::stderr().lock().write_all(text.as_bytes());
+}
+/// Let go of the standard streams: whoever waits for the end of the output is not to wait for a
+/// process in the background. As in the original, -v shows what that one does too.
+fn let_go() -> io::Result<()> {
+    let null = File::options().read(true).write(true).open("/dev/null")?;
+    let debug = log::shows(Level::Debug) && log::is_shown();
+    for fd in 0..if debug { 2 } else { 3 } {
+        bu_sys::launch::redirect(&null, fd)?;
+    }
+    Ok(())
 }
 fn error_text(error: &io::Error) -> String {
     bu_diag::file_error(error).to_string()
@@ -260,6 +276,7 @@ impl<'a> Client<'a> {
             ears: BTreeMap::new(),
             relays: BTreeMap::new(),
             shares: BTreeMap::new(),
+            next: 0,
             door: None,
             unused: None,
             idle: None,
@@ -278,6 +295,7 @@ impl<'a> Client<'a> {
             told: false,
             broken: false,
             seen: count(),
+            before: Vec::new(),
             pulse: Pulse::new(
                 settings.number("serveraliveinterval"),
                 settings.number("serveralivecountmax"),
@@ -316,7 +334,13 @@ impl<'a> Client<'a> {
                 drop(self);
                 return Self::shared(plan, pipe);
             }
-            Err(Stop::Alone) => return None,
+            Err(Stop::Alone) => {
+                // The user can end the login that follows.
+                for (signal, before) in &self.before {
+                    let _ = sigaction(*signal, Some(before), None);
+                }
+                return None;
+            }
             Err(stop) => stop,
             Ok(never) => match never {},
         };
@@ -337,6 +361,7 @@ impl<'a> Client<'a> {
             sigaction(signal, None, Some(&mut before))?;
             if before.handler != SIG_IGN {
                 sigaction(signal, Some(&Sigaction::counted()), None)?;
+                self.before.push((signal, before));
             }
         }
         sigaction(SIGWINCH, Some(&Sigaction::counted()), None)?;
@@ -361,18 +386,28 @@ impl<'a> Client<'a> {
             Stop::Exit(status)
         })?;
         let stays = self.door.is_some() && settings.word("controlpersist") != b"no";
+        // With a session, its output still comes from the process that goes on.
+        let silent =
+            stays || self.plan.straight.is_none() && settings.word("sessiontype") == b"none";
         if stays || forks {
-            let strict = settings.yes("exitonforwardfailure");
-            while strict && !self.wanted.is_empty() {
+            // What becomes of -R is for the user, whom a process without streams cannot reach.
+            let waits = silent || settings.yes("exitonforwardfailure");
+            while waits && !self.wanted.is_empty() {
                 self.turn()?;
             }
             self.line.flush()?;
+        }
+        if stays && self.plan.straight.is_some() && !self.trusted.sure {
+            return Err(Stop::Exit(255));
         }
         if stays {
             self.stay()?;
         } else if forks {
             if self.fork()? {
                 return Err(Stop::Parent);
+            }
+            if silent {
+                let_go()?;
             }
         }
         if !stays {
@@ -542,7 +577,7 @@ impl<'a> Client<'a> {
         let all = &settings.forwards;
         let (far, near): (Vec<_>, Vec<_>) = all.iter().partition(|one| one.way == Way::Remote);
         for one in near {
-            if !self.listen(one) {
+            if !self.listen(one, Terms::of(settings, one)) {
                 log::error("Could not request local forwarding.");
                 if strict {
                     self.typed = false;
@@ -551,12 +586,12 @@ impl<'a> Client<'a> {
             }
         }
         for one in far {
-            self.ask_far(one)?;
+            self.ask_far(one, Terms::of(settings, one))?;
         }
         Ok(())
     }
-    fn listen(&mut self, one: &Forward) -> bool {
-        let ears = listen(self.plan, &one.from, one.to.as_ref());
+    fn listen(&mut self, one: &Forward, terms: Terms) -> bool {
+        let ears = listen(self.plan, one, &terms);
         let any = !ears.is_empty();
         for ear in ears {
             let own = self.free();
@@ -565,7 +600,7 @@ impl<'a> Client<'a> {
         any
     }
     /// Ask the server to listen.
-    fn ask_far(&mut self, one: &Forward) -> Result<()> {
+    fn ask_far(&mut self, one: &Forward, terms: Terms) -> Result<()> {
         let mut message = vec![GLOBAL];
         let (name, port) = far_name(&one.from);
         let kind = match one.from {
@@ -586,6 +621,7 @@ impl<'a> Client<'a> {
             name,
             port,
             up: false,
+            terms,
             share: None,
         });
         Ok(())
@@ -1108,6 +1144,7 @@ impl<'a> Client<'a> {
                         greeted: false,
                     };
                     channel.answered = true;
+                    channel.terms = Some(far.terms.clone());
                     let own = self.free();
                     self.channels.insert(own, channel);
                     return self.opened(own);
@@ -1251,7 +1288,11 @@ impl<'a> Client<'a> {
                 return self.ask_open(own, kind, &more);
             }
             channel.name = format!("forwarded-tcpip to {}", said(&to));
-            if !allowed(self.plan, &to) {
+            if !channel
+                .terms
+                .as_ref()
+                .is_some_and(|terms| terms.allows(&to))
+            {
                 log::debug(&format!(
                     "PermitRemoteOpen does not let the server reach {}",
                     said(&to)
@@ -1844,12 +1885,13 @@ impl<'a> Client<'a> {
                     log::write(&format!("Bad {name} forwarding specification."));
                     return Ok(());
                 };
+                let terms = Terms::of(&self.plan.settings, &one);
                 let done = match way {
                     Way::Remote => {
-                        self.ask_far(&one)?;
+                        self.ask_far(&one, terms)?;
                         true
                     }
-                    _ => self.listen(&one),
+                    _ => self.listen(&one, terms),
                 };
                 log::write(match done {
                     true => "Forwarding port.",
@@ -1924,21 +1966,4 @@ fn said(place: &Place) -> String {
             format!("{} port {port}", shown(host.as_deref().unwrap_or_default()))
         }
     }
-}
-/// Whether PermitRemoteOpen lets a program of the far side go to a place.
-fn allowed(plan: &Plan, to: &Place) -> bool {
-    let Place::Port(Some(host), port) = to else {
-        return false;
-    };
-    let all = plan.settings.all("permitremoteopen");
-    let fits = |one: &Vec<u8>| {
-        let at = one.iter().rposition(|b| *b == b':');
-        let Some(at) = at else { return one == b"any" };
-        let own = one[..at].strip_prefix(b"[");
-        let own = own.and_then(|own| own.strip_suffix(b"]"));
-        let (own, number) = (own.unwrap_or(&one[..at]), &one[at + 1..]);
-        (own == b"*" || own.eq_ignore_ascii_case(host))
-            && (number == b"*" || number == port.to_string().as_bytes())
-    };
-    all.is_empty() || all.iter().any(fits)
 }

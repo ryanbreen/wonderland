@@ -142,7 +142,7 @@ class Lab:
         one writes to: that is a file."""
         env = {"PATH": os.environ["PATH"], "HOME": "/root", "USER": "root", **more.pop("env", {})}
         with open(HOME / "out", "w+b") as out, open(HOME / "err", "w+b") as err:
-            done = subprocess.run(self.words(words), stdout=out, stderr=err, env=env, start_new_session=True, timeout=30, **{"input": b"", **more})
+            done = subprocess.run(self.words(words), stdout=out, stderr=err, env=env, start_new_session=True, **{"timeout": 30, "input": b"", **more})
             texts = [(HOME / name).read_bytes() for name in ("out", "err")]
         self.show(words, done.returncode, *texts)
 
@@ -680,6 +680,18 @@ def shares(lab):
     order("exit")
     print("  other", one.communicate(), one.returncode)
     there()
+
+    # What the settings of the second one say counts too.
+    agent = sh("ssh-agent", "-s").decode()
+    sock, pid = re.search("SSH_AUTH_SOCK=([^;]+)", agent)[1], int(re.search(r"PID=(\d+)", agent)[1])
+    lab.share("-A", "-M", *use, "-f", "-N", *TO, env={"SSH_AUTH_SOCK": sock})
+    for more in (("-a",), (), ("-A",)):
+        lab.share(*use, *more, *TO, "echo agent${SSH_AUTH_SOCK:+ is there}")
+    for one in (("-R", "2222:127.0.0.1:1"), ("-L", "2222:127.0.0.1:1")):
+        for words in ((*TO, "echo ran"), ("-o", "ExitOnForwardFailure=yes", *TO, "echo ran"), ("-o", "ExitOnForwardFailure=yes", "-N", *TO)):
+            lab.share(*use, *one, *words)
+    order("exit")
+    os.kill(pid, signal.SIGTERM)
     for signal_ in (None, signal.SIGTERM, signal.SIGKILL):
         master = start("-M", *use, *TO, "sleep 1")
         time.sleep(0.5)

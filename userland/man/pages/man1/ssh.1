@@ -103,8 +103,17 @@ connection stays in the background after the first session.
 Whoever can use the socket can act as you on the server, without a login. Only you can connect to it. Put it in a folder that nobody
 else can write to, with %C in its name, so that each server and user has one of its own.
 .PP
-A master goes on until the last session that shares its connection has ended. The agent that programs on the server can reach is the one of the
-master. In a shared session, ~. ends that session alone, and ~C, ~v, ~V, ~&, and ~^Z do nothing.
+A master goes on until the last session that shares its connection has ended. In a shared session, ~. ends that session alone, and
+~C, ~v, ~V, ~&, and ~^Z do nothing.
+.PP
+A session lets programs on the server reach an agent only when its own command says so, with \-A or ForwardAgent, and the master has one.
+It is the agent of the master.
+.PP
+\-L, \-R, and \-D of a shared session, and of \-O forward, are the work of the master, and stay when the session ends. If the master cannot do one of
+them, ssh makes a connection of its own and tries there, and ExitOnForwardFailure decides what a second failure means.
+.PP
+An ssh that ControlPersist, or \-f with \-N, keeps in the background writes no more to the standard error, except with \-v. A program that
+reads the standard error of ssh \-v to its end then waits for the end of that ssh too. \-E avoids that.
 .SS Forwarding
 \-L, \-R, and \-D let programs reach places through the connection. A FORWARD names where to listen, and then the place
 to connect to:
@@ -157,7 +166,7 @@ Read FILE in place of ~/.ssh/config and /etc/ssh/ssh_config. none reads no file.
 .TP
 .B \-f
 Go to the background once you are logged in and \-L and \-D listen. ssh waits for the server's answer about
-\-R too when ExitOnForwardFailure is yes. \-f means \-n too, and needs a command or \-N.
+\-R too with \-N, and when ExitOnForwardFailure is yes. \-f means \-n too, and needs a command or \-N.
 .TP
 .B \-G
 Show the settings that count for HOST, and do not connect.
@@ -186,7 +195,7 @@ Log in as USER.
 .TP
 .B \-M
 Let others share this connection, by the socket of \-S or ControlPath. With \-MM, the program of SSH_ASKPASS asks you about each
-session, and about each request of \-O that changes something.
+session, each forwarding, and \-O stop and exit. As in the original, \-O cancel ends a forwarding without a question.
 .TP
 .BI \-m " MACS"
 The message authentication codes to offer, with commas between them.
@@ -208,7 +217,7 @@ Is it there? ssh shows its process ID.
 Forward what \-L, \-R, and \-D say from now on. The port that a server picks for \-R goes to the standard output.
 .TP
 .B cancel
-End the forwardings that \-L, \-R, and \-D say.
+End the forwardings that \-L, \-R, and \-D say. Connections that they have already made go on.
 .TP
 .B stop
 Let no more sessions share the connection, and end after the last one.
@@ -372,6 +381,15 @@ With ControlMaster auto, the original deletes a file that is where the socket sh
 at which nobody listens.
 .IP \(bu 2
 A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.
+.IP \(bu 2
+A forwarding on a shared connection gets no more than the command that asks for it and the master both allow, by PermitRemoteOpen,
+GatewayPorts, StreamLocalBindMask, and StreamLocalBindUnlink. With the original, only what the master allows counts.
+.IP \(bu 2
+A master that went on although the host had another key than the known one (StrictHostKeyChecking no) gives a session only to a command that
+says no too. Others make connections of their own, which check the host. The original gives a session to each.
+.IP \(bu 2
+With ControlPersist, and with \-f and \-N, ssh waits for the answers to \-R before it goes to the background, so that you see which port the server picked,
+or that it refused. The original does that only with ExitOnForwardFailure yes.
 .IP \(bu 2
 \-v shows fewer lines, and ~# fewer facts about each connection.
 .IP \(bu 2

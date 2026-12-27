@@ -1,12 +1,12 @@
 //! The master of a connection that other processes of ssh share: it takes their requests, and hands
 //! the messages of their channels on. And what is different for a process that shares one.
 use super::{
-    log, seconds, Client, Main, Pipe, Place, Relay, Result, Road, Share, Stop, Way, CROWDED, FULL,
-    WRONG,
+    let_go, log, seconds, Client, Main, Pipe, Place, Relay, Result, Road, Share, Stop, Way,
+    CROWDED, FULL, WRONG,
 };
 use crate::{
     ask::confirm,
-    forward::{TO_TCP, TO_UNIX},
+    forward::{Terms, TO_TCP, TO_UNIX},
     options::Plan,
     reach::Peer,
     share::{greeted, question, unpacked, DENIED},
@@ -19,7 +19,6 @@ use bu_ssh::{
     Error,
 };
 use std::{
-    fs::File,
     os::unix::net::UnixStream,
     time::{Duration, Instant},
 };
@@ -77,23 +76,21 @@ impl<'a> Client<'a> {
             return Err(Stop::Share(other));
         }
         drop(other);
-        let null = File::options().read(true).write(true).open("/dev/null")?;
-        // Whoever waits for the end of the output waits for the session, not for this process.
-        let debug = log::shows(log::Level::Debug);
-        for fd in 0..if debug { 2 } else { 3 } {
-            bu_sys::launch::redirect(&null, fd)?;
-        }
+        let_go()?;
         self.typed = false;
         self.unused = seconds(self.plan.settings.number("controlpersist"));
-        self.shares.insert(
-            0,
-            Share {
-                pipe: Pipe::new(own)?,
-                greeted: true,
-                allowed: true,
-            },
-        );
+        self.take(Share {
+            pipe: Pipe::new(own)?,
+            greeted: true,
+            allowed: true,
+        });
         Ok(())
+    }
+    fn take(&mut self, share: Share) -> u32 {
+        let id = self.next;
+        self.next = id.wrapping_add(1);
+        self.shares.insert(id, share);
+        id
     }
     /// Whether another process has a channel.
     pub(super) fn is_shared(&self) -> bool {
@@ -123,15 +120,11 @@ impl<'a> Client<'a> {
             log::error("Another user wants to share the connection, and may not");
             return;
         };
-        let id = (0..).find(|id| !self.shares.contains_key(id));
-        self.shares.insert(
-            id.unwrap_or(0),
-            Share {
-                pipe,
-                greeted: false,
-                allowed: false,
-            },
-        );
+        self.take(Share {
+            pipe,
+            greeted: false,
+            allowed: false,
+        });
     }
     /// Read what a process says, if there is room for it, and write what is left for it.
     pub(super) fn hear(&mut self, id: u32, room: bool) -> Result<()> {
@@ -298,7 +291,11 @@ impl<'a> Client<'a> {
         let host = self.plan.settings.text("hostname").into_owned();
         let allows = |question: &str| !asks || confirm(question);
         let denied = || Ok(Some(Err(DENIED.into())));
-        if !self.trusted.sure && matches!(kind, b"forward" | b"straight") {
+        let mut loose = false;
+        if kind == b"session" {
+            loose = fields.flag().map_err(odd)?;
+        }
+        if !self.trusted.sure && !loose && matches!(kind, b"session" | b"forward" | b"straight") {
             return Ok(Some(Err("the key of the host is not the known one".into())));
         }
         match kind {
@@ -320,34 +317,35 @@ impl<'a> Client<'a> {
                 return Ok(Some(Ok(vec![self.agent.is_some().into()])));
             }
             b"forward" => {
-                let one = unpacked(&mut fields)?;
+                let one = unpacked(&mut fields).map_err(odd)?;
+                let theirs = Terms::unpack(&mut fields).map_err(odd)?;
                 if !allows(&question(&one, &host)) {
                     return denied();
                 }
+                let terms = Terms::of(&self.plan.settings, &one).and(theirs);
                 if one.way == Way::Remote {
                     let any = matches!(one.from, Place::Port(_, 0));
-                    let same = |far: &super::Far| far.up && far.from == one.from;
-                    if !any && self.far.iter().any(|far| same(far) && far.to == one.to) {
+                    let same = |far: &super::Far| {
+                        far.up && far.from == one.from && far.to == one.to && far.terms.fits(&terms)
+                    };
+                    if !any && self.far.iter().any(same) {
                         return Ok(Some(Ok(Vec::new())));
                     }
-                    self.ask_far(&one)?;
+                    self.ask_far(&one, terms)?;
                     if let Some(far) = self.far.last_mut() {
                         far.share = Some(id);
                     }
                     return Ok(None);
                 }
                 let mut ears = self.ears.values();
-                if !ears.any(|ear| ear.from == one.from && ear.to == one.to) && !self.listen(&one) {
-                    let what = match &one.from {
-                        Place::Path(path) => format!("path {}", shown(path)),
-                        Place::Port(_, port) => format!("port {port}"),
-                    };
-                    let why = format!("port forwarding failed for listen {what}");
-                    return Ok(Some(Err(why)));
+                let there = ears
+                    .any(|ear| ear.from == one.from && ear.to == one.to && ear.terms.fits(&terms));
+                if !there && !self.listen(&one, terms) {
+                    return Ok(Some(Err("Port forwarding failed".into())));
                 }
             }
             b"cancel" => {
-                let one = unpacked(&mut fields)?;
+                let one = unpacked(&mut fields).map_err(odd)?;
                 if !self.cancel(one.way, &one.from, Some(&one.to))? {
                     return Ok(Some(Err("port not forwarded".into())));
                 }
@@ -492,6 +490,82 @@ fn a_process_reaches_only_channels_of_its_own() {
     assert!(!master.is_shared() && master.relays.len() == 1);
     master.relayed(own, &message(CLOSE, own)).ok().unwrap();
     assert!(master.relays.is_empty());
+}
+#[test]
+fn an_answer_and_a_limit_are_for_the_one_who_asked() {
+    use crate::{
+        options::{self, Request},
+        place::Forward,
+        share::{packed, request},
+    };
+    let plan = |more: &str| {
+        let words = ["-q", "-F", "none", "-o", more, "web"].map(Into::into);
+        let Ok(Request::Run(plan)) = options::read(words.into_iter()) else {
+            panic!("no plan");
+        };
+        plan
+    };
+    let (own, limited) = (
+        plan("GatewayPorts=yes"),
+        plan("PermitRemoteOpen=web:1 web:2"),
+    );
+    let pipes = || {
+        let (one, other) = UnixStream::pair().unwrap();
+        [one, other].map(|end| Pipe::new(end).unwrap())
+    };
+    let ([line, _server], mut peer) = (pipes(), Peer::unknown());
+    let (book, sure) = (Book::default(), true);
+    let trusted = Trusted {
+        sure,
+        updates: false,
+    };
+    let mut master = Client::new(&own, book, trusted, &mut peer, Road::Shared(line));
+    let join = |master: &mut Client| {
+        let [pipe, other] = pipes();
+        let (greeted, allowed) = (true, false);
+        #[rustfmt::skip]
+        let id = master.take(Share { pipe, greeted, allowed });
+        (id, other)
+    };
+    let far = Forward::read(Way::Remote, b"9001").unwrap();
+    let ask = |master: &mut Client, id, other: &mut Pipe, plan: &Plan| {
+        let mut more = packed(&far);
+        Terms::of(&plan.settings, &far).pack(&mut more);
+        other.say(&request("forward", &more));
+        other.push().unwrap();
+        master.hear(id, true).ok().unwrap();
+        master.requests().ok().unwrap();
+    };
+    // One asks for SOCKS on the server, and is gone before the answer. The next one hears nothing.
+    let (first, mut other) = join(&mut master);
+    ask(&mut master, first, &mut other, &limited);
+    drop(other);
+    master.hear(first, true).ok().unwrap();
+    let (second, mut other) = join(&mut master);
+    let answered = |master: &mut Client| {
+        let done = master.far_answered(&far.from, true, Fields(&[]));
+        done.ok().unwrap();
+        master.requests().ok().unwrap();
+    };
+    answered(&mut master);
+    assert!(!other.fill().unwrap());
+    // Programs there can go where the first one said, whatever the master itself allows.
+    let to = |port| Place::Port(Some(b"web".to_vec()), port);
+    let goes =
+        |at: usize, master: &Client| [2, 3].map(|port| master.far[at].terms.allows(&to(port)));
+    assert_eq!(goes(0, &master), [true, false]);
+    // For one with other limits, that is not the same.
+    ask(&mut master, second, &mut other, &own);
+    assert_eq!((goes(1, &master), master.far[1].up), ([true; 2], false));
+    answered(&mut master);
+    assert!(other.fill().unwrap());
+    assert_eq!(other.come().unwrap(), Some(vec![GLOBAL_YES]));
+
+    // A port is for everybody if both say so.
+    let near = Forward::read(Way::Local, b"9001:web:1").unwrap();
+    let [own, other] = [&own, &limited].map(|plan| Terms::of(&plan.settings, &near));
+    assert!(own.clone().and(own.clone()).fits(&own));
+    assert!(own.clone().and(other.clone()).fits(&other) && !own.fits(&other));
 }
 
 /// The start of a message about a channel.

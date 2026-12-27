@@ -4,7 +4,7 @@
 
 Log in on another computer, and run commands there.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 19 of its [21 test cases](../../userland/ssh/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 20 of its [21 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
 > **What's missing:** Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
@@ -128,7 +128,13 @@ Several runs of ssh can share one connection. Only the first one logs in, and th
 
 Whoever can use the socket can act as you on the server, without a login. Only you can connect to it. Put it in a folder that nobody else can write to, with %C in its name, so that each server and user has one of its own.
 
-A master goes on until the last session that shares its connection has ended. The agent that programs on the server can reach is the one of the master. In a shared session, \~. ends that session alone, and \~C, \~v, \~V, \~&, and \~^Z do nothing.
+A master goes on until the last session that shares its connection has ended. In a shared session, \~. ends that session alone, and \~C, \~v, \~V, \~&, and \~^Z do nothing.
+
+A session lets programs on the server reach an agent only when its own command says so, with `-A` or ForwardAgent, and the master has one. It is the agent of the master.
+
+`-L`, `-R`, and `-D` of a shared session, and of `-O` forward, are the work of the master, and stay when the session ends. If the master cannot do one of them, ssh makes a connection of its own and tries there, and ExitOnForwardFailure decides what a second failure means.
+
+An ssh that ControlPersist, or `-f` with `-N`, keeps in the background writes no more to the standard error, except with `-v`. A program that reads the standard error of ssh `-v` to its end then waits for the end of that ssh too. `-E` avoids that.
 
 ### Forwarding
 
@@ -179,7 +185,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Read FILE in place of `~/.ssh/config` and `/etc/ssh/ssh_config`. none reads no file.
 
 - **`-f`**\
-  Go to the background once you are logged in and `-L` and `-D` listen. ssh waits for the server's answer about `-R` too when ExitOnForwardFailure is yes. `-f` means `-n` too, and needs a command or `-N`.
+  Go to the background once you are logged in and `-L` and `-D` listen. ssh waits for the server's answer about `-R` too with `-N`, and when ExitOnForwardFailure is yes. `-f` means `-n` too, and needs a command or `-N`.
 
 - **`-G`**\
   Show the settings that count for HOST, and do not connect.
@@ -203,7 +209,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Log in as USER.
 
 - **`-M`**\
-  Let others share this connection, by the socket of `-S` or ControlPath. With `-MM`, the program of `SSH_ASKPASS` asks you about each session, and about each request of `-O` that changes something.
+  Let others share this connection, by the socket of `-S` or ControlPath. With `-MM`, the program of `SSH_ASKPASS` asks you about each session, each forwarding, and `-O` stop and exit. As in the original, `-O` cancel ends a forwarding without a question.
 
 - **`-m MACS`**\
   The message authentication codes to offer, with commas between them.
@@ -224,7 +230,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
     Forward what `-L`, `-R`, and `-D` say from now on. The port that a server picks for `-R` goes to the standard output.
 
   - **`cancel`**\
-    End the forwardings that `-L`, `-R`, and `-D` say.
+    End the forwardings that `-L`, `-R`, and `-D` say. Connections that they have already made go on.
 
   - **`stop`**\
     Let no more sessions share the connection, and end after the last one.
@@ -337,6 +343,9 @@ It differs from the original here:
 - This ssh and the one of OpenSSH cannot share a connection with each other. When the other one listens at the socket, ssh says so and makes a connection of its own.
 - With ControlMaster auto, the original deletes a file that is where the socket should be, whatever it is. ssh deletes only a socket at which nobody listens.
 - A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.
+- A forwarding on a shared connection gets no more than the command that asks for it and the master both allow, by PermitRemoteOpen, GatewayPorts, StreamLocalBindMask, and StreamLocalBindUnlink. With the original, only what the master allows counts.
+- A master that went on although the host had another key than the known one (StrictHostKeyChecking no) gives a session only to a command that says no too. Others make connections of their own, which check the host. The original gives a session to each.
+- With ControlPersist, and with `-f` and `-N`, ssh waits for the answers to `-R` before it goes to the background, so that you see which port the server picked, or that it refused. The original does that only with ExitOnForwardFailure yes.
 - `-v` shows fewer lines, and \~# fewer facts about each connection.
 - An ssh:// address can have an IPv6 address in brackets, which the original refuses.
 - When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it has, as if that were all, and the command on the server can take a part of a file for the whole.
