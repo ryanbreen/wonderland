@@ -212,13 +212,16 @@ impl Shell {
             true => Err(Stop::Shell(String::new())),
             false => words::parse(vec![Piece::Text(line)], &|_| None),
         };
-        let words = list.map(|list| {
+        let words = list.and_then(|list| {
             let commands = list.into_iter().flat_map(|pipeline| pipeline.commands);
-            let words = commands.flat_map(|command| command.words);
-            words.flat_map(|word| word.expand(self)).collect::<Vec<_>>()
+            let words: Vec<_> = commands.flat_map(|command| command.words).collect();
+            if words.iter().any(|word| braces::expand(word).is_some()) {
+                return Err(Stop::Shell(String::new()));
+            }
+            Ok(words.iter().flat_map(|word| word.expand(self)).collect())
         });
         match words {
-            Ok(words) if words.is_empty() => Some(0),
+            Ok(words) if Vec::is_empty(&words) => Some(0),
             Ok(words)
                 if !words::is_of_shell(&words[0])
                     && lines::BUILTINS

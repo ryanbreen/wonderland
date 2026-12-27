@@ -83,6 +83,15 @@ if it has blanks.
 .BR * ", " ? ", " [...] ", " ~
 Names of files, and the home directory of you or, with a name after it, of someone else.
 .TP
+.BR {a,b} ", " {1..5} ", " {a..e..2}
+One word for each part, as in
+.BR bash (1):
+.B "cp notes.txt{,.bak}"
+or
+.BR "mkdir \-p src/{lib,bin}" .
+A $NAME right before a brace ends there. Braces that would make more than 1048576 words stay as
+they are, and so do those in a line that goes to sh.
+.TP
 .BR | ", " && ", " || ", " ; ", " &
 Pipelines, lists, and commands in the background.
 .TP
@@ -114,7 +123,40 @@ sh, it gives an error, and nothing of it runs, also if it has several lines.
 .PP
 The commands of the shell are
 .BR alias ", " bg ", " cd ", " exit ", " export ", " fg ", " history ", " jobs ", " kill ,
-.BR logout ", " pwd ", " source ", " unalias ", " unset ", and " wait .
+.BR logout ", " pwd ", " source ", " trap ", " ulimit ", " umask ", " unalias ", " unset ", and " wait .
+They refuse options that they do not have. These have some:
+.TP
+.BR "history \-c" ", " "history \fInumber\fP"
+Empty the history, or show the newest lines.
+.TP
+.BR "jobs \-l" ", " "jobs \-p" ", " "jobs %1"
+Show the jobs with their process IDs, only the ID that names the group of each, or one job.
+.TP
+.BR "kill \-s \fIsignal\fP" ", " "kill \-n \fInumber\fP" ", " "kill \-\fIsignal\fP"
+Choose the signal for a job. Without a job in the line,
+.BR kill (1)
+runs, with all of its options.
+.TP
+.BR "umask \-p" ", " "umask \-S" ", " "umask \fImode\fP"
+Show the mask of new files as a command, or as what it allows, such as u=rwx,g=rx,o=rx, or set it.
+A mode is octal, or symbolic as for
+.BR chmod (1).
+.TP
+.BR "ulimit \-a" ", " "ulimit \fR[\fP\-HS\fR] [\fP\-\fIletter\fP\fR] [\fP\fIlimit\fP\fR]\fP"
+Show or set the limits of the shell and of what it starts.
+.B \-a
+shows all of them, each with its letter and its unit.
+.B \-S
+and
+.B \-H
+choose the soft and the hard limit. A new limit is for both without one of them. A limit is a number,
+unlimited, soft, or hard. Without a letter it is
+.BR \-f ,
+the size of files.
+.TP
+.BR "trap \fIaction signal\fP..." ", " "trap \- \fIsignal\fP..." ", " "trap \-p" ", " "trap \-l"
+Run a command line when a signal comes, let the signal do its usual again, show the traps, and list
+the signals. TRAPS says more.
 .SH COMMAND LINES FOR SH
 With
 .BR \-c ,
@@ -125,8 +167,8 @@ and
 run a command, bsh keeps to what callers expect of a shell. It runs a plain command itself. The
 line goes to /bin/sh, unchanged, if it has any of these outside of quotes: a semicolon, a
 newline, &, |, <, >, a parenthesis, $, a backquote, *, ?, or [. It also goes there if it starts
-with #, ~, or NAME=, has a $ or a backquote in double quotes, or has a command of sh itself as its
-first word, such as
+with #, ~, or NAME=, has a $ or a backquote in double quotes, has braces that bsh would make words of,
+or has a command of sh itself as its first word, such as
 .BR exec ,
 .BR cd ,
 or
@@ -158,7 +200,7 @@ waits for the program and gives its output. Without a use of the result the prog
 the script, except that a line that is only a call of exec waits for it. A script
 waits for its programs before it ends, unless an error or
 .B exit
-ends it.
+ends it. Then those that still run get TERM. One in the background goes on.
 .IP
 A program that does not exist gives the exitCode 127, and no error.
 .TP
@@ -238,14 +280,14 @@ Run a file of JavaScript here, so that its names stay.
 .B import
 and
 .B import()
-load modules by a name that starts with ./, ../, or /, from the place of the script that asks. The
-statement
-.B import
-works only in a file. At the prompt, with
+load modules by a name that starts with ./, ../, or /, from the place of the script that asks. At the
+prompt, with
 .BR \-e ,
-and on standard input it is a syntax error, and only
-.B import()
-works.
+on standard input, and in a file for source, the names that the statement
+.B import
+brings are constants with the values that the module has at that time, and
+.B export
+is a syntax error.
 .SH VALUES AND THE SESSION
 .TP
 .BI env( name ", " value )
@@ -271,6 +313,18 @@ Timers, in milliseconds. At the prompt they run while you type.
 .BI exit( status )
 End the shell. Without a status it is that of the last command line, so 0 in a script.
 .TP
+.BI umask( mode )
+Set the mask of new files with a mode as for the command, or with a number, such as 0o27. Without
+one, give it as text, such as "0022".
+.TP
+.BI ulimit( option ", " limit )
+Set a limit, such as
+.BR "ulimit(\(dq\-n\(dq, 1024)" ,
+with a number, Infinity, or a text. Without one, give the limit: a number, or Infinity.
+.TP
+.BI trap( signal ", " action )
+Run a function, or a text as a command line, when a signal comes. TRAPS says more.
+.TP
 .BR jobs() ", " fg( \fIjob\fP ) ", " bg( \fIjob\fP )
 The jobs as objects, and one of them in front or in the background.
 .TP
@@ -286,6 +340,35 @@ which empties the file too. A line does not see itself.
 .TP
 .B args
 The arguments of the script.
+.SH TRAPS
+A trap is what to do when a signal comes, or at the end of the shell, whose name is EXIT. Signals
+have their names in any case, with or without SIG, or their numbers.
+.PP
+A function gets the name of the signal, such as "SIGINT", and one for EXIT gets the exit status. A
+text is a line, as you would type it. An empty text ignores the signal, also in the programs that
+start later. A null as the action, or \- for the command, takes the trap away. With only a signal,
+.B trap()
+gives its action, and without that an object with all of them.
+.PP
+A trap runs between two lines or commands, when the script waits for a program or a timer, and while
+you type. JavaScript that computes for long is not interrupted. A signal that comes while
+.B wait
+waits ends the wait, with 128 and the number of the signal, and the program goes on. For
+.BR exec ", " run ,
+and a command in front, the trap runs once the program is over. $? is the same after a trap as before.
+.PP
+The trap for EXIT runs once: at the end, after
+.BR exit ,
+after an error, and if HUP, TERM, or Ctrl-C ends the shell. An
+.B exit
+in it changes the status, except that a signal still ends the shell as that signal. A trap for INT in
+a script lets it go on after Ctrl-C.
+.PP
+Nothing can catch KILL and STOP. ILL, BUS, FPE, and SEGV are refused, because they tell of an error in
+the shell, and at the prompt so are TSTP, TTIN, and TTOU, which it needs for jobs. A signal that a
+script was started to ignore, as
+.BR nohup (1)
+does with HUP, stays ignored. There is no ERR, DEBUG, or RETURN.
 .SH THE PROMPT
 The prompt is
 .B bsh
@@ -315,7 +398,7 @@ Search the lines before, while you type a part of one.
 .TP
 Tab
 Complete a command, a file, a $variable, a ~user, or a name of JavaScript, such as a property after
-a dot. A second Tab shows what fits.
+a dot. If a Tab adds nothing, the next one shows what fits.
 .TP
 Ctrl-A, Ctrl-E, Ctrl-W, Ctrl-U, Ctrl-K, Ctrl-Y
 The start and the end of the line; delete a word, all before the cursor, and all after it; and put
@@ -323,6 +406,26 @@ back what was deleted.
 .TP
 Ctrl-D
 End the shell, in an empty line.
+.PP
+The first line of a command can bring back lines of the history, as in
+.BR bash (1)
+under HISTORY EXPANSION:
+.B !!
+is the last line,
+.B !make
+the last that starts with make,
+.B !12
+and
+.B !\-2
+are by number,
+.B !$
+is the last word of the last line, and
+.B ^old^new
+changes the last line. The new line is shown before it runs. With :p at its end it is only shown.
+Single quotes and a backslash keep a ! as it is. In JavaScript a ! stays too: a line such as !done, or
+one with != in it, is a value if JavaScript can read all of it and
+.B done
+is one of its names.
 .PP
 The newest 1000 lines are kept in ~/.bsh_history. Each is added when you enter it, so two sessions
 do not lose each other's. If that name is there and is not a regular file, such as a link to
@@ -336,6 +439,16 @@ does so in the background. Name a job by %1, by %+ for the newest, or by %text f
 starts. The next prompt tells what became of one. If a job is stopped,
 .B exit
 says so, and works the second time.
+.PP
+In scripts and in the lines of standard input, programs in the background are jobs too, and
+.BR jobs ", " wait ,
+and
+.B kill
+know them by the same names. No line tells of them there, and
+.B fg
+and
+.B bg
+need a prompt.
 .PP
 A program that exec started and that you wait for is a job too. If it ended and left one behind that
 still holds its output, Ctrl-C ends the wait.
@@ -428,6 +541,20 @@ const [name = "world"] = args;
 print(`Hello, ${name}!`);
 .EE
 .PP
+Work in a directory of its own, and remove it however the script ends.
+.EX
+const place = exec("mktemp", "-d").stdout.trim();
+trap("EXIT", () => run("rm", "-r", place));
+run("tar", "-xf", args[0], "-C", place);
+.EE
+.PP
+Keep a copy, and look at the difference after an edit.
+.EX
+cp config.json{,.bak}
+vi config.json
+diff config.json{.bak,}
+.EE
+.PP
 Define an alias, a variable, and a function in ~/.bshrc.
 .EX
 alias("ls", "ls -F --color=auto");
@@ -444,25 +571,28 @@ A file and
 .B \-e
 have JavaScript only, and no command lines. Write exec, run, or pipe there.
 .PP
-There is no umask, ulimit, or trap. Run those in sh, or start bsh from it. A script cannot catch
-SIGINT.
+A name of JavaScript is no $NAME of a command line. Write
+.BR exec`echo\ ${name}` ,
+or give the value to a variable with
+.BR env .
 .PP
 The commands of the shell cannot run in the background. In a pipeline, only
 .BR alias ", " export ", " history ", " jobs ", and " pwd
-can be the first command. Any other gives an error, and nothing of the pipeline runs.
+can be the first command, and
+.BR trap ", " ulimit ", and " umask
+if they only show something. Any other gives an error, and nothing of the pipeline runs.
 .PP
-A redirection to or from a FIFO makes the shell itself wait until another program opens it.
+A redirection of a command of the shell from or to a FIFO, such as
+.BR "pwd > fifo" ,
+makes the shell itself wait until another program opens it.
 .PP
 The commands
 .B bind
 and
 .B complete
 of bash are not there, and neither is the key that opens the line in an editor. Tab completes no
-options and no arguments that only one command knows. Braces make no words, so
-.B echo a{1,2}
-prints a{1,2}, and ! brings back no line of the history:
-.B !!
-is the start of JavaScript, and the prompt asks for more.
+options and no arguments that only one command knows. A ! brings nothing back in the later lines of a
+command, or in several lines that you paste.
 .PP
 /etc/profile and ~/.profile are not read, because they are written for sh.
 .PP
