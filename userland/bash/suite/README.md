@@ -97,8 +97,13 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - At a prompt, a backslash at the very end of input from a pipe goes on with an empty line, and
   the shell then says `exit`. The reference leaves without a word. When `HISTFILE` is set and
   the history starts later than the shell, the file is read once, and in the reference twice.
-- No history file gets shorter while the shell starts. Right before the first command, the
-  limit of that moment holds for the file that `HISTFILE` names then, and for no other. The
+- When `history -n` brings more lines than the list has room for, the exit adds the list to the
+  history file. The reference writes the file anew, and the old lines in it are gone.
+- No history file gets shorter while the shell starts, unless a startup file writes it with
+  `history -w`. A limit from a startup file holds right before the first command, and only if
+  `HISTFILE` still names the file that it named when the limit was set. So a script or `-c`
+  leaves a file whole that a startup file names after `HISTFILESIZE`. A prompt shortens the file
+  that it reads then in any case, and a shell the one that it saves to at the end. The
   reference shortens a file as soon as a startup file sets `HISTFILESIZE` or turns the history
   on, so that `HISTFILESIZE=0; HISTFILE=/dev/null` empties `~/.bash_history`. We differ on
   purpose, as that loses the old commands. The case `history-kept` shows it, and

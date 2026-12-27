@@ -304,3 +304,59 @@ old 1
 old 2
 old 3
 x
+= HISTFILE=h
+= early -i
+unique
+    1  old 1
+    2  old 2
+    3  old 3
+    4  h 1
+    5  h 2
+    6  echo unique
+    7  history -n
+    8  history
+file:
+old 1
+old 2
+old 3
+h 1
+h 2
+echo unique
+history -n
+history
+= history -c; HISTFILE=h
+= early -i
+unique
+    1  h 1
+    2  h 2
+    3  echo unique
+    4  history -n
+    5  history
+file:
+old 1
+old 2
+old 3
+h 1
+h 2
+echo unique
+history -n
+history
+= prompt -i
+file:
+old 1
+old 2
+old 3
+other
+: mine
+echo other >> .bash_history
+history -n
+other
+= prompt -i
+file:
+old 1
+old 2
+old 3
+other
+echo other >> .bash_history
+history -n
+other

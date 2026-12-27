@@ -32,3 +32,11 @@ echo ': rc' > e; in=s; for size in HISTSIZE=2 HISTFILESIZE=2 SHELLOPTS=x; do
     for sign in - +; do echo "= $size"; (export $size; run prompt ${sign}o history -i) 2> /dev/null; done
 done
 in=/dev/null; run prompt -i -c 'history -s x; history'
+# A startup file reads one file and names another, and history -n reads what another shell added.
+early() { env SHELLOPTS=history bash --rcfile e "$@" 2> /dev/null; }
+in=s; printf 'echo unique\nhistory -n\nhistory\n' > s
+for line in 'HISTFILE=h' 'history -c; HISTFILE=h'; do
+    echo "$line" > e; printf 'h %s\n' 1 2 > h; echo "= $line"; run early -i; cat h
+done
+echo ': rc' > e; printf ': mine\necho other >> .bash_history\nhistory -n\n' > s
+run prompt -i; echo 'shopt -s histappend' > e; run prompt -i

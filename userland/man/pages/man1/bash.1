@@ -1047,10 +1047,11 @@ for both after
 .BR "\-o history" .
 A negative number is no limit. A new value of
 .B HISTFILESIZE
-shortens the file at once. One from a startup file does so right before the first command,
-and only in the file that
+shortens the file at once. A limit from a startup file holds right before the first command,
+and only if
 .B HISTFILE
-names then.
+still names the file that it named when the limit was set. A prompt also shortens the file that
+it reads then, and a shell the file that it saves to at the end.
 .TP
 .B HISTCONTROL
 Words with colons between:
@@ -1405,9 +1406,9 @@ or turns the history on, so
 before
 .B HISTFILE=/dev/null
 empties the default one. This shell deliberately shortens nothing until the startup is over,
-and then only the file that
+and leaves a file whole that
 .B HISTFILE
-names, so that no old commands are lost.
+no longer names, so that no old commands are lost.
 .IP \(bu 2
 Ctrl\-Z does not stop $( ), as in the original. There, a command after
 .B exec
