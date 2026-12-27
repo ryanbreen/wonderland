@@ -336,7 +336,15 @@ TAR_VERSION, TAR_FORMAT, and TAR_BLOCKING_FACTOR.
 Report each Nth record on standard error. The default interval is ten
 records. Use a leading dot, as in
 .BR \-\-checkpoint=.5 ,
-to put a dot in the listing after each interval instead.
+to put a dot in the listing after each interval instead. With
+.BR \-r ,
+.BR \-u ,
+and
+.B \-A
+the records that are read to find the end of the archive count too, before those that are
+written. With
+.B \-\-delete
+there are no checkpoints, where GNU tar has them.
 .TP
 .B \-\-totals[=SIGNAL]
 Print the archive byte count and average transfer rate on standard error.

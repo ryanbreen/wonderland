@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 409 of its [425 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 409 of its [429 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -260,7 +260,7 @@ tar -xM -V backup -f first -f second
   Perform actions in argument order, every ten records by default. Choose dot, bell, echo, `echo=TEXT`, `ttyout=TEXT`, totals, `sleep=SECONDS`, `wait=SIGNAL`, or `exec=COMMAND`. Text accepts %u for the checkpoint number, %s for the direction, %d for elapsed seconds, %t for the time, %T for transfer statistics, %\* for padding, and %c for a progress line. The shell receives `TAR_CHECKPOINT`, `TAR_ARCHIVE`, `TAR_SUBCOMMAND`, `TAR_VERSION`, `TAR_FORMAT`, and `TAR_BLOCKING_FACTOR`.
 
 - **`--checkpoint[=N]`**\
-  Report each Nth record on standard error. The default interval is ten records. Use a leading dot, as in `--checkpoint=.5`, to put a dot in the listing after each interval instead.
+  Report each Nth record on standard error. The default interval is ten records. Use a leading dot, as in `--checkpoint=.5`, to put a dot in the listing after each interval instead. With `-r`, `-u`, and `-A` the records that are read to find the end of the archive count too, before those that are written. With `--delete` there are no checkpoints, where GNU tar has them.
 
 - **`--totals[=SIGNAL]`**\
   Print the archive byte count and average transfer rate on standard error. Counts use uncompressed records, including padding. Without an argument, print at completion. With HUP, INT, QUIT, USR1, or USR2 (optionally prefixed by SIG), report on request at a record boundary. Use both forms to request both reports. `-r`, `-u`, and `-A` count from the start of the record that held the old end of the archive. With `--delete` the count is 0. GNU tar prints there what it read, what it wrote, and what it deleted.

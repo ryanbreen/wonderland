@@ -4,7 +4,7 @@ use super::*;
 use std::{
     collections::BTreeMap,
     fs::{self, File, Metadata, OpenOptions},
-    io::{BufReader, Seek, SeekFrom},
+    io::{BufRead, BufReader, Seek, SeekFrom},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
 };
 
@@ -62,6 +62,9 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
     let mut times = Times::default();
     let prefix = probe(file)?;
     if prefix.is_empty() {
+        // An empty archive is a record that was read too.
+        let mut records = progress::Records { inner: file, options: o };
+        let _ = records.read(&mut [0; 512])?;
         return Ok((0, times));
     }
     // POSIX pax magic and GNU tar, Basic Tar Format. Inherit the
@@ -75,13 +78,23 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
             _ => Format::V7,
         });
     }
+    let o: &Options = o;
+    let size = file.metadata()?.len();
     file.rewind()?;
-    let mut r = input(BufReader::with_capacity(o.blocking.buffer(), file));
+    let records = progress::Records {
+        inner: &*file,
+        options: o,
+    };
+    let mut r = input(BufReader::with_capacity(o.blocking.buffer(), records));
     let mut global = Pax::default();
     let mut budget = unpack::METADATA_LIMIT;
     let mut failure = None;
     loop {
         let mut start = r.pos;
+        let ahead = r.inner.fill_buf()?;
+        if ahead.is_empty() || !o.blocking.ignore_zeros && ahead.starts_with(&[0; 512]) {
+            o.progress.found_end(o.blocking.size as u64);
+        }
         let entry = scan(&mut r, &mut global, &mut failure, o, |range| {
             start = range.end
         })?;
@@ -89,10 +102,14 @@ fn end(file: &mut File, o: &mut Options) -> Result<(u64, Times)> {
             return Err(error);
         }
         let Some(e) = entry else {
+            // What comes after the last whole block can be a member that is cut.
+            if start < size && size - start < 512 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
             return Ok((start, times));
         };
         e.validate()?;
-        skip(&mut r, e.stored + pad(e.stored, 512))?;
+        unpack::skip_payload(o, &mut r, Some(file), e.stored)?;
         if o.op == b'u' {
             times.record(e, &mut budget)?;
         }
@@ -128,7 +145,10 @@ pub(crate) fn operand_error(name: &[u8], message: impl std::fmt::Display) -> Res
 
 fn concatenate(o: &Options, dest: Identity, file: &mut File, pos: u64) -> Result<()> {
     let mut w = Output {
-        inner: standard::Sink::new(o, file),
+        inner: progress::Records {
+            inner: standard::Sink::new(o, file),
+            options: o,
+        },
         pos,
         failed: false,
     };
@@ -163,11 +183,7 @@ fn concatenate(o: &Options, dest: Identity, file: &mut File, pos: u64) -> Result
         exact(&mut prefix.as_slice().chain(source), &mut w, m.len())?;
         zeros(&mut w, pad(m.len(), 512))?;
     }
-    if w.pos != pos || failure.is_none() {
-        finish(&mut w, o)?;
-        let bytes = &o.progress.bytes;
-        bytes.set(bytes.get() + w.pos - pos);
-    }
+    finish(&mut w, o)?;
     failure.map_or(Ok(()), Err)
 }
 
@@ -376,8 +392,7 @@ pub(crate) fn run(
     let dest = (meta.dev(), meta.ino());
     let (pos, previous) = end(&mut file, o)?;
     file.seek(SeekFrom::Start(pos))?;
-    // The totals count whole records, from the one that held the old end.
-    o.progress.bytes.set(pos % o.blocking.size as u64);
+    o.progress.append(pos, o.blocking.size as u64);
     if o.op == b'A' {
         concatenate(o, dest, &mut file, pos)
     } else {

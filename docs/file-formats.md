@@ -161,7 +161,10 @@ shows a value that the file does not have, or misses a file that follows the doc
   the same letters is text. An EBCDIC text is also read for its language, line by line.
 - **Text.** A mailbox needs a day of the week in its first line. JSON is also found in UTF-32 text. A page that
   starts with its `<html>` tag is HTML, whatever languages are in it, and an XHTML page is
-  named once. A Python script is one wherever its interpreter is.
+  named once. A Python script is one wherever its interpreter is. Assembly with an `.include` line and a
+  directive such as `.text` or `.globl` is not a BSD makefile.
+- **Fonts.** The names of Unicode and Microsoft in a font are UTF-16, and are shown with all of
+  their characters.
 - **-z.** Text can start with two bytes that pass for a zlib header, as `HKG` and `x^2`
   do. It is only taken for zlib if all of it decodes, and is described as text otherwise.
 - **-k.** A format is one answer with all of its details, where the reference starts a

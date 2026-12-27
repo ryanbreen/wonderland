@@ -5,3 +5,5 @@ wide-word.zip:      application/zip; charset=binary
 finder.ipa:         application/x-ios-app; charset=binary
 folder-payload.zip: application/zip; charset=binary
 ebcdic.json:        application/json; charset=ebcdic
+include.s:          text/x-asm; charset=us-ascii
+wide.ttf:           font/sfnt; charset=binary

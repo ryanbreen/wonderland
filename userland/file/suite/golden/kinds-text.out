@@ -22,3 +22,6 @@ precious.mk: makefile script, ASCII text
 bsd.mk:      BSD makefile script, ASCII text
 automake.mk: automake makefile script, ASCII text
 cc.mk:       ASCII text
+short.vcf:   vCard visiting card, lines not separated by CRLF
+start.S:     C source, ASCII text
+page.1:      troff or preprocessor input, ASCII text

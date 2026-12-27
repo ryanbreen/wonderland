@@ -22,3 +22,6 @@ precious.mk: text/x-makefile; charset=us-ascii
 bsd.mk:      text/x-makefile; charset=us-ascii
 automake.mk: text/x-makefile; charset=us-ascii
 cc.mk:       text/plain; charset=us-ascii
+short.vcf:   text/vcard; charset=us-ascii
+start.S:     text/x-c; charset=us-ascii
+page.1:      text/troff; charset=us-ascii

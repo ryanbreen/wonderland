@@ -179,7 +179,7 @@ pub fn run<R: Read>(o: &Options, r: &mut Input<BufReader<R>>, file: Option<&File
     }
 }
 
-fn skip_payload(
+pub(super) fn skip_payload(
     o: &Options,
     r: &mut Input<BufReader<impl Read>>,
     file: Option<&File>,

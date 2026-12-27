@@ -74,7 +74,8 @@ fn naming(out: &mut Vec<u8>, table: &[u8]) -> Option<()> {
         return None;
     }
     say!(out, ", {count} names");
-    match be16(table, 6)? {
+    let platform = be16(table, 6)?;
+    match platform {
         0 => out.extend(b", Unicode"),
         1 => out.extend(b", Macintosh"),
         3 => out.extend(b", Microsoft"),
@@ -94,7 +95,10 @@ fn naming(out: &mut Vec<u8>, table: &[u8]) -> Option<()> {
     let text = table.get(usize::from(be16(table, 4)?)..)?;
     // The column has 11 to 96 places, and a byte that is not ASCII takes four.
     let places = |b: &u8| if b.is_ascii() { 1 } else { 4 };
-    let text = if text.first() != Some(&0) {
+    // The names of Unicode and of Microsoft are UTF-16BE. The reference shows one byte of each
+    // character, also of those that need both.
+    let wide = matches!(platform, 0 | 3) || text.first() == Some(&0);
+    let text = if !wide {
         let mut left = 96;
         let fits = |b: &&u8| {
             left -= places(b);

@@ -240,9 +240,9 @@ fn data(text: &[u8]) -> Option<Kind> {
             if !second.starts_with(b"VERSION:") {
                 out.extend(b", 2nd line does not start with VERSION:");
             }
-            if !crlf {
-                out.extend(b", lines not separated by CRLF");
-            }
+        }
+        if !crlf {
+            out.extend(b", lines not separated by CRLF");
         }
         return Some(kind(out, "text/vcard").extensions("vcf/vcard").end(Bare));
     }
@@ -842,7 +842,6 @@ const LANGUAGES: [(&str, &str, &str); 35] = [
     ("LaTeX document", "text/x-tex", ""),
     ("C++ source", "text/x-c++", ""),
     ("makefile script", "text/x-makefile", ""),
-    ("BSD makefile script", "text/x-makefile", "/mk"),
     ("LaTeX auxiliary file", "text/x-tex", ""),
     ("TeX document", "text/x-tex", ""),
     ("troff or preprocessor input", "text/troff", ""),
@@ -856,6 +855,7 @@ const LANGUAGES: [(&str, &str, &str); 35] = [
     ("libtool library file", PLAIN, ""),
     ("libtool object file", PLAIN, ""),
     ("C source", "text/x-c", ""),
+    ("BSD makefile script", "text/x-makefile", "/mk"),
     ("M4 macro processor script", "text/x-m4", ""),
     ("Perl POD document", PLAIN, ""),
     ("uuencoded or xxencoded text", PLAIN, ""),
@@ -874,10 +874,12 @@ const PERL: usize = 3;
 const RUBY: usize = 4;
 const HTML: usize = 6;
 const PYTHON: usize = 8;
-const C: usize = 23;
+const C: usize = 22;
+const BSD_MAKE: usize = 23;
 const M4: usize = 24;
 const UUENCODED: usize = 26;
 const DECLARATIONS: usize = 28;
+const ASSEMBLER: usize = 31;
 const BIBTEX: usize = 34;
 
 fn program(text: &[u8]) -> Vec<Kind> {
@@ -965,6 +967,8 @@ fn program(text: &[u8]) -> Vec<Kind> {
     // What is clear in one way and less so in another has two places.
     known[M4] &= !known[AUTOCONF];
     known[DECLARATIONS] &= !known[C];
+    // An assembler has .include too, and other directives that make does not have.
+    known[BSD_MAKE] &= !known[ASSEMBLER];
     // A page comes before the languages in it. If only a tag is first, and not the
     // page itself, it can be a template around one of the clearest ones.
     let start = opening(text);

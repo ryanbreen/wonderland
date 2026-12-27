@@ -95,7 +95,10 @@ impl<W: Write> Write for Outlet<'_, W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         self.out.write(data).map_err(|err| {
             let kind = err.kind();
-            self.failed = Some(err);
+            // What a signal interrupts is written again.
+            if kind != io::ErrorKind::Interrupted {
+                self.failed = Some(err);
+            }
             kind.into()
         })
     }

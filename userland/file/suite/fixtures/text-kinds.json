@@ -1,5 +1,5 @@
 {"entries": [
-  {"path": "LIST", "kind": "file", "text": "MANIFEST.MF\nME.SF\nprinter.ppd\nscene.usda\necho.phpt\ndriver.inf\nlater.inf\ncd.inf\nrem.bat\nen.aff\nnum.aff\nno-set.aff\nfour.vcf\nlate.vcf\ndos.csv\nde.po\nlate.po\nflags.mk\npath.mk\nall.mk\nprecious.mk\nbsd.mk\nautomake.mk\ncc.mk\n"},
+  {"path": "LIST", "kind": "file", "text": "MANIFEST.MF\nME.SF\nprinter.ppd\nscene.usda\necho.phpt\ndriver.inf\nlater.inf\ncd.inf\nrem.bat\nen.aff\nnum.aff\nno-set.aff\nfour.vcf\nlate.vcf\ndos.csv\nde.po\nlate.po\nflags.mk\npath.mk\nall.mk\nprecious.mk\nbsd.mk\nautomake.mk\ncc.mk\nshort.vcf\nstart.S\npage.1\n"},
   {"path": "MANIFEST.MF", "kind": "file", "text": "Manifest-Version: 1.0\r\nCreated-By: me\r\n"},
   {"path": "ME.SF", "kind": "file", "text": "Signature-Version: 1.0\nCreated-By: me\n"},
   {"path": "printer.ppd", "kind": "file", "text": "*PPD-Adobe: \"4.3\"\n*FormatVersion: \"4.3\"\n"},
@@ -23,5 +23,8 @@
   {"path": "precious.mk", "kind": "file", "text": "# comment\n\n.PRECIOUS: x\n"},
   {"path": "bsd.mk", "kind": "file", "text": "# comment\n\n.include <x.mk>\n"},
   {"path": "automake.mk", "kind": "file", "text": "# comment\n\nSUBDIRS\t= a b\n"},
-  {"path": "cc.mk", "kind": "file", "text": "# comment\n\nCC = gcc\n"}
+  {"path": "cc.mk", "kind": "file", "text": "# comment\n\nCC = gcc\n"},
+  {"path": "short.vcf", "kind": "file", "text": "BEGIN:VCARD\nFN:x\nEND:VCARD\n"},
+  {"path": "start.S", "kind": "file", "text": "#include <a.h>\n.include \"b.inc\"\n.text\n.globl x\n"},
+  {"path": "page.1", "kind": "file", "text": ".include x\n.TH A 1\n.SH NAME\n"}
 ]}
