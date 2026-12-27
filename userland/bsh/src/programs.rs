@@ -2,6 +2,7 @@
 use crate::{
     session::{path, Shell, PATH},
     text::{shown, Bytes},
+    traps::{Action, EXIT},
 };
 use bu_diag::{file_error, CANNOT_EXECUTE, NOT_FOUND};
 use bu_jobs::{exit_status, path::Found, Job, State};
@@ -11,8 +12,8 @@ use bu_sys::{
     screen::poll_input,
     shell::{self as sys, Fork},
     signal::{
-        sigaction, signame, Sigaction, Signal, SignalSet, SIGCHLD, SIGINT, SIGPIPE, SIGQUIT,
-        SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGWINCH,
+        sigaction, signame, Sigaction, Signal, SignalSet, SIGCHLD, SIGHUP, SIGINT, SIGPIPE,
+        SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGWINCH, SIG_IGN,
     },
     terminal::poll_any,
 };
@@ -21,8 +22,8 @@ use std::{
     ffi::{CStr, CString},
     io,
     os::{
-        fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
-        unix::process::ExitStatusExt,
+        fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd},
+        unix::{fs::FileTypeExt, process::ExitStatusExt},
     },
     process::ExitStatus,
     rc::Rc,
@@ -61,6 +62,35 @@ pub enum Opened {
     File(OwnedFd),
     /// The one that another descriptor has by then.
     Same(i32),
+    /// A FIFO by its name, and how to write there, or nothing to read. To open it can wait for
+    /// somebody else, so the program's own process does it.
+    Later(Bytes, Option<bool>),
+}
+impl Opened {
+    /// The file that a program reads.
+    pub fn input(name: &[u8]) -> io::Result<Self> {
+        match is_fifo(name) {
+            true => Ok(Self::Later(name.to_vec(), None)),
+            false => open_input(name).map(Self::File),
+        }
+    }
+    /// The file that a program writes, at its end if asked.
+    pub fn output(name: &[u8], append: bool) -> io::Result<Self> {
+        match is_fifo(name) {
+            true => Ok(Self::Later(name.to_vec(), Some(append))),
+            false => open_output(name, append).map(Self::File),
+        }
+    }
+}
+/// Open what `Opened::Later` names.
+fn open_later(name: &[u8], append: Option<bool>) -> io::Result<OwnedFd> {
+    match append {
+        Some(append) => open_output(name, append),
+        None => open_input(name),
+    }
+}
+fn is_fifo(name: &[u8]) -> bool {
+    std::fs::metadata(path(name)).is_ok_and(|about| about.file_type().is_fifo())
 }
 pub struct Stage {
     pub words: Vec<Bytes>,
@@ -206,8 +236,8 @@ impl Shell {
         let mut feed = None;
         let mut input = match order.input {
             From::Same => None,
-            From::Null => Some(open_input(b"/dev/null").map_err(failed)?),
-            From::File(name) => Some(open_input(&name).map_err(|e| told(&name, e))?),
+            From::Null => Some(Opened::File(open_input(b"/dev/null").map_err(failed)?)),
+            From::File(name) => Some(Opened::input(&name).map_err(|e| told(&name, e))?),
             From::Text(text) => {
                 let (read, write) = io::pipe().map_err(failed)?;
                 let write = OwnedFd::from(write);
@@ -217,7 +247,7 @@ impl Shell {
                     text,
                     at: 0,
                 });
-                Some(read.into())
+                Some(Opened::File(read.into()))
             }
         };
         let mut pipes = [None, None];
@@ -226,7 +256,7 @@ impl Shell {
                 To::Same => return Ok(None),
                 To::Null => Opened::File(open_output(b"/dev/null", true).map_err(failed)?),
                 To::File(name, append) => {
-                    Opened::File(open_output(name, *append).map_err(|e| told(name, e))?)
+                    Opened::output(name, *append).map_err(|e| told(name, e))?
                 }
                 To::Output => Opened::Same(1),
                 To::Script => {
@@ -252,11 +282,11 @@ impl Shell {
         for (i, stage) in order.stages.into_iter().enumerate() {
             let mut files = Vec::new();
             if let Some(input) = input.take() {
-                files.push((0, Opened::File(input)));
+                files.push((0, input));
             }
             if i + 1 < count {
                 let (read, write) = io::pipe().map_err(failed)?;
-                input = Some(read.into());
+                input = Some(Opened::File(read.into()));
                 files.push((1, Opened::File(write.into())));
             } else {
                 files.extend(output.take().map(|file| (1, file)));
@@ -267,6 +297,9 @@ impl Shell {
                     files.push((2, Opened::File(copy)));
                 }
                 Some(Opened::Same(fd)) => files.push((2, Opened::Same(*fd))),
+                Some(Opened::Later(name, how)) => {
+                    files.push((2, Opened::Later(name.clone(), *how)));
+                }
                 None => {}
             }
             files.extend(stage.files);
@@ -286,7 +319,7 @@ impl Shell {
                             }
                         }
                         Some((_, Opened::Same(fd))) => *fd,
-                        None => 2,
+                        Some((_, Opened::Later(..))) | None => 2,
                     };
                     let _ = crate::session::write_all(fd, format!("bsh: {message}\n").as_bytes());
                     job.processes.push(bu_jobs::Process {
@@ -344,7 +377,9 @@ impl Shell {
         let direct = sys::STARTS
             && !self.interactive.get()
             && place.is_none()
-            && files.iter().all(|(fd, _)| *fd <= 2);
+            && !files
+                .iter()
+                .any(|(fd, file)| *fd > 2 || matches!(file, Opened::Later(..)));
         let result = if direct {
             self.start_here(&own, &words, files, variables)
         } else {
@@ -370,7 +405,7 @@ impl Shell {
         if !self.ignores_pipe.get() {
             set.insert(Signal::PIPE);
         }
-        let moved = put(files);
+        let moved = put(files).map_err(|(error, _)| error);
         let start = |own: &CStr, words: &[CString]| sys::start(own, words, variables, set);
         let result = moved.and_then(|()| match start(own, words) {
             Err(error) if error.raw_os_error() == Some(ENOEXEC) => {
@@ -404,9 +439,15 @@ impl Shell {
         let old = self.copies()?;
         // A higher number can be one that the shell uses, so none of them changes.
         let mut places: Vec<(i32, i32)> = Vec::new();
+        let mut later = Vec::new();
         for (fd, file) in files {
             let from = match file {
                 Opened::File(file) => file.as_raw_fd(),
+                Opened::Later(name, how) => {
+                    let file = open_later(name, *how)?;
+                    later.push(file);
+                    later[later.len() - 1].as_raw_fd()
+                }
                 Opened::Same(of) => {
                     let known = places.iter().rev().find(|(own, _)| own == of);
                     let first = || old.get(*of as usize).map(|own| own.as_raw_fd());
@@ -448,9 +489,12 @@ impl Shell {
     ) -> io::Result<i32> {
         let control = self.control.get();
         let mut waits = SignalSet::default();
-        for signal in [Signal::INT, Signal::TERM, Signal::TSTP, Signal::CHLD] {
-            waits.insert(signal);
-        }
+        let trapped = self.trapped();
+        let usual = [SIGINT, SIGTERM, SIGTSTP, SIGCHLD, SIGHUP];
+        let numbers = usual.iter().chain(&trapped);
+        numbers
+            .filter_map(|number| Signal::from_number(*number))
+            .for_each(|signal| waits.insert(signal));
         // A signal between the copy and its own actions waits.
         let old = waits.block()?;
         let result = sys::fork();
@@ -476,11 +520,17 @@ impl Shell {
                 });
             }
         };
-        for number in [
-            SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGCHLD, SIGWINCH,
-        ] {
-            // What the caller of a script chose to ignore stays so. A session chose for itself.
-            if self.interactive.get() || number == SIGCHLD {
+        let known = [
+            SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGCHLD, SIGWINCH, SIGHUP,
+        ];
+        for number in known.into_iter().chain(trapped).filter(|own| *own != EXIT) {
+            // What the user or the caller of a script chose to ignore stays so. A session chose for
+            // itself. A function of the shell would take the signal from the program.
+            let chosen = matches!(self.trap(number).as_deref(), Some(Action::Ignore));
+            let own = self.interactive.get() && number != SIGHUP && !chosen;
+            let mut now = Sigaction::default_action();
+            let known = sigaction(number, None, Some(&mut now));
+            if own || known.is_ok() && now.handler != SIG_IGN {
                 let _ = sigaction(number, Some(&Sigaction::default_action()), None);
             }
         }
@@ -497,7 +547,12 @@ impl Shell {
         }
         let error = match put(files) {
             Ok(()) => sys::execute(child, words, variables),
-            Err(error) => error,
+            Err((error, Some(name))) => {
+                let message = format!("bsh: {}: {}\n", shown(name), file_error(&error));
+                let _ = crate::session::write_all(2, message.as_bytes());
+                std::process::exit(1);
+            }
+            Err((error, None)) => error,
         };
         let error = if error.raw_os_error() == Some(ENOEXEC) {
             let words = [&[c"sh".to_owned(), own.to_owned()], &words[1..]].concat();
@@ -661,8 +716,9 @@ impl Shell {
     /// says whether a key came.
     pub fn serve(&self, limit: Option<Duration>, keys: Option<BorrowedFd>) -> io::Result<bool> {
         let runs = self.runs.borrow().clone();
-        let mut news = false;
-        let mut quick = false;
+        let mut news = self.pending_trap().is_some();
+        // A signal just before the wait does not end it.
+        let mut quick = self.looks_for_signals();
         for run in runs.iter().filter(|run| !run.is_done()) {
             let state = self.state(run);
             news |= self.move_pipes(run);
@@ -676,7 +732,7 @@ impl Shell {
         let mut live = runs.iter().filter(|run| !run.is_done());
         if let (false, None, None, Some(run), None) = (news, limit, keys, live.next(), live.next())
         {
-            if !run.has_pipes() && run.feed.borrow().is_none() {
+            if !quick && !run.has_pipes() && run.feed.borrow().is_none() {
                 self.wait_once(run);
                 return Ok(false);
             }
@@ -818,6 +874,9 @@ impl Shell {
             self.reap(run);
             self.finish(run);
             self.check_keys(run)?;
+            if self.last_signal().is_some() {
+                return Err(Broken::Interrupted);
+            }
             if !run.is_done() && matches!(self.state(run), State::Ended(_)) {
                 // A program that it left behind still has the pipe, and keys are for the shell.
                 let interrupted = self.state(run).is_interrupted();
@@ -864,6 +923,17 @@ impl Shell {
         }
     }
 
+    /// End the programs whose output was for a script that is over. Those in the background are
+    /// to go on without it.
+    pub fn end_programs(&self) {
+        for run in &*self.runs.borrow() {
+            if !run.background && !run.is_done() {
+                // One that ended meanwhile needs no signal.
+                let _ = self.signal(run, SIGTERM);
+            }
+        }
+    }
+
     /// End what a line started, when Ctrl-C ended the line.
     pub fn interrupt_all(&self, before: &[Rc<Run>]) {
         for run in &*self.runs.borrow() {
@@ -891,14 +961,18 @@ impl Shell {
     }
 }
 
-/// Put files at the descriptors that a program is to have.
-fn put(files: &[(i32, Opened)]) -> io::Result<()> {
+/// Put files at the descriptors that a program is to have. An error can name the file.
+fn put(files: &[(i32, Opened)]) -> Result<(), (io::Error, Option<&Bytes>)> {
     for (fd, file) in files {
         let from = match file {
             Opened::File(file) => file.as_raw_fd(),
             Opened::Same(from) => *from,
+            // The program does not get this descriptor, so nobody has to close it.
+            Opened::Later(name, how) => open_later(name, *how)
+                .map_err(|error| (error, Some(name)))?
+                .into_raw_fd(),
         };
-        sys::replace(from, *fd)?;
+        sys::replace(from, *fd).map_err(|error| (error, None))?;
     }
     Ok(())
 }

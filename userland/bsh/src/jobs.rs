@@ -26,10 +26,19 @@ impl Shell {
     }
 
     /// Put programs that run in the background in the list, and tell the user.
-    pub fn announce(&self, run: &Run) {
+    fn announce(&self, run: &Run) {
         let number = self.list_job(run);
         self.with_job(run, |job| job.changed = false);
         self.error_text(format!("[{number}] {}\n", run.pid).as_bytes());
+    }
+
+    /// Put programs that run in the background in the list, and tell a user who is there.
+    pub fn tell_of(&self, run: &Run) {
+        if self.interactive.get() {
+            self.announce(run);
+        } else {
+            self.list_job(run);
+        }
     }
 
     /// Tell what changed since the last prompt.
@@ -120,8 +129,9 @@ impl Shell {
         past.find(|(own, _)| *own == pid).map(|(_, status)| *status)
     }
 
-    /// Wait for programs that stay in the background.
-    pub fn wait_quietly(&self, run: &Run) -> Result<(), Broken> {
+    /// Wait for programs that stay in the background. The result is the signal that ended the
+    /// wait before they were over, and whose trap has not run.
+    pub fn wait_quietly(&self, run: &Run) -> Result<Option<i32>, Broken> {
         self.flush();
         while !run.is_done() {
             self.look_at(run);
@@ -134,12 +144,15 @@ impl Shell {
             if let State::Stopped(_) = self.state(run) {
                 break;
             }
+            if let Some(signal) = self.pending_trap() {
+                return Ok(Some(signal));
+            }
             if self.serve(None, None).is_err() {
                 break;
             }
         }
         self.with_job(run, |job| job.changed = false);
-        Ok(())
+        Ok(None)
     }
 
     /// Whether the end of the session has to wait, because jobs are stopped and the user has

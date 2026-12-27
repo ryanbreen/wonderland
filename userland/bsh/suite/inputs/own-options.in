@@ -1,0 +1,9 @@
+sleep 0.1 &
+sleep 0.1 &
+jobs -p | wc -w
+jobs -n
+history -d 2
+unset -f x
+cd -P /
+wait -n
+wait

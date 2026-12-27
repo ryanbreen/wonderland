@@ -1,0 +1,3 @@
+{prog}: umask: 9: octal number out of range
+{prog}: umask: there is no option -x
+{prog}: ulimit: there is no option -z

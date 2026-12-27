@@ -1,0 +1,9 @@
+trap("EXIT", status => print("end", status));
+trap("USR1", name => print("got", name));
+trap("INT", "echo interrupted");
+const p = spawn("sh", "-c", "kill -USR1 $PPID; sleep 0.2; exit 4");
+print(wait(p) > 128, wait(p));
+run("sh", "-c", "kill -INT $PPID");
+print(Object.keys(trap()).join());
+try { trap("KILL", "echo"); } catch (error) { print(error.message); }
+exit(3);

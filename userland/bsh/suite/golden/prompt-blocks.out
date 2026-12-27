@@ -1,0 +1,39 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 500:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 12 8 visible true
+1|bsh /> for f in a b
+2|... do case $f in
+3|... a) echo A ;;
+4|... *) echo B ;;
+5|... esac
+6|... done
+7|A
+8|B
+9|bsh /> trap 'echo got' USR1; sh -c 'kill -USR1 $PPID'
+10|got
+11|bsh /> trap 'echo end' EXIT
+12|bsh />
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 14 1 visible true
+1|bsh /> for f in a b
+2|... do case $f in
+3|... a) echo A ;;
+4|... *) echo B ;;
+5|... esac
+6|... done
+7|A
+8|B
+9|bsh /> trap 'echo got' USR1; sh -c 'kill -USR1 $PPID'
+10|got
+11|bsh /> trap 'echo end' EXIT
+12|bsh /> exit 0
+13|end

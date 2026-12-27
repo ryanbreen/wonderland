@@ -1,0 +1,6 @@
+got SIGUSR1
+true 4
+interrupted
+EXIT,SIGINT,SIGUSR1
+trap: SIGKILL: nothing can catch it
+end 3

@@ -3,6 +3,7 @@ use crate::{
     programs::{Broken, Run},
     text::{from_js, Bytes},
     timers::Timer,
+    traps::Traps,
 };
 use bu_diag::file_error;
 use bu_glob::{Paths, Rules, Text};
@@ -173,6 +174,7 @@ pub struct Shell {
     pub above: Cell<usize>,
     /// What programs write goes through here.
     pub room: RefCell<Bytes>,
+    pub traps: Traps,
     seen: Cell<u32>,
     begun: Instant,
     zone: RefCell<Option<(Option<Bytes>, Zone)>>,
@@ -214,6 +216,7 @@ impl Shell {
             standard: RefCell::default(),
             above: Cell::new(0),
             room: RefCell::default(),
+            traps: Traps::default(),
             seen: Cell::new(caught(SIGINT)),
             begun: Instant::now(),
             zone: RefCell::new(None),
@@ -338,7 +341,8 @@ impl Shell {
         if let Err(error) = write_all(1, &text) {
             // Once is enough.
             self.out.failed.set(true);
-            if error.kind() == io::ErrorKind::BrokenPipe && !self.ignores_pipe.get() {
+            let trapped = self.ignores_pipe.get() || self.trap(SIGPIPE).is_some();
+            if error.kind() == io::ErrorKind::BrokenPipe && !trapped {
                 // Like any program whose reader is gone, it ends without a word.
                 let _ = bu_sys::end_by_sigpipe();
                 let _ = signal::kill(std::process::id() as i32, SIGPIPE);
@@ -424,19 +428,12 @@ impl Shell {
             set(SIGINT, Sigaction::counted());
         }
     }
-    /// Whether Ctrl-C came since the last look.
+    /// Whether Ctrl-C came since the last look, or a signal that ends the shell.
     pub fn is_interrupted(&self) -> bool {
-        caught(SIGINT) != self.seen.get()
+        caught(SIGINT) != self.seen.get() && !self.keeps_on() || self.last_signal().is_some()
     }
     pub fn forget_interrupt(&self) {
         self.seen.set(caught(SIGINT));
-    }
-    /// End as the signal of Ctrl-C ends a program, so that who started the script knows.
-    pub fn die_interrupted(&self) -> i32 {
-        self.flush();
-        let _ = sigaction(SIGINT, Some(&Sigaction::default_action()), None);
-        let _ = signal::kill(std::process::id() as i32, SIGINT);
-        128 + SIGINT
     }
 
     // Time.

@@ -1,0 +1,10 @@
+sleep 5 &
+jobs
+kill %1
+wait %1
+echo $?
+jobs
+mkfifo pipe
+cat < pipe &
+echo through > pipe
+wait

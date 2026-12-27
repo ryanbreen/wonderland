@@ -1,0 +1,3 @@
+const kills = "run('sh', '-c', 'kill -TERM $PPID'); print('on')";
+print(run("bsh", "-e", `trap("EXIT", "echo cleaned"); ${kills}`));
+print(run("bsh", "-e", `trap("TERM", ""); ${kills}`));
