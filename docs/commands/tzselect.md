@@ -4,7 +4,28 @@
 
 Choose a time zone for the TZ variable.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in 1 of its [3 test cases](../../userland/tzselect/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in 1 of its [7 test cases](../../userland/tzselect/suite).
+
+> [!NOTE]
+> **Limits:** The nearest places come in the order of their true distance. In the original the order is only roughly that.
+>
+> A point or a count that makes no sense is an error, where the original takes a part of it.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Environment](#environment) · [Files](#files) · [Exit status](#exit-status) · [Related](#related)
+
+## Examples
+
+Offer the three places nearest to Paris:
+
+```sh
+tzselect -c +4852+00220 -n 3
+```
+
+Show the date in a zone that you choose:
+
+```
+TZ=$(tzselect) date
+```
 
 ## Usage
 
@@ -12,7 +33,23 @@ Compared with **GNU C Library 2.41**, the version in Debian 13, in 1 of its [3 t
 tzselect [-c coordinates] [-n count]
 ```
 
-Choose a continent, a country if needed, and a region by number. The first menu also accepts coordinates or a TZ value. Confirm the result to print it to standard output. The menus use standard error and read answers from standard input.
+Find the value of the TZ variable for a place by answering questions. Answer each with the number of a choice. An empty answer shows the choices again. The first question has the continents and oceans, and four other ways:
+
+- **`coord`**\
+  Enter a point, and choose from the places near it.
+
+- **`TZ`**\
+  Enter a value such as AEST-10 or CET-1CEST,M3.5.0,M10.5.0/3. It needs a name and an offset. The name of a zone is no such value.
+
+- **`time`**\
+  Choose the time that your clock shows, and then a country with that time.
+
+- **`now`**\
+  The same without the countries, for a zone that is right from now on. The time of files from earlier years can be wrong in it.
+
+A country with more than one time zone brings a list of its regions. At the end tzselect shows the value and the time in it, and asks whether they are right. `No` starts again. After `Yes` the value goes to the standard output. If that is a terminal, a line for the login file of your shell comes first.
+
+The menus use the standard error, and the answers come from the standard input.
 
 ## Options
 
@@ -25,9 +62,27 @@ Choose a continent, a country if needed, and a region by number. The first menu 
 - **`--help`**, **`--version`**\
   Print a synopsis or the program version.
 
+## Environment
+
+- **`TZDIR`**\
+  The directory with the tables and the compiled zone files. The default is `/usr/share/zoneinfo`.
+
+- **`COLUMNS`**\
+  The width of the menus. The default is 80.
+
+- **`SHELL`**\
+  Whether the line for the login file is for a C shell.
+
 ## Files
 
-The TZDIR environment variable selects the directory containing iso3166.tab, zone1970.tab or zone.tab, and the compiled zone files. The default directory is `/usr/share/zoneinfo`.
+- **`zone1970.tab`**\
+  The zones with their countries, places, and comments. Without it, zone.tab has them.
+
+- **`zonenow.tab`**\
+  The zones for the choice `now`.
+
+- **`iso3166.tab`**\
+  The names of the countries.
 
 ## Exit status
 

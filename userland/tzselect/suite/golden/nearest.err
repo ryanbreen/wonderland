@@ -1,6 +1,6 @@
-Select a nearby location.
-1) Test/East (East)
-#? Use Test/East?
-1) Yes
-2) No
+Please identify a location so that time zone rules can be set correctly.
+Please select one of the following timezones,
+listed roughly in increasing order of distance from +01.0+003.2.
+1) eastern hills		       3) west coast; islands; Cedar (North)
+2) Alder; river
 #? 

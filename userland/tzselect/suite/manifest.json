@@ -11,24 +11,61 @@
       "source": "gnu"
     },
     {
-      "id": "nearest",
-      "argv": [
-        "-c",
-        "+01.0+003.2",
-        "-n",
-        "1"
-      ],
-      "source": "manual",
-      "fixture": "nearest",
+      "id": "areas",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "world",
       "env": {
         "TZDIR": "."
       }
     },
     {
-      "id": "region",
+      "id": "regions",
       "argv": [],
-      "source": "manual",
-      "fixture": "region",
+      "source": "gnu",
+      "fixture": "world",
+      "env": {
+        "TZDIR": "."
+      }
+    },
+    {
+      "id": "two-areas",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "world",
+      "env": {
+        "TZDIR": "."
+      }
+    },
+    {
+      "id": "narrow",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "world",
+      "env": {
+        "TZDIR": ".",
+        "COLUMNS": "36"
+      }
+    },
+    {
+      "id": "coordinates",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "world",
+      "env": {
+        "TZDIR": "."
+      }
+    },
+    {
+      "id": "nearest",
+      "argv": [
+        "-c",
+        "+01.0+003.2",
+        "-n",
+        "3"
+      ],
+      "source": "gnu",
+      "fixture": "world",
       "env": {
         "TZDIR": "."
       }
