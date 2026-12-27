@@ -11,6 +11,7 @@ mod inplace;
 mod input;
 mod lint;
 mod modules;
+mod network;
 mod parser;
 mod pattern;
 mod pretty;
@@ -96,6 +97,8 @@ enum Flow {
 enum Failure {
     Error(String),
     Open(Vec<u8>, String),
+    /// An input that gave nothing in time, and whether it can be asked again.
+    Late(String, bool),
     /// Output that is lost, which ends the program wherever it is found.
     Write(String),
     /// Standard output that could not be written at the end.
@@ -104,7 +107,11 @@ enum Failure {
 impl Failure {
     fn text(&self) -> &str {
         match self {
-            Self::Error(s) | Self::Open(_, s) | Self::Write(s) | Self::Stdout(s) => s,
+            Self::Error(s)
+            | Self::Open(_, s)
+            | Self::Late(s, _)
+            | Self::Write(s)
+            | Self::Stdout(s) => s,
         }
     }
 }
@@ -198,7 +205,9 @@ pub fn run_with_args(
                     }
                     message.extend_from_slice(why.as_bytes());
                 }
-                Failure::Error(e) | Failure::Write(e) => message.extend_from_slice(e.as_bytes()),
+                Failure::Error(e) | Failure::Late(e, _) | Failure::Write(e) => {
+                    message.extend_from_slice(e.as_bytes())
+                }
             },
             _ => message.extend_from_slice(b"invalid control transfer"),
         }

@@ -111,6 +111,26 @@ print "started" > f; if (close(f) < 0) print "no log: " ERRNO }'
 A getline from "\-" or /dev/stdin and the main input each read ahead on their
 own, so after a getline from "\-" the rules see what is behind the first
 4 KiB. Read a heading with a plain getline instead.
+.SH NETWORK
+The coprocess /inet/tcp/LPORT/HOST/RPORT is a TCP connection to the port RPORT of HOST, and
+/inet/udp/LPORT/HOST/RPORT sends each print as one datagram. A port is a number, or a name from
+/etc/services. LPORT is the port on this side, and 0 lets the system choose. With 0 for HOST and
+RPORT, the program waits at LPORT for the other side to begin. /inet4 and /inet6 take only addresses of
+that kind. close(NAME, "to") says that nothing more is sent, and the answer can still be read. When
+a connection cannot be made, getline returns \-1, print ends the program unless PROCINFO has
+NONFATAL, and ERRNO says why. The names also work behind < and >, and as an input file. With
+\-\-posix or \-\-traditional they are the names of files. An example that prints a web page:
+.PP
+.nf
+gawk 'BEGIN { RS = ORS = "\er\en"; web = "/inet/tcp/0/example.org/80"
+print "GET / HTTP/1.0\er\enHost: example.org\er\en" |& web
+while ((web |& getline line) > 0) print line; close(web) }'
+.fi
+.PP
+PROCINFO[NAME, "READ_TIMEOUT"] is how many milliseconds a read from the file, command, or
+connection NAME may wait, and "\-" is standard input. After that getline returns \-1, and nothing
+more is read from NAME. If PROCINFO[NAME, "RETRY"] exists, it returns \-2, and the next getline goes
+on. A main input that gives nothing in time ends the program.
 .SH MODULES
 .TP
 .B ordchr
@@ -269,9 +289,17 @@ in %\(aqd, puts the marks of the locale between groups of digits.
 .BR locale (1)
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
+.TP
+.B GAWK_READ_TIMEOUT
+The milliseconds that a read may wait where PROCINFO names no time.
+.TP
+.BR GAWK_SOCK_RETRIES ", " GAWK_MSEC_SLEEP
+How many times a connection is tried, and the milliseconds between two of them. Without the first,
+it is tried once.
 .SH LIMITS
-The names of network files, which start with /inet/, /inet4/, or /inet6/, are
-refused as files and behind |&. Nothing is connected or run.
+After a connection that failed, ERRNO names the reason, such as Connection refused. The original
+often names another, such as Address family not supported by protocol, and prints a warning for
+a host or port that is not known. It heeds GAWK_READ_TIMEOUT only with \-\-posix or \-\-traditional.
 .PP
 \-D
  (\-\-debug) and \-I (\-\-trace) are refused, and so are modules not listed

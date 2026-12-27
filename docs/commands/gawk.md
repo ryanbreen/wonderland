@@ -4,12 +4,12 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 330 and with **GNU Awk 5.4.2** in 1 of its [341 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 330 and with **GNU Awk 5.4.2** in 1 of its [345 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Modules](#modules) · [Exact arithmetic](#exact-arithmetic) · [Editing in place](#editing-in-place) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Network](#network) · [Modules](#modules) · [Exact arithmetic](#exact-arithmetic) · [Editing in place](#editing-in-place) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -103,6 +103,18 @@ print "started" > f; if (close(f) < 0) print "no log: " ERRNO }'
 
 A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their own, so after a getline from "`-`" the rules see what is behind the first 4 KiB. Read a heading with a plain getline instead.
 
+## Network
+
+The coprocess /inet/tcp/LPORT/HOST/RPORT is a TCP connection to the port RPORT of HOST, and /inet/udp/LPORT/HOST/RPORT sends each print as one datagram. A port is a number, or a name from `/etc/services`. LPORT is the port on this side, and 0 lets the system choose. With 0 for HOST and RPORT, the program waits at LPORT for the other side to begin. /inet4 and /inet6 take only addresses of that kind. close(NAME, "to") says that nothing more is sent, and the answer can still be read. When a connection cannot be made, getline returns `-1`, print ends the program unless PROCINFO has NONFATAL, and ERRNO says why. The names also work behind \< and >, and as an input file. With `--posix` or `--traditional` they are the names of files. An example that prints a web page:
+
+```sh
+gawk 'BEGIN { RS = ORS = "\r\n"; web = "/inet/tcp/0/example.org/80"
+print "GET / HTTP/1.0\r\nHost: example.org\r\n" |& web
+while ((web |& getline line) > 0) print line; close(web) }'
+```
+
+PROCINFO\[NAME, `"READ_TIMEOUT"`] is how many milliseconds a read from the file, command, or connection NAME may wait, and "`-`" is standard input. After that getline returns `-1`, and nothing more is read from NAME. If PROCINFO\[NAME, "RETRY"] exists, it returns `-2`, and the next getline goes on. A main input that gives nothing in time ends the program.
+
 ## Modules
 
 - **`ordchr`**\
@@ -187,9 +199,15 @@ A file called inplace or inplace.awk in a folder of AWKPATH, which starts with t
 - **`LC_ALL`**, **`LC_NUMERIC`**, **`LANG`**\
   The first one that is not empty names the locale. Under `-N` or `-P`, input and output have its decimal mark; the program text always has a point. The flag ' of printf, as in %'d, puts the marks of the locale between groups of digits. [locale(1)](locale.md) says where the files of a locale are. If they are not installed, numbers are those of the C locale.
 
+- **`GAWK_READ_TIMEOUT`**\
+  The milliseconds that a read may wait where PROCINFO names no time.
+
+- **`GAWK_SOCK_RETRIES`**, **`GAWK_MSEC_SLEEP`**\
+  How many times a connection is tried, and the milliseconds between two of them. Without the first, it is tried once.
+
 ## Limits
 
-The names of network files, which start with /inet/, /inet4/, or /inet6/, are refused as files and behind |&. Nothing is connected or run.
+After a connection that failed, ERRNO names the reason, such as Connection refused. The original often names another, such as Address family not supported by protocol, and prints a warning for a host or port that is not known. It heeds `GAWK_READ_TIMEOUT` only with `--posix` or `--traditional`.
 
 `-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
 

@@ -361,7 +361,7 @@ impl Vm {
             zones: Default::default(),
             rng: 1,
             status: 0,
-            streams: Streams::default(),
+            streams: Streams::new(!cfg.traditional && !cfg.posix),
             input: InputFiles::default(),
             edits: Edits::default(),
             scratch: Vec::new(),
@@ -799,6 +799,12 @@ impl Vm {
             _ => Splitter::Regex(self.dynamic(spec)?),
         })
     }
+    /// Whether the value of RS is a text that matches only itself.
+    fn is_literal(&self, rs: &[u8]) -> bool {
+        !matches!(self.globals[RS as usize], Pattern(_))
+            && !self.icase
+            && !rs.iter().any(|b| br"\^$.[]|()*+?{}".contains(b))
+    }
     fn set_separator(&mut self) -> Res<()> {
         if self.cfg.csv {
             return Ok(());
@@ -808,9 +814,13 @@ impl Vm {
         let long = first < rs.len() || matches!(self.globals[RS as usize], Pattern(_));
         self.separator = match rs.as_slice() {
             [] => Separator::Paragraph,
+            // Nothing that follows can make these longer, so the record is over at once.
+            _ if long && !self.cfg.traditional && self.is_literal(&rs) => {
+                Separator::Text(rs.to_vec())
+            }
             _ if long && !self.cfg.traditional => Separator::Regex(self.dynamic(&rs)?),
             [b, ..] if b.is_ascii() || self.cfg.bytes => Separator::Byte(*b),
-            _ => Separator::Char(rs[..first].to_vec()),
+            _ => Separator::Text(rs[..first].to_vec()),
         };
         Ok(())
     }
@@ -1615,7 +1625,17 @@ impl Vm {
         if !self.code.reads {
             return Ok(());
         }
-        while self.next_record()? {
+        loop {
+            match self.next_record() {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(Flow::Fail(e)) if matches!(*e, crate::Failure::Late(..)) => {
+                    let (_, path) = self.input.current();
+                    let (path, why) = (path.diagnostic(), e.text());
+                    return Err(format!("error reading input file `{path}': {why}").into());
+                }
+                Err(e) => return Err(e),
+            }
             let mut text = std::mem::take(&mut self.scratch);
             self.set_record(&mut text);
             self.scratch = text;

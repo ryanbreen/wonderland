@@ -361,7 +361,7 @@ either, it isn't here.
 | [`info`](docs/commands/info.md) | More than one window, searching as you type, repeat counts, and settings files. |
 | [`iconv`](docs/commands/iconv.md) | Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. |
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
-| [`awk`](docs/commands/awk.md) | The debugger, tracing with `-I`, and network connections through `/inet`. |
+| [`awk`](docs/commands/awk.md) | The debugger, and tracing with `-I`. |
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
