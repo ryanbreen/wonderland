@@ -5,7 +5,8 @@ use crate::{
     content::has_tag,
     log::since_epoch,
     pages,
-    serve::{Body, Exchange, Outcome, Piece, Reply},
+    relay::Pulled,
+    serve::{Body, Exchange, Outcome, Pending, Piece, Reply},
 };
 use bu_flate::GzipPacker;
 use std::{
@@ -13,7 +14,6 @@ use std::{
     io,
     os::unix::fs::FileExt,
     sync::atomic::{AtomicU64, Ordering},
-    time::Duration,
 };
 
 /// Whether the client takes gzip, and the configuration lets it have some.
@@ -60,18 +60,24 @@ fn suits_proxy(x: &Exchange, settings: &Settings, fields: &Fields, reply: &Reply
     }
     let set = settings.gzip_proxied;
     let has = |bit: u16| set & bit != 0;
+    let theirs = reply.theirs.iter().flat_map(|theirs| &theirs.fields);
+    let theirs = theirs.map(|(name, value)| (&name[..], &value[..]));
+    let own = fields.list.iter();
+    let own = own.map(|(name, value)| (name.as_bytes(), &value[..]));
+    let all: Vec<_> = theirs.chain(own).collect();
     let control = |word: &[u8]| {
-        fields.list.iter().any(|(name, value)| {
-            name.eq_ignore_ascii_case("cache-control")
+        all.iter().any(|(name, value)| {
+            name.eq_ignore_ascii_case(b"cache-control")
                 && value
                     .to_ascii_lowercase()
                     .windows(word.len())
                     .any(|part| part == word)
         })
     };
-    let is_expired = fields.list.iter().any(|(name, value)| {
+    let is_expired = all.iter().any(|(name, value)| {
         let date = bu_http::date::parse(value);
-        name == "Expires" && date.is_some_and(|date| date <= since_epoch().as_secs() as i64)
+        name.eq_ignore_ascii_case(b"expires")
+            && date.is_some_and(|date| date <= since_epoch().as_secs() as i64)
     });
     has(proxied::ANY)
         || has(proxied::AUTH) && x.request.field("authorization").is_some()
@@ -151,6 +157,8 @@ pub struct Output {
     packer: Option<GzipPacker>,
     block: usize,
     has_ended: bool,
+    /// Whether the packer still has something of what went in.
+    is_unflushed: bool,
     pub keeps: bool,
     pub uses_sendfile: bool,
 }
@@ -160,6 +168,10 @@ pub enum Turn {
     Bytes,
     /// Send this part of the file.
     File(u64, u64),
+    /// Nothing more is here before the other server sends it.
+    Wait,
+    /// The other server ended in the middle of it, which a log has already.
+    Broken,
     End,
 }
 
@@ -198,28 +210,33 @@ pub fn finish(
     x: &mut Exchange,
     mut reply: Reply,
     is_ending: bool,
-) -> Result<Option<Output>, Duration> {
+) -> Result<Option<Output>, Pending> {
+    if !reply.body.is_open && !x.has_tunnel() {
+        x.end_upstream();
+    }
     if reply.is_silent {
         x.status = x.final_status(reply.status);
         return Ok(None);
     }
     let settings = x.settings();
     let mut status = x.final_status(reply.status);
-    if status != 200 && reply.status == 200 {
+    if status != 200 && reply.status == 200 && reply.theirs.is_none() {
         // The page of an error is no copy of a file for a cache.
         (reply.modified, reply.has_ranges) = (None, false);
     }
     x.status = status;
+    if status == 200 && reply.theirs.is_none() {
+        reply.kind = x.kind.take().or(reply.kind);
+    }
     let mut fields = Fields::default();
     let mut packs = false;
     let mut vary = settings.gzip_vary && x.varies;
     let is_packable = settings.gzip
         && !reply.is_packed
         && matches!(status, 200 | 403 | 404)
-        && reply
-            .kind
-            .as_ref()
-            .is_some_and(|kind| settings.gzip_types.has(kind))
+        && settings
+            .gzip_types
+            .has(reply.kind.as_deref().unwrap_or_default())
         && reply
             .length
             .is_none_or(|length| length >= settings.gzip_min_length);
@@ -245,13 +262,23 @@ pub fn finish(
     };
     if is_usual(status) {
         expires(x, &settings, &reply, &mut more);
+        if let Some(theirs) = &mut reply.theirs {
+            more.list
+                .retain(|(name, value)| !theirs.replace(name, value));
+        }
         for (name, value) in &more.list {
             x.head
                 .extend([name.as_bytes(), b": ", value, b"\r\n"].concat());
         }
     }
-    let mut etag = reply.etag.clone().map(String::into_bytes);
-    let mut modified = reply.modified.map(bu_http::date::format);
+    // The fields of another server stay in their places.
+    let is_own = reply.theirs.is_none();
+    let mut etag = reply
+        .etag
+        .clone()
+        .map(String::into_bytes)
+        .filter(|_| is_own);
+    let mut modified = reply.modified.map(bu_http::date::format).filter(|_| is_own);
     for added in settings.add_header.iter() {
         if !added.always && !is_usual(status) {
             continue;
@@ -259,8 +286,16 @@ pub fn finish(
         let value = x.expand(&added.value);
         if added.name.eq_ignore_ascii_case("last-modified") {
             modified = None;
+            reply
+                .theirs
+                .iter_mut()
+                .for_each(|theirs| theirs.remove("last-modified"));
         } else if added.name.eq_ignore_ascii_case("etag") {
             etag = Some(value).filter(|value| !value.is_empty());
+            reply
+                .theirs
+                .iter_mut()
+                .for_each(|theirs| theirs.remove("etag"));
             continue;
         }
         if !value.is_empty() {
@@ -278,10 +313,17 @@ pub fn finish(
     let mut content_range = None;
     if packs {
         (reply.length, reply.has_ranges) = (None, false);
-        etag = etag.map(|etag| match etag.starts_with(b"\"") {
+        let weak = |etag: Vec<u8>| match etag.starts_with(b"\"") {
             true => [b"W/", &etag[..]].concat(),
             false => etag,
-        });
+        };
+        etag = etag.map(weak);
+        if let Some(theirs) = &mut reply.theirs {
+            theirs.remove("accept-ranges");
+            if let Some(etag) = &reply.etag {
+                theirs.replace("etag", &weak(etag.clone().into_bytes()));
+            }
+        }
     } else if reply.has_ranges && settings.max_ranges != 0 && status == 200 {
         let field = x.request.field("range").filter(|_| suits_range(x, &reply));
         let size = size.unwrap_or(0);
@@ -294,7 +336,8 @@ pub fn finish(
                 let page = x.finish(Outcome::Status(416))?;
                 return finish(x, page, is_ending);
             }
-            Some(Ranges::Parts(parts)) => {
+            // A body that comes by can lose its ends, and nothing more.
+            Some(Ranges::Parts(parts)) if !reply.body.is_open || parts.len() == 1 => {
                 (status, reply.has_ranges) = (206, false);
                 content_range = cut(&mut reply, &parts, size, x);
             }
@@ -306,7 +349,7 @@ pub fn finish(
         content_range = x.unsatisfied.take().map(|size| format!("bytes */{size}"));
     }
 
-    let has_no_body = matches!(status, 204 | 304) || x.is_head();
+    let has_no_body = matches!(status, 101 | 204 | 304) || x.is_head();
     let has_trailer = x.request.version >= 11
         && !has_no_body
         && settings
@@ -340,11 +383,18 @@ pub fn finish(
         }));
         head.extend(b"\r\n");
     };
-    line("Server", pages::server(settings.server_tokens).as_bytes());
-    line("Date", x.clock.now().header.as_bytes());
+    let has = |name| reply.theirs.as_ref().is_some_and(|theirs| theirs.has(name));
+    if !has("server") {
+        line("Server", pages::server(settings.server_tokens).as_bytes());
+    }
+    if !has("date") {
+        line("Date", x.clock.now().header.as_bytes());
+    }
     if let Some(kind) = reply.kind.as_ref().filter(|_| status != 204) {
         let mut kind = kind.clone();
-        if let Some(charset) = &settings.charset {
+        if let Some(charset) = &x.charset {
+            kind.extend([b"; charset=", &charset[..]].concat());
+        } else if let Some(charset) = &settings.charset {
             let has_none = !kind
                 .windows(8)
                 .any(|part| part.eq_ignore_ascii_case(b"charset="));
@@ -375,7 +425,12 @@ pub fn finish(
     if is_chunked {
         line("Transfer-Encoding", b"chunked");
     }
-    line("Connection", if keeps { b"keep-alive" } else { b"close" });
+    let connection: &[u8] = match keeps {
+        _ if status == 101 => b"upgrade",
+        true => b"keep-alive",
+        false => b"close",
+    };
+    line("Connection", connection);
     if let Some(seconds) = settings.keepalive_timeout.1.filter(|_| keeps) {
         line("Keep-Alive", format!("timeout={seconds}").as_bytes());
     }
@@ -385,7 +440,14 @@ pub fn finish(
     if let Some(etag) = etag {
         line("ETag", &etag);
     }
-    if reply.is_packed {
+    let theirs = reply.theirs.take();
+    for (name, value) in theirs.iter().flat_map(|theirs| &theirs.fields) {
+        fields.add(&String::from_utf8_lossy(name), value.clone());
+    }
+    for (name, value) in std::mem::take(&mut x.carried) {
+        fields.add(&String::from_utf8_lossy(&name), value);
+    }
+    if reply.is_packed && is_own {
         fields.add("Content-Encoding", "gzip");
     }
     if let Some(realm) = x.realm.take().filter(|_| status == 401) {
@@ -407,16 +469,29 @@ pub fn finish(
         line(name, value);
     }
     head.extend(b"\r\n");
-    let first = format!("HTTP/1.1 {status:03} {}\r\n", pages::reason(status));
+    let first = match theirs.filter(|_| status == reply.status) {
+        Some(theirs) => theirs.reason,
+        None => pages::reason(status).into(),
+    };
     x.head = match has_head {
-        true => [first.as_bytes(), &head].concat(),
+        true => [
+            format!("HTTP/1.1 {status:03} ").as_bytes(),
+            &first,
+            b"\r\n",
+            &head,
+        ]
+        .concat(),
         false => Vec::new(),
     };
     x.around = x.head.len() as u64;
 
     if has_no_body {
         reply.body = Body::default();
+        if !x.has_tunnel() {
+            x.end_upstream();
+        }
     }
+    reply.body.is_open &= !x.is_drained();
     let (count, buffer) = settings.gzip_buffers;
     let packer = (packs && !has_no_body).then(|| GzipPacker::new(settings.gzip_comp_level));
     if packs {
@@ -438,6 +513,7 @@ pub fn finish(
         },
         packer,
         has_ended: false,
+        is_unflushed: false,
         keeps,
         uses_sendfile: settings.sendfile && !is_chunked && !has_frames && !x.link.has_tls(),
     }))
@@ -489,10 +565,10 @@ fn first_fields(x: &Exchange, settings: &Settings, reply: &Reply, keeps: bool) -
     if let Some(length) = reply.length {
         line("Content-Length", length.to_string().as_bytes());
     }
-    if let Some(date) = reply.modified {
+    if let Some(date) = reply.modified.filter(|_| reply.theirs.is_none()) {
         line("Last-Modified", bu_http::date::format(date).as_bytes());
     }
-    if let Some(etag) = &reply.etag {
+    if let Some(etag) = reply.etag.as_ref().filter(|_| reply.theirs.is_none()) {
         line("ETag", etag.as_bytes());
     }
     if let Some(location) = &x.location {
@@ -507,6 +583,9 @@ fn first_fields(x: &Exchange, settings: &Settings, reply: &Reply, keeps: bool) -
     line("Connection", if keeps { b"keep-alive" } else { b"close" });
     if let Some(seconds) = settings.keepalive_timeout.1.filter(|_| keeps) {
         line("Keep-Alive", format!("timeout={seconds}").as_bytes());
+    }
+    for (name, value) in reply.theirs.iter().flat_map(|theirs| &theirs.fields) {
+        line(&String::from_utf8_lossy(name), value);
     }
     head
 }
@@ -570,6 +649,10 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> 
     let range = |(start, end): (u64, u64)| format!("bytes {start}-{}/{size}", end - 1);
     if let [(start, end)] = *parts {
         reply.length = Some(end - start);
+        if reply.body.is_open {
+            reply.body.window = Some((start, end - start));
+            return Some(range((start, end)));
+        }
         reply.body.pieces = [Piece::File(start, end)].into();
         return Some(range((start, end)));
     }
@@ -618,7 +701,60 @@ impl Output {
             Piece::Bytes(bytes) => bytes.is_empty(),
             Piece::File(start, end) => start == end,
         };
-        self.packer.is_none() && self.body.pieces.iter().all(is_empty)
+        self.packer.is_none() && !self.body.is_open && self.body.pieces.iter().all(is_empty)
+    }
+    /// Look whether there is something for `fill`, where another server has it.
+    pub fn look(&mut self, x: &mut Exchange) -> io::Result<Turn> {
+        if self.at < self.ready.len() || !self.body.is_open {
+            return Ok(Turn::Bytes);
+        }
+        if self.packer.is_some() {
+            return self.advance(x);
+        }
+        Ok(match x.pull() {
+            Pulled::Dry => Turn::Wait,
+            Pulled::Broken => Turn::Broken,
+            Pulled::Some | Pulled::End => Turn::Bytes,
+        })
+    }
+    /// Whether only the end of it did not go out.
+    pub fn is_drained(&self, x: &Exchange) -> bool {
+        self.packer.is_none() && self.body.is_open && x.is_drained()
+    }
+    /// Append what is here of the answer of another server.
+    fn draw(&mut self, x: &mut Exchange, out: &mut Vec<u8>, most: usize) -> io::Result<Pulled> {
+        loop {
+            let pulled = x.pull();
+            if !matches!(pulled, Pulled::Some) {
+                self.body.is_open &= !matches!(pulled, Pulled::End);
+                return Ok(pulled);
+            }
+            let start = out.len();
+            let Some(upstream) = &mut x.upstream else {
+                return Ok(Pulled::End);
+            };
+            let spool = &mut upstream.spool;
+            let fits = out.is_empty() && spool.held() <= most;
+            if !(fits && spool.swap(out)) {
+                spool.read(out, most)?;
+            }
+            if let Some((ahead, left)) = &mut self.body.window {
+                let count = usize::try_from(*ahead).unwrap_or(usize::MAX);
+                let count = count.min(out.len() - start);
+                out.drain(start..start + count);
+                *ahead -= count as u64;
+                let size = usize::try_from(*left).unwrap_or(usize::MAX);
+                out.truncate(start + size.min(out.len() - start));
+                *left -= (out.len() - start) as u64;
+                if *left == 0 {
+                    x.end_upstream();
+                } else if out.len() == start {
+                    continue;
+                }
+            }
+            self.body.is_open = !x.is_drained();
+            return Ok(Pulled::Some);
+        }
     }
     /// The fields behind the body, for a client that gets them in a frame of their own.
     pub fn trailer(&self, x: &mut Exchange) -> Vec<u8> {
@@ -632,6 +768,10 @@ impl Output {
             return Ok(true);
         }
         if self.packer.is_none() {
+            if self.body.is_open {
+                self.draw(x, out, most)?;
+                return Ok(!self.body.is_open);
+            }
             self.block = most;
             self.gather(out)?;
             return Ok(self.body.pieces.is_empty());
@@ -651,29 +791,49 @@ impl Output {
         }
         self.ready.clear();
         self.at = 0;
+        self.more(x)
+    }
+    /// Put the next part of the answer behind what is ready.
+    fn more(&mut self, x: &mut Exchange) -> io::Result<Turn> {
         if self.packer.is_none() && !self.is_chunked {
-            return self.plain();
+            return self.plain(x);
         }
         loop {
             let mut block = Vec::new();
-            self.gather(&mut block)?;
-            let is_last = self.body.pieces.is_empty();
+            let mut is_dry = false;
+            match self.body.is_open {
+                true => match self.draw(x, &mut block, self.block)? {
+                    Pulled::Broken => return Ok(Turn::Broken),
+                    Pulled::Dry => is_dry = true,
+                    Pulled::Some | Pulled::End => (),
+                },
+                false => self.gather(&mut block)?,
+            }
+            if is_dry {
+                // Without buffers the client gets at once what the server sent.
+                let packer = self.packer.as_mut();
+                let Some(packer) = packer.filter(|_| self.is_unflushed && !x.is_buffered()) else {
+                    return Ok(Turn::Wait);
+                };
+                block = packer.flush();
+                self.is_unflushed = false;
+                if let Some((_, packed)) = &mut x.packed {
+                    *packed += block.len() as u64;
+                }
+                self.put(&block);
+                return Ok(Turn::Bytes);
+            }
+            let is_last = self.body.pieces.is_empty() && !self.body.is_open;
             if let Some(packer) = &mut self.packer {
                 let size = block.len() as u64;
+                self.is_unflushed = true;
                 block = packer.pack(&block, is_last)?;
                 if let Some((whole, packed)) = &mut x.packed {
                     *whole += size;
                     *packed += block.len() as u64;
                 }
             }
-            if !self.is_chunked {
-                self.ready = block;
-            } else if !block.is_empty() {
-                self.ready
-                    .extend(format!("{:x}\r\n", block.len()).as_bytes());
-                self.ready.extend(block);
-                self.ready.extend(b"\r\n");
-            }
+            self.put(&block);
             if is_last {
                 self.has_ended = true;
                 if self.is_chunked {
@@ -694,9 +854,31 @@ impl Output {
             });
         }
     }
+    /// Make a part of the body ready, in a chunk if it is to be one.
+    fn put(&mut self, block: &[u8]) {
+        if self.is_chunked && !block.is_empty() {
+            self.ready
+                .extend(format!("{:x}\r\n", block.len()).as_bytes());
+            self.ready.extend(block);
+            self.ready.extend(b"\r\n");
+        } else {
+            self.ready.extend(block);
+        }
+    }
     /// Put a small body behind the head, so that one packet can hold both. They go into a
     /// buffer that an earlier answer had: it costs more to get one than to fill it.
-    pub fn join_small(&mut self, spare: &mut Vec<u8>) -> io::Result<()> {
+    pub fn join_small(&mut self, x: &mut Exchange, spare: &mut Vec<u8>) -> io::Result<()> {
+        if self.body.is_open {
+            // Whatever is here already goes along, the end of the answer too.
+            let mut ready = std::mem::take(spare);
+            ready.clear();
+            ready.append(&mut self.ready);
+            self.ready = ready;
+            let block = std::mem::replace(&mut self.block, 32 << 10);
+            let result = self.more(x);
+            self.block = block;
+            return result.map(drop);
+        }
         if self.packer.is_some() || self.is_chunked || self.has_ended {
             return Ok(());
         }
@@ -723,7 +905,20 @@ impl Output {
         self.body.file = None;
         result
     }
-    fn plain(&mut self) -> io::Result<Turn> {
+    fn plain(&mut self, x: &mut Exchange) -> io::Result<Turn> {
+        if self.body.is_open {
+            let mut ready = std::mem::take(&mut self.ready);
+            let pulled = self.draw(x, &mut ready, self.block);
+            self.ready = ready;
+            let pulled = pulled?;
+            self.has_ended = !self.body.is_open;
+            return Ok(match pulled {
+                Pulled::Dry => Turn::Wait,
+                Pulled::Broken => Turn::Broken,
+                Pulled::End if self.ready.is_empty() => Turn::End,
+                Pulled::Some | Pulled::End => Turn::Bytes,
+            });
+        }
         if self.uses_sendfile {
             if let Some(Piece::File(start, end)) = self.body.pieces.front() {
                 return Ok(Turn::File(*start, *end));

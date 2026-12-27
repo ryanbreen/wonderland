@@ -56,6 +56,14 @@ impl Request {
         let parts = |(name, value): &(Span, Span)| (self.part(*name), self.part(*value));
         self.fields.iter().map(parts)
     }
+    /// The names as they came, those in small letters, and the values.
+    pub fn raw_fields(&self) -> impl Iterator<Item = (&[u8], &[u8], &[u8])> {
+        let parts = |(name, value): &(Span, Span)| {
+            let raw = (2 * name.0 - name.1, name.0);
+            (self.part(raw), self.part(*name), self.part(*value))
+        };
+        self.fields.iter().map(parts)
+    }
     /// The first field of a name.
     pub fn field(&self, name: &str) -> Option<&[u8]> {
         self.fields()
@@ -403,6 +411,8 @@ impl Parser {
             request.bytes.extend(part);
             (start, request.bytes.len())
         };
+        // The name as it came is right ahead of the one in small letters.
+        put(name);
         let (name_at, value_at) = (put(name), put(value));
         request.bytes[name_at.0..name_at.1].make_ascii_lowercase();
         let name = name.to_ascii_lowercase();

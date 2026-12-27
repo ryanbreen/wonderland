@@ -9,6 +9,8 @@ use bu_http::{
 
 /// How many bytes of frames are made before they go out.
 const PART: usize = 1 << 16;
+/// How much of the body of a request may be on its way to another server.
+const UPLOAD: u32 = 1 << 18;
 /// The error code for a fault of this side.
 const INTERNAL_ERROR: u32 = 2;
 
@@ -43,6 +45,8 @@ struct Stream {
 enum Work {
     /// limit_req lets the request wait.
     Held,
+    /// Another server has it, and its answer did not begin.
+    Fetch,
     Answer(Output),
     /// All that the client gets is in the buffer, and ends there.
     Done(usize),
@@ -129,7 +133,8 @@ impl Session {
     }
     /// When to go on even if the client does nothing.
     fn deadline(&self) -> Option<Instant> {
-        let times = self.streams.iter().filter_map(|stream| stream.until);
+        let times = |stream: &Stream| [stream.until, stream.x.wake()].into_iter().flatten().min();
+        let times = self.streams.iter().filter_map(times);
         // The rest of a head has its time also while an answer waits for the client.
         let limit = self.stuck.into_iter().chain(self.head).min();
         times.chain(limit.or(self.idle)).min()
@@ -168,14 +173,29 @@ impl Session {
             if let Some(text) = text {
                 let doing = match stream.work {
                     Work::Held => "",
+                    Work::Fetch => stream.x.doing(),
                     _ => " while sending response to client",
                 };
                 stream.x.log(Level::Info, &format!("{text}{doing}"));
             }
-            if matches!(stream.work, Work::Held) {
+            if stream.has_none() {
                 stream.x.status = 499;
             }
             stream.end(false);
+        }
+    }
+    /// Go on with the requests that other servers have.
+    fn fetch(&mut self, net: &Rc<Net>, owner: u64) {
+        for stream in &mut self.streams {
+            stream.fetch(&mut self.server, net, owner);
+        }
+    }
+    /// Take what other servers have while the client has no room for it.
+    fn absorb(&mut self) {
+        for stream in &mut self.streams {
+            if matches!(stream.work, Work::Answer(_)) {
+                stream.x.absorb();
+            }
         }
     }
 }
@@ -187,13 +207,41 @@ impl Stream {
         self.x.length = self.x.request.size + self.size;
         write_logs(&mut self.x);
     }
+    /// Whether there is no answer yet.
+    fn has_none(&self) -> bool {
+        matches!(self.work, Work::Held | Work::Fetch)
+    }
+    /// Go on with a request that another server has, and let the client send more of it.
+    fn fetch(&mut self, server: &mut Server, net: &Rc<Net>, owner: u64) {
+        while matches!(self.work, Work::Fetch) {
+            let Some(outcome) = self.x.fetch(net, owner) else {
+                break;
+            };
+            let reply = self.x.finish(outcome);
+            self.answer(reply, server);
+        }
+        let is_awaited = self.x.takes_body();
+        if is_awaited {
+            let held = u32::try_from(self.x.upload.held()).unwrap_or(u32::MAX);
+            // What is here may fill the memory just so, and goes to a file once more comes.
+            server.grant(self.id, UPLOAD.saturating_sub(held).max(PART as u32));
+        }
+        if matches!(self.work, Work::Fetch) {
+            let limit = Instant::now() + self.x.settings().client_body_timeout;
+            self.until = is_awaited.then(|| self.until.unwrap_or(limit));
+        }
+    }
     /// Begin to send an answer, or wait with it.
-    fn answer(&mut self, reply: Result<Reply, Duration>, server: &mut Server) {
+    fn answer(&mut self, reply: Result<Reply, Pending>, server: &mut Server) {
         let x = &mut self.x;
         let output = match reply.and_then(|reply| reply::finish(x, reply, true)) {
             Ok(output) => output,
-            Err(pause) => {
-                self.until = Some(Instant::now() + pause);
+            Err(Pending::Time(pause)) => {
+                (self.until, self.work) = (Some(Instant::now() + pause), Work::Held);
+                return;
+            }
+            Err(Pending::Upstream) => {
+                (self.until, self.work) = (None, Work::Fetch);
                 return;
             }
         };
@@ -235,15 +283,32 @@ impl Stream {
             match allowance(rate, after, x.sent, x.started.elapsed()) {
                 Ok(count) => most = most.min(count),
                 Err(pause) => {
+                    x.absorb();
                     (self.until, self.is_paused) = (Some(now + pause), true);
                     return false;
                 }
             }
         }
-        // The fields behind a body need no room.
+        // The fields behind a body need no room, and neither does its end.
         if server.room(self.id) == 0 && !output.is_empty() {
-            self.until.get_or_insert(now + settings.send_timeout);
-            return false;
+            x.absorb();
+            if !output.is_drained(x) {
+                self.until.get_or_insert(now + settings.send_timeout);
+                return false;
+            }
+        }
+        match output.look(x) {
+            Ok(Turn::Wait) => {
+                (self.until, self.is_paused) = (None, false);
+                return false;
+            }
+            Ok(Turn::Broken) => {
+                server.reset(self.id, INTERNAL_ERROR);
+                self.work = Work::Failed;
+                return true;
+            }
+            // What went wrong shows again below.
+            _ => (),
         }
         let has_trailer = output.has_trailer;
         let mut is_over = false;
@@ -414,6 +479,7 @@ impl Connection {
         }
         let mut left = TURN;
         loop {
+            session.fetch(&shared.net, self.token);
             let has_any = session.fill();
             let size = session.server.out.len() - session.gone;
             match session.flush(&mut self.stream) {
@@ -423,6 +489,7 @@ impl Connection {
                     if event.is_some() || session.stuck.is_none() {
                         session.stuck = Some(Instant::now() + self.settings.send_timeout);
                     }
+                    session.absorb();
                     return Next::Wait(Interest::Write);
                 }
                 Err(error) => {
@@ -474,21 +541,24 @@ impl Connection {
                 } => self.ask(session, stream, &fields, size, has_ended, shared),
                 Event::Data {
                     stream,
-                    size,
+                    bytes,
                     has_ended,
-                } => session.receive(stream, size, has_ended),
+                } => session.receive(stream, &bytes, has_ended),
                 Event::Reset(id, why) => {
                     let Some(index) = session.position(id) else {
                         continue;
                     };
                     let mut stream = session.streams.remove(index);
-                    let doing = " while sending response to client";
+                    let doing = match stream.work {
+                        Work::Fetch => stream.x.doing(),
+                        _ => " while sending response to client",
+                    };
                     let text = match why {
                         None => format!("client canceled stream {id}{doing}"),
                         Some(why) => format!("client {why}{doing}"),
                     };
                     stream.x.log(Level::Info, &text);
-                    if matches!(stream.work, Work::Held) {
+                    if stream.has_none() {
                         stream.x.status = 499;
                     }
                     stream.end(false);
@@ -586,7 +656,10 @@ impl Connection {
                 x.log(Level::Info, &format!("{text} {reading}"));
                 x.refuse(421)
             }
-            _ => x.answer(),
+            _ => {
+                x.is_uploaded = has_ended;
+                x.answer()
+            }
         };
         let mut stream = Stream {
             id,
@@ -612,6 +685,12 @@ impl Connection {
             if matches!(stream.work, Work::Held) {
                 let reply = stream.x.go_on();
                 stream.answer(reply, &mut session.server);
+            } else if matches!(stream.work, Work::Fetch) {
+                let mut stream = session.streams.remove(index);
+                stream.x.log(Level::Info, &timed_out());
+                stream.x.status = 408;
+                session.server.reset(stream.id, NO_ERROR);
+                stream.end(false);
             } else if stream.is_paused || session.server.room(stream.id) > 0 {
                 (stream.until, stream.is_paused) = (None, false);
             } else {
@@ -651,13 +730,13 @@ impl Connection {
 }
 
 impl Session {
-    /// Count a part of the body of a request, which has to be as long as the head says.
-    fn receive(&mut self, id: u32, size: usize, has_ended: bool) {
+    /// Take a part of the body of a request, which has to be as long as the head says.
+    fn receive(&mut self, id: u32, bytes: &[u8], has_ended: bool) {
         let Some(index) = self.position(id) else {
             return;
         };
         let stream = &mut self.streams[index];
-        stream.size += size as u64;
+        stream.size += bytes.len() as u64;
         let is_wrong = match stream.x.request.body {
             Length::Bytes(length) => stream.size > length || has_ended && stream.size < length,
             _ => false,
@@ -667,6 +746,27 @@ impl Session {
             let text = "client sent a body of another length than its head says";
             stream.x.log(Level::Info, text);
             self.server.reset(id, PROTOCOL_ERROR);
+            stream.end(false);
+            return;
+        }
+        // Only another server has any use for it.
+        if !stream.has_none() && !stream.x.needs_body() {
+            return;
+        }
+        let Err(code) = stream.x.take_body(bytes, has_ended) else {
+            if matches!(stream.work, Work::Fetch) {
+                stream.until = None;
+            }
+            return;
+        };
+        if stream.has_none() {
+            stream.x.end_upstream();
+            stream.x.drop_body();
+            let reply = stream.x.finish(Outcome::Status(code));
+            stream.answer(reply, &mut self.server);
+        } else {
+            let stream = self.streams.remove(index);
+            self.server.reset(id, INTERNAL_ERROR);
             stream.end(false);
         }
     }

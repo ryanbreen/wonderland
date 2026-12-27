@@ -86,6 +86,24 @@ fn check(result: i32) -> io::Result<i32> {
 /// there), and the caller of any read or write takes a short count.
 const LONGEST: usize = i32::MAX as usize;
 
+/// Read once, and put at most so many bytes behind those that are in `out`. Nobody has to fill
+/// that room first.
+pub fn read_more(fd: BorrowedFd<'_>, out: &mut Vec<u8>, most: usize) -> io::Result<usize> {
+    extern "C" {
+        fn read(fd: i32, bytes: *mut u8, count: usize) -> isize;
+    }
+    let most = most.min(LONGEST);
+    out.reserve(most);
+    let room = out.spare_capacity_mut();
+    // SAFETY: read(2) writes at most `most` bytes, and the vector has reserved as many.
+    let done = unsafe { read(fd.as_raw_fd(), room.as_mut_ptr().cast(), most) };
+    let count = usize::try_from(done).map_err(|_| io::Error::last_os_error())?;
+    // SAFETY: the call wrote as many bytes behind the old end as it says, and never more than
+    // `most`.
+    unsafe { out.set_len(out.len() + count) };
+    Ok(count)
+}
+
 /// Read once from a number, which may be closed. Nothing is read ahead, since the next
 /// bytes may be a child's, and a signal can interrupt it.
 pub fn read(fd: i32, bytes: &mut [u8]) -> io::Result<usize> {

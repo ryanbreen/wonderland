@@ -1,0 +1,2 @@
+{prog}: [emerg] "proxy_busy_buffers_size" must be less than the size of all "proxy_buffers" minus one buffer in ./proxy-buffers-too-few:9
+{prog}: configuration file ./proxy-buffers-too-few test failed

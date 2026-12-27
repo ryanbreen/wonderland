@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid URL prefix in ./proxy-without-a-scheme:7
+{prog}: configuration file ./proxy-without-a-scheme test failed

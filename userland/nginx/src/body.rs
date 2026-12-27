@@ -1,4 +1,4 @@
-//! The body of a request, of which only the end counts as long as nobody reads it.
+//! The body of a request, or of the answer of another server.
 use crate::request::Length;
 
 /// Follows a body to its end.
@@ -49,14 +49,40 @@ impl Intake {
         self.size == 0 && !matches!(self.state, State::Done | State::Endless)
     }
 
-    /// Take the bytes of the body away from the input: RFC 9112 section 7.1.
+    /// How many bytes of the body follow at once, if nothing frames them.
+    pub fn left(&self) -> Option<u64> {
+        match self.state {
+            State::Plain(left) => Some(left),
+            State::Endless => Some(u64::MAX),
+            _ => None,
+        }
+    }
+    /// Count so many of those bytes, which somebody else took.
+    pub fn skip(&mut self, count: u64) {
+        self.size += count;
+        if let State::Plain(left) = self.state {
+            self.state = match left - count {
+                0 => State::Done,
+                left => State::Plain(left),
+            };
+        }
+    }
+    /// Take the bytes of the body away from the input.
     pub fn take(&mut self, input: &mut Vec<u8>) -> Result<(), ()> {
+        self.pass(input, None)
+    }
+    /// The same, with a place for what is in the chunks: RFC 9112 section 7.1.
+    pub fn pass(&mut self, input: &mut Vec<u8>, mut out: Option<&mut Vec<u8>>) -> Result<(), ()> {
         let mut at = 0;
         while at < input.len() && self.state != State::Done {
             let rest = &input[at..];
             let skip = |left: u64| usize::try_from(left).unwrap_or(usize::MAX).min(rest.len());
             let byte = rest[0];
             let mut count = 1;
+            let is_data = matches!(
+                self.state,
+                State::Endless | State::Plain(_) | State::Chunk(_)
+            );
             self.state = match self.state {
                 State::Done => State::Done,
                 State::Endless => {
@@ -104,6 +130,9 @@ impl Intake {
                     _ => State::Trailer(length.checked_add(1).ok_or(())?),
                 },
             };
+            if let Some(out) = out.as_mut().filter(|_| is_data) {
+                out.extend(&rest[..count]);
+            }
             at += count;
             self.size += count as u64;
         }
@@ -118,11 +147,12 @@ fn bodies_and_what_follows() {
     // Whole, and one byte after the other.
     for step in [chunks.len(), 1] {
         let mut intake = Intake::new(Length::Chunked);
-        let mut input = Vec::new();
+        let (mut input, mut out) = (Vec::new(), Vec::new());
         for part in chunks.chunks(step) {
             input.extend(part);
-            intake.take(&mut input).unwrap();
+            intake.pass(&mut input, Some(&mut out)).unwrap();
         }
+        assert_eq!(out, b"0\r\n\rabcdefghijklmnopqrstuvwxyz");
         assert_eq!((intake.is_done(), &input[..]), (true, &b"GET"[..]));
         assert_eq!(intake.size, chunks.len() as u64 - 3);
     }

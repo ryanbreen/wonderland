@@ -10,9 +10,10 @@ use crate::{
     names::Match,
     reply::{self, Output, Turn},
     request::{Next, Parser},
-    serve::{Exchange, Link, Reply},
+    serve::{Exchange, Link, Outcome, Pending, Reply},
     tls::Choice,
     units,
+    upstream::Net,
     vars::is_wanted,
 };
 use bu_sys::{
@@ -32,6 +33,7 @@ pub struct Shared {
     pub room: Vec<u8>,
     /// A buffer that no answer uses at present.
     pub spare: Vec<u8>,
+    pub net: Rc<Net>,
 }
 
 enum State {
@@ -43,6 +45,10 @@ enum State {
     Answer(Box<Exchange>, Output),
     /// limit_req lets the request wait.
     Held(Box<Exchange>),
+    /// Another server has the request, and its answer did not begin.
+    Fetch(Box<Exchange>),
+    /// The client and another server speak a protocol of their own.
+    Tunnel(Box<Exchange>),
     /// The answer is out, and the rest of the body of the request is not here yet.
     Rest(Box<Exchange>),
     /// The answer said that the connection ends, and the client may still be sending.
@@ -79,6 +85,12 @@ pub struct Connection {
     until: Instant,
     /// When something has to have happened.
     pub deadline: Instant,
+    /// When the client has to have taken something of the answer.
+    stuck: Option<Instant>,
+    /// Whether nothing more comes from the client, and its request goes on without it.
+    pub is_gone: bool,
+    /// What events have that are for it.
+    pub token: u64,
     /// What the poller watches it for, and when the worker looks at the deadline next.
     pub interest: Interest,
     pub alarm: Option<Instant>,
@@ -134,6 +146,9 @@ impl Connection {
             has_no_delay,
             is_corked: false,
             until: began,
+            stuck: None,
+            is_gone: false,
+            token: 0,
             interest: Interest::Read,
             alarm: None,
             is_last: false,
@@ -184,6 +199,20 @@ impl Connection {
                         return Some(Interest::Read);
                     }
                 }
+                State::Fetch(_) => {
+                    if let Some(interest) = self.fetch(std::mem::take(&mut is_readable), shared)? {
+                        return Some(interest);
+                    }
+                }
+                State::Tunnel(_) => return self.pass_on(is_readable, shared),
+                // The other server hears that the client is gone, or gets more of its request.
+                State::Answer(x, _) if is_readable && x.is_relaying() => {
+                    is_readable = false;
+                    if let Err(code) = self.receive_part(shared)? {
+                        self.break_exchange(code);
+                        return None;
+                    }
+                }
                 State::Answer(..) => match self.send() {
                     Sent::Wait(interest) => return Some(interest),
                     Sent::All => self.sent(shared)?,
@@ -206,12 +235,9 @@ impl Connection {
                     }
                 }
                 State::Held(_) => {
-                    if !self.may_read(&mut is_readable) || !self.receive(shared)? {
-                        return Some(self.held());
-                    }
-                    if self.intake.take(&mut self.input).is_err() {
-                        self.close_exchange();
-                        return None;
+                    // The body waits in the input, since another server may get it.
+                    if self.may_read(&mut is_readable) {
+                        self.receive(shared)?;
                     }
                     return Some(self.held());
                 }
@@ -227,10 +253,10 @@ impl Connection {
         }
     }
 
-    /// What to wait for while a request does: news of the client, unless it has sent so much
-    /// already that only its end is of any interest.
+    /// What to wait for while a request does: news of the client, unless it is gone, or has sent
+    /// so much already that only its end is of any interest.
     fn held(&self) -> Interest {
-        match self.input.len() < 1 << 16 {
+        match !self.is_gone && self.input.len() < 1 << 16 {
             true => Interest::Read,
             false => Interest::Nothing,
         }
@@ -283,17 +309,22 @@ impl Connection {
     }
     /// Take input. False means that there is none yet.
     fn receive(&mut self, shared: &mut Shared) -> Option<bool> {
+        let count = self.read_on(shared)?;
+        self.input.extend(&shared.room[..count]);
+        Some(count > 0)
+    }
+    /// Read as many bytes as there are now, up to the size of the buffer.
+    fn read_on(&mut self, shared: &mut Shared) -> Option<usize> {
         match self.stream.read(&mut shared.room) {
             Ok(0) => {
                 self.left(None, shared);
                 None
             }
             Ok(count) => {
-                self.input.extend(&shared.room[..count]);
                 self.is_fresh = true;
-                Some(true)
+                Some(count)
             }
-            Err(error) if is_early(&error) => Some(false),
+            Err(error) if is_early(&error) => Some(0),
             Err(error) => {
                 self.left(Some(error), shared);
                 None
@@ -337,6 +368,28 @@ impl Connection {
                     &format!("{text} while reading client request {part}"),
                     shared,
                 );
+            }
+            State::Fetch(x) if x.is_in_body() => {
+                let text = match &error {
+                    Some(error) => failed(error),
+                    None => "client prematurely closed connection".into(),
+                };
+                x.log(Level::Info, &(text + x.doing()));
+                self.break_exchange(400);
+            }
+            State::Fetch(x) | State::Answer(x, _) if x.is_relaying() => {
+                if x.settings().proxy_ignore_client_abort {
+                    self.is_gone = true;
+                    return;
+                }
+                let text = match &error {
+                    Some(error) => failed(error),
+                    None => "client prematurely closed connection, so upstream connection is \
+                             closed too"
+                        .into(),
+                };
+                x.log(Level::Info, &(text + x.doing()));
+                self.break_exchange(499);
             }
             State::Held(x) => {
                 let text = match &error {
@@ -382,10 +435,18 @@ impl Connection {
         match std::mem::replace(&mut self.state, State::Linger) {
             State::Held(mut x) => {
                 let reply = x.go_on();
+                let reply = self.pass_over_body(&mut x, reply);
                 self.reply(x, reply, shared)?;
                 return self.go(false, shared);
             }
             state => self.state = state,
+        }
+        let is_late = match &self.state {
+            State::Fetch(x) | State::Answer(x, _) => x.is_late(),
+            _ => false,
+        };
+        if is_late {
+            return self.go(false, shared);
         }
         let timed = timed_out();
         let settings = match &self.state {
@@ -423,6 +484,18 @@ impl Connection {
                 self.close_exchange();
             }
             State::Rest(_) => self.close_exchange(),
+            State::Fetch(x) => {
+                x.log(Level::Info, &format!("{timed}{}", x.doing()));
+                self.break_exchange(408);
+            }
+            State::Tunnel(x) => {
+                let text = "upstream timed out".to_owned() + &timed["client timed out".len()..];
+                x.log(
+                    Level::Info,
+                    &format!("{text} while proxying upgraded connection"),
+                );
+                self.close_exchange();
+            }
             _ => (),
         }
         let is_waited_for = matches!(self.state, State::Head | State::Answer(..));
@@ -498,27 +571,44 @@ impl Connection {
             }
             x.log(Level::Info, &text);
             x.refuse(code)
-        } else if self.intake.take(&mut self.input).is_err() {
-            self.intake = Intake::endless();
-            x.log(Level::Error, "client sent invalid chunked body");
-            x.refuse(400)
         } else if self.is_astray {
             self.intake = Intake::endless();
             x.log(Level::Info, "client sent plain HTTP request to HTTPS port");
             x.refuse(497)
         } else {
+            x.is_uploaded = self.intake.is_done();
             x.answer()
         };
+        let reply = self.pass_over_body(&mut x, reply);
         self.reply(x, reply, shared)
+    }
+    /// Take away what is here of a body, where the answer is made: only another server has any
+    /// use for it. A page that comes in place of the answer goes without it.
+    fn pass_over_body(
+        &mut self,
+        x: &mut Exchange,
+        reply: Result<Reply, Pending>,
+    ) -> Result<Reply, Pending> {
+        if reply.is_err() {
+            return reply;
+        }
+        x.drop_body();
+        if self.intake.take(&mut self.input).is_ok() {
+            return reply;
+        }
+        self.intake = Intake::endless();
+        x.log(Level::Error, "client sent invalid chunked body");
+        x.refuse(400)
     }
     /// Begin to send an answer, or wait with it.
     fn reply(
         &mut self,
         mut x: Box<Exchange>,
-        reply: Result<Reply, Duration>,
+        reply: Result<Reply, Pending>,
         shared: &mut Shared,
     ) -> Option<()> {
-        let is_awaited = x.request.version > 10 && self.intake.is_awaited();
+        let is_awaited =
+            x.request.version > 10 && self.intake.is_awaited() && self.input.is_empty();
         let must_ask = x.request.expects && is_awaited && !x.closes;
         let output = reply.and_then(|reply| reply::finish(&mut x, reply, self.is_last));
         let mut output = match output {
@@ -528,9 +618,18 @@ impl Connection {
                 write_logs(&mut x);
                 return None;
             }
-            Err(pause) => {
+            Err(Pending::Time(pause)) => {
                 self.deadline = Instant::now() + pause;
                 self.state = State::Held(x);
+                return Some(());
+            }
+            Err(Pending::Upstream) => {
+                if must_ask {
+                    let _ = self.stream.write(b"HTTP/1.1 100 Continue\r\n\r\n");
+                    x.request.expects = false;
+                }
+                self.until = Instant::now() + x.settings().client_body_timeout;
+                self.state = State::Fetch(x);
                 return Some(());
             }
         };
@@ -538,7 +637,7 @@ impl Connection {
             // So few bytes fit into a buffer that nothing waits in.
             let _ = self.stream.write(b"HTTP/1.1 100 Continue\r\n\r\n");
         }
-        if let Err(error) = output.join_small(&mut shared.spare) {
+        if let Err(error) = output.join_small(&mut x, &mut shared.spare) {
             x.log(
                 Level::Alert,
                 &format!("a file got shorter while it was read ({error})"),
@@ -547,6 +646,7 @@ impl Connection {
             return None;
         }
         self.prepare(&mut x, &output);
+        self.stuck = None;
         self.state = State::Answer(x, output);
         Some(())
     }
@@ -576,14 +676,26 @@ impl Connection {
             return Sent::Broken;
         };
         let settings = x.settings();
+        let start = x.sent;
         let mut left = match (output.uses_sendfile, settings.sendfile_max_chunk) {
             (false, _) | (_, 0) => TURN,
             (true, most) => most,
         };
         let timeout = settings.send_timeout;
-        let wait = |deadline: &mut Instant, interest| {
-            *deadline = Instant::now() + timeout;
-            Sent::Wait(interest)
+        let stuck = &mut self.stuck;
+        let mut wait = |deadline: &mut Instant, x: &mut Exchange| {
+            // News of another server gives the client no more time.
+            if x.sent > start || stuck.is_none() {
+                *stuck = Some(Instant::now() + timeout);
+            }
+            x.absorb();
+            *deadline = stuck
+                .iter()
+                .copied()
+                .chain(x.wake())
+                .min()
+                .unwrap_or(*deadline);
+            Sent::Wait(Interest::Write)
         };
         loop {
             let mut most = left;
@@ -592,13 +704,15 @@ impl Connection {
                     Ok(count) => most = most.min(count),
                     Err(pause) => {
                         self.is_paused = true;
-                        self.deadline = Instant::now() + pause;
+                        x.absorb();
+                        let until = Instant::now() + pause;
+                        self.deadline = x.wake().map_or(until, |wake| wake.min(until));
                         return Sent::Wait(Interest::Nothing);
                     }
                 }
             }
             if most == 0 {
-                return wait(&mut self.deadline, Interest::Write);
+                return wait(&mut self.deadline, x);
             }
             let asked;
             let result = if output.at < output.ready.len() {
@@ -611,13 +725,19 @@ impl Connection {
                 match output.advance(x) {
                     Ok(Turn::End) => match self.stream.flush() {
                         Ok(true) => return Sent::All,
-                        Ok(false) => return wait(&mut self.deadline, Interest::Write),
+                        Ok(false) => return wait(&mut self.deadline, x),
                         Err(error) => {
                             asked = 0;
                             Err(error)
                         }
                     },
                     Ok(Turn::Bytes) => continue,
+                    Ok(Turn::Wait) => {
+                        self.stuck = None;
+                        self.deadline = x.wake().unwrap_or(self.deadline);
+                        return Sent::Wait(self.held());
+                    }
+                    Ok(Turn::Broken) => return Sent::Broken,
                     Ok(Turn::File(from, to)) => {
                         let Some(file) = &output.body.file else {
                             return Sent::Broken;
@@ -654,12 +774,12 @@ impl Connection {
                     left -= count;
                     // The system took what it had room for.
                     if count < asked {
-                        return wait(&mut self.deadline, Interest::Write);
+                        return wait(&mut self.deadline, x);
                     }
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    return wait(&mut self.deadline, Interest::Write);
+                    return wait(&mut self.deadline, x);
                 }
                 Err(error) => {
                     let text = format!(
@@ -681,13 +801,23 @@ impl Connection {
         else {
             return None;
         };
+        if x.has_tunnel() {
+            self.state = State::Tunnel(x);
+            self.deadline = Instant::now();
+            return Some(());
+        }
         x.is_complete = true;
+        x.end_upstream();
         if output.ready.capacity() > shared.spare.capacity() {
             shared.spare = std::mem::take(&mut output.ready);
         }
         let settings = x.settings();
         if output.keeps {
             self.state = State::Rest(x);
+            if self.intake.take(&mut self.input).is_err() {
+                self.close_exchange();
+                return None;
+            }
             if self.intake.is_done() {
                 return self.next();
             }
@@ -742,23 +872,272 @@ impl Connection {
     }
     /// Log a request whose connection breaks, or is broken off.
     pub fn close_exchange(&mut self) {
+        self.close_exchange_as(None);
+    }
+    fn close_exchange_as(&mut self, code: Option<u16>) {
         let mut state = std::mem::replace(&mut self.state, State::Linger);
         match &mut state {
             State::Answer(..) => self.stream.break_off(),
             State::Held(x) => x.status = 499,
+            State::Fetch(x) => x.status = 499,
             State::Streams(session) if !session.is_idle() => {
                 self.stream.break_off();
                 session.close(None);
             }
             _ => (),
         }
-        if let State::Answer(mut x, _) | State::Held(mut x) | State::Rest(mut x) = state {
+        if let State::Answer(mut x, _)
+        | State::Held(mut x)
+        | State::Fetch(mut x)
+        | State::Tunnel(mut x)
+        | State::Rest(mut x) = state
+        {
+            x.status = code.unwrap_or(x.status);
             x.length = x.request.size + self.intake.size;
             write_logs(&mut x);
         }
     }
+    /// The same, with a code for the log.
+    fn break_exchange(&mut self, code: u16) {
+        self.close_exchange_as(Some(code));
+    }
+
+    /// There is news of the server that has the request.
+    pub fn hear_upstream(&mut self, shared: &mut Shared) -> Option<Interest> {
+        match self.state {
+            State::Streams(_) => self.converse(None, shared),
+            _ => self.go(false, shared),
+        }
+    }
+    /// Take input while another server has the request, or notice that the client is gone. The
+    /// error is a code.
+    fn receive_part(&mut self, shared: &mut Shared) -> Option<Result<(), u16>> {
+        if self.is_gone || self.input.len() >= 1 << 16 {
+            return Some(self.collect(shared));
+        }
+        let count = match self.read_on(shared) {
+            None if self.is_gone => 0,
+            count => count?,
+        };
+        if count > 0 {
+            if let State::Fetch(x) = &self.state {
+                self.until = Instant::now() + x.settings().client_body_timeout;
+            }
+        }
+        let bytes = &shared.room[..count];
+        if let State::Fetch(x) | State::Answer(x, _) = &mut self.state {
+            // Most bodies need no other buffer.
+            let left = self.intake.left().filter(|_| self.input.is_empty());
+            if left.is_some_and(|left| count as u64 <= left) && x.takes_body() {
+                self.intake.skip(count as u64);
+                return Some(x.take_body(bytes, self.intake.is_done()));
+            }
+        }
+        self.input.extend(bytes);
+        Some(self.collect(shared))
+    }
+    /// Give what is here of the body of the request to the exchange. The error is a code.
+    fn collect(&mut self, shared: &mut Shared) -> Result<(), u16> {
+        let (State::Fetch(x) | State::Answer(x, _)) = &mut self.state else {
+            return Ok(());
+        };
+        if !x.takes_body() {
+            return Ok(());
+        }
+        let mut part = std::mem::take(&mut shared.spare);
+        part.clear();
+        let result = match self.intake.pass(&mut self.input, Some(&mut part)) {
+            Ok(()) => x.take_body(&part, self.intake.is_done()),
+            Err(()) => {
+                x.log(Level::Error, "client sent invalid chunked body");
+                Err(400)
+            }
+        };
+        shared.spare = part;
+        result
+    }
+    /// Go on with a request at another server. The answer is what to wait for, or nothing once
+    /// there is something to send.
+    fn fetch(&mut self, is_readable: bool, shared: &mut Shared) -> Option<Option<Interest>> {
+        let mut collected = match is_readable || self.stream.is_over() {
+            true => self.receive_part(shared)?,
+            false => self.collect(shared),
+        };
+        loop {
+            let State::Fetch(x) = &mut self.state else {
+                return None;
+            };
+            let outcome = match collected {
+                Ok(()) => x.fetch(&shared.net, self.token),
+                Err(code) => {
+                    self.intake = Intake::endless();
+                    x.closes = true;
+                    x.end_upstream();
+                    x.drop_body();
+                    Some(Outcome::Status(code))
+                }
+            };
+            if let Some(outcome) = outcome {
+                let State::Fetch(mut x) = std::mem::replace(&mut self.state, State::Linger) else {
+                    return None;
+                };
+                let reply = x.finish(outcome);
+                self.reply(x, reply, shared)?;
+                return Some(None);
+            }
+            // What went out made room for more.
+            if x.takes_body() && !self.input.is_empty() && !self.intake.is_done() {
+                collected = self.collect(shared);
+                continue;
+            }
+            let is_awaited = x.takes_body();
+            let far = Instant::now() + Duration::from_secs(1 << 20);
+            let until = if is_awaited { self.until } else { far };
+            self.deadline = x.wake().map_or(until, |wake| wake.min(until));
+            return Some(Some(match is_awaited {
+                true => Interest::Read,
+                false => self.held(),
+            }));
+        }
+    }
+    /// Pass on what a client and another server say to each other. Nothing means that one of
+    /// them ended it.
+    fn pass_on(&mut self, is_readable: bool, shared: &mut Shared) -> Option<Interest> {
+        let result = self.tunnel(is_readable, shared);
+        let State::Tunnel(x) = &self.state else {
+            return None;
+        };
+        let interest = match result {
+            Ok(Some(interest)) => return Some(interest),
+            Ok(None) => None,
+            Err((call, error)) => {
+                let text = format!("{call} failed ({})", cause(&error));
+                x.log(
+                    Level::Info,
+                    &format!("{text} while proxying upgraded connection"),
+                );
+                None
+            }
+        };
+        self.close_exchange();
+        interest
+    }
+    fn tunnel(
+        &mut self,
+        is_readable: bool,
+        shared: &mut Shared,
+    ) -> Result<Option<Interest>, (&'static str, io::Error)> {
+        let State::Tunnel(x) = &mut self.state else {
+            return Ok(None);
+        };
+        let Some(mut upstream) = x.upstream.take() else {
+            return Ok(None);
+        };
+        let mut is_readable = is_readable || self.stream.is_over();
+        let (mut has_moved, mut is_over) = (false, false);
+        let mut left = TURN;
+        let result = loop {
+            let mut moved = 0;
+            // The answers first, whose client may wait for them.
+            if !upstream.input.is_empty() {
+                match done(self.stream.write(&upstream.input)) {
+                    Ok(count) => {
+                        upstream.input.drain(..count);
+                        (moved, x.sent) = (moved + count, x.sent + count as u64);
+                    }
+                    Err(error) => break Err(("send()", error)),
+                }
+            }
+            let back = &mut upstream.input;
+            let mut back = std::mem::take(back);
+            let mut is_done = false;
+            let mut failed = None;
+            if let Some(socket) = upstream.tunnel_socket() {
+                if back.is_empty() && socket.has_input() {
+                    match socket.read(&mut back, 1 << 16) {
+                        Ok(0) => is_done = true,
+                        Ok(count) => {
+                            x.attempts
+                                .last_mut()
+                                .into_iter()
+                                .for_each(|own| own.received += count as u64);
+                            moved += count;
+                        }
+                        Err(error) if is_early(&error) => (),
+                        Err(error) => failed = Some(("recv()", error)),
+                    }
+                }
+                if !self.input.is_empty() {
+                    match done(socket.write(&self.input)) {
+                        Ok(count) => {
+                            self.input.drain(..count);
+                            x.attempts
+                                .last_mut()
+                                .into_iter()
+                                .for_each(|own| own.sent += count as u64);
+                            moved += count;
+                        }
+                        Err(error) => failed = Some(("send()", error)),
+                    }
+                }
+            }
+            upstream.input = back;
+            if let Some(failed) = failed {
+                break Err(failed);
+            }
+            if is_readable && self.input.len() < 1 << 16 {
+                match self.stream.read(&mut shared.room) {
+                    Ok(0) => is_done = true,
+                    Ok(count) => {
+                        self.input.extend(&shared.room[..count]);
+                        moved += count;
+                    }
+                    Err(error) if is_early(&error) => is_readable = false,
+                    Err(error) => break Err(("recv()", error)),
+                }
+            }
+            has_moved |= moved > 0;
+            is_over |= is_done;
+            left = left.saturating_sub(moved);
+            if is_over && moved == 0 {
+                break Ok(None);
+            }
+            if moved == 0 || left == 0 {
+                let is_flushed = self.stream.flush().unwrap_or(true);
+                let writes = !upstream.input.is_empty() || !is_flushed;
+                break Ok(Some(match (self.input.len() < 1 << 16, writes) {
+                    (true, true) => Interest::Both,
+                    (false, true) => Interest::Write,
+                    (true, false) => Interest::Read,
+                    (false, false) => Interest::Nothing,
+                }));
+            }
+        };
+        if has_moved || self.stuck.is_none() {
+            self.stuck = Some(Instant::now() + upstream.tunnel_time());
+        }
+        self.deadline = self.stuck.unwrap_or(self.deadline);
+        let interest = match (upstream.input.is_empty(), self.input.is_empty()) {
+            (true, true) => Interest::Read,
+            (true, false) => Interest::Both,
+            (false, false) => Interest::Write,
+            (false, true) => Interest::Nothing,
+        };
+        if let Some(socket) = upstream.tunnel_socket() {
+            let _ = socket.watch(interest);
+        }
+        x.upstream = Some(upstream);
+        result
+    }
 }
 
+/// How much of a write was done, where none is no error.
+fn done(result: io::Result<usize>) -> io::Result<usize> {
+    match result {
+        Err(error) if is_early(&error) => Ok(0),
+        result => result,
+    }
+}
 fn timed_out() -> String {
     let error = io::Error::from_raw_os_error(TIMED_OUT);
     format!("client timed out ({})", cause(&error))
@@ -800,6 +1179,7 @@ fn allowance(rate: u64, after: u64, sent: u64, since: Duration) -> Result<usize,
 /// Write a request to its access logs.
 fn write_logs(x: &mut Exchange) {
     x.is_over = true;
+    x.end_upstream();
     let settings = x.settings();
     for log in settings.access_log.iter() {
         if let Some(only) = &log.only {

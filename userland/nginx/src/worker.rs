@@ -6,6 +6,7 @@ use crate::{
     log::{cause, report, Clock},
     serve::Link,
     signals::{self, Signals},
+    upstream::{Group, Net, Whose, UPSTREAM},
 };
 use bu_sys::events::{Event, Interest, Poller};
 use std::{
@@ -46,7 +47,6 @@ pub struct Worker {
     /// Its name in the list of processes, if it works for a master.
     title: Option<bu_sys::Title>,
     shared: Shared,
-    poller: Poller,
     slots: Vec<Slot>,
     free: Vec<u32>,
     open: usize,
@@ -84,9 +84,9 @@ impl Worker {
                 clock: Rc::new(Clock::new(config.zone.clone())),
                 room: vec![0; 1 << 16],
                 spare: Vec::new(),
+                net: Rc::new(Net::new(poller)),
             },
             before: Vec::new(),
-            poller,
             slots: Vec::new(),
             free: Vec::new(),
             open: 0,
@@ -128,6 +128,10 @@ impl Worker {
     fn configs(&self) -> impl Iterator<Item = &Rc<Config>> {
         std::iter::once(&self.config).chain(&self.before)
     }
+    /// The other servers of them all.
+    fn groups(&self) -> impl Iterator<Item = &Rc<Group>> {
+        self.configs().flat_map(|config| &config.groups)
+    }
     /// Write what waits for the logs.
     fn flush(&self) {
         self.configs().for_each(|config| config.logs.flush(None));
@@ -137,8 +141,10 @@ impl Worker {
     pub fn run(&mut self, signals: &mut Signals) -> io::Result<End> {
         let mut events = Vec::new();
         loop {
-            self.poller
-                .wait(&mut events, self.limit(), signals.welcome)?;
+            let limit = self.limit();
+            let mut poller = self.shared.net.poller.borrow_mut();
+            poller.wait(&mut events, limit, signals.welcome)?;
+            drop(poller);
             if let Some(end) = self.obey(signals) {
                 if matches!(end, End::Stopped) {
                     self.drop_all();
@@ -162,7 +168,8 @@ impl Worker {
     fn limit(&self) -> Option<Duration> {
         let alarm = self.alarms.peek().map(|Reverse((when, _))| *when);
         let logs = self.configs().filter_map(|config| config.logs.due()).min();
-        let times = [alarm, self.resume, self.last, logs];
+        let kept = self.groups().filter_map(|group| group.due()).min();
+        let times = [alarm, self.resume, self.last, logs, kept];
         let next = times.into_iter().flatten().min();
         let next = next.map(|next| next.saturating_duration_since(Instant::now()));
         // The keys of old tickets go in time even where no client comes.
@@ -297,7 +304,8 @@ impl Worker {
             };
             let added = listener.with(self.number, |socket| {
                 let token = LISTENER | index as u64;
-                self.poller.add(socket.fd(), token, interest)
+                let mut poller = self.shared.net.poller.borrow_mut();
+                poller.add(socket.fd(), token, interest)
             });
             if let Err(error) = added {
                 self.leave(&config.listeners[..index]);
@@ -308,7 +316,9 @@ impl Worker {
     }
     fn leave(&mut self, listeners: &[Listener]) {
         for listener in listeners {
-            let _ = listener.with(self.number, |socket| self.poller.remove(socket.fd()));
+            let _ = listener.with(self.number, |socket| {
+                self.shared.net.poller.borrow_mut().remove(socket.fd())
+            });
         }
     }
 
@@ -316,6 +326,14 @@ impl Worker {
         if event.token & LISTENER != 0 {
             if self.is_accepting {
                 self.accept((event.token & !LISTENER) as usize);
+            }
+            return;
+        }
+        if event.token & UPSTREAM != 0 {
+            match self.shared.net.notice(event) {
+                Whose::Nobody => (),
+                Whose::Kept => self.groups().for_each(|group| group.sweep()),
+                Whose::Client(token) => self.go_on(token),
             }
             return;
         }
@@ -334,6 +352,16 @@ impl Worker {
             _ => connection.go(event.readable, &mut self.shared),
         };
         self.settle(index, next);
+    }
+    /// There is news of the server that has a request of this connection.
+    fn go_on(&mut self, token: u64) {
+        let Some(index) = self.index(token) else {
+            return;
+        };
+        if let Some(connection) = &mut self.slots[index].connection {
+            let next = connection.hear_upstream(&mut self.shared);
+            self.settle(index, next);
+        }
     }
     fn accept(&mut self, number: usize) {
         let config = Rc::clone(&self.config);
@@ -405,7 +433,7 @@ impl Worker {
             pipelined: Cell::new(false),
             agreed: OnceCell::new(),
         };
-        let connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));
+        let mut connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));
         let index = self
             .free
             .pop()
@@ -414,10 +442,11 @@ impl Worker {
             self.slots.push(Slot::default());
         }
         let token = self.token(index);
-        if let Err(error) = self
-            .poller
-            .add(connection.stream.fd(), token, connection.interest)
-        {
+        connection.token = token;
+        let mut poller = self.shared.net.poller.borrow_mut();
+        let added = poller.add(connection.stream.fd(), token, connection.interest);
+        drop(poller);
+        if let Err(error) = added {
             self.log(
                 Level::Alert,
                 &format!("epoll_ctl() failed ({})", cause(&error)),
@@ -449,12 +478,17 @@ impl Worker {
             return self.close(index);
         };
         if interest != connection.interest {
-            connection.interest = interest;
-            if self
-                .poller
-                .change(connection.stream.fd(), token, interest)
-                .is_err()
-            {
+            let before = std::mem::replace(&mut connection.interest, interest);
+            let (mut poller, fd) = (self.shared.net.poller.borrow_mut(), connection.stream.fd());
+            // The end of a client that is gone would be news without an end.
+            let is_quiet = |interest| connection.is_gone && interest == Interest::Nothing;
+            let result = match (is_quiet(before), is_quiet(interest)) {
+                (_, true) => poller.remove(fd),
+                (true, false) => poller.add(fd, token, interest),
+                (false, false) => poller.change(fd, token, interest),
+            };
+            drop(poller);
+            if result.is_err() {
                 return self.close(index);
             }
         }
@@ -470,8 +504,8 @@ impl Worker {
     fn close(&mut self, index: usize) {
         let slot = &mut self.slots[index];
         if let Some(connection) = slot.connection.take() {
-            let _ = self.poller.remove(connection.stream.fd());
-            slot.turn = (slot.turn + 1) & 0x7fff_ffff;
+            let _ = (self.shared.net.poller.borrow_mut()).remove(connection.stream.fd());
+            slot.turn = (slot.turn + 1) & 0x3fff_ffff;
             self.free.push(index as u32);
             self.open -= 1;
         }
@@ -508,6 +542,11 @@ impl Worker {
                 false => Some(connection.interest),
             };
             self.settle(index, next);
+        }
+        for group in self.groups() {
+            if group.due().is_some_and(|due| due <= now) {
+                group.sweep();
+            }
         }
         for config in self.configs() {
             if config.logs.due().is_some_and(|due| due <= now) {

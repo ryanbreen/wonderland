@@ -5,8 +5,10 @@ use crate::{
     log::{Format, LogFile},
     names::ServerNames,
     owned::Owned,
+    proxy::{next, Flags, Pass, Swap},
     sessions::Memory,
     tls::Cache,
+    upstream::Group,
     value::{Names, Pattern, Value, Var},
 };
 use bu_time::Zone;
@@ -24,6 +26,7 @@ pub mod place {
     pub const SERVER_IF: u16 = 0x20;
     pub const IF: u16 = 0x40;
     pub const LIMIT: u16 = 0x80;
+    pub const UPSTREAM: u16 = 0x100;
 }
 
 /// How a path comes out of a request.
@@ -200,6 +203,42 @@ settings! {
     client_header_buffer_size: usize = 1024;
     large_client_header_buffers: (usize, usize) = (4, 8192);
     client_max_body_size: u64 = 1 << 20;
+    client_body_buffer_size: usize = 16384;
+    client_body_timeout: Duration = seconds(60);
+    client_body_temp_path: Folder = Folder::of(crate::BODIES);
+    proxy_set_header: Rc<Vec<(Vec<u8>, Value)>> = Rc::default();
+    proxy_http_version: u16 = 10;
+    proxy_method: Option<Value> = None;
+    proxy_set_body: Option<Value> = None;
+    proxy_pass_request_headers: bool = true;
+    proxy_pass_request_body: bool = true;
+    proxy_redirect: Rc<Vec<Swap>> = Rc::new(vec![Swap::Default]);
+    proxy_cookie_domain: Rc<Vec<Swap>> = Rc::default();
+    proxy_cookie_path: Rc<Vec<Swap>> = Rc::default();
+    proxy_cookie_flags: Rc<Vec<Flags>> = Rc::default();
+    proxy_hide_header: Rc<Vec<Vec<u8>>> = Rc::default();
+    proxy_pass_header: Rc<Vec<Vec<u8>>> = Rc::default();
+    proxy_ignore_headers: u16 = 0;
+    proxy_connect_timeout: Duration = seconds(60);
+    proxy_send_timeout: Duration = seconds(60);
+    proxy_read_timeout: Duration = seconds(60);
+    proxy_buffering: bool = true;
+    proxy_request_buffering: bool = true;
+    proxy_buffer_size: usize = 4096;
+    proxy_buffers: (usize, usize) = (8, 4096);
+    proxy_busy_buffers_size: Option<usize> = None;
+    proxy_max_temp_file_size: u64 = 1 << 30;
+    proxy_temp_file_write_size: Option<usize> = None;
+    proxy_temp_path: Folder = Folder::of(crate::ANSWERS);
+    proxy_intercept_errors: bool = false;
+    proxy_ignore_client_abort: bool = false;
+    proxy_limit_rate: u64 = 0;
+    proxy_bind: Option<Value> = None;
+    proxy_socket_keepalive: bool = false;
+    proxy_force_ranges: bool = false;
+    proxy_next_upstream: u16 = next::ERROR | next::TIMEOUT;
+    proxy_next_upstream_tries: usize = 0;
+    proxy_next_upstream_timeout: Duration = Duration::ZERO;
     ignore_invalid_headers: bool = true;
     underscores_in_headers: bool = false;
     merge_slashes: bool = true;
@@ -271,6 +310,27 @@ settings! {
     error_log: Rc<Vec<(LogFile, Level)>> = Rc::default();
     rewrite_log: bool = false;
     uninitialized_variable_warn: bool = true;
+}
+
+/// Where bodies go that are too large for memory, and whether a directive says so.
+#[derive(Clone)]
+pub struct Folder(pub Rc<Vec<u8>>, pub bool);
+impl Folder {
+    fn of(path: &str) -> Self {
+        Self(Rc::new(path.into()), false)
+    }
+}
+impl Settings {
+    /// Whether proxying can write the body of a request to a file.
+    pub fn keeps_bodies(&self) -> bool {
+        // HTTP/1.0 needs the size of a body that comes in chunks.
+        self.proxy_request_buffering || self.proxy_http_version == 10
+    }
+    /// The same for that of an answer, where X-Accel-Buffering has a say.
+    pub fn keeps_answers(&self) -> bool {
+        let may_ask = self.proxy_ignore_headers & crate::proxy::ignored::BUFFERING == 0;
+        self.proxy_max_temp_file_size > 0 && (self.proxy_buffering || may_ask)
+    }
 }
 
 /// The browsers that gzip_disable is about.
@@ -404,6 +464,9 @@ pub struct Node {
     pub steps: Vec<Step>,
     pub tries: Option<Tries>,
     pub internal: bool,
+    pub pass: Option<Rc<Pass>>,
+    /// Whether it is a whole server or location, whose sizes have to fit together.
+    pub is_place: bool,
     /// The methods of limit_except, and the block for all others.
     pub limit: Option<(Vec<Vec<u8>>, usize)>,
     pub exact: HashMap<Vec<u8>, usize>,
@@ -423,6 +486,8 @@ impl Node {
             steps: Vec::new(),
             tries: None,
             internal: false,
+            pass: None,
+            is_place: false,
             limit: None,
             exact: HashMap::new(),
             prefixes: Vec::new(),
@@ -499,6 +564,8 @@ pub struct Config {
     /// What the variables with a prefix stand for, by their numbers.
     pub stands: Vec<Option<Var>>,
     pub listeners: Vec<Listener>,
+    /// The other servers, by the numbers that proxy_pass has.
+    pub groups: Vec<Rc<Group>>,
     /// What the workers share.
     pub memory: Memory,
     /// Whether there are private keys in the memory of this process.

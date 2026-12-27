@@ -8,7 +8,10 @@ use crate::{
     listen::Address,
     log::{failure, report, shown, Clock},
     pages,
+    proxy::Theirs,
+    relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
+    spool::Spool,
     value::{Part, Value, Var},
 };
 use bu_tls::server::Agreed;
@@ -66,12 +69,16 @@ pub enum Piece {
 pub struct Body {
     pub file: Option<File>,
     pub pieces: VecDeque<Piece>,
+    /// Whether more of it comes from another server.
+    pub is_open: bool,
+    /// The only part of that which the client gets: how much is ahead of it, and its size.
+    pub window: Option<(u64, u64)>,
 }
 impl Body {
     pub fn text(text: Vec<u8>) -> Self {
         Self {
-            file: None,
             pieces: [Piece::Bytes(text)].into(),
+            ..Self::default()
         }
     }
 }
@@ -91,6 +98,8 @@ pub struct Reply {
     /// Whether the connection ends without any answer.
     pub is_silent: bool,
     pub body: Body,
+    /// The words and the fields of the server that it came from.
+    pub theirs: Option<Theirs>,
 }
 impl Reply {
     pub fn text(status: u16, kind: Option<Vec<u8>>, text: Vec<u8>) -> Self {
@@ -114,6 +123,13 @@ pub enum Outcome {
     Named(Vec<u8>),
     /// Go on in the same place after this time.
     Wait(Duration),
+    /// Go on once another server answers.
+    Upstream,
+}
+/// Why there is no answer yet.
+pub enum Pending {
+    Time(Duration),
+    Upstream,
 }
 /// How the steps of a block end.
 enum Flow {
@@ -151,6 +167,8 @@ pub struct Exchange {
     over: Option<u16>,
     /// Whether an error page is on its way.
     has_failed: bool,
+    /// Whether `rewrite ... break` made the URI, which counts as it is then.
+    pub is_rewritten: bool,
     /// Whether the URI is no longer the one of the client.
     is_internal: bool,
     /// Whether a rewrite asks for another location.
@@ -186,6 +204,32 @@ pub struct Exchange {
     pub connection_limit: Option<(Verdict, bool)>,
     /// The connections that this request counts for.
     pub holds: Vec<Hold>,
+    /// The present work of another server, and each one that had the request.
+    pub upstream: Option<Box<Relay>>,
+    pub attempts: Vec<Attempt>,
+    /// The fields of the last answer of one.
+    pub upstream_fields: Vec<(Vec<u8>, Vec<u8>)>,
+    /// The address there, for messages.
+    pub toward: Vec<u8>,
+    pub proxy_host: Option<Vec<u8>>,
+    pub proxy_port: Option<Vec<u8>>,
+    /// The body of the request, how much of it came, whether that is all, and whether another
+    /// server has any use for it.
+    pub upload: Spool,
+    pub uploaded: u64,
+    pub is_uploaded: bool,
+    pub has_upload: bool,
+    /// Whether a server got a part of it that is not here any more.
+    pub is_spent: bool,
+    /// Whether there was one, or may have been, that nobody gets any more.
+    is_lost: bool,
+    /// Whether its size was right for a location.
+    is_weighed: bool,
+    /// What an answer that another one stands for leaves to it: fields and its type.
+    pub carried: Vec<(Vec<u8>, Vec<u8>)>,
+    pub kind: Option<Vec<u8>>,
+    /// The charset of X-Accel-Charset.
+    pub charset: Option<Vec<u8>>,
 }
 
 /// How many times a request may go to another URI.
@@ -238,6 +282,23 @@ impl Exchange {
             request_limit: None,
             connection_limit: None,
             holds: Vec::new(),
+            upstream: None,
+            attempts: Vec::new(),
+            upstream_fields: Vec::new(),
+            toward: Vec::new(),
+            proxy_host: None,
+            proxy_port: None,
+            upload: Spool::default(),
+            uploaded: 0,
+            is_uploaded: false,
+            has_upload: false,
+            is_spent: false,
+            is_lost: false,
+            is_weighed: false,
+            is_rewritten: false,
+            carried: Vec::new(),
+            kind: None,
+            charset: None,
         }
     }
     pub fn settings(&self) -> Rc<Settings> {
@@ -270,6 +331,10 @@ impl Exchange {
                 "request",
                 Some(self.request.line()).filter(|line| !line.is_empty()),
             ),
+            (
+                "upstream",
+                Some(&self.toward[..]).filter(|toward| !toward.is_empty()),
+            ),
             ("host", self.request.field("host")),
             ("referrer", self.request.field("referer")),
         ] {
@@ -288,26 +353,59 @@ impl Exchange {
     }
 
     /// The answer to a request whose head holds, or how long the request has to wait for it.
-    pub fn answer(&mut self) -> Result<Reply, Duration> {
+    pub fn answer(&mut self) -> Result<Reply, Pending> {
         let outcome = self.by_uri();
         self.finish(outcome)
     }
     /// The answer to one whose head does not.
-    pub fn refuse(&mut self, code: u16) -> Result<Reply, Duration> {
+    pub fn refuse(&mut self, code: u16) -> Result<Reply, Pending> {
         self.closes = true;
+        self.drop_body();
+        // What the rest of the head said of a body, nobody knows.
+        self.is_lost = true;
         let outcome = self.fail(code);
         self.finish(outcome)
     }
+    /// Go on as if the request had no body. Nobody gets what is here of it, or what still comes.
+    pub fn drop_body(&mut self) {
+        self.is_lost |= self.request.body != Length::Nothing;
+        (self.request.body, self.is_uploaded) = (Length::Nothing, true);
+        (self.upload, self.uploaded, self.is_spent) = (Spool::default(), 0, false);
+    }
+    /// Whether the head names a body above client_max_body_size.
+    fn is_too_large(&self) -> bool {
+        let most = self.settings().client_max_body_size;
+        most != 0 && matches!(self.request.body, Length::Bytes(length) if length > most)
+    }
+    /// See to it that another server can get the body from its beginning, or goes without one. The
+    /// error is a code: a request that lost its body, in whatever way, goes to a server only with
+    /// GET and HEAD, because an empty upload would take the place of what is there.
+    pub fn have_body(&mut self, method: &[u8]) -> Result<(), u16> {
+        // An error page can come ahead of the look at the size.
+        let is_refused = !self.is_weighed && self.is_too_large();
+        if !self.is_lost && !self.is_spent && !is_refused {
+            return Ok(());
+        }
+        if matches!(method, b"GET" | b"HEAD") {
+            self.drop_body();
+            return Ok(());
+        }
+        let text = "the body of the request is gone, and without it the request goes to no server";
+        self.log(Level::Error, text);
+        self.has_failed = true;
+        Err(if self.status < 400 { 502 } else { self.status })
+    }
     /// The answer to one that has waited.
-    pub fn go_on(&mut self) -> Result<Reply, Duration> {
+    pub fn go_on(&mut self) -> Result<Reply, Pending> {
         let outcome = self.behind_limits();
         self.finish(outcome)
     }
-    pub fn finish(&mut self, mut outcome: Outcome) -> Result<Reply, Duration> {
+    pub fn finish(&mut self, mut outcome: Outcome) -> Result<Reply, Pending> {
         loop {
             outcome = match outcome {
                 Outcome::Reply(reply) => return Ok(reply),
-                Outcome::Wait(time) => return Err(time),
+                Outcome::Wait(time) => return Err(Pending::Time(time)),
+                Outcome::Upstream => return Err(Pending::Upstream),
                 Outcome::Status(code) => self.fail(code),
                 Outcome::Uri(path, args) => {
                     self.is_internal = true;
@@ -361,33 +459,63 @@ impl Exchange {
             return Outcome::Status(500);
         }
         self.node = node;
+        self.leave_place();
         self.take_method();
         self.within()
+    }
+    /// Forget what only the location of before had.
+    fn leave_place(&mut self) {
+        self.is_rewritten = false;
+        (self.proxy_host, self.proxy_port) = (None, None);
     }
     /// Look for the location of the URI, and go on in it.
     fn by_location(&mut self) -> Outcome {
         let config = Rc::clone(&self.config);
         self.node = config.servers[self.server].node;
+        self.leave_place();
+        let mut lacks_slash = false;
         if let Some((node, _)) = self.find(self.node) {
             self.node = node;
+            // A location for a folder at another server is not for the name without its slash.
+            let name = match &config.nodes[node].kind {
+                Kind::Prefix(name, _) => &name[..],
+                _ => b"",
+            };
+            lacks_slash = name.len() > self.path.len();
         }
         let is_hidden = config.nodes[self.node].internal && !self.is_internal;
         self.take_method();
         if is_hidden {
             return Outcome::Status(404);
         }
-        let most = self.settings().client_max_body_size;
+        if lacks_slash {
+            self.location = Some(Location::new(self.with_slash()));
+            return Outcome::Status(301);
+        }
+        let is_too_large = self.is_too_large();
         if let Length::Bytes(length) = self.request.body {
-            if most != 0 && length > most && !self.has_failed {
+            if is_too_large && !self.has_failed {
                 self.log(
                     Level::Error,
                     &format!("client intended to send too large body: {length} bytes"),
                 );
                 self.closes = true;
+                self.drop_body();
                 return Outcome::Status(413);
             }
         }
+        self.is_weighed |= !is_too_large;
         self.within()
+    }
+    /// The present URI with a slash at the end of its path, for a redirect.
+    pub fn with_slash(&self) -> Vec<u8> {
+        let mut to = encode(&self.path, Escaped::Path);
+        to.push(b'/');
+        if let Some(args) = self.args.as_deref().filter(|args| !args.is_empty()) {
+            to.push(b'?');
+            to.extend(args);
+        }
+        to
     }
     /// Go to the block of limit_except, if there is one for the method. It has the settings of the
     /// location and its own, but not the steps and the files of try_files.
@@ -404,6 +532,13 @@ impl Exchange {
         let around = &config.nodes[around];
         if let Some(&node) = around.exact.get(&self.path) {
             return Some((node, true));
+        }
+        let is_folder = |(name, node): &&(Vec<u8>, usize)| {
+            let bare = name.strip_suffix(b"/");
+            config.nodes[*node].pass.is_some() && bare == Some(&self.path[..])
+        };
+        if let Some((_, node)) = around.prefixes.iter().find(is_folder) {
+            return Some((*node, true));
         }
         let longest = around
             .prefixes
@@ -466,7 +601,10 @@ impl Exchange {
         if let Some(outcome) = self.try_files() {
             return outcome;
         }
-        content::find(self)
+        match self.config.nodes[self.node].pass.clone() {
+            Some(pass) => self.proxy(&pass),
+            None => content::find(self),
+        }
     }
 
     fn steps(&mut self, node: usize) -> Flow {
@@ -621,6 +759,7 @@ impl Exchange {
         (self.path, self.args) = (path, args);
         self.is_internal = true;
         self.is_moved = rewrite.then != Then::Break;
+        self.is_rewritten = rewrite.then == Then::Break;
         match rewrite.then {
             Then::Next => Flow::On,
             _ => Flow::Stop,
@@ -753,6 +892,25 @@ impl Exchange {
     /// Go to a named location, or to a URI with its arguments.
     fn go(&mut self, value: &Value) -> Outcome {
         let to = self.expand(value);
+        self.go_to(&to)
+    }
+    /// Whether an error page can still stand for an answer.
+    pub fn may_fail(&self) -> bool {
+        !self.has_failed
+    }
+    /// Go where the answer of another server says, which has a URI in its encoded form.
+    pub fn go_encoded(&mut self, to: &[u8]) -> Outcome {
+        if !self.is_head() {
+            self.method = b"GET".to_vec();
+        }
+        let end = to.iter().position(|byte| *byte == b'?');
+        match self.go_to(to) {
+            Outcome::Uri(_, args) => Outcome::Uri(decode(&to[..end.unwrap_or(to.len())]), args),
+            outcome => outcome,
+        }
+    }
+    fn go_to(&mut self, to: &[u8]) -> Outcome {
+        let to = to.to_vec();
         if to.starts_with(b"@") {
             return Outcome::Named(to);
         }
