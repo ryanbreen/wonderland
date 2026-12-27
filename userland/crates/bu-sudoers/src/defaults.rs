@@ -43,8 +43,9 @@ enum Care {
     Stop,
 }
 
-/// For the limits that this sets only on Linux and Breenix.
-const fn linux(elsewhere: Care) -> Care {
+/// For the limits that sudo sets only on Linux and Breenix. `elsewhere` is what it does with the
+/// setting on the other systems.
+const fn done_on_linux_and_breenix_or(elsewhere: Care) -> Care {
     match cfg!(any(target_os = "linux", target_os = "breenix")) {
         true => Care::Done,
         false => elsewhere,
@@ -169,11 +170,11 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("rlimit_cpu", Value, Care::Done),
     ("rlimit_data", Value, Care::Done),
     ("rlimit_fsize", Value, Care::Done),
-    ("rlimit_locks", Value, linux(Care::Skip)),
-    ("rlimit_memlock", Value, linux(Care::Stop)),
+    ("rlimit_locks", Value, done_on_linux_and_breenix_or(Care::Skip)),
+    ("rlimit_memlock", Value, done_on_linux_and_breenix_or(Care::Stop)),
     ("rlimit_nofile", Value, Care::Done),
     ("rlimit_nproc", Value, Care::Done),
-    ("rlimit_rss", Value, linux(Care::Skip)),
+    ("rlimit_rss", Value, done_on_linux_and_breenix_or(Care::Skip)),
     ("rlimit_stack", Value, Care::Done),
     ("role", Fixed, Care::Stop),
     ("root_sudo", Flag, Care::Done),
