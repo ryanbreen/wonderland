@@ -57,7 +57,9 @@ On a terminal, go to the place that the index entry for
 .I text
 names, as the key
 .B i
-does. Otherwise this changes nothing, and the manual is printed.
+does. The index is that of the manual that the words or
+.B \-\-node
+lead to. Otherwise this changes nothing, and the manual is printed.
 .TP
 .BR \-a ", " \-\-all
 Use every manual with the name, and not only the first. The words, and the
@@ -152,6 +154,12 @@ A list of directories with manuals, with colons between them. An empty name in
 the list, or no
 .BR INFOPATH ,
 stands for the usual directories.
+.TP
+.BR LC_ALL ", " LC_CTYPE ", " LANG
+The first of them that is set names the locale. In the C locale, which is also the one
+without any, a manual that names UTF\-8 as its coding is written in ASCII: curly quotes as
+straight ones, some letters and signs in other forms, and each byte of the others as a
+question mark.
 .SH FILES
 .TP
 .I dir
@@ -188,9 +196,9 @@ Save a whole manual as text.
 info \-\-subnodes \-o tar.txt tar
 .EE
 .PP
-Go to what the index of the manual of coreutils has for "sort order".
+Go to what the index of the manual of coreutils has for "sort field".
 .EX
-info \-\-index\-search="sort order" coreutils
+info \-\-index\-search="sort field" coreutils
 .EE
 .PP
 Look for a subject in the indices of all manuals.
@@ -199,10 +207,15 @@ info \-k "exit status"
 .EE
 .SH NOTES
 Files that set keys and variables, sessions that are saved and restored, and
-more than one window are not provided, nor are the options \-v, \-R,
-\-\-no\-raw\-escapes, \-\-dribble, \-\-init\-file, and \-\-restore. A manual page is not shown in place of a
-missing manual; use
+more than one window are not provided, nor are searching as you type (C\-s and C\-r), repeat
+counts, commands by name (M\-x), and the keys =, x, L, T, and U. The options \-v, \-x, \-R,
+\-\-raw\-escapes, \-\-no\-raw\-escapes, \-\-show\-malformed\-multibytes, \-\-debug, \-\-dribble,
+\-\-init\-file, and \-\-restore are refused. A manual page is not shown in place of a missing
+manual; use
 .BR man (1).
+.PP
+The text of a manual is taken as UTF\-8, whatever other coding it names. All files of a
+manual can have 64 MiB together, and a larger one is refused.
 .SH SEE ALSO
 .BR man (1),
 .BR less (1)

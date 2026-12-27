@@ -4,7 +4,7 @@
 
 Read manuals in the Info format.
 
-Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in 57 of its [66 test cases](../../userland/info/suite).
+Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [69 test cases](../../userland/info/suite).
 
 > [!NOTE]
 > **What's missing:** More than one window, searching as you type, repeat counts, and settings files.
@@ -31,10 +31,10 @@ Save a whole manual as text.
 info --subnodes -o tar.txt tar
 ```
 
-Go to what the index of the manual of coreutils has for "sort order".
+Go to what the index of the manual of coreutils has for "sort field".
 
 ```sh
-info --index-search="sort order" coreutils
+info --index-search="sort field" coreutils
 ```
 
 Look for a subject in the indices of all manuals.
@@ -69,7 +69,7 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
   Go to the node on the options of the program that the last *word* names. That is the node *name* `invocation` or `Invoking` *name*, and then the one that its menu has under such a name or under one that starts with Options, for as long as there is one. A manual without any opens at its first node. With `--all`, only the manuals that have one are used, when any does.
 
 - **`--index-search=text`**\
-  On a terminal, go to the place that the index entry for *text* names, as the key `i` does. Otherwise this changes nothing, and the manual is printed.
+  On a terminal, go to the place that the index entry for *text* names, as the key `i` does. The index is that of the manual that the words or `--node` lead to. Otherwise this changes nothing, and the manual is printed.
 
 - **`-a`**, **`--all`**\
   Use every manual with the name, and not only the first. The words, and the options that choose a node, are followed in each, and the manuals that do not have the node are left out.
@@ -144,6 +144,9 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
 - **`INFOPATH`**\
   A list of directories with manuals, with colons between them. An empty name in the list, or no `INFOPATH`, stands for the usual directories.
 
+- **`LC_ALL`**, **`LC_CTYPE`**, **`LANG`**\
+  The first of them that is set names the locale. In the C locale, which is also the one without any, a manual that names UTF-8 as its coding is written in ASCII: curly quotes as straight ones, some letters and signs in other forms, and each byte of the others as a question mark.
+
 ## Files
 
 - **`dir`**\
@@ -162,7 +165,9 @@ On a terminal, `info` lets you read the manual with the keys below. Otherwise, i
 
 ## Notes
 
-Files that set keys and variables, sessions that are saved and restored, and more than one window are not provided, nor are the options `-v`, `-R`, `--no-raw-escapes`, `--dribble`, `--init-file`, and `--restore`. A manual page is not shown in place of a missing manual; use [man(1)](man.md).
+Files that set keys and variables, sessions that are saved and restored, and more than one window are not provided, nor are searching as you type (C-s and C-r), repeat counts, commands by name (M-x), and the keys =, x, L, T, and U. The options `-v`, `-x`, `-R`, `--raw-escapes`, `--no-raw-escapes`, `--show-malformed-multibytes`, `--debug`, `--dribble`, `--init-file`, and `--restore` are refused. A manual page is not shown in place of a missing manual; use [man(1)](man.md).
+
+The text of a manual is taken as UTF-8, whatever other coding it names. All files of a manual can have 64 MiB together, and a larger one is refused.
 
 ## Related
 

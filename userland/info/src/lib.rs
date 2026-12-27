@@ -224,6 +224,11 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
                 firsts.extend(choose(library, first));
             }
             if firsts.is_empty() {
+                if let Some(path) = library.find(first).first() {
+                    if let Err(e) = library.load(path) {
+                        return failed(format!("{first}: {}", bu_diag::file_error(&e)), 1);
+                    }
+                }
                 return failed(no_item(first, "(dir)Top"), 1);
             }
         }
@@ -249,15 +254,15 @@ fn begin(library: &Library, settings: &Settings, words: &[String]) -> Start {
     }
     starts.retain(|start| start.error.is_none());
     let mut index = None;
-    if starts.len() == 1 {
+    if starts.len() == 1 && starts[0].places.len() == 1 {
         index = starts[0].index.take();
     }
     for start in &mut starts {
         // Of several manuals, the menu has the place that each one's index names.
-        if let (Some(text), [place]) = (&start.index, &mut start.places[..]) {
-            if let Some(found) = place.manual().and_then(|m| library.look_up(m, text)) {
-                *place = found;
-            }
+        for place in &mut start.places {
+            let text = start.index.as_ref();
+            let found = text.and_then(|text| library.look_up(place.manual()?, text));
+            *place = found.unwrap_or_else(|| place.clone());
         }
     }
     let mut places: Vec<Place> = Vec::new();
@@ -294,6 +299,8 @@ fn proceed(
             index: Some(text.clone()),
         };
     }
+    // From the menu of manuals, the search is in the one that the node or the words lead to.
+    let index = settings.index.clone();
     let mut firsts = vec![first.clone()];
     if !settings.nodes.is_empty() {
         let mut places = Vec::new();
@@ -322,6 +329,7 @@ fn proceed(
         return match library.walk(from, rest) {
             Ok(place) => Start {
                 places: vec![place],
+                index,
                 ..Start::default()
             },
             Err((place, word)) => Start {
@@ -334,6 +342,7 @@ fn proceed(
     }
     Start {
         places: firsts,
+        index,
         ..Start::default()
     }
 }
@@ -509,6 +518,22 @@ mod tests {
         assert_eq!(found("kettle"), (several, None));
         // In one manual the reader looks it up.
         assert_eq!(found("pan"), ("(tea.info)Top".into(), Some("pan".into())));
+        // So it does in the manual of a node, and of several the menu has the places.
+        let library = Library::new(&[folder.join("a").as_ref()], Some("/-".as_ref()));
+        let of_nodes = |nodes: &[&str]| {
+            let settings = Settings {
+                index: Some("kettle".into()),
+                nodes: nodes.iter().map(|node| node.to_string()).collect(),
+                ..Settings::default()
+            };
+            let start = begin(&library, &settings, &[]);
+            let names = start.places.iter().map(Place::name).collect::<Vec<_>>();
+            (names.join(" "), start.index)
+        };
+        let one = ("(tea.info)Top".into(), Some("kettle".into()));
+        assert_eq!(of_nodes(&["(tea)Top"]), one);
+        let two = ("(tea.info)a (tea.info)a".into(), None);
+        assert_eq!(of_nodes(&["(tea)Top", "(tea)Index"]), two);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -1,0 +1,17 @@
+before 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:0:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:0:0:0:0
+screen 14x60 cursor 1 1 visible true
+1|Prev: Top,  Up: Top
+3|- - - - - -- ... * >> (C) -> => ==> -| -!- ss ae
+4|a` a^ a" c, e` e' e^ e" n~ o" u" A" C, O" U"
+5|?? ?? ?? ??? ???
+13|-----Info: (quotes)The ‘pot’, 6 lines --All-----------------
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:0:0:0:0
+screen 14x60 cursor 1 1 visible true
+1|Next: The 'pot',  Up: (dir)
+3|Say 'tea' and "pot", or cafe' - see *note The 'pot'::.
+5|* Menu:
+7|* The 'pot'::       A "pot".
+13|-----Info: (quotes)Top, 8 lines --All-----------------------
+after 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

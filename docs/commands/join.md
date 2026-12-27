@@ -50,6 +50,8 @@ All lines of the second file with one key are in memory at a time, and with `--c
 
 Without `-t`, each blank of the locale ends a field: a space, a tab, and in UTF-8 others such as an em space, but not a no-break space.
 
+`-t` takes a character of several bytes in the C locale too, where the original refuses it.
+
 ## Environment
 
 - **`LC_ALL`**, **`LC_COLLATE`**, **`LANG`**\

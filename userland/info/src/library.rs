@@ -1,13 +1,15 @@
 //! Finding manuals: INFOPATH, the names a manual's file can have, the "dir"
 //! menus, and the way from a menu entry or a reference to a node.
-use crate::manual::{parts, Manual, Node, Page, Reference};
+use crate::manual::{names_utf8, parts, Manual, Node, Page, Reference};
+use bu_bytes::Charset;
+use bu_sys::Entry;
 use std::{
     cell::RefCell,
     collections::HashMap,
     ffi::OsStr,
     fs,
-    io::{self, Read},
-    os::unix::ffi::OsStrExt,
+    io::{self, Write},
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -76,11 +78,45 @@ impl Place {
     }
 }
 
+/// The most that all files of a manual can have, many times what the largest ones do. A menu
+/// can name any file, and a small one can unpack to a very large one.
+const MOST: usize = 64 << 20;
+
+/// Text that has a limit.
+struct Text {
+    bytes: Vec<u8>,
+    room: usize,
+}
+
+impl Write for Text {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if data.len() > self.room - self.bytes.len() {
+            let message = format!("Larger than {} MiB", MOST >> 20);
+            return Err(io::Error::new(io::ErrorKind::FileTooLarge, message));
+        }
+        self.bytes.write(data)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 /// The text of a manual's file, whatever compressed it.
-fn read(path: &Path) -> io::Result<Vec<u8>> {
-    let mut data = Vec::new();
-    fs::File::open(path)?.read_to_end(&mut data)?;
-    let mut text = Vec::new();
+fn read(path: &Path, room: usize) -> io::Result<Vec<u8>> {
+    let entry = Entry {
+        parent: None,
+        name: path,
+    };
+    let empty = || Text {
+        bytes: Vec::new(),
+        room,
+    };
+    let mut data = empty();
+    // Without a wait for what a file of the system may have later.
+    io::copy(&mut entry.open_read(true, false)?, &mut data)?;
+    let data = data.bytes;
+    let mut text = empty();
     match data.as_slice() {
         [0x1f, 0x8b, ..] => {
             let mut work = bu_flate::Work::default();
@@ -95,13 +131,16 @@ fn read(path: &Path) -> io::Result<Vec<u8>> {
             )?;
         }
         [0xfd, b'7', b'z', b'X', b'Z', 0, ..] | [0x5d, 0, 0, ..] => {
-            let options = bu_xz::Options::default();
+            let options = bu_xz::Options {
+                memory: 4 * MOST,
+                ..bu_xz::Options::default()
+            };
             bu_xz::decode(&data[..], &mut text, options, &mut bu_xz::Meter::default())?;
         }
         [0x28, 0xb5, 0x2f, 0xfd, ..] => bu_zstd::cat(&data[..], &mut text)?,
         _ => return Ok(data),
     }
-    Ok(text)
+    Ok(text.bytes)
 }
 
 /// "(file)node" in its two parts. Without a file, all of it is the node.
@@ -185,7 +224,8 @@ impl Library {
         if let Some(manual) = self.open.borrow().get(path) {
             return Ok(manual.clone());
         }
-        let text = read(path)?;
+        let text = read(path, MOST)?;
+        let mut room = MOST - text.len();
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let name = COMPRESSED[1..]
             .iter()
@@ -193,7 +233,9 @@ impl Library {
             .unwrap_or(&name)
             .to_string();
         let split = parts(&text);
+        let plain = Charset::of_locale() == Charset::Bytes && names_utf8(&text);
         let mut manual = Manual::new(path.to_path_buf(), name, text);
+        manual.plain = plain;
         for part in split {
             // The parts are beside the first file, compressed as it is.
             let directory = path.parent().unwrap_or(Path::new(""));
@@ -202,7 +244,9 @@ impl Library {
                 .map(|suffix| directory.join(format!("{part}{suffix}")))
                 .find(|path| path.is_file());
             if let Some(part) = part {
-                manual.append(&read(&part)?);
+                let text = read(&part, room)?;
+                room -= text.len();
+                manual.append(&text);
             }
         }
         if manual.nodes.is_empty() {
@@ -224,11 +268,21 @@ impl Library {
                 return self.load(&near.path).ok();
             }
             let beside = near.path.parent().and_then(|d| Self::file(d, name));
-            if let Some(manual) = beside.and_then(|path| self.load(&path).ok()) {
+            if let Some(manual) = beside.and_then(|path| self.reach(&path)) {
                 return Some(manual);
             }
         }
-        self.find(name).iter().find_map(|path| self.load(path).ok())
+        self.find(name).iter().find_map(|path| self.reach(path))
+    }
+
+    /// The manual that a name leads to. A file that is open under another path is that
+    /// manual, or one that names itself by longer and longer paths would have no end.
+    fn reach(&self, path: &Path) -> Option<Rc<Manual>> {
+        let id = |path: &Path| fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
+        let same =
+            |other: &&PathBuf| other.file_name() == path.file_name() && id(other) == id(path);
+        let open = self.open.borrow().keys().filter(same).min().cloned();
+        self.load(open.as_deref().unwrap_or(path)).ok()
     }
 
     /// The files that have the menu of manuals.
@@ -514,6 +568,37 @@ mod tests {
         assert_eq!(found("tea"), order);
         assert_eq!(found("TEA P"), ["tea pot"]);
         assert_eq!(found(""), labels);
+    }
+
+    #[test]
+    fn a_manual_that_names_itself_by_another_path_is_one_manual() {
+        let folder = std::env::temp_dir().join(format!("info-itself-{}", std::process::id()));
+        fs::create_dir_all(folder.join("x")).unwrap();
+        let node = |name: &str, next: &str| {
+            format!("\x1f\nNode: {name}\n\n* Menu:\n\n* Options: (../x/a.info){next}.\n")
+        };
+        let path = folder.join("x/a.info");
+        fs::write(
+            &path,
+            node("Top", "One") + &node("One", "Two") + &node("Two", "One"),
+        )
+        .unwrap();
+        let library = Library::new(&[], Some("/nonexistent".as_ref()));
+        let manual = library.load(&path).unwrap();
+        let place = library.usage(&Place::node(&manual, 0), "a").unwrap();
+        assert_eq!(place.name(), "(a.info)Two");
+        assert_eq!(library.open.borrow().len(), 1);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_file_is_read_as_far_as_there_is_room() {
+        let path = std::env::temp_dir().join(format!("info-room-{}", std::process::id()));
+        fs::write(&path, "12345").unwrap();
+        assert_eq!(read(&path, 5).unwrap(), b"12345");
+        let error = read(&path, 4).unwrap_err();
+        assert_eq!(error.to_string(), "Larger than 64 MiB");
+        fs::remove_file(&path).unwrap();
     }
 
     #[test]

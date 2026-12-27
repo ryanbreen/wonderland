@@ -5,7 +5,7 @@ use crate::{
     keys::{command, unknown, Command, Prefix, Question, KEYS, VI_KEYS},
     library::{entry, first_index, index, is_text, matching, Library, Place, Source},
     manual::{Manual, Page, Reference},
-    view::{clipped, layout, shown, Subject, View},
+    view::{clipped, columns, layout, shown, Subject, View},
 };
 use bu_regex::{Options, Regex};
 use bu_screen::{Decoder, Input, InputMode, Key, Prompt, Screen, Terminal};
@@ -193,7 +193,7 @@ impl<'a> Reader<'a> {
         let height = self.height();
         for view in self.history.iter_mut().chain([&mut self.view]) {
             let start = view.rows[view.top].bytes.start;
-            view.rows = layout(&view.page.text, size.1);
+            view.rows = layout(&view.page.text, size.1, view.page.plain);
             view.top = view.row(start);
             view.show_point(height);
         }
@@ -222,20 +222,16 @@ impl<'a> Reader<'a> {
         let mut cursor = (view.row(view.point) - view.top, view.column());
         let last = if let Some(asking) = &self.asking {
             let question = self.question(asking.question);
-            let mut line = [
-                question.as_bytes(),
-                asking.prompt.line(),
-                asking.note.as_bytes(),
-            ]
-            .concat();
+            let question = question.as_bytes();
+            let mut line = [question, asking.prompt.line(), asking.note.as_bytes()].concat();
             // A line that is too long gives up its start, and not what is typed.
-            let mut column = question.chars().count() + asking.prompt.column();
+            let mut column = columns(&[question, asking.prompt.before_cursor()].concat(), false);
             let mut start = 0;
             for (_, bytes) in bu_locale::units(&line) {
                 if column < width {
                     break;
                 }
-                column = column.saturating_sub(bu_screen::columns(bytes));
+                column = column.saturating_sub(columns(bytes, false));
                 start += bytes.len();
             }
             line.drain(..start);
@@ -495,7 +491,7 @@ impl<'a> Reader<'a> {
         let mut at = 0;
         view.point = bytes.start;
         for (c, unit) in bu_locale::units(&view.page.text[bytes]) {
-            let wide = shown(c, unit, at).1;
+            let wide = shown(c, unit, at, view.page.plain).1;
             if c == '\n' || at + wide > column {
                 break;
             }
@@ -997,6 +993,7 @@ impl<'a> Reader<'a> {
 
     fn find_index(&mut self, text: &str) {
         let Some(manual) = self.view.manual().cloned() else {
+            self.message = "No indices found.".into();
             return;
         };
         self.index = Some(IndexSearch {
@@ -1116,7 +1113,7 @@ mod tests {
     use super::*;
 
     fn rows(text: &str, width: usize) -> Vec<String> {
-        let rows = layout(text.as_bytes(), width).into_iter();
+        let rows = layout(text.as_bytes(), width, false).into_iter();
         rows.map(|row| String::from_utf8(row.cells).unwrap())
             .collect()
     }
@@ -1312,6 +1309,36 @@ mod tests {
         let line = answered(&mut reader, b'm', "tea pot");
         assert!(line.ends_with("xxx): tea pot"), "{line}");
         assert_eq!(line.len(), 59);
+        // Letters of two columns are half as many.
+        let label = "茶".repeat(25);
+        let text = format!("\x1f\nFile: m.info,  Node: Top\n\n* Menu:\n\n* {label}: Top.\n");
+        let desk = Desk::new("wide", &text);
+        let mut reader = desk.open("Top", 14, false);
+        press(&mut reader, Key::Byte(b'\t'));
+        let line = answered(&mut reader, b'm', "tea pot");
+        assert!(line.ends_with("茶): tea pot"), "{line}");
+        assert_eq!(columns(line.as_bytes(), false), 58);
+    }
+
+    #[test]
+    fn a_page_in_ascii_keeps_its_names_and_columns() {
+        let text = "\x1f\nFile: m.info,  Node: Top\n\n* The ‘pot’:: “Café” 茶.\n";
+        let mut manual = Manual::new("m".into(), "m".into(), text.into());
+        manual.plain = true;
+        let manual = Rc::new(manual);
+        let library = Library::new(&[], Some("/nonexistent".as_ref()));
+        let place = Place::node(&manual, 0);
+        let mut view = View::new(&library, Subject::Place(place.source), 60);
+        let row = view.rows.last().unwrap();
+        assert_eq!(row.cells, b"* The 'pot':: \"Cafe'\" ???.");
+        view.point = row.bytes.end - 2;
+        assert_eq!(view.column(), 25);
+        assert_eq!(last_line(&manual), "* The 'pot':: \"Cafe'\" ???.\n");
+    }
+
+    fn last_line(manual: &Manual) -> String {
+        let text = String::from_utf8(manual.printed(0)).unwrap();
+        text.split_inclusive('\n').next_back().unwrap().into()
     }
 
     #[test]

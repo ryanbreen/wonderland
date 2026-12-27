@@ -38,6 +38,11 @@ Observed, and followed:
   at the top from any node. A node named `Running NAME` is not looked for.
 - `--index-search` counts only for the reader. When the output is not a terminal,
   the whole manual is printed, whatever the text.
+- In the C locale, the text of a manual that names UTF-8 as its coding is in ASCII, with a question
+  mark for each byte of a character without such a form. Names are still those of the manual: `-n`
+  takes them with their curly quotes, and `-k` prints them so. The reference reads the coding of
+  the first file alone, from its last lines. It also converts manuals in other codings, and
+  Wonderland does not.
 - Moving the cursor past either end of a node, by line or by character, goes on
   to the next node or the one before.
 
@@ -59,14 +64,19 @@ place is named:
 - `-a -w` prints each file once. The reference prints a file twice when its
   directory is relative.
 - `--index-search` with a text that no entry has opens the manual and says so. The
-  reference ends at once. `O` says when nothing is found, and the reference shows the top.
+  reference ends at once. With a node or words that lead from the menu of manuals to one, the
+  search is in that manual, and the reference looks in none and ends. `O` says when nothing is
+  found, and the reference shows the top.
 - `-O` with `-f` and no word names the program by the manual. The reference asks for a
   name. Menus that lead back to a node end the search, which the reference goes on with
-  for ever.
+  for ever. A manual that names itself by another path is the same manual.
+- The files of a manual can have 64 MiB together. A larger one is an error, and so is a file
+  that has no node, which the reference prints as nothing, with status 0.
 - The welcome line, the help page, and the head of the merged `dir` page are in
   Wonderland's own words, so no case has them on its screen.
 - When it quits, the reference clears the last line of the screen that was there
   before, and leaves the cursor on it. Wonderland leaves that screen as it was,
   so the cases do not compare it.
-- `-v`, `-x`, `-R`, `--init-file`, `--restore`, `--dribble`, `--speech-friendly`,
-  counts before a command, and more than one window are not provided.
+- `-v`, `-x`, `-R`, `--raw-escapes`, `--no-raw-escapes`, `--show-malformed-multibytes`, `--debug`,
+  `--init-file`, `--restore`, `--dribble`, `--speech-friendly`, counts before a command, and more
+  than one window are not provided.

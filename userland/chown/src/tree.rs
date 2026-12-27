@@ -219,8 +219,9 @@ fn a_link_in_the_place_of_a_folder_leads_nowhere() -> io::Result<()> {
                     assert!(!outside.contains(&look.ino), "{moment}");
                 }
             });
-            // The link itself, or all of the folder: two of its directories come twice.
-            assert_eq!((seen, unread), [(3, 1), (7, 0)][place], "{moment}");
+            // The link itself, which is not left because nothing was read, or all of the folder:
+            // two of its directories come twice.
+            assert_eq!((seen, unread), [(2, 1), (7, 0)][place], "{moment}");
         }
         Ok(())
     })();

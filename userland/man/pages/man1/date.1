@@ -58,6 +58,8 @@ seven hours behind UTC. So date refuses 20250601T1200, where the time has no col
 A count with a sign can end in ago or hence right after a number or a zone, as in
 2024\-01\-10 16 +2 days ago. The original refuses that.
 .PP
+A time after a T can have am or pm, as in 2024\-05\-08T11:33 pm. The original refuses that.
+.PP
 %^ and %# change the case of ASCII letters alone. The original also changes others in a
 locale of ISO 8859, but not in one of UTF\-8, and leaves an i as it is in Turkish.
 .PP

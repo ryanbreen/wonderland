@@ -1,5 +1,7 @@
 around	stdout	freebsd
 around	stdout	macos
+ascii-screen	stdout	freebsd
+ascii-screen	stdout	macos
 defaults	stdout	freebsd
 defaults	stdout	macos
 index	stdout	freebsd

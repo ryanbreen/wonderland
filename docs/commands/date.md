@@ -4,7 +4,7 @@
 
 Format a date or set the system clock.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 54 of its [58 test cases](../../userland/date/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 56 of its [58 test cases](../../userland/date/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -68,6 +68,8 @@ The changes of a zone without a rule, such as EST5EDT, are at 2:00 of its own cl
 A T after a date starts the time, as in 20250601T12:00. The original does so only after a date of the form 2025-06-01. After another one it takes the T for the military zone, seven hours behind UTC. So date refuses 20250601T1200, where the time has no colon.
 
 A count with a sign can end in ago or hence right after a number or a zone, as in 2024-01-10 16 +2 days ago. The original refuses that.
+
+A time after a T can have am or pm, as in 2024-05-08T11:33 pm. The original refuses that.
 
 %^ and %# change the case of ASCII letters alone. The original also changes others in a locale of ISO 8859, but not in one of UTF-8, and leaves an i as it is in Turkish.
 
