@@ -86,7 +86,8 @@ pub fn one(options: &Options) -> Result<()> {
             log::error(&text);
         }
     }
-    if file.symlink_metadata().is_ok() {
+    let fresh = file.symlink_metadata().is_err();
+    if !fresh {
         print(&format!(
             "{} already exists.\nOverwrite (y/n)? ",
             file.display()
@@ -108,7 +109,7 @@ pub fn one(options: &Options) -> Result<()> {
         }
     };
     let comment = comment(options);
-    save(options, options.form, &key, &comment, secret, &file)?;
+    save(options, options.form, &key, &comment, secret, &file, fresh)?;
     let public = beside(&file, ".pub");
     write_public(key.public(), &comment, &public)?;
     if options.quiet {
@@ -140,7 +141,8 @@ fn asked_for(file: &Path) -> Result<Secret> {
     }
 }
 
-/// Put a private key into its file.
+/// Put a private key into its file. A `fresh` one is not there yet, and if it is by now, it stays:
+/// nobody was asked about that one.
 pub fn save(
     options: &Options,
     form: Form,
@@ -148,9 +150,14 @@ pub fn save(
     note: &[u8],
     secret: &[u8],
     file: &Path,
+    fresh: bool,
 ) -> Result<()> {
+    let put = |text: Secret| match fresh {
+        true => own::create(file, &text, 0o600),
+        false => write(file, &text, 0o600),
+    };
     let done = text(options, form, key, note, secret)
-        .and_then(|text| write(file, &text, 0o600).map_err(|error| why(&error)));
+        .and_then(|text| put(text).map_err(|error| why(&error)));
     done.map_err(|why| {
         log::error(&format!("Saving key \"{}\" failed: {why}", file.display()));
         Exit(1)
@@ -253,6 +260,29 @@ fn line(key: &[u8], note: &[u8]) -> Vec<u8> {
     [name, b" ", &encode(key), b" ", note].concat()
 }
 
+/// Whether the file of a host's key is there. Some images of systems have empty ones.
+fn has_key(file: &Path) -> bool {
+    file.metadata().is_ok_and(|status| status.len() > 0)
+}
+/// Put the key of a host into its file, unless it got another one since this program looked: a
+/// server can have that one already. The answer is whether it has this one.
+fn install(folder: &Path, file: &Path, text: &[u8]) -> io::Result<bool> {
+    // A file that is empty can be replaced, and two runs of this must not both do it.
+    let _lock = match own::locked(folder, fs::File::options().read(true)) {
+        Err(error) if error.kind() == io::ErrorKind::ResourceBusy => return Err(error),
+        lock => lock.ok(),
+    };
+    if has_key(file) {
+        return Ok(false);
+    }
+    if file.symlink_metadata().is_ok() {
+        return write(file, text, 0o600).map(|()| true);
+    }
+    match own::create(file, text, 0o600) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        done => done.map(|()| true),
+    }
+}
 /// Make each of the three keys of a host that has none.
 pub fn missing(options: &Options) -> Result<()> {
     let folder = options.file.clone().unwrap_or_else(|| "/".into());
@@ -266,7 +296,7 @@ pub fn missing(options: &Options) -> Result<()> {
             Kind::P256 => "ecdsa",
             _ => "ed25519",
         });
-        if file.metadata().is_ok_and(|status| status.len() > 0) {
+        if has_key(&file) {
             continue;
         }
         if !begun {
@@ -277,12 +307,16 @@ pub fn missing(options: &Options) -> Result<()> {
         print(&format!("{} ", title(key.public())))?;
         let comment = comment(options);
         let done = text(options, options.form, &key, &comment, b"")
-            .and_then(|text| write(&file, &text, 0o600).map_err(|error| why(&error)));
-        if let Err(why) = done {
-            let file = file.display();
-            log::error(&format!("Could not save your private key in {file}: {why}"));
-            fine = false;
-            continue;
+            .and_then(|text| install(&folder, &file, &text).map_err(|error| why(&error)));
+        match done {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(why) => {
+                let file = file.display();
+                log::error(&format!("Could not save your private key in {file}: {why}"));
+                fine = false;
+                continue;
+            }
         }
         fine &= write_public(key.public(), &comment, &beside(&file, ".pub")).is_ok();
     }

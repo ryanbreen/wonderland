@@ -113,6 +113,9 @@ fn only_a_host_with_its_known_key_is_trusted() {
         ("host", "[web]:2222 {host}\n@revoked * {host}\n", &yes, None),
         ("host", "@revoked web {host}\n", &new, None),
         ("host", "@revoked * {host}\n", &no, LOOSE),
+        // A line that lost its key says nothing about the host.
+        ("host", "[web]:2222 ssh-ed25519\n", &new, FINE),
+        ("host", "[web]:2222 ssh-ed25519 AAAA\n", &new, FINE),
         // A key that signs certificates is not one of a host.
         ("host", "@cert-authority * {host}\n", &yes, None),
         ("host", "!web,* {host}\n", &yes, FINE),

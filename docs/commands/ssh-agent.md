@@ -4,7 +4,7 @@
 
 Keep private keys in memory, and sign with them for ssh.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [3 test cases](../../userland/ssh-agent/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [4 test cases](../../userland/ssh-agent/suite).
 
 > [!NOTE]
 > **What's missing:** Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). [Limits](#limits) has more.
@@ -62,7 +62,7 @@ The keys are never in a file. The agent writes no core dump, and does not let an
 ## Options
 
 - **`-a PATH`**\
-  Listen at PATH. Without this, the socket is in a new folder in TMPDIR, or in `/tmp`.
+  Listen at PATH. `SSH_AUTH_SOCK` gets the whole path, so that programs in other folders find the socket too. Without this, the socket is in a new folder in TMPDIR, or in `/tmp`.
 
 - **`-c`**\
   Print lines for csh. This is usual when SHELL ends in csh.
@@ -83,7 +83,7 @@ The keys are never in a file. The agent writes no core dump, and does not let an
   End the agent whose process ID is in `SSH_AGENT_PID`, and print the lines that unset the two variables.
 
 - **`-t LIFE`**\
-  Forget each key after this time, if ssh-add gives no other one with `-t`. LIFE is a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m.
+  Forget each key after this time, if ssh-add gives no other one with `-t`. LIFE is a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m. 0 is no limit.
 
 - **`--help`**\
   Show a summary of the options.
@@ -125,9 +125,10 @@ This is missing:
 It differs from the original here:
 
 - The agent makes no signature with SHA-1 for a key of RSA. Servers from before 2016 need one.
-- An empty password cannot lock the agent.
+- When the time of a key ends while the question of `-c` is open, the agent does not sign. The original does.
 - A comment of a key cannot add lines to the question of `-c`.
 - The time that this computer sleeps counts for `-t`.
+- A relative PATH gets the current folder before it in `SSH_AUTH_SOCK`, unless that is too long for a socket: 107 bytes on Linux and Breenix, and 103 elsewhere. Such a PATH works only in the folder where the agent started, as each relative one does in the original.
 - A PATH with special characters has quotes in the lines for the shell. The original prints it as it is, and the shell runs what is in it.
 - The agent removes the socket at its end only if it is still its own.
 - The agent ends at most 2 seconds after COMMAND, and not 10.

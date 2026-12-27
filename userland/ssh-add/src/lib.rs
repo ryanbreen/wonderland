@@ -7,6 +7,7 @@ use bu_ssh::{
     ask::{self, Secret},
     certificate::Certificate,
     config,
+    door::is_own,
     file::{self, beside, Stuck},
     is_signed,
     key::{self, title, Print},
@@ -15,6 +16,7 @@ use bu_ssh::{
     wire::Fields,
     Agent, Error, Key, Kind,
 };
+use bu_sys::shell::{self, Limit};
 use std::{
     env,
     ffi::OsString,
@@ -195,9 +197,15 @@ impl Work {
 
     fn lock(&mut self, on: bool) -> Result<()> {
         let word = if on { "lock" } else { "unlock" };
-        let ask = |prompt| ask::ask_or_read(prompt).unwrap_or(Secret(Vec::new()));
-        let password = ask("Enter lock password: ");
-        if on && *ask("Again: ") != *password {
+        // No answer is not an empty password.
+        let ask = |prompt| {
+            ask::ask_or_read(prompt).map_err(|_| {
+                log::plain("No password was given.");
+                Exit(1)
+            })
+        };
+        let password = ask("Enter lock password: ")?;
+        if on && *ask("Again: ")? != *password {
             log::plain("Passwords do not match.");
             return Err(Exit(1));
         }
@@ -260,7 +268,15 @@ impl Work {
         }
     }
 
-    /// Remove what a file has the public half of, and its certificate.
+    /// Whether -C and -k leave a key among those that are meant.
+    fn means(&self, key: &[u8]) -> bool {
+        match Certificate::is(key) {
+            true => self.options.certificates,
+            false => self.options.keys,
+        }
+    }
+    /// Remove what a file has the public half of, and its certificate. The file can be one of a
+    /// certificate too. It is an error when nothing in it is meant.
     fn remove(&mut self, file: &Path) -> Result<()> {
         if file.as_os_str() == "-" {
             return self.remove_read();
@@ -277,14 +293,16 @@ impl Work {
         };
         let comment = comment.filter(|own| !own.is_empty());
         let comment = comment.map_or_else(|| "no comment".into(), |own| shown(&own));
-        let mut done = Ok(());
-        if self.options.keys {
-            done = self.remove_one(&key, &name, &comment);
-        }
-        if self.options.certificates {
+        let own = self.means(&key);
+        let mut done = match own {
+            true => self.remove_one(&key, &name, &comment),
+            false => Err(Exit(1)),
+        };
+        if self.options.certificates && !Certificate::is(&key) {
             if let Some((certificate, _)) = certificate(file, &key) {
                 let name = beside(file, "-cert.pub").display().to_string();
-                done = self.remove_one(&certificate, &name, &comment).and(done);
+                let more = self.remove_one(&certificate, &name, &comment);
+                done = if own { more.and(done) } else { more };
             }
         }
         done
@@ -298,7 +316,7 @@ impl Work {
         self.say(&format!("Identity removed: {name} {title} ({comment})"));
         Ok(())
     }
-    /// The same for each public key in standard input.
+    /// The same for each public key in standard input that is meant.
     fn remove_read(&mut self) -> Result<()> {
         let mut text = Vec::new();
         if let Err(error) = io::stdin().read_to_end(&mut text) {
@@ -318,6 +336,9 @@ impl Work {
                 wrong = true;
                 continue;
             };
+            if !self.means(&key) {
+                continue;
+            }
             done = self.remove_one(&key, "(stdin)", &shown(comment));
             wrong |= done.is_err();
         }
@@ -426,8 +447,8 @@ impl Work {
         let mut prompt = format!("Enter passphrase for {name}{confirm}: ");
         loop {
             // An empty answer gives up.
-            let answer = ask::ask_or_read(&prompt).filter(|answer| !answer.is_empty());
-            let answer = answer.ok_or(Exit(1))?;
+            let answer = ask::ask_or_read(&prompt).ok();
+            let answer = answer.filter(|answer| !answer.is_empty()).ok_or(Exit(1))?;
             match own.open(&answer) {
                 Ok(key) => {
                     self.last = Some(answer);
@@ -468,6 +489,8 @@ fn certificate(file: &Path, key: &[u8]) -> Option<(Vec<u8>, String)> {
 }
 
 fn run(words: &[Vec<u8>]) -> Result<()> {
+    // No copy of the memory, which can have a key, gets into a file.
+    let _ = shell::set_limit(Limit::Core, [Some(0); 2]);
     match words.first().map(|word| &word[..]) {
         Some(b"--help") => return print(include_str!("help.txt")),
         Some(b"--version") => {
@@ -487,6 +510,11 @@ fn run(words: &[Vec<u8>]) -> Result<()> {
     })?;
     let (options, rest) = options(words)?;
     let task = options.task;
+    // Another user can have taken a path where an agent was. Root has access to an agent anyway.
+    if matches!(task, Task::Add | Task::Other(b'x' | b'X')) && !is_own(&agent) {
+        log::plain("The agent belongs to another user, and gets no key and no password.");
+        return Err(Exit(2));
+    }
     let mut work = Work {
         agent: Agent(agent),
         options,

@@ -90,15 +90,47 @@ pub fn replace(
     mode: u32,
     last: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut name = OsString::from(path);
+    put(path, text, mode, |new| {
+        last()?;
+        fs::rename(new, path)
+    })
+}
+/// Put a file with this text and this mode at a path where none is. One that comes there in the
+/// meantime stays, and this is an error of the kind AlreadyExists then.
+pub fn create(path: &Path, text: &[u8], mode: u32) -> io::Result<()> {
+    put(path, text, mode, |new| match fs::hard_link(new, path) {
+        // Unlike a new name, a second one never takes the place of a file.
+        Ok(()) => {
+            let _ = fs::remove_file(new);
+            Ok(())
+        }
+        // Some file systems have no second names.
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+            match path.symlink_metadata() {
+                Err(none) if none.kind() == io::ErrorKind::NotFound => fs::rename(new, path),
+                _ => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    })
+}
+/// Write a file beside a path, and let `name` give it that path.
+fn put(
+    path: &Path,
+    text: &[u8],
+    mode: u32,
+    name: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut beside = OsString::from(path);
     let random = u64::from_ne_bytes(bu_cipher::random::<8>()?);
-    name.push(format!(".{random:016x}"));
+    beside.push(format!(".{random:016x}"));
+    let beside = PathBuf::from(beside);
     let mut options = File::options();
     let mut new = options
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&name)?;
+        .open(&beside)?;
     let done = (|| {
         if let Ok(old) = fs::metadata(path) {
             let own = new.metadata()?;
@@ -110,11 +142,10 @@ pub fn replace(
         new.write_all(text)?;
         new.set_permissions(Permissions::from_mode(mode))?;
         new.sync_all()?;
-        last()?;
-        fs::rename(&name, path)
+        name(&beside)
     })();
     if done.is_err() {
-        let _ = fs::remove_file(&name);
+        let _ = fs::remove_file(&beside);
     }
     done
 }
@@ -186,5 +217,18 @@ fn a_group_is_the_owners_alone_only_without_any_other_account() {
         assert!(!lonely([&none, passwd], 1000, b"una"));
         assert!(!lonely([group, &none], 1000, b"una"));
     }
+    fs::remove_dir_all(&home).unwrap();
+}
+#[test]
+fn a_new_file_takes_the_place_of_no_other() {
+    let home = std::env::temp_dir().join(format!("bu-ssh-create-{}", std::process::id()));
+    fs::create_dir_all(&home).unwrap();
+    let file = home.join("key");
+    create(&file, b"one", 0o600).unwrap();
+    let error = create(&file, b"two", 0o600).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&file).unwrap(), b"one");
+    // Nothing else stays behind.
+    assert_eq!(fs::read_dir(&home).unwrap().count(), 1);
     fs::remove_dir_all(&home).unwrap();
 }

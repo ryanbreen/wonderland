@@ -13,3 +13,6 @@ what the other one writes is a matter for
 After most errors ssh-keygen ends with status 255, which bcapture cannot record, so
 their goldens come from runs of the reference by hand. `ORACLE` says so in each row. The errors
 have the reference's own form, without the name of the command in front of most.
+
+`no-answer` and `comment-lines` hold what is safe, and not what the reference does: it saves a key without
+a lock when nobody answers, and prints the second line of a comment, which can be another key.

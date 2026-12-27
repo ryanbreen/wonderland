@@ -35,35 +35,45 @@ impl Deref for Secret {
     }
 }
 
+/// Why a question has no answer. Neither is an empty one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Silence {
+    /// Standard input ended before one.
+    End,
+    /// The user did not want to, or nobody could be asked: the program failed, or the terminal.
+    Refused,
+}
+
 /// Ask, and give the line that comes back. `shown` lets the user see what the keys do. None means
 /// that nobody can be asked.
 pub fn ask(prompt: &str, shown: bool) -> Option<Vec<u8>> {
-    asked(prompt, shown, false)
+    asked(prompt, shown, false).ok()
 }
 /// Ask for a passphrase. Without a terminal and without a program that asks, standard input has it.
-pub fn ask_or_read(prompt: &str) -> Option<Secret> {
+pub fn ask_or_read(prompt: &str) -> Result<Secret, Silence> {
     asked(prompt, false, true).map(Secret)
 }
-fn asked(prompt: &str, shown: bool, reads: bool) -> Option<Vec<u8>> {
+fn asked(prompt: &str, shown: bool, reads: bool) -> Result<Vec<u8>, Silence> {
     let set = |name: &str| env::var_os(name).filter(|value| !value.is_empty());
     let wish = set("SSH_ASKPASS_REQUIRE").unwrap_or_default();
     let forced = wish == "force";
     let display = set("DISPLAY").is_some() || set("WAYLAND_DISPLAY").is_some();
     let program = set("SSH_ASKPASS").filter(|_| forced || display && wish != "never");
     if let Some(program) = program.as_ref().filter(|_| forced || wish == "prefer") {
-        return other(program, prompt, None);
+        return other(program, prompt, None).ok_or(Silence::Refused);
     }
-    match File::options().read(true).write(true).open("/dev/tty") {
+    let answer = match File::options().read(true).write(true).open("/dev/tty") {
         Ok(terminal) => typed(&terminal, prompt, shown).ok().flatten(),
         Err(_) => match program {
             Some(program) => other(&program, prompt, None),
             None if reads => {
                 let _ = io::stderr().write_all(prompt.as_bytes());
-                read_line()
+                return read_line().ok_or(Silence::End);
             }
             None => None,
         },
-    }
+    };
+    answer.ok_or(Silence::Refused)
 }
 /// The next line of standard input, without its end, and none of what is behind it: the next one
 /// who reads can want that. None at the end of the input.

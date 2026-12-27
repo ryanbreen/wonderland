@@ -16,6 +16,18 @@
       "fixture": "keys"
     },
     {
+      "id": "remove",
+      "argv": [
+        "-a",
+        "./s",
+        "/bin/sh",
+        "-c",
+        "for how in '-d ed.pub' '-dC ed' '-dC ed-cert.pub' '-dk ed-cert.pub' '-dC rsa' '-dk ed'; do ssh-add -q -D; ssh-add -q ed rsa; ssh-add $how; echo \"$how = $?\"; ssh-add -l; done; ssh-add -q -D; ssh-add -q ed rsa; ssh-add -dk - < ed-cert.pub; echo \"= $?\"; ssh-add -dC - < ed.pub; echo \"= $?\"; ssh-add -dC - < ed-cert.pub; echo \"= $?\"; ssh-add -l"
+      ],
+      "source": "gnu",
+      "fixture": "keys"
+    },
+    {
       "id": "kill-none",
       "argv": [
         "-k"

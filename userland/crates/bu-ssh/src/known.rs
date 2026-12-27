@@ -33,13 +33,18 @@ pub enum Mark {
 pub struct Line {
     /// The names, or the hash of one.
     pub hosts: Vec<u8>,
-    /// Empty when only the name of its kind can be read.
+    /// Empty in a line of `listed` whose key cannot be read.
     pub key: Vec<u8>,
     pub mark: Mark,
     pub comment: Vec<u8>,
 }
 impl Line {
     pub fn read(text: &[u8]) -> Option<Self> {
+        Self::listed(text).filter(|line| !line.key.is_empty())
+    }
+    /// The same, and a line too that has a kind and something behind it that is no key. This is for
+    /// whoever looks after the file. Nobody is to be trusted, or not, by such a line.
+    pub fn listed(text: &[u8]) -> Option<Self> {
         line(text)
     }
     /// Whether the line is about the host with this name.
@@ -60,10 +65,9 @@ pub struct Known(Vec<Line>);
 
 impl Known {
     pub fn read(text: &[u8]) -> Self {
-        let lines = text.split(|b| *b == b'\n').filter_map(line);
+        let lines = text.split(|b| *b == b'\n').filter_map(Line::read);
         // A key that signs certificates is not the key of a host.
-        let own = |line: &Line| line.mark != Mark::Authority && !line.key.is_empty();
-        Self(lines.filter(own).collect())
+        Self(lines.filter(|line| line.mark != Mark::Authority).collect())
     }
     /// The lines about a host. One without a port is about each port, but only as
     /// long as no line names this one and has a key for it. A pattern that is like any
@@ -145,8 +149,10 @@ fn line(text: &[u8]) -> Option<Line> {
         _ => {}
     }
     let named = || {
-        let name = rest.split(u8::is_ascii_whitespace).next()?;
-        Kind::named(certificate::plain(name)).map(|_| Default::default())
+        let (name, key) = split(&rest)?;
+        let some = !key.is_empty() && !key.starts_with(b"#");
+        Kind::named(certificate::plain(&name)).filter(|_| some)?;
+        Some(Default::default())
     };
     let (key, comment) = key::entry(&rest).or_else(named)?;
     Some(Line {

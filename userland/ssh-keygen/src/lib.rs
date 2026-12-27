@@ -10,10 +10,11 @@ mod options;
 mod show;
 
 use bu_ssh::{
-    ask::{self, Secret},
+    ask::{self, Secret, Silence},
     file::{self, beside},
     log, Key, Kind,
 };
+use bu_sys::shell::{self, Limit};
 use options::{Options, Task};
 use std::{
     ffi::OsString,
@@ -42,21 +43,29 @@ fn print(text: &str) -> Result<()> {
     let done = out.write_all(text.as_bytes()).and_then(|()| out.flush());
     done.map_err(|error| fatal(&format!("ssh-keygen: standard output: {}", why(&error))))
 }
-/// Text of others, without what a terminal could act on.
+/// Text of others, without what a terminal could act on, and in one line: the next one could look
+/// like a key of its own to whoever reads it.
 fn shown(text: &[u8]) -> String {
-    log::shown(&String::from_utf8_lossy(text))
+    log::shown(&String::from_utf8_lossy(text)).replace('\n', "\\012")
 }
 
-/// Ask twice for a new passphrase. None is for two answers that are not the same. Where the input
-/// ends counts as empty, but only without an answer before, and where nothing is lost with that:
-/// `bare` says that the key may be left without a passphrase so.
+/// Ask twice for a new passphrase. None is for two answers that are not the same. No answer is not
+/// an empty one, or the key would be without a lock that its owner wants. `bare` allows one
+/// exception: a new key gets no passphrase when standard input ends before both answers.
 fn new_passphrase(prompt: &str, bare: bool) -> Result<Option<Secret>> {
+    let none = || {
+        log::error("No passphrase was given. Nothing is saved.");
+        Err(Exit(1))
+    };
     let one = ask::ask_or_read(prompt);
+    if matches!(one, Err(Silence::Refused)) {
+        return none();
+    }
     let two = ask::ask_or_read("Enter same passphrase again: ");
     match (one, two) {
-        (Some(one), Some(two)) => Ok((*one == *two).then_some(one)),
-        (None, None) if bare => Ok(Some(Secret(Vec::new()))),
-        _ => Err(Exit(1)),
+        (Ok(one), Ok(two)) => Ok((*one == *two).then_some(one)),
+        (Err(Silence::End), Err(Silence::End)) if bare => Ok(Some(Secret(Vec::new()))),
+        _ => none(),
     }
 }
 
@@ -123,7 +132,7 @@ fn load(
     own.ready().map_err(|why| stop(&why))?;
     let secret = match old {
         Some(old) => Secret(old.to_vec()),
-        // The end of the input is no answer, and so none that fits.
+        // No answer is none that fits.
         None => ask::ask_or_read(prompt).unwrap_or(Secret(Vec::new())),
     };
     let key = own.open(&secret).map_err(|why| stop(&why))?;
@@ -137,6 +146,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
+    // No copy of the memory, which can have a key, gets into a file.
+    let _ = shell::set_limit(Limit::Core, [Some(0); 2]);
     let options = options::read(argv)?;
     match &options.task {
         Task::Help => print(HELP),

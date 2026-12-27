@@ -12,7 +12,7 @@ pub fn password(options: &Options) -> Result<()> {
     let file = there(options)?;
     let failed = format!("Failed to load key {}", file.display());
     let old = options.old.as_deref();
-    let (key, before) = load(&file, old, "Enter old passphrase: ", &failed)?;
+    let (key, _) = load(&file, old, "Enter old passphrase: ", &failed)?;
     if let Some(comment) = key.comment() {
         print(&format!("Key has comment '{}'\n", shown(comment)))?;
     }
@@ -21,7 +21,7 @@ pub fn password(options: &Options) -> Result<()> {
         Some(given) => given,
         None => {
             let prompt = "Enter new passphrase (empty for no passphrase): ";
-            let Some(new) = new_passphrase(prompt, before.is_none())? else {
+            let Some(new) = new_passphrase(prompt, false)? else {
                 print("Pass phrases do not match.  Try again.\n")?;
                 return Err(Exit(1));
             };
@@ -30,7 +30,7 @@ pub fn password(options: &Options) -> Result<()> {
         }
     };
     let comment = key.comment().unwrap_or_default();
-    save(options, options.form, &key, comment, secret, &file)?;
+    save(options, options.form, &key, comment, secret, &file, false)?;
     print("Your identification has been saved with the new passphrase.\n")
 }
 
@@ -56,7 +56,7 @@ pub fn comment(options: &Options) -> Result<()> {
     }
     let secret = secret.unwrap_or(Secret(Vec::new()));
     // Only this form has a place for it.
-    save(options, Form::Usual, &key, &new, &secret, &file)?;
+    save(options, Form::Usual, &key, &new, &secret, &file, false)?;
     write_public(key.public(), &new, &beside(&file, ".pub"))?;
     print(&match new.is_empty() {
         true => "Comment removed\n".to_owned(),

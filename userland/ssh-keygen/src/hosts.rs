@@ -52,7 +52,7 @@ impl Hosts {
         lines.map(|(at, text)| Row {
             at: at + 1,
             text,
-            own: Line::read(text),
+            own: Line::listed(text),
         })
     }
     /// Whether each line is one that such a file has. Those that are not have been told.
@@ -136,10 +136,10 @@ pub fn find(options: &Options, host: &str) -> Result<()> {
         let Some(own) = row.own.as_ref().filter(|own| own.names(host)) else {
             continue;
         };
-        found = true;
         if options.prints && own.key.is_empty() {
             continue;
         }
+        found = true;
         if !options.quiet {
             let mark = match own.mark {
                 Mark::None => "",

@@ -4,7 +4,7 @@
 
 Make, show, change, and convert keys for SSH.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [28 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [30 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
 > **What's missing:** Making certificates, lists of revoked keys, signatures of files, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
@@ -66,9 +66,9 @@ ssh-keygen -r HOST [-g] [-f FILE]
 
 A key for [ssh(1)](ssh.md) is a pair of files. The private key, such as `~/.ssh/id_ed25519`, stays with you. The public one has the same name with `.pub` at its end, and you add its line to `~/.ssh/authorized_keys` on each server that you want to log in to.
 
-Without another task, ssh-keygen makes a pair. It asks where to, and for a passphrase, which locks the private key: whoever gets the file then still needs the passphrase. [ssh-agent(1)](ssh-agent.md) keeps you from typing it each time. An empty passphrase leaves the file unlocked.
+Without another task, ssh-keygen makes a pair. It asks where to, and for a passphrase, which locks the private key: whoever gets the file then still needs the passphrase. [ssh-agent(1)](ssh-agent.md) keeps you from typing it each time. An empty passphrase leaves the file unlocked. When a question gets no answer, because you cancel it or because the program of `SSH_ASKPASS` fails, nothing is saved. Only a new key can do without one: it gets no passphrase when the standard input ends before the first answer.
 
-The private key gets the mode 0600, and the folder `~/.ssh` the mode 0700. When the file is there already, ssh-keygen asks before it writes over it, also with `-q`.
+The private key gets the mode 0600, and the folder `~/.ssh` the mode 0700. When the file is there already, ssh-keygen asks before it writes over it, also with `-q`. A file that another program puts there after that look stays, and ssh-keygen ends with an error.
 
 The other options look at a key that is there, change it, or look after files of known hosts.
 
@@ -92,7 +92,7 @@ The other options look at a key that is there, change it, or look after files of
   The new passphrase, in place of the question. ssh-keygen hides it from those who list the processes at once, but your shell may keep it in its history.
 
 - **`-A`**\
-  Make each key of a host that is missing in `/etc/ssh`: `ssh_host_rsa_key`, `ssh_host_ecdsa_key`, and `ssh_host_ed25519_key`. They have no passphrase. With `-f`, they go into etc/ssh of that folder.
+  Make each key of a host that is missing in `/etc/ssh`: `ssh_host_rsa_key`, `ssh_host_ecdsa_key`, and `ssh_host_ed25519_key`. They have no passphrase. With `-f`, they go into etc/ssh of that folder. A key that another program makes in the meantime stays, so that several runs at once are safe.
 
 - **`-m FORM`**\
   The form of the file: RFC4716, which stands for OpenSSH's own form here, PKCS8, or PEM. A key of ed25519 always gets OpenSSH's form.
@@ -120,7 +120,7 @@ These take the file of `-f`, or ask for one.
   The passphrase that the key has, in place of the question.
 
 - **`-y`**\
-  Print the public key of a private one.
+  Print the public key of a private one, in one line.
 
 - **`-l`**\
   Print the fingerprint of a key, with its size, its comment, and its kind. FILE can be a private key, a public key, a certificate, or a file with several lines, such as `authorized_keys`. With `-v`, a picture of the fingerprint follows, which is easier to compare by eye.
@@ -214,7 +214,9 @@ It differs from the original here:
 
 - More than 10000 rounds of `-a` are refused, because no program of Wonderland opens such a key. A key of RSA has at most 8192 bits, and not 16384.
 - `-Z` none is refused, because it would write a key without its lock.
-- A comment with a line end is refused. The line after it in the `.pub` file could be another key.
+- A comment with a line end is refused. The line after it in the `.pub` file could be another key. When a private key has such a comment already, `-y`, `-l`, and what else shows it print \\012 for the line end. The original prints the line end.
+- `-p` saves nothing when a question for the new passphrase gets no answer, and also when the standard input ends. Neither does a new key when you cancel the question. The original takes no answer for an empty passphrase then, and saves the key without a lock.
+- A new key, and `-A`, leave a file that came after ssh-keygen looked for it. The original writes over it.
 - A locked file of PKCS8 takes 100,000 rounds of PBKDF2 and AES-256, and not 2,048 and AES-128.
 - `-A` ends with status 255 when it could not write a key, and `-r` with a hash or an option that it does not know. The original ends with 0.
 - `-R` and `-H` wait for an ssh of Wonderland that is changing the file, and end with an error when another program has changed it in the meantime. The original writes over that change. Other programs do not wait for ssh-keygen: see [ssh(1)](ssh.md).

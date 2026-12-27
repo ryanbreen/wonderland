@@ -343,6 +343,34 @@
       ],
       "source": "manual",
       "fixture": "keys"
+    },
+    {
+      "id": "no-answer",
+      "argv": [
+        "-p",
+        "-f",
+        "ed"
+      ],
+      "source": "manual",
+      "fixture": "keys",
+      "env": {
+        "SSH_ASKPASS": "/nowhere/ask",
+        "SSH_ASKPASS_REQUIRE": "force"
+      },
+      "tree": [
+        "ed",
+        "ed.pub"
+      ]
+    },
+    {
+      "id": "comment-lines",
+      "argv": [
+        "-y",
+        "-f",
+        "lines"
+      ],
+      "source": "manual",
+      "fixture": "keys"
     }
   ]
 }

@@ -29,6 +29,12 @@ Give it one key for the work of today.
 ssh-add -t 8h ~/.ssh/work
 ```
 
+Remove the certificate of a key, and keep the key.
+
+```sh
+ssh-add -d -C ~/.ssh/work
+```
+
 Lock the agent while you are away.
 
 ```sh
@@ -48,7 +54,7 @@ ssh-add gives your private keys to [ssh-agent(1)](ssh-agent.md), which then sign
 
 Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25519`, as far as they are there. The FILE `-` stands for the standard input. A FILE has to be yours alone: when others can read it, it is not used. When there is a certificate for a key, in the file with the same name and `-cert.pub` at its end, the agent gets it too.
 
-`SSH_AUTH_SOCK` names the socket of the agent.
+`SSH_AUTH_SOCK` names the socket of the agent. ssh-add gives keys and passwords only to an agent that is yours or root's: someone else could have taken the path of one that ended.
 
 ## Options
 
@@ -56,7 +62,7 @@ Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25
   Let the agent ask you before each use of the keys. The program of `SSH_ASKPASS` asks, and the agent needs that variable when it starts.
 
 - **`-t LIFE`**\
-  Let the agent forget the keys after this time: a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m.
+  Let the agent forget the keys after this time: a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m. 0 is no limit.
 
 - **`-C`**\
   Only the certificates of the FILEs, for adding and for removing.
@@ -65,7 +71,7 @@ Without a FILE, it takes `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25
   Only the keys of the FILEs, and not their certificates.
 
 - **`-d`**\
-  Remove the keys of the FILEs from the agent. The public key is enough: FILE.pub, or a FILE that is one. The FILE `-` reads public keys from the standard input, one on each line.
+  Remove the keys of the FILEs from the agent. The public key is enough: FILE.pub, or a FILE that is one, or that is a certificate. The FILE `-` reads those from the standard input, one on each line. With `-C` or `-k`, the status is 1 for a FILE that has nothing of that sort.
 
 - **`-D`**\
   Remove all keys.
@@ -110,6 +116,8 @@ This is missing. Each of these options ends ssh-add with an error that says so.
 It differs from the original here:
 
 - `-C` with a key adds its certificate alone and ends with 0. The original adds it, says that it failed, and ends with 1.
+- An agent of another user gets no key and no password, also from root. The original gives it both.
+- `-x` and `-X` do nothing when the question for the password gets no answer. The original sends an empty password.
 - When a FILE is not a key, ssh-add says what is wrong with it.
 
 ## Keys with a passphrase
@@ -118,7 +126,7 @@ A locked key in OpenSSH's own form needs one more program, bcrypt-pbkdf, from `h
 
 ## Exit status
 
-0 when all went well, 1 when something could not be done, 2 when there is no agent, and 255 for an option that is not supported.
+0 when all went well, 1 when something could not be done, 2 when there is no agent or it is another user's, and 255 for an option that is not supported.
 
 ## Environment
 

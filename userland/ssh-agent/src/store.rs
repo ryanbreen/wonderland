@@ -26,6 +26,11 @@ struct Entry {
     until: Option<Duration>,
     confirm: bool,
 }
+impl Entry {
+    fn is_over(&self, now: Duration) -> bool {
+        self.until.is_some_and(|until| until <= now)
+    }
+}
 /// A password as this keeps it: 32 random bytes, and the hash of them and the password.
 type Lock = ([u8; 32], Vec<u8>);
 
@@ -55,7 +60,7 @@ impl Store {
     pub fn expire(&mut self) -> Option<Duration> {
         let now = now();
         let entries = &mut self.entries;
-        entries.retain(|entry| entry.until.is_none_or(|until| until > now));
+        entries.retain(|entry| !entry.is_over(now));
         let next = entries.iter().filter_map(|entry| entry.until).min();
         next.map(|next| next.saturating_sub(now))
     }
@@ -176,6 +181,10 @@ impl Store {
                 log::error("the user refused the use of a key");
                 return Err(Error::Refused("what the user did not allow"));
             }
+            // The question can have been there for longer than the key may.
+            if entry.is_over(now()) {
+                return Err(UNKNOWN);
+            }
         }
         entry.key.sign(algorithm, message)
     }
@@ -218,6 +227,7 @@ fn hash(salt: &[u8; 32], password: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
 
     fn message(number: u8, fields: &[&[u8]]) -> Vec<u8> {
         let mut message = vec![number];
@@ -262,5 +272,16 @@ mod tests {
         sleep(Duration::from_millis(1100));
         assert_eq!(store.answer(&sign), [FAILURE]);
         assert!(store.entries.is_empty());
+
+        // A yes that comes after the time of the key is too late.
+        let program = std::env::temp_dir().join(format!("ssh-agent-ask-{}", std::process::id()));
+        fs::write(&program, "#!/bin/sh\nsleep 1.2\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        std::env::set_var("SSH_ASKPASS", &program);
+        assert_eq!(add(&mut store, &[2]), [SUCCESS]);
+        assert_eq!(store.answer(&sign)[0], SIGN_RESPONSE);
+        assert_eq!(add(&mut store, &[2, 1, 0, 0, 0, 1]), [SUCCESS]);
+        assert_eq!(store.answer(&sign), [FAILURE]);
+        fs::remove_file(&program).unwrap();
     }
 }

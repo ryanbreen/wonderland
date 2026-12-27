@@ -83,6 +83,12 @@
             "kind": "file",
             "mode": "0644",
             "text": "# hosts\nweb,192.0.2.1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M a comment\n|1|Gs/BiesRTI+nrsZkXzkN/hq88c8=|AF6W5v2HoilVZ9J+koPmznJ29Wk= ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M\n[web]:2222 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDC+sJVyNS7FhvKGe+1YH2KNvl/Kt8J2VPV4NlQ+p01kl5hfQXwHE/ij0L9MNJisIftBpxzBC97bJvxE8qySy7/i4HJhPmpmhd4K9hoMngknjw2uo4wB8KD+4YOltEg3T8+i0g0bJPpSYzRJb6pfs2dpsNzb1HkBZTSpOwL8uVwdw==\n*.example.com,!mail.example.com ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBN0oByg2QZS8Eac79L2Dfip7z4CZTGMt/etbGj9hB/QwIf6HCKzvfTA0xindhTexmIjr/wfp3a6OFBag/I4kc4aYqWE8YLTCifdxBuMNFTYQrTAp0/PdQkjql2coomjzeg==\n@cert-authority *.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAv8nfRXhzXeUleNaVW9sPsHWOTh8Dy2Gvuyaow0Vh5M\n@revoked db ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQDC+sJVyNS7FhvKGe+1YH2KNvl/Kt8J2VPV4NlQ+p01kl5hfQXwHE/ij0L9MNJisIftBpxzBC97bJvxE8qySy7/i4HJhPmpmhd4K9hoMngknjw2uo4wB8KD+4YOltEg3T8+i0g0bJPpSYzRJb6pfs2dpsNzb1HkBZTSpOwL8uVwdw==\nbroken line\nweb,db ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBN0oByg2QZS8Eac79L2Dfip7z4CZTGMt/etbGj9hB/QwIf6HCKzvfTA0xindhTexmIjr/wfp3a6OFBag/I4kc4aYqWE8YLTCifdxBuMNFTYQrTAp0/PdQkjql2coomjzeg==\n"
+        },
+        {
+            "path": "lines",
+            "kind": "file",
+            "mode": "0600",
+            "text": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACDLXceiqhQwJygknp7U9+1OQ93e32CohtD1ltiMNJcdLwAAAOBnVFIgZ1RS\nIAAAAAtzc2gtZWQyNTUxOQAAACDLXceiqhQwJygknp7U9+1OQ93e32CohtD1ltiMNJcdLw\nAAAEAoWUpD9VPZwf6E/o4nJBc6+/yVFXhOhqoiAN58MDbGn8tdx6KqFDAnKCSentT37U5D\n3d7fYKiG0PWW2Iw0lx0vAAAAWmdvb2QKc3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU\n5URTVBQUFBSUVqK0czOUF5UXJBR3NkMWN6RjgvK3lKd25JRHZ3bHExcXNoQXMxMlpVYjAg\nZXZpbAECAw==\n-----END OPENSSH PRIVATE KEY-----\n"
         }
     ]
 }

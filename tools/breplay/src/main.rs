@@ -187,7 +187,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
             names.push("stty");
         }
         ("chroot", "shell") => names.push("psh"),
-        ("ssh-agent", "keys") => names.push("ssh-add"),
+        ("ssh-agent", "keys" | "remove") => names.push("ssh-add"),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),
         ("sed", "mode" | "permissions") => names.push("stat"),
         ("tar", "check-link") => names.push("ln"),
@@ -289,7 +289,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
 fn shell(program: &str, case: &Case) -> bool {
     recorder_shell(program, case)
         || path_shell(program, case)
-        || program == "ssh-agent" && case.id == "keys"
+        || program == "ssh-agent" && matches!(case.id.as_str(), "keys" | "remove")
         || match program {
             "tar" => matches!(
                 case.id.as_str(),

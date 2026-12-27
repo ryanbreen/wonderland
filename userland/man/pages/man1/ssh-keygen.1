@@ -55,10 +55,11 @@ same name with .pub at its end, and you add its line to ~/.ssh/authorized_keys o
 .PP
 Without another task, ssh\-keygen makes a pair. It asks where to, and for a passphrase, which locks the
 private key: whoever gets the file then still needs the passphrase. ssh\-agent(1) keeps you from typing it each time. An empty
-passphrase leaves the file unlocked.
+passphrase leaves the file unlocked. When a question gets no answer, because you cancel it or because the program of SSH_ASKPASS fails, nothing is
+saved. Only a new key can do without one: it gets no passphrase when the standard input ends before the first answer.
 .PP
 The private key gets the mode 0600, and the folder ~/.ssh the mode 0700. When the file is there already, ssh\-keygen asks before it
-writes over it, also with \-q.
+writes over it, also with \-q. A file that another program puts there after that look stays, and ssh\-keygen ends with an error.
 .PP
 The other options look at a key that is there, change it, or look after files of known hosts.
 .SH OPTIONS
@@ -83,7 +84,8 @@ shell may keep it in its history.
 .TP
 .B \-A
 Make each key of a host that is missing in /etc/ssh: ssh_host_rsa_key, ssh_host_ecdsa_key, and ssh_host_ed25519_key. They have no
-passphrase. With \-f, they go into etc/ssh of that folder.
+passphrase. With \-f, they go into etc/ssh of that folder. A key that another program makes in the meantime stays, so that several
+runs at once are safe.
 .TP
 .BI \-m " FORM"
 The form of the file: RFC4716, which stands for OpenSSH's own form here, PKCS8, or PEM. A key of ed25519 always gets OpenSSH's form.
@@ -110,7 +112,7 @@ Change the comment, in both files.
 The passphrase that the key has, in place of the question.
 .TP
 .B \-y
-Print the public key of a private one.
+Print the public key of a private one, in one line.
 .TP
 .B \-l
 Print the fingerprint of a key, with its size, its comment, and its kind. FILE can be a private key, a public key, a
@@ -235,7 +237,13 @@ More than 10000 rounds of \-a are refused, because no program of Wonderland open
 .IP \(bu 2
 \-Z none is refused, because it would write a key without its lock.
 .IP \(bu 2
-A comment with a line end is refused. The line after it in the .pub file could be another key.
+A comment with a line end is refused. The line after it in the .pub file could be another key. When a private key has such a comment already, \-y, \-l, and what
+else shows it print \e012 for the line end. The original prints the line end.
+.IP \(bu 2
+\-p saves nothing when a question for the new passphrase gets no answer, and also when the standard input ends. Neither does a new key when you cancel the question. The
+original takes no answer for an empty passphrase then, and saves the key without a lock.
+.IP \(bu 2
+A new key, and \-A, leave a file that came after ssh\-keygen looked for it. The original writes over it.
 .IP \(bu 2
 A locked file of PKCS8 takes 100,000 rounds of PBKDF2 and AES-256, and not 2,048 and AES-128.
 .IP \(bu 2

@@ -204,6 +204,13 @@ impl Place {
             Exit(1)
         })?;
         place.door = Some(door);
+        // Whoever gets the path can be in another folder.
+        let whole = absolute(path).ok();
+        // In a socket's address, a longer one has no room. The user's own is of use in this folder.
+        let whole = whole.filter(|whole| whole.as_os_str().len() < bu_sys::socket::PATH);
+        if let Some(whole) = whole {
+            place.path = whole;
+        }
         Ok(place)
     }
 }
