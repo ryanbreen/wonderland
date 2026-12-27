@@ -49,7 +49,8 @@ pub struct Terms {
     /// StreamLocalBindMask and StreamLocalBindUnlink, for a path.
     mask: u32,
     unlink: bool,
-    /// Each PermitRemoteOpen that says where programs of the far side can go by SOCKS.
+    /// Each PermitRemoteOpen that says where programs of the far side can go by SOCKS. `any` is
+    /// the same as none at all.
     open: Vec<Vec<Vec<u8>>>,
 }
 impl Terms {
@@ -58,7 +59,8 @@ impl Terms {
         let path = here && matches!(one.from, Place::Path(_));
         let mask = u32::from_str_radix(&settings.text("streamlocalbindmask"), 8);
         let open = settings.all("permitremoteopen");
-        let asks = !here && one.to.is_none() && !open.is_empty();
+        let limited = !open.is_empty() && !open.iter().any(|one| one == b"any");
+        let asks = !here && one.to.is_none() && limited;
         Self {
             gateway: here
                 && matches!(one.from, Place::Port(None, _))
@@ -150,6 +152,8 @@ pub struct Ear {
     /// Where connections go. Nothing lets each say so itself.
     pub to: Option<Place>,
     pub terms: Terms,
+    /// The process that shares the connection and had it made, if nobody else wants it.
+    pub maker: Option<u32>,
 }
 impl AsFd for Ear {
     fn as_fd(&self) -> BorrowedFd<'_> {
@@ -216,6 +220,7 @@ pub fn listen(plan: &Plan, one: &Forward, terms: &Terms) -> Vec<Ear> {
         from: one.from.clone(),
         to: one.to.clone(),
         terms: terms.clone(),
+        maker: None,
     };
     match &one.from {
         Place::Path(path) => match listen_path(terms, path) {

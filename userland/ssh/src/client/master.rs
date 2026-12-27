@@ -1,7 +1,7 @@
 //! The master of a connection that other processes of ssh share: it takes their requests, and hands
 //! the messages of their channels on. And what is different for a process that shares one.
 use super::{
-    let_go, log, seconds, Client, Main, Pipe, Place, Relay, Result, Road, Share, Stop, Way,
+    let_go, log, seconds, Client, Main, Pipe, Place, Relay, Result, Road, Share, Stop, Wanted, Way,
     CROWDED, FULL, WRONG,
 };
 use crate::{
@@ -325,22 +325,24 @@ impl<'a> Client<'a> {
                 let terms = Terms::of(&self.plan.settings, &one).and(theirs);
                 if one.way == Way::Remote {
                     let any = matches!(one.from, Place::Port(_, 0));
-                    let same = |far: &super::Far| {
+                    let same = |far: &&mut super::Far| {
                         far.up && far.from == one.from && far.to == one.to && far.terms.fits(&terms)
                     };
-                    if !any && self.far.iter().any(same) {
+                    if let Some(far) = self.far.iter_mut().find(same).filter(|_| !any) {
+                        far.maker = far.maker.filter(|maker| *maker == id);
                         return Ok(Some(Ok(Vec::new())));
                     }
-                    self.ask_far(&one, terms)?;
-                    if let Some(far) = self.far.last_mut() {
-                        far.share = Some(id);
-                    }
+                    self.ask_far(&one, terms, Some(id))?;
                     return Ok(None);
                 }
-                let mut ears = self.ears.values();
-                let there = ears
-                    .any(|ear| ear.from == one.from && ear.to == one.to && ear.terms.fits(&terms));
-                if !there && !self.listen(&one, terms) {
+                let mut there = false;
+                for ear in self.ears.values_mut() {
+                    if ear.from == one.from && ear.to == one.to && ear.terms.fits(&terms) {
+                        ear.maker = ear.maker.filter(|maker| *maker == id);
+                        there = true;
+                    }
+                }
+                if !there && !self.listen(&one, terms, Some(id)) {
                     return Ok(Some(Err("Port forwarding failed".into())));
                 }
             }
@@ -348,6 +350,23 @@ impl<'a> Client<'a> {
                 let one = unpacked(&mut fields).map_err(odd)?;
                 if !self.cancel(one.way, &one.from, Some(&one.to))? {
                     return Ok(Some(Err("port not forwarded".into())));
+                }
+            }
+            b"back" => {
+                self.ears.retain(|_, ear| ear.maker != Some(id));
+                let made = |far: &super::Far| far.up && far.maker == Some(id);
+                let mut asked = false;
+                while let Some(at) = self.far.iter().position(made) {
+                    if asked {
+                        self.wanted.push_back(Wanted::Nothing);
+                    }
+                    self.end_far(at)?;
+                    asked = true;
+                }
+                if asked {
+                    // The ports are free once the server has answered the last of them.
+                    self.wanted.push_back(Wanted::Back(id));
+                    return Ok(None);
                 }
             }
             b"stop" => {
@@ -566,6 +585,88 @@ fn an_answer_and_a_limit_are_for_the_one_who_asked() {
     let [own, other] = [&own, &limited].map(|plan| Terms::of(&plan.settings, &near));
     assert!(own.clone().and(own.clone()).fits(&own));
     assert!(own.clone().and(other.clone()).fits(&other) && !own.fits(&other));
+    // To say that programs there can go anywhere is the same as to say nothing.
+    let [none, any] = ["GatewayPorts=yes", "PermitRemoteOpen=any"]
+        .map(|more| Terms::of(&plan(more).settings, &far));
+    assert!(none.fits(&any) && any.fits(&none) && any.allows(&to(3)));
+}
+
+#[test]
+fn what_a_process_began_ends_for_it_alone() {
+    use crate::{
+        options::{self, Request},
+        place::Forward,
+        share::{packed, request},
+    };
+    let words = ["-q", "-F", "none", "web"].map(Into::into);
+    let Ok(Request::Run(plan)) = options::read(words.into_iter()) else {
+        panic!("no plan");
+    };
+    let pipes = || {
+        let (one, other) = UnixStream::pair().unwrap();
+        [one, other].map(|end| Pipe::new(end).unwrap())
+    };
+    let ([line, _server], mut peer) = (pipes(), Peer::unknown());
+    let (sure, updates) = (true, false);
+    let trusted = Trusted { sure, updates };
+    let (book, road) = (Book::default(), Road::Shared(line));
+    let mut master = Client::new(&plan, book, trusted, &mut peer, road);
+    let mut others = Vec::new();
+    for _ in 0..2 {
+        let [pipe, other] = pipes();
+        let (greeted, allowed) = (true, false);
+        #[rustfmt::skip]
+        let id = master.take(Share { pipe, greeted, allowed });
+        others.push((id, other));
+    }
+    let folder = std::env::temp_dir().join(format!("back{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let near = |name: &str| {
+        let words = format!("{}:web:1", folder.join(name).display());
+        Forward::read(Way::Local, words.as_bytes()).unwrap()
+    };
+    let far = |words: &str| Forward::read(Way::Remote, words.as_bytes()).unwrap();
+    let heard = |master: &mut Client, other: &mut Pipe| {
+        master.requests().ok().unwrap();
+        other.fill().unwrap();
+        other.come().unwrap()
+    };
+    let said = |master: &mut Client, (id, other): &mut (u32, Pipe), message: &[u8]| {
+        other.say(message);
+        other.push().unwrap();
+        master.hear(*id, true).ok().unwrap();
+        heard(master, other)
+    };
+    let ask = |one: &Forward| {
+        let mut more = packed(one);
+        Terms::of(&plan.settings, one).pack(&mut more);
+        request("forward", &more)
+    };
+    // The first one begins two forwardings here, of which the second one wants one too.
+    let yes = Some(vec![GLOBAL_YES]);
+    for (at, name) in [(0, "a"), (0, "b"), (0, "a"), (1, "b")] {
+        assert_eq!(said(&mut master, &mut others[at], &ask(&near(name))), yes);
+    }
+    // And two on the server, one of them at a port that the server chooses.
+    for (words, port) in [("9001:web:1", &[][..]), ("0:web:1", &[0, 0, 35, 42])] {
+        assert_eq!(said(&mut master, &mut others[0], &ask(&far(words))), None);
+        let answer = [&[GLOBAL_YES], port].concat();
+        master.message(&answer).ok().unwrap();
+        assert_eq!(heard(&mut master, &mut others[0].1), Some(answer));
+    }
+    // The second one has nothing of its own to take back.
+    let back = request("back", &[]);
+    assert_eq!(said(&mut master, &mut others[1], &back), yes);
+    assert_eq!((master.ears.len(), master.far.len()), (2, 2));
+    // The first one hears of it when the server has ended both.
+    assert_eq!(said(&mut master, &mut others[0], &back), None);
+    let left: Vec<_> = master.ears.values().map(|ear| ear.from.clone()).collect();
+    assert!(left == [near("b").from] && master.far.is_empty());
+    for want in [None, yes] {
+        master.message(&[GLOBAL_YES]).ok().unwrap();
+        assert_eq!(heard(&mut master, &mut others[0].1), want);
+    }
+    std::fs::remove_dir_all(folder).unwrap();
 }
 
 /// The start of a message about a channel.

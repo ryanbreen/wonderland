@@ -32,7 +32,7 @@ use std::{
 };
 
 /// What both sides say first. The master adds the number of its process.
-const GREETING: &[u8] = b"Wonderland ssh shares a connection, version 1\n";
+const GREETING: &[u8] = b"Wonderland ssh shares a connection, version 2\n";
 /// The longest message. A server sends none that is longer.
 const LONGEST: usize = 1 << 20;
 /// What a master answers when its user says no.
@@ -142,6 +142,11 @@ impl Pipe {
             GLOBAL_NO => Ok(Err(shown(&answer[1..]))),
             _ => Err(Error::Foreign),
         }
+    }
+    /// Have the master end what it began to forward for this process, which makes a connection of
+    /// its own and forwards all of it there. If the master is gone, so is what it forwarded.
+    pub fn take_back(&mut self) {
+        let _ = self.ask("back", &[]);
     }
     pub fn greet(&mut self) {
         let mut greeting = GREETING.to_vec();
@@ -489,8 +494,12 @@ pub fn join(plan: &Plan) -> std::result::Result<Joined, Exit> {
             (true, Some(port)) => log::info(&allocated(one.to.as_ref(), port)),
             (true, None) => {}
             // As in the original, a connection of its own shows whether that can do it, and what
-            // ExitOnForwardFailure makes of it.
-            (false, _) => return Ok(Joined::Alone),
+            // ExitOnForwardFailure makes of it. Unlike there, what the master began is not in the
+            // way.
+            (false, _) => {
+                pipe.take_back();
+                return Ok(Joined::Alone);
+            }
         }
     }
     Ok(Joined::Road(pipe))

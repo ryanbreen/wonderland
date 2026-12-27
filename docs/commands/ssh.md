@@ -132,7 +132,9 @@ A master goes on until the last session that shares its connection has ended. In
 
 A session lets programs on the server reach an agent only when its own command says so, with `-A` or ForwardAgent, and the master has one. It is the agent of the master.
 
-`-L`, `-R`, and `-D` of a shared session, and of `-O` forward, are the work of the master, and stay when the session ends. If the master cannot do one of them, ssh makes a connection of its own and tries there, and ExitOnForwardFailure decides what a second failure means.
+`-L`, `-R`, and `-D` of a shared session, and of `-O` forward, are the work of the master, and stay when the session ends. If the master cannot do one of those of a session, it ends the others that it began for that session. Then ssh makes a connection of its own and tries all of them there, and ExitOnForwardFailure decides what a second failure means.
+
+`-O` forward makes no connection. When the master cannot do one of its forwardings, ssh ends with status 255. Those that came before it stay, and those after it are not tried.
 
 An ssh that ControlPersist, or `-f` with `-N`, keeps in the background writes no more to the standard error, except with `-v`. A program that reads the standard error of ssh `-v` to its end then waits for the end of that ssh too. `-E` avoids that.
 
@@ -344,6 +346,8 @@ It differs from the original here:
 - With ControlMaster auto, the original deletes a file that is where the socket should be, whatever it is. ssh deletes only a socket at which nobody listens.
 - A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.
 - A forwarding on a shared connection gets no more than the command that asks for it and the master both allow, by PermitRemoteOpen, GatewayPorts, StreamLocalBindMask, and StreamLocalBindUnlink. With the original, only what the master allows counts.
+- When the master cannot do all that a session wants, and ssh makes a connection of its own, the master ends the forwardings that it had begun for that session. The original leaves them there, and those with a fixed port are in the way of the same ones on the new connection.
+- `-O` forward stops at the first forwarding that fails. The original tries the rest too.
 - A master that went on although the host had another key than the known one (StrictHostKeyChecking no) gives a session only to a command that says no too. Others make connections of their own, which check the host. The original gives a session to each.
 - With ControlPersist, and with `-f` and `-N`, ssh waits for the answers to `-R` before it goes to the background, so that you see which port the server picked, or that it refused. The original does that only with ExitOnForwardFailure yes.
 - `-v` shows fewer lines, and \~# fewer facts about each connection.
@@ -356,7 +360,7 @@ It differs from the original here:
 
 ### Two programs and one known\_hosts
 
-Each ssh of Wonderland waits for the others before it changes the file. Other programs, such as the ssh of OpenSSH, do not wait. When one of them changes the file at the same moment, this can happen:
+Each ssh of Wonderland waits for the others before it changes the file, if the file system has locks. Some do not, such as some network file systems. There, no ssh waits. Other programs, such as the ssh of OpenSSH, never wait. When one that does not wait changes the file at the same moment, this can happen:
 
 - Both add a host. Both lines are there, because ssh adds its line in one write at the end of the file. When both add the same host, it is there twice, which does no harm.
 - UpdateHostKeys takes out a key that the server has no more. For that, ssh writes a new file and puts it in the place of the old one. If the old one has changed by then, ssh leaves it as it is. A line that comes in the instant after this last look is lost, and the other program asks about its host again.

@@ -114,6 +114,8 @@ struct Far {
     terms: Terms,
     /// Which of the processes that share the connection wants to know.
     share: Option<u32>,
+    /// The one that had it made, if nobody else wants it.
+    maker: Option<u32>,
 }
 /// Another process that shares the connection.
 struct Share {
@@ -142,6 +144,8 @@ enum Wanted {
     Alive,
     Far(Place),
     Nothing,
+    /// The last of what the master ends for this process.
+    Back(u32),
     /// Text for the user, from the master.
     Text,
     /// Whether the server has these keys too.
@@ -338,6 +342,9 @@ impl<'a> Client<'a> {
                 // The user can end the login that follows.
                 for (signal, before) in &self.before {
                     let _ = sigaction(*signal, Some(before), None);
+                }
+                if let Road::Shared(pipe) = &mut self.line {
+                    pipe.take_back();
                 }
                 return None;
             }
@@ -577,7 +584,7 @@ impl<'a> Client<'a> {
         let all = &settings.forwards;
         let (far, near): (Vec<_>, Vec<_>) = all.iter().partition(|one| one.way == Way::Remote);
         for one in near {
-            if !self.listen(one, Terms::of(settings, one)) {
+            if !self.listen(one, Terms::of(settings, one), None) {
                 log::error("Could not request local forwarding.");
                 if strict {
                     self.typed = false;
@@ -586,21 +593,23 @@ impl<'a> Client<'a> {
             }
         }
         for one in far {
-            self.ask_far(one, Terms::of(settings, one))?;
+            self.ask_far(one, Terms::of(settings, one), None)?;
         }
         Ok(())
     }
-    fn listen(&mut self, one: &Forward, terms: Terms) -> bool {
+    /// Listen here, for the process `maker` if it is not this one.
+    fn listen(&mut self, one: &Forward, terms: Terms, maker: Option<u32>) -> bool {
         let ears = listen(self.plan, one, &terms);
         let any = !ears.is_empty();
-        for ear in ears {
+        for mut ear in ears {
+            ear.maker = maker;
             let own = self.free();
             self.ears.insert(own, ear);
         }
         any
     }
-    /// Ask the server to listen.
-    fn ask_far(&mut self, one: &Forward, terms: Terms) -> Result<()> {
+    /// Ask the server to listen, for the process `maker` if it is not this one.
+    fn ask_far(&mut self, one: &Forward, terms: Terms, maker: Option<u32>) -> Result<()> {
         let mut message = vec![GLOBAL];
         let (name, port) = far_name(&one.from);
         let kind = match one.from {
@@ -622,7 +631,8 @@ impl<'a> Client<'a> {
             port,
             up: false,
             terms,
-            share: None,
+            share: maker,
+            maker,
         });
         Ok(())
     }
@@ -843,6 +853,10 @@ impl<'a> Client<'a> {
                     Some(Wanted::Far(from)) => self.far_answered(&from, done, fields),
                     Some(Wanted::Proof(news)) => self.proved(&news, done, fields),
                     Some(Wanted::Alive | Wanted::Nothing) => Ok(()),
+                    Some(Wanted::Back(share)) => {
+                        self.answer_far(share, Ok(None));
+                        Ok(())
+                    }
                     Some(Wanted::Text) => {
                         tell(&String::from_utf8_lossy(fields.0));
                         Ok(())
@@ -1888,10 +1902,10 @@ impl<'a> Client<'a> {
                 let terms = Terms::of(&self.plan.settings, &one);
                 let done = match way {
                     Way::Remote => {
-                        self.ask_far(&one, terms)?;
+                        self.ask_far(&one, terms, None)?;
                         true
                     }
-                    _ => self.listen(&one, terms),
+                    _ => self.listen(&one, terms, None),
                 };
                 log::write(match done {
                     true => "Forwarding port.",
@@ -1925,6 +1939,12 @@ impl<'a> Client<'a> {
         let Some(at) = all.position(|far| far.up && same(far) && there(&far.to)) else {
             return Ok(false);
         };
+        self.end_far(at)?;
+        self.wanted.push_back(Wanted::Nothing);
+        Ok(true)
+    }
+    /// Ask the server to listen no more.
+    fn end_far(&mut self, at: usize) -> Result<()> {
         let far = self.far.remove(at);
         let mut message = vec![GLOBAL];
         match far.from {
@@ -1940,9 +1960,7 @@ impl<'a> Client<'a> {
                 message.number(far.port);
             }
         }
-        self.line.say(&message)?;
-        self.wanted.push_back(Wanted::Nothing);
-        Ok(true)
+        Ok(self.line.say(&message)?)
     }
 }
 
