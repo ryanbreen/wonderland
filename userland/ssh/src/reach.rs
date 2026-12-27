@@ -6,15 +6,16 @@ use crate::{
     options::{Exit, Plan},
     place::Target,
 };
-use bu_inet::Family;
+use bu_inet::{Family, HEAD_START};
 use bu_ssh::{config::shown, Line};
 use bu_sys::{
+    accounts::session::{wait_ready, Ready},
     signal::{self, SIGHUP},
     socket::{self, Kind, Setting},
 };
 use std::{
     io,
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, SocketAddr, TcpStream},
     os::{
         fd::{AsFd, OwnedFd},
         unix::{net::UnixStream, process::CommandExt},
@@ -216,35 +217,100 @@ fn tcp(plan: &Plan, limit: Option<Duration>) -> Result<(OwnedFd, SocketAddr), Ex
         let why = bu_inet::lookup_reason(&error);
         fail(&format!("ssh: Could not resolve hostname {name}: {why}"))
     })?;
+    // The next address starts while one that says nothing still has its time.
+    let found = family(plan).order(&found);
     let mut last = String::from("failure");
     for attempt in 0..settings.number("connectionattempts") {
         if attempt > 0 {
             sleep(Duration::from_secs(1));
             log::debug("Trying again...");
         }
-        for address in &found {
-            let ip = address.ip();
-            log::debug(&format!("Connecting to {name} [{ip}] port {port}."));
-            let Some(socket) = bound(plan, *address) else {
-                continue;
-            };
-            match socket::set_remote(socket.as_fd(), *address, limit) {
-                Ok(()) => {
-                    log::debug("Connection established.");
-                    let alive = i32::from(settings.yes("tcpkeepalive"));
-                    let _ = socket::set(socket.as_fd(), Setting::KeepAlive, alive);
-                    let _ = socket::set(socket.as_fd(), Setting::NoDelay, 1);
-                    return Ok((socket, *address));
-                }
-                Err(error) => {
-                    last = error_text(&error);
-                    log::debug(&format!("connect to address {ip} port {port}: {last}"));
-                }
+        match race(plan, &found, limit) {
+            Ok((socket, address)) => {
+                log::debug("Connection established.");
+                let alive = i32::from(settings.yes("tcpkeepalive"));
+                let _ = socket::set(socket.as_fd(), Setting::KeepAlive, alive);
+                let _ = socket::set(socket.as_fd(), Setting::NoDelay, 1);
+                return Ok((socket, address));
             }
+            Err(error) => last = error.map_or(last, |error| error_text(&error)),
         }
     }
     let line = format!("ssh: connect to host {name} port {port}: {last}");
     Err(fail(&line))
+}
+/// The first connection that is there. An address gets a head start before the next one, or less
+/// when it fails. This waits without a thread, because -f has this process go on as a copy of
+/// itself, and a copy has no other threads. There is no error if no address had a socket.
+fn race(
+    plan: &Plan,
+    addresses: &[SocketAddr],
+    limit: Option<Duration>,
+) -> Result<(OwnedFd, SocketAddr), Option<io::Error>> {
+    let name = shown(plan.settings.word("hostname"));
+    let end = limit.map(|limit| Instant::now() + limit);
+    let mut last = None;
+    let mut failed = |address: SocketAddr, error: io::Error| {
+        let (ip, port) = (address.ip(), address.port());
+        let why = error_text(&error);
+        log::debug(&format!("connect to address {ip} port {port}: {why}"));
+        last = Some(error);
+    };
+    let mut waiting: Vec<(OwnedFd, SocketAddr)> = Vec::new();
+    let mut addresses = addresses.iter().copied().peekable();
+    loop {
+        if let Some(address) = addresses.next() {
+            let (ip, port) = (address.ip(), address.port());
+            log::debug(&format!("Connecting to {name} [{ip}] port {port}."));
+            if let Some(socket) = bound(plan, address) {
+                let begun = bu_sys::nonblocking(socket.as_fd())
+                    .and_then(|()| socket::begin_remote(socket.as_fd(), address));
+                match begun {
+                    Ok(true) => return Ok((socket, address)),
+                    Ok(false) => waiting.push((socket, address)),
+                    Err(error) => failed(address, error),
+                }
+            }
+        }
+        let more = addresses.peek().is_some();
+        let next = more.then(|| Instant::now() + HEAD_START);
+        // Until the next address has its turn.
+        while !waiting.is_empty() {
+            let now = Instant::now();
+            if end.is_some_and(|end| end <= now) {
+                return Err(Some(io::ErrorKind::TimedOut.into()));
+            }
+            if next.is_some_and(|next| next <= now) {
+                break;
+            }
+            let until = [end, next].into_iter().flatten().min();
+            let ends = waiting
+                .iter()
+                .map(|(fd, _)| Ready::new(fd.as_fd(), false, true));
+            let mut ends: Vec<_> = ends.collect();
+            match wait_ready(&mut ends, until.map(|until| until - now)) {
+                Err(error) if error.kind() != io::ErrorKind::Interrupted => {
+                    return Err(Some(error));
+                }
+                Err(_) | Ok(0) => continue,
+                Ok(_) => {}
+            }
+            let Some(at) = ends.iter().position(|one| one.ready) else {
+                continue;
+            };
+            let (socket, address) = waiting.remove(at);
+            let stream = TcpStream::from(socket);
+            match stream.take_error() {
+                Ok(None) => return Ok((stream.into(), address)),
+                Ok(Some(error)) | Err(error) => failed(address, error),
+            }
+            // One that fails has no use for its head start.
+            break;
+        }
+        if waiting.is_empty() && !more {
+            return Err(last);
+        }
+    }
 }
 /// A socket for this address, with the address of -b or of the interface of -B at this end.
 fn bound(plan: &Plan, to: SocketAddr) -> Option<OwnedFd> {
