@@ -198,7 +198,8 @@ impl Install {
                 false => Ok(()),
             };
         }
-        let old = path.is_dir();
+        let before = path.is_dir();
+        let mut old = before;
         let mut missing = Vec::new();
         for p in path.ancestors() {
             if p.as_os_str().is_empty() || p.is_dir() {
@@ -218,7 +219,14 @@ impl Install {
                 false => chown::Fresh::make(p, mode).map(|made| fresh = Some(made)),
             };
             bu_sys::replace_umask(umask);
-            made.map_err(|e| chown::unmade(p, p == path && self.directory, e))?;
+            match made {
+                // Another program was faster.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && p.is_dir() => {
+                    old |= p == path;
+                    continue;
+                }
+                made => made.map_err(|e| chown::unmade(p, p == path && self.directory, e))?,
+            }
             if verbose {
                 REPORTS.with_borrow_mut(|reports| {
                     reports.line(format_args!("install: creating directory {}", quote(p)))
@@ -230,7 +238,7 @@ impl Install {
             let (parent, name) = (None, path);
             let at = fresh.as_ref().map(chown::Fresh::entry);
             let at = at.unwrap_or(bu_sys::Entry { parent, name });
-            let found = bu_sys::Found::open(at, fresh.is_none()).map_err(here)?;
+            let found = bu_sys::Found::open(at, before).map_err(here)?;
             if !found.look().map_err(here)?.is_dir() {
                 return Err(here(io::ErrorKind::NotADirectory.into()));
             }
