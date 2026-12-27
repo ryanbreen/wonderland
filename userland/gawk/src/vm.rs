@@ -2515,7 +2515,13 @@ impl Vm {
             let printed = self.streams.output(dest, &path, data);
             return printed.or_else(|lost| self.unwritten(lost));
         }
+        let crowded = self.streams.crowded;
         let printed = self.streams.output(dest, &path, data);
+        if self.lint && self.streams.crowded != crowded {
+            self.remark(
+                "reached system limit for open files: starting to multiplex file descriptors",
+            )?;
+        }
         printed.or_else(|lost| self.unwritten(lost))
     }
     /// PROCINFO, where the program can say how gawk is to work.

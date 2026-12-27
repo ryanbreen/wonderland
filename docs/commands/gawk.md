@@ -103,6 +103,12 @@ print "started" > f; if (close(f) < 0) print "no log: " ERRNO }'
 
 A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their own, so after a getline from "`-`" the rules see what is behind the first 4 KiB. Read a heading with a plain getline instead.
 
+A program can print to more files than a process may have open, which ulimit(1) of the shell tells. The file that was not used for the longest time is closed then, and the next print to it opens it again and goes on at its end. Commands, connections, and files that are read keep their places. An example that makes one file for each name in the first column, however many there are:
+
+```sh
+gawk '{ print > ($1 ".txt") }' table
+```
+
 ## Network
 
 The coprocess /inet/tcp/LPORT/HOST/RPORT is a TCP connection to the port RPORT of HOST, and /inet/udp/LPORT/HOST/RPORT sends each print as one datagram. A port is a number, or a name from `/etc/services`. LPORT is the port on this side, and 0 lets the system choose. With 0 for HOST and RPORT, the program waits at LPORT for the other side to begin. /inet4 and /inet6 take only addresses of that kind. close(NAME, "to") says that nothing more is sent, and the answer can still be read. When a connection cannot be made, getline returns `-1`, print ends the program unless PROCINFO has NONFATAL, and ERRNO says why. The names also work behind \< and >, and as an input file. With `--posix` or `--traditional` they are the names of files. An example that prints a web page:
@@ -237,6 +243,8 @@ With `--posix`, where `/dev/stdout` is no special name, print > `"/dev/stdout"` 
 PROCINFO has no `api_major` and `api_minor`, because no library written in C can be loaded. Its `gmp_version` and `mpfr_version` name Wonderland, whose own arithmetic `-M` uses.
 
 The flag ' groups digits in one way with and without `-M`. Under `-M`, the original puts marks between the spaces and zeros that fill a width in %d too, leaves out marks of more than one byte, and makes groups of three in %f and %g in every locale.
+
+When too many files are open, an output file gives up its place also for a command or a file to read, where the original ends or getline returns `-1`. It is found again after `chdir()` of the module filefuncs, where the original goes on in another file, and `fflush()` of it is 0 and not `-1`.
 
 With PROCINFO\["NONFATAL"], `close()` of a file is `-1` when the last of what was printed could not be written. The original gives 0 there, as if the file were complete, and `fflush("/dev/stdout")` is 1. The original also ends with status 0 and no word of lost output after a warning, after `fflush()` of a name that is not open, after an edit in place, and where `/dev/fd/1` has NONFATAL and the output was printed without a name. After a write to a coprocess that has ended, ERRNO is Broken pipe, where the original leaves it empty.
 

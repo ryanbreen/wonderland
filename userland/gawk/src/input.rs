@@ -146,7 +146,8 @@ impl Vm {
                     .map(Reader::memory)
                     .map_err(|e| bu_diag::file_error(&e).into())
             } else {
-                Reader::open(&path, self.streams.links)
+                let links = self.streams.links;
+                self.streams.with_room(|_| Reader::open(&path, links))
             };
             let why = match &reader {
                 Err(Flow::Fail(e)) => e.text().to_owned(),
