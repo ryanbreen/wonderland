@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [139 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in 139 of its [140 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -79,7 +79,7 @@ An equivalence class such as \[\[=a=]] has its one character alone. In the local
 
 A back-reference to a group that a repetition with a bound took from an empty text, as in (\$)+\\1 or (b\*){2}\\1, matches an empty text, as POSIX says. The original finds nothing for these, and does match (b\*)+\\1. A round without text right after one with text does not count, so \\2 is the last field in ((\[^,]\*)\*,){2}\\2. The original lets it be empty too. In the new text of an s command such a group is always empty there: s/((\[^,]\*)\*,){2}/\[\\2]/ makes \[]two of one,two,two, and \[two]two here.
 
-r `/dev/stdin` reads a redirected file once, for the first line that asks for it. The original reads it again for each line. A pipe gives its text only once in both.
+With `--posix`, w `/dev/stdout` writes each line in its place among the others, as it does without that option. The original then opens the file behind it once more: in a pipe its lines come before those of p, and in a redirected file both write over each other, so that text is lost.
 
 In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original an expression such as a\[^x]b matches the second kind.
 
