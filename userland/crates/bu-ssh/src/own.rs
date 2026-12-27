@@ -1,9 +1,123 @@
-//! Whether a file is its owner's alone.
+//! The user, and the files that are the user's own.
 use std::{
-    fs,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    path::Path,
+    ffi::{OsStr, OsString},
+    fs::{self, DirBuilder, File, OpenOptions, Permissions},
+    io::{self, Write},
+    os::{
+        fd::AsFd,
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::{fchown, DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        },
+    },
+    path::{Path, PathBuf},
+    thread::sleep,
+    time::{Duration, Instant},
 };
+
+/// Whoever runs this, and where.
+pub struct Who {
+    pub user: Vec<u8>,
+    /// The home of the account.
+    pub home: Vec<u8>,
+    /// The name of this machine.
+    pub machine: Vec<u8>,
+}
+impl Who {
+    pub fn new() -> Self {
+        let own = bu_sys::user_ids().0;
+        let user = bu_sys::listed_owner(own).map(OsStringExt::into_vec);
+        let user = user.unwrap_or_else(|| own.to_string().into_bytes());
+        let home = bu_sys::shell::home_directory(&user);
+        let [_, machine, ..] = bu_sys::system_fields().unwrap_or_default();
+        let home = home.or_else(|| std::env::var_os("HOME").map(OsStringExt::into_vec));
+        Self {
+            home: home.unwrap_or_else(|| b"/".to_vec()),
+            user,
+            machine: machine.into_vec(),
+        }
+    }
+    /// The folder of the user's keys.
+    pub fn folder(&self) -> PathBuf {
+        Path::new(OsStr::from_bytes(&self.home)).join(".ssh")
+    }
+    /// Make that folder for a file in it, if it is missing. The answer is whether it was.
+    pub fn ready(&self, file: &Path) -> io::Result<bool> {
+        let folder = self.folder();
+        let missing = file.starts_with(&folder) && !folder.exists();
+        if missing {
+            DirBuilder::new().mode(0o700).create(&folder)?;
+        }
+        Ok(missing)
+    }
+}
+impl Default for Who {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Open a file that no other program with this lock changes until this one lets go of it.
+pub fn locked(file: &Path, options: &OpenOptions) -> io::Result<File> {
+    /// Nobody needs the lock for longer than it takes to write the file.
+    const MOST: Duration = Duration::from_secs(10);
+    let since = Instant::now();
+    loop {
+        let open = options.open(file)?;
+        match bu_sys::lock_exclusive(open.as_fd()) {
+            Ok(()) => {
+                // The one that had it can have put another file in the place of this one.
+                let (own, now) = (open.metadata()?, fs::metadata(file));
+                if now.is_ok_and(|now| (now.dev(), now.ino()) == (own.dev(), own.ino())) {
+                    return Ok(open);
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            // Some file systems have no locks.
+            Err(_) => return Ok(open),
+        }
+        if since.elapsed() > MOST {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        sleep(Duration::from_millis(5));
+    }
+}
+/// Put a file with this text at a path at once: whatever goes wrong, the old one stays whole. The
+/// new one gets the mode, and the owner of the old one. `last` runs just before it has the name.
+pub fn replace(
+    path: &Path,
+    text: &[u8],
+    mode: u32,
+    last: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    let mut name = OsString::from(path);
+    let random = u64::from_ne_bytes(bu_cipher::random::<8>()?);
+    name.push(format!(".{random:016x}"));
+    let mut options = File::options();
+    let mut new = options
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&name)?;
+    let done = (|| {
+        if let Ok(old) = fs::metadata(path) {
+            let own = new.metadata()?;
+            if (old.uid(), old.gid()) != (own.uid(), own.gid()) {
+                // Only root can always do it. The file is the user's then.
+                let _ = fchown(&new, Some(old.uid()), Some(old.gid()));
+            }
+        }
+        new.write_all(text)?;
+        new.set_permissions(Permissions::from_mode(mode))?;
+        new.sync_all()?;
+        last()?;
+        fs::rename(&name, path)
+    })();
+    if done.is_err() {
+        let _ = fs::remove_file(&name);
+    }
+    done
+}
 
 /// Whether the owner is the one account in a group, by the files of groups and of accounts. An
 /// account whose own group it is counts too, though no list names it. Without one of the files,

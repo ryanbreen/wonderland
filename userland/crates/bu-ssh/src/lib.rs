@@ -27,6 +27,7 @@ mod host;
 mod kex;
 pub mod key;
 pub mod known;
+pub mod letters;
 mod line;
 mod link;
 pub mod log;

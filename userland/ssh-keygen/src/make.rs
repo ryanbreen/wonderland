@@ -1,0 +1,293 @@
+//! New keys, and what puts a key into its files.
+use crate::{
+    beside, fatal, named, new_passphrase,
+    options::{Form, Options},
+    print, show, shown, why, Exit, Result, Secret,
+};
+use bu_cipher::{locked, pem};
+use bu_ssh::{
+    ask,
+    derive::Maker,
+    file::Stuck,
+    key::{encode, title},
+    log, own,
+    sealed::{self, Lock},
+    wire::Fields,
+    Key, Kind,
+};
+use std::{fs, io, io::Write, os::unix::fs::PermissionsExt, path::Path};
+
+/// The rounds of PBKDF2 for a file of PKCS #8. No option changes them, as in the original, which
+/// takes 2,048.
+const STRETCH: u32 = 100_000;
+
+/// The kind of a new key by -t and -b, and its bits.
+fn kind(options: &Options) -> Result<(Kind, usize)> {
+    let (kind, name) = match &options.kind {
+        Some((kind, name)) => (*kind, &name[..]),
+        None => (Kind::Ed25519, ""),
+    };
+    let Some(bits) = options.bits else {
+        return Ok((kind, 3072));
+    };
+    Ok(match kind {
+        Kind::Rsa if bits < 1024 => {
+            return Err(fatal("Invalid RSA key length: minimum is 1024 bits"));
+        }
+        Kind::Rsa if bits > 8192 => {
+            return Err(fatal("Invalid RSA key length: maximum is 8192 bits"));
+        }
+        Kind::Rsa | Kind::Ed25519 => (kind, bits),
+        // The name of one curve says how long the key is.
+        _ if !name.eq_ignore_ascii_case("ecdsa") => (kind, bits),
+        _ => match bits {
+            256 => (Kind::P256, bits),
+            384 => (Kind::P384, bits),
+            521 => (Kind::P521, bits),
+            _ => {
+                return Err(fatal(
+                    "Invalid ECDSA key length: valid lengths are 256, 384 or 521 bits",
+                ));
+            }
+        },
+    })
+}
+fn made((kind, bits): (Kind, usize)) -> Result<Key> {
+    Key::make(kind, bits).map_err(|error| fatal(&format!("cannot make a key: {}", why(&error))))
+}
+fn comment(options: &Options) -> Vec<u8> {
+    let own = || [&options.who.user[..], b"@", &options.who.machine].concat();
+    options.comment.clone().unwrap_or_else(own)
+}
+
+/// Make a key, and put it into two files.
+pub fn one(options: &Options) -> Result<()> {
+    let kind = kind(options)?;
+    if !options.quiet {
+        let name = options.kind.as_ref().map_or("ed25519", |(_, name)| name);
+        print(&format!("Generating public/private {name} key pair.\n"))?;
+    }
+    let key = made(kind)?;
+    let file = match &options.file {
+        Some(file) => file.clone(),
+        None => named(options, "Enter file in which to save the key")?,
+    };
+    match options.who.ready(&file) {
+        Ok(false) => {}
+        Ok(true) if options.quiet => {}
+        Ok(true) => {
+            let folder = options.who.folder();
+            log::info(&format!("Created directory '{}'.", folder.display()));
+        }
+        Err(error) => {
+            let folder = options.who.folder();
+            let why = why(&error);
+            let text = format!("Could not create directory '{}': {why}", folder.display());
+            log::error(&text);
+        }
+    }
+    if file.symlink_metadata().is_ok() {
+        print(&format!(
+            "{} already exists.\nOverwrite (y/n)? ",
+            file.display()
+        ))?;
+        let answer = ask::read_line().ok_or(Exit(1))?;
+        if !answer
+            .first()
+            .is_some_and(|b| b.eq_ignore_ascii_case(&b'y'))
+        {
+            return Err(Exit(1));
+        }
+    }
+    let asked;
+    let secret: &[u8] = match (&options.new, &options.old) {
+        (Some(given), _) | (None, Some(given)) => given,
+        (None, None) => {
+            asked = asked_for(&file)?;
+            &asked
+        }
+    };
+    let comment = comment(options);
+    save(options, options.form, &key, &comment, secret, &file)?;
+    let public = beside(&file, ".pub");
+    write_public(key.public(), &comment, &public)?;
+    if options.quiet {
+        return Ok(());
+    }
+    print(&format!(
+        "Your identification has been saved in {}\nYour public key has been saved in {}\nThe key \
+         fingerprint is:\n{} {}\nThe key's randomart image is:\n{}",
+        file.display(),
+        public.display(),
+        options.print.text(key.public()),
+        shown(&comment),
+        show::art(options.print, key.public()),
+    ))
+}
+/// Ask twice for the passphrase of a new key, until both answers are the same.
+fn asked_for(file: &Path) -> Result<Secret> {
+    let prompt = format!(
+        "Enter passphrase for \"{}\" (empty for no passphrase): ",
+        file.display()
+    );
+    let mut bare = true;
+    loop {
+        if let Some(secret) = new_passphrase(&prompt, bare)? {
+            return Ok(secret);
+        }
+        bare = false;
+        print("Passphrases do not match.  Try again.\n")?;
+    }
+}
+
+/// Put a private key into its file.
+pub fn save(
+    options: &Options,
+    form: Form,
+    key: &Key,
+    note: &[u8],
+    secret: &[u8],
+    file: &Path,
+) -> Result<()> {
+    let done = text(options, form, key, note, secret)
+        .and_then(|text| write(file, &text, 0o600).map_err(|error| why(&error)));
+    done.map_err(|why| {
+        log::error(&format!("Saving key \"{}\" failed: {why}", file.display()));
+        Exit(1)
+    })
+}
+fn text(
+    options: &Options,
+    form: Form,
+    key: &Key,
+    note: &[u8],
+    secret: &[u8],
+) -> std::result::Result<Secret, String> {
+    let none = || "it has no such form".to_owned();
+    let said = |error: io::Error| why(&error);
+    // PEM never had a place for a key of Ed25519 in the original.
+    let form = match key.kind() {
+        Kind::Ed25519 => Form::Usual,
+        _ => form,
+    };
+    let text = match form {
+        Form::Usual if secret.is_empty() => sealed::write(key, note, None).map_err(said)?,
+        Form::Usual => {
+            let lock = Lock::new(&options.cipher, options.rounds).map_err(said)?;
+            let lock = lock.ok_or_else(none)?;
+            let maker = Maker::new(lock.wants()).map_err(|why| Stuck::Never(why).to_string())?;
+            let made = Secret(maker.make(lock.wants(), secret)?);
+            sealed::write(key, note, Some((&lock, &made))).map_err(said)?
+        }
+        // This form tells by the padding alone whether the passphrase is right.
+        _ if (1..5).contains(&secret.len()) => {
+            return Err("passphrase is too short (minimum five characters)".into());
+        }
+        Form::Pkcs8 => {
+            let raw = Secret(key.private().info().ok_or_else(none)?);
+            Some(match secret.is_empty() {
+                true => pem::encode("PRIVATE KEY", &raw),
+                false => {
+                    let raw = locked::seal(&raw, secret, STRETCH).map_err(said)?;
+                    pem::encode("ENCRYPTED PRIVATE KEY", &raw)
+                }
+            })
+        }
+        Form::Pem => {
+            let (label, raw) = key.private().older().ok_or_else(none)?;
+            let raw = Secret(raw);
+            Some(match secret.is_empty() {
+                true => pem::encode(label, &raw),
+                false => locked::seal_older(label, &raw, secret).map_err(said)?,
+            })
+        }
+    };
+    text.map(|text| Secret(text.into_bytes())).ok_or_else(none)
+}
+/// Write a file. One that is there keeps its mode, as far as `most` allows that, and is lost only
+/// once the new one is whole. A name that is a link stays one.
+fn write(file: &Path, text: &[u8], most: u32) -> io::Result<()> {
+    let (file, mode) = match file.metadata() {
+        Ok(status) if status.is_file() => {
+            let mode = status.permissions().mode() & most;
+            (
+                fs::canonicalize(file)?,
+                if mode & 0o400 == 0 { most } else { mode },
+            )
+        }
+        Ok(status) if status.is_dir() => return Err(io::ErrorKind::IsADirectory.into()),
+        // A device, or a pipe.
+        Ok(_) => {
+            return fs::OpenOptions::new()
+                .write(true)
+                .open(file)?
+                .write_all(text)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let mode = if most == 0o600 { most } else { new_mode(most) };
+            (file.into(), mode)
+        }
+        Err(error) => return Err(error),
+    };
+    own::replace(&file, text, mode, || Ok(()))
+}
+/// The mode of a new file, for which the umask can take rights away.
+fn new_mode(most: u32) -> u32 {
+    let mask = bu_sys::replace_umask(0o77);
+    bu_sys::replace_umask(mask);
+    most & !mask
+}
+/// Put a public key into its file.
+pub fn write_public(key: &[u8], note: &[u8], file: &Path) -> Result<()> {
+    let line = [&line(key, note)[..], b"\n"].concat();
+    write(file, &line, 0o644).map_err(|error| {
+        let why = why(&error);
+        let text = format!("Unable to save public key to {}: {why}", file.display());
+        log::error(&text);
+        Exit(1)
+    })
+}
+/// The line of a public key in a file, where a space stands even before an empty comment.
+fn line(key: &[u8], note: &[u8]) -> Vec<u8> {
+    let name = Fields(key).string().unwrap_or_default();
+    [name, b" ", &encode(key), b" ", note].concat()
+}
+
+/// Make each of the three keys of a host that has none.
+pub fn missing(options: &Options) -> Result<()> {
+    let folder = options.file.clone().unwrap_or_else(|| "/".into());
+    let folder = folder.join("etc/ssh");
+    let mut begun = false;
+    let mut fine = true;
+    for kind in [Kind::Rsa, Kind::P256, Kind::Ed25519] {
+        let key = |name: &str| folder.join(format!("ssh_host_{name}_key"));
+        let file = key(match kind {
+            Kind::Rsa => "rsa",
+            Kind::P256 => "ecdsa",
+            _ => "ed25519",
+        });
+        if file.metadata().is_ok_and(|status| status.len() > 0) {
+            continue;
+        }
+        if !begun {
+            print("ssh-keygen: generating new host keys: ")?;
+            begun = true;
+        }
+        let key = made((kind, 3072))?;
+        print(&format!("{} ", title(key.public())))?;
+        let comment = comment(options);
+        let done = text(options, options.form, &key, &comment, b"")
+            .and_then(|text| write(&file, &text, 0o600).map_err(|error| why(&error)));
+        if let Err(why) = done {
+            let file = file.display();
+            log::error(&format!("Could not save your private key in {file}: {why}"));
+            fine = false;
+            continue;
+        }
+        fine &= write_public(key.public(), &comment, &beside(&file, ".pub")).is_ok();
+    }
+    if begun {
+        print("\n")?;
+    }
+    fine.then_some(()).ok_or(Exit(255))
+}

@@ -1,0 +1,38 @@
+Usage: ssh-keygen [OPTION...]
+Make a key for SSH, or show, change, or convert one, or look after known hosts.
+Without another task, this makes a key, and asks where to and for a passphrase.
+
+New keys:
+  -t KIND       ed25519, which is usual, ecdsa, or rsa
+  -b BITS       the size: 256, 384, or 521 for ecdsa, or 1024 to 8192 for rsa
+  -C COMMENT    what stands beside the key; usually USER@HOST
+  -f FILE       the file of the private key; the public one is in FILE.pub
+  -N PASSPHRASE the new passphrase, or none if it is empty
+  -A            make each kind of host key that is missing in /etc/ssh, or in
+                etc/ssh of the folder of -f
+  -a ROUNDS     the work to try one passphrase; usually 24
+  -Z CIPHER     what locks the file; usually aes256-ctr
+  -m FORM       the form of the file: RFC4716, which is usual, PKCS8, or PEM
+  -q            say nothing
+
+A key that is there, in the file of -f:
+  -p            change its passphrase
+  -c            change its comment
+  -P PASSPHRASE its passphrase, in place of a question
+  -y            print the public key of a private one
+  -l            print its fingerprint; with -v, its picture too
+  -E HASH       the hash of a fingerprint: sha256, which is usual, or md5
+  -B            print its fingerprint as words
+  -e            print the public key in the form of -m
+  -i            read a public key in the form of -m
+  -r HOST       print its records for DNS; with -g, in the general form
+  -O hashalg=HASH   the one hash of these records: sha1 or sha256
+
+Known hosts, in ~/.ssh/known_hosts or in the file of -f:
+  -F HOST       print the lines of a host; with -l, the fingerprints
+  -R HOST       remove the lines of a host
+  -H            put hashes in place of all names
+
+  -v            say more about what is done
+      --help     display this help and exit
+      --version  output version information and exit

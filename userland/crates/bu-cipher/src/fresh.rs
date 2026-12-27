@@ -127,11 +127,7 @@ impl Rsa {
         let (p, q) = loop {
             let (p, q) = (prime(bits.div_ceil(2))?, prime(bits / 2)?);
             // Two primes near each other give the key away (FIPS 186-5 appendix A.1.3).
-            let (high, low) = if p.limbs().iter().rev().gt(q.limbs().iter().rev()) {
-                (p, q)
-            } else {
-                (q, p)
-            };
+            let (high, low) = if p > q { (p, q) } else { (q, p) };
             if high.sub(&low).bits() > bits / 2 - 100 {
                 break (high, low);
             }
@@ -240,7 +236,7 @@ mod tests {
 
     #[test]
     fn rsa_keys() {
-        for bits in [1024, 1035, 2048] {
+        for bits in [1024, 1025, 2048] {
             let made = Rsa::new(bits).unwrap();
             assert_eq!(number(&made.n).bits(), bits);
             // RFC 8017 section 3.2 tells what each number is to the others.

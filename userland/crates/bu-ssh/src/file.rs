@@ -96,6 +96,10 @@ impl File {
         let (Some(sealed), Some(maker)) = (&self.sealed, &self.maker) else {
             return Key::read(&self.text, Some(password)).map_err(|_| Stuck::Passphrase);
         };
+        if password.is_empty() {
+            // No key of this form was ever locked with that.
+            return Err(Stuck::Passphrase);
+        }
         let mut made = maker.make(sealed.wants(), password).map_err(Stuck::Never)?;
         let key = sealed.open(&made);
         bu_sys::wipe(&mut made);

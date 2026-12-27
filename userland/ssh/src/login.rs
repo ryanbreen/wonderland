@@ -265,7 +265,7 @@ impl Entrance<'_> {
         };
         let own = |path: &[u8]| {
             let all = tokens(settings, &plan.facts);
-            let path = at_home(path, &plan.facts.home).and_then(|path| all.expand(&path, true));
+            let path = at_home(path, &plan.facts.who.home).and_then(|path| all.expand(&path, true));
             path.map(|path| PathBuf::from(bu_sys::os_string(path)))
                 .map_err(|why| log::error(&format!("IdentityFile: {why}")))
                 .ok()

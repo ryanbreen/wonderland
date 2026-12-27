@@ -86,7 +86,8 @@ pub fn write(text: &str) {
 pub fn plain(text: &str) {
     raw((shown(text) + "\n").as_bytes());
 }
-fn shown(text: &str) -> String {
+/// Text with escapes in place of what a terminal could act on.
+pub fn shown(text: &str) -> String {
     let mut line = String::with_capacity(text.len() + 2);
     for letter in text.chars() {
         match letter {

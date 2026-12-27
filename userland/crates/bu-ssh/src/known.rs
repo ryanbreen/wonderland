@@ -2,6 +2,7 @@
 //! a key: `names kind base64`. A mark in front says that a key is revoked, or that
 //! it signs certificates.
 use super::{
+    certificate,
     host::{kind, Kind},
     key,
 };
@@ -32,8 +33,10 @@ pub enum Mark {
 pub struct Line {
     /// The names, or the hash of one.
     pub hosts: Vec<u8>,
+    /// Empty when only the name of its kind can be read.
     pub key: Vec<u8>,
     pub mark: Mark,
+    pub comment: Vec<u8>,
 }
 impl Line {
     pub fn read(text: &[u8]) -> Option<Self> {
@@ -59,7 +62,8 @@ impl Known {
     pub fn read(text: &[u8]) -> Self {
         let lines = text.split(|b| *b == b'\n').filter_map(line);
         // A key that signs certificates is not the key of a host.
-        Self(lines.filter(|line| line.mark != Mark::Authority).collect())
+        let own = |line: &Line| line.mark != Mark::Authority && !line.key.is_empty();
+        Self(lines.filter(own).collect())
     }
     /// The lines about a host. One without a port is about each port, but only as
     /// long as no line names this one and has a key for it. A pattern that is like any
@@ -140,9 +144,15 @@ fn line(text: &[u8]) -> Option<Line> {
         }
         _ => {}
     }
+    let named = || {
+        let name = rest.split(u8::is_ascii_whitespace).next()?;
+        Kind::named(certificate::plain(name)).map(|_| Default::default())
+    };
+    let (key, comment) = key::entry(&rest).or_else(named)?;
     Some(Line {
+        key,
+        comment: comment.to_vec(),
         hosts,
-        key: key::line(&rest)?,
         mark,
     })
 }

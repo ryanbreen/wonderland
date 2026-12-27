@@ -2,7 +2,7 @@
 //! the fields that the agent protocol gives a key (RFC 9987 section 3.2).
 use super::{
     certificate::{self, Certificate, MARK},
-    host::{kind, Kind},
+    host::{kind, rsa_bits, Kind},
     sealed,
     wire::{Fields, Put},
     Result,
@@ -304,19 +304,66 @@ pub fn encode(bytes: &[u8]) -> Vec<u8> {
     }
     out
 }
+/// A hash that makes a fingerprint: its name, and its bits.
+#[derive(Clone, Copy)]
+pub struct Print(pub &'static str, usize);
+impl Print {
+    const ALL: [Self; 5] = [
+        Self("MD5", 128),
+        Self("SHA1", 160),
+        Self::USUAL,
+        Self("SHA384", 384),
+        Self("SHA512", 512),
+    ];
+    pub const USUAL: Self = Self("SHA256", 256);
+
+    /// The hash of this name, in any case.
+    pub fn named(name: &[u8]) -> Option<Self> {
+        let mut all = Self::ALL.into_iter();
+        all.find(|own| own.0.as_bytes().eq_ignore_ascii_case(name))
+    }
+    pub fn digest(self, key: &[u8]) -> Vec<u8> {
+        if self.1 == 128 {
+            let mut hash = bu_hash::new("md5", None).expect("it exists");
+            hash.update(key);
+            return hash.finish();
+        }
+        bu_cipher::hash(self.1, key)
+    }
+    pub fn text(self, key: &[u8]) -> String {
+        let digest = self.digest(key);
+        if self.1 == 128 {
+            let bytes: Vec<_> = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+            return format!("MD5:{}", bytes.join(":"));
+        }
+        let text = encode(&digest);
+        let text = String::from_utf8_lossy(&text);
+        format!("{}:{}", self.0, text.trim_end_matches('='))
+    }
+    /// The line about a key in the lists of ssh-keygen(1) and ssh-add(1). A certificate has the
+    /// fingerprint of its key.
+    pub fn line(self, key: &[u8], comment: &str) -> String {
+        let bare = bare(key);
+        let print = self.text(&bare);
+        format!("{} {print} {comment} ({})", bits(&bare), title(key))
+    }
+}
 /// A public key as the logs name it.
 pub fn fingerprint(key: &[u8]) -> String {
-    let text = encode(&bu_cipher::hash(256, key));
-    let text = String::from_utf8_lossy(&text);
-    format!("SHA256:{}", text.trim_end_matches('='))
+    Print::USUAL.text(key)
 }
-/// The same with the hash that older programs have.
-pub fn old_fingerprint(key: &[u8]) -> String {
-    let mut hash = bu_hash::new("md5", None).expect("it exists");
-    hash.update(key);
-    let bytes = hash.finish().into_iter();
-    let bytes: Vec<_> = bytes.map(|byte| format!("{byte:02x}")).collect();
-    format!("MD5:{}", bytes.join(":"))
+/// The key that a certificate is for, or the key itself.
+pub fn bare(key: &[u8]) -> Vec<u8> {
+    Certificate::read(key).map_or_else(|_| key.to_vec(), |own| own.key)
+}
+/// The size of a public key, by which people know how strong it is.
+pub fn bits(key: &[u8]) -> usize {
+    match kind(key) {
+        Some(Kind::P384) => 384,
+        Some(Kind::P521) => 521,
+        Some(Kind::Rsa) => rsa_bits(key).unwrap_or(0),
+        _ => 256,
+    }
 }
 /// What the messages of ssh(1) and sshd(8) call a kind of key.
 pub fn title(key: &[u8]) -> &'static str {
@@ -351,7 +398,7 @@ pub fn entry(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
         let end = text.iter().position(u8::is_ascii_whitespace);
         end.unwrap_or(text.len())
     };
-    let text = text.trim_ascii();
+    let text = text.trim_ascii_start();
     let (name, rest) = text.split_at(word(text));
     let rest = rest.trim_ascii_start();
     let (digits, comment) = rest.split_at(word(rest));

@@ -288,7 +288,7 @@ fn a_user_has_the_name_of_this_computer_and_a_login_is_not_bound() {
         plan.map(|plan| (plan.settings.text("user").into_owned(), plan))
     };
     let (name, plan) = user("a-%L%j").unwrap();
-    let machine = String::from_utf8_lossy(&plan.facts.machine).into_owned();
+    let machine = String::from_utf8_lossy(&plan.facts.who.machine).into_owned();
     assert_eq!(name, format!("a-{}", machine.split('.').next().unwrap()));
     assert!(user("%r").is_none() && user("%C").is_none());
     let jumps = ["-J", "ben@one:22,una@[::1]:23", "-o", "User=x%j", "web"];

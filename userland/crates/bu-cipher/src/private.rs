@@ -25,8 +25,8 @@ impl Drop for Private {
 }
 
 /// The object identifiers of a key on a curve and of one for RSA (RFC 3279 section 2.3).
-pub(crate) const EC: &[u8] = b"\x2a\x86\x48\xce\x3d\x02\x01";
-pub(crate) const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01";
+pub const EC: &[u8] = b"\x2a\x86\x48\xce\x3d\x02\x01";
+pub const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01";
 
 /// Why a file gives no key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
