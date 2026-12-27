@@ -2,7 +2,7 @@
 //! directories, a line of input, `set`, `eval`, and `disown`. The code that bash has too is in
 //! bu-jobs.
 use crate::{
-    lines::{in_quotes, BUILTINS, KEYWORDS},
+    lines::{in_quotes, without_comments, Line, BUILTINS, KEYWORDS},
     programs::{Broken, Opened, Order, Stage, To},
     rules::Ruler,
     session::Shell,
@@ -19,8 +19,8 @@ use bu_jobs::{
     State,
 };
 use bu_js::{Res, Value, Vm};
-use bu_prompt::quote;
-use bu_sys::{screen::poll_input, shell as sys, signal::SIGALRM, terminal::lflag};
+use bu_prompt::{init::Target, quote};
+use bu_sys::{errno::EBADF, screen::poll_input, shell as sys, signal::SIGALRM, terminal::lflag};
 use std::{
     io,
     os::fd::AsFd,
@@ -206,7 +206,7 @@ pub fn command(shell: &Shell, vm: &mut Vm, name: &str, args: &[Bytes]) -> Res<(B
 
 /// `command` before a program or a command of the shell means the same as `\`: no alias counts.
 /// Only `command -v` and `command -V` are commands of the shell.
-fn unwrap(command: &mut Command) {
+pub fn unwrap(command: &mut Command) {
     while command.words.first().and_then(words::Word::plain) == Some(b"command") {
         let next = command.words.get(1).and_then(words::Word::plain);
         match next {
@@ -228,11 +228,10 @@ impl Shell {
         known.is_some() && known != ours
     }
 
-    /// Get a pipeline ready to run: without `command` before its programs, and with the output
-    /// that sh gives for a part such as `$(date)`. Nothing comes back if sh could not do that.
+    /// Get a pipeline ready to run, with the output that sh gives for a part such as `$(date)`.
+    /// Nothing comes back if sh could not do that.
     pub fn prepare(&self, mut own: Pipeline) -> Res<Option<Pipeline>> {
         for command in &mut own.commands {
-            unwrap(command);
             let first = command.words.first().and_then(words::Word::plain);
             let exports = first == Some(b"export");
             let words = command.words.iter_mut().map(|word| (word, exports));
@@ -265,8 +264,8 @@ impl Shell {
     /// What sh makes of a part such as `$(date)`, `` `date` ``, or `${NAME:-text}`.
     fn output_of(&self, source: &[u8]) -> Res<Option<Bytes>> {
         let script = [b"x=", source, b"\nprintf '%s\\n' \"$x\""].concat();
-        let words = [&b"/bin/sh"[..], b"-c", &script].map(<[u8]>::to_vec);
-        let mut order = Order::new(vec![Stage::new(words.into())]);
+        let words = self.words_for_sh(source, script);
+        let mut order = Order::new(vec![Stage::new(words)]);
         order.text = source.to_vec();
         order.output = To::Script;
         let Some(ended) = self.run_to_end(order)? else {
@@ -281,28 +280,27 @@ impl Shell {
         Ok(Some(text))
     }
 
-    /// Run a text as a line. What it changes in sh is changed here too.
+    /// Run a text as a line, or as several. What it changes in sh is changed here too.
     fn eval(&self, vm: &mut Vm, text: &[u8]) -> Res<()> {
-        let own = text.trim_ascii();
+        let mut own = without_comments(text).trim_ascii_end().to_vec();
         let name = own.iter().position(|b| *b == b'=').unwrap_or(0);
         // In bash it gives a variable a value, and programs print such text to be used like this.
         if !words::is_name(&own[..name]) || own.get(name + 1) == Some(&b'=') {
-            match self.read_line(vm, own) {
-                crate::lines::Line::Sh(_) => {}
-                _ => return self.run_line(vm, "eval", own).map(drop),
+            match self.read_line(vm, &own) {
+                Line::Sh(text) => own = text,
+                _ => return self.run_line(vm, "eval", &own).map(drop),
             }
         }
         // `set -a` has sh give each of its variables to `env`. The text itself does not get the
         // descriptor, which a program in the background would keep open.
         let script = [
             &b"set -a\n{ "[..],
-            own,
+            &own,
             b"\n} 9>&-\nset -- $?\n",
             ENV.as_bytes(),
             b" -0 >&9\nexit $1",
         ];
-        let words = [&b"/bin/sh"[..], b"-c", &script.concat()].map(<[u8]>::to_vec);
-        let mut stage = Stage::new(words.into());
+        let mut stage = Stage::new(self.words_for_sh(&own, script.concat()));
         let errors = match sys::duplicate_owned(io::stderr().as_fd()) {
             Ok(errors) => errors,
             Err(error) => {
@@ -313,7 +311,7 @@ impl Shell {
         };
         stage.files = vec![(9, Opened::Same(2)), (2, Opened::File(errors))];
         let mut order = Order::new(vec![stage]);
-        order.text = [b"eval ", own].concat();
+        order.text = [b"eval ", &own[..]].concat();
         order.errors = To::Script;
         let Some(ended) = self.run_to_end(order)? else {
             return Ok(());
@@ -343,7 +341,8 @@ impl Shell {
                 }
             }
             found.push(name);
-            if !own(name) && self.variable(name).as_deref() != Some(value) {
+            // bash gives its functions other names.
+            if words::is_name(name) && !own(name) && self.variable(name).as_deref() != Some(value) {
                 self.variables.borrow_mut().set(name, Some(value));
             }
         }
@@ -429,7 +428,13 @@ impl Shell {
             // One of the two is always on here.
             _ => {
                 self.prepare_keys();
-                self.editor.borrow_mut().set_vi((name == "vi") == on);
+                let editor = &mut *self.editor.borrow_mut();
+                editor.set_vi((name == "vi") == on);
+                // `bind` changes the keys of the mode that is on.
+                editor.target = Target {
+                    mode: editor.mode,
+                    start: b"",
+                };
             }
         }
     }
@@ -437,7 +442,11 @@ impl Shell {
     pub fn trace(&self, words: &[Bytes]) {
         if self.xtrace.get() {
             let words: Vec<_> = words.iter().map(|word| quote::word(word)).collect();
-            self.error_text(&[b"+ ", &words.join(&b' ')[..], b"\n"].concat());
+            let text = [b"+ ", &words.join(&b' ')[..], b"\n"].concat();
+            // The terminal must not obey the name of a file.
+            let hides = |c: char| c.is_control() && !matches!(c, '\n' | '\t');
+            let text = String::from_utf8_lossy(&text).replace(hides, "?");
+            self.error_text(text.as_bytes());
         }
     }
 
@@ -507,7 +516,18 @@ impl Shell {
             let ready = poll_input(Some(io::stdin().as_fd()), Duration::ZERO);
             return Ok((!ready.unwrap_or(false)).into());
         }
-        let terminal = terminal_input().unwrap_or(false);
+        let modes = |error: &io::Error| {
+            let why = file_error(error);
+            wrong(format!("cannot set the terminal's modes: {why}"))
+        };
+        let terminal = match terminal_input() {
+            Ok(terminal) => terminal,
+            // What is typed could show. Reading says it when there is no input at all.
+            Err(error) if asked.silent && error.raw_os_error() != Some(EBADF) => {
+                return modes(&error);
+            }
+            Err(_) => false,
+        };
         let limit = asked.time.and_then(|time| Instant::now().checked_add(time));
         asked.reading.deadline = limit;
         let mut off = 0;
@@ -527,10 +547,7 @@ impl Shell {
             };
             let raw = match raw {
                 Ok(raw) => raw,
-                Err(error) => {
-                    let why = file_error(&error);
-                    return wrong(format!("cannot set the terminal's modes: {why}"));
-                }
+                Err(error) => return modes(&error),
             };
             // It comes after the modes, so that an answer that is not to be seen never is.
             if let Some(prompt) = prompt.take() {

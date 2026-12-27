@@ -140,7 +140,7 @@ does so too.
 .PP
 /bin/sh need not know
 .BR [[ ", " <<< ", " <(...) ", " >(...) ", " &> ", and " |& .
-A line for sh that has one of them goes to
+A line for sh that has one of them, also inside $(...), goes to
 .BR bash (1)
 if that is in
 .BR PATH .
@@ -196,8 +196,9 @@ They go on.
 changes nothing, because bsh sends no job a signal when it ends.
 .TP
 .BI "eval " text\fR...\fP
-Run a text as a line. If it is for sh, or starts with NAME=, bsh takes over the variables that it sets
-and the directory that it goes to, so that
+Run a text as a line. If it has several lines, each is a command, and comments between them count for
+nothing. If the text is for sh, or starts with NAME=, all of it runs there, and bsh takes over the
+variables that it sets and the directory that it goes to, so that
 .B "eval \(dq$(ssh\-agent \-s)\(dq"
 works. A text that ends sh with
 .B exit
@@ -232,10 +233,10 @@ and
 for the keys,
 .B noglob
 .RB ( \-f )
-to leave patterns as they are, and
+to leave patterns as they are, also in a line that goes to sh, and
 .B xtrace
 .RB ( \-x )
-to show each command before it runs.
+to show each command before it runs, with ? for each control character but a tab or a newline.
 .TP
 .BR "type \fR[\fP\-afptP\fR]\fP \fIname\fP..."
 Say what a name is.
@@ -593,7 +594,9 @@ is for commands without a rule,
 .B \-E
 for an empty line, and
 .B \-I
-for the first word. An alias has the rule of its command.
+for the first word. An alias has the rule of its command, and the one of
+.B \-D
+only if that has none.
 .PP
 In JavaScript the words are an array, or a function that gives one or a promise of one:
 .EX
@@ -602,8 +605,8 @@ complete("make", async () =>
   (await exec("make", "-qp")).stdout.match(/^\ew+(?=:)/gm), ["nosort"]);
 .EE
 .PP
-The function gets the name of the command, the word at the cursor, the word before it, and an object with
-all of the
+The function gets the name of the command, the word at the cursor and the word before it, both without
+their quotes, and an object with all of the
 .BR words ,
 the index
 .B current
@@ -615,7 +618,16 @@ of the cursor in it, and
 .B key
 and
 .BR type .
-Tab offers the words that begin like the one at the cursor. A
+Tab offers the words that begin like the one at the cursor, and puts each into the line with the quotes
+that it needs to stay one word, unless the rule has the option
+.BR noquote .
+The words of
+.B \-W
+and
+.B \-C
+go in as they are, as in bash, unless the rule has the option
+.BR filenames .
+A
 .B compopt
 in the function changes the options for this time, and the result 124 has bsh look for the rule again,
 which the function can have made. An error is shown below the line. Ctrl-C ends a function that takes too
@@ -781,7 +793,8 @@ The commands of the shell cannot run in the background. In a pipeline, only
 can be the first command, and
 .BR bind ", " command ", " complete ", " compgen ", " compopt ", " dirs ", " set ", " trap ,
 .BR ulimit ", and " umask
-if they only show something. Any other gives an error, and nothing of the pipeline runs.
+if they only show something. Any other gives an error, and nothing of the pipeline runs, not even its
+$(...).
 .PP
 A redirection of a command of the shell from or to a FIFO, such as
 .BR "pwd > fifo" ,
@@ -809,7 +822,8 @@ has no
 .BR \-i ,
 and
 .BR \-u .
-It does not read from a pipeline. While it waits, no timer runs.
+It does not read from a pipeline. While it waits, no timer runs. Ctrl-C does not end it while its input
+never makes it wait, as with /dev/zero.
 .B set
 has no other settings, such as
 .B \-e
@@ -825,9 +839,14 @@ things, and a rule has no function of sh.
 .B exec
 with a command gives an error of JavaScript.
 .PP
-What bash has beyond sh gives an error of /bin/sh if there is no bash, and
+If there is no bash, a line that starts with
+.B [[
+gives an error and does not run. Anything else that bash has beyond sh goes to /bin/sh then, which can
+take the > of a later
+.B [[
+for a redirection.
 .B \-c
-uses /bin/sh for it in any case.
+uses /bin/sh for all of it in any case.
 .PP
 There is no key that opens the line in an editor, and no rule for Tab comes with bsh. A ! brings nothing back in the later lines of a
 command, or in several lines that you paste.

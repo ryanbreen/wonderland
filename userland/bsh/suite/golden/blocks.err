@@ -1,1 +1,1 @@
-{prog}: stdin:16:17: SyntaxError: expected an expression, but found ')'
+{prog}: stdin:17:17: SyntaxError: expected an expression, but found ')'

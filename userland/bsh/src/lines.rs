@@ -4,7 +4,7 @@ use crate::{
     programs::{Broken, Ended, From, Opened, Order, Stage, To},
     session::Shell,
     text::{from_js, shown, to_js, Bytes},
-    words::{self, Around, Command, How, Link, Piece, Pipeline, Stop},
+    words::{self, Around, Command, How, Link, Pipeline, Stop},
 };
 use bu_diag::file_error;
 use bu_glob::Text;
@@ -86,6 +86,16 @@ impl Around for Shell {
 
 fn trim(line: &[u8]) -> &[u8] {
     line.trim_ascii()
+}
+/// A text from its first line on that is not empty and no comment. What is at its end can count, as a
+/// blank does after the mark of a here-document.
+pub fn without_comments(text: &[u8]) -> &[u8] {
+    let mut own = text.trim_ascii_start();
+    while own.starts_with(b"#") {
+        let end = own.iter().position(|b| *b == b'\n').unwrap_or(own.len());
+        own = own[end..].trim_ascii_start();
+    }
+    own
 }
 /// The length of the name of a variable in JavaScript at the start of a text.
 fn name_length(text: &[u8]) -> usize {
@@ -225,9 +235,8 @@ impl Shell {
 
     /// See what a line is.
     pub fn read_line(&self, vm: &mut Vm, line: &[u8]) -> Line {
-        // What is at the end can count, as a blank does after the mark of a here-document.
-        let own = line.trim_ascii_start();
-        if own.is_empty() || own.starts_with(b"#") {
+        let own = without_comments(line);
+        if own.is_empty() {
             return Line::Nothing;
         }
         let name = own
@@ -241,8 +250,8 @@ impl Shell {
                 return Line::Exit(rest.to_vec());
             }
         }
-        if !self.is_command(vm, line) {
-            return match vm.check_line(to_js(line)) {
+        if !self.is_command(vm, own) {
+            return match vm.check_line(to_js(own)) {
                 Err(fault) if fault.unfinished => Line::Unfinished,
                 Err(_) => self.read_sh(own),
                 Ok(()) => Line::Script,
@@ -252,7 +261,7 @@ impl Shell {
             let own = self.aliases.borrow().get(name).cloned();
             own.filter(|_| self.typed.get())
         };
-        match words::parse(vec![Piece::Text(own)], &alias) {
+        match words::parse_lines(own, &alias) {
             Ok(list) if list.is_empty() => Line::Nothing,
             Ok(list) => Line::Commands(list),
             Err(Stop::Unfinished) => Line::Open,
@@ -287,6 +296,10 @@ impl Shell {
         if test && shape.open {
             return Line::Open;
         }
+        if test && !self.has_bash() {
+            // Any other sh could take a > in it for a redirection, and empty a file.
+            return Line::Wrong("[[ is for bash, which is not in PATH".into());
+        }
         // An arrow is one of JavaScript with an error, and never two redirections.
         let block = matches!(text.first(), Some(b'{' | b'('))
             && self.begins_block_of_sh(text)
@@ -315,6 +328,17 @@ impl Shell {
         }
     }
 
+    fn has_bash(&self) -> bool {
+        matches!(self.find_program(b"bash"), Found::Path(_))
+    }
+    /// The words that have sh run a script with the settings of `set`. If something in the text of
+    /// the user is for bash, that runs it.
+    pub fn words_for_sh(&self, text: &[u8], script: Bytes) -> Vec<Bytes> {
+        let mut words = vec![self.shell_of(text)];
+        words.extend(self.noglob.get().then(|| b"-f".to_vec()));
+        words.extend([b"-c".to_vec(), script]);
+        words
+    }
     /// The shell for a line that goes to sh. What only bash reads goes to that, if it is there.
     fn shell_of(&self, text: &[u8]) -> Bytes {
         if words::needs_bash(text) {
@@ -390,11 +414,15 @@ impl Shell {
         match self.read_line(vm, line) {
             Line::Nothing => Ok(None),
             Line::Script | Line::Unfinished => {
+                let own = without_comments(line);
                 // An error names the line of the input.
-                let mut text = to_js(&[&vec![b'\n'; self.above.get()][..], line].concat());
-                if trim(line).starts_with(b"{") {
+                let mut before = vec![b'\n'; self.above.get()];
+                let skipped = line[..line.len() - own.len()].iter();
+                before.extend(skipped.map(|b| if *b == b'\n' { b'\n' } else { b' ' }));
+                let mut text = to_js(&[&before[..], own].concat());
+                if own.starts_with(b"{") {
                     // An object, and no block.
-                    let own = to_js(&[b"(", trim(line), b"\n)"].concat());
+                    let own = to_js(&[b"(", trim(own), b"\n)"].concat());
                     if vm.check_line(own.clone()).is_ok() {
                         text = own;
                     }
@@ -414,22 +442,22 @@ impl Shell {
                     let skip = pipeline.link == Link::And && failed
                         || pipeline.link == Link::Or && !failed;
                     if !skip {
-                        self.run_pipeline(vm, pipeline, line.trim_ascii_start())?;
+                        self.run_pipeline(vm, pipeline, without_comments(line))?;
                         self.run_traps(vm)?;
                     }
                 }
                 Ok(None)
             }
             Line::Sh(line) => {
-                let how: &[u8] = if self.xtrace.get() { b"-xc" } else { b"-c" };
-                let words = [&self.shell_of(&line)[..], how, &line].map(<[u8]>::to_vec);
-                let mut order = Order::new(vec![Stage::new(words.into())]);
+                let behind = words::stays_behind(&line);
+                let mut words = self.words_for_sh(&line, behind.unwrap_or(&line).to_vec());
+                if self.xtrace.get() {
+                    words.insert(1, b"-x".to_vec());
+                }
+                let mut order = Order::new(vec![Stage::new(words)]);
                 order.text = trim(&line).to_vec();
-                match words::stays_behind(&line) {
-                    Some(own) => {
-                        order.stages[0].words[2] = own.to_vec();
-                        self.run_behind(order);
-                    }
+                match behind {
+                    Some(_) => self.run_behind(order),
                     None => self.run_order(order)?,
                 }
                 self.run_traps(vm)?;
@@ -491,51 +519,57 @@ impl Shell {
 
     // Commands.
 
-    fn run_pipeline(&self, vm: &mut Vm, own: Pipeline, line: &[u8]) -> Res<()> {
-        let Some(own) = self.prepare(own)? else {
-            return Ok(());
+    /// Why a pipeline cannot run, if its first command is one that the shell runs itself. It would
+    /// change this shell, and not one beside it as in sh.
+    fn refuses(&self, own: &Pipeline) -> Option<String> {
+        let first = own.commands.first()?;
+        let name = self.runs_here(first)?;
+        if own.background {
+            let why = "a command of the shell cannot run in the background";
+            return Some(format!("{name}: {why}"));
+        }
+        if own.commands.len() < 2 {
+            return None;
+        }
+        let words = first.words.iter().flat_map(|word| word.expand(self));
+        let args: Vec<_> = words.skip(1).collect();
+        let tells = match &*name {
+            "alias" | "export" | "history" | "jobs" | "pwd" => true,
+            "trap" => crate::traps::only_shows(&args),
+            "ulimit" => limits::only_shows(&args),
+            "bind" | "compgen" | "complete" | "compopt" => crate::rules::only_shows(&name, &args),
+            "command" | "dirs" | "set" | "type" => crate::own::only_shows(&name, &args),
+            "umask" => {
+                let option = |word: &&Bytes| word.starts_with(b"-") && *word != b"--";
+                args.iter().skip_while(option).all(|word| word == b"--")
+            }
+            _ => false,
         };
-        let background = own.background;
-        let text = line.get(own.place).unwrap_or(line).to_vec();
+        let why = "this command of the shell cannot be in a pipeline";
+        (!tells).then(|| format!("{name}: {why}"))
+    }
+
+    fn run_pipeline(&self, vm: &mut Vm, mut own: Pipeline, line: &[u8]) -> Res<()> {
         let failed = |message: String| {
             self.complain(&message);
             self.status.set(1);
         };
-        // Before any file is opened, because that can empty it.
+        own.commands.iter_mut().for_each(crate::own::unwrap);
+        // Before sh runs a part such as `$(date)`, and before a file is opened, which can empty it.
+        if let Some(message) = self.refuses(&own) {
+            return Ok(failed(message));
+        }
+        let Some(own) = self.prepare(own)? else {
+            return Ok(());
+        };
+        // What sh gave can be the name of a command, or an option.
+        if let Some(message) = self.refuses(&own) {
+            return Ok(failed(message));
+        }
+        let background = own.background;
+        let text = line.get(own.place).unwrap_or(line).to_vec();
         let first = own.commands.first();
         let here = first.and_then(|command| self.runs_here(command));
-        if let Some(name) = &here {
-            // It would change this shell, and not one beside it as in sh.
-            if background {
-                let why = "a command of the shell cannot run in the background";
-                return Ok(failed(format!("{name}: {why}")));
-            }
-            let tells = match &**name {
-                "alias" | "export" | "history" | "jobs" | "pwd" => true,
-                "bind" | "command" | "compgen" | "complete" | "compopt" | "dirs" | "set"
-                | "trap" | "type" | "ulimit" | "umask" => first.is_some_and(|command| {
-                    let words = command.words.iter().flat_map(|word| word.expand(self));
-                    let args: Vec<_> = words.skip(1).collect();
-                    match &**name {
-                        "trap" => crate::traps::only_shows(&args),
-                        "ulimit" => limits::only_shows(&args),
-                        "bind" | "compgen" | "complete" | "compopt" => {
-                            crate::rules::only_shows(name, &args)
-                        }
-                        "command" | "dirs" | "set" | "type" => crate::own::only_shows(name, &args),
-                        _ => {
-                            let option = |word: &&Bytes| word.starts_with(b"-") && *word != b"--";
-                            args.iter().skip_while(option).all(|word| word == b"--")
-                        }
-                    }
-                }),
-                _ => false,
-            };
-            if own.commands.len() > 1 && !tells {
-                let why = "this command of the shell cannot be in a pipeline";
-                return Ok(failed(format!("{name}: {why}")));
-            }
-        }
         let mut stages = match stages(self, own.commands) {
             Ok(stages) => stages,
             Err(message) => return Ok(failed(message)),

@@ -234,21 +234,28 @@ struct Lexer {
     comment: bool,
     /// Whether a word can have parts that sh reads.
     outputs: bool,
+    /// Whether a newline ends a command. In a template it is a blank.
+    lines: bool,
+}
+
+/// Where a part such as `$(date)` ends that begins at a place: at the first `close` after which
+/// nothing is open.
+fn end_of_output(s: &[u8], start: usize, close: u8) -> Option<usize> {
+    let mut ends = (start + 1..s.len()).filter(|at| s[*at] == close);
+    ends.find(|at| !shape(&s[start..=*at]).open)
 }
 
 impl Lexer {
-    fn new(outputs: bool) -> Self {
+    fn new(outputs: bool, lines: bool) -> Self {
         Self {
             outputs,
+            lines,
             ..Self::default()
         }
     }
-    /// Read a part for sh up to its end, which is the first `close` after which nothing is open.
+    /// Read a part for sh up to its end.
     fn output(&mut self, s: &[u8], i: usize, quoted: bool, close: u8) -> Result<usize, Stop> {
-        let mut ends = (i + 1..s.len()).filter(|at| s[*at] == close);
-        let Some(end) = ends.find(|at| !shape(&s[i..=*at]).open) else {
-            return Err(Stop::Unfinished);
-        };
+        let end = end_of_output(s, i, close).ok_or(Stop::Unfinished)?;
         let part = Part::Output(s[i..=end].to_vec(), quoted);
         self.word(i).parts.push(part);
         Ok(end + 1)
@@ -274,8 +281,8 @@ impl Lexer {
         let shell = |sign: &[u8]| Stop::Shell(String::from_utf8_lossy(sign).into_owned());
         let mut i = 0;
         while let Some(&b) = s.get(i) {
+            self.comment &= b != b'\n';
             if self.comment {
-                self.comment = b != b'\n';
                 i += 1;
                 continue;
             }
@@ -316,6 +323,7 @@ impl Lexer {
                 None => {}
             }
             i = match b {
+                b'\n' if self.lines => self.sign("\n", i),
                 // A line can end as those of other systems do.
                 _ if BLANKS.contains(&b) || b == b'\r' && matches!(next, None | Some(b'\n')) => {
                     self.end_word(i);
@@ -489,21 +497,29 @@ pub fn is_reserved(word: &[u8]) -> bool {
     RESERVED.contains(&word)
 }
 
-/// Read a command line. `alias` gives the text that stands for the first word of a command.
+/// Read a command line in pieces, where a newline is a blank. `alias` gives the text that stands for
+/// the first word of a command.
 pub fn parse(
     pieces: Vec<Piece>,
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
 ) -> Result<Vec<Pipeline>, Stop> {
-    parse_all(pieces, alias, false)
+    parse_all(pieces, alias, Lexer::new(false, false))
 }
-/// The same for a line whose words can have parts that sh reads, such as `$(date)`. It is one for
+/// The same for a text whose lines are commands of their own.
+pub fn parse_lines(
+    text: &[u8],
+    alias: &dyn Fn(&[u8]) -> Option<Bytes>,
+) -> Result<Vec<Pipeline>, Stop> {
+    parse_all(vec![Piece::Text(text)], alias, Lexer::new(false, true))
+}
+/// The same for a text whose words can have parts that sh reads, such as `$(date)`. It is one for
 /// this shell if `changes` says so of the first word of some pipeline.
 pub fn parse_own(
     line: &[u8],
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
     changes: &dyn Fn(&[u8]) -> bool,
 ) -> Option<Vec<Pipeline>> {
-    let list = parse_all(vec![Piece::Text(line)], alias, true).ok()?;
+    let list = parse_all(vec![Piece::Text(line)], alias, Lexer::new(true, true)).ok()?;
     let own = |pipeline: &Pipeline| {
         let first = pipeline.commands.first();
         let first = first.and_then(|command| command.words.first());
@@ -514,9 +530,9 @@ pub fn parse_own(
 fn parse_all(
     pieces: Vec<Piece>,
     alias: &dyn Fn(&[u8]) -> Option<Bytes>,
-    outputs: bool,
+    mut lexer: Lexer,
 ) -> Result<Vec<Pipeline>, Stop> {
-    let mut lexer = Lexer::new(outputs);
+    let (outputs, lines) = (lexer.outputs, lexer.lines);
     let mut end = 0;
     for piece in pieces {
         match piece {
@@ -544,7 +560,7 @@ fn parse_all(
                     let known = plain.is_empty() || used.iter().any(|name: &Bytes| name == plain);
                     if let Some(text) = alias(plain).filter(|_| !known) {
                         let used = [&used[..], &[plain.to_vec()]].concat();
-                        let mut lexer = Lexer::new(outputs);
+                        let mut lexer = Lexer::new(outputs, lines);
                         lexer.text(&text)?;
                         for (token, _) in lexer.finish(text.len())?.into_iter().rev() {
                             tokens.push_front((token, place.clone(), used.clone()));
@@ -579,6 +595,8 @@ fn parse_all(
                 command.redirects.push(Redirect { fd, how, to });
                 open = false;
             }
+            // An empty line, or the end of one after a sign such as `|`.
+            Token::Sign("\n") if command == Command::default() => {}
             Token::Sign(sign) => {
                 if command.words.is_empty() {
                     if command.redirects.is_empty() {
@@ -587,7 +605,7 @@ fn parse_all(
                     return Err(Stop::Shell("<".into()));
                 }
                 now.commands.push(std::mem::take(&mut command));
-                open = sign != ";" && sign != "&";
+                open = !matches!(sign, ";" | "&" | "\n");
                 if sign == "|" {
                     continue;
                 }
@@ -1069,8 +1087,8 @@ pub fn begins_sh(line: &[u8]) -> bool {
     }
 }
 
-/// Whether a text of sh has something outside quotes that only bash reads: `[[`, `<<<`, `<(...)`,
-/// `>(...)`, `&>`, or `|&`.
+/// Whether a text of sh has something that only bash reads: `[[`, `<<<`, `<(...)`, `>(...)`, `&>`,
+/// or `|&`. In double quotes only a part such as `$(date)` can have it.
 pub fn needs_bash(text: &[u8]) -> bool {
     let signs: [&[u8]; 5] = [b"<<<", b"<(", b">(", b"&>", b"|&"];
     let before: [&[u8]; 9] = [
@@ -1084,16 +1102,31 @@ pub fn needs_bash(text: &[u8]) -> bool {
         if signs.iter().any(|sign| rest.starts_with(sign)) {
             return true;
         }
-        let quoted = |quote: u8| {
-            let mut at = i + 1;
-            while text.get(at).is_some_and(|b| *b != quote) {
-                at += 1 + usize::from(quote == b'"' && text[at] == b'\\');
-            }
-            at + 1
-        };
         match b {
             b'\\' => (starts, i) = (false, i + 2),
-            b'\'' | b'"' => (starts, i) = (false, quoted(b)),
+            b'\'' => {
+                let len = rest[1..].iter().position(|b| *b == b'\'');
+                (starts, i) = (false, len.map_or(text.len(), |len| i + len + 2));
+            }
+            b'"' => {
+                (starts, i) = (false, i + 1);
+                while let Some(&b) = text.get(i).filter(|b| **b != b'"') {
+                    let (len, close) = match b {
+                        b'$' if text.get(i + 1) == Some(&b'(') => (2, b')'),
+                        b'`' => (1, b'`'),
+                        _ => {
+                            i += 1 + usize::from(b == b'\\');
+                            continue;
+                        }
+                    };
+                    let end = end_of_output(text, i, close).unwrap_or(text.len());
+                    if text.get(i + len..end).is_some_and(needs_bash) {
+                        return true;
+                    }
+                    i = end + 1;
+                }
+                i += 1;
+            }
             b' ' | b'\t' => i += 1,
             b'\n' | b';' | b'&' | b'|' | b'(' | b')' | b'`' => (starts, i) = (true, i + 1),
             _ => {
@@ -1418,6 +1451,47 @@ mod tests {
                 (Link::Always, false, 18..19),
             ]
         );
+    }
+    #[test]
+    fn each_line_of_a_text_is_a_command() {
+        let read = |text: &str| {
+            let list = parse_lines(text.as_bytes(), &none).unwrap();
+            let words = |own: &Command| {
+                let words = own.words.iter().flat_map(|word| word.expand(&Fixed));
+                String::from_utf8(words.collect::<Vec<_>>().join(&b' ')).unwrap()
+            };
+            let list = list.iter().map(|own| {
+                let commands: Vec<_> = own.commands.iter().map(words).collect();
+                (own.link, commands.join("|"))
+            });
+            list.collect::<Vec<_>>()
+        };
+        let always = |all: &[&str]| -> Vec<_> {
+            let all = all.iter().map(|own| (Link::Always, (*own).to_owned()));
+            all.collect()
+        };
+        assert_eq!(read("rm a\ncp b a\n"), always(&["rm a", "cp b a"]));
+        assert_eq!(read("a # b\r\n\n  \n# c\nd &\ne"), always(&["a", "d", "e"]));
+        assert_eq!(read("a |\n\nb 'c\nd' \\\ne"), always(&["a|b c\nd e"]));
+        let both = [(Link::Always, "a".to_owned()), (Link::And, "b".to_owned())];
+        assert_eq!(read("a &&\nb"), both);
+        assert!(matches!(parse_lines(b"a >\nb", &none), Err(Stop::Wrong(_))));
+    }
+    #[test]
+    fn some_texts_need_bash() {
+        for (text, needs) in [
+            ("cat <<< a", true),
+            ("echo \"$(cat <<< a)\"", true),
+            ("echo \"a `cat <(b)` c\"", true),
+            ("echo \"$(echo \"$(cat <<< a)\")\"", true),
+            ("echo \"$(case x in a) b;; esac; [[ a ]])\"", true),
+            ("echo \"$(a)\" <(b)", true),
+            ("echo \"<<< $(a '<<<' \"&>\") \\$(a |& b)\"", false),
+            ("echo '\"$(cat <<< a)\"'", false),
+            ("echo \"$(a", false),
+        ] {
+            assert_eq!(needs_bash(text.as_bytes()), needs, "{text}");
+        }
     }
     #[test]
     fn some_lines_stop() {

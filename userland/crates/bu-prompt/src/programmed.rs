@@ -49,6 +49,8 @@ pub struct Made {
     pub options: u8,
     /// Whether they are files.
     pub files: bool,
+    /// Whether the line gets them with the quotes that they need, as it gets files.
+    pub values: bool,
     /// Whether the function asks to look for its command again.
     pub again: bool,
 }
@@ -67,7 +69,7 @@ pub fn with_start(names: impl Iterator<Item = Bytes>, start: &[u8]) -> Vec<Bytes
 }
 
 /// A word as text, where a quote can be open already before it.
-fn without_quote(word: &[u8], quote: Option<u8>) -> Bytes {
+pub fn without_quote(word: &[u8], quote: Option<u8>) -> Bytes {
     let whole: Bytes = quote.into_iter().chain(word.iter().copied()).collect();
     unquoted(&whole)
 }
@@ -190,6 +192,15 @@ pub trait Completes: Speaks {
     fn breaks(&self) -> Bytes;
     /// What an alias stands for, if the rules of its command count for it.
     fn alias(&self, name: &[u8]) -> Option<Bytes>;
+
+    /// Whether the rule of the command that an alias stands for comes before the one of `-D`.
+    fn aliases_first(&self) -> bool {
+        false
+    }
+    /// Whether the words of a rule are values, each of which has to stay one word of the line.
+    fn has_values(&self, _spec: &Spec) -> bool {
+        false
+    }
 
     /// Whether the shell has no words of a kind.
     fn lacks(&self, _action: Action) -> bool {
@@ -354,6 +365,7 @@ pub trait Completes: Speaks {
         let mut made = Made {
             files: spec.has_files(),
             options: spec.options(),
+            values: self.has_values(spec),
             ..Made::default()
         };
         let names = &mut made.names;
@@ -427,8 +439,12 @@ pub trait Completes: Speaks {
         let mut point = point;
         // Each alias counts once.
         let mut seen: Vec<Bytes> = Vec::new();
+        // The rule of `-D`, while an alias can still lead to another.
+        let mut default = None;
         loop {
-            let around = Around::find(&line, point)?;
+            let Some(around) = Around::find(&line, point) else {
+                return default;
+            };
             let start = around.name.start;
             let own = &line[start..around.end];
             if around.is_initial(point) {
@@ -445,9 +461,14 @@ pub trait Completes: Speaks {
                 return Some((target(&name), spec));
             }
             if let Some(spec) = self.with_specs(|specs| specs.get(DEFAULT)) {
-                return Some((target(DEFAULT), spec));
+                default = Some((target(DEFAULT), spec));
+                if !self.aliases_first() {
+                    return default;
+                }
             }
-            let value = self.alias(&name).filter(|_| !seen.contains(&name))?;
+            let Some(value) = self.alias(&name).filter(|_| !seen.contains(&name)) else {
+                return default;
+            };
             point = point - name.len() + value.len();
             line.splice(around.name, value);
             seen.push(name);
@@ -599,10 +620,10 @@ pub trait Completes: Speaks {
             word.whole(std::mem::take(&mut made.names))
         };
         found.files = made.files;
-        found.ready = !made.files || made.is(How::NoQuote);
+        found.ready = !(made.files || made.values) || made.is(How::NoQuote);
         if made.files {
             word.finish(&mut found);
-        } else if let [name] = &found.names[..] {
+        } else if let ([name], true) = (&found.names[..], found.ready) {
             let home = name.strip_prefix(b"~").filter(|user| !user.contains(&b'/'));
             let home = home.and_then(bu_sys::shell::home_directory);
             if home.is_some_and(|home| is_directory(&home)) {

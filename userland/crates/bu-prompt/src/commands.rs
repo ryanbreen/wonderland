@@ -30,7 +30,8 @@ pub enum Said {
 pub trait Speaks {
     /// Why a command stops before its end.
     type Stop;
-    /// Write something. The result is the status, which is not 0 if output could not be written.
+    /// Write something. The result is the status, which is not 0 if output could not be written,
+    /// and after a wrong use.
     fn say(&mut self, what: Said) -> Result<i32, Self::Stop>;
 }
 

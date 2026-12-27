@@ -9,6 +9,7 @@ true
 (sleep 0.1; echo behind) &
 wait; echo waited
 cat <<< 'here now' | cat
+echo "$(cat <<< inside)"; cd "$(cat <<< /)"; pwd
 cat <(echo a) <(echo b); echo $?
 [[ abc == a* ]] && echo yes
 { let own = { a: 1 }; print(own.a) }

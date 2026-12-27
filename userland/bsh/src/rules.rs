@@ -21,11 +21,11 @@ use bu_prompt::{
     complete::{Kind, Matches},
     editor::{Editor, Host},
     history::History,
-    programmed::{expands, list_words, Completes, Scene},
+    programmed::{expands, list_words, without_quote, Completes, Scene},
     quote,
     rules::{self, Action, Spec, Specs},
     settings::Settings,
-    words::{Word, BREAKS},
+    words::{unquoted, Word, BREAKS},
 };
 use bu_sys::signal::signame;
 use std::{collections::BTreeMap, io};
@@ -34,7 +34,8 @@ use std::{collections::BTreeMap, io};
 #[derive(Default)]
 pub struct Rules {
     specs: Specs,
-    /// The functions that a script gave, by the mark of their rules.
+    /// The functions that a script gave, by the mark of their rules. The rule of an array has a mark
+    /// too.
     functions: BTreeMap<u32, Handle>,
     last: u32,
 }
@@ -100,14 +101,14 @@ impl<'a> Ruler<'a> {
         }
     }
 
-    /// Make a rule with a function of the script.
-    fn keep_function(&mut self, name: &[u8], function: Value) {
-        let handle = self.vm.keep(function);
+    /// Mark a rule as one of the script, with its function if it has one.
+    fn mark(&mut self, name: &[u8], function: Option<Value>) {
+        let handle = function.map(|function| self.vm.keep(function));
         let mut rules = self.shell.rules.borrow_mut();
         rules.last = rules.last.wrapping_add(1);
         let mark = rules.last;
         rules.specs.mark(name, mark);
-        rules.functions.insert(mark, handle);
+        rules.functions.extend(handle.map(|own| (mark, own)));
     }
 
     /// What a function or a program can know of the line.
@@ -134,8 +135,9 @@ impl<'a> Ruler<'a> {
 
     /// Run a command of sh, and take what it writes.
     fn output_of(&mut self, command: Bytes, variables: &[(Bytes, Option<Bytes>)]) -> Res<Bytes> {
-        let words = [b"/bin/sh".to_vec(), b"-c".to_vec(), command];
-        let mut order = Order::new(vec![Stage::new(words.into())]);
+        let words = self.shell.words_for_sh(&command, command.clone());
+        let mut order = Order::new(vec![Stage::new(words)]);
+        order.text = command;
         order.output = To::Script;
         order.front = false;
         order.variables = Some(self.shell.variables.borrow().changed(variables));
@@ -146,10 +148,17 @@ impl<'a> Ruler<'a> {
                 return Ok(Bytes::new());
             }
         };
-        let waited = library::wait(self.shell, self.vm, &run);
+        let waited = self.shell.wait_for(&run);
         let ended = run.ended.borrow().clone().unwrap_or_default();
-        self.shell.forget(&run);
-        waited?;
+        // One that Ctrl-Z stopped is a job now.
+        if !matches!(self.shell.state(&run), State::Stopped(_)) {
+            self.shell.forget(&run);
+        }
+        if let Err(broken) = waited {
+            self.shell.broken.set(Some(broken));
+            return Err(Value::Empty);
+        }
+        self.shell.run_traps(self.vm)?;
         Ok(ended.texts.into_iter().next().unwrap_or_default())
     }
 
@@ -192,7 +201,7 @@ impl Speaks for Ruler<'_> {
                     let text = format!("{name}: usage: {name} {synopsis}\n");
                     self.shell.error_text(text.as_bytes());
                 }
-                return Ok(0);
+                return Ok(bu_diag::TROUBLE.into());
             }
             Said::Whole(text) => shown(text.trim_ascii_end()),
         };
@@ -230,6 +239,16 @@ impl Completes for Ruler<'_> {
 
     fn alias(&self, name: &[u8]) -> Option<Bytes> {
         self.shell.aliases.borrow().get(name).cloned()
+    }
+
+    /// A rule for every command must not hide the one that an alias leads to.
+    fn aliases_first(&self) -> bool {
+        true
+    }
+
+    /// What JavaScript gives is a value, and stays one word.
+    fn has_values(&self, spec: &Spec) -> bool {
+        spec.marked().is_some() || spec.text(b'F').is_some()
     }
 
     fn lacks(&self, action: Action) -> bool {
@@ -329,8 +348,8 @@ impl Completes for Ruler<'_> {
         self.shell.paths(&Text::pattern(pattern))
     }
 
-    /// Ask a function of JavaScript for the words. As in bash, it can answer 124 to have its
-    /// command looked for again.
+    /// Ask a function of JavaScript for the words, of which those count that start like the one at
+    /// the cursor. As in bash, it can answer 124 to have its command looked for again.
     fn call(&mut self, spec: &Spec, name: &[u8], scene: &Scene) -> Res<(Vec<Bytes>, i32)> {
         let own = spec.marked().and_then(|mark| {
             let rules = self.shell.rules.borrow();
@@ -342,9 +361,9 @@ impl Completes for Ruler<'_> {
             self.shell.complain(&message);
             return Ok((Vec::new(), 1));
         };
-        let words = [&scene.name, &scene.word, &scene.before];
+        let start = without_quote(&scene.word, scene.quote);
         let mut args = Vec::new();
-        for word in words {
+        for word in [&scene.name, &start, &unquoted(&scene.before)] {
             args.push(library::text(self.vm, word));
         }
         args.push(self.about(scene));
@@ -364,6 +383,7 @@ impl Completes for Ruler<'_> {
         }
         let mut out = Vec::new();
         library::arguments(self.vm, answer, &mut out)?;
+        out.retain(|word| word.starts_with(&start));
         Ok((out, 0))
     }
 
@@ -478,7 +498,11 @@ pub fn function(shell: &Shell, vm: &mut Vm, name: &str, args: Vec<Value>) -> Res
 fn silent(shell: &Shell, vm: &mut Vm, name: &str, words: &[Bytes]) -> Res<Bytes> {
     let mut own = Ruler::new(shell, vm);
     own.errors = Some(Vec::new());
-    let status = own.run(name, words)?;
+    let status = match own.run(name, words) {
+        // A key ended it, and with it the script.
+        Err(Value::Empty) => return own.vm.end(),
+        result => result?,
+    };
     let (out, errors) = (own.out, own.errors.unwrap_or_default());
     match errors.first() {
         Some(_) if status != 0 || name == "bind" => vm.type_error(errors.join("\n")),
@@ -525,10 +549,10 @@ fn rule(shell: &Shell, vm: &mut Vm, args: &[Value]) -> Res {
     words.push(b"--".to_vec());
     words.extend(commands);
     silent(shell, vm, "complete", &words)?;
-    if function {
+    if !action.is_nullish() {
         let mut own = Ruler::new(shell, vm);
         for name in &names {
-            own.keep_function(name, action);
+            own.mark(name, function.then_some(action));
         }
     }
     Ok(Value::Undefined)
