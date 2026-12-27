@@ -796,11 +796,17 @@ impl What {
         }
     }
     /// The path of the file in the words of the pattern for it, so /bin/ls for /usr/bin/ls
-    /// where /bin is a link. A pattern whose directory has wildcards has no such words.
-    fn path(&self, task: Task) -> Option<Vec<u8>> {
+    /// where /bin is a link. A pattern whose directory has wildcards has no such words. In an
+    /// alias, only the member that decides has any.
+    fn path(&self, task: Task, typed: bool) -> Option<Vec<u8>> {
         match self {
-            Self::Digest(_, what) => what.path(task),
-            Self::Alias(alias) => alias.members.iter().rev().find_map(|item| item.value.path(task)),
+            Self::Digest(_, what) => what.path(task, typed),
+            Self::Alias(alias) => {
+                let decides = |item: &&Item<Self>| {
+                    item.value.matched(task, typed).is_ok_and(|said| said.is_some())
+                };
+                alias.members.iter().rev().find(decides)?.value.path(task, typed)
+            }
             Self::Path(pattern, _) if self.covers(task, false).is_ok_and(|yes| yes) => {
                 let dir = &pattern[..=pattern.iter().rposition(|&b| b == b'/')?];
                 let name = task.site()?.0.real.file_name()?;
@@ -1312,7 +1318,7 @@ impl Policy {
             if let Some((yes, digests)) = command.what.matched(task, typed)? {
                 let tags = self.tags(spec, command, wish.caller);
                 let mut grant = Grant::new(spec, command, tags, digests);
-                grant.path = command.what.path(task);
+                grant.path = command.what.path(task, typed);
                 return Ok(Some((grant, yes != command.negated)));
             }
         }

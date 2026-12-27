@@ -670,6 +670,9 @@ fn confirmed(path: &[u8]) -> bool {
     line.is_ok_and(|line| matches!(line.0.first(), Some(b'y' | b'Y')))
 }
 
+const OUTSIDE: &[u8] = b"files in another root directory";
+const ELSEWHERE: &[u8] = b"files in another root directory cannot be edited";
+
 impl Call<'_> {
     pub fn edit(&mut self, db: &Database, umask: u32) -> Result<u8, u8> {
         // The rules see absolute names. Nothing else in them changes.
@@ -691,12 +694,13 @@ impl Call<'_> {
         self.check_shell(&target.account)?;
         let root = permit.root.as_ref().or(self.defaults.runchroot.as_ref());
         if self.defaults.unrooted || root.is_some_and(|root| root != b"*") {
-            return Err(self.refuse_as(
-                "root-directory",
-                Matter::Other,
-                b"files in another root directory",
-                &[b"files in another root directory cannot be edited"],
-            ));
+            return Err(self.refuse_as("root-directory", Matter::Other, OUTSIDE, &[ELSEWHERE]));
+        }
+
+        // The editor runs for the caller, but in a session of the target's.
+        let rules = Rules::read(name(), &target.account);
+        if rules.root().is_some() {
+            return Err(self.refuse_as("root-directory", Matter::Other, OUTSIDE, &[ELSEWHERE]));
         }
 
         let mut caller = self.caller.account.clone();
@@ -744,6 +748,7 @@ impl Call<'_> {
             status
         };
         self.allowed().map_err(over)?;
+        launch::admit(name(), &rules).map_err(over)?;
 
         let mut drafts = Vec::new();
         for file in &files {
@@ -760,7 +765,9 @@ impl Call<'_> {
             name: name(),
             account: &work.caller,
             umask,
-            limits: &self.limits(),
+            limits: self.limits,
+            rules: Some(&rules),
+            ceilings: &self.ceilings(),
             root: None,
             enter_home: false,
             directory: None,

@@ -98,15 +98,39 @@ impl Call<'_> {
         }
         let recorded = match matter {
             Matter::Unasked => false,
-            Matter::Ended(_) => self.defaults.log_exit_status && self.defaults.log_allowed,
+            Matter::Ended(_) => self.defaults.log_exit_status,
             Matter::Allowed => self.defaults.log_allowed,
             _ => self.defaults.log_denied,
         };
-        if recorded {
+        let mailed = mailed || self.mailed(matter);
+        // As in the original, the log file also has what is mailed, if syslogd is asked too.
+        if recorded || mailed && self.defaults.syslog.is_some() {
             self.note(&text);
+        }
+        if recorded {
             self.syslog(matches!(matter, Matter::Allowed | Matter::Ended(_)), &text);
         }
-        (mailed || self.mailed(matter)) && self.mail(&text)
+        mailed && self.mail(&text)
+    }
+
+    /// Name the mistakes of the policy, to the caller and to those who keep it.
+    pub fn own_up(&mut self, mistakes: &[Error], files: &[bu_sudoers::File], general: Defaults) {
+        report(mistakes, files);
+        if mistakes.is_empty() {
+            return;
+        }
+        // The caller sees the line of a mistake. A record has no room for that.
+        let text = |mistake: &Error| match mistake.at {
+            Some(_) => mistake.bytes(),
+            None => mistake.explain(files),
+        };
+        let texts: Vec<_> = mistakes.iter().map(text).collect();
+        self.defaults = general;
+        for text in &texts {
+            self.note(text);
+            self.syslog(false, text);
+        }
+        self.mail(&[b"problem parsing sudoers\n", &texts.join(&b"\n"[..])[..]].concat());
     }
 
     /// Say something about this machine that its administrator should know too.
