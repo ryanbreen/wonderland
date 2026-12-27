@@ -1,0 +1,20 @@
+[a  b; $(echo no) *][a  b; $(echo no) *][prea  b; $(echo no) *]
+[one two][*][][-][one two * ][--x=one two * ]
+[bsh][x][y z][x}][y z}][6][$n][$n]
+[a  b; $(echo no) *][two][words][bsh]<one two><*><>
+1
+2
+8
+tool.tar 11 tool.zip.gz 10 6
+same
+a  b; $(echo no) * $n bsh (a  b; $(echo no) *)
+$text $pkg
+[][]hidden
+5 [][]
+5
+the environment
+0
+4 5 string
+a command
+in quotes
+made

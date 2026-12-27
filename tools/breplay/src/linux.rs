@@ -578,8 +578,11 @@ pub fn command(
         allow(&rules, Path::new("/bin/sh"), READ_FILE | EXECUTE)?;
     }
     if program == "bsh" {
-        // After eval, env writes the variables of sh for the shell.
-        allow(&rules, Path::new("/usr/bin/env"), READ_FILE | EXECUTE)?;
+        // After eval, env writes the variables of sh for the shell, and cat reads the values of
+        // JavaScript that sh gets.
+        for path in ["/usr/bin/env", "/bin/cat"] {
+            allow(&rules, Path::new(path), READ_FILE | EXECUTE)?;
+        }
     }
     // open(2): O_PATH names the device without opening it. The runner
     // may have no controlling terminal when it registers /dev/tty.
