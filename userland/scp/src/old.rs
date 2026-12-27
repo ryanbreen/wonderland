@@ -83,8 +83,9 @@ impl Names {
     }
 }
 /// Whether a word of the shell stands for paths that begin in the current folder, as far as the word
-/// tells: a value that the shell puts in its place can be any path.
-pub fn begins_here(word: &[u8]) -> bool {
+/// tells: a value that the shell puts in its place can be any path. None if its braces stand for
+/// paths of both kinds, or for too many.
+pub fn begins_here(word: &[u8]) -> Option<bool> {
     let word = word.trim_ascii_start();
     let plain = matches!(word.first(), Some(b'\'' | b'\\'));
     let here = |path: &Text| {
@@ -97,8 +98,18 @@ pub fn begins_here(word: &[u8]) -> bool {
             Some(_) => true,
         }
     };
-    let paths = unquoted(word).braces(MOST).unwrap_or_default();
-    !paths.is_empty() && paths.iter().all(here)
+    let word = unquoted(word);
+    let mut paths = word.braces(MOST)?;
+    // A shell can take braces for letters, and scp then what is before a colon for a host.
+    let mut start = word.bytes().split(|b| *b == b'/');
+    if start.next().is_some_and(|start| start.contains(&b':')) {
+        paths.push(word);
+    }
+    let first = paths.first().is_some_and(here);
+    paths
+        .iter()
+        .all(|path| here(path) == first)
+        .then_some(first)
 }
 /// A word of the shell, with the bytes marked that a quote takes the meaning from.
 pub fn unquoted(word: &[u8]) -> Text {
@@ -583,11 +594,23 @@ fn a_word_tells_whether_its_paths_begin_in_the_current_folder() {
     for word in [
         "a", "-a", "'-a'", "a:b", "*", "[ab]:c", "'~'", "'$a'", "\\$a", "~:a", "{a,b:c}", ".",
     ] {
-        assert!(begins_here(word.as_bytes()), "{word}");
+        assert_eq!(begins_here(word.as_bytes()), Some(true), "{word}");
     }
     for word in [
-        "", "/a", "'/a:b'", "~", "~una/a:b", "$a", "\"$a\":b", "{/a,b}", " /a",
+        "",
+        "/a",
+        "'/a:b'",
+        "~",
+        "~una/a:b",
+        "$a",
+        "\"$a\":b",
+        "{/a,/b:c}",
+        "/{a,b:c}",
+        " /a",
     ] {
-        assert!(!begins_here(word.as_bytes()), "{word}");
+        assert_eq!(begins_here(word.as_bytes()), Some(false), "{word}");
+    }
+    for word in ["{/a,b}", "{/a,b:c}", "{~,b:c}", "{$a,$b}:c", "{,a:b}"] {
+        assert_eq!(begins_here(word.as_bytes()), None, "{word}");
     }
 }

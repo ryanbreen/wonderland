@@ -69,7 +69,7 @@ Each SOURCE, and TARGET, is one of these:
 
 A PATH on another computer begins in the user's home folder, unless it begins with a slash. \~ is that folder, and \~USER that of another user. In a SOURCE there, a \*, a ?, and \[ ] are a pattern. A \\ takes that meaning away. A pattern that no file fits stands for the file with exactly that name. Blanks need nothing more than the quotes of your own shell. Quote patterns too, so that your shell leaves them alone.
 
-If TARGET is a folder, the copies go into it, with their own names. With several sources it has to be one. On another computer it is made if it is not there. A SOURCE that ends in /. stands for what is in the folder.
+If TARGET is a folder, the copies go into it, with their own names. With several sources it has to be one. On another computer it is made if it is not there, but not with `-O`. A SOURCE that ends in /. stands for what is in the folder.
 
 A copy writes over a file of the same name, and keeps the file's own rights then. With two sources of the same name, the last one stays.
 
@@ -91,7 +91,7 @@ A copy writes over a file of the same name, and keeps the file's own rights then
   Copy between two other computers by way of this one. That is what scp does without it, too. The last one of `-3` and `-R` counts.
 
 - **`-R`**\
-  Have the server of a SOURCE run scp to copy it to TARGET, when both are on other computers. The files do not come here, and `-l` does not count. The server has to know TARGET by that name, with port 22 or what its own `ssh_config` says, and has to log in there without a question: with a key of its own, or with your agent, which `-A` lends it. The shell there reads both paths, as with `-O`. `-P` is the port of the SOURCE. With `-O` as well, the server uses the older protocol with TARGET. One whose scp is too old to know `-O` does so without it, and fails with it.
+  Have the server of a SOURCE run scp to copy it to TARGET, when both are on other computers. The files do not come here, and `-l` does not count. The server has to know TARGET by that name, with port 22 or what its own `ssh_config` says, and has to log in there without a question: with a key of its own, or with your agent, which `-A` lends it. The shell there reads both paths, as with `-O`. `-P` is the port of the SOURCE. Braces in a SOURCE that stand for a path in the home folder and for one elsewhere are an error: name each path alone, or quote the braces for that shell too. With `-O` as well, the server uses the older protocol with TARGET. The shells of both servers then read TARGET, so a blank there needs quotes for each of them. One whose scp is too old to know `-O` does so without it, and fails with it.
 
 - **`-O`**\
   Use the older protocol, in which scp runs on the other computer too. Where that is OpenSSH's, a SOURCE that ends in /.. fails, and one that ends in /. can come from there but not go there. It is for servers without SFTP, such as some routers and older systems. The shell of the server reads each PATH there: blanks and other special letters need quotes for that shell too, as in h:'"a day.jpg"', and a pattern is one of its own. One that no file fits stands for the file with that name, as in most shells. `-D` and `-X` do not count.
@@ -155,7 +155,7 @@ A copy writes over a file of the same name, and keeps the file's own rights then
 
 ## Exit status
 
-0 when all was copied. 1 when something was not, or for an unknown option or a wrong `-l`. 255 when a server could not be reached, the connection broke, or a file of this computer that has to go there does not exist, and for a wrong value of another option. With `-O` and `-R`, it is 1 in all of these cases but the last.
+0 when all was copied. 1 when something was not, or for an unknown option or a wrong `-l`. 255 when a server could not be reached, the connection broke, or a file of this computer that has to go there does not exist, and for a wrong value of another option. With `-O`, it is 1 in all of these cases but the last. With `-R` and without `-O` it is, too, but for a file of this computer that does not exist, which is 255.
 
 ## Limits
 
@@ -164,10 +164,10 @@ A folder with more than about two million files is an error, so that a server wi
 It differs from the original here:
 
 - A file that is copied onto itself, as in scp h:a h:a, stays as it is. The original leaves an empty file.
-- A copy to a file of a server whose length cannot be set, such as the device `/dev/null`, is an error, unless the server tells the size of the copy for it. The original does not look.
+- A copy to a file of a server whose length cannot be set, such as the device `/dev/null`, is an error, unless the server tells the size of the copy for it. The original does not look. With `-O`, it is no error here either.
 - `-r` h:x/.. copies what is in that folder into TARGET. The original writes into the folder above TARGET.
 - A server that names a file ../x, or with a slash in it, gets an error, and nothing is written.
-- Several files of another computer go to a new folder there, as those of this computer do. The original does not make the folder then.
+- Several files of another computer go to a new folder there, as those of this computer do. The original does not make the folder then. With `-O`, neither does.
 - Without `-p`, a folder that is there already keeps its rights, and a new one gets those of the source less umask, there as here. The original gives it the rights of the source in some cases, past umask, so that others could then get into a folder that was private.
 - `-p` gives folders the exact rights too. The original leaves out those that umask takes, and changes no folder here that it can write to. A copy from one server to another keeps the times of folders only with `-p`.
 - A folder that a pattern has to go through and that cannot be read is an error, and what other folders have is copied all the same. The original shows it, and goes on as if nothing was missing.
@@ -177,7 +177,7 @@ It differs from the original here:
 - With `-O`, a copy that is not whole never makes a file shorter. The original cuts it when the other side says that it could not read the rest. Two files for a TARGET that is no folder are an error, and the original keeps the last one. A folder that ends too early is an error at both ends.
 - `-p` never keeps the rights with which a program runs as its owner or group. The original keeps them with `-O`.
 - `-r` with `-O` copies what is in a folder for a SOURCE that ends in /., or that is ., as it does without `-O`. The original says that the name is unexpected.
-- `-R` puts ./ before a SOURCE that begins in the home folder. The original does not, so the scp of the server takes one that begins with a `-` for an option, and a file 2026:a for the file a of a computer 2026. `-R` uses `-P` for the SOURCE, and hands `-O` on. The original leaves both out.
+- `-R` puts ./ before a SOURCE that begins in the home folder. The original does not, so the scp of the server takes one that begins with a `-` for an option, and a file 2026:a for the file a of a computer 2026. `-R` uses `-P` for the SOURCE, and hands `-O` on. The original leaves both out, so with `-O` only one shell reads its TARGET.
 - Some errors have other words.
 
 What [ssh(1)](ssh.md) lacks is missing here too.

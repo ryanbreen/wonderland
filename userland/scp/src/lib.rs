@@ -384,7 +384,14 @@ impl Work<'_> {
         };
         let mut source = own(from);
         // The scp there could take a - in front for an option, and what is before a colon for a host.
-        if begins_here(&source) {
+        let Some(here) = begins_here(&source) else {
+            let source = shown(&source);
+            say(&format!(
+                "{source}: with -R, name each path alone, or quote the braces for the shell of the server too"
+            ));
+            return Ok(false);
+        };
+        if here {
             let blanks = source.len() - source.trim_ascii_start().len();
             source.splice(blanks..blanks, *b"./");
         }

@@ -45,6 +45,10 @@ def load_tests(loader, tests, pattern):
     return loader.loadTestsFromTestCase(InRunner if RUNNER else Copies)
 
 
+class Paste(bytes):
+    """Keys that come from a paste."""
+
+
 class Bad:
     """A server of SFTP version 3 that answers as well as it has to, and in one way as `kind` says."""
 
@@ -335,6 +339,30 @@ class Copies(unittest.TestCase):
             done = subprocess.run([*words, "-R", *options, source, "two:archive/"], capture_output=True, text=True, timeout=60)
             self.assertEqual((done.returncode, done.stdout), (0, line + "\n"), done.stderr)
 
+    def test_braces_for_a_server_that_copies_to_another_name_paths_of_one_kind(self):
+        words = [word for word in self.old('echo "$*"') if word != "-O"]
+        for source, line in (
+            ("h:{index,backup:2026.tar}", "scp ./{index,backup:2026.tar} two:archive/"),
+            ("h:/tmp/{index,backup:2026.tar}", "scp /tmp/{index,backup:2026.tar} two:archive/"),
+            ("h:'{/tmp/index,backup:2026.tar}'", "scp ./'{/tmp/index,backup:2026.tar}' two:archive/"),
+        ):
+            done = subprocess.run([*words, "-R", source, "two:archive/"], capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stdout), (0, line + "\n"), done.stderr)
+        done = subprocess.run([*words, "-R", "h:{/tmp/index,backup:2026.tar}", "two:archive/"], capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("quote the braces", done.stderr)
+
+    def test_braces_are_letters_but_in_ls(self):
+        for name in ("x{1}", "x1", "{m,n}", "m", "n"):
+            Path("there", name).write_text(name)
+        Path("{77}").touch()
+        done = self.sftp("cd there\nls -1 {m,n}\nls -1 x{1}\nget x{1}\nrm x{1}\nrm {m,n}\nput {77}")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(Path("x{1}").read_text(), "x{1}")
+        self.assertEqual({path.name for path in Path("there").iterdir()}, {"x1", "m", "n", "{77}"})
+        shown = done.stdout.splitlines()
+        self.assertEqual([line for line in shown if line in ("m", "n", "x1")], ["m", "n", "x1"])
+
     def test_a_server_of_the_older_protocol_gives_only_what_was_asked_for(self):
         for script, words in (
             ("printf 'C0644 1 .profile\\nx\\0'", ("h:*", "there")),
@@ -521,7 +549,7 @@ class Copies(unittest.TestCase):
                 for keys, text in steps:
                     # A terminal puts marks around a paste for a program that asks for them.
                     marked = shown.rfind(b"\x1b[?2004h") > shown.rfind(b"\x1b[?2004l")
-                    marks = (b"\x1b[200~", b"\x1b[201~") if marked and b"\r" in keys[:-1] else (b"", b"")
+                    marks = (b"\x1b[200~", b"\x1b[201~") if marked and isinstance(keys, Paste) else (b"", b"")
                     os.write(ours, marks[0] + keys.removesuffix(b"\r") + marks[1] + b"\r")
                     until(text)
                     until(b"sftp> ")
@@ -543,15 +571,25 @@ class Copies(unittest.TestCase):
         for name in ("Report (1).pdf", "it's $5"):
             Path(name).touch()
         for keys in (b"Rep\t", b"'Rep\t", b'"Rep\t'):
-            self.typed((b"lls -1 " + keys + b"| cat\r", b"\r\nReport (1).pdf\r\n"))
+            self.typed((b"lls -1 " + keys + b"| cat\r", b"\rReport (1).pdf\r\n"))
         for keys in (b"it\t", b"'it\t", b'"it\t', b"it\\'s\\ \\$\t"):
-            self.typed((b"lls -1 " + keys + b"| cat\r", b"\r\nit's $5\r\n"))
+            self.typed((b"lls -1 " + keys + b"| cat\r", b"\rit's $5\r\n"))
 
     def test_each_line_of_a_paste_is_a_command(self):
         Path("there/one").write_text("one\n")
         Path("version").write_text("mine\n")
-        self.typed((b"get one\rversion\r", b"SFTP protocol version 3\r\n"))
+        self.typed((Paste(b"get one\rversion\r"), b"SFTP protocol version 3\r\n"))
         self.assertEqual([Path(name).read_text() for name in ("one", "version")], ["one\n", "mine\n"])
+
+    def test_a_tab_in_a_paste_is_a_blank(self):
+        for name in ("report", "report2026.csv"):
+            Path("there", name).write_text(name)
+        # The terminal cannot mark what comes while a command runs.
+        for keys in (Paste(b"get report\t2026.csv\rversion\r"), b"pwd\rget report\t2026.csv\rversion\r"):
+            Path("report2026.csv").write_text("mine\n")
+            Path("2026.csv").unlink(missing_ok=True)
+            self.typed((keys, b"SFTP protocol version 3\r\n"))
+            self.assertEqual([Path(name).read_text() for name in ("2026.csv", "report2026.csv")], ["report", "mine\n"])
 
     def test_the_interrupt_key_ends_a_folder_without_an_end(self):
         words = [binary / "sftp", "-D", self.bad("names")]

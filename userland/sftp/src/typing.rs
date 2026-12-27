@@ -8,6 +8,7 @@ use bu_prompt::{
     complete::{Kind, Matches},
     editor::{Editor, Host, Step},
     history::{Entry, History},
+    keys::{PASTE, PASTE_END},
     screen::Screen,
     settings::{Settings, Switch},
     terminal::{after_signal, ready, window, Drawing, Output, Raw},
@@ -41,6 +42,8 @@ impl Output for Screenful {
 pub struct Typing {
     editor: Editor,
     history: History,
+    /// The lines of a paste that have not run yet, and its last one if that had no end.
+    rest: Vec<u8>,
 }
 impl Typing {
     pub fn new() -> Self {
@@ -51,7 +54,11 @@ impl Typing {
         editor.settings.turn(Switch::ShowAllIfAmbiguous, true);
         let mut history = History::default();
         history.set_limit(Some(MOST));
-        Self { editor, history }
+        Self {
+            editor,
+            history,
+            rest: Vec::new(),
+        }
     }
     /// The next line, or nothing at the end. The interrupt key gives an empty one.
     pub fn line(&mut self, session: &mut Session) -> io::Result<Option<Vec<u8>>> {
@@ -69,7 +76,12 @@ impl Typing {
         self.editor.size = window();
         self.editor.prompt = PROMPT.to_vec();
         self.history.forget();
-        self.editor.start(b"", &mut self.history);
+        let mut rest = std::mem::take(&mut self.rest);
+        if stop::interrupted() {
+            // The key that ended a command ends those that were pasted with it.
+            rest.clear();
+        }
+        self.editor.start(&rest, &mut self.history);
         let plain = matches!(Screenful.terminal().as_deref(), None | Some(b"" | b"dumb"));
         let raw = Raw::new(normal, false, false)?;
         let mut drawing = Drawing {
@@ -81,10 +93,10 @@ impl Typing {
             plain,
             hidden: false,
         };
-        // Each line of a paste is a command of its own, as if it was typed. With marks around a paste,
-        // which a program before this one can have asked for, its lines would come as one.
-        drawing.mark_pastes(false);
+        drawing.mark_pastes(true);
         drawing.start();
+        // Whether the terminal knows that it has to mark a paste.
+        let mut marks = false;
         let mut names = Names {
             session,
             folders: BTreeSet::new(),
@@ -92,7 +104,22 @@ impl Typing {
             shell: false,
         };
         let line = loop {
-            match drawing.editor.step(&mut self.history, &mut names) {
+            let step = drawing.editor.step(&mut self.history, &mut names);
+            // Each line of a paste is a command of its own, as if it was typed.
+            let line = &mut drawing.editor.line;
+            if let Some(end) = line.iter().position(|b| *b == b'\n') {
+                self.rest = line.split_off(end + 1);
+                line.truncate(end);
+                let line = line.clone();
+                if matches!(step, Step::Accept) {
+                    self.rest.push(b'\n');
+                }
+                drawing.editor.point = end;
+                drawing.editor.region = Default::default();
+                drawing.finish();
+                break Some(line);
+            }
+            match step {
                 Step::Accept => {
                     let line = drawing.editor.line.clone();
                     drawing.editor.region = Default::default();
@@ -134,14 +161,17 @@ impl Typing {
             if !ready(Duration::ZERO)? {
                 drawing.draw();
                 drawing.write(&Screenful);
+                marks = !plain;
             }
             if stop::ends() {
                 break None;
             }
             if stop::interrupted() {
                 let mut seen = false;
-                let rest = after_signal(None, false, || std::mem::replace(&mut seen, true))?;
+                let pastes = drawing.editor.is_pasting();
+                let rest = after_signal(None, pastes, || std::mem::replace(&mut seen, true))?;
                 stop::clear();
+                drawing.editor.drop_paste();
                 drawing.editor.queue_all(&rest);
                 drawing.out.extend(b"\r\n");
                 break Some(Vec::new());
@@ -162,11 +192,18 @@ impl Typing {
                 Ok(0) => break None,
                 // The terminal makes a newline of Enter.
                 Ok(_) if byte[0] == b'\n' => drawing.editor.push(b'\r'),
+                // It can be from a paste that came without marks, where it is no key.
+                Ok(_) if byte[0] == b'\t' && !marks => {
+                    drawing
+                        .editor
+                        .queue_all(&[PASTE, b"\t", PASTE_END].concat());
+                }
                 Ok(_) => drawing.editor.push(byte[0]),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }
         };
+        drawing.mark_pastes(false);
         drawing.write(&Screenful);
         drop(raw);
         Ok(line)

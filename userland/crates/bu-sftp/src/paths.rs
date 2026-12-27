@@ -46,23 +46,16 @@ fn collation() -> Rc<Collation> {
 pub fn one(text: &Text) -> Pattern {
     Pattern::new(text, rules(), &collation)
 }
-/// The files of this computer that a pattern names.
+/// The files of this computer that a pattern names. Its braces are letters.
 pub fn here(pattern: &Text) -> Vec<PathBuf> {
     let how = Paths {
         rules: rules(),
         ..Paths::default()
     };
-    let found = braces(pattern).into_iter();
-    let found = found.flat_map(|pattern| bu_glob::glob(&pattern, &how, &collation));
+    let found = bu_glob::glob(pattern, &how, &collation).into_iter();
     found
         .map(|path| PathBuf::from(bu_sys::os_str(&path)))
         .collect()
-}
-/// The patterns that braces in one stand for. If they are too many, the braces are only letters.
-fn braces(pattern: &Text) -> Vec<Text> {
-    pattern
-        .braces(10_000)
-        .unwrap_or_else(|| vec![pattern.clone()])
 }
 /// What is known of a file, or nothing if there is none.
 pub fn known(server: &mut Server, path: &[u8], follow: bool) -> Result<Option<Attributes>> {
@@ -119,18 +112,21 @@ pub fn entries(
     }
     Ok(result.map(|()| all))
 }
-/// The files of the server that a pattern names, whose braces stand for several.
-pub fn chosen(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<(Vec<Vec<u8>>, bool)> {
+/// The files of the server that a pattern names, whose braces stand for several. If those are too
+/// many, the braces are only letters.
+pub fn listed(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<(Vec<Vec<u8>>, bool)> {
     let (mut found, mut whole) = (Vec::new(), true);
-    for pattern in braces(pattern) {
+    let patterns = pattern.braces(10_000);
+    for pattern in patterns.unwrap_or_else(|| vec![pattern.clone()]) {
         let (more, all) = find(server, folder, &pattern)?;
         found.extend(more);
         whole &= all;
     }
     Ok((found, whole))
 }
-/// The files of the server that a pattern below a folder names, sorted by their bytes. False says
-/// that there can be more, because a folder could not be read, and that this has been told.
+/// The files of the server that a pattern below a folder names, sorted by their bytes. Its braces
+/// are letters. False says that there can be more, because a folder could not be read, and that this
+/// has been told.
 pub fn find(server: &mut Server, folder: &[u8], pattern: &Text) -> Result<(Vec<Vec<u8>>, bool)> {
     let start = match pattern.bytes().first() {
         Some(b'/') => Vec::new(),
