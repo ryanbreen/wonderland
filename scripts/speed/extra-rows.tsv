@@ -1,0 +1,64 @@
+# Rows that scripts/speedbench-rows.tsv lacks, chosen before any was timed. The same format, and:
+#   ref=PATH  the program of Debian, when it isn't /usr/bin/TOOL
+#   cpus=1    both sides may use one processor only (the twin of a row with more by default)
+# Shells: Debian's bash, and dash, which is /bin/sh of Debian.
+bash-script	bash	small.log scripts	locale=C.UTF-8	scripts/bash.sh
+bash-posix-script	bash	small.log scripts	locale=C.UTF-8	scripts/posix.sh
+bash-starts-programs	bash	scripts	locale=C.UTF-8	scripts/forks.sh
+psh-posix-script	psh	small.log scripts	locale=C.UTF-8 ref=/usr/bin/dash	scripts/posix.sh
+psh-starts-programs	psh	scripts	locale=C.UTF-8 ref=/usr/bin/dash	scripts/forks.sh
+grep-src	grep	src	verify=sorted	-rn	fn main	src
+grep-src.utf8	grep	src	verify=sorted locale=C.UTF-8	-rn	fn main	src
+grep-src-fold.utf8	grep	src	verify=sorted locale=C.UTF-8	-rin	error	src
+grep-usr.utf8	grep		verify=sorted locale=C.UTF-8	-rIl	copyright	/usr/share
+grep-log.utf8	grep	biglog	locale=C.UTF-8	 404 	biglog
+grep-log-regex.utf8	grep	biglog	locale=C.UTF-8	-E	client[0-9]+7 .*POST	biglog
+diff-tree.utf8	diff	tree tree.b	status=1 locale=C.UTF-8	-r	tree	tree.b
+find-usr	find		verify=sorted	/usr	-name	*.so*
+find-usr-size	find		verify=sorted	/usr	-type	f	-size	+100k
+sort-large	sort	biglog	-	biglog
+sort-large.single	sort	biglog	threads=single	--parallel=1	biglog
+sort-large.utf8	sort	biglog	locale=C.UTF-8	biglog
+sort-large.utf8.single	sort	biglog	locale=C.UTF-8 threads=single	--parallel=1	biglog
+sed-log	sed	biglog	-	-n	s/.*"GET \([^ ]*\) .* 404 .*/\1/p	biglog
+sed-log.utf8	sed	biglog	locale=C.UTF-8	-n	s/.*"GET \([^ ]*\) .* 404 .*/\1/p	biglog
+sed-log-replace.utf8	sed	biglog	locale=C.UTF-8	s/client/host/	biglog
+gawk-log	gawk	biglog	verify=sorted	$9 == 404 {n[$7]++} END {for (p in n) print n[p], p}	biglog
+gawk-log.utf8	gawk	biglog	verify=sorted locale=C.UTF-8	$9 == 404 {n[$7]++} END {for (p in n) print n[p], p}	biglog
+gawk-log-match.utf8	gawk	biglog	locale=C.UTF-8	/POST/ && $10 > 5000 {print $1, $10}	biglog
+# Debian's awk is mawk unless gawk is installed, so our awk is timed beside it too.
+awk-sum.mawk	awk	log	ref=/usr/bin/mawk	{s+=$10} END {print s}	log
+awk-count.mawk	awk	csv	verify=sorted ref=/usr/bin/mawk	-F,	{a[$4]++} END {for (k in a) print k,a[k]}	csv
+awk-length.mawk	awk	source	ref=/usr/bin/mawk	length > 80	source
+awk-fields.mawk	awk	log	ref=/usr/bin/mawk	{print $1, $7}	log
+awk-report.mawk	awk	log	ref=/usr/bin/mawk	{printf "%s %06d\n", $1, $10}	log
+awk-log.mawk	awk	biglog	verify=sorted ref=/usr/bin/mawk	$9 == 404 {n[$7]++} END {for (p in n) print n[p], p}	biglog
+tar-src-create	tar	src	verify=roundtrip	cf	-	src
+tar-src-compress	tar	src	verify=roundtrip	czf	-	src
+tar-src-compress.single	tar	src	verify=roundtrip cpus=1	czf	-	src
+tar-src-extract	tar	src.tar	mode=tree verify=tree-digest	xf	src.tar
+tar-compress.single	tar	tree	verify=roundtrip cpus=1	czf	-	tree
+tar-decompress.single	tar	tree.tar.gz	mode=tree verify=tree-digest cpus=1	xzf	tree.tar.gz
+ls-src-long.utf8	ls	src	locale=C.UTF-8	-lR	src
+ls-usr-long.utf8	ls		locale=C.UTF-8	-lR	/usr
+cp-src	cp	src	mode=tree verify=tree-digest	-r	src	dst
+du-usr	du		-	-sh	/usr
+du-src	du	src	-	-sh	src
+curl-tls-large	curl	big	setup=tls locale=C.UTF-8	-s	--cacert	ca.pem	-o	/tmp/out/curl	https://localhost:4433/big
+curl-tls-small	curl	tiny	setup=tls locale=C.UTF-8	-s	--cacert	ca.pem	-o	/tmp/out/curl	https://localhost:4433/tiny
+zstd-3.tar	zstd	tar	mode=codec verify=roundtrip	-3	-c
+zstd-3.binary	zstd	binary	mode=codec verify=roundtrip	-3	-c
+zstd-3.random	zstd	random	mode=codec verify=roundtrip	-3	-c
+zstd-3.large	zstd	biglog	mode=codec verify=roundtrip	-3	-c
+zstd-3.large.single	zstd	biglog	mode=codec verify=roundtrip threads=single	--single-thread	-3	-c
+zstd-19.tar	zstd	tar	mode=codec verify=roundtrip	-19	-c
+zstd-19.tar.single	zstd	tar	mode=codec verify=roundtrip threads=single	--single-thread	-19	-c
+zstd-d.tar	zstd	tar	mode=codec verify=roundtrip decode=true	-3	-c
+zstd-d.binary	zstd	binary	mode=codec verify=roundtrip decode=true	-3	-c
+zstd-d.large	zstd	biglog	mode=codec verify=roundtrip decode=true	-3	-c
+# xz -6 makes one block of anything below 24 MiB, so -T0 has nothing to divide there. At -1 it has.
+xz-1.source	xz	source	mode=codec verify=roundtrip	-1	-c
+xz-1-T1.source	xz	source	mode=codec verify=roundtrip threads=single	-1	-T1	-c
+# Added after the first run on x86-64, where the outputs of diff-tree differ in one name, so that a
+# comparison of trees is timed there too.
+diff-tree-brief	diff	tree tree.b	status=1	-rq	tree	tree.b

@@ -1,0 +1,459 @@
+row	command	debian_program	debian_package	processor	wall_ratio	wall_spread	cpu_ratio	cpu_spread	verdict	cause	locale	processors	threads_ours	threads_debian	wall_ours_ms	wall_debian_ms	cpu_ours_ms	cpu_debian_ms	runs_in_a_sample	pairs	output_ours_bytes	output_debian_bytes	other_run_wall_ratio	other_run_verdict
+gzip-1.tar	gzip -1 -c < tar	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.595	0.579-0.606	0.590	0.577-0.611	faster		C	4	1	1	28.154	47.729	27.877	47.567	2	12	1145121	1283104	0.542	faster
+gzip-1.binary	gzip -1 -c < binary	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.589	0.532-0.624	0.575	0.529-0.614	faster		C	4	1	1	43.404	74.627	43.216	74.302	2	12	1986130	2077011	0.559	faster
+gzip-1.random	gzip -1 -c < random	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.742	0.729-0.756	0.742	0.729-0.755	faster		C	4	1	1	54.736	73.936	54.616	73.781	1	12	4194647	4194962	0.733	faster
+gzip-6.tar	gzip -6 -c < tar	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.498	0.493-0.508	0.498	0.492-0.508	faster		C	4	1	1	43.465	84.759	43.339	84.621	2	12	1044271	1044730	0.491	faster
+gzip-6.binary	gzip -6 -c < binary	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.339	0.330-0.341	0.338	0.330-0.340	faster		C	4	1	1	49.767	146.816	49.634	146.638	1	12	1913235	1914735	0.320	faster
+gzip-6.random	gzip -6 -c < random	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.795	0.784-0.816	0.792	0.781-0.816	faster		C	4	1	1	77.955	97.432	77.525	97.171	1	12	4194647	4194962	0.759	faster
+gzip-9.tar	gzip -9 -c < tar	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.521	0.504-0.552	0.521	0.504-0.552	equal	larger output	C	4	1	1	146.559	281.215	146.433	281.048	1	12	1035733	1035130	0.510	equal
+gzip-9.binary	gzip -9 -c < binary	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.377	0.374-0.387	0.377	0.374-0.386	equal	larger output	C	4	1	1	89.005	236.430	88.858	236.293	1	12	1910689	1909252	0.345	equal
+gzip-9.random	gzip -9 -c < random	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.812	0.785-0.848	0.811	0.783-0.850	faster		C	4	1	1	83.565	98.518	83.242	98.359	1	12	4194647	4194962	0.786	faster
+gzip-d.tar	gzip -d -c < tar packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.271	0.265-0.289	0.265	0.257-0.285	faster		C	4	1	1	6.814	24.863	6.591	24.664	9	12	4208640	4208640	0.257	faster
+gzip-d.binary	gzip -d -c < binary packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.372	0.350-0.385	0.366	0.330-0.380	faster		C	4	1	1	11.756	32.900	11.515	32.613	5	12	4194304	4194304	0.323	faster
+gzip-d.random	gzip -d -c < random packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.187	0.167-0.213	0.175	0.157-0.186	faster		C	4	1	1	3.400	18.186	3.077	17.791	15	12	4194304	4194304	0.138	faster
+bzip2-9.tar	bzip2 -9 -c < tar	/usr/bin/bzip2	bzip2 1.0.8-6	ARM64	0.590	0.543-0.611	0.590	0.543-0.606	faster		C	4	1	1	145.633	250.677	145.508	250.376	1	12	764042	767056	0.584	faster
+bzip2-9.binary	bzip2 -9 -c < binary	/usr/bin/bzip2	bzip2 1.0.8-6	ARM64	0.563	0.543-0.572	0.564	0.543-0.572	faster		C	4	1	1	132.528	241.543	132.410	241.386	1	12	1704793	1708444	0.562	faster
+bzip2-9.random	bzip2 -9 -c < random	/usr/bin/bzip2	bzip2 1.0.8-6	ARM64	0.506	0.458-0.531	0.506	0.458-0.530	faster		C	4	1	1	171.169	344.366	171.045	344.198	1	12	4207633	4213756	0.473	faster
+bzip2-d.tar	bzip2 -d -c < tar packed by Debian's bzip2 -9 -c	/usr/bin/bzip2	bzip2 1.0.8-6	ARM64	0.272	0.262-0.276	0.271	0.261-0.275	faster		C	4	1	1	30.199	115.652	30.061	115.533	2	12	4208640	4208640	0.266	faster
+bzip2-d.binary	bzip2 -d -c < binary packed by Debian's bzip2 -9 -c	/usr/bin/bzip2	bzip2 1.0.8-6	ARM64	0.290	0.271-0.311	0.290	0.270-0.310	faster		C	4	1	1	44.792	154.361	44.601	154.203	2	12	4194304	4194304	0.274	faster
+bzip2-d.random	bzip2 -d -c < random packed by Debian's bzip2 -9 -c	/usr/bin/bzip2	bzip2 1.0.8-6	ARM64	0.273	0.219-0.296	0.273	0.219-0.296	faster		C	4	1	1	73.506	300.463	73.372	300.295	1	12	4194304	4194304	0.270	faster
+xz-6-T1.tar	xz -6 -T1 -c < tar	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.880	0.862-0.956	0.883	0.862-0.952	equal	larger output	C	4	1	1	1179.434	1283.487	1176.178	1283.243	1	12	786524	786308	0.880	equal
+xz-6-T1.binary	xz -6 -T1 -c < binary	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.748	0.699-0.902	0.752	0.683-0.899	equal	larger output	C	4	1	1	1008.755	1323.458	1001.669	1323.162	1	12	1393448	1393252	0.718	equal
+xz-6-T1.random	xz -6 -T1 -c < random	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.114	0.108-0.126	0.113	0.108-0.126	faster		C	4	1	1	99.117	860.593	98.967	860.387	1	12	4194560	4194576	0.111	faster
+xz-6-T0.tar	xz -6 -T0 -c < tar	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.928	0.888-1.000	0.927	0.886-0.999	equal		C	4	1	2	1057.458	1136.015	1057.298	1137.099	1	12	786532	786316	0.909	equal
+xz-6-T0.binary	xz -6 -T0 -c < binary	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.797	0.736-0.819	0.795	0.735-0.818	equal	larger output	C	4	1	2	696.890	852.772	695.029	853.404	1	12	1393456	1393260	0.743	equal
+xz-6-T0.random	xz -6 -T0 -c < random	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.117	0.109-0.129	0.117	0.108-0.129	faster		C	4	1	2	100.803	851.410	100.658	852.002	1	12	4194568	4194584	0.109	faster
+xz-d.tar	xz -d -c < tar packed by Debian's xz -6 -T1 -c	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.730	0.696-0.744	0.729	0.695-0.743	faster		C	4	1	1	20.844	28.845	20.744	28.751	3	12	4208640	4208640	0.724	faster
+xz-d.binary	xz -d -c < binary packed by Debian's xz -6 -T1 -c	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.814	0.790-0.847	0.813	0.789-0.846	faster		C	4	1	1	46.906	58.573	46.761	58.454	2	12	4194304	4194304	0.778	faster
+xz-d.random	xz -d -c < random packed by Debian's xz -6 -T1 -c	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.710	0.682-0.774	0.704	0.677-0.767	faster		C	4	1	1	4.282	5.965	4.168	5.863	14	12	4194304	4194304	0.708	faster
+gzip-d.hex	gzip -d -c < hex packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.251	0.244-0.261	0.249	0.241-0.259	faster		C	4	1	1	10.297	41.278	10.175	41.098	6	12	6000000	6000000	0.240	faster
+gzip-d.dna	gzip -d -c < dna packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.243	0.237-0.248	0.240	0.234-0.245	faster		C	4	1	1	6.478	26.989	6.358	26.856	9	12	6000000	6000000	0.221	faster
+gzip-d.decimal	gzip -d -c < decimal packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	ARM64	0.256	0.249-0.267	0.253	0.246-0.264	faster		C	4	1	1	8.697	33.976	8.570	33.827	7	12	6000000	6000000	0.252	faster
+grep-literal	grep -e unsafe < source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.281	0.270-0.299	0.275	0.265-0.292	faster		C	4	1	1	3.227	11.429	3.130	11.300	16	12	8481	8481	0.244	faster
+grep-fold	grep -i -e unsafe < source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.283	0.274-0.300	0.277	0.269-0.294	faster		C	4	1	1	3.460	12.227	3.357	12.083	16	12	8906	8906	0.256	faster
+grep-alternation	grep -E -e '(error|warning|panic)[:!]' < source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.249	0.239-0.252	0.246	0.235-0.249	faster		C	4	1	1	5.825	23.428	5.695	23.289	9	12	23878	23878	0.222	faster
+grep-class	grep -E -e 'fn [a-z_]+\(&mut self' < source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.521	0.494-0.543	0.517	0.491-0.539	faster		C	4	1	1	4.586	8.873	4.490	8.754	11	12	262740	262740	0.486	faster
+grep-repeat	grep -E -e '[0-9]{4}' < source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.325	0.317-0.342	0.321	0.313-0.338	faster		C	4	1	1	4.521	13.671	4.413	13.550	13	12	757389	757389	0.309	faster
+grep-word	grep -w -e unsafe < source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.260	0.235-0.274	0.255	0.231-0.269	faster		C	4	1	1	2.845	11.168	2.759	11.041	21	12	1415	1415	0.239	faster
+grep-invert	grep -v -e unsafe < source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.317	0.294-0.328	0.315	0.291-0.323	faster		C	4	1	1	8.400	26.764	8.270	26.623	7	12	16768735	16768735	0.295	faster
+grep-count	grep -c -e unsafe < source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.298	0.285-0.322	0.291	0.280-0.314	faster		C	4	1	1	3.706	11.693	3.585	11.536	13	12	4	4	0.242	faster
+grep-backref	grep -e '\([a-z]\)\1\1' < source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.474	0.467-0.489	0.474	0.467-0.489	faster		C	4	1	1	125.677	264.526	125.576	264.390	1	12	39691	39691	0.474	faster
+grep-fold.utf8	grep -i -e unsafe < source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.318	0.275-0.400	0.317	0.271-0.367	faster		C.UTF-8	4	1	1	4.613	15.082	4.506	14.877	11	12	8906	8906	0.278	faster
+grep-tree	grep -r value tree	/usr/bin/grep	grep 3.11-4+b1	ARM64	3.484	3.157-3.785	3.476	3.159-3.697	slower		C	4	1	1	412.843	117.372	402.481	117.235	1	12	117609362	117609362	3.337	slower
+grep-patterns	grep -F -f patterns source	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.649	0.619-0.666	0.648	0.619-0.666	faster		C	4	1	1	47.333	74.409	47.228	74.295	2	12	7202490	7202490	0.647	faster
+grep-unicode	grep -i a < utf8	/usr/bin/grep	grep 3.11-4+b1	ARM64	1.064	1.011-1.089	1.066	1.017-1.094	slower		C	4	1	1	4.543	4.335	4.416	4.210	14	12	2611561	2611561	1.091	equal
+grep-unicode.utf8	grep -i a < utf8	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.573	0.561-0.587	0.571	0.559-0.584	faster		C.UTF-8	4	1	1	11.254	19.563	11.121	19.422	6	12	2611561	2611561	0.564	faster
+cat-big	cat big	/usr/bin/cat	coreutils 9.7-3	ARM64	0.802	0.789-0.835	0.809	0.787-0.833	faster		C	4	1	1	18.924	23.348	18.783	23.208	3	12	67108864	67108864	0.788	faster
+cat-many	cat [the names in largest]	/usr/bin/cat	coreutils 9.7-3	ARM64	0.633	0.615-0.659	0.631	0.613-0.657	faster		C	4	1	1	19.107	29.803	18.941	29.611	3	12	39377230	39377230	0.596	faster
+cat-number	cat -n source	/usr/bin/cat	coreutils 9.7-3	ARM64	0.793	0.747-0.800	0.791	0.746-0.799	faster		C	4	1	1	13.352	17.215	13.254	17.114	4	12	19853877	19853877	0.781	faster
+cat-visible	cat -A source	/usr/bin/cat	coreutils 9.7-3	ARM64	0.873	0.815-0.951	0.870	0.814-0.950	faster		C	4	1	1	13.522	15.397	13.365	15.276	5	12	17225411	17225411	0.847	faster
+ls-tree	ls -R tree	/usr/bin/ls	coreutils 9.7-3	ARM64	1.146	1.044-1.320	1.148	1.047-1.306	slower		C	4	1	1	5.290	4.557	5.191	4.463	15	12	117138	117138	1.137	slower
+ls-tree.utf8	ls -R tree	/usr/bin/ls	coreutils 9.7-3	ARM64	1.109	1.044-1.145	1.112	1.048-1.148	slower		C.UTF-8	4	1	1	5.459	4.980	5.350	4.875	12	12	117138	117138	1.092	equal
+ls-wide	ls -l wide	/usr/bin/ls	coreutils 9.7-3	ARM64	1.022	0.980-1.049	1.022	0.981-1.050	equal		C	4	1	1	25.584	24.812	25.455	24.716	3	12	920008	920008	0.983	equal
+ls-wide.utf8	ls -l wide	/usr/bin/ls	coreutils 9.7-3	ARM64	1.003	0.956-1.074	1.005	0.955-1.074	equal		C.UTF-8	4	1	1	25.013	25.077	24.914	24.952	3	12	920008	920008	0.979	equal
+ls-medium	ls -la medium	/usr/bin/ls	coreutils 9.7-3	ARM64	0.905	0.849-0.936	0.905	0.864-0.936	faster	start-up	C	4	1	1	2.587	2.867	2.521	2.796	22	12	100097	100097	0.880	faster
+ls-medium.utf8	ls -la medium	/usr/bin/ls	coreutils 9.7-3	ARM64	0.897	0.835-0.942	0.898	0.831-0.928	faster	start-up	C.UTF-8	4	1	1	2.747	3.008	2.675	2.940	15	12	100097	100097	0.866	faster
+cp-big	cp big dst	/usr/bin/cp	coreutils 9.7-3	ARM64	1.264	1.074-1.408	1.268	1.073-1.421	slower		C	4	1	1	27.144	21.469	26.957	21.225	1	12	0	0	1.220	slower
+cp-tree	cp -r tree dst	/usr/bin/cp	coreutils 9.7-3	ARM64	1.503	1.382-1.570	1.526	1.382-1.578	slower		C	4	1	1	108.816	72.772	108.707	72.675	1	12	0	0	1.486	slower
+cp-archive	cp -a tree dst	/usr/bin/cp	coreutils 9.7-3	ARM64	1.615	1.590-1.664	1.615	1.590-1.665	slower		C	4	1	1	160.625	98.419	160.519	98.325	1	12	0	0	1.612	slower
+mv-cross	mv tree /tmp/other/dst	/usr/bin/mv	coreutils 9.7-3	ARM64	0.979	0.949-1.034	0.979	0.950-1.034	equal		C	4	1	1	196.918	202.697	196.771	202.477	1	12	0	0	0.969	equal
+rm-tree	rm -r tree	/usr/bin/rm	coreutils 9.7-3	ARM64	1.149	1.064-1.231	1.149	1.064-1.233	slower		C	4	1	1	27.740	24.101	27.637	23.996	1	12	0	0	1.089	slower
+rm-wide	rm -r wide	/usr/bin/rm	coreutils 9.7-3	ARM64	1.044	0.946-1.119	1.042	0.945-1.118	equal		C	4	1	1	28.445	27.675	28.329	27.573	1	12	0	0	1.027	equal
+mkdir-many	mkdir -p [the names in nested]	/usr/bin/mkdir	coreutils 9.7-3	ARM64	1.000	0.964-1.039	1.000	0.964-1.041	equal		C	4	1	1	30.794	30.611	30.620	30.444	1	12	0	0	0.972	equal
+find-all	find tree	/usr/bin/find	findutils 4.10.0-3	ARM64	1.017	0.909-1.099	1.016	0.910-1.098	equal		C	4	1	1	5.761	5.707	5.675	5.626	13	12	310617	310617	0.965	equal
+find-name	find tree -name '*.rs'	/usr/bin/find	findutils 4.10.0-3	ARM64	1.018	0.985-1.067	1.018	0.982-1.070	equal		C	4	1	1	6.192	6.153	6.104	6.077	9	12	285782	285782	0.995	equal
+find-newer	find tree -type f -size +8k -newer REF	/usr/bin/find	findutils 4.10.0-3	ARM64	1.033	1.013-1.057	1.034	1.013-1.058	equal		C	4	1	1	10.118	9.700	10.027	9.609	6	12	53855	53855	1.026	equal
+find-wide	find wide -print0	/usr/bin/find	findutils 4.10.0-3	ARM64	0.720	0.668-0.825	0.718	0.667-0.819	faster		C	4	1	1	3.790	5.313	3.699	5.215	13	12	260005	260005	0.656	faster
+xargs-fork	xargs -0 -n 1 /bin/echo < fork	/usr/bin/xargs	findutils 4.10.0-3	ARM64	0.946	0.770-0.997	0.942	0.776-0.990	faster	start-up	C	4	1	1	113.298	114.572	119.587	121.469	1	12	13572	13572	0.925	faster
+xargs-batch	xargs -0 /usr/bin/wc -c < paths	/usr/bin/xargs	findutils 4.10.0-3	ARM64	1.022	0.971-1.082	1.002	0.960-1.069	equal		C	4	1	1	21.921	21.845	22.038	22.189	3	12	375010	375010	0.991	equal
+sed-replace	sed s/a/b/g < source	/usr/bin/sed	sed 4.9-2+deb13u1	ARM64	0.598	0.577-0.639	0.590	0.562-0.603	faster		C	4	1	1	47.011	75.150	45.456	74.950	2	12	16777216	16777216	0.576	faster
+sed-select	sed -n /re/p < source	/usr/bin/sed	sed 4.9-2+deb13u1	ARM64	0.605	0.578-0.634	0.603	0.570-0.616	faster		C	4	1	1	23.909	39.012	23.303	38.815	3	12	3742814	3742814	0.581	faster
+sed-swap	sed -E 's/^([^ ]+) (.*)$/\2 \1/' < log	/usr/bin/sed	sed 4.9-2+deb13u1	ARM64	0.249	0.239-0.266	0.248	0.239-0.265	faster		C	4	1	1	142.302	567.167	142.130	566.880	1	12	12396418	12396418	0.247	faster
+sed-step	sed '1~3d' < source	/usr/bin/sed	sed 4.9-2+deb13u1	ARM64	0.851	0.801-0.878	0.850	0.800-0.877	faster		C	4	1	1	22.901	27.326	22.744	27.179	3	12	11163963	11163963	0.826	faster
+sed-inplace	sed -i s/value/result/g [the names in first]	/usr/bin/sed	sed 4.9-2+deb13u1	ARM64	0.704	0.678-0.746	0.703	0.677-0.745	faster		C	4	1	1	68.249	94.175	68.040	93.982	1	12	0	0	0.703	faster
+awk-sum	awk '{s+=$10} END {print s}' log	/usr/bin/gawk	gawk 1:5.2.1-2+b2	ARM64	0.617	0.560-0.631	0.616	0.559-0.631	faster		C	4	1	1	16.912	27.451	16.728	27.292	4	12	10	10	0.611	faster
+awk-count	awk -F, '{a[$4]++} END {for (k in a) print k,a[k]}' csv	/usr/bin/gawk	gawk 1:5.2.1-2+b2	ARM64	0.863	0.837-0.883	0.862	0.843-0.884	faster		C	4	1	1	24.824	29.054	24.700	28.914	3	12	44	44	0.839	faster
+awk-length	awk 'length > 80' source	/usr/bin/gawk	gawk 1:5.2.1-2+b2	ARM64	1.045	1.000-1.092	1.046	1.001-1.092	equal		C	4	1	1	37.746	35.884	37.630	35.731	2	12	2738399	2738399	1.030	equal
+awk-fields	awk '{print $1, $7}' log	/usr/bin/gawk	gawk 1:5.2.1-2+b2	ARM64	0.751	0.713-0.760	0.750	0.712-0.761	faster		C	4	1	1	25.468	34.396	25.324	34.243	3	12	3347995	3347995	0.746	faster
+awk-report	awk '{printf "%s %06d\n", $1, $10}' log	/usr/bin/gawk	gawk 1:5.2.1-2+b2	ARM64	0.655	0.620-0.670	0.655	0.620-0.669	faster		C	4	1	1	36.057	56.102	35.924	55.967	2	12	2500000	2500000	0.637	faster
+sort-words	sort words	/usr/bin/sort	coreutils 9.7-3	ARM64	0.777	0.689-0.797	0.727	0.708-0.749	faster		C	4	4	4	26.530	34.176	57.769	80.157	2	12	2994788	2994788	0.738	faster
+sort-words.single	sort --parallel=1 words	/usr/bin/sort	coreutils 9.7-3	ARM64	0.820	0.811-0.843	0.821	0.813-0.844	faster		C	4	1	1	52.998	64.882	52.887	64.756	2	12	2994788	2994788	0.801	faster
+sort-words.utf8	sort words	/usr/bin/sort	coreutils 9.7-3	ARM64	0.580	0.571-0.589	0.490	0.479-0.501	faster		C.UTF-8	4	4	4	26.702	46.354	58.548	121.175	3	12	2994788	2994788	0.568	faster
+sort-words.utf8.single	sort --parallel=1 words	/usr/bin/sort	coreutils 9.7-3	ARM64	0.530	0.518-0.570	0.530	0.518-0.568	faster		C.UTF-8	4	1	1	59.766	111.056	59.583	110.615	1	12	2994788	2994788	0.512	faster
+sort-numeric	sort -n nums	/usr/bin/sort	coreutils 9.7-3	ARM64	0.571	0.530-0.583	0.391	0.370-0.403	faster		C	4	4	4	36.588	64.512	63.143	161.987	2	12	3354877	3354877	0.511	faster
+sort-numeric.single	sort --parallel=1 -n nums	/usr/bin/sort	coreutils 9.7-3	ARM64	0.384	0.378-0.394	0.384	0.377-0.394	faster		C	4	1	1	51.257	133.572	51.108	133.439	1	12	3354877	3354877	0.378	faster
+sort-numeric.utf8	sort -n nums	/usr/bin/sort	coreutils 9.7-3	ARM64	0.533	0.520-0.552	0.380	0.369-0.392	faster		C.UTF-8	4	4	4	28.654	54.473	56.555	148.732	2	12	3354877	3354877	0.523	faster
+sort-numeric.utf8.single	sort --parallel=1 -n nums	/usr/bin/sort	coreutils 9.7-3	ARM64	0.382	0.363-0.396	0.381	0.362-0.395	faster		C.UTF-8	4	1	1	61.759	158.007	61.594	157.832	2	12	3354877	3354877	0.379	faster
+sort-fields	sort -t, -k3,3 -k1,1n csv	/usr/bin/sort	coreutils 9.7-3	ARM64	1.356	1.319-1.437	2.358	2.280-2.489	slower		C	4	4	2	93.675	68.723	253.041	106.019	1	12	12333339	12333339	1.276	slower
+sort-fields.single	sort --parallel=1 -t, -k3,3 -k1,1n csv	/usr/bin/sort	coreutils 9.7-3	ARM64	2.766	2.690-2.860	2.769	2.692-2.862	slower		C	4	1	1	280.273	101.307	280.080	101.054	1	12	12333339	12333339	2.554	slower
+sort-fields.utf8	sort -t, -k3,3 -k1,1n csv	/usr/bin/sort	coreutils 9.7-3	ARM64	0.911	0.865-0.967	1.505	1.428-1.601	faster		C.UTF-8	4	4	2	99.035	112.701	273.292	184.358	1	12	12333339	12333339	0.846	faster
+sort-fields.utf8.single	sort --parallel=1 -t, -k3,3 -k1,1n csv	/usr/bin/sort	coreutils 9.7-3	ARM64	1.508	1.479-1.558	1.509	1.479-1.559	slower		C.UTF-8	4	1	1	206.003	135.433	205.888	135.296	1	12	12333339	12333339	1.449	slower
+sort-unique	sort -u words	/usr/bin/sort	coreutils 9.7-3	ARM64	0.812	0.765-0.899	0.749	0.729-0.813	faster		C	4	4	4	27.378	32.170	61.105	77.603	3	12	386417	386417	0.718	faster
+sort-unique.single	sort --parallel=1 -u words	/usr/bin/sort	coreutils 9.7-3	ARM64	0.804	0.786-0.824	0.803	0.786-0.823	faster		C	4	1	1	56.207	70.332	56.062	70.203	2	12	386417	386417	0.773	faster
+sort-unique.utf8	sort -u words	/usr/bin/sort	coreutils 9.7-3	ARM64	0.532	0.520-0.538	0.466	0.453-0.471	faster		C.UTF-8	4	4	4	27.108	51.640	59.108	127.642	3	12	386417	386417	0.516	faster
+sort-unique.utf8.single	sort --parallel=1 -u words	/usr/bin/sort	coreutils 9.7-3	ARM64	0.500	0.480-0.509	0.499	0.479-0.508	faster		C.UTF-8	4	1	1	57.194	113.427	57.045	113.302	1	12	386417	386417	0.499	faster
+uniq-count	uniq -c words.sorted	/usr/bin/uniq	coreutils 9.7-3	ARM64	0.540	0.524-0.546	0.533	0.518-0.541	faster		C	4	1	1	5.124	9.608	5.000	9.464	11	12	715913	715913	0.514	faster
+uniq-duplicates	uniq -d words.sorted	/usr/bin/uniq	coreutils 9.7-3	ARM64	0.607	0.596-0.618	0.602	0.591-0.613	faster		C	4	1	1	4.784	7.935	4.672	7.815	12	12	254083	254083	0.591	faster
+wc-source	wc source	/usr/bin/wc	coreutils 9.7-3	ARM64	0.170	0.164-0.189	0.166	0.160-0.184	faster		C	4	1	1	4.182	24.959	4.064	24.811	14	12	34	34	0.159	faster
+wc-lines	wc -l log	/usr/bin/wc	coreutils 9.7-3	ARM64	0.598	0.566-0.655	0.588	0.560-0.644	faster		C	4	1	1	1.902	3.128	1.814	3.017	21	12	11	11	0.558	faster
+wc-chars	wc -m utf8	/usr/bin/wc	coreutils 9.7-3	ARM64	1.572	1.461-1.644	1.650	1.544-1.692	slower		C	4	1	1	0.469	0.296	0.401	0.242	169	12	13	13	1.460	slower
+wc-chars.utf8	wc -m utf8	/usr/bin/wc	coreutils 9.7-3	ARM64	0.828	0.794-0.859	0.828	0.794-0.856	faster		C.UTF-8	4	1	1	20.510	24.950	20.386	24.746	3	12	13	13	0.827	faster
+wc-bytes	wc -c big	/usr/bin/wc	coreutils 9.7-3	ARM64	0.618	0.554-0.681	0.573	0.519-0.624	faster	start-up	C	4	1	1	0.137	0.233	0.108	0.202	200	12	13	13	0.604	faster
+head-lines	head -n 1000000 log	/usr/bin/head	coreutils 9.7-3	ARM64	0.490	0.478-0.493	0.484	0.473-0.488	faster		C	4	1	1	5.942	12.271	5.812	12.138	10	12	12396418	12396418	0.470	faster
+head-bytes	head -c 100M big	/usr/bin/head	coreutils 9.7-3	ARM64	0.804	0.774-0.850	0.800	0.777-0.830	faster		C	4	1	1	20.636	26.253	20.533	25.996	3	12	67108864	67108864	0.777	faster
+tail-lines	tail -n 100 log	/usr/bin/tail	coreutils 9.7-3	ARM64	0.678	0.593-0.717	0.609	0.559-0.642	faster	start-up	C	4	1	1	0.227	0.351	0.170	0.286	197	12	9914	9914	0.659	faster
+tail-csv	tail -n +2 csv	/usr/bin/tail	coreutils 9.7-3	ARM64	0.838	0.791-0.936	0.834	0.784-0.929	faster		C	4	1	1	4.803	5.830	4.677	5.720	14	12	12333294	12333294	0.833	faster
+tail-bytes	tail -c 1M big	/usr/bin/tail	coreutils 9.7-3	ARM64	0.813	0.735-0.840	0.786	0.725-0.841	faster	start-up	C	4	1	1	0.918	1.074	0.811	0.976	104	12	1048576	1048576	0.755	faster
+cut-csv	cut -d, -f2,5 csv	/usr/bin/cut	coreutils 9.7-3	ARM64	0.737	0.720-0.753	0.736	0.718-0.751	faster		C	4	1	1	14.097	19.079	13.951	18.918	4	12	3944580	3944580	0.722	faster
+cut-csv.utf8	cut -d, -f2,5 csv	/usr/bin/cut	coreutils 9.7-3	ARM64	0.745	0.726-0.789	0.742	0.725-0.787	faster		C.UTF-8	4	1	1	13.983	18.709	13.861	18.594	5	12	3944580	3944580	0.733	faster
+cut-chars	cut -c1-20 log	/usr/bin/cut	coreutils 9.7-3	ARM64	0.218	0.205-0.229	0.214	0.201-0.222	faster		C	4	1	1	5.978	27.674	5.842	27.532	10	12	2625000	2625000	0.207	faster
+cut-chars.utf8	cut -c1-20 log	/usr/bin/cut	coreutils 9.7-3	ARM64	0.209	0.204-0.214	0.205	0.200-0.211	faster		C.UTF-8	4	1	1	5.735	27.592	5.619	27.474	10	12	2625000	2625000	0.195	faster
+cut-field	cut -f1 '-d ' log	/usr/bin/cut	coreutils 9.7-3	ARM64	0.515	0.502-0.531	0.511	0.498-0.522	faster		C	4	1	1	6.627	12.709	6.529	12.604	7	12	1625000	1625000	0.510	faster
+cut-field.utf8	cut -f1 '-d ' log	/usr/bin/cut	coreutils 9.7-3	ARM64	0.515	0.486-0.519	0.511	0.483-0.516	faster		C.UTF-8	4	1	1	6.002	11.798	5.920	11.704	9	12	1625000	1625000	0.503	faster
+tr-upper	tr a-z A-Z < source	/usr/bin/tr	coreutils 9.7-3	ARM64	0.846	0.826-0.866	0.844	0.823-0.864	faster		C	4	1	1	11.704	13.780	11.561	13.644	5	12	16777216	16777216	0.813	faster
+tr-upper.utf8	tr a-z A-Z < source	/usr/bin/tr	coreutils 9.7-3	ARM64	0.838	0.803-0.850	0.836	0.801-0.849	faster		C.UTF-8	4	1	1	11.536	13.858	11.396	13.726	5	12	16777216	16777216	0.790	faster
+tr-delete	tr -d '\r' < source	/usr/bin/tr	coreutils 9.7-3	ARM64	0.753	0.740-0.768	0.750	0.739-0.771	faster		C	4	1	1	13.664	18.221	13.529	18.081	5	12	16777216	16777216	0.706	faster
+tr-delete.utf8	tr -d '\r' < source	/usr/bin/tr	coreutils 9.7-3	ARM64	0.754	0.731-0.785	0.752	0.728-0.783	faster		C.UTF-8	4	1	1	13.907	18.293	13.769	18.155	5	12	16777216	16777216	0.708	faster
+tr-squeeze	tr -s ' ' < source	/usr/bin/tr	coreutils 9.7-3	ARM64	0.589	0.505-0.620	0.588	0.504-0.619	faster		C	4	1	1	17.173	29.445	17.034	29.238	4	12	13593278	13593278	0.539	faster
+tr-squeeze.utf8	tr -s ' ' < source	/usr/bin/tr	coreutils 9.7-3	ARM64	0.572	0.553-0.604	0.569	0.551-0.602	faster		C.UTF-8	4	1	1	17.141	29.892	16.964	29.753	4	12	13593278	13593278	0.514	faster
+tr-alnum	tr -cd '[:alnum:]\n' < source	/usr/bin/tr	coreutils 9.7-3	ARM64	0.312	0.297-0.322	0.310	0.295-0.320	faster		C	4	1	1	11.986	39.383	11.834	39.225	5	12	8851169	8851169	0.285	faster
+tr-alnum.utf8	tr -cd '[:alnum:]\n' < source	/usr/bin/tr	coreutils 9.7-3	ARM64	0.308	0.300-0.354	0.304	0.297-0.335	faster		C.UTF-8	4	1	1	12.782	39.131	12.570	38.932	5	12	8851169	8851169	0.303	faster
+tee-big	tee out1 out2 < big	/usr/bin/tee	coreutils 9.7-3	ARM64	0.927	0.855-1.008	0.927	0.858-1.003	equal		C	4	1	1	64.592	71.745	64.443	71.350	1	12	67108864	67108864	0.891	faster
+diff-pair	diff source pair	/usr/bin/diff	diffutils 1:3.10-4	ARM64	1.716	1.477-1.819	1.717	1.477-1.803	slower		C	4	1	1	177.549	104.199	175.910	104.034	1	12	444182	444182	1.415	slower
+diff-unified	diff -u source pair	/usr/bin/diff	diffutils 1:3.10-4	ARM64	1.650	1.550-1.800	1.647	1.546-1.800	slower		C	4	1	1	180.204	110.439	179.765	110.263	1	12	1471822	1471822	1.582	slower
+diff-tree	diff -r tree tree.b	/usr/bin/diff	diffutils 1:3.10-4	ARM64	3.183	2.797-4.292	3.209	2.802-4.309	slower		C	4	1	1	247.571	74.678	247.301	74.308	1	12	32980	32980	2.623	slower
+sha256sum-big	sha256sum big	/usr/bin/sha256sum	coreutils 9.7-3	ARM64	0.969	0.953-0.994	0.967	0.957-0.993	equal		C	4	1	1	31.620	32.076	31.222	31.847	2	12	70	70	0.944	faster
+sha256sum-many	sha256sum [the names in paths]	/usr/bin/sha256sum	coreutils 9.7-3	ARM64	0.848	0.811-0.867	0.845	0.809-0.867	faster		C	4	1	1	63.052	75.397	62.657	74.975	1	12	945782	945782	0.841	faster
+sha256sum-check	sha256sum -c checks	/usr/bin/sha256sum	coreutils 9.7-3	ARM64	1.021	0.988-1.032	1.019	0.988-1.032	equal		C	4	1	1	65.744	64.590	65.613	64.455	1	12	325782	325782	0.997	equal
+tar-create	tar cf - tree	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	1.175	1.028-1.223	1.176	1.029-1.220	slower		C	4	1	1	76.096	65.585	75.939	65.421	1	12	74434560	74434560	1.105	slower
+tar-compress	tar czf - tree	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	0.653	0.615-0.669	0.606	0.599-0.627	equal	larger output	C	4	2	1	212.332	323.044	255.822	418.717	1	12	582450	547422	0.647	equal
+tar-extract	tar xf tree.tar	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	1.651	1.571-1.730	1.652	1.572-1.732	slower		C	4	1	1	132.985	82.258	132.839	82.124	1	12	0	0	1.627	slower
+tar-decompress	tar xzf tree.tar.gz	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	0.761	0.740-0.771	0.609	0.599-0.625	faster		C	4	2	1	156.252	206.557	189.728	315.819	1	12	0	0	0.753	faster
+tar-list	tar tf tree.tar	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	1.257	1.233-1.297	1.258	1.235-1.298	slower		C	4	1	1	15.843	12.475	15.715	12.346	5	12	311810	311810	1.229	slower
+du-tree	du -s tree	/usr/bin/du	coreutils 9.7-3	ARM64	1.150	1.124-1.270	1.155	1.125-1.265	slower		C	4	1	1	13.382	11.477	13.265	11.340	5	12	11	11	1.144	slower
+du-all	du -ah tree	/usr/bin/du	coreutils 9.7-3	ARM64	0.886	0.843-0.901	0.880	0.842-0.900	faster		C	4	1	1	14.060	15.939	13.935	15.806	4	12	364051	364051	0.879	faster
+du-wide	du -s wide	/usr/bin/du	coreutils 9.7-3	ARM64	0.966	0.921-0.987	0.967	0.935-0.987	equal		C	4	1	1	16.071	16.653	15.921	16.524	4	12	7	7	0.966	equal
+cmp-last	cmp big big.copy	/usr/bin/cmp	diffutils 1:3.10-4	ARM64	0.740	0.711-0.754	0.740	0.710-0.752	faster		C	4	1	1	17.763	24.134	17.635	23.997	3	12	48	48	0.733	faster
+cmp-list	cmp -l source pair	/usr/bin/cmp	diffutils 1:3.10-4	ARM64	0.686	0.673-0.701	0.682	0.657-0.697	faster		C	4	1	1	6.067	8.877	5.915	8.675	9	12	74715	74715	0.672	faster
+md5sum-big	md5sum big	/usr/bin/md5sum	coreutils 9.7-3	ARM64	0.989	0.955-1.049	0.990	0.955-1.047	equal		C	4	1	1	89.713	91.520	89.568	91.385	1	12	38	38	0.986	equal
+stat-many	stat -c '%n %s %Y' [the names in paths]	/usr/bin/stat	coreutils 9.7-3	ARM64	0.961	0.923-0.992	0.961	0.921-0.994	equal		C	4	1	1	10.434	10.832	10.045	10.423	5	12	443943	443943	0.935	equal
+stat-default	stat [the names in first]	/usr/bin/stat	coreutils 9.7-3	ARM64	1.176	1.143-1.209	1.177	1.144-1.212	slower		C	4	1	1	20.330	17.465	20.139	17.261	4	12	788272	788272	1.167	slower
+touch-create	touch [the names in new]	/usr/bin/touch	coreutils 9.7-3	ARM64	1.422	1.360-1.471	1.426	1.366-1.471	slower		C	4	1	1	68.210	48.341	67.458	47.846	1	12	0	0	1.399	slower
+touch-update	touch -t 202001010000 [the names in paths]	/usr/bin/touch	coreutils 9.7-3	ARM64	0.705	0.642-0.726	0.697	0.633-0.724	faster		C	4	1	1	10.787	15.719	10.403	15.346	1	12	0	0	0.640	faster
+chmod-tree	chmod -R u+w,go-w tree	/usr/bin/chmod	coreutils 9.7-3	ARM64	1.794	1.652-1.841	1.802	1.659-1.852	slower		C	4	1	1	27.992	16.516	27.848	16.387	1	12	0	0	1.669	slower
+ln-many	ln -s -t dst [the names in paths]	/usr/bin/ln	coreutils 9.7-3	ARM64	1.088	1.056-1.103	1.091	1.057-1.101	slower		C	4	1	1	20.029	18.431	19.680	18.064	1	12	0	0	1.062	slower
+seq-many	seq 10000000	/usr/bin/seq	coreutils 9.7-3	ARM64	1.199	1.177-1.241	1.200	1.178-1.241	slower		C	4	1	1	78.415	64.818	78.290	64.673	1	12	78888897	78888897	1.155	slower
+seq-decimal	seq -f %.3f 0 0.001 1000	/usr/bin/seq	coreutils 9.7-3	ARM64	1.076	1.046-1.112	1.078	1.046-1.112	slower		C	4	1	1	216.888	203.728	216.701	203.526	1	12	7890009	7890009	1.057	slower
+seq-padded	seq -w 1 1000000	/usr/bin/seq	coreutils 9.7-3	ARM64	0.050	0.047-0.053	0.049	0.046-0.052	faster		C	4	1	1	9.046	185.449	8.885	185.245	6	12	8000000	8000000	0.047	faster
+date-many	date -f dates	/usr/bin/date	coreutils 9.7-3	ARM64	2.380	2.201-2.499	2.365	2.208-2.509	slower		C	4	1	1	73.011	30.773	72.458	30.627	2	12	1450000	1450000	2.303	slower
+paste-columns	paste left right	/usr/bin/paste	coreutils 9.7-3	ARM64	0.529	0.511-0.542	0.526	0.508-0.538	faster		C	4	1	1	10.114	19.381	9.951	19.230	7	12	7499869	7499869	0.509	faster
+paste-serial	paste -sd, nums	/usr/bin/paste	coreutils 9.7-3	ARM64	0.759	0.728-0.784	0.748	0.719-0.783	faster		C	4	1	1	6.913	9.209	6.718	9.041	9	12	3354877	3354877	0.735	faster
+join-columns	join -t, left right	/usr/bin/join	coreutils 9.7-3	ARM64	0.696	0.671-0.716	0.699	0.662-0.713	faster		C	4	1	1	21.466	31.036	21.306	30.823	3	12	5749869	5749869	0.681	faster
+base64-encode	base64 raw	/usr/bin/base64	coreutils 9.7-3	ARM64	0.670	0.653-0.716	0.680	0.651-0.711	faster		C	4	1	1	13.022	19.063	12.685	18.857	5	12	22663962	22663962	0.668	faster
+base64-decode	base64 -d encoded	/usr/bin/base64	coreutils 9.7-3	ARM64	0.541	0.511-0.554	0.532	0.508-0.550	faster		C	4	1	1	20.085	37.153	19.669	37.007	3	12	16777216	16777216	0.509	faster
+od-hex	od -An -tx1 -v random	/usr/bin/od	coreutils 9.7-3	ARM64	0.188	0.182-0.194	0.187	0.182-0.194	faster		C	4	1	1	57.458	304.574	57.264	304.276	2	12	12845056	12845056	0.187	faster
+basename-startup	basename dir/file	/usr/bin/basename	coreutils 9.7-3	ARM64	0.599	0.549-0.772	0.545	0.490-0.609	faster		C	4	1	1	0.237	0.378	0.166	0.300	65	12	5	5	0.580	faster
+dirname-startup	dirname dir/file	/usr/bin/dirname	coreutils 9.7-3	ARM64	0.666	0.613-0.820	0.562	0.520-0.652	faster	start-up	C	4	1	1	0.320	0.405	0.199	0.311	183	12	4	4	0.596	faster
+true-startup	true	/usr/bin/true	coreutils 9.7-3	ARM64	0.563	0.525-0.620	0.491	0.466-0.537	faster	start-up	C	4	1	1	0.101	0.179	0.072	0.147	200	12	0	0	0.553	faster
+echo-startup	echo hello	/usr/bin/echo	coreutils 9.7-3	ARM64	0.561	0.507-0.649	0.529	0.483-0.570	faster		C	4	1	1	0.211	0.374	0.150	0.287	163	12	6	6	0.558	faster
+printf-startup	printf %s hello	/usr/bin/printf	coreutils 9.7-3	ARM64	0.584	0.554-0.668	0.527	0.503-0.600	faster	start-up	C	4	1	1	0.114	0.188	0.089	0.159	200	12	5	5	0.575	faster
+mkdir-startup	mkdir -p	/usr/bin/mkdir	coreutils 9.7-3	ARM64	0.381	0.349-0.408	0.313	0.291-0.339	faster		C	4	1	1	0.205	0.532	0.145	0.460	200	12	0	0	0.338	faster
+mktemp-startup	mktemp temp.XXXXXXXXXX	/usr/bin/mktemp	coreutils 9.7-3	ARM64	0.631	0.588-0.677	0.566	0.533-0.584	faster	start-up	C	4	1	1	0.181	0.295	0.132	0.239	200	12	16	16	0.582	faster
+date-startup	date +%s	/usr/bin/date	coreutils 9.7-3	ARM64	0.615	0.553-0.913	0.556	0.512-0.660	faster	start-up	C	4	1	1	0.249	0.381	0.176	0.300	200	12	11	11	0.598	faster
+uname-startup	uname -a	/usr/bin/uname	coreutils 9.7-3	ARM64	0.617	0.574-0.660	0.550	0.519-0.574	faster	start-up	C	4	1	1	0.221	0.360	0.156	0.286	200	12	97	97	0.586	faster
+env-startup	env -u _	/usr/bin/env	coreutils 9.7-3	ARM64	0.589	0.499-0.602	0.513	0.455-0.534	faster	start-up	C	4	1	1	0.207	0.357	0.144	0.286	115	12	45	45	0.583	faster
+id-startup	id	/usr/bin/id	coreutils 9.7-3	ARM64	0.402	0.373-0.436	0.349	0.326-0.370	faster		C	4	1	1	0.228	0.572	0.172	0.497	200	12	39	39	0.384	faster
+ls-startup	ls	/usr/bin/ls	coreutils 9.7-3	ARM64	0.433	0.356-0.537	0.375	0.346-0.414	faster	start-up	C	4	1	1	0.252	0.593	0.188	0.511	200	12	5	5	0.415	faster
+cat-startup	cat tiny	/usr/bin/cat	coreutils 9.7-3	ARM64	0.819	0.635-0.962	0.668	0.561-0.826	faster	start-up	C	4	1	1	0.389	0.413	0.212	0.310	198	12	10	10	0.631	faster
+wc-startup	wc tiny	/usr/bin/wc	coreutils 9.7-3	ARM64	0.641	0.588-0.860	0.587	0.537-0.744	faster	start-up	C	4	1	1	0.273	0.415	0.192	0.340	155	12	14	14	0.639	faster
+sort-startup	sort tiny	/usr/bin/sort	coreutils 9.7-3	ARM64	0.929	0.894-1.099	0.911	0.830-0.946	equal		C	4	1	1	0.390	0.425	0.291	0.341	164	12	10	10	0.826	faster
+sed-startup	sed p tiny	/usr/bin/sed	sed 4.9-2+deb13u1	ARM64	0.436	0.408-0.483	0.371	0.355-0.397	faster	start-up	C	4	1	1	0.237	0.542	0.173	0.469	181	12	20	20	0.395	faster
+awk-startup	awk 'BEGIN{print 42}'	/usr/bin/gawk	gawk 1:5.2.1-2+b2	ARM64	0.321	0.304-0.389	0.291	0.270-0.340	faster	start-up	C	4	1	1	0.275	0.854	0.220	0.780	160	12	3	3	0.318	faster
+ps-startup	ps -ef	/usr/bin/ps	procps 2:4.0.4-9	ARM64	0.403	0.335-0.489	0.365	0.319-0.433	faster	start-up	C	4	1	1	0.615	1.530	0.523	1.424	122	12	623	625	0.366	faster
+df-startup	df -P /dev/shm	/usr/bin/df	coreutils 9.7-3	ARM64	1.127	1.038-1.186	1.096	1.033-1.169	slower		C	4	1	1	0.533	0.478	0.433	0.396	135	12	124	124	1.104	equal
+mv-startup	mv	/usr/bin/mv	coreutils 9.7-3	ARM64	0.497	0.407-0.633	0.395	0.352-0.455	faster	start-up	C	4	1	1	0.470	0.925	0.272	0.662	108	12	0	0	0.409	faster
+bash-script	bash scripts/bash.sh	/usr/bin/bash	bash 5.2.37-2+b10	ARM64	0.422	0.407-0.442	0.419	0.407-0.442	faster		C.UTF-8	4	1	1	112.197	266.434	112.037	266.108	1	12	220	220	0.421	faster
+bash-posix-script	bash scripts/posix.sh	/usr/bin/bash	bash 5.2.37-2+b10	ARM64	0.296	0.285-0.303	0.294	0.285-0.303	faster		C.UTF-8	4	1	1	51.718	176.021	51.537	175.823	2	12	42067	42067	0.280	faster
+bash-starts-programs	bash scripts/forks.sh	/usr/bin/bash	bash 5.2.37-2+b10	ARM64	0.650	0.565-0.728	0.632	0.558-0.707	faster		C.UTF-8	4	1	1	145.832	235.821	160.660	256.850	1	12	410	410	0.615	faster
+psh-posix-script	psh scripts/posix.sh	/usr/bin/dash	dash 0.5.12-12	ARM64	0.410	0.399-0.414	0.406	0.397-0.413	faster		C.UTF-8	4	1	1	47.989	117.707	47.553	117.549	2	12	42067	42067	0.401	faster
+psh-starts-programs	psh scripts/forks.sh	/usr/bin/dash	dash 0.5.12-12	ARM64	0.921	0.697-1.005	0.913	0.813-0.980	equal		C.UTF-8	4	1	1	126.711	140.205	137.882	153.743	1	12	410	410	0.885	faster
+grep-src	grep -rn 'fn main' src	/usr/bin/grep	grep 3.11-4+b1	ARM64	2.679	2.520-2.715	2.688	2.533-2.723	slower		C	4	1	1	147.820	56.555	147.628	56.419	1	12	103589	103589	2.360	slower
+grep-src.utf8	grep -rn 'fn main' src	/usr/bin/grep	grep 3.11-4+b1	ARM64	2.712	2.612-2.876	2.718	2.616-2.903	slower		C.UTF-8	4	1	1	159.472	57.528	159.176	57.238	1	12	103589	103589	2.446	slower
+grep-src-fold.utf8	grep -rin error src	/usr/bin/grep	grep 3.11-4+b1	ARM64	1.678	1.548-1.854	1.720	1.570-1.819	slower		C.UTF-8	4	1	1	151.676	90.184	151.297	88.743	1	12	1471527	1471527	1.539	slower
+grep-usr.utf8	grep -rIl copyright /usr/share	/usr/bin/grep	grep 3.11-4+b1	ARM64	4.213	3.852-4.371	4.203	3.856-4.394	slower		C.UTF-8	4	1	1	254.246	60.629	253.919	59.909	1	12	33622	33622	4.150	slower
+grep-log.utf8	grep ' 404 ' biglog	/usr/bin/grep	grep 3.11-4+b1	ARM64	0.486	0.444-0.527	0.486	0.443-0.524	faster		C.UTF-8	4	1	1	31.035	65.348	30.913	64.900	2	12	14879583	14879583	0.481	faster
+grep-log-regex.utf8	grep -E 'client[0-9]+7 .*POST' biglog	/usr/bin/grep	grep 3.11-4+b1	ARM64	1.014	0.974-1.099	1.015	0.974-1.091	equal		C.UTF-8	4	1	1	72.327	71.341	72.246	71.215	1	12	2996516	2996516	1.006	equal
+find-usr	find /usr -name '*.so*'	/usr/bin/find	findutils 4.10.0-3	ARM64	1.052	1.006-1.120	1.050	1.025-1.092	slower		C	4	1	1	19.542	18.522	19.332	18.374	4	12	42443	42443	1.048	equal
+find-usr-size	find /usr -type f -size +100k	/usr/bin/find	findutils 4.10.0-3	ARM64	1.045	0.940-1.101	1.039	0.963-1.082	equal		C	4	1	1	34.559	33.162	34.000	32.982	2	12	25377	25377	0.991	equal
+sort-large	sort biglog	/usr/bin/sort	coreutils 9.7-3	ARM64	1.124	1.056-1.214	1.449	1.328-1.526	slower		C	4	4	4	239.917	219.156	536.401	368.097	1	12	59504325	59504325	1.067	slower
+sort-large.single	sort --parallel=1 biglog	/usr/bin/sort	coreutils 9.7-3	ARM64	1.569	1.534-1.631	1.569	1.533-1.631	slower		C	4	1	1	470.002	288.727	469.792	288.564	1	12	59504325	59504325	1.553	slower
+sort-large.utf8	sort biglog	/usr/bin/sort	coreutils 9.7-3	ARM64	0.750	0.722-0.770	0.841	0.818-0.866	faster		C.UTF-8	4	4	4	183.162	240.805	434.539	510.107	1	12	59504325	59504325	0.683	faster
+sort-large.utf8.single	sort --parallel=1 biglog	/usr/bin/sort	coreutils 9.7-3	ARM64	0.863	0.800-1.042	0.863	0.800-1.042	equal		C.UTF-8	4	1	1	444.563	514.438	444.332	514.309	1	12	59504325	59504325	0.839	equal
+sed-log	sed -n 's/.*"GET \([^ ]*\) .* 404 .*/\1/p' biglog	/usr/bin/sed	sed 4.9-2+deb13u1	ARM64	0.516	0.494-0.522	0.516	0.501-0.522	faster		C	4	1	1	226.380	442.174	226.271	442.044	1	12	1033768	1033768	0.505	faster
+sed-log.utf8	sed -n 's/.*"GET \([^ ]*\) .* 404 .*/\1/p' biglog	/usr/bin/sed	sed 4.9-2+deb13u1	ARM64	0.363	0.356-0.367	0.363	0.356-0.367	faster		C.UTF-8	4	1	1	222.839	617.338	222.657	617.159	1	12	1033768	1033768	0.363	faster
+sed-log-replace.utf8	sed s/client/host/ biglog	/usr/bin/sed	sed 4.9-2+deb13u1	ARM64	0.722	0.698-0.738	0.721	0.699-0.735	faster		C.UTF-8	4	1	1	69.150	99.289	68.570	98.433	1	12	58304325	58304325	0.666	faster
+gawk-log	gawk '$9 == 404 {n[$7]++} END {for (p in n) print n[p], p}' biglog	/usr/bin/gawk	gawk 1:5.2.1-2+b2	ARM64	0.672	0.638-0.715	0.670	0.637-0.715	faster		C	4	1	1	130.686	191.145	130.489	190.985	1	12	437585	437585	0.627	faster
+gawk-log.utf8	gawk '$9 == 404 {n[$7]++} END {for (p in n) print n[p], p}' biglog	/usr/bin/gawk	gawk 1:5.2.1-2+b2	ARM64	0.634	0.613-0.661	0.633	0.615-0.662	faster		C.UTF-8	4	1	1	114.149	178.505	113.730	178.309	1	12	437585	437585	0.629	faster
+gawk-log-match.utf8	gawk '/POST/ && $10 > 5000 {print $1, $10}' biglog	/usr/bin/gawk	gawk 1:5.2.1-2+b2	ARM64	0.697	0.650-0.745	0.697	0.650-0.745	faster		C.UTF-8	4	1	1	97.756	139.249	97.557	139.108	1	12	2702340	2702340	0.688	faster
+awk-sum.mawk	awk '{s+=$10} END {print s}' log	/usr/bin/mawk	mawk 1.3.4.20250131-1	ARM64	0.765	0.747-0.773	0.764	0.745-0.771	faster		C	4	1	1	16.723	21.908	16.568	21.760	4	12	10	10	0.745	faster
+awk-count.mawk	awk -F, '{a[$4]++} END {for (k in a) print k,a[k]}' csv	/usr/bin/mawk	mawk 1.3.4.20250131-1	ARM64	0.914	0.889-0.940	0.916	0.888-0.937	faster		C	4	1	1	24.556	26.720	24.405	26.568	3	12	44	44	0.877	faster
+awk-length.mawk	awk 'length > 80' source	/usr/bin/mawk	mawk 1.3.4.20250131-1	ARM64	2.100	2.000-2.324	2.108	2.063-2.185	slower		C	4	1	1	35.218	16.826	35.096	16.718	3	12	2738399	2738399	2.045	slower
+awk-fields.mawk	awk '{print $1, $7}' log	/usr/bin/mawk	mawk 1.3.4.20250131-1	ARM64	0.919	0.867-0.945	0.913	0.867-0.960	faster		C	4	1	1	22.708	25.740	22.382	25.045	3	12	3347995	3347995	0.881	faster
+awk-report.mawk	awk '{printf "%s %06d\n", $1, $10}' log	/usr/bin/mawk	mawk 1.3.4.20250131-1	ARM64	1.081	0.985-1.136	1.082	1.010-1.136	equal		C	4	1	1	34.850	33.156	34.610	32.788	2	12	2500000	2500000	1.072	equal
+awk-log.mawk	awk '$9 == 404 {n[$7]++} END {for (p in n) print n[p], p}' biglog	/usr/bin/mawk	mawk 1.3.4.20250131-1	ARM64	0.847	0.750-0.868	0.846	0.750-0.867	faster		C	4	1	1	123.191	151.294	123.035	151.150	1	12	437585	437585	0.768	faster
+tar-src-create	tar cf - src	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	1.163	1.142-1.227	1.164	1.144-1.228	slower		C	4	1	1	42.230	36.027	42.080	35.870	2	12	42362880	42362880	1.095	slower
+tar-src-compress	tar czf - src	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	0.563	0.538-0.579	0.543	0.532-0.562	faster		C	4	2	1	552.987	981.230	580.177	1054.981	1	12	10273191	10276461	0.558	faster
+tar-src-compress.single	tar czf - src	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	0.548	0.496-0.568	0.544	0.495-0.560	faster		C	1	2	1	428.877	802.838	427.337	802.620	1	12	10273191	10276461	0.496	faster
+tar-src-extract	tar xf src.tar	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	1.922	1.843-1.989	1.924	1.845-1.990	slower		C	4	1	1	72.388	37.933	72.291	37.855	1	12	0	0	1.807	slower
+tar-compress.single	tar czf - tree	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	0.505	0.486-0.525	0.504	0.486-0.525	equal	larger output	C	1	2	1	178.083	356.228	177.926	356.103	1	12	588069	552581	0.479	equal
+tar-decompress.single	tar xzf tree.tar.gz	/usr/bin/tar	tar 1.35+dfsg-3.1	ARM64	0.555	0.525-0.593	0.565	0.528-0.598	faster		C	1	2	1	156.277	280.273	156.141	277.775	1	12	0	0	0.540	faster
+ls-src-long.utf8	ls -lR src	/usr/bin/ls	coreutils 9.7-3	ARM64	1.287	1.156-1.325	1.270	1.153-1.348	slower		C.UTF-8	4	1	1	20.955	16.009	20.654	15.801	4	12	314318	314318	1.171	slower
+ls-usr-long.utf8	ls -lR /usr	/usr/bin/ls	coreutils 9.7-3	ARM64	1.089	1.050-1.138	1.091	1.019-1.139	slower		C.UTF-8	4	1	1	55.478	51.752	54.887	51.615	2	12	1033493	1033493	1.102	equal
+cp-src	cp -r src dst	/usr/bin/cp	coreutils 9.7-3	ARM64	1.607	1.207-1.857	1.608	1.268-1.857	slower		C	4	1	1	77.468	52.242	77.208	52.085	1	12	0	0	1.546	slower
+du-usr	du -sh /usr	/usr/bin/du	coreutils 9.7-3	ARM64	1.196	1.162-1.249	1.194	1.154-1.244	slower		C	4	1	1	36.729	30.625	36.098	30.505	2	12	10	10	1.152	slower
+du-src	du -sh src	/usr/bin/du	coreutils 9.7-3	ARM64	1.179	1.150-1.194	1.181	1.155-1.195	slower		C	4	1	1	9.667	8.250	9.552	8.134	7	12	8	8	1.177	slower
+curl-tls-large	curl -s --cacert ca.pem -o /tmp/out/curl https://localhost:4433/big	/usr/bin/curl	curl 8.14.1-2+deb13u7	ARM64	0.795	0.779-0.807	0.804	0.787-0.811	faster		C.UTF-8	4	1	1	44.186	55.401	43.680	54.274	2	12	67108864	67108864	0.767	faster
+curl-tls-small	curl -s --cacert ca.pem -o /tmp/out/curl https://localhost:4433/tiny	/usr/bin/curl	curl 8.14.1-2+deb13u7	ARM64	0.337	0.275-0.454	0.237	0.212-0.272	faster	start-up	C.UTF-8	4	1	1	3.292	9.573	2.012	8.447	24	12	10	10	0.249	faster
+zstd-3.tar	zstd -3 -c < tar	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	ARM64	1.180	1.124-1.215	1.108	1.061-1.145	slower		C	4	1	7	19.380	16.320	19.272	17.272	4	12	1058239	1051127	1.007	equal
+zstd-3.binary	zstd -3 -c < binary	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	ARM64	1.117	1.079-1.167	1.031	1.000-1.079	slower		C	4	1	7	17.295	15.639	17.204	16.730	4	12	1933625	1932893	1.135	equal
+zstd-3.random	zstd -3 -c < random	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	ARM64	1.163	1.121-1.254	0.813	0.777-0.880	slower		C	4	1	7	3.949	3.411	3.883	4.812	16	12	4194410	4194410	0.700	faster
+zstd-3.large	zstd -3 -c < biglog	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	ARM64	2.705	2.486-3.033	1.110	0.928-1.155	slower		C	4	2	7	253.520	95.813	264.907	252.577	1	12	8498756	8442189	2.359	slower
+zstd-3.large.single	zstd --single-thread -3 -c < biglog	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	ARM64	1.114	1.050-1.217	1.010	0.947-1.127	slower		C	4	1	3	240.792	215.397	240.534	235.661	1	12	8492428	8516697	1.076	slower
+zstd-19.tar	zstd -19 -c < tar	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	ARM64	1.003	0.858-1.029	1.001	0.857-1.039	equal		C	4	1	7	1049.752	1077.889	1049.511	1078.724	1	12	802008	800064	0.955	equal
+zstd-19.tar.single	zstd --single-thread -19 -c < tar	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	ARM64	0.975	0.896-1.004	0.973	0.894-1.002	equal		C	4	1	3	1333.842	1402.893	1333.606	1405.158	1	12	802008	800531	0.923	equal
+zstd-d.tar	zstd -d -c < tar packed by Debian's zstd -3 -c	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	ARM64	1.168	1.095-1.238	1.049	0.984-1.120	slower		C	4	2	3	5.526	4.633	6.357	5.915	12	12	4208640	4208640	1.107	slower
+zstd-d.binary	zstd -d -c < binary packed by Debian's zstd -3 -c	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	ARM64	1.159	1.121-1.186	1.026	0.992-1.051	slower		C	4	2	3	5.820	5.075	6.618	6.505	12	12	4194304	4194304	1.079	slower
+zstd-d.large	zstd -d -c < biglog packed by Debian's zstd -3 -c	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	ARM64	1.167	1.094-1.255	1.039	1.019-1.118	slower		C	4	2	3	58.476	50.145	70.861	67.254	2	12	59504325	59504325	1.077	slower
+xz-1.source	xz -1 -c < source	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.827	0.800-0.844	0.846	0.837-0.862	faster		C	4	5	5	218.490	261.976	627.471	734.611	1	12	3933328	3985296	0.799	faster
+xz-1-T1.source	xz -1 -T1 -c < source	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	ARM64	0.871	0.787-0.987	0.870	0.787-0.966	faster		C	4	1	1	708.011	808.986	692.227	808.880	1	12	3911000	3962540	0.777	faster
+diff-tree.utf8	diff -r tree tree.b	/usr/bin/diff	diffutils 1:3.10-4	ARM64	2.828	2.702-3.311	2.887	2.704-3.098	slower		C.UTF-8	4	1	1	234.989	78.324	227.000	77.367	1	12	32980	32980	2.756	slower
+diff-tree-brief	diff -rq tree tree.b	/usr/bin/diff	diffutils 1:3.10-4	ARM64	1.972	1.921-2.081	1.975	1.923-2.061	slower		C	4	1	1	139.011	69.445	138.179	69.265	1	12	15749	15749	1.930	slower
+gzip-1.tar	gzip -1 -c < tar	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.877	0.860-0.891	0.877	0.861-0.889	faster		C	4	1	1	61.555	69.759	61.355	69.528	1	12	1145121	1283104	0.874	faster
+gzip-1.random	gzip -1 -c < random	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	1.082	1.069-1.089	1.082	1.069-1.089	slower		C	4	1	1	160.113	148.179	159.782	147.986	1	12	4194647	4194962	1.076	slower
+gzip-6.binary	gzip -6 -c < binary	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.521	0.514-0.556	0.522	0.514-0.556	faster		C	4	1	1	160.440	305.461	159.747	305.198	1	12	1970333	1974440	0.517	faster
+gzip-9.tar	gzip -9 -c < tar	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.611	0.601-0.629	0.609	0.602-0.625	equal	larger output	C	4	1	1	360.211	589.802	358.640	588.846	1	12	1035733	1035130	0.611	equal
+gzip-9.random	gzip -9 -c < random	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	1.062	1.053-1.084	1.063	1.054-1.081	slower		C	4	1	1	169.462	159.404	169.268	159.088	1	12	4194647	4194962	1.062	slower
+gzip-d.binary	gzip -d -c < binary packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.394	0.383-0.399	0.391	0.386-0.397	faster		C	4	1	1	17.645	44.827	17.387	44.497	4	12	4194304	4194304	0.393	faster
+bzip2-9.tar	bzip2 -9 -c < tar	/usr/bin/bzip2	bzip2 1.0.8-6	x86-64	0.674	0.664-0.698	0.674	0.661-0.698	faster		C	4	1	1	240.464	353.766	239.430	353.302	1	12	764042	767056	0.655	faster
+bzip2-9.random	bzip2 -9 -c < random	/usr/bin/bzip2	bzip2 1.0.8-6	x86-64	0.641	0.635-0.652	0.643	0.632-0.651	faster		C	4	1	1	444.158	692.939	442.481	692.620	1	12	4207633	4213756	0.638	faster
+bzip2-d.binary	bzip2 -d -c < binary packed by Debian's bzip2 -9 -c	/usr/bin/bzip2	bzip2 1.0.8-6	x86-64	0.390	0.376-0.402	0.388	0.376-0.393	faster		C	4	1	1	85.570	218.982	84.912	218.458	1	12	4194304	4194304	0.381	faster
+xz-6-T1.tar	xz -6 -T1 -c < tar	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	1.097	1.089-1.129	1.097	1.087-1.125	slower		C	4	1	1	2198.732	2019.051	2197.888	2014.869	1	12	786524	786308	1.095	slower
+xz-6-T1.random	xz -6 -T1 -c < random	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	0.155	0.143-0.160	0.155	0.143-0.160	faster		C	4	1	1	188.249	1226.031	187.976	1225.500	1	12	4194560	4194576	0.152	faster
+xz-6-T0.binary	xz -6 -T0 -c < binary	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	1.008	0.967-1.021	1.009	0.974-1.019	equal		C	4	1	2	1789.602	1795.347	1782.658	1792.320	1	12	1590456	1588184	0.992	equal
+xz-d.tar	xz -d -c < tar packed by Debian's xz -6 -T1 -c	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	1.228	1.205-1.245	1.229	1.205-1.246	slower		C	4	1	1	54.359	44.094	54.086	43.892	2	12	4208640	4208640	1.226	slower
+xz-d.random	xz -d -c < random packed by Debian's xz -6 -T1 -c	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	1.374	1.318-1.409	1.348	1.309-1.409	slower		C	4	1	1	10.528	7.847	10.378	7.685	7	12	4194304	4194304	1.371	slower
+gzip-d.dna	gzip -d -c < dna packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.354	0.326-0.416	0.352	0.325-0.415	faster		C	4	1	1	18.024	48.251	17.843	47.997	4	12	6000000	6000000	0.331	faster
+grep-literal	grep -e unsafe < source	/usr/bin/grep	grep 3.11-4	x86-64	0.348	0.333-0.354	0.346	0.336-0.355	faster		C	4	1	1	7.298	20.990	7.193	20.688	8	12	8481	8481	0.318	faster
+grep-alternation	grep -E -e '(error|warning|panic)[:!]' < source	/usr/bin/grep	grep 3.11-4	x86-64	0.312	0.307-0.324	0.310	0.305-0.315	faster		C	4	1	1	13.966	44.750	13.802	44.501	4	12	23878	23878	0.297	faster
+grep-repeat	grep -E -e '[0-9]{4}' < source	/usr/bin/grep	grep 3.11-4	x86-64	0.370	0.357-0.400	0.367	0.354-0.397	faster		C	4	1	1	11.496	30.432	11.309	30.225	5	12	757389	757389	0.363	faster
+grep-invert	grep -v -e unsafe < source	/usr/bin/grep	grep 3.11-4	x86-64	0.318	0.307-0.326	0.315	0.305-0.323	faster		C	4	1	1	16.820	52.253	16.615	52.034	4	12	16768735	16768735	0.309	faster
+grep-backref	grep -e '\([a-z]\)\1\1' < source	/usr/bin/grep	grep 3.11-4	x86-64	0.585	0.581-0.589	0.585	0.582-0.587	faster		C	4	1	1	551.333	944.667	550.557	942.403	1	12	39691	39691	0.584	faster
+grep-tree	grep -r value tree	/usr/bin/grep	grep 3.11-4	x86-64	3.657	3.509-3.721	3.659	3.493-3.711	slower		C	4	1	1	1318.134	362.482	1311.948	360.421	1	12	117609362	117609362	3.655	slower
+grep-unicode	grep -i a < utf8	/usr/bin/grep	grep 3.11-4	x86-64	1.096	1.058-1.126	1.092	1.058-1.126	slower		C	4	1	1	9.730	9.031	9.650	8.952	7	12	2611561	2611561	1.088	slower
+cat-big	cat big	/usr/bin/cat	coreutils 9.7-3	x86-64	0.904	0.890-0.912	0.905	0.889-0.911	faster		C	4	1	1	40.278	44.600	40.088	44.406	2	12	67108864	67108864	0.900	faster
+cat-number	cat -n source	/usr/bin/cat	coreutils 9.7-3	x86-64	0.804	0.791-0.828	0.801	0.790-0.826	faster		C	4	1	1	31.281	39.095	30.968	38.827	2	12	19853877	19853877	0.793	faster
+ls-tree	ls -R tree	/usr/bin/ls	coreutils 9.7-3	x86-64	1.169	1.152-1.234	1.169	1.149-1.233	slower		C	4	1	1	18.925	15.725	18.781	15.613	3	12	117138	117138	1.138	slower
+ls-wide	ls -l wide	/usr/bin/ls	coreutils 9.7-3	x86-64	1.123	1.105-1.133	1.120	1.103-1.131	slower		C	4	1	1	123.960	111.682	123.623	111.424	1	12	920008	920008	1.113	slower
+ls-medium	ls -la medium	/usr/bin/ls	coreutils 9.7-3	x86-64	1.101	1.076-1.161	1.105	1.081-1.162	slower		C	4	1	1	13.097	12.009	12.981	11.868	5	12	100097	100097	1.094	slower
+cp-big	cp big dst	/usr/bin/cp	coreutils 9.7-3	x86-64	1.082	1.060-1.088	1.083	1.062-1.090	slower		C	4	1	1	42.734	39.719	42.452	39.440	1	12	0	0	1.076	slower
+cp-archive	cp -a tree dst	/usr/bin/cp	coreutils 9.7-3	x86-64	1.709	1.663-1.737	1.704	1.671-1.737	slower		C	4	1	1	616.136	363.420	614.303	362.347	1	12	0	0	1.701	slower
+rm-tree	rm -r tree	/usr/bin/rm	coreutils 9.7-3	x86-64	1.206	1.179-1.244	1.208	1.138-1.242	slower		C	4	1	1	100.559	83.487	93.589	79.229	1	12	0	0	1.201	slower
+mkdir-many	mkdir -p [the names in nested]	/usr/bin/mkdir	coreutils 9.7-3	x86-64	0.981	0.975-1.050	0.970	0.956-1.025	equal		C	4	1	1	115.349	114.293	111.955	113.249	1	12	0	0	0.964	equal
+find-name	find tree -name '*.rs'	/usr/bin/find	findutils 4.10.0-3	x86-64	1.112	1.092-1.141	1.111	1.091-1.141	slower		C	4	1	1	27.636	24.631	27.453	24.502	3	12	285782	285782	1.100	slower
+find-wide	find wide -print0	/usr/bin/find	findutils 4.10.0-3	x86-64	0.867	0.801-0.905	0.867	0.799-0.903	faster		C	4	1	1	10.996	12.701	10.870	12.554	6	12	260005	260005	0.836	faster
+xargs-batch	xargs -0 /usr/bin/wc -c < paths	/usr/bin/xargs	findutils 4.10.0-3	x86-64	0.995	0.975-1.032	0.987	0.969-1.026	equal		C	4	1	1	104.881	105.564	105.272	106.793	1	12	375010	375010	0.985	equal
+sed-select	sed -n /re/p < source	/usr/bin/sed	sed 4.9-2+deb13u1	x86-64	0.771	0.758-0.780	0.771	0.759-0.777	faster		C	4	1	1	65.842	85.404	65.646	85.185	1	12	3742814	3742814	0.758	faster
+sed-step	sed '1~3d' < source	/usr/bin/sed	sed 4.9-2+deb13u1	x86-64	1.120	1.101-1.153	1.121	1.101-1.152	slower		C	4	1	1	65.718	58.619	65.488	58.412	1	12	11163963	11163963	1.112	slower
+awk-sum	awk '{s+=$10} END {print s}' log	/usr/bin/gawk	gawk 1:5.2.1-2+b1	x86-64	0.611	0.594-0.620	0.611	0.593-0.620	faster		C	4	1	1	44.855	73.316	44.634	72.968	2	12	10	10	0.610	faster
+awk-length	awk 'length > 80' source	/usr/bin/gawk	gawk 1:5.2.1-2+b1	x86-64	0.946	0.937-0.956	0.946	0.936-0.954	faster	start-up	C	4	1	1	94.851	99.666	94.580	99.439	1	12	2738399	2738399	0.940	faster
+awk-report	awk '{printf "%s %06d\n", $1, $10}' log	/usr/bin/gawk	gawk 1:5.2.1-2+b1	x86-64	0.705	0.691-0.715	0.705	0.692-0.712	faster		C	4	1	1	110.215	155.619	109.831	155.132	1	12	2500000	2500000	0.701	faster
+sort-words.single	sort --parallel=1 words	/usr/bin/sort	coreutils 9.7-3	x86-64	0.784	0.755-0.802	0.786	0.758-0.802	faster		C	4	1	1	125.235	159.471	125.042	159.110	1	12	2994788	2994788	0.783	faster
+sort-words.utf8.single	sort --parallel=1 words	/usr/bin/sort	coreutils 9.7-3	x86-64	0.481	0.472-0.486	0.480	0.475-0.487	faster		C.UTF-8	4	1	1	122.975	256.777	122.545	256.017	1	12	2994788	2994788	0.476	faster
+sort-numeric.single	sort --parallel=1 -n nums	/usr/bin/sort	coreutils 9.7-3	x86-64	0.307	0.298-0.313	0.307	0.298-0.311	faster		C	4	1	1	103.604	339.700	103.294	338.804	1	12	3354877	3354877	0.301	faster
+sort-numeric.utf8.single	sort --parallel=1 -n nums	/usr/bin/sort	coreutils 9.7-3	x86-64	0.302	0.300-0.309	0.302	0.299-0.309	faster		C.UTF-8	4	1	1	100.810	333.704	100.578	333.388	1	12	3354877	3354877	0.302	faster
+sort-fields.single	sort --parallel=1 -t, -k3,3 -k1,1n csv	/usr/bin/sort	coreutils 9.7-3	x86-64	2.590	2.487-2.675	2.591	2.486-2.662	slower		C	4	1	1	536.046	211.078	535.701	210.816	1	12	12333339	12333339	2.507	slower
+sort-fields.utf8.single	sort --parallel=1 -t, -k3,3 -k1,1n csv	/usr/bin/sort	coreutils 9.7-3	x86-64	1.717	1.667-1.736	1.720	1.662-1.790	slower		C.UTF-8	4	1	1	543.100	316.654	542.788	315.466	1	12	12333339	12333339	1.714	slower
+sort-unique.single	sort --parallel=1 -u words	/usr/bin/sort	coreutils 9.7-3	x86-64	0.735	0.694-0.747	0.734	0.694-0.747	faster		C	4	1	1	117.199	165.269	116.819	165.079	1	12	386417	386417	0.727	faster
+sort-unique.utf8.single	sort --parallel=1 -u words	/usr/bin/sort	coreutils 9.7-3	x86-64	0.444	0.435-0.453	0.443	0.435-0.452	faster		C.UTF-8	4	1	1	116.654	261.845	116.347	260.996	1	12	386417	386417	0.440	faster
+uniq-duplicates	uniq -d words.sorted	/usr/bin/uniq	coreutils 9.7-3	x86-64	0.915	0.908-0.943	0.915	0.909-0.940	faster		C	4	1	1	13.620	15.087	13.532	14.965	5	12	254083	254083	0.905	faster
+wc-lines	wc -l log	/usr/bin/wc	coreutils 9.7-3	x86-64	0.907	0.897-0.928	0.905	0.896-0.926	faster	start-up	C	4	1	1	2.587	2.860	2.530	2.803	18	12	11	11	0.882	faster
+wc-chars.utf8	wc -m utf8	/usr/bin/wc	coreutils 9.7-3	x86-64	0.759	0.749-0.773	0.759	0.753-0.773	faster		C.UTF-8	4	1	1	50.156	65.802	49.764	65.501	2	12	13	13	0.754	faster
+head-lines	head -n 1000000 log	/usr/bin/head	coreutils 9.7-3	x86-64	0.489	0.481-0.511	0.488	0.481-0.509	faster		C	4	1	1	9.512	19.284	9.348	19.073	6	12	12396418	12396418	0.488	faster
+tail-lines	tail -n 100 log	/usr/bin/tail	coreutils 9.7-3	x86-64	0.652	0.642-0.658	0.619	0.610-0.627	faster	start-up	C	4	1	1	0.427	0.661	0.373	0.607	121	12	9914	9914	0.646	faster
+tail-bytes	tail -c 1M big	/usr/bin/tail	coreutils 9.7-3	x86-64	0.670	0.648-0.673	0.658	0.642-0.662	faster		C	4	1	1	1.030	1.552	0.975	1.482	52	12	1048576	1048576	0.665	faster
+cut-csv.utf8	cut -d, -f2,5 csv	/usr/bin/cut	coreutils 9.7-3	x86-64	0.780	0.766-0.786	0.779	0.755-0.785	faster		C.UTF-8	4	1	1	38.995	50.411	38.819	50.216	2	12	3944580	3944580	0.767	faster
+cut-chars.utf8	cut -c1-20 log	/usr/bin/cut	coreutils 9.7-3	x86-64	0.394	0.383-0.436	0.391	0.382-0.433	faster		C.UTF-8	4	1	1	16.331	40.968	16.152	40.816	4	12	2625000	2625000	0.388	faster
+cut-field.utf8	cut -f1 '-d ' log	/usr/bin/cut	coreutils 9.7-3	x86-64	0.444	0.439-0.465	0.442	0.437-0.463	faster		C.UTF-8	4	1	1	17.557	39.558	17.375	39.346	3	12	1625000	1625000	0.437	faster
+tr-upper.utf8	tr a-z A-Z < source	/usr/bin/tr	coreutils 9.7-3	x86-64	0.746	0.735-0.753	0.744	0.735-0.753	faster		C.UTF-8	4	1	1	19.643	26.568	19.465	26.359	3	12	16777216	16777216	0.741	faster
+tr-delete.utf8	tr -d '\r' < source	/usr/bin/tr	coreutils 9.7-3	x86-64	1.743	1.711-1.772	1.749	1.709-1.779	slower		C.UTF-8	4	1	1	59.249	33.641	59.051	33.414	2	12	16777216	16777216	1.677	slower
+tr-squeeze.utf8	tr -s ' ' < source	/usr/bin/tr	coreutils 9.7-3	x86-64	0.599	0.583-0.621	0.598	0.583-0.620	faster		C.UTF-8	4	1	1	38.016	63.088	37.798	62.828	2	12	13593278	13593278	0.591	faster
+tr-alnum.utf8	tr -cd '[:alnum:]\n' < source	/usr/bin/tr	coreutils 9.7-3	x86-64	0.299	0.294-0.303	0.297	0.292-0.302	faster		C.UTF-8	4	1	1	22.352	75.024	22.157	74.805	3	12	8851169	8851169	0.297	faster
+diff-pair	diff source pair	/usr/bin/diff	diffutils 1:3.10-4	x86-64	1.538	1.493-1.625	1.534	1.488-1.612	slower		C	4	1	1	280.872	181.907	279.647	181.622	1	12	444182	444182	1.488	slower
+diff-tree	diff -r tree tree.b	/usr/bin/diff	diffutils 1:3.10-4	x86-64					failed	the outputs differ	C	4												failed
+sha256sum-many	sha256sum [the names in paths]	/usr/bin/sha256sum	coreutils 9.7-3	x86-64	1.007	0.998-1.012	1.009	0.998-1.011	equal		C	4	1	1	360.006	359.095	358.626	357.632	1	12	945782	945782	1.001	equal
+tar-create	tar cf - tree	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	1.191	1.167-1.217	1.193	1.168-1.218	slower		C	4	1	1	234.870	198.092	234.622	197.665	1	12	74434560	74434560	1.189	slower
+tar-extract	tar xf tree.tar	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	1.801	1.740-1.872	1.800	1.732-1.863	slower		C	4	1	1	407.371	225.830	405.317	225.648	1	12	0	0	1.785	slower
+tar-list	tar tf tree.tar	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	1.519	1.488-1.552	1.520	1.490-1.533	slower		C	4	1	1	58.209	38.499	57.737	38.292	2	12	311810	311810	1.506	slower
+du-all	du -ah tree	/usr/bin/du	coreutils 9.7-3	x86-64	0.890	0.878-0.916	0.889	0.872-0.900	faster		C	4	1	1	56.566	64.084	56.253	63.749	2	12	364051	364051	0.883	faster
+cmp-last	cmp big big.copy	/usr/bin/cmp	diffutils 1:3.10-4	x86-64	0.648	0.630-0.666	0.646	0.630-0.664	faster		C	4	1	1	35.680	55.026	35.443	54.786	2	12	48	48	0.634	faster
+md5sum-big	md5sum big	/usr/bin/md5sum	coreutils 9.7-3	x86-64	0.977	0.959-0.997	0.976	0.960-0.997	equal		C	4	1	1	138.085	141.151	137.541	140.383	1	12	38	38	0.967	equal
+stat-default	stat [the names in first]	/usr/bin/stat	coreutils 9.7-3	x86-64	1.149	1.125-1.183	1.150	1.125-1.183	slower		C	4	1	1	78.152	68.926	77.627	68.393	1	12	790272	790272	1.136	slower
+touch-update	touch -t 202001010000 [the names in paths]	/usr/bin/touch	coreutils 9.7-3	x86-64	0.544	0.527-0.559	0.531	0.515-0.548	faster		C	4	1	1	28.678	52.307	27.180	50.867	1	12	0	0	0.544	faster
+ln-many	ln -s -t dst [the names in paths]	/usr/bin/ln	coreutils 9.7-3	x86-64	1.131	1.124-1.157	1.134	1.125-1.159	slower		C	4	1	1	58.588	51.874	57.253	50.361	1	12	0	0	1.131	slower
+seq-decimal	seq -f %.3f 0 0.001 1000	/usr/bin/seq	coreutils 9.7-3	x86-64	1.503	1.492-1.512	1.504	1.493-1.509	slower		C	4	1	1	830.871	551.689	829.773	550.679	1	12	7890009	7890009	1.499	slower
+date-many	date -f dates	/usr/bin/date	coreutils 9.7-3	x86-64	2.440	2.418-2.463	2.443	2.413-2.467	slower		C	4	1	1	245.926	101.173	245.696	100.845	1	12	1450000	1450000	2.438	slower
+paste-serial	paste -sd, nums	/usr/bin/paste	coreutils 9.7-3	x86-64	1.259	1.218-1.273	1.261	1.224-1.273	slower		C	4	1	1	18.144	14.320	18.004	14.221	4	12	3354877	3354877	1.249	slower
+base64-encode	base64 raw	/usr/bin/base64	coreutils 9.7-3	x86-64	0.944	0.914-0.952	0.943	0.914-0.952	faster		C	4	1	1	40.316	42.801	40.056	42.587	2	12	22663962	22663962	0.938	faster
+od-hex	od -An -tx1 -v random	/usr/bin/od	coreutils 9.7-3	x86-64	0.318	0.313-0.320	0.318	0.316-0.320	faster		C	4	1	1	287.337	903.826	286.626	901.909	1	12	12845056	12845056	0.316	faster
+dirname-startup	dirname dir/file	/usr/bin/dirname	coreutils 9.7-3	x86-64	0.545	0.528-0.554	0.498	0.488-0.503	faster	start-up	C	4	1	1	0.329	0.606	0.273	0.551	136	12	4	4	0.532	faster
+echo-startup	echo hello	/usr/bin/echo	coreutils 9.7-3	x86-64	0.548	0.536-0.559	0.503	0.496-0.516	faster	start-up	C	4	1	1	0.327	0.600	0.274	0.545	152	12	6	6	0.545	faster
+mkdir-startup	mkdir -p	/usr/bin/mkdir	coreutils 9.7-3	x86-64	0.374	0.369-0.379	0.335	0.331-0.339	faster	start-up	C	4	1	1	0.313	0.835	0.261	0.779	162	12	0	0	0.373	faster
+date-startup	date +%s	/usr/bin/date	coreutils 9.7-3	x86-64	0.579	0.573-0.584	0.541	0.535-0.547	faster	start-up	C	4	1	1	0.378	0.653	0.325	0.600	133	12	11	11	0.577	faster
+env-startup	env -u _	/usr/bin/env	coreutils 9.7-3	x86-64	0.575	0.561-0.579	0.535	0.521-0.540	faster	start-up	C	4	1	1	0.354	0.619	0.302	0.562	146	12	45	45	0.573	faster
+ls-startup	ls	/usr/bin/ls	coreutils 9.7-3	x86-64	0.458	0.443-0.466	0.429	0.420-0.434	faster	start-up	C	4	1	1	0.450	0.975	0.395	0.919	115	12	5	5	0.458	faster
+wc-startup	wc tiny	/usr/bin/wc	coreutils 9.7-3	x86-64	0.483	0.479-0.484	0.447	0.443-0.449	faster		C	4	1	1	0.378	0.785	0.327	0.733	137	12	14	14	0.480	faster
+sed-startup	sed p tiny	/usr/bin/sed	sed 4.9-2+deb13u1	x86-64	0.435	0.432-0.438	0.404	0.400-0.406	faster	start-up	C	4	1	1	0.419	0.962	0.366	0.903	126	12	20	20	0.431	faster
+ps-startup	ps -ef	/usr/bin/ps	procps 2:4.0.4-9	x86-64	0.406	0.398-0.419	0.396	0.387-0.408	faster		C	4	1	1	1.440	3.570	1.379	3.493	39	12	585	587	0.404	faster
+mv-startup	mv	/usr/bin/mv	coreutils 9.7-3	x86-64	0.424	0.414-0.427	0.394	0.387-0.398	faster	start-up	C	4	1	1	0.429	1.012	0.377	0.958	118	12	0	0	0.419	faster
+bash-posix-script	bash scripts/posix.sh	/usr/bin/bash	bash 5.2.37-2+b10	x86-64	0.392	0.390-0.401	0.392	0.389-0.401	faster		C.UTF-8	4	1	1	169.153	432.045	168.766	430.999	1	12	42067	42067	0.383	faster
+psh-posix-script	psh scripts/posix.sh	/usr/bin/dash	dash 0.5.12-12	x86-64	0.422	0.418-0.429	0.421	0.419-0.424	faster		C.UTF-8	4	1	1	162.728	386.928	162.359	386.144	1	12	42067	42067	0.421	faster
+grep-src	grep -rn 'fn main' src	/usr/bin/grep	grep 3.11-4	x86-64	3.402	3.187-3.587	3.395	3.194-3.572	slower		C	4	1	1	388.690	111.255	386.315	110.927	1	12	103589	103589	3.325	slower
+grep-src-fold.utf8	grep -rin error src	/usr/bin/grep	grep 3.11-4	x86-64	2.271	2.255-2.358	2.260	2.241-2.345	slower		C.UTF-8	4	1	1	378.882	166.799	376.555	166.590	1	12	1471527	1471527	2.252	slower
+grep-log.utf8	grep ' 404 ' biglog	/usr/bin/grep	grep 3.11-4	x86-64	0.572	0.569-0.576	0.572	0.568-0.574	faster		C.UTF-8	4	1	1	65.092	113.775	64.781	113.440	1	12	14879583	14879583	0.570	faster
+diff-tree.utf8	diff -r tree tree.b	/usr/bin/diff	diffutils 1:3.10-4	x86-64					failed	the outputs differ	C.UTF-8	4												failed
+find-usr-size	find /usr -type f -size +100k	/usr/bin/find	findutils 4.10.0-3	x86-64	1.051	1.042-1.069	1.049	1.032-1.066	slower		C	4	1	1	73.338	69.919	72.861	69.645	1	12	18155	18155	1.039	equal
+sort-large.single	sort --parallel=1 biglog	/usr/bin/sort	coreutils 9.7-3	x86-64	1.376	1.315-1.422	1.376	1.319-1.418	slower		C	4	1	1	707.365	507.257	702.217	499.044	1	12	59504325	59504325	1.365	slower
+sort-large.utf8.single	sort --parallel=1 biglog	/usr/bin/sort	coreutils 9.7-3	x86-64	0.826	0.798-0.845	0.823	0.797-0.845	faster		C.UTF-8	4	1	1	629.590	778.258	629.169	777.861	1	12	59504325	59504325	0.811	faster
+sed-log.utf8	sed -n 's/.*"GET \([^ ]*\) .* 404 .*/\1/p' biglog	/usr/bin/sed	sed 4.9-2+deb13u1	x86-64	0.405	0.401-0.413	0.405	0.401-0.413	faster		C.UTF-8	4	1	1	650.159	1602.172	649.614	1597.922	1	12	1033768	1033768	0.403	faster
+gawk-log	gawk '$9 == 404 {n[$7]++} END {for (p in n) print n[p], p}' biglog	/usr/bin/gawk	gawk 1:5.2.1-2+b1	x86-64	0.641	0.623-0.648	0.641	0.624-0.647	faster		C	4	1	1	254.702	397.887	254.275	397.189	1	12	437585	437585	0.640	faster
+gawk-log-match.utf8	gawk '/POST/ && $10 > 5000 {print $1, $10}' biglog	/usr/bin/gawk	gawk 1:5.2.1-2+b1	x86-64	0.743	0.732-0.776	0.735	0.732-0.747	faster		C.UTF-8	4	1	1	253.728	339.275	250.233	338.751	1	12	2702340	2702340	0.733	faster
+awk-count.mawk	awk -F, '{a[$4]++} END {for (k in a) print k,a[k]}' csv	/usr/bin/mawk	mawk 1.3.4.20250131-1	x86-64	1.009	0.980-1.037	1.010	0.982-1.036	equal		C	4	1	1	70.159	70.241	69.948	69.924	1	12	44	44	0.989	equal
+awk-fields.mawk	awk '{print $1, $7}' log	/usr/bin/mawk	mawk 1.3.4.20250131-1	x86-64	1.251	1.228-1.255	1.250	1.229-1.255	slower		C	4	1	1	69.442	56.183	69.042	55.923	1	12	3347995	3347995	1.241	slower
+awk-log.mawk	awk '$9 == 404 {n[$7]++} END {for (p in n) print n[p], p}' biglog	/usr/bin/mawk	mawk 1.3.4.20250131-1	x86-64	0.916	0.891-0.940	0.914	0.894-0.940	faster		C	4	1	1	270.941	295.944	270.721	295.393	1	12	437585	437585	0.912	faster
+tar-src-compress	tar czf - src	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	0.646	0.640-0.653	0.689	0.682-0.700	faster		C	4	2	1	1115.653	1725.548	1318.964	1907.673	1	12	10273191	10276461	0.637	faster
+tar-src-extract	tar xf src.tar	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	1.956	1.931-2.018	1.949	1.913-2.023	slower		C	4	1	1	226.647	115.382	224.344	114.575	1	12	0	0	1.925	slower
+tar-decompress.single	tar xzf tree.tar.gz	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	0.903	0.886-0.950	0.902	0.885-0.950	faster		C	1	2	1	495.035	545.107	493.055	544.825	1	12	0	0	0.901	faster
+ls-usr-long.utf8	ls -lR /usr	/usr/bin/ls	coreutils 9.7-3	x86-64	1.192	1.153-1.207	1.193	1.151-1.204	slower		C.UTF-8	4	1	1	140.086	120.420	139.671	120.232	1	12	689922	689922	1.190	slower
+du-usr	du -sh /usr	/usr/bin/du	coreutils 9.7-3	x86-64	1.212	1.144-1.339	1.222	1.174-1.286	slower		C	4	1	1	85.567	68.583	84.124	67.802	1	12	10	10	1.194	slower
+curl-tls-large	curl -s --cacert ca.pem -o /tmp/out/curl https://localhost:4433/big	/usr/bin/curl	curl 8.14.1-2+deb13u7	x86-64	0.823	0.813-0.841	0.819	0.808-0.837	faster		C.UTF-8	4	2	1	105.345	128.129	104.391	127.498	1	12	67108864	67108864	0.792	faster
+zstd-3.tar	zstd -3 -c < tar	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	x86-64	1.190	1.149-1.402	1.114	1.074-1.317	slower		C	4	1	7	52.345	43.845	52.153	46.562	2	12	1058239	1051127	1.150	slower
+zstd-3.random	zstd -3 -c < random	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	x86-64	0.813	0.784-0.825	0.602	0.584-0.611	faster		C	4	1	7	10.216	12.675	10.114	16.863	6	12	4194410	4194410	0.801	faster
+zstd-3.large.single	zstd --single-thread -3 -c < biglog	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	x86-64	1.131	1.101-1.163	1.010	0.985-1.039	slower		C	4	1	3	346.238	309.523	345.260	346.753	1	12	8492428	8516697	1.115	slower
+zstd-19.tar.single	zstd --single-thread -19 -c < tar	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	x86-64	0.906	0.878-0.935	0.904	0.873-0.929	equal	larger output	C	4	1	3	2165.293	2373.414	2161.289	2373.013	1	12	802008	800531	0.904	equal
+zstd-d.binary	zstd -d -c < binary packed by Debian's zstd -3 -c	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	x86-64	1.116	1.088-1.160	1.005	0.983-1.050	slower		C	4	2	3	15.429	13.959	17.119	17.086	4	12	4194304	4194304	1.102	slower
+xz-1.source	xz -1 -c < source	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	0.891	0.854-0.901	0.891	0.873-0.915	faster		C	4	5	5	438.192	493.595	1228.930	1379.005	1	12	3933328	3985296	0.891	faster
+gzip-1.binary	gzip -1 -c < binary	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.924	0.898-1.030	0.924	0.898-1.027	equal		C	4	1	1	117.595	126.904	117.352	126.673	1	12	2041592	2125276	0.908	faster
+gzip-6.tar	gzip -6 -c < tar	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.659	0.647-0.665	0.659	0.646-0.664	faster		C	4	1	1	113.331	172.746	113.028	172.353	1	12	1044271	1044730	0.651	faster
+gzip-6.random	gzip -6 -c < random	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	1.065	1.006-1.120	1.065	1.053-1.071	slower		C	4	1	1	169.455	159.478	169.118	159.095	1	12	4194647	4194962	1.053	slower
+gzip-9.binary	gzip -9 -c < binary	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.418	0.412-0.421	0.417	0.416-0.420	faster		C	4	1	1	241.527	579.278	237.905	568.833	1	12	1967762	1969004	0.409	faster
+gzip-d.tar	gzip -d -c < tar packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.320	0.317-0.333	0.317	0.315-0.331	faster		C	4	1	1	10.614	33.197	10.457	32.985	6	12	4208640	4208640	0.319	faster
+gzip-d.random	gzip -d -c < random packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.130	0.124-0.136	0.128	0.123-0.134	faster		C	4	1	1	3.904	29.842	3.787	29.444	14	12	4194304	4194304	0.128	faster
+bzip2-9.binary	bzip2 -9 -c < binary	/usr/bin/bzip2	bzip2 1.0.8-6	x86-64	0.659	0.650-0.673	0.657	0.651-0.674	faster		C	4	1	1	273.871	412.716	272.053	412.479	1	12	1793546	1796531	0.645	faster
+bzip2-d.tar	bzip2 -d -c < tar packed by Debian's bzip2 -9 -c	/usr/bin/bzip2	bzip2 1.0.8-6	x86-64	0.413	0.409-0.418	0.412	0.408-0.416	faster		C	4	1	1	58.470	141.879	58.222	141.662	1	12	4208640	4208640	0.405	faster
+bzip2-d.random	bzip2 -d -c < random packed by Debian's bzip2 -9 -c	/usr/bin/bzip2	bzip2 1.0.8-6	x86-64	0.462	0.443-0.485	0.464	0.453-0.479	faster		C	4	1	1	147.152	316.034	144.402	309.148	1	12	4194304	4194304	0.458	faster
+xz-6-T1.binary	xz -6 -T1 -c < binary	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	1.024	0.980-1.080	1.024	0.980-1.059	equal		C	4	1	1	1787.926	1732.955	1771.894	1728.210	1	12	1590448	1588176	1.023	equal
+xz-6-T0.tar	xz -6 -T0 -c < tar	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	1.100	1.075-1.122	1.097	1.074-1.116	slower		C	4	1	2	2245.400	2045.803	2240.876	2049.957	1	12	786532	786316	1.089	slower
+xz-6-T0.random	xz -6 -T0 -c < random	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	0.158	0.145-0.163	0.158	0.145-0.164	faster		C	4	1	2	206.882	1315.936	206.407	1313.095	1	12	4194568	4194584	0.153	faster
+xz-d.binary	xz -d -c < binary packed by Debian's xz -6 -T1 -c	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	1.215	1.210-1.236	1.215	1.210-1.238	slower		C	4	1	1	108.138	89.091	107.735	88.750	1	12	4194304	4194304	1.192	slower
+gzip-d.hex	gzip -d -c < hex packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.346	0.343-0.361	0.344	0.342-0.359	faster		C	4	1	1	25.111	72.246	24.902	71.969	3	12	6000000	6000000	0.346	faster
+gzip-d.decimal	gzip -d -c < decimal packed by Debian's gzip -6 -c	/usr/bin/gzip	gzip 1.13-1+deb13u1	x86-64	0.384	0.373-0.386	0.383	0.372-0.386	faster		C	4	1	1	23.195	61.049	23.051	60.809	3	12	6000000	6000000	0.372	faster
+grep-fold	grep -i -e unsafe < source	/usr/bin/grep	grep 3.11-4	x86-64	0.303	0.295-0.315	0.300	0.292-0.313	faster		C	4	1	1	7.056	23.149	6.960	23.008	9	12	8906	8906	0.294	faster
+grep-class	grep -E -e 'fn [a-z_]+\(&mut self' < source	/usr/bin/grep	grep 3.11-4	x86-64	0.749	0.728-0.789	0.747	0.726-0.789	faster		C	4	1	1	14.252	18.834	14.086	18.704	5	12	262740	262740	0.655	faster
+grep-word	grep -w -e unsafe < source	/usr/bin/grep	grep 3.11-4	x86-64	0.311	0.299-0.319	0.309	0.297-0.315	faster		C	4	1	1	6.326	20.369	6.230	20.245	9	12	1415	1415	0.308	faster
+grep-count	grep -c -e unsafe < source	/usr/bin/grep	grep 3.11-4	x86-64	0.321	0.311-0.333	0.319	0.314-0.330	faster		C	4	1	1	6.702	20.698	6.578	20.467	9	12	4	4	0.312	faster
+grep-fold.utf8	grep -i -e unsafe < source	/usr/bin/grep	grep 3.11-4	x86-64	0.339	0.327-0.353	0.337	0.323-0.350	faster		C.UTF-8	4	1	1	10.250	29.701	10.132	29.533	6	12	8906	8906	0.331	faster
+grep-patterns	grep -F -f patterns source	/usr/bin/grep	grep 3.11-4	x86-64	0.419	0.416-0.429	0.418	0.414-0.429	faster		C	4	1	1	82.896	197.377	82.564	196.862	1	12	7202490	7202490	0.414	faster
+grep-unicode.utf8	grep -i a < utf8	/usr/bin/grep	grep 3.11-4	x86-64	0.456	0.418-0.471	0.454	0.416-0.471	faster		C.UTF-8	4	1	1	22.953	50.110	22.796	49.819	3	12	2611561	2611561	0.455	faster
+cat-many	cat [the names in largest]	/usr/bin/cat	coreutils 9.7-3	x86-64	0.614	0.600-0.623	0.618	0.604-0.628	faster		C	4	1	1	43.432	70.829	43.056	69.780	2	12	39377230	39377230	0.604	faster
+cat-visible	cat -A source	/usr/bin/cat	coreutils 9.7-3	x86-64	0.836	0.826-0.844	0.835	0.826-0.844	faster		C	4	1	1	26.333	31.348	26.117	31.136	3	12	17225411	17225411	0.835	faster
+ls-tree.utf8	ls -R tree	/usr/bin/ls	coreutils 9.7-3	x86-64	1.160	1.119-1.201	1.158	1.119-1.197	slower		C.UTF-8	4	1	1	19.471	17.062	19.297	16.931	4	12	117138	117138	1.132	slower
+ls-wide.utf8	ls -l wide	/usr/bin/ls	coreutils 9.7-3	x86-64	1.119	1.104-1.137	1.119	1.104-1.135	slower		C.UTF-8	4	1	1	123.952	111.189	123.689	110.897	1	12	920008	920008	1.114	slower
+ls-medium.utf8	ls -la medium	/usr/bin/ls	coreutils 9.7-3	x86-64	1.065	1.043-1.080	1.064	1.043-1.081	slower		C.UTF-8	4	1	1	12.794	12.008	12.684	11.864	5	12	100097	100097	1.062	slower
+cp-tree	cp -r tree dst	/usr/bin/cp	coreutils 9.7-3	x86-64	1.541	1.501-1.572	1.541	1.498-1.561	slower		C	4	1	1	444.504	288.346	443.059	287.464	1	12	0	0	1.536	slower
+mv-cross	mv tree /tmp/other/dst	/usr/bin/mv	coreutils 9.7-3	x86-64	1.094	1.071-1.118	1.098	1.073-1.125	slower		C	4	1	1	796.777	728.372	780.450	715.053	1	12	0	0	1.085	slower
+rm-wide	rm -r wide	/usr/bin/rm	coreutils 9.7-3	x86-64	1.042	1.011-1.056	1.026	1.001-1.053	equal		C	4	1	1	109.953	108.107	108.936	106.963	1	12	0	0	1.026	equal
+find-all	find tree	/usr/bin/find	findutils 4.10.0-3	x86-64	1.045	1.008-1.083	1.045	1.007-1.080	equal		C	4	1	1	29.908	28.353	29.650	28.148	3	12	310617	310617	1.034	equal
+find-newer	find tree -type f -size +8k -newer REF	/usr/bin/find	findutils 4.10.0-3	x86-64	1.049	1.030-1.067	1.049	1.027-1.064	equal		C	4	1	1	53.106	50.343	52.852	50.123	2	12	53855	53855	1.036	equal
+xargs-fork	xargs -0 -n 1 /bin/echo < fork	/usr/bin/xargs	findutils 4.10.0-3	x86-64	0.903	0.886-0.921	0.913	0.887-0.923	faster		C	4	1	1	329.687	362.161	341.835	377.098	1	12	13572	13572	0.899	faster
+sed-replace	sed s/a/b/g < source	/usr/bin/sed	sed 4.9-2+deb13u1	x86-64	0.789	0.715-0.801	0.789	0.715-0.797	faster		C	4	1	1	170.364	217.664	170.019	216.819	1	12	16777216	16777216	0.787	faster
+sed-swap	sed -E 's/^([^ ]+) (.*)$/\2 \1/' < log	/usr/bin/sed	sed 4.9-2+deb13u1	x86-64	0.269	0.262-0.283	0.269	0.262-0.283	faster		C	4	1	1	433.825	1614.097	433.423	1613.557	1	12	12396418	12396418	0.268	faster
+sed-inplace	sed -i s/value/result/g [the names in first]	/usr/bin/sed	sed 4.9-2+deb13u1	x86-64	0.869	0.835-0.889	0.866	0.850-0.905	faster		C	4	1	1	252.247	292.068	248.397	289.070	1	12	0	0	0.858	faster
+awk-count	awk -F, '{a[$4]++} END {for (k in a) print k,a[k]}' csv	/usr/bin/gawk	gawk 1:5.2.1-2+b1	x86-64	0.841	0.824-0.863	0.841	0.824-0.863	faster		C	4	1	1	69.998	83.496	69.776	83.069	1	12	44	44	0.778	faster
+awk-fields	awk '{print $1, $7}' log	/usr/bin/gawk	gawk 1:5.2.1-2+b1	x86-64	0.982	0.972-1.001	0.982	0.974-1.006	equal		C	4	1	1	69.239	70.427	69.011	70.181	1	12	3347995	3347995	0.980	equal
+sort-words	sort words	/usr/bin/sort	coreutils 9.7-3	x86-64	0.883	0.842-1.031	0.736	0.712-0.798	equal		C	4	4	4	86.007	90.400	135.287	185.918	1	12	2994788	2994788	0.853	faster
+sort-words.utf8	sort words	/usr/bin/sort	coreutils 9.7-3	x86-64	0.601	0.583-0.626	0.463	0.457-0.471	faster		C.UTF-8	4	4	4	68.082	111.316	131.692	285.454	1	12	2994788	2994788	0.576	faster
+sort-numeric	sort -n nums	/usr/bin/sort	coreutils 9.7-3	x86-64	0.541	0.440-0.592	0.349	0.316-0.358	faster		C	4	4	4	86.812	155.913	132.303	372.415	1	12	3354877	3354877	0.505	faster
+sort-numeric.utf8	sort -n nums	/usr/bin/sort	coreutils 9.7-3	x86-64	0.590	0.562-0.610	0.359	0.356-0.364	faster		C.UTF-8	4	4	4	81.353	140.825	132.591	369.224	1	12	3354877	3354877	0.538	faster
+sort-fields	sort -t, -k3,3 -k1,1n csv	/usr/bin/sort	coreutils 9.7-3	x86-64	1.571	1.464-1.693	2.316	2.279-2.355	slower		C	4	4	2	220.354	141.119	521.654	225.306	1	12	12333339	12333339	1.263	slower
+sort-fields.utf8	sort -t, -k3,3 -k1,1n csv	/usr/bin/sort	coreutils 9.7-3	x86-64	1.229	1.086-1.357	1.555	1.517-1.595	slower		C.UTF-8	4	4	2	241.373	196.656	516.581	332.522	1	12	12333339	12333339	0.915	faster
+sort-unique	sort -u words	/usr/bin/sort	coreutils 9.7-3	x86-64	0.832	0.723-0.852	0.689	0.671-0.698	faster		C	4	4	4	65.289	80.882	121.519	177.021	1	12	386417	386417	0.809	faster
+sort-unique.utf8	sort -u words	/usr/bin/sort	coreutils 9.7-3	x86-64	0.573	0.554-0.646	0.428	0.414-0.435	faster		C.UTF-8	4	4	4	72.711	126.545	122.202	285.502	1	12	386417	386417	0.542	faster
+uniq-count	uniq -c words.sorted	/usr/bin/uniq	coreutils 9.7-3	x86-64	0.771	0.654-0.876	0.732	0.721-0.749	faster		C	4	1	1	17.223	22.435	14.543	19.808	4	12	715913	715913	0.746	faster
+wc-source	wc source	/usr/bin/wc	coreutils 9.7-3	x86-64	0.180	0.165-0.193	0.174	0.168-0.179	faster		C	4	1	1	10.810	61.158	9.797	56.126	4	12	34	34	0.167	faster
+wc-chars	wc -m utf8	/usr/bin/wc	coreutils 9.7-3	x86-64	0.992	0.981-1.008	0.997	0.982-1.010	equal		C	4	1	1	0.804	0.808	0.749	0.752	71	12	13	13	0.978	equal
+wc-bytes	wc -c big	/usr/bin/wc	coreutils 9.7-3	x86-64	0.488	0.469-0.503	0.455	0.443-0.456	faster		C	4	1	1	0.387	0.787	0.329	0.725	123	12	13	13	0.482	faster
+head-bytes	head -c 100M big	/usr/bin/head	coreutils 9.7-3	x86-64	0.684	0.678-0.699	0.683	0.678-0.698	faster		C	4	1	1	44.255	64.303	44.051	64.082	2	12	67108864	67108864	0.682	faster
+tail-csv	tail -n +2 csv	/usr/bin/tail	coreutils 9.7-3	x86-64	0.710	0.679-0.776	0.691	0.677-0.722	faster		C	4	1	1	9.083	12.888	8.702	12.657	7	12	12333294	12333294	0.691	faster
+cut-csv	cut -d, -f2,5 csv	/usr/bin/cut	coreutils 9.7-3	x86-64	0.771	0.582-0.832	0.770	0.581-0.832	faster		C	4	1	1	39.617	51.635	39.447	51.425	2	12	3944580	3944580	0.765	faster
+cut-chars	cut -c1-20 log	/usr/bin/cut	coreutils 9.7-3	x86-64	0.386	0.381-0.396	0.384	0.379-0.394	faster		C	4	1	1	15.606	40.376	15.453	40.211	4	12	2625000	2625000	0.373	faster
+cut-field	cut -f1 '-d ' log	/usr/bin/cut	coreutils 9.7-3	x86-64	0.439	0.414-0.458	0.444	0.442-0.450	faster		C	4	1	1	18.016	39.964	17.257	38.859	4	12	1625000	1625000	0.434	faster
+tr-upper	tr a-z A-Z < source	/usr/bin/tr	coreutils 9.7-3	x86-64	0.738	0.731-0.766	0.736	0.730-0.765	faster		C	4	1	1	18.961	25.837	18.761	25.553	3	12	16777216	16777216	0.731	faster
+tr-delete	tr -d '\r' < source	/usr/bin/tr	coreutils 9.7-3	x86-64	1.744	1.735-1.756	1.750	1.737-1.761	slower		C	4	1	1	58.459	33.525	58.242	33.312	2	12	16777216	16777216	1.737	slower
+tr-squeeze	tr -s ' ' < source	/usr/bin/tr	coreutils 9.7-3	x86-64	0.620	0.579-0.648	0.600	0.578-0.647	faster		C	4	1	1	38.776	62.545	37.423	62.316	2	12	13593278	13593278	0.600	faster
+tr-alnum	tr -cd '[:alnum:]\n' < source	/usr/bin/tr	coreutils 9.7-3	x86-64	0.304	0.295-0.312	0.303	0.295-0.310	faster		C	4	1	1	22.654	74.979	22.486	74.691	3	12	8851169	8851169	0.299	faster
+tee-big	tee out1 out2 < big	/usr/bin/tee	coreutils 9.7-3	x86-64	0.824	0.804-0.884	0.825	0.803-0.836	faster		C	4	1	1	111.432	134.955	110.422	134.698	1	12	67108864	67108864	0.824	faster
+diff-unified	diff -u source pair	/usr/bin/diff	diffutils 1:3.10-4	x86-64	1.544	1.519-1.597	1.541	1.516-1.583	slower		C	4	1	1	292.083	188.632	290.138	188.308	1	12	1471822	1471822	1.479	slower
+sha256sum-big	sha256sum big	/usr/bin/sha256sum	coreutils 9.7-3	x86-64	1.126	1.118-1.135	1.130	1.120-1.134	slower		C	4	1	1	251.175	223.656	250.605	222.706	1	12	70	70	1.118	slower
+sha256sum-check	sha256sum -c checks	/usr/bin/sha256sum	coreutils 9.7-3	x86-64	1.097	1.076-1.135	1.097	1.075-1.114	slower		C	4	1	1	372.799	337.383	370.075	336.983	1	12	325782	325782	1.094	slower
+tar-compress	tar czf - tree	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	0.690	0.680-0.695	0.749	0.728-0.784	equal	larger output	C	4	2	1	350.193	506.910	570.178	757.802	1	12	582450	547422	0.688	equal
+tar-decompress	tar xzf tree.tar.gz	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	1.313	1.293-1.352	0.943	0.932-0.969	slower		C	4	2	1	423.850	323.171	525.939	555.780	1	12	0	0	1.286	slower
+du-tree	du -s tree	/usr/bin/du	coreutils 9.7-3	x86-64	1.136	1.104-1.155	1.139	1.114-1.166	slower		C	4	1	1	53.418	46.862	53.102	46.612	2	12	11	11	1.126	slower
+du-wide	du -s wide	/usr/bin/du	coreutils 9.7-3	x86-64	1.036	1.008-1.081	1.035	1.009-1.062	equal		C	4	1	1	64.416	62.128	64.221	61.893	1	12	7	7	1.025	equal
+cmp-list	cmp -l source pair	/usr/bin/cmp	diffutils 1:3.10-4	x86-64	0.571	0.560-0.582	0.569	0.555-0.581	faster		C	4	1	1	10.489	18.401	10.342	18.247	6	12	74715	74715	0.569	faster
+stat-many	stat -c '%n %s %Y' [the names in paths]	/usr/bin/stat	coreutils 9.7-3	x86-64	1.062	1.028-1.089	1.063	1.028-1.094	slower		C	4	1	1	42.401	39.750	41.050	38.857	2	12	443943	443943	1.052	equal
+touch-create	touch [the names in new]	/usr/bin/touch	coreutils 9.7-3	x86-64	1.465	1.426-1.520	1.453	1.422-1.507	slower		C	4	1	1	208.444	143.751	205.083	141.578	1	12	0	0	1.427	slower
+chmod-tree	chmod -R u+w,go-w tree	/usr/bin/chmod	coreutils 9.7-3	x86-64	1.558	1.538-1.577	1.559	1.540-1.576	slower		C	4	1	1	106.025	67.692	105.528	67.465	1	12	0	0	1.547	slower
+seq-many	seq 10000000	/usr/bin/seq	coreutils 9.7-3	x86-64	1.607	1.573-1.856	1.614	1.592-1.863	slower		C	4	1	1	193.503	118.013	190.334	117.834	1	12	78888897	78888897	1.588	slower
+seq-padded	seq -w 1 1000000	/usr/bin/seq	coreutils 9.7-3	x86-64	0.036	0.035-0.037	0.035	0.035-0.037	faster		C	4	1	1	19.774	550.706	19.590	550.190	3	12	8000000	8000000	0.035	faster
+paste-columns	paste left right	/usr/bin/paste	coreutils 9.7-3	x86-64	1.013	1.007-1.032	1.013	1.006-1.033	equal		C	4	1	1	30.962	30.372	30.770	30.150	2	12	7499869	7499869	0.997	equal
+join-columns	join -t, left right	/usr/bin/join	coreutils 9.7-3	x86-64	1.252	1.223-1.289	1.254	1.226-1.288	slower		C	4	1	1	92.054	72.774	91.672	72.537	1	12	5749869	5749869	1.235	slower
+base64-decode	base64 -d encoded	/usr/bin/base64	coreutils 9.7-3	x86-64	0.516	0.506-0.526	0.518	0.509-0.525	faster		C	4	1	1	48.193	92.062	47.971	91.838	2	12	16777216	16777216	0.514	faster
+basename-startup	basename dir/file	/usr/bin/basename	coreutils 9.7-3	x86-64	0.559	0.547-0.576	0.516	0.504-0.535	faster	start-up	C	4	1	1	0.339	0.604	0.283	0.548	146	12	5	5	0.549	faster
+true-startup	true	/usr/bin/true	coreutils 9.7-3	x86-64	0.513	0.507-0.524	0.463	0.459-0.480	faster	start-up	C	4	1	1	0.289	0.567	0.236	0.511	153	12	0	0	0.508	faster
+printf-startup	printf %s hello	/usr/bin/printf	coreutils 9.7-3	x86-64	0.576	0.566-0.584	0.534	0.527-0.539	faster	start-up	C	4	1	1	0.359	0.618	0.302	0.559	150	12	5	5	0.568	faster
+mktemp-startup	mktemp temp.XXXXXXXXXX	/usr/bin/mktemp	coreutils 9.7-3	x86-64	0.608	0.580-0.632	0.577	0.550-0.588	faster	start-up	C	4	1	1	0.427	0.696	0.365	0.635	140	12	16	16	0.606	faster
+uname-startup	uname -a	/usr/bin/uname	coreutils 9.7-3	x86-64	0.562	0.552-0.571	0.524	0.512-0.529	faster	start-up	C	4	1	1	0.346	0.611	0.292	0.556	155	12	115	115	0.546	faster
+id-startup	id	/usr/bin/id	coreutils 9.7-3	x86-64	0.389	0.384-0.399	0.359	0.353-0.368	faster		C	4	1	1	0.406	1.038	0.353	0.976	129	12	39	39	0.385	faster
+cat-startup	cat tiny	/usr/bin/cat	coreutils 9.7-3	x86-64	0.607	0.603-0.614	0.573	0.569-0.579	faster	start-up	C	4	1	1	0.386	0.636	0.332	0.581	130	12	10	10	0.604	faster
+sort-startup	sort tiny	/usr/bin/sort	coreutils 9.7-3	x86-64	0.894	0.884-0.898	0.877	0.867-0.882	faster	start-up	C	4	1	1	0.601	0.672	0.544	0.620	88	12	10	10	0.882	faster
+awk-startup	awk 'BEGIN{print 42}'	/usr/bin/gawk	gawk 1:5.2.1-2+b1	x86-64	0.429	0.420-0.434	0.411	0.404-0.416	faster	start-up	C	4	1	1	0.703	1.641	0.645	1.576	73	12	3	3	0.423	faster
+df-startup	df -P /dev/shm	/usr/bin/df	coreutils 9.7-3	x86-64	1.400	1.373-1.431	1.427	1.399-1.453	slower		C	4	1	1	1.243	0.893	1.179	0.832	58	12	124	124	1.375	slower
+bash-script	bash scripts/bash.sh	/usr/bin/bash	bash 5.2.37-2+b10	x86-64	0.514	0.503-0.521	0.515	0.504-0.520	faster		C.UTF-8	4	1	1	341.017	666.315	340.353	665.846	1	12	220	220	0.511	faster
+bash-starts-programs	bash scripts/forks.sh	/usr/bin/bash	bash 5.2.37-2+b10	x86-64	0.678	0.665-0.693	0.650	0.642-0.670	faster		C.UTF-8	4	1	1	195.223	288.581	210.738	321.772	1	12	410	410	0.669	faster
+psh-starts-programs	psh scripts/forks.sh	/usr/bin/dash	dash 0.5.12-12	x86-64	0.916	0.896-0.952	0.917	0.898-0.933	faster		C.UTF-8	4	1	1	191.933	208.346	204.470	223.737	1	12	410	410	0.913	faster
+grep-src.utf8	grep -rn 'fn main' src	/usr/bin/grep	grep 3.11-4	x86-64	3.404	3.149-3.865	3.394	3.297-3.437	slower		C.UTF-8	4	1	1	374.211	111.260	372.198	110.608	1	12	103589	103589	3.332	slower
+grep-usr.utf8	grep -rIl copyright /usr/share	/usr/bin/grep	grep 3.11-4	x86-64	5.767	5.467-5.815	5.764	5.476-5.801	slower		C.UTF-8	4	1	1	638.362	110.331	631.285	109.996	1	12	21951	21951	5.758	slower
+grep-log-regex.utf8	grep -E 'client[0-9]+7 .*POST' biglog	/usr/bin/grep	grep 3.11-4	x86-64	1.123	1.115-1.188	1.121	1.103-1.142	slower		C.UTF-8	4	1	1	150.977	135.026	150.689	134.735	1	12	2996516	2996516	1.122	slower
+find-usr	find /usr -name '*.so*'	/usr/bin/find	findutils 4.10.0-3	x86-64	1.145	1.042-1.278	1.118	1.094-1.137	slower		C	4	1	1	45.905	39.988	42.673	38.170	2	12	30091	30091	1.124	slower
+sort-large	sort biglog	/usr/bin/sort	coreutils 9.7-3	x86-64	1.158	1.121-1.195	1.313	1.289-1.336	slower		C	4	4	4	376.670	316.329	688.605	523.455	1	12	59504325	59504325	1.003	equal
+sort-large.utf8	sort biglog	/usr/bin/sort	coreutils 9.7-3	x86-64	0.873	0.807-0.894	0.794	0.774-0.820	faster		C.UTF-8	4	4	4	356.828	410.540	686.856	875.533	1	12	59504325	59504325	0.815	faster
+sed-log	sed -n 's/.*"GET \([^ ]*\) .* 404 .*/\1/p' biglog	/usr/bin/sed	sed 4.9-2+deb13u1	x86-64	0.585	0.577-0.604	0.581	0.575-0.594	faster		C	4	1	1	655.886	1112.599	644.592	1112.184	1	12	1033768	1033768	0.576	faster
+sed-log-replace.utf8	sed s/client/host/ biglog	/usr/bin/sed	sed 4.9-2+deb13u1	x86-64	0.939	0.923-0.955	0.938	0.929-0.954	faster		C.UTF-8	4	1	1	241.149	257.386	240.855	257.062	1	12	58304325	58304325	0.935	faster
+gawk-log.utf8	gawk '$9 == 404 {n[$7]++} END {for (p in n) print n[p], p}' biglog	/usr/bin/gawk	gawk 1:5.2.1-2+b1	x86-64	0.647	0.637-0.684	0.648	0.636-0.662	faster		C.UTF-8	4	1	1	254.214	393.640	253.319	393.337	1	12	437585	437585	0.644	faster
+awk-sum.mawk	awk '{s+=$10} END {print s}' log	/usr/bin/mawk	mawk 1.3.4.20250131-1	x86-64	0.841	0.832-0.867	0.838	0.826-0.858	faster		C	4	1	1	44.634	53.477	44.258	53.238	2	12	10	10	0.822	faster
+awk-length.mawk	awk 'length > 80' source	/usr/bin/mawk	mawk 1.3.4.20250131-1	x86-64	2.714	2.676-2.776	2.720	2.685-2.754	slower		C	4	1	1	95.521	34.920	94.840	34.726	2	12	2738399	2738399	2.696	slower
+awk-report.mawk	awk '{printf "%s %06d\n", $1, $10}' log	/usr/bin/mawk	mawk 1.3.4.20250131-1	x86-64	1.308	1.286-1.318	1.308	1.286-1.319	slower		C	4	1	1	108.024	83.014	107.797	82.784	1	12	2500000	2500000	1.306	slower
+tar-src-create	tar cf - src	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	1.171	1.157-1.181	1.165	1.156-1.174	slower		C	4	1	1	124.952	107.000	124.491	106.439	1	12	42362880	42362880	1.167	slower
+tar-src-compress.single	tar czf - src	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	0.663	0.656-0.664	0.663	0.656-0.664	faster		C	1	2	1	1214.305	1834.428	1213.755	1833.519	1	12	10273191	10276461	0.661	faster
+tar-compress.single	tar czf - tree	/usr/bin/tar	tar 1.35+dfsg-3.1	x86-64	0.774	0.767-0.787	0.773	0.767-0.787	equal	larger output	C	1	2	1	539.119	692.212	538.739	691.814	1	12	582450	547422	0.770	equal
+ls-src-long.utf8	ls -lR src	/usr/bin/ls	coreutils 9.7-3	x86-64	1.258	1.242-1.272	1.258	1.240-1.270	slower		C.UTF-8	4	1	1	65.143	52.444	64.817	52.262	2	12	314318	314318	1.249	slower
+cp-src	cp -r src dst	/usr/bin/cp	coreutils 9.7-3	x86-64	1.619	1.524-1.666	1.626	1.559-1.657	slower		C	4	1	1	232.011	142.741	226.957	140.825	1	12	0	0	1.608	slower
+du-src	du -sh src	/usr/bin/du	coreutils 9.7-3	x86-64	1.153	1.016-1.214	1.114	1.102-1.145	slower		C	4	1	1	43.500	38.673	41.108	36.561	2	12	8	8	1.102	slower
+curl-tls-small	curl -s --cacert ca.pem -o /tmp/out/curl https://localhost:4433/tiny	/usr/bin/curl	curl 8.14.1-2+deb13u7	x86-64	0.275	0.269-0.278	0.243	0.237-0.246	faster		C.UTF-8	4	1	1	4.159	15.209	3.632	15.027	12	12	10	10	0.273	faster
+zstd-3.binary	zstd -3 -c < binary	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	x86-64	1.058	1.021-1.077	0.992	0.959-1.011	slower		C	4	1	7	63.642	60.361	63.392	63.892	1	12	1990750	1987171	1.061	equal
+zstd-3.large	zstd -3 -c < biglog	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	x86-64	2.668	2.419-2.921	1.039	1.028-1.047	slower		C	4	2	7	360.718	138.675	382.266	366.510	1	12	8498756	8442189	2.644	slower
+zstd-19.tar	zstd -19 -c < tar	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	x86-64	0.893	0.872-0.901	0.890	0.882-0.899	equal	larger output	C	4	1	7	2166.555	2442.812	2150.742	2420.893	1	12	802008	800064	0.880	equal
+zstd-d.tar	zstd -d -c < tar packed by Debian's zstd -3 -c	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	x86-64	1.104	1.025-1.124	1.003	0.960-1.029	slower		C	4	2	3	13.743	12.566	15.280	15.165	5	12	4208640	4208640	1.097	slower
+zstd-d.large	zstd -d -c < biglog packed by Debian's zstd -3 -c	/usr/bin/zstd	zstd 1.5.7+dfsg-1+deb13u1	x86-64	1.061	1.045-1.095	1.007	0.997-1.037	slower		C	4	2	3	97.491	92.115	138.002	137.269	1	12	59504325	59504325	1.043	equal
+xz-1-T1.source	xz -1 -T1 -c < source	/usr/bin/xz	xz-utils 5.8.1-1+deb13u2	x86-64	0.857	0.838-0.894	0.857	0.836-0.891	faster		C	4	1	1	1105.040	1286.640	1104.200	1286.162	1	12	3911000	3962540	0.839	faster
+diff-tree-brief	diff -rq tree tree.b	/usr/bin/diff	diffutils 1:3.10-4	x86-64	1.567	1.509-1.603	1.546	1.505-1.568	slower		C	4	1	1	369.511	236.493	365.478	235.915	1	12	15749	15749	1.548	slower

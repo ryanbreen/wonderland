@@ -7,7 +7,6 @@ cpio	CVE-2005-1229	Always refuses a member with a parent component.	Accepts it u
 sort	CVE-2025-5278	Treats a key offset near the largest integer as past the end of the line.	Gives the lines in the wrong order.	sort/cve-2025-5278-last-key
 tar	CVE-2025-46394	On a terminal, shows control characters in owner names as escapes.	Sends them to the terminal.	tar/cve-2025-46394-list-target
 tar	CVE-2025-45582	Refuses a member that passes through an existing symbolic link.	Follows the link and can replace a file outside the target directory.	tar/cve-2025-45582-second-archive
-tar	CVE-2006-6097	Refuses an obsolete names record.	Warns, then extracts it as a regular file.	tar/cve-2006-6097-names-record
 unzip	CVE-2025-46394	On a terminal, shows every control character in names and comments as an escape.	Shows the ASCII ones in a listed name, and only ESC in a comment.	unzip/cve-2025-46394-extract-name
 unzip	CVE-2025-11001	Refuses a member that passes through an existing symbolic link.	Follows the link and can replace a file outside the target directory.	unzip/cve-2025-11001-existing-link
 unzip	CVE-2025-11001	Leaves out a symbolic link that leads outside the target directory.	Makes the link.	unzip/cve-2025-11001-link-member
