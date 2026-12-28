@@ -26,9 +26,10 @@ impl Scratch<'_> {
 }
 
 // stat(2) reports allocated space in 512-byte blocks, excluding sparse
-// holes. Charge each hard-linked file once. UFS gives out up to 32 KiB for the
-// last bytes of a file, so on FreeBSD a file counts for the 4 KiB pages that
-// it fills, as on the other systems.
+// holes. Charge each hard-linked file once, and not the copies of the runner
+// that its workers run, which are no files of the suite. UFS gives out up to
+// 32 KiB for the last bytes of a file, so on FreeBSD a file counts for the
+// 4 KiB pages that it fills, as on the other systems.
 pub fn charge_scratch(root: &Path, remaining: &mut u64) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let mut seen = std::collections::BTreeSet::new();
@@ -57,6 +58,8 @@ pub fn charge_scratch(root: &Path, remaining: &mut u64) -> io::Result<()> {
                     entry => pending.push(entry?.path()),
                 }
             }
+        } else if crate::process_fixture::is_image(root, &path) {
+            continue;
         } else if meta.is_file() && (meta.nlink() == 1 || seen.insert((meta.dev(), meta.ino()))) {
             let mut room = meta.blocks().saturating_mul(512);
             if cfg!(target_os = "freebsd") {
