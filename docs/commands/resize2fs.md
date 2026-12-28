@@ -48,7 +48,7 @@ Everything is worked out first. Without room for all files at the new size, an e
 
 ## Limits
 
-The options `-b` and `-s`, which convert between block numbers of 32 and 64 bits, and `-d` are refused. So are filesystems with one of these features: bigalloc, casefold, `ea_inode`, encrypt, `inline_data`, mmp, project, quota, `stable_inodes`, and verity. The kernel can still grow one that it has mounted.
+The options `-b` and `-s`, which convert between block numbers of 32 and 64 bits, and `-d` are refused. So are filesystems with one of these features: bigalloc, casefold, `ea_inode`, encrypt, `inline_data`, mmp, quota, `stable_inodes`, and verity. The kernel can still grow one that it has mounted.
 
 With `flex_bg`, the estimate of `-P` is lower than that of the original, which counts metadata of groups that go away. The groups added to a filesystem that is not mounted keep their bitmaps and inodes in themselves, also with `flex_bg`.
 

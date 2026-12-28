@@ -4,7 +4,7 @@
 
 Check or repair an ext2, ext3, or ext4 file system.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 50 of its [51 test cases](../../userland/e2fsck/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 53 of its [54 test cases](../../userland/e2fsck/suite).
 
 > [!NOTE]
 > **What's missing:** Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. [Limits](#limits) has more.
@@ -164,6 +164,7 @@ These are found and repaired:
 - files and directories that no directory names, which go to *lost+found* with # and their number as the name, a missing *lost+found*, and one that is no directory. When a file there has the name already, \~ and a number follow. The original makes a second entry with the same name.
 - a file with a count of links of zero that a directory names: it gets its count back, as [Link counts of zero](#link-counts-of-zero) says
 - wrong counts of links, wrong maps of blocks and inodes, and wrong totals and checksums of a group or of the volume
+- the files of quota, when they are missing or damaged, or say something else than what each user, group, and project has: they are written again, and the limits that can be read stay. When the superblock names another inode for one of them than it can be, that inode is not touched, where the original takes it for the file and can clear a directory
 
 A problem that this check cannot settle surely is told with `LEFT AS IT IS.`, also with `-y`, and what depends on it is not changed. The volume is then marked so that the next check is a full one, and the status is 4. When blocks could be freed that something still uses, the maps are not repaired, and the check says that it ends there. On a terminal, control characters in the names of files and in the label of the volume are spelled out.
 
@@ -233,7 +234,7 @@ SIGUSR1 has a check show how far it is, as `-C` says, and SIGUSR2 has it stop th
 
 ## Limits
 
-A volume with a feature that this check does not know is refused, and nothing is written: bigalloc, casefold, `ea_inode`, encrypt, `inline_data`, `journal_dev`, mmp, project, quota, `shared_blocks`, `stable_inodes`, and verity, and a journal with fast commits to replay. A journal on another device is not looked for: the status is 12, as that of the original is when it cannot find one.
+A volume with a feature that this check does not know is refused, and nothing is written: bigalloc, casefold, `ea_inode`, encrypt, `inline_data`, `journal_dev`, mmp, `shared_blocks`, `stable_inodes`, and verity, and a journal with fast commits to replay. A journal on another device is not looked for: the status is 12, as that of the original is when it cannot find one.
 
 These are told and left, where the original repairs them:
 

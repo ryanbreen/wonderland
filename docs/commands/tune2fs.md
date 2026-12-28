@@ -4,7 +4,7 @@
 
 Show or change the settings of ext2, ext3, or ext4.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 25 of its [26 test cases](../../userland/tune2fs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 28 of its [29 test cases](../../userland/tune2fs/suite).
 
 > [!NOTE]
 > **What's missing:** Adding or removing features and journals, and changing a mounted disk. [Limits](#limits) has more.
@@ -34,11 +34,20 @@ Change what the superblock of a filesystem says, in every copy of it, and with t
 - **`-E OPTION[,...]`**\
   Set extended options: `stride=BLOCKS` and `stripe_width=BLOCKS` for RAID, `hash_alg=` legacy, `half_md4`, or tea for new directories, `mount_opts=TEXT` for mount options that the kernel adds, `mmp_update_interval=SECONDS`, `force_fsck` to have the next check look at everything, `test_fs` and `^test_fs` to say whether experimental kernel code may mount the filesystem, `encoding=` utf8 to allow directories that ignore case, and `encoding_flags=` strict or nostrict. Of several of these lists, only the last counts, as for the reference.
 
+- **`-f`**\
+  Give up a journal on another device, which still names this filesystem. When it holds changes, these are lost, and `-f` has to be given twice.
+
 - **`-g GROUP`**, **`-u USER`**\
   Let the group or the user, by number or by name, use the reserved blocks.
 
 - **`-i N[dmsw]`**\
   Have the filesystem checked after N days, months of 30 days, seconds, or weeks. Without a unit, N counts days. 0 turns that off.
+
+- **`-j`**\
+  Add a journal, which makes ext2 into ext3.
+
+- **`-J size=MIB`**\
+  Add a journal of this size.
 
 - **`-L NAME`**\
   Set the volume name, of up to 16 bytes.
@@ -52,6 +61,12 @@ Change what the superblock of a filesystem says, in every copy of it, and with t
 - **`-o [^]OPTION[,...]`**\
   Add default mount options, or remove them after a caret: debug, bsdgroups, `user_xattr`, acl, uid16, `journal_data`, `journal_data_ordered`, `journal_data_writeback`, nobarrier, `block_validity`, discard, and nodelalloc. Of the three for the journal, one replaces another. This option may be given once.
 
+- **`-O [^]FEATURE[,...]`**\
+  Add features, or remove them after a caret. What the disk needs for that is made at once, such as the journal of `has_journal`, the list of `orphan_file`, and the files of quota. After some changes the disk needs a check, and tune2fs says so. [Features](#features) tells which can be changed.
+
+- **`-Q [^]KIND[,...]`**\
+  Have the disk count and limit what each user (usrquota), group (grpquota), or project (prjquota) has, or stop that after a caret. The files are counted at once.
+
 - **`-T TIME`**\
   Record the time of the last check: now, or YYYYMMDD\[hh\[mm\[ss]]].
 
@@ -61,15 +76,39 @@ Change what the superblock of a filesystem says, in every copy of it, and with t
 - **`-z FILE`**\
   Keep what blocks hold before they are written in the new file FILE, from which [e2undo(8)](e2undo.md) brings it back. The command for that is printed. When FILE is an empty word, the file is tune2fs-DEVICE.e2undo in the folder that `E2FSPROGS_UNDO_DIR` names, or else in `/var/lib/e2fsprogs`. FILE must not be there yet, where the original adds to an older one, and when it cannot be made, nothing is changed, where the original goes on without it.
 
+## Features
+
+Of a disk that is not mounted, `-O` can add and remove `dir_index`, `extra_isize`, `fast_commit`, `has_journal`, `huge_file`, `large_file`, `metadata_csum_seed`, `orphan_file`, project, quota, read-only, and `dir_nlink`. It can add but not remove extent, `flex_bg`, `large_dir`, and `uninit_bg`, and it can remove `resize_inode`. filetype can be added and removed; with this, and without `resize_inode`, `large_file`, or `huge_file`, the disk needs a check by e2fsck `-f` before it is mounted. `dir_index` stays on a disk with `metadata_csum`. 64bit is a matter of [resize2fs(8)](resize2fs.md).
+
+To make ext2 into ext4, back it up, and then:
+
+```sh
+tune2fs -O has_journal,extent,uninit_bg,dir_index /dev/sdb1
+e2fsck -fD /dev/sdb1
+```
+
+Old files keep their lists of blocks; e2fsck `-E` bmap2extent changes them.
+
+To count and limit what users have:
+
+```sh
+tune2fs -Q usrquota,grpquota /dev/sdb1
+```
+
+A disk that is mounted can get another name, UUID, and other settings of the superblock. A feature that needs more than that waits until the disk is unmounted. Changes in the journal of a disk that is not mounted are first copied to their places.
+
+Without `has_journal`, `orphan_file` goes too, as the kernel does not use the one without the other. The reference leaves it, and e2fsck then finds a fault.
+
 ## Limits
 
 These stop with an error, and leave the image as it was:
 
-- A disk that is mounted or in use. The reference changes it.
-- A disk whose journal needs to be replayed. The reference replays it. Mount the disk and unmount it first.
+- A disk that is in use, but not by a mount, and an image file that is mounted or behind a loop device in use. The reference changes them.
 - A disk with multiple mount protection (the mmp feature), or with a feature that is not known.
 - `-U` on a disk whose checksums start from the UUID, which ext4 has without the `metadata_csum_seed` feature, and on one with a journal on another device.
-- `-O`, `-j`, `-J`, `-Q`, and `-I`, which add or remove features or make inodes larger, `-f`, and the extended options `clear_mmp` and `orphan_file_size`.
+- `-O` with another feature than those of [Features](#features), such as `metadata_csum`, encrypt, casefold, verity, `ea_inode`, `stable_inodes`, and mmp, which the reference changes.
+- `-O` without `has_journal` or `orphan_file` while files that were deleted when they were open wait for their end. Run e2fsck first.
+- `-J` with device=, location=, or `fast_commit_size=`, `-I`, which makes inodes larger, and the extended options `clear_mmp` and `orphan_file_size`.
 - A user or group above 65535, or a stride above 65535. The superblock has no room for it, and the reference stores another number.
 - A backup superblock that does not match its filesystem. The reference writes over it.
 
