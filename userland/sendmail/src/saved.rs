@@ -78,6 +78,16 @@ impl Saved {
         Self::new(true, |out| out.write_all(text))
     }
 
+    /// A message that cannot be read.
+    #[cfg(test)]
+    pub fn broken(file: File) -> Self {
+        Self {
+            file,
+            eight: false,
+            size: 0,
+        }
+    }
+
     pub fn into_file(self) -> File {
         self.file
     }

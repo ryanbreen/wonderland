@@ -14,7 +14,7 @@ use std::{
 pub const DIRECTORY: &str = "/var/mail";
 /// How long to wait for another program that has the mailbox, and the age at which a
 /// lock file is one that somebody left behind.
-const WAIT: Duration = Duration::from_secs(30);
+pub const WAIT: Duration = Duration::from_secs(30);
 const STALE: Duration = Duration::from_secs(300);
 
 pub struct Owner<'a> {
@@ -96,6 +96,27 @@ impl Drop for Lock {
     }
 }
 
+/// Lock an open file, and say whether `path` still leads to it. A mail reader that writes the
+/// file again leaves the name to a new one, and what goes into the old one is lost.
+fn held(path: &Path, file: &File, start: Instant) -> io::Result<bool> {
+    let locked = bu_sys::lock_exclusive(file.as_fd());
+    let same = file.metadata().and_then(|open| {
+        let named = fs::symlink_metadata(path)?;
+        Ok((open.dev(), open.ino()) == (named.dev(), named.ino()))
+    });
+    match locked {
+        Ok(()) if same.is_ok_and(|same| same) => return Ok(true),
+        Err(e) if e.kind() != io::ErrorKind::WouldBlock => return Err(e),
+        _ => {}
+    }
+    if start.elapsed() > WAIT {
+        let text = "somebody else has it locked";
+        return Err(io::Error::new(io::ErrorKind::WouldBlock, text));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    Ok(false)
+}
+
 fn open(path: &Path, owner: &Owner<'_>) -> Result<File, Trouble> {
     let flags = (bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32;
     let mut options = OpenOptions::new();
@@ -150,17 +171,8 @@ pub fn deliver(
     let start = Instant::now();
     let mut file = loop {
         let file = open(&path, owner)?;
-        let held = bu_sys::lock_exclusive(file.as_fd());
-        // A mail reader that rewrote the mailbox left the name to a new file.
-        let same = file.metadata().and_then(|open| {
-            let named = fs::symlink_metadata(&path)?;
-            Ok((open.dev(), open.ino()) == (named.dev(), named.ino()))
-        });
-        match held {
-            Ok(()) if same.as_ref().is_ok_and(|same| *same) => break file,
-            Err(e) if e.kind() != io::ErrorKind::WouldBlock => return Err(failed(&path, &e)),
-            _ if start.elapsed() > WAIT => return Err(trouble(&path, "the mailbox is locked")),
-            _ => std::thread::sleep(Duration::from_millis(50)),
+        if held(&path, &file, start).map_err(|e| failed(&path, &e))? {
+            break file;
         }
     };
     let end = file.metadata().map_err(|e| failed(&path, &e))?.len();
@@ -188,27 +200,23 @@ fn known(sender: &[u8]) -> &[u8] {
 pub fn add(path: &Path, sender: &[u8], message: &mut Saved) -> io::Result<()> {
     let wrong = |what| Err(io::Error::new(io::ErrorKind::InvalidInput, what));
     let flags = (bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK) as i32;
-    let mut file = OpenOptions::new()
-        .append(true)
-        .create(true)
-        .custom_flags(flags)
-        .mode(0o640)
-        .open(path)?;
-    let known = file.metadata()?;
-    if !known.is_file() || known.nlink() != 1 {
-        return wrong("not a plain file with one name");
-    }
-    // Text that a stranger chooses must not become a program.
-    if known.mode() & 0o6111 != 0 {
-        return wrong("the file is a program");
-    }
+    let mut options = OpenOptions::new();
+    let options = options.append(true).create(true).custom_flags(flags);
     let start = Instant::now();
-    while let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
-        if e.kind() != io::ErrorKind::WouldBlock || start.elapsed() > WAIT {
-            return Err(e);
+    let mut file = loop {
+        let file = options.mode(0o640).open(path)?;
+        let known = file.metadata()?;
+        if !known.is_file() || known.nlink() > 1 {
+            return wrong("not a plain file with one name");
         }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+        // Text that a stranger chooses must not become a program.
+        if known.mode() & 0o6111 != 0 {
+            return wrong("the file is a program");
+        }
+        if held(path, &file, start)? {
+            break file;
+        }
+    };
     let end = file.metadata()?.len();
     let written = write(&mut file, sender, message).and_then(|()| file.sync_all());
     written.inspect_err(|_| {
@@ -244,6 +252,30 @@ fn write(file: &mut File, sender: &[u8], message: &mut Saved) -> io::Result<()> 
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    /// A mail reader has the lock, and puts another file in the place of this one.
+    #[test]
+    fn a_file_that_was_replaced_gets_the_message() {
+        let path = std::env::temp_dir().join(format!("sendmail-new-{}", std::process::id()));
+        let new = path.with_extension("new");
+        fs::write(&path, "old\n").unwrap();
+        fs::write(&new, "new\n").unwrap();
+        let old = File::open(&path).unwrap();
+        bu_sys::lock_exclusive(old.as_fd()).unwrap();
+        std::thread::scope(|scope| {
+            let done = scope.spawn(|| {
+                let mut message = Saved::from(b"Subject: s\n\nbody\n").unwrap();
+                add(&path, b"me", &mut message)
+            });
+            std::thread::sleep(Duration::from_millis(300));
+            fs::rename(&new, &path).unwrap();
+            drop(old);
+            done.join().unwrap().unwrap();
+        });
+        let text = fs::read_to_string(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert!(text.starts_with("new\nFrom me "), "{text}");
+    }
 
     #[test]
     fn mailboxes_keep_what_they_have() {

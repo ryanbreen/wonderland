@@ -7,7 +7,7 @@ Transfer files over FTP.
 Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [22 test cases](../../userland/ftp/suite).
 
 > [!NOTE]
-> **What's missing:** Line editing, history, and completion at the prompt. [Differences](#differences) has more.
+> See [Differences](#differences) for what is missing or different.
 >
 > **Limits:** A reply can have 64 KiB, and the list of names for a pattern 64 MiB.
 

@@ -72,7 +72,10 @@ impl Envelope {
     pub fn room(&self, found: &[Stop], led: usize) -> usize {
         let line = |to: &Recipient| {
             let failed = to.failed.as_ref();
-            to.address.len() + 2 + failed.map_or(0, |r| r.to_string().len() + 2)
+            to.address.len()
+                + 2
+                + 2 * usize::from(to.plain)
+                + failed.map_or(0, |r| r.to_string().len() + 2)
         };
         let old: usize = self.recipients.iter().map(line).sum();
         let new = found.iter().map(|stop| {
@@ -100,7 +103,10 @@ impl Envelope {
         line(b'T', self.created.to_string().as_bytes());
         line(b'S', &self.sender);
         for recipient in &self.recipients {
-            // It belongs to the recipient of the next line.
+            // These belong to the recipient of the next line.
+            if recipient.plain {
+                line(b'I', b"");
+            }
             if let Some(reply) = &recipient.failed {
                 line(b'F', reply.to_string().as_bytes());
             }
@@ -153,7 +159,7 @@ impl Envelope {
             reason: String::new(),
         };
         let string = |v: &[u8]| String::from_utf8_lossy(v).into_owned();
-        let mut failed = None;
+        let (mut failed, mut plain) = (None, false);
         for line in lines {
             let Some((key, value)) = line.split_first() else {
                 break;
@@ -166,8 +172,10 @@ impl Envelope {
                 b'R' | b'D' | b'P' => envelope.recipients.push(Recipient {
                     failed: failed.take(),
                     last: *key == b'P',
+                    plain: std::mem::take(&mut plain),
                     ..Recipient::new(value.to_vec(), *key != b'R')
                 }),
+                b'I' => plain = true,
                 b'F' => {
                     let text = string(value);
                     let (code, text) = text.split_once(' ').unwrap_or((&text, ""));
@@ -423,7 +431,15 @@ mod tests {
             id: id(1_798_170_731).unwrap(),
             created: 1_798_170_731,
             sender: b"me@here".to_vec(),
-            recipients: vec![to("one@a", false), failed, to("two@b", true)],
+            recipients: vec![
+                to("one@a", false),
+                failed,
+                to("two@b", true),
+                Recipient {
+                    plain: true,
+                    ..to("six@b", true)
+                },
+            ],
             had: Had {
                 ours: vec![b"three@c".to_vec()],
                 server: vec![b"four".to_vec()],
@@ -455,7 +471,7 @@ mod tests {
         let member = |i| (to(&format!("member{i}@far.example"), true), Ok(Place::Away));
         let found: Vec<_> = (0..5000).map(member).collect();
         let file = queue.reserve(&envelope, envelope.room(&found, 0)).unwrap();
-        assert_eq!(queue.envelope(&envelope.id).unwrap().recipients.len(), 3);
+        assert_eq!(queue.envelope(&envelope.id).unwrap().recipients.len(), 4);
         read.recipients = found.into_iter().map(|(r, _)| r).collect();
         read.reason = "Deferred".into();
         assert!(file.metadata().unwrap().len() as usize >= read.encode().len());

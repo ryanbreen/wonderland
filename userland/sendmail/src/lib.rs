@@ -27,7 +27,7 @@ use std::{
     io::{self, Write},
     path::Path,
     process::ExitCode,
-    time::{Duration, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 
 const DATE: &str = "%a, %d %b %Y %H:%M:%S %z";
@@ -293,6 +293,7 @@ impl Service {
         for recipient in &envelope.recipients {
             let recipient = Recipient {
                 direct: recipient.direct || !self.aliases,
+                plain: recipient.plain || !self.aliases,
                 ..recipient.clone()
             };
             let mut places = Found::default();
@@ -405,7 +406,9 @@ impl Service {
                 }
                 Ok(Place::Mailbox(account)) => {
                     match self.mailbox(&account, recipient.last, envelope, message) {
-                        Err(local::Trouble::Denied(_)) if closed.is_none() => {
+                        // A mail server of this host has the right. Another host knows
+                        // nothing of this mailbox, and then the message waits for root.
+                        Err(local::Trouble::Denied(_)) if closed.is_none() && self.route.here() => {
                             away.push(recipient);
                             continue;
                         }
@@ -477,12 +480,17 @@ impl Service {
             uid,
             gid: account.ok_or_else(gone)?.gid,
         };
-        local::deliver(
-            Path::new(local::DIRECTORY),
-            &owner,
-            &envelope.sender,
-            message,
-        )
+        if rights::is_slow(uid) {
+            let text = format!("4.2.0 {}", rights::REST);
+            return Err(local::Trouble::Other(Reply::ours(451, &text)));
+        }
+        let start = Instant::now();
+        let directory = Path::new(local::DIRECTORY);
+        let done = local::deliver(directory, &owner, &envelope.sender, message);
+        if done.is_err() && start.elapsed() > local::WAIT {
+            rights::hold(uid);
+        }
+        done
     }
 
     /// Try to deliver, and keep the message for those who can still get it later. What is
@@ -666,7 +674,10 @@ impl Service {
         for address in std::mem::take(&mut mail.recipients) {
             check(&address)?;
             // The queue has to know of -n too.
-            let recipient = Recipient::new(self.site.qualify(&address), set.plain);
+            let recipient = Recipient {
+                plain: set.plain,
+                ..Recipient::new(self.site.qualify(&address), set.plain)
+            };
             if !recipients.contains(&recipient) {
                 recipients.push(recipient);
             }
@@ -832,6 +843,7 @@ impl Service {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             ids => ids.map_err(|e| address::named(&self.queue.directory, &e))?,
         };
+        rights::start_over();
         for (i, id) in ids.iter().enumerate() {
             let chosen = match self.queue.envelope(id) {
                 Ok(envelope) => run.takes(&envelope),
@@ -963,7 +975,10 @@ impl Service {
                 continue;
             }
             let mut found = Found::default();
-            let recipient = Recipient::new(address.clone(), !self.aliases);
+            let recipient = Recipient {
+                plain: !self.aliases,
+                ..Recipient::new(address.clone(), !self.aliases)
+            };
             self.site.resolve(&recipient, &mut found);
             let found = found.stops;
             // A name that leads to itself is shown as it was given.
@@ -1026,13 +1041,11 @@ struct Settled {
     never: Vec<(Recipient, Reply)>,
 }
 impl Settled {
-    /// Who has the message. When a list that waits leads to them again, those who get none
-    /// count too, because the sender hears of them only once.
+    /// Who has the message. Whoever waits can lead to the others again, and so those who get
+    /// none count too, because the sender hears of them only once.
     fn noted(&self) -> Had {
         let mut had = self.had.clone();
-        if self.later.iter().any(|(r, _)| r.source.is_some()) {
-            had.ours.extend(self.never.iter().map(|(r, _)| r.told()));
-        }
+        had.ours.extend(self.never.iter().map(|(r, _)| r.told()));
         had
     }
 }

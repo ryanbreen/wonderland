@@ -8,15 +8,18 @@ use bu_sys::{
     shell::{self, Fork},
 };
 use std::{
+    collections::BTreeSet,
     ffi::OsStr,
     fs::{self, File, OpenOptions},
-    io::{self, Read, Seek, Write},
+    io::{self, BufRead, Read, Seek, Write},
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
     },
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Command, Stdio},
+    sync::Mutex,
+    time::{Duration, Instant},
 };
 
 /// The largest list of addresses.
@@ -25,6 +28,12 @@ const LIST: u64 = 1 << 20;
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// How much of what a program says goes into the report.
 const SAID: usize = 200;
+/// How long the work for a user may take. The mail of all others waits meanwhile.
+const LIMIT: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 300 });
+/// The users whose work took longer in this run of the queue, or who had a file locked. The rest
+/// of their mail waits for the next one, or each message would hold up the others for as long
+/// again.
+static SLOW: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
 /// Why a list is not used.
 pub enum Unread {
@@ -47,8 +56,9 @@ impl From<io::Error> for Unread {
 /// A list of addresses, and what the system knows of its file.
 pub struct List {
     pub text: Vec<u8>,
+    /// Who decides what is in it.
     pub owner: u32,
-    /// The group may write it too.
+    /// Others can change it too.
     pub shared: bool,
 }
 
@@ -83,25 +93,59 @@ pub fn has_shell(user: &User) -> bool {
 /// Do something as the user in another process. The number is what that process ends with,
 /// and nothing if a signal ends it.
 fn act(user: &User, what: impl FnOnce() -> u8) -> io::Result<Option<i32>> {
+    let late = |text: &str| Err(io::Error::new(io::ErrorKind::TimedOut, text));
+    if is_slow(user.uid) {
+        return late(REST);
+    }
     // The other process would write what is left here a second time.
     bu_sys::stdout().flush()?;
     let pid = match shell::fork()? {
         Fork::Parent(pid) => pid,
-        Fork::Child => std::process::exit(match become_user(user) {
+        // In a session of its own it cannot reach the terminal of root.
+        Fork::Child => std::process::exit(match process::setsid().and(become_user(user)) {
             Ok(()) => i32::from(what()),
             Err(_) => TEMPORARY,
         }),
     };
+    let start = Instant::now();
+    let mut pause = Duration::from_millis(1);
     loop {
-        match shell::wait(pid, true, false) {
+        match shell::wait(pid, false, false) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
-            Ok(None) => {}
             Ok(Some((_, status))) => return Ok(status.code()),
+            Ok(None) if start.elapsed() < LIMIT => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(50));
+            }
+            Ok(None) => {
+                hold(user.uid);
+                bu_sys::kill_process_group(pid.unsigned_abs())?;
+                while shell::wait(pid, true, false)
+                    .is_err_and(|e| e.kind() == io::ErrorKind::Interrupted)
+                {}
+                return late(&format!("it took longer than {} seconds", LIMIT.as_secs()));
+            }
         }
     }
 }
 const TEMPORARY: i32 = 75;
+fn slow() -> std::sync::MutexGuard<'static, BTreeSet<u32>> {
+    SLOW.lock().unwrap_or_else(|e| e.into_inner())
+}
+/// Why the rest of the mail of such a user waits.
+pub const REST: &str = "the mail of this user took too long, and the rest of it waits";
+pub fn is_slow(uid: u32) -> bool {
+    slow().contains(&uid)
+}
+/// Let the rest of a user's mail wait for the next run of the queue.
+pub fn hold(uid: u32) {
+    slow().insert(uid);
+}
+/// Give everybody the full time again, in another run of the queue.
+pub fn start_over() {
+    slow().clear();
+}
 
 fn become_user(user: &User) -> io::Result<()> {
     bu_sys::replace_umask(0o022);
@@ -115,8 +159,99 @@ fn become_user(user: &User) -> io::Result<()> {
     process::setresgid(gid, gid, gid)
 }
 
+/// Who, besides root, can change what a path leads to.
+#[derive(Debug, PartialEq, Eq)]
+enum Keeper {
+    Nobody,
+    One(u32),
+    Many,
+}
+
+/// Look at each folder on the way, and at each link. Whoever can write one of them can put
+/// something else there, also a link to a file that only root can read, or one that says what
+/// somebody else wrote.
+fn keeper(path: &Path) -> Result<Keeper, Unread> {
+    if !path.is_absolute() {
+        return Err(Unread::Never("not an absolute path".into()));
+    }
+    let parts = |path: &Path| -> Vec<PathBuf> {
+        let parts = path.components().rev();
+        parts.map(|part| PathBuf::from(part.as_os_str())).collect()
+    };
+    let mut left = parts(path);
+    let mut folder = PathBuf::from("/");
+    let mut links = 0;
+    while let Some(part) = left.pop() {
+        match part.components().next() {
+            Some(Component::Normal(_)) => {}
+            Some(Component::ParentDir) => {
+                folder.pop();
+                continue;
+            }
+            Some(Component::RootDir) => {
+                folder = "/".into();
+                continue;
+            }
+            _ => continue,
+        }
+        let known = fs::symlink_metadata(&folder)?;
+        let next = folder.join(part);
+        let entry = || fs::symlink_metadata(&next);
+        // In a folder with the sticky bit only the owner of an entry can put another there.
+        let (sticky, open) = (known.mode() & 0o1000 != 0, known.mode() & 0o022);
+        match (known.uid(), open) {
+            (0, 0) => {}
+            (owner, 0) => return Ok(Keeper::One(owner)),
+            (0, _) if sticky => match entry()? {
+                entry if entry.uid() != 0 => return Ok(Keeper::One(entry.uid())),
+                entry if entry.is_file() && entry.nlink() != 1 => return Ok(Keeper::Many),
+                _ => {}
+            },
+            (_, open) if open & 0o002 != 0 => {
+                return Err(Unread::Never("World writable directory".into()));
+            }
+            _ => return Ok(Keeper::Many),
+        }
+        if !entry()?.is_symlink() {
+            folder = next;
+            continue;
+        }
+        links += 1;
+        if links > 40 {
+            return Err(Unread::Later(io::Error::other("too many symbolic links")));
+        }
+        left.extend(parts(&fs::read_link(&next)?));
+    }
+    Ok(Keeper::Nobody)
+}
+
+/// Read a list that the aliases of the system name, with the rights of whoever can change what
+/// its path leads to. If those are several, it is read as nobody, and counts as shared.
+pub fn list_of_system(path: &Path) -> Result<List, Unread> {
+    let gone = || Unread::Never("whoever its folder belongs to has no account".into());
+    match keeper(path)? {
+        Keeper::Nobody => list(path, true),
+        Keeper::One(uid) => {
+            let user = accounts::user_by_id(uid).ok_or_else(gone)?;
+            let list = list_of(&user, path, true)?;
+            Ok(List {
+                owner: uid,
+                shared: list.shared || ![0, uid].contains(&list.owner),
+                ..list
+            })
+        }
+        Keeper::Many => {
+            let user = accounts::user(b"nobody").ok_or_else(gone)?;
+            Ok(List {
+                shared: true,
+                ..list_of(&user, path, true)?
+            })
+        }
+    }
+}
+
 /// Read a list. A named pipe would hold up the queue, and a device can go on without an end.
-pub fn list(path: &Path, link: bool) -> Result<List, Unread> {
+fn list(path: &Path, link: bool) -> Result<List, Unread> {
     let mut flags = bu_sys::OpenFlags::NONBLOCK;
     if !link {
         // What the link of a user leads to can belong to somebody else.
@@ -149,17 +284,21 @@ pub fn list(path: &Path, link: bool) -> Result<List, Unread> {
     })
 }
 
-/// Read a list that a user names, as that user. What the user may not read is no list.
+/// Read a list that a user names, as that user. What the user may not read is no list. Without
+/// the rights to act as the user, the caller reads it, and never with a group that the command
+/// gave: the user can lead the way to what only that group may read.
 pub fn list_of(user: &User, path: &Path, link: bool) -> Result<List, Unread> {
     let list = |path, link| {
         list(path, link).map_err(|e| match e {
-            Unread::Later(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            Unread::Later(e)
+                if e.kind() == io::ErrorKind::PermissionDenied && within_reach(user.uid) =>
+            {
                 Unread::Never(bu_diag::file_error(&e))
             }
             e => e,
         })
     };
-    if bu_sys::user_ids().1 != 0 {
+    if bu_sys::user_ids().1 != 0 && !crate::elevated() {
         return list(path, link);
     }
     // The first byte tells how it went, and what follows is the list, or why there is none.
@@ -277,12 +416,13 @@ pub fn append(user: &User, path: &[u8], sender: &[u8], message: &mut Saved) -> R
             // A file that is locked or a disk that is full can be free later.
             let passes = matches!(
                 e.kind(),
-                io::ErrorKind::WouldBlock
-                    | io::ErrorKind::StorageFull
+                io::ErrorKind::StorageFull
                     | io::ErrorKind::QuotaExceeded
                     | io::ErrorKind::Interrupted
             );
-            if passes {
+            if e.kind() == io::ErrorKind::WouldBlock {
+                74
+            } else if passes {
                 75
             } else {
                 73
@@ -292,6 +432,10 @@ pub fn append(user: &User, path: &[u8], sender: &[u8], message: &mut Saved) -> R
     let status = status.map_err(|e| trouble(&e))?;
     if status == Some(0) {
         return Ok(());
+    }
+    if status == Some(74) {
+        // Whoever holds the lock has made this wait long enough.
+        hold(user.uid);
     }
     let path = file.display();
     let text = tail(&mut why);
@@ -364,6 +508,8 @@ fn start(
     let usual = signal::Sigaction::default_action();
     signal::sigaction(signal::SIGXFSZ, Some(&usual), None)?;
     std::env::set_current_dir(folder).or_else(|_| std::env::set_current_dir("/"))?;
+    let mut first = Vec::new();
+    local::envelope_line(&mut first, sender)?;
     let mut shell = Command::new("/bin/sh");
     shell
         .arg("-c")
@@ -376,11 +522,34 @@ fn start(
         .stderr(output.try_clone()?);
     let mut child = shell.spawn()?;
     if let Some(mut input) = child.stdin.take() {
-        // A program can end before it has read everything, and its status tells how it went.
-        let _ =
-            local::envelope_line(&mut input, sender).and_then(|()| message.copy(&mut input, true));
+        if let Err(e) = feed(&mut input, &first, message) {
+            // A program that sees the end now would take a part for the whole. This process is
+            // the first of the group, and ends with it.
+            let mut output = output;
+            let _ = write!(output, "the message: {}", bu_diag::file_error(&e));
+            bu_sys::kill_process_group(std::process::id())?;
+            return Err(e);
+        }
     }
     child.wait()
+}
+
+/// Give a program all of the message. It can end before it has read everything, and then its
+/// status tells how it went.
+fn feed(input: &mut dyn Write, first: &[u8], message: &mut Saved) -> io::Result<()> {
+    let mut text = first.chain(message.text()?);
+    loop {
+        let part = text.fill_buf()?;
+        let count = part.len();
+        match input.write_all(part) {
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
+            written => written?,
+        }
+        if count == 0 {
+            return Ok(());
+        }
+        text.consume(count);
+    }
 }
 
 /// The end of what a program said, in one line.
@@ -427,6 +596,7 @@ mod tests {
         let why = "550 5.1.1 User unknown from |echo who; exit 67: who";
         assert_eq!(run("echo who; exit 67"), Err(why.into()));
         assert!(run("kill -9 $$").unwrap_err().starts_with("451 "));
+        assert_eq!(run("! : < /dev/tty"), Ok(()));
 
         let mut append = |path: &Path| {
             let done = super::append(&user, path.as_os_str().as_bytes(), b"me", &mut message);
@@ -443,6 +613,55 @@ mod tests {
         fs::set_permissions(&file, Permissions::from_mode(0o700)).unwrap();
         assert_eq!(append(&file), Err(550));
         assert_eq!(append(&folder.join("no/file")), Err(550));
+
+        // A program that gets a part must not end well, and what it does then does not count.
+        let run = |command: &str, message: &mut Saved| {
+            let done = super::run(&user, command.as_bytes(), &folder, b"me", message);
+            done.map_err(|reply| reply.to_string()).unwrap_err()
+        };
+        let part = File::create(folder.join("part")).unwrap();
+        let why = run("cat > all; mv all done", &mut Saved::broken(part));
+        assert!(why.starts_with("451 "), "{why}");
+        assert!(!folder.join("done").exists());
+
+        // One that never ends holds up the mail of its user, and nobody else's for long.
+        let mut message = Saved::from(&[b'x'; 1 << 20]).unwrap();
+        let start = Instant::now();
+        for text in [
+            "451 4.3.0 it took longer",
+            "451 4.3.0 the mail of this user",
+        ] {
+            let why = run("sleep 60; touch done", &mut message);
+            assert!(why.starts_with(text), "{why}");
+        }
+        assert!(start.elapsed() < LIMIT * 5);
+        start_over();
+        assert!(run("exit 67", &mut message).starts_with("550 "));
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A list of the system is read with the rights of whoever can lead its path elsewhere.
+    #[test]
+    fn a_path_has_a_keeper() {
+        use std::os::unix::fs::symlink;
+        let me = bu_sys::user_ids().1;
+        let folder = std::env::temp_dir().join(format!("sendmail-way-{}", std::process::id()));
+        fs::create_dir(&folder).unwrap();
+        let of = |path: &Path| keeper(path).map_err(|_| ());
+        assert_eq!(of(Path::new("/etc/passwd")), Ok(Keeper::Nobody));
+        assert_eq!(of(Path::new("/etc/../etc/./passwd")), Ok(Keeper::Nobody));
+        assert_eq!(of(Path::new("etc/passwd")), Err(()));
+        let link = folder.join("link");
+        symlink("/etc/passwd", &link).unwrap();
+        if me != 0 {
+            // It leads to a file of root, and its owner says where it leads.
+            assert_eq!(of(&link), Ok(Keeper::One(me)));
+        }
+        fs::write(folder.join("list"), "x@example.invalid\n").unwrap();
+        let list = list_of_system(&folder.join("list"))
+            .map_err(|_| ())
+            .unwrap();
+        assert_eq!((list.owner, list.shared), (me, false));
         fs::remove_dir_all(&folder).unwrap();
     }
 

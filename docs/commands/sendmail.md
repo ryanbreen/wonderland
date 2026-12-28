@@ -7,7 +7,7 @@ Send a prepared message, or run and list the mail queue.
 Compared with **Sendmail 8.18.1**, the version in Debian 13, in all of its [17 test cases](../../userland/sendmail/suite).
 
 > [!NOTE]
-> **What's missing:** Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. [Limits](#limits) has more.
+> **What's missing:** Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. [Limits](#limits) has more.
 
 **On this page:** [Usage](#usage) · [Options](#options) · [Relay](#relay) · [Aliases](#aliases) · [Forwarding](#forwarding) · [Mailboxes](#mailboxes) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
 
@@ -87,7 +87,7 @@ The names mailq and newaliases do what `-bp` and `-bi` do.
   Put this key into the reports. It is printable text, with + and two hexadecimal digits for other bytes.
 
 - **`-n`**\
-  Leave the aliases out, also when the message waits in the queue first.
+  Leave the aliases out, also when the message waits in the queue first, and for those whom a `.forward` file names.
 
 - **`-h N`**\
   Say that N mail servers had the message already. A message that more than 25 had is returned.
@@ -157,11 +157,13 @@ An absolute path names a file that the message is added to, as to a mailbox. A n
     tickets: "|/usr/local/bin/ticket --queue mail", /var/log/tickets.mbox
 ```
 
-`/bin/sh` starts the command, and the message is its standard input. Its environment has only AGENT, PATH, and PWD. Exit status 0 means that it took the message. After 71, 74, 75, and a signal the message waits in the queue. Any other status returns the message to the sender, with the end of what the program wrote.
+`/bin/sh` starts the command, and the message is its standard input. Its environment has only AGENT, PATH, and PWD. Exit status 0 means that it took the message. After 71, 74, 75, and a signal the message waits in the queue. Any other status returns the message to the sender, with the end of what the program wrote. The program has no terminal. After five minutes it is ended, and the message waits. The rest of that user's mail then waits for the next run of the queue, as it does when a file or a mailbox of the user is locked for more than 30 seconds, so that nobody holds up the mail of the others.
 
 The files and programs of `/etc/mail/aliases` get the rights of the user mail, or else of nobody, and start in the folder /. Those of a list that belongs to another user than root get the rights of that user, who needs a shell that `/etc/shells` names. If its group can write the list, its files and programs get nothing. Only root can take these rights: when another user sends the message, it waits until root runs the queue.
 
-A list that does not exist, is no plain file, or can be written by everybody is reported to the sender, and the other members get the message. If the aliases or a list cannot be read for another reason, nobody of the alias gets the message, and all of it waits in the queue. Whoever got the message at another address of it by then gets no second copy.
+A list is read with the rights of whoever can put another file in its place: the owner of the first folder or link on its path that is not root's. A link in a home folder therefore leads only to what that user may read, and the files and programs get the rights of that user, whoever owns the file. A list in a folder that a group can write is read as nobody, and its files and programs get nothing. One in a folder that everybody can write is not read, unless that folder has the sticky bit.
+
+A list that does not exist, is no plain file, or can be written by everybody is reported to the sender, and the other members get the message. So is an alias that leads to nobody, such as one with only a comment. If the aliases or a list cannot be read for another reason, nobody of the alias gets the message, and all of it waits in the queue. Whoever got the message at another address of it by then gets no second copy.
 
 A mail server on this host uses its own aliases. When it puts a recipient off and does not answer later, the aliases here also tell who has the message from the recipients that it took, as they were at that time, and those get no second copy. If one of these aliases could not be read then, it counts as it is later, and the others wait until it can be read. When the server answers again, it gets the recipient, and may send a member of two aliases a copy for each.
 
