@@ -168,6 +168,58 @@ fn copies_that_an_earlier_build_preserved_come_back() {
     assert_eq!(e.buffer.bytes(), b"Breenix\n");
 }
 
+#[test]
+fn what_a_command_for_an_event_changes_after_the_write_is_not_saved() {
+    with_file("events", b"one\n", |e, dir| {
+        run(e, "au BufWritePost * s/$/late/").unwrap();
+        run(e, format!("saveas {}", dir.join("new").display())).unwrap();
+        assert_eq!(fs::read(dir.join("new")).unwrap(), b"one\n");
+        assert!(e.name.ends_with(b"/new") && e.buffer.modified());
+        assert_eq!(run(e, "q"), Err(super::MODIFIED));
+        // What another file is written for has to be the text that the write was for.
+        fs::write(dir.join("b"), "b\n").unwrap();
+        run(e, "au! BufWritePost").unwrap();
+        run(
+            e,
+            format!("au BufWritePre * e! {}", dir.join("b").display()),
+        )
+        .unwrap();
+        assert!(run(e, "w!").is_err());
+        assert_eq!(fs::read(dir.join("new")).unwrap(), b"one\n");
+        assert_eq!(fs::read(dir.join("b")).unwrap(), b"b\n");
+    });
+}
+
+#[test]
+fn a_file_that_was_not_known_before_has_its_modeline() {
+    with_file("modeline", b"one\n", |e, dir| {
+        fs::write(dir.join("b"), "# vim: ts=3\n").unwrap();
+        run(e, "set modeline").unwrap();
+        run(e, format!("e {}", dir.join("b").display())).unwrap();
+        assert_eq!(e.num("tabstop"), 3);
+    });
+}
+
+#[test]
+fn what_comes_after_a_list_that_asks_waits_for_the_number() {
+    with_file("pick", b"one\ntwo\n", |e, dir| {
+        let tags = "foo\tother\t1\nfoo\tother\t2\n";
+        fs::write(dir.join("tags"), tags).unwrap();
+        fs::write(dir.join("other"), "1\n2\n").unwrap();
+        run(e, format!("set tags={}/tags", dir.display())).unwrap();
+        e.ask = true;
+        run(e, "tselect foo | delete").unwrap();
+        assert!(e.picks() && !e.buffer.modified());
+        e.pick(Some(2), &mut io::sink()).unwrap();
+        assert!(e.name.ends_with(b"/other"));
+        assert_eq!(e.buffer.bytes(), b"1\n");
+        run(e, "undo").unwrap();
+        run(e, "tselect foo | delete").unwrap();
+        e.pick(None, &mut io::sink()).unwrap();
+        assert_eq!((e.buffer.bytes(), e.has_more()), (b"1\n2\n".into(), false));
+    });
+}
+
 /// An editor with a file of its own in a new folder, which is there while the test runs.
 fn with_file(name: &str, text: &[u8], test: impl FnOnce(&mut Editor, &std::path::Path)) {
     let dir = std::env::temp_dir().join(format!("ex-{name}-{}", std::process::id()));

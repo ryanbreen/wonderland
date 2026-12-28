@@ -5,7 +5,7 @@ use crate::display::PLAIN;
 use crate::edit::{Result, Visual, LAST, NOT_HERE};
 use crate::pairs::partner;
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::{classes::class, Pattern};
+use bu_lines::{classes::class, Pattern, Way};
 use bu_screen::Key;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,6 +47,26 @@ pub enum Offset {
 impl Default for Offset {
     fn default() -> Self {
         Offset::Start(0)
+    }
+}
+
+impl From<Way> for Offset {
+    fn from(way: Way) -> Self {
+        match (way.lines, way.end) {
+            (true, _) => Offset::Line(way.count),
+            (_, true) => Offset::End(way.count),
+            _ => Offset::Start(way.count),
+        }
+    }
+}
+impl From<Offset> for Way {
+    fn from(offset: Offset) -> Self {
+        let (Offset::Start(count) | Offset::End(count) | Offset::Line(count)) = offset;
+        Self {
+            lines: matches!(offset, Offset::Line(_)),
+            end: matches!(offset, Offset::End(_)),
+            count,
+        }
     }
 }
 
@@ -175,10 +195,14 @@ impl Visual {
     pub(crate) fn wraps(&self, key: u8) -> bool {
         self.editor.value("whichwrap").contains(&key)
     }
+    /// Whether the cursor can be just past the end of a line: the option virtualedit.
+    pub(crate) fn goes_past(&self) -> bool {
+        self.editor.value("virtualedit") == b"onemore"
+    }
     pub fn clamp(&self, p: Pos, insert: bool) -> Pos {
         let row = p.row.clamp(1, self.end());
         let line = self.line(row);
-        let mut col = p.col.min(if insert {
+        let mut col = p.col.min(if insert || self.goes_past() {
             line.len()
         } else {
             prev(line, line.len())
@@ -607,7 +631,7 @@ impl Visual {
             }
             (0, b'l') => {
                 // An operator, or a selection, can take the last character.
-                let end = if op.is_some() || self.anchor.is_some() {
+                let end = if op.is_some() || self.anchor.is_some() || self.goes_past() {
                     line.len()
                 } else {
                     prev(line, line.len())
@@ -707,7 +731,8 @@ impl Visual {
                 let goal = self.goal.unwrap_or_else(|| rows.column(line, p.col));
                 let line = self.line(p.row);
                 p.col = rows.at_column(line, goal);
-                if self.anchor.is_some() && rows.place(line, line.len()).start <= goal {
+                let past = self.anchor.is_some() || self.goes_past();
+                if past && rows.place(line, line.len()).start <= goal {
                     // A selection takes the end of a shorter line too.
                     p.col = line.len();
                 }

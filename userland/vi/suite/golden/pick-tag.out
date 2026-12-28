@@ -1,0 +1,87 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 47 visible true
+1|~
+2|~
+3|~
+4|~
+5|~
+6|~
+7|~
+8|~
+9|~
+10|~
+11|~
+12|~
+13|~
+14|~
+15|~
+16|~
+17|~
+18|~
+19|  # pri kind tag               file
+20|  1 F   f    start             other.c
+21|               int start()
+22|  2 F   p    start             lib.h
+23|               3
+24|Type number and <Enter> (q or empty cancels):
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 47 visible true
+1|~
+2|~
+3|~
+4|~
+5|~
+6|~
+7|~
+8|~
+9|~
+10|~
+11|~
+12|~
+13|~
+14|~
+15|~
+16|~
+17|~
+18|~
+19|  # pri kind tag               file
+20|  1 F   f    start             other.c
+21|               int start()
+22|  2 F   p    start             lib.h
+23|               3
+24|Type number and <Enter> (q or empty cancels):
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 40 visible true
+1|~
+2|~
+3|~
+4|~
+5|~
+6|~
+7|~
+8|~
+9|~
+10|~
+11|~
+12|~
+13|~
+14|~
+15|~
+16|~
+17|~
+18|~
+19|~
+20|:tags
+21|  # TO tag         FROM line  in file/text
+22|  1  1 /^st.*t$            1  main.c
+23|>
+24|Press ENTER or type command to continue
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 1 1 visible true

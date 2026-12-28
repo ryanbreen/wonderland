@@ -1,0 +1,305 @@
+//! Commands of the user's own: Vim's reference manual, user-commands.
+use super::{seen, Editor, Input, Result, ADDRESS, WRITE};
+use std::io::Write;
+
+pub(crate) const NO_CAPITAL: &str = "The name of an own command has no capital";
+pub(crate) const KNOWN: &str = "An own command has this name";
+pub(crate) const NO_COMMAND: &str = "No such own command";
+pub(crate) const AMBIGUOUS: &str = "More than one own command starts so";
+pub(crate) const NO_BANG: &str = "No ! allowed";
+pub(crate) const BAD_ATTRIBUTE: &str = "This attribute of :command is not here";
+
+/// What the numbers in front of an own command are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Range {
+    None,
+    /// Lines: this one if there are none, or all of them.
+    Here,
+    All,
+    /// A number, and what it is if there is none.
+    Count(usize),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Own {
+    name: Vec<u8>,
+    /// How many arguments it can have: 0, 1, *, ?, or +.
+    takes: u8,
+    bang: bool,
+    /// Whether another command can come after a bar.
+    bar: bool,
+    range: Range,
+    /// The one file that it is for.
+    file: Option<usize>,
+    /// Whether its arguments are names of files, for Tab.
+    files: bool,
+    command: Vec<u8>,
+    /// The file that made it, which can make it again.
+    from: Vec<u8>,
+}
+
+impl Editor {
+    /// :command.
+    pub(crate) fn define(&mut self, args: &[u8], bang: bool, out: &mut dyn Write) -> Result<()> {
+        let mut own = Own {
+            name: Vec::new(),
+            takes: b'0',
+            bang: false,
+            bar: false,
+            range: Range::None,
+            file: None,
+            files: false,
+            command: Vec::new(),
+            from: self
+                .sources
+                .last()
+                .map_or(Vec::new(), |source| source.0.clone()),
+        };
+        let mut s = args.trim_ascii_start();
+        while let Some(rest) = s.strip_prefix(b"-") {
+            let end = rest.iter().position(u8::is_ascii_whitespace);
+            let (attribute, rest) = rest.split_at(end.unwrap_or(rest.len()));
+            s = rest.trim_ascii_start();
+            let at = attribute.iter().position(|&b| b == b'=');
+            let (key, value) = attribute.split_at(at.unwrap_or(attribute.len()));
+            let value = value.strip_prefix(b"=").unwrap_or(value);
+            let number = std::str::from_utf8(value).ok().and_then(|n| n.parse().ok());
+            match (&key.to_ascii_lowercase()[..], value) {
+                (b"nargs", [takes @ (b'0' | b'1' | b'*' | b'?' | b'+')]) => own.takes = *takes,
+                (b"bang", b"") => own.bang = true,
+                (b"bar", b"") => own.bar = true,
+                (b"buffer", b"") => own.file = Some(self.number),
+                (b"range", b"") => own.range = Range::Here,
+                (b"range", b"%") => own.range = Range::All,
+                (b"count", b"") => own.range = Range::Count(0),
+                (b"range" | b"count", _) if number.is_some() => {
+                    own.range = Range::Count(number.unwrap_or(0));
+                }
+                (b"complete", b"file" | b"dir" | b"file_in_path") => own.files = true,
+                _ => return Err(self.blame(attribute, BAD_ATTRIBUTE)),
+            }
+        }
+        let end = s.iter().position(|b| !b.is_ascii_alphanumeric());
+        let (name, rest) = s.split_at(end.unwrap_or(s.len()));
+        let command = rest.trim_ascii_start();
+        if command.is_empty() {
+            return self.list_own(name, out);
+        }
+        if !name.first().is_some_and(u8::is_ascii_uppercase) {
+            return Err(NO_CAPITAL);
+        }
+        if !rest.starts_with(b" ") && !rest.starts_with(b"\t") {
+            return Err("Invalid argument");
+        }
+        let same = |old: &Own| old.name == name && old.file == own.file;
+        if let Some(at) = self.own.iter().position(same) {
+            if !bang && (own.from.is_empty() || self.own[at].from != own.from) {
+                return Err(self.blame(name, KNOWN));
+            }
+            self.own.remove(at);
+        }
+        (own.name, own.command) = (name.to_vec(), command.to_vec());
+        self.own.push(own);
+        self.own.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(())
+    }
+    fn list_own(&self, start: &[u8], out: &mut dyn Write) -> Result<()> {
+        let listed = |own: &&Own| {
+            own.name.starts_with(start) && own.file.is_none_or(|file| file == self.number)
+        };
+        let mut listed = self.own.iter().filter(listed).peekable();
+        if listed.peek().is_none() {
+            return writeln!(out, "No user-defined commands found").map_err(|_| WRITE);
+        }
+        let mut text = b"    Name              Args Address Complete    Definition\n".to_vec();
+        for own in listed {
+            let flags = [
+                (own.bang, b'!'),
+                (false, b'"'),
+                (own.file.is_some(), b'b'),
+                (own.bar, b'|'),
+            ];
+            text.extend(flags.map(|(on, flag)| if on { flag } else { b' ' }));
+            let name = String::from_utf8_lossy(&own.name);
+            let range = match own.range {
+                Range::None => String::new(),
+                Range::Here => ".".to_owned(),
+                Range::All => "%".to_owned(),
+                Range::Count(n) => format!("{n}c"),
+            };
+            let takes = char::from(own.takes);
+            let files = if own.files { "file" } else { "" };
+            text.extend(format!("{name:<17} {takes}    {range:<7} {files:<11} ").bytes());
+            text.extend([&own.command[..], b"\n"].concat());
+        }
+        out.write_all(&seen(&text)).map_err(|_| WRITE)
+    }
+    /// :delcommand and :comclear.
+    pub(crate) fn undefine(&mut self, name: Option<&[u8]>) -> Result<()> {
+        let count = self.own.len();
+        match name {
+            None => self.own.clear(),
+            Some(name) => {
+                self.own.retain(|own| own.name != name);
+                if self.own.len() == count {
+                    return Err(self.blame(name, NO_COMMAND));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The names of the own commands, for Tab.
+    pub(crate) fn own_names(&self) -> impl Iterator<Item = &[u8]> {
+        self.own.iter().map(|own| &own.name[..])
+    }
+    /// Whether the arguments of an own command are names of files.
+    pub(crate) fn own_takes_files(&self, name: &[u8]) -> bool {
+        matches!(self.own_command(name), Some(Ok(own)) if own.files)
+    }
+    pub(crate) fn has_command(&self, name: &[u8]) -> bool {
+        self.own_command(name).is_some()
+    }
+    /// The own command that a name, or its start, stands for.
+    fn own_command(&self, name: &[u8]) -> Option<Result<&Own>> {
+        if !name.first().is_some_and(u8::is_ascii_uppercase) {
+            return None;
+        }
+        let here = |own: &&Own| own.file.is_none_or(|file| file == self.number);
+        let mut all: Vec<_> = self.own.iter().filter(here).collect();
+        // One for this file comes before one for all.
+        all.sort_by_key(|own| own.file.is_none());
+        if let Some(own) = all.iter().find(|own| own.name == name) {
+            return Some(Ok(own));
+        }
+        let mut starts = all.into_iter().filter(|own| own.name.starts_with(name));
+        let first = starts.next()?;
+        Some(match starts.any(|own| own.name != first.name) {
+            true => Err(AMBIGUOUS),
+            false => Ok(first),
+        })
+    }
+
+    /// Run an own command, if the line has one.
+    pub(crate) fn run_own<'a>(
+        &mut self,
+        line: &'a [u8],
+        range: Option<(usize, usize)>,
+        next: &mut Option<&'a [u8]>,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Option<Result<()>> {
+        let end = line
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric())
+            .count();
+        let (name, rest) = line.split_at(end);
+        let own = match self.own_command(name)? {
+            Ok(own) => own.clone(),
+            Err(error) => return Some(Err(error)),
+        };
+        let bang = rest.starts_with(b"!");
+        let mut args = &rest[usize::from(bang)..];
+        if own.bar {
+            let mut at = 0;
+            while at < args.len() && args[at] != b'|' {
+                at += 1 + usize::from(args[at] == b'\\');
+            }
+            if at < args.len() {
+                *next = Some(&args[at + 1..]);
+                args = &args[..at];
+            }
+        }
+        let args = super::commands::trimmed(args);
+        let result = self.own_line(&own, bang, range, args);
+        Some(result.and_then(|line| self.execute(&line, input, out)))
+    }
+    /// The command line that an own command stands for.
+    fn own_line(
+        &mut self,
+        own: &Own,
+        bang: bool,
+        range: Option<(usize, usize)>,
+        args: &[u8],
+    ) -> Result<Vec<u8>> {
+        if bang && !own.bang {
+            return Err(NO_BANG);
+        }
+        if range.is_some() && own.range == Range::None {
+            return Err(super::more::NO_RANGE);
+        }
+        match own.takes {
+            b'0' if !args.is_empty() => return Err(self.blame(args, "Trailing characters")),
+            b'1' | b'+' if args.is_empty() => return Err("Argument required"),
+            _ => {}
+        }
+        let mut args = args;
+        let last = self.buffer.len();
+        let (low, high) = match own.range {
+            Range::Count(usual) => {
+                let given = super::address::number(&mut args)?;
+                args = args.trim_ascii_start();
+                let count = given.or(range.map(|range| range.1)).unwrap_or(usual);
+                (count, count)
+            }
+            Range::All => range.unwrap_or((1.min(last), last)),
+            _ => range.unwrap_or((self.buffer.dot, self.buffer.dot)),
+        };
+        if high > last && !matches!(own.range, Range::Count(_)) {
+            return Err(ADDRESS);
+        }
+        let quoted = |text: &[u8]| {
+            let mut all = b"\"".to_vec();
+            for &b in text {
+                if matches!(b, b'"' | b'\\') {
+                    all.push(b'\\');
+                }
+                all.push(b);
+            }
+            all.push(b'"');
+            all
+        };
+        let count = match own.range {
+            Range::Count(_) => low.to_string(),
+            _ => range.map_or(-1, |range| range.1 as i64).to_string(),
+        };
+        let mut line = Vec::new();
+        let mut rest = &own.command[..];
+        while let Some((&b, tail)) = rest.split_first() {
+            let end = tail.iter().position(|&b| b == b'>').filter(|_| b == b'<');
+            let new = end.and_then(|end| {
+                Some(match &tail[..end] {
+                    b"args" => args.to_vec(),
+                    b"q-args" => quoted(args),
+                    b"f-args" => {
+                        let words = args.split(u8::is_ascii_whitespace);
+                        let words = words.filter(|word| !word.is_empty()).map(quoted);
+                        words.collect::<Vec<_>>().join(&b", "[..])
+                    }
+                    b"bang" => if bang { &b"!"[..] } else { b"" }.to_vec(),
+                    b"line1" => low.to_string().into_bytes(),
+                    b"line2" => high.to_string().into_bytes(),
+                    b"count" => count.clone().into_bytes(),
+                    b"range" => {
+                        let ends = range.map_or(0, |(low, high)| 1 + u8::from(low != high));
+                        vec![b'0' + ends]
+                    }
+                    b"mods" | b"q-mods" | b"reg" | b"register" => Vec::new(),
+                    b"lt" => b"<".to_vec(),
+                    _ => return None,
+                })
+            });
+            match (new, end) {
+                (Some(new), Some(end)) => {
+                    line.extend(new);
+                    rest = &tail[end + 1..];
+                }
+                _ => {
+                    line.push(b);
+                    rest = tail;
+                }
+            }
+        }
+        Ok(line)
+    }
+}

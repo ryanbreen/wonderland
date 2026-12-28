@@ -5,6 +5,7 @@ use super::{
     commands::{trimmed, Later},
     recovery,
     redirect::Written,
+    script::OPEN_IF,
     seen, Editor, Input, Result, REFUSED, WRITE,
 };
 use std::{
@@ -23,7 +24,6 @@ const DEPTH: usize = 16;
 
 /// The commands of Vim's script language that take the lines up to another command.
 const BLOCKS: &[(&[&str], &[&str])] = &[
-    (&["if"], &["en", "end", "endi", "endif"]),
     (&["for"], &["endfo", "endfor"]),
     (
         &["wh", "whi", "whil", "while"],
@@ -113,21 +113,6 @@ fn logical_lines(text: &[u8], first: usize, joined: bool) -> Vec<(usize, Vec<u8>
 /// How many lines the block that starts here has, or 1 for a line that starts none.
 fn block(lines: &[(usize, Vec<u8>)]) -> usize {
     let first = &lines[0].1;
-    if is(first, &["aug", "augr", "augro", "augrou", "augroup"]) {
-        let end = |line: &[u8]| {
-            is(line, &["aug", "augr", "augro", "augrou", "augroup"])
-                && line
-                    .trim_ascii_end()
-                    .to_ascii_lowercase()
-                    .ends_with(b" end")
-        };
-        let rest = lines[1..].iter().position(|(_, line)| end(line));
-        return if end(first) {
-            1
-        } else {
-            rest.map_or(1, |n| n + 2)
-        };
-    }
     // The text after << goes up to a line that has only the word after it.
     if let Some(at) = first.windows(2).position(|w| w == b"<<") {
         let end = first[at + 2..]
@@ -141,14 +126,8 @@ fn block(lines: &[(usize, Vec<u8>)]) -> usize {
     for (i, (_, line)) in lines.iter().enumerate() {
         if open.last().is_some_and(|ends| is(line, ends)) {
             open.pop();
-        } else if let Some((names, ends)) = BLOCKS.iter().find(|(names, _)| is(line, names)) {
-            let closed = |name: &&str| {
-                let bar = [b"| ", name.as_bytes()].concat();
-                names.contains(&"if") && line.ends_with(&bar)
-            };
-            if !ends.iter().any(closed) {
-                open.push(ends);
-            }
+        } else if let Some((_, ends)) = BLOCKS.iter().find(|(names, _)| is(line, names)) {
+            open.push(ends);
         }
         if open.is_empty() {
             return i + 1;
@@ -273,6 +252,7 @@ impl Editor {
     fn defaults(&mut self, wrong: &mut Vec<Vec<u8>>, out: &mut dyn Write) -> Result<()> {
         let text = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
         self.run_file(b"", text, wrong, out)?;
+        self.filetype(b"plugin indent on", out)?;
         self.explains = true;
         Ok(())
     }
@@ -346,12 +326,21 @@ impl Editor {
             written: self.written.clone(),
         };
         self.sources.push((name.to_vec(), 0));
+        let open = self.branches.len();
         let result = self.run_from(name, text, first, wrong, input, out);
+        // Measured: an :if may stay open where :finish or :q ends the file.
+        let ended = std::mem::take(&mut self.ended) || self.done();
+        if let Ok(Some(next)) = result {
+            let sources = self.sources.pop();
+            self.wait(Later::Script(name.to_vec(), text.to_vec(), next));
+            self.sources.extend(sources);
+        } else if self.branches.len() > open && !ended && !self.waits() {
+            self.wrong_line(name, OPEN_IF, wrong, out)?;
+        }
+        self.branches.truncate(open);
         // However it ended, what comes next is not in this file.
         self.sources.pop();
-        if let Some(next) = result? {
-            self.wait(Later::Script(name.to_vec(), text.to_vec(), next));
-        }
+        result?;
         out.release()
     }
     /// The same inside the file. Returns the line where it goes on after an answer.
@@ -377,9 +366,6 @@ impl Editor {
             }
             let (number, line) = &lines[at];
             let mut count = block(&lines[at..]);
-            if is(line, &["fini", "finis", "finish"]) {
-                break;
-            }
             // Text for :append and the like is on the lines that follow.
             let rest = lines[at + 1..].iter().map(|(_, line)| line.as_slice());
             let rest: Vec<u8> = rest.flat_map(|line| [line, b"\n"].concat()).collect();
@@ -387,7 +373,7 @@ impl Editor {
             if let Some(source) = self.sources.last_mut() {
                 source.1 = *number;
             }
-            let result = match self.sourced(line) {
+            let result = match self.sourced(line).filter(|_| !self.skips()) {
                 Some(path) => self.source_file(&path, wrong, input, out),
                 None => self.command_from(line, &mut input.within(&mut after), out),
             };
@@ -396,12 +382,7 @@ impl Editor {
             match result {
                 Err(error) => {
                     self.checkpoint()?;
-                    if self.starting {
-                        let place = format!(" line {number}: ");
-                        wrong.push([name, place.as_bytes(), &self.explain(error)].concat());
-                    } else {
-                        self.report(error, out)?;
-                    }
+                    self.wrong_line(name, error, wrong, out)?;
                 }
                 Ok(()) if !self.starting => {
                     // Measured: what is said of a file takes the place of what the last
@@ -433,11 +414,31 @@ impl Editor {
                 Ok(()) => (),
             }
             at += count;
+            if self.ended {
+                break;
+            }
             if self.waits() {
                 return Ok(lines.get(at).map(|(next, _)| *next));
             }
         }
         Ok(None)
+    }
+
+    /// Say what is wrong with the line of a file that runs, or keep it for the screen.
+    fn wrong_line(
+        &mut self,
+        name: &[u8],
+        error: &'static str,
+        wrong: &mut Vec<Vec<u8>>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if !self.starting {
+            return self.report(error, out);
+        }
+        let line = self.sources.last().map_or(0, |source| source.1);
+        let place = format!(" line {line}: ");
+        wrong.push([name, place.as_bytes(), &self.explain(error)].concat());
+        Ok(())
     }
 
     /// Say what is wrong with a command that others come after, and where it is in a file
@@ -501,7 +502,8 @@ impl Editor {
                 .concat(),
             );
         }
-        if known.is_none_or(|(_, old)| *old != line) {
+        // The commands of an event have no lines.
+        if line > 0 && known.is_none_or(|(_, old)| *old != line) {
             lines.push(format!("line {line:4}:").into_bytes());
         }
         self.reported = Some((place, line));
@@ -530,7 +532,48 @@ impl Editor {
         if self.sources.len() >= DEPTH {
             return Err("Files read each other too deeply");
         }
+        if path == b"$VIMRUNTIME/defaults.vim" {
+            let explains = self.explains;
+            let result = self.defaults(wrong, out);
+            self.explains = explains;
+            return result;
+        }
         let text = fs::read(OsStr::from_bytes(path)).map_err(|_| self.blame(path, NO_FILE))?;
+        self.source_text(path, &text, wrong, input, out)
+    }
+    /// Run a file below ~/.vim, which nobody named. It has to be safe as ~/.vimrc has: root
+    /// can have the home folder of another user.
+    pub(crate) fn source_own(
+        &mut self,
+        path: &[u8],
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let file = Path::new(OsStr::from_bytes(path));
+        match file
+            .canonicalize()
+            .and_then(|file| recovery::startup(&file))
+        {
+            Ok(text) => self.source_text(path, &text, &mut Vec::new(), input, out),
+            Err(_) => {
+                self.sources.push((path.to_vec(), 0));
+                let result = self.report(UNSAFE, out);
+                self.sources.pop();
+                result
+            }
+        }
+    }
+    fn source_text(
+        &mut self,
+        path: &[u8],
+        text: &[u8],
+        wrong: &mut Vec<Vec<u8>>,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if self.sources.len() >= DEPTH {
+            return Err("Files read each other too deeply");
+        }
         if self.sources.is_empty() {
             self.reported = None;
         }
@@ -539,7 +582,7 @@ impl Editor {
             Ok(whole) if !self.starting => whole.as_os_str().as_bytes(),
             _ => path,
         };
-        self.run_lines(name, &text, 1, wrong, input, out)
+        self.run_lines(name, text, 1, wrong, input, out)
     }
 }
 
@@ -585,22 +628,51 @@ mod tests {
 
     #[test]
     fn a_block_of_the_script_language_is_one_line_that_did_not_run() {
-        let text = b"if has('x')\n  if 1\n set ts=2\n  endif\nelse\n set ts=4\nendif\nset sw=2\n\
-            if 1 | set ts=6 | endif\nfunction! F()\n  set ts=7\nendfunction\n\
-            augroup a\n  autocmd!\n  autocmd BufRead * set ts=9\naugroup END\n\
+        let text = b"function! F()\n  if 1\n  set ts=7\n endif\nendfunction\n\
             let x =<< EOF\nset ts=10\nEOF\nset et\nfinish\nset ts=5\n";
         let (editor, wrong) = run(text);
-        let lines: Vec<_> = wrong.iter().map(|line| line.split(':').next()).collect();
-        assert_eq!(
-            lines,
-            [1, 9, 10, 13, 17]
-                .map(|n| format!("rc line {n}"))
-                .iter()
-                .map(|s| Some(s.as_str()))
-                .collect::<Vec<_>>()
-        );
-        assert_eq!((editor.num("tabstop"), editor.num("shiftwidth")), (8, 2));
+        let lines: Vec<_> = wrong
+            .iter()
+            .filter_map(|line| line.split(':').next())
+            .collect();
+        assert_eq!(lines, ["rc line 1", "rc line 6"]);
+        assert_eq!(editor.num("tabstop"), 8);
         assert!(editor.flag("expandtab"));
+    }
+
+    #[test]
+    fn an_if_runs_the_part_whose_condition_holds() {
+        let text = b"if has('x')\n  if 1\n set ts=2\n  endif\n finish\nelse\n set ts=4\nendif\n\
+            if &ts > 3 && !exists('g:no') | set sw=2 | else | set sw=3 | endif\n\
+            let s:tw = 70 + 2\nlet &tw = s:tw\n\
+            if 0 | set et | elseif 'aB' ==? 'Ab' | set sts=5 | else | set sts=6 | endif\n\
+            if foo#bar()\n set et\nelse\n set et\nendif\n\
+            exe 'set wm=' . (1 ? \"4\" : 'x|y') | \"done\nif 1\nset ai\n";
+        let (editor, wrong) = run(text);
+        let lines: Vec<_> = wrong
+            .iter()
+            .filter_map(|line| line.split(':').next())
+            .collect();
+        assert_eq!(lines, ["rc line 13", "rc line 20"]);
+        let numbers = [
+            "tabstop",
+            "shiftwidth",
+            "textwidth",
+            "softtabstop",
+            "wrapmargin",
+        ];
+        assert_eq!(numbers.map(|name| editor.num(name)), [4, 2, 72, 5, 4]);
+        assert!(!editor.flag("expandtab") && editor.flag("autoindent"));
+    }
+
+    #[test]
+    fn finish_ends_a_file_where_an_if_is_open_or_in_a_part_that_does_not_run() {
+        let ends = b"if 1\nif 1 | finish | endif\nset ts=3\n";
+        let skips = b"if 0 | finish | endif\nset ts=3\n";
+        for (text, stop) in [(&ends[..], 8), (skips, 3)] {
+            let (editor, wrong) = run(text);
+            assert_eq!((wrong.len(), editor.num("tabstop")), (0, stop));
+        }
     }
 
     #[test]

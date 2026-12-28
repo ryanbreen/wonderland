@@ -19,7 +19,8 @@ pub(crate) struct Rows {
     breaks: Option<[bool; 256]>,
     /// What showbreak puts at the start of the rows after the first, and its cells.
     pub mark: Vec<u8>,
-    pub marked: usize,
+    marked: usize,
+    indents: Option<Indents>,
 }
 
 /// The rows that a long line needs in a layout, with or without a mark at its end.
@@ -58,6 +59,18 @@ fn plain(text: &[u8]) -> usize {
     whole + text[whole..].iter().take_while(|b| is_plain(b)).count()
 }
 
+/// How breakindent moves the rows of a line after its first one to the indent of the line.
+#[derive(Clone, Copy, PartialEq)]
+struct Indents {
+    shift: isize,
+    /// The columns that stay for the text.
+    least: usize,
+    /// The indent of all lines, if it is not 0.
+    column: usize,
+    /// Whether showbreak comes before the indent.
+    mark_first: bool,
+}
+
 impl Rows {
     /// The layout of text that is not in a file, on one row.
     pub fn plain(width: usize) -> Self {
@@ -68,6 +81,36 @@ impl Rows {
             breaks: None,
             mark: Vec::new(),
             marked: 0,
+            indents: None,
+        }
+    }
+
+    /// The cells before the text in the rows of a line after its first one.
+    pub fn marked(&self, line: &[u8]) -> usize {
+        self.marked + self.indent(line)
+    }
+    fn indent(&self, line: &[u8]) -> usize {
+        let Some(how) = self.indents.filter(|_| self.wrap) else {
+            return 0;
+        };
+        let room = self.width.saturating_sub(how.least);
+        if how.column > 0 {
+            return how.column.min(room);
+        }
+        let blanks = line.iter().take_while(|b| matches!(b, b' ' | b'\t'));
+        let indent = self.columns.width(&line[..blanks.count()]);
+        let indent = indent.saturating_add_signed(how.shift);
+        // Measured: the mark is a part of the indent if it comes first.
+        let mark = if how.mark_first { self.marked } else { 0 };
+        indent.saturating_sub(mark).min(room)
+    }
+    /// What these rows of a line start with.
+    pub fn lead(&self, line: &[u8]) -> Vec<u8> {
+        let mark = if self.marked > 0 { &self.mark[..] } else { b"" };
+        let blanks = vec![b' '; self.indent(line)];
+        match self.indents {
+            Some(how) if !how.mark_first => [&blanks, mark].concat(),
+            _ => [mark, &blanks].concat(),
         }
     }
 
@@ -81,8 +124,8 @@ impl Rows {
     }
 
     /// Whether a line has nothing but its characters: no blanks or marks between them.
-    fn is_simple(&self) -> bool {
-        !self.wrap || self.breaks.is_none() && self.marked == 0
+    fn is_simple(&self, line: &[u8]) -> bool {
+        !self.wrap || self.breaks.is_none() && self.marked(line) == 0
     }
 
     /// The place of each character from an offset on whose column is known.
@@ -93,27 +136,28 @@ impl Rows {
         mut col: usize,
     ) -> impl Iterator<Item = (Place, Unit)> + 'a {
         let width = self.width.max(1);
+        let marked = self.marked(line);
         let lead = self.breaks.as_ref().map_or(0, |breaks| {
             let is_break = |b: &&u8| breaks[usize::from(**b)];
             line.iter().take_while(is_break).count()
         });
         line[from..].unit_indices().map(move |(at, unit)| {
             let at = from + at;
-            let start = self.start(col);
+            let start = self.start(col, marked);
             // Marks count for the places that a tab goes to, but not the one right before it.
-            let first = self.wrap && start > width && start % width == self.marked;
-            let marks = if first { self.marked } else { 0 };
+            let first = self.wrap && start > width && start % width == marked;
+            let marks = if first { marked } else { 0 };
             let cells = self.columns.cells(unit, start - marks);
             // A character that combines stays with the one before it.
             let mut start = if cells == 0 { col } else { start };
             let wide = cells == 2 && matches!(unit, Unit::Scalar(c) if !c.is_ascii());
             if self.wrap && wide && start % width == width - 1 {
                 // It does not fit, and goes to the next row whole.
-                start += 1 + self.marked;
+                start += 1 + marked;
             }
             let mut end = start.saturating_add(cells);
             if self.wrap && cells > 0 {
-                end += ((end - 1) / width - start / width) * self.marked;
+                end += ((end - 1) / width - start / width) * marked;
                 end = self.broken(line, lead, at + unit.width(), (start, end));
             }
             col = end;
@@ -130,9 +174,9 @@ impl Rows {
     }
 
     /// Where a character goes after a column: past the mark at the start of a row.
-    fn start(&self, col: usize) -> usize {
+    fn start(&self, col: usize, marked: usize) -> usize {
         let begins = self.wrap && col > 0 && col.is_multiple_of(self.width);
-        col + if begins { self.marked } else { 0 }
+        col + if begins { marked } else { 0 }
     }
 
     /// The end of a character's cells. With linebreak, the last character before a word that
@@ -178,7 +222,7 @@ impl Rows {
     /// Start from a place as far on as is simple to find: at a column or before it, and at
     /// an offset or before it.
     fn skip(&self, line: &[u8], col: usize, at: usize) -> usize {
-        if !self.is_simple() {
+        if !self.is_simple(line) {
             return 0;
         }
         plain(&line[..at.min(line.len()).min(col)]).saturating_sub(1)
@@ -204,7 +248,7 @@ impl Rows {
             }
             end = place.end;
         }
-        let start = self.start(end);
+        let start = self.start(end, self.marked(line));
         Place {
             at: line.len(),
             start,
@@ -282,7 +326,28 @@ impl Visual {
             }
             breaks
         });
+        let indents = self.editor.flag("breakindent").then(|| {
+            let mut indents = Indents {
+                shift: 0,
+                least: 20,
+                column: 0,
+                mark_first: false,
+            };
+            for part in self.editor.value("breakindentopt").split(|&b| b == b',') {
+                let number = |start: &[u8]| {
+                    let number = std::str::from_utf8(part.strip_prefix(start)?).ok()?;
+                    number.parse::<isize>().ok()
+                };
+                let size = |start| number(start).map(isize::unsigned_abs);
+                indents.shift = number(b"shift:").unwrap_or(indents.shift);
+                indents.least = size(b"min:").unwrap_or(indents.least);
+                indents.column = size(b"column:").unwrap_or(indents.column);
+                indents.mark_first |= part == b"sbr";
+            }
+            indents
+        });
         Rows {
+            indents,
             columns: self.columns(),
             width,
             wrap,
@@ -409,7 +474,7 @@ impl Visual {
         let goal = fold * width + across;
         let line = self.line(p.row);
         // showbreak can be where the cursor would go, which still remembers its own column.
-        let after = fold * width + if fold > 0 { rows.marked } else { 0 };
+        let after = fold * width + if fold > 0 { rows.marked(line) } else { 0 };
         p.col = rows.at_column(line, goal.max(after));
         if self.anchor.is_some() && rows.place(line, line.len()).start <= goal {
             // A selection takes the end of a shorter line too.

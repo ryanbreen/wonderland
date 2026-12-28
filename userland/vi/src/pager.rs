@@ -33,6 +33,11 @@ impl Pager {
         }
     }
 
+    /// Leave out what has not been seen yet.
+    pub(crate) fn cut(&mut self) {
+        self.lines.truncate(self.shown);
+    }
+
     pub fn is_at_end(&self) -> bool {
         self.shown == self.lines.len()
     }

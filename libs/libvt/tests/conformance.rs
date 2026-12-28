@@ -291,8 +291,8 @@ fn malformed_octets_each_occupy_one_cell() {
     vt.feed(b"\xe2\x82a\xfe");
     assert_eq!(vt.cursor(), (4, 0));
     assert_ne!(vt.cell(0, 0).ch, vt.cell(1, 0).ch);
-    assert_eq!(vt.cell(0, 0).raw_byte, Some(0xe2));
-    assert_eq!(vt.cell(1, 0).raw_byte, Some(0x82));
+    assert_eq!(vt.cell(0, 0).raw_byte(), Some(0xe2));
+    assert_eq!(vt.cell(1, 0).raw_byte(), Some(0x82));
 }
 #[test]
 fn ris_keeps_queued_replies() {
@@ -368,7 +368,7 @@ fn random_output_is_independent_of_chunking() {
         assert_eq!(whole.cursor(), bytes.cursor(), "round {round}");
         assert_eq!(whole.scrollback.lines.len(), bytes.scrollback.lines.len(), "round {round}");
         for (x, y) in (0..5).flat_map(|y| (0..12).map(move |x| (x, y))) {
-            let [a, b] = [&whole, &bytes].map(|vt| { let c = vt.cell(x, y); (c.ch, c.raw_byte, c.fg, c.bg) });
+            let [a, b] = [&whole, &bytes].map(|vt| { let c = vt.cell(x, y); (c.ch, c.raw_byte(), c.fg, c.bg) });
             assert_eq!(a, b, "round {round} at {x},{y}");
         }
     }
@@ -588,11 +588,13 @@ fn erasing_the_history_leaves_the_screen() {
 fn questions_get_answers() {
     for (input, reply) in [
         ("\x1b[c\x1bZ\x1b[0c", "\x1b[?1;2c\x1b[?1;2c\x1b[?1;2c"),
-        ("\x1b[>c\x1b[>0c", "\x1b[>0;0;0c\x1b[>0;0;0c"),
+        ("\x1b[>c\x1b[>0c", "\x1b[>41;300;0c\x1b[>41;300;0c"),
         ("\x1b[>q", "\x1bP>|libvt\x1b\\"),
         ("\x1b[?2004$p\x1b[?2004h\x1b[?2004$p\x1b[?2026$p", "\x1b[?2004;2$y\x1b[?2004;1$y\x1b[?2026;0$y"),
         ("\x1b]10;?\x07\x1b]11;?\x1b\\", "\x1b]10;rgb:cccc/cccc/cccc\x07\x1b]11;rgb:1e1e/1e1e/2828\x1b\\"),
         ("\x1bP+q544e\x1b\\", "\x1bP0+r\x1b\\"),
+        ("\x1bP$q q\x1b\\\x1b[5 q\x1bP$q q\x1b\\", "\x1bP1$r4 q\x1b\\\x1bP1$r5 q\x1b\\"),
+        ("\x1b[2r\x1bP$qr\x1b\\\x1bP$qm\x1b\\", "\x1bP1$r1;2r\x1b\\\x1bP0$r\x1b\\"),
         ("\x1b[=c\x1b[>7u\x1b]52;c;?\x07", ""),
     ] {
         let replies: Vec<u8> = show(input, 8, 2).replies.into_iter().collect();

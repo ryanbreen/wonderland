@@ -48,7 +48,7 @@ Leave out prompts and notices, for a script. A lone \- does so too. Input that i
 p, l, #, nu, z, set, and !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd, map, ver, and
 w !COMMAND would show is left out.
 .TP
-.B \-n, \-N, \-e, \-E, \-f, \-h, \-U, \-X, \-Z, \-i NONE, \-\-clean, \-\-literal, \-\-nofork, \-\-noplugin, \-\-not\-a\-term, \-\-ttyfail
+.B \-n, \-N, \-e, \-E, \-f, \-h, \-U, \-X, \-Z, \-i, \-\-clean, \-\-literal, \-\-nofork, \-\-noplugin, \-\-not\-a\-term, \-\-ttyfail
 What they do in
 .BR vi (1).
 .TP
@@ -146,8 +146,16 @@ the text after change N, also if that was undone before another change was made,
 each such branch. earlier and later take a number of changes, a time such as 10m, or a number of writes such as 1f.
 .TP
 .B ta[g] NAME, po[p], tags, tn[ext], tp[revious], tf[irst], tr[ewind], tl[ast]
-Go to the definition of a name that a file of the option tags has, and back to where the tag command was given, list the way
+Go to the definition of a name that a file of the option tags has, or with ta /PATTERN of the first name that matches, and back to where the tag command was given, list the way
 back, and go through the definitions of a name that has several.
+.TP
+.B ts[elect] NAME, tj[ump] NAME
+List the definitions of a name or a pattern, and go to the one whose number the next line of the input has. With tj the only one of a name needs no question.
+.TP
+.B if, elsei[f], el[se], en[dif], let, unl[et], ec[ho], exe[cute], cal[l], au[tocmd], aug[roup], com[mand], filet[ype], fini[sh]
+Commands of scripts, which
+.BR vi (1)
+describes under COMMANDS OF STARTUP FILES.
 .TP
 .B fin[d] NAME
 Edit the first file of this name in the folders of the option path, or with a number before it a later one.
@@ -257,7 +265,7 @@ All punctuation is special after \ev, and only the backslash after \eV. \ec igno
 nothing finds the text empty, or if the input ended with a change that was
 not saved. 2 if a file for \-s, \-w, or \-W cannot be opened, or one for \-r has no copy. cq gives 1, and 3cq or cq 3 gives 3.
 .SH LIMITS
-Many of Vim's commands beyond these are missing, among them command, execute, all that need scripts, and those that the LIMITS of
+Many of Vim's commands beyond these are missing, among them those that the LIMITS of
 .BR vi (1)
 name. The commands for
 windows and tab pages, history, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes
