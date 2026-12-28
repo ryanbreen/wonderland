@@ -82,6 +82,11 @@ impl From<io::Error> for Failure {
         Self(bu_diag::file_error(&e).into_bytes())
     }
 }
+fn show(bytes: &[u8]) -> Result<(), Failure> {
+    bu_sys::Stdout
+        .write_all(bytes)
+        .map_err(|e| Failure(bu_diag::write_error(&e).into_bytes()))
+}
 fn text(parts: &[&[u8]]) -> Failure {
     Failure(parts.concat())
 }
@@ -225,13 +230,10 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
             }),
         };
         match name {
-            "help" => return Ok(writeln!(bu_sys::stdout(), "{HELP}")?),
+            "help" => return show(format!("{HELP}\n").as_bytes()),
             "version" => {
-                return Ok(writeln!(
-                    bu_sys::stdout(),
-                    "{}",
-                    bu_diag::version_line("setterm", env!("CARGO_PKG_VERSION"))
-                )?)
+                let version = bu_diag::version_line("setterm", env!("CARGO_PKG_VERSION"));
+                return show(format!("{version}\n").as_bytes());
             }
             "term" => term = value.map(OsStr::to_owned),
             _ => settings.push(setting(name, value)?),
@@ -326,7 +328,7 @@ fn run(args: &[OsString]) -> Result<(), Failure> {
             writeln!(out, "{status}")?
         }
     }
-    Ok(bu_sys::stdout().write_all(&bu_terminfo::unpadded(&out))?)
+    show(&bu_terminfo::unpadded(&out))
 }
 
 /// TIOCLINUX on standard input, on Breenix and Linux. macOS has no

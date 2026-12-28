@@ -138,6 +138,15 @@ fn primary(
     {
         return Ok(group[2].clone());
     }
+    if let (None, false) = (id, value.is_empty()) {
+        if let Some(gid) = db.others.gid_of(value) {
+            return Ok(gid.to_string().into_bytes());
+        }
+    } else if let Some(id) = id {
+        if db.others.has("GID", id) {
+            return Ok(id.to_string().into_bytes());
+        }
+    }
     let group = if id.is_some() || value.is_empty() {
         user
     } else {
@@ -148,8 +157,9 @@ fn primary(
     }
     let same = id.is_none()
         && c.range("GID", system)?.contains(&uid)
-        && !db.groups.iter().any(|g| parse::id(&g[2]) == Some(uid));
-    let gid = c.id(&db.groups, "GID", system, if same { Some(uid) } else { id })?;
+        && !db.groups.iter().any(|g| parse::id(&g[2]) == Some(uid))
+        && !db.others.has("GID", uid);
+    let gid = c.id(db, "GID", system, if same { Some(uid) } else { id })?;
     edit::insert_group(db, group, gid)?;
     // Nobody can join it with a password, as in the original.
     if let Some(row) = db.secrets.as_mut().and_then(|rows| rows.last_mut()) {
@@ -196,20 +206,22 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
                 }
             }
             i
+        } else if db.others.uid_of(user).is_some() {
+            let user = shown(user);
+            return Err(format!("cannot update the entry of user {user} (not in the passwd database)").into());
         } else {
-            // The name of a user asks for the ID of that one, which both then have.
-            let shared = parse::id(uid).is_none() && !uid.is_empty();
             let id = if uid.is_empty() {
-                c.id(&db.users, "UID", system, None).map_err(on_line("user"))?
+                c.id(db, "UID", system, None).map_err(on_line("user"))?
             } else if let Some(id) = parse::id(uid) {
+                if !edit::free(db, "UID", id) {
+                    return Err(Kind::IdTaken.with("ID reserved or already in use"));
+                }
                 id
             } else {
+                // The name of a user asks for the ID of that one, which both then have.
                 let i = user_row(&db.users, uid).map_err(on_line("user"))?;
                 number(&db.users[i][2])?
             };
-            if !shared && (id == 0 || db.users.iter().any(|r| parse::id(&r[2]) == Some(id))) {
-                return Err(Kind::IdTaken.with("ID reserved or already in use"));
-            }
             db.reserve_login(user)?;
             db.passwords.retain(|row| row[0] != user);
             let gid = primary(db, &c, a, (user, id), group).map_err(on_line("group"))?;

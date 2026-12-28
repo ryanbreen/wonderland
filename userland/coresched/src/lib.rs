@@ -205,9 +205,9 @@ pub fn run<'a>(args: &'a [OsString], me: u32, kernel: &mut dyn Cookies, out: &mu
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let mut out = bu_sys::Stdout;
+    let mut out = bu_diag::Output::new(bu_sys::Stdout);
     match run(&args, std::process::id(), &mut Kernel, &mut out, &mut bu_sys::messages().lock()) {
-        End::Exit(status) => status.into(),
+        End::Exit(status) => out.finish(NAME, status, 1),
         End::Run(words) => bu_sched::launch(NAME, words[0], &words[1..]).into(),
     }
 }

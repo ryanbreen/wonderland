@@ -242,6 +242,39 @@ fn a_home_in_use_stays() {
     assert!(!home.exists());
 }
 
+/// The accounts of other sources have homes too, and one that cannot be asked takes nothing
+/// away from what the others said.
+#[test]
+fn a_home_of_another_source_stays() {
+    let f = Fixture::new("sources");
+    let uid = bu_sys::user_ids().1.max(1);
+    let home = f.0.join("home/a");
+    fs::create_dir(&home).unwrap();
+    if bu_sys::user_ids().1 == 0 {
+        std::os::unix::fs::chown(&home, Some(uid), None).unwrap();
+    }
+    let db = Db::default();
+    let removal = edit::Removal::find("userdel", &f.0, b"a", b"/home/a", uid).unwrap();
+    let place = home.display();
+    let user = |name: &str, home: &str| bu_sys::accounts::User {
+        name: name.into(),
+        uid: uid + 1,
+        gid: 1,
+        gecos: vec![],
+        home: home.into(),
+        shell: vec![],
+    };
+    for (users, unasked, wanted) in [
+        (vec![], None, None),
+        (vec![user("b", "/home/b")], None, None),
+        (vec![user("a", "/home/a")], None, Some(format!("user 'a' has a home in {place} too"))),
+        (vec![user("b", "/home/a/b")], Some("down".into()), Some(format!("user 'b' has a home in {place} too"))),
+        (vec![], Some("down".into()), Some(format!("another user can have {place} too: down"))),
+    ] {
+        assert_eq!(removal.shares_home(&db, &f.0, true, &(users, unasked)).unwrap(), wanted);
+    }
+}
+
 /// The root directory stays, even if the account owns it. The account goes.
 #[test]
 fn the_root_directory_stays() {

@@ -34,6 +34,7 @@ pub struct Db {
     /// There is no shadow(5), and the passwords are those of passwd(5). `passwords`
     /// holds them all the same, in rows without days, and `users` has an x for each.
     pub plain: bool,
+    pub others: others::Others,
 }
 pub fn trusted(root: &Path) -> Result<()> {
     let uid = bu_sys::user_ids().1;
@@ -317,6 +318,7 @@ impl Db {
             secrets,
             kept: all,
             subids: BTreeMap::new(),
+            others: others::Others::of(root),
         };
         db.part();
         Ok(db)

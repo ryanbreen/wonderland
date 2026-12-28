@@ -277,7 +277,7 @@
         "-d",
         "dest"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "cve-2025-11001-link-member",
       "tree": [
         "dest",
@@ -285,15 +285,15 @@
       ]
     },
     {
-      "id": "cve-2025-11001-existing-link",
+      "id": "cve-2025-11001-second-archive",
       "argv": [
         "-oq",
-        "a.zip",
+        "[ab].zip",
         "-d",
         "dest"
       ],
       "source": "manual",
-      "fixture": "cve-2025-11001-existing-link",
+      "fixture": "cve-2025-11001-second-archive",
       "tree": [
         "dest",
         "outside"
@@ -594,6 +594,104 @@
         "dest"
       ],
       "fixture": "modes"
+    },
+    {
+      "id": "links",
+      "argv": [
+        "z.zip",
+        "-d",
+        "out"
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "tree": [
+        "out"
+      ]
+    },
+    {
+      "id": "links-again",
+      "argv": [
+        "-o",
+        "z.zip",
+        "-d",
+        "."
+      ],
+      "source": "gnu",
+      "fixture": "links",
+      "tree": [
+        "doc",
+        "d",
+        "none",
+        "last"
+      ]
+    },
+    {
+      "id": "linked-folders",
+      "argv": [
+        "-o",
+        "z.zip",
+        "-d",
+        "out"
+      ],
+      "source": "gnu",
+      "fixture": "linked-folders",
+      "tree": [
+        "out",
+        "usr"
+      ]
+    },
+    {
+      "id": "linked-folders-freshen",
+      "argv": [
+        "-fo",
+        "z.zip",
+        "-d",
+        "out"
+      ],
+      "source": "gnu",
+      "fixture": "linked-folders",
+      "tree": [
+        "out",
+        "usr"
+      ]
+    },
+    {
+      "id": "freshen-no-folder",
+      "argv": [
+        "-fo",
+        "files.zip",
+        "-d",
+        "new"
+      ],
+      "source": "gnu",
+      "fixture": "mixed",
+      "tree": [
+        "new"
+      ]
+    },
+    {
+      "id": "info-folder",
+      "argv": [
+        "-Z",
+        "-1",
+        "files.zip",
+        "-d",
+        "new",
+        "src/text"
+      ],
+      "source": "gnu",
+      "fixture": "mixed"
+    },
+    {
+      "id": "info-folder-all",
+      "argv": [
+        "-Z",
+        "-h",
+        "files.zip",
+        "-dnew"
+      ],
+      "source": "gnu",
+      "fixture": "mixed"
     },
     {
       "id": "damaged-link",

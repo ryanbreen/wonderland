@@ -148,8 +148,7 @@ fn protect(root: &Path, tool: &str, pair: &Pair, mut public: Lines, hidden: Opti
 
 /// Give each password back, and remove the protected file. No copy of that stays, so
 /// a damaged or repeated line of an account whose password is there stops this. So
-/// does an empty public field: the logins take the protected one, and without it the
-/// account would open to everybody.
+/// does an empty public field, because the protected one would be lost.
 fn expose(pair: &Pair, mut public: Lines, hidden: &Lines) -> Result<()> {
     let name = |line: &[u8]| line.split(|b| *b == b':').next().unwrap_or_default().to_vec();
     let mut theirs: HashMap<Vec<u8>, Vec<&[u8]>> = HashMap::new();

@@ -2,7 +2,7 @@
 //! that the shell itself computes.
 use crate::{
     arith,
-    ast::{Brace, Bytes, Element, Name, Op, Part},
+    ast::{Brace, Bytes, Element, Name, Op, Part, Word},
     builtins,
     input::{Host, Input},
     operations,
@@ -280,8 +280,7 @@ pub struct Item {
     pub value: Bytes,
 }
 
-/// Whether an expansion of these runs a command, or can do more than give a
-/// value.
+/// Whether an expansion of these runs a command.
 fn runs(parts: &[Part]) -> bool {
     parts.iter().any(|part| match part {
         Part::Command(_) | Part::Unparsed(_) | Part::Late(_) => true,
@@ -290,7 +289,7 @@ fn runs(parts: &[Part]) -> bool {
         Part::Varying(text) => runs(&text.parts),
         Part::Param(param) => {
             let hides = matches!(&param.name, Name::Element(_, subscript) if runs(subscript));
-            hides || !matches!(param.op, Op::Value)
+            hides || changes_by_command(&param.op)
         }
         Part::Brace(brace) => match &**brace {
             Brace::List(words) => words.iter().any(|parts| runs(parts)),
@@ -298,6 +297,20 @@ fn runs(parts: &[Part]) -> bool {
         },
         Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => false,
     })
+}
+
+/// Whether an operation runs a command for the pattern, the text, or the number that it has.
+fn changes_by_command(op: &Op) -> bool {
+    match op {
+        Op::Value | Op::Length | Op::Keys | Op::Names(_) | Op::Bad(_) | Op::Failed(_) => false,
+        Op::Test { word: Word(parts), .. }
+        | Op::Trim { pattern: Word(parts), .. }
+        | Op::Case { pattern: Word(parts), .. } => runs(parts),
+        Op::Slice { offset, length } => runs(offset) || length.as_ref().is_some_and(|length| runs(length)),
+        Op::Replace { pattern, text, .. } => runs(&pattern.0) || runs(&text.0),
+        // The value is a prompt, and that can have commands.
+        Op::Transform(letters) => letters.contains(&b'P'),
+    }
 }
 
 /// The same for the elements of an array.
@@ -687,16 +700,21 @@ impl Shell {
     /// Evaluate the text of a subscript for the variable of a name that is
     /// not a reference.
     pub fn key(&mut self, name: &[u8], subscript: &[u8]) -> Flow<Key> {
+        let key = self.key_or_message(name, subscript)?;
+        key.ok_or_else(|| self.abort())
+    }
+    /// The same, or nothing after the message that no element can have this subscript.
+    pub fn key_or_message(&mut self, name: &[u8], subscript: &[u8]) -> Flow<Option<Key>> {
         let bad = |shell: &mut Self| {
             let subject = [name, b"[", subscript, b"]"].concat();
             shell.error_about(&subject, BAD_SUBSCRIPT);
-            Err(shell.abort())
+            Ok(None)
         };
         if self.is_map(name) {
             if subscript.is_empty() {
                 return bad(self);
             }
-            return Ok(Key::Name(subscript.to_vec()));
+            return Ok(Some(Key::Name(subscript.to_vec())));
         }
         let every = matches!(subscript, b"@" | b"*");
         if every || subscript.trim_ascii().is_empty() && !self.bash {
@@ -704,7 +722,7 @@ impl Shell {
         }
         let index = self.evaluate_text(subscript, b"")?;
         match self.index(name, index) {
-            Some(index) => Ok(Key::Index(index)),
+            Some(index) => Ok(Some(Key::Index(index))),
             None => bad(self),
         }
     }

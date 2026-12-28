@@ -569,6 +569,19 @@ fn known_hosts() {
         assert_eq!(known.check("h", 2222, &raw(0)), Verdict::Known, "{hosts}");
         assert_eq!(known.check("h", 2222, &raw(1)), bare, "{hosts}");
     }
+    // A key that is revoked for the host without a port can be the one of a port that has
+    // a line of its own, but not when the line that revokes it is about that port too.
+    for (revoked, port, want) in [
+        ("h", 2222, Verdict::Known),
+        ("h", 22, Verdict::Revoked),
+        ("h", 2223, Verdict::Revoked),
+        ("*", 2222, Verdict::Revoked),
+        ("[h]:2222", 2222, Verdict::Revoked),
+    ] {
+        let rows = format!("@revoked {revoked} {0}\n[h]:2222 {0}\n", line(0));
+        let known = Known::read(rows.as_bytes());
+        assert_eq!(known.check("h", port, &raw(0)), want, "{revoked} {port}");
+    }
     // A certificate is no plain key.
     let name = b"ssh-ed25519-cert-v01@openssh.com";
     let signed = [&(name.len() as u32).to_be_bytes()[..], name].concat();

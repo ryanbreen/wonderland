@@ -307,7 +307,7 @@ International names are for a UTF-8 locale, and not when `IDN_DISABLE` is in the
 
 ## Exit status
 
-0 when a server replied, whatever its reply said, 1 for a mistake on the command line, 8 when the batch file cannot be read, 9 when no server replied, and 10 for another error. The last query of several gives the status.
+0 when a server replied, whatever its reply said, 1 for a mistake on the command line, 8 when the batch file cannot be read, 9 when no server replied or a transfer ended before the whole zone was there, and 10 for another error, such as output that cannot be written. The last query of several gives the status.
 
 ## Files
 
@@ -330,6 +330,8 @@ A key file holds one key statement and no other. `-k` does not read the older pa
 \+trace and +nssearch ask one server after another, in the order of the reply. The original asks a zone's servers all at once, and the last of them to finish decides what it says: it can report that none could be reached after one that answered.
 
 An address record of the class CH is read as the four bytes of one of the class IN. The original reads another form there, so it shows other text for such a reply, or calls it a bad packet.
+
+When a zone transfer breaks off, the next try starts from the beginning, as with the original, so the output has the records of both, with a message between them. The exit status is then 9 however the next try ends, even if the zone was whole in the end, where the original's is 0. +tries=1 asks once. A transfer that the server refuses before it sends any record gives 0, as with the original.
 
 When output is lost, for example on a full disk, the exit status is 10. The original's is not changed. For both, a reader that closes the pipe early is no error.
 

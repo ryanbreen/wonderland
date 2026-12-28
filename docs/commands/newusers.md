@@ -9,7 +9,7 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** New accounts and groups on Linux where `/etc/nsswitch.conf` names a directory, such as `ldap` or `sss`. A static build cannot tell for sure that the directory lacks a name or an ID, so it warns and can take one that is used there. [Limits](#limits) has more.
 
 ## Usage
 
@@ -53,5 +53,7 @@ The original takes a file, or anything else that is not a directory, for the hom
 ## Where it works
 
 On macOS the accounts are not in `/etc/passwd`, so newusers refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+
+On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, newusers says so in one warning and goes on, so the name or the ID can be another account's too. [id(1)](id.md) says which sources a static program can ask. Where ldap, sss, or nis is set up, it warns about every new name or ID, because nothing tells it for sure that the directory lacks the account. With `-R` only the files of that tree count.
 
 [Manual page](../../userland/man/pages/man8/newusers.8) · [All commands](README.md)
