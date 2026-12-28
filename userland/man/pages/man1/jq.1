@@ -271,7 +271,7 @@ index, rindex, and indices count the characters of a string, as length and .[FRO
 wrong after a letter outside ASCII.
 .IP \(bu 2
 With \-\-seq, a broken text is reported, and the ones after it are read. The reference leaves some of them out
-without a word.
+without a word. A file that is cut off is also reported after one that cannot be read.
 .IP \(bu 2
 A letter after a character that is cut off stays there, as in a file in Latin\-1. The reference takes it away at the end of a
 text. In \-R, a newline after such a character ends the line.

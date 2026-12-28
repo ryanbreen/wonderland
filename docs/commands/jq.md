@@ -4,7 +4,7 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 72 of its [91 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 87 of its [91 test cases](../../userland/jq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -299,7 +299,7 @@ If `~/.jq` is a file, its functions are there in every program.
 These differ from the reference on purpose:
 
 - index, rindex, and indices count the characters of a string, as length and .\[FROM:TO] do. The reference counts bytes, so that what is cut there is wrong after a letter outside ASCII.
-- With `--seq`, a broken text is reported, and the ones after it are read. The reference leaves some of them out without a word.
+- With `--seq`, a broken text is reported, and the ones after it are read. The reference leaves some of them out without a word. A file that is cut off is also reported after one that cannot be read.
 - A letter after a character that is cut off stays there, as in a file in Latin-1. The reference takes it away at the end of a text. In `-R`, a newline after such a character ends the line.
 - Values can be nested to any depth once they are made, written, and compared. The reference stops or writes something else beyond 10,000 levels.
 - Times before 1970 with a fraction round down, strflocaltime names the zone and its offset from UTC as they are, and todate makes a valid date of a 14th month. So does strptime for a week or a day beyond the ends of its year. A format that is no string is an error that can be caught.
