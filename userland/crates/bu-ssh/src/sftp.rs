@@ -50,6 +50,8 @@ pub const WRITES: u32 = 2;
 pub const APPENDS: u32 = 4;
 pub const CREATES: u32 = 8;
 pub const EMPTIES: u32 = 16;
+/// With CREATES: fail if there is something with that name.
+pub const NEW: u32 = 32;
 
 /// The status that says that there is no more, and the one for a file that is
 /// not there (section 7).
@@ -755,7 +757,18 @@ impl<C: Carrier> Sftp<C> {
     pub fn look(&mut self, path: &[u8], from: u64) -> Result<(Download<'_, C>, Attributes)> {
         let handle = self.open(path, READS, None)?;
         let id = self.send(FSTAT, |message| message.string(&handle.0))?;
-        let mut file = Download {
+        let mut file = self.download(handle, from);
+        file.early = true;
+        let piece = file.sftp.pace.piece;
+        file.request(from, piece, false)?;
+        file.next += piece as u64;
+        let (known, guessed) = file.sftp.told(id, path)?;
+        file.guessed = guessed;
+        Ok((file, known))
+    }
+    /// Read an open file from here on.
+    pub fn download(&mut self, handle: Handle, from: u64) -> Download<'_, C> {
+        Download {
             sftp: self,
             handle,
             next: from,
@@ -763,15 +776,9 @@ impl<C: Carrier> Sftp<C> {
             asked: VecDeque::new(),
             ahead: 1,
             over: false,
-            early: true,
+            early: false,
             guessed: false,
-        };
-        let piece = file.sftp.pace.piece;
-        file.request(from, piece, false)?;
-        file.next += piece as u64;
-        let (known, guessed) = file.sftp.told(id, path)?;
-        file.guessed = guessed;
-        Ok((file, known))
+        }
     }
     /// Write a file from here on.
     pub fn upload(&mut self, handle: Handle, from: u64) -> Upload<'_, C> {
@@ -832,13 +839,6 @@ impl<C: Carrier> Download<'_, C> {
             false => self.asked.push_back((id, from, size)),
         }
         Ok(())
-    }
-    pub fn pace(&self) -> Pace {
-        self.sftp.pace
-    }
-    /// Places of the file, as with `Sftp::read_places`. What comes next stays the same.
-    pub fn read_places(&mut self, places: &[(u64, usize)]) -> Result<Vec<Vec<u8>>> {
-        self.sftp.read_places(&self.handle, places)
     }
     /// How long the server says the open file is now, if it says that.
     pub fn size_now(&mut self) -> Result<Option<u64>> {
@@ -1056,10 +1056,6 @@ impl<C: Carrier> Upload<'_, C> {
             self.take()?;
         }
         Ok(waited)
-    }
-    /// What the server answered to that, if it is known.
-    pub fn began(&self) -> Option<u64> {
-        self.began
     }
     fn ask_size(&mut self, job: Job) -> Result<()> {
         let handle = &self.handle.0;

@@ -107,8 +107,9 @@ class Bad:
 class Between:
     """sftp-server, but for the requests that it refuses or answers in its own way, as `kind` says."""
 
-    def __init__(self, kind):
+    def __init__(self, kind, *words):
         self.kind = kind
+        self.words = words
         self.seen = 0
         self.later = []
 
@@ -174,7 +175,12 @@ class Between:
             self.seen += 1
             if self.seen == int(how.partition("-")[2]):
                 for line in Path("then").read_text().splitlines():
-                    os.rename(*line.split())
+                    one, two = line.split()
+                    if one == ">>":
+                        with open(two, "a") as file:
+                            file.write("more\n")
+                    else:
+                        os.rename(one, two)
         # How much of a file goes each way.
         if self.kind == "count" and (kind == 6 or answer[0] == 103):
             at = 17 + struct.unpack(">I", body[5:9])[0]
@@ -199,7 +205,7 @@ class Between:
         return answer
 
     def serve(self):
-        with subprocess.Popen([SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        with subprocess.Popen([SERVER, *self.words], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
             def pass_on(body):
                 child.stdin.write(struct.pack(">I", len(body)) + body)
                 child.stdin.flush()
@@ -229,8 +235,8 @@ class Copies(unittest.TestCase):
         words = [binary / "scp", "-D", f"{SERVER} {server}", *words]
         return subprocess.run(words, capture_output=True, text=True, timeout=60, umask=mask)
 
-    def bad(self, kind):
-        return shlex.join([sys.executable, str(Path(__file__).resolve()), kind])
+    def bad(self, *words):
+        return shlex.join([sys.executable, str(Path(__file__).resolve()), *words])
 
     def talk(self, child, text):
         try:
@@ -341,24 +347,26 @@ class Copies(unittest.TestCase):
                 left = Path("there/new").read_bytes()
                 gap = next(at for at in range(len(left)) if left[at] != new[at])
                 self.assertTrue(0 < len(left) - gap <= 4 << 20, (gap, len(left)))
-                done = self.sftp("reput new there/new")
-                self.assertTrue(Path("there/new").read_bytes() == new[:size], "a gap")
-                self.assertEqual((done.returncode, done.stderr.count("differs from")), (0, 1), done.stderr)
+                # The one who has the broken copy can also fetch the rest.
+                for command in ("reput new there/new", "reget new there/new"):
+                    Path("there/new").write_bytes(left)
+                    done = self.sftp(command)
+                    self.assertTrue(Path("there/new").read_bytes() == new[:size], (command, "a gap"))
+                    self.assertEqual((done.returncode, done.stderr.count("differs from")), (0, 1), done.stderr)
 
     def test_what_another_program_does_while_a_copy_compares_makes_no_file_of_two(self):
         new, other = os.urandom(3_000_000), os.urandom(3_000_000)
         part = new[:2_000_000]
-        # A get asks for the first bytes that it lacks before it compares, so its second read is the first of that.
         for command, kind, then, before, after in (
             # What was compared gets another name. The copy goes on in it, and makes nothing with a hole.
             ("reput new there/new", "then-5-1", "there/new there/moved", {"new": new, "there/new": part}, {"there/moved": new}),
-            ("reget there/new new", "then-5-2", "new moved", {"there/new": new, "new": part}, {"moved": new}),
+            ("reget there/new new", "then-5-1", "new moved", {"there/new": new, "new": part}, {"moved": new}),
             # Another file takes the place of the target, or of the source.
             ("reput new there/new", "then-5-1", "there/new there/moved\nother there/new", {"new": new, "there/new": part, "other": other}, {"there/moved": new, "there/new": other}),
-            ("reget there/new new", "then-5-2", "other there/new", {"there/new": new, "new": part, "other": other}, {"new": new}),
-            # An older target makes room for one that is longer than the source.
-            ("reput new there/new", "then-5-1", "there/new there/moved\nother there/new", {"new": new[:9], "there/new": b"old", "other": other}, {"there/moved": b"old", "there/new": other}),
-            ("reget there/new new", "then-5-2", "new moved\nother new", {"there/new": new[:9], "new": b"old", "other": other}, {"moved": b"old", "new": other}),
+            ("reget there/new new", "then-5-1", "other there/new", {"there/new": new, "new": part, "other": other}, {"new": new}),
+            # An older target makes room for one that is longer than the source, which stays.
+            ("reput new there/new", "then-5-1", "there/new there/moved\nother there/new", {"new": new[:9], "there/new": b"old", "other": other}, {"there/moved": new[:9], "there/new": other}),
+            ("reget there/new new", "then-5-1", "new moved\nother new", {"there/new": new[:9], "new": b"old", "other": other}, {"moved": new[:9], "new": other}),
         ):
             with self.subTest(command=command, then=then, size=len(before["new"])):
                 for path in ("new", "moved", "there/new", "there/moved"):
@@ -370,7 +378,65 @@ class Copies(unittest.TestCase):
                 done = subprocess.run(words, input=command + "\n", capture_output=True, text=True, timeout=60)
                 for path, text in after.items():
                     self.assertTrue(Path(path).read_bytes() == text, (path, done.returncode, done.stderr))
-                self.assertEqual(done.returncode, int("changed before" in done.stderr), done.stderr)
+                self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_file_that_gets_longer_before_the_copy_goes_on_stays_as_it_is(self):
+        new = os.urandom(3_000_000)
+        for command, source, target in (("reput new there/new", "new", "there/new"), ("reget there/new new", "there/new", "new")):
+            # A question for the name, then the file is opened, and then it is read.
+            for kind in ("then-17-1", "then-3-1", "then-5-1"):
+                for there in (len(new), 2_000_000):
+                    for grows in (target, source) if kind == "then-5-1" else (target,):
+                        with self.subTest(command=command, kind=kind, there=there, grows=grows):
+                            Path(source).write_bytes(new)
+                            Path(target).write_bytes(new[:there])
+                            Path("then").write_text(f">> {grows}")
+                            words = [binary / "sftp", "-b", "-", "-D", self.bad(kind)]
+                            done = subprocess.run(words, input=command + "\n", capture_output=True, text=True, timeout=60)
+                            left = new[:there] + b"more\n" * (grows == target)
+                            if grows == target and there < len(new) and kind != "then-5-1":
+                                # It was that long already when it was opened and measured, so it is compared so.
+                                self.assertEqual((done.returncode, done.stderr.count("differs from")), (0, 1), done.stderr)
+                                left = new
+                            else:
+                                self.assertEqual((done.returncode, done.stderr.count("\n")), (1, 1), done.stderr)
+                            self.assertTrue(Path(target).read_bytes() == left)
+
+    def test_no_copy_goes_on_where_the_server_tells_no_size_of_an_open_file(self):
+        new, other = os.urandom(3_000_000), os.urandom(3_000_000)
+        part, broken = new[:2_000_000], new[:1_000_000] + b"o" * 1_000_000
+        for command, kind, then, before in (
+            # A log rotates once it is open, and the next one is as long as the broken copy.
+            ("reget there/log log", "then-3-1", "there/log there/log.1\nother there/log", {"there/log": new, "log": part, "other": other[:len(part)]}),
+            # A longer file takes the place of a target that differs, once that was read.
+            ("reput log there/log", "then-5-1", "there/log there/log.1\nother there/log", {"log": new, "there/log": broken, "other": other + b"more"}),
+        ):
+            with self.subTest(command=command):
+                for path, text in before.items():
+                    Path(path).write_bytes(text)
+                Path("then").write_text(then)
+                words = [binary / "sftp", "-b", "-", "-D", self.bad(kind, "-P", "fstat")]
+                done = subprocess.run(words, input=command + "\n", capture_output=True, text=True, timeout=60)
+                self.assertEqual((done.returncode, done.stderr.count("\n"), done.stderr.count("tells no size")), (1, 1, 1), done.stderr)
+                there = [path.read_bytes() for path in (*Path("there").iterdir(), Path("log"), Path("other")) if path.exists()]
+                self.assertTrue(all(text in there for text in before.values()))
+        # Without anything there, nothing has to be compared.
+        for command, path in (("reput log there/new", "there/new"), ("reget log new", "new")):
+            done = self.sftp(command, server="-P fstat")
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            self.assertEqual(Path(path).read_bytes(), Path("log").read_bytes())
+
+    def test_a_file_that_comes_when_none_was_there_stays(self):
+        for command, kind, path in (("reput new there/new", "then-17-1", "there/new"), ("reget there/new new", "then-3-1", "new")):
+            for words in ((), ("-P", "fstat")):
+                Path("there/new" if path == "new" else "new").write_text("short\n")
+                Path(path).unlink(missing_ok=True)
+                Path("other").write_text("something longer\n")
+                Path("then").write_text(f"other {path}")
+                line = [binary / "sftp", "-b", "-", "-D", self.bad(kind, *words)]
+                done = subprocess.run(line, input=command + "\n", capture_output=True, text=True, timeout=60)
+                self.assertEqual((done.returncode, done.stderr.count("\n")), (1, 1), done.stderr)
+                self.assertEqual(Path(path).read_text(), "something longer\n")
 
     def test_a_log_that_begins_anew_after_its_folder_was_listed_does_not_shorten_the_copy(self):
         old = os.urandom(2_000_000)
@@ -425,8 +491,8 @@ class Copies(unittest.TestCase):
     def test_a_copy_that_goes_on_sends_only_the_rest(self):
         new = os.urandom(9_000_000)
         # What is compared of the end, and of the rest.
-        for copy, source, target, end in (("reput", "new", "there/new", 4 << 20), ("reget", "there/new", "new", 64 << 10)):
-            compared = end + 15 * 4096
+        compared = (4 << 20) + 15 * 4096
+        for copy, source, target in (("reput", "new", "there/new"), ("reget", "there/new", "new")):
             for there, *options in ((100,), (70_000,), (6_000_000,), (6_000_000, "-B", "5000", "-R", "3"), (len(new) - 1,), (len(new),)):
                 Path(source).write_bytes(new)
                 Path(target).write_bytes(new[:there])
@@ -453,10 +519,14 @@ class Copies(unittest.TestCase):
             return
         # A copy that is whole needs no right to write to it.
         for command, path in (("reput new there/new", "there/new"), ("reget there/new new", "new")):
-            Path(path).chmod(0o400)
-            done = self.sftp(command)
-            self.assertEqual((done.returncode, "cannot" in done.stderr), (0, False), done.stderr)
-            Path(path).chmod(0o600)
+            for there in (len(new), 200_000):
+                Path(path).write_bytes(new[:there])
+                Path(path).chmod(0o400)
+                done = self.sftp(command)
+                self.assertEqual((done.returncode, "cannot write" in done.stderr), (int(there < len(new)),) * 2, done.stderr)
+                Path(path).chmod(0o600)
+                self.assertTrue(Path(path).read_bytes() == new[:there])
+                Path(path).write_bytes(new)
         Path("own").write_bytes(b"o" * 200_000)
         Path("own").chmod(0o200)
         done = self.sftp("reget there/new own")
@@ -826,12 +896,20 @@ class Copies(unittest.TestCase):
     def test_reput_needs_the_size_of_what_is_there(self):
         Path("a").write_text("abc\n")
         Path("there/a").write_text("something longer\n")
-        done = self.sftp("reput a there/a", server="-P stat")
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("Permission denied", done.stderr)
-        self.assertEqual(Path("there/a").read_text(), "something longer\n")
+        # That of the open file counts, and not what its name leads to.
+        for refused, why in (("fstat", "tells no size"), ("stat", "same size or larger")):
+            done = self.sftp("reput a there/a", server=f"-P {refused}")
+            self.assertEqual(done.returncode, 1)
+            self.assertIn(why, done.stderr)
+            self.assertEqual(Path("there/a").read_text(), "something longer\n")
         self.assertEqual(self.sftp("reput a there/new").returncode, 0)
         self.assertEqual(Path("there/new").read_text(), "abc\n")
+        # A device has no beginning.
+        self.assertEqual(self.sftp("reput a /dev/null", "reget a /dev/null").returncode, 0)
+        # A new file has to be new, so none is made through a link.
+        os.symlink("away", "there/link")
+        self.assertEqual(self.sftp("reput a there/link").returncode, 1)
+        self.assertFalse(Path("there/away").exists())
 
     def test_a_pattern_tells_which_folder_cannot_be_read(self):
         for path in ("a/1.csv", "b/2.csv"):
@@ -1066,8 +1144,8 @@ class Copies(unittest.TestCase):
 if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] in ("acks", "names", "home", "empty"):
         Bad(sys.argv[1]).serve()
-    elif len(sys.argv) == 2 and sys.argv[1].partition("-")[0] in ("read", "write", "device", "page", "add", "anew", "count", "then"):
-        Between(sys.argv[1]).serve()
+    elif len(sys.argv) > 1 and sys.argv[1].partition("-")[0] in ("read", "write", "device", "page", "add", "anew", "count", "then"):
+        Between(*sys.argv[1:]).serve()
     elif sys.argv[1:] == ["cut"]:
         left = 300_000
         while left > 0:

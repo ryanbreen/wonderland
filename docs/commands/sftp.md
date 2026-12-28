@@ -73,7 +73,7 @@ DESTINATION is \[USER@]HOST\[:PATH] or `sftp://[USER@]HOST[:PORT][/PATH]`. An IP
   Keep times and rights. Without it, a file that is there keeps its own. A new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
 
 - **`-a`**\
-  Go on with copies that broke off. Before that, sftp compares what is there with the source, also when both have the same size: the last 64 KiB for a get and the last 4 MiB for a put, and 15 places of 4 KiB in front of that. If they differ, as after a copy over an older file that broke off, or where a write failed, it says so and copies all of the file. If they cannot be compared, as when you can only write to the file at the server, it says that, and copies all of the file too. A file that is longer than the source stays as it is, and that is an error. When the connection breaks again and again before a copy is past the end of the older file, each one begins anew. Remove the older file first then.
+  Go on with copies that broke off. Before that, sftp compares what is there with the source, also when both have the same size: the last 4 MiB, and 15 places of 4 KiB in front of that. If they differ, as after a copy over an older file that broke off, or where a write failed, it says so and copies all of the file. If they cannot be compared, as when you can only write to the file at the server, it says that, and copies all of the file too. A file that is longer than the source stays as it is, and that is an error. So it is when the server does not tell the size of an open file, and when one of the two files has another size right before the copy goes on than before they were compared. Copy all of the file without `-a` then, or try again. When the connection breaks again and again before a copy is past the end of the older file, each one begins anew. Remove the older file first then.
 
 - **`-f`**\
   Have each copy on the disk before the next one begins. A server has to support that for copies that go there.
@@ -161,7 +161,7 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
   The same as get and put.
 
 - **`reget`**, **`reput`**\
-  The same as get `-a` and put `-a`. A reput of a file that is not there yet copies all of it. It fails when the server does not tell the size of the one that is there.
+  The same as get `-a` and put `-a`. A reput of a file that is not there yet copies all of it.
 
 - **`cd [PATH]`**, **`lcd [PATH]`**\
   Go to another folder there or here. Without PATH, that is the one where the session began, or your home folder.
@@ -210,7 +210,7 @@ Blanks separate the words of a command. A word with blanks in it needs quotes, o
 
 ## Limits
 
-The file `.editrc` is not read, so the keys cannot be changed. A folder with more than about two million files is an error, so that a server without an end does not fill the memory. Tab leaves out a name that has a control character in it, such as a newline. `-a` cannot tell when a file differs only between the places that it compares, so when a copy over an older file broke off, copy all of it again without `-a`. It always finds the gap of a new file in which a write failed, if sftp or scp of this version made it.
+The file `.editrc` is not read, so the keys cannot be changed. A folder with more than about two million files is an error, so that a server without an end does not fill the memory. Tab leaves out a name that has a control character in it, such as a newline. `-a` cannot tell when a file differs only between the places that it compares, so when a copy over an older file broke off, copy all of it again without `-a`. It always finds the gap of a new file in which a write failed, if sftp or scp of this version made it. A put with `-a` fails where a link has the name of the target and leads to no file.
 
 These differ from the original on purpose, because it can lose a file or a part of one:
 
