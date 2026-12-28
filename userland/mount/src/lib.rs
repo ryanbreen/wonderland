@@ -11,12 +11,14 @@ use bu_probe::tags;
 use options::{Mode, Options, BIND, MOVE, REMOUNT};
 use request::{already_mounted, canonical, Failure, Manner, Request};
 use std::{
+    cell::LazyCell,
     collections::HashSet,
     ffi::{OsStr, OsString},
     io::{self, Write},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::ExitCode,
+    rc::Rc,
 };
 const OPTIONS: &[Spec] = &[
     Spec::new("all", Some('a'), Arg::Flag),
@@ -428,50 +430,93 @@ impl<'a> Plan<'a> {
         Ok(rows)
     }
 
-    /// Whether a row is the one that the operands name.
-    fn names(&self, row: &Mount) -> bool {
-        let literal = self.has("no-canonicalize");
-        let source = |name: &OsStr| {
-            name == row.source
-                || !literal
-                    && (tags::split(name).is_some() || tags::split(&row.source).is_some())
-                    && tags::device(name)
-                        .or_else(|| Path::new(name).canonicalize().ok())
-                        .is_some_and(|device| {
-                            let other = tags::device(&row.source);
-                            other.or_else(|| Path::new(&row.source).canonicalize().ok())
-                                == Some(device)
-                        })
+    /// The row that the operands name. A mount point counts before a source, and a name as it is
+    /// written before one that a link or a tag leads to. With both, it is the first row that fits,
+    /// in whatever way.
+    fn named<'r>(&self, rows: impl Iterator<Item = &'r Mount> + Clone) -> Option<&'r Mount> {
+        let find = |tests: &[Test<'_>]| {
+            tests
+                .iter()
+                .find_map(|test| rows.clone().find(|row| test(row)))
         };
-        let target = |name: &OsStr| {
-            Path::new(name) == Path::new(&row.target)
-                || !literal && canonical(name) == canonical(&row.target)
-        };
-        match self.either {
-            Some(name) => source(name) || target(name),
-            None => {
-                self.source.as_deref().is_none_or(source)
-                    && self.target.as_deref().is_none_or(target)
+        match (self.either, self.source.as_deref(), self.target.as_deref()) {
+            (Some(name), ..) => {
+                find(&self.targets(name)).or_else(|| find(&self.sources(name, false)))
             }
+            (_, Some(from), Some(to)) => {
+                let (from, to) = (self.sources(from, true), self.targets(to));
+                let both = |row: &Mount| from.iter().any(|t| t(row)) && to.iter().any(|t| t(row));
+                rows.clone().find(|row| both(row))
+            }
+            (_, Some(name), None) => find(&self.sources(name, false)),
+            (_, None, Some(name)) => find(&self.targets(name)),
+            _ => None,
         }
     }
 
+    /// The ways in which the mount point of a row is this one, the closest first. Looking where a
+    /// name leads can hang on a server that is away, so that waits until a test needs it.
+    fn targets<'n>(&self, name: &'n OsStr) -> Vec<Test<'n>> {
+        let literal = self.has("no-canonicalize");
+        let own = std::path::absolute(name).unwrap_or_default();
+        let mut tests: Vec<Test<'n>> = vec![
+            Box::new(move |row| Path::new(name) == Path::new(&row.target)),
+            Box::new(move |row| own == Path::new(&row.target)),
+        ];
+        if !literal {
+            let full = Rc::new(LazyCell::new(move || canonical(name)));
+            let own = full.clone();
+            tests.push(Box::new(move |row| {
+                Path::new(&**own) == Path::new(&row.target)
+            }));
+            tests.push(Box::new(move |row| **full == canonical(&row.target)));
+        }
+        tests
+    }
+
+    /// The same for its source. A source such as none or tmpfs is no file, and next to a mount
+    /// point (`pair`) no name leads there either. That goes by the type alone.
+    fn sources<'n>(&self, name: &'n OsStr, pair: bool) -> Vec<Test<'n>> {
+        let mut tests: Vec<Test<'n>> = vec![Box::new(move |row| name == row.source)];
+        if !self.has("no-canonicalize") {
+            let real = |name: &OsStr| Path::new(name).canonicalize().ok();
+            let full = Rc::new(LazyCell::new(move || {
+                tags::device(name).or_else(|| real(name))
+            }));
+            let (own, other) = (full.clone(), full.clone());
+            tests.push(Box::new(move |row| {
+                (!pair || image::follows_links(&row.kind))
+                    && (**own).as_deref().map(Path::as_os_str) == Some(&row.source)
+            }));
+            tests.push(Box::new(move |row| {
+                other.is_some() && tags::device(&row.source) == **other
+            }));
+            tests.push(Box::new(move |row| {
+                image::follows_links(&row.kind) && full.is_some() && real(&row.source) == **full
+            }));
+        }
+        tests
+    }
+
     /// Fill in what is missing from fstab, or from the mounts for a remount. A remount is one
-    /// of what is there, whatever type the command line has, as in the reference.
+    /// of what is there, whatever type the command line has, as in the reference. Otherwise one
+    /// type there takes the place of that in fstab, and a list or no... does not count.
     fn one(&self, manner: &Manner<'_>, out: &mut impl Write) -> io::Result<u8> {
         let remount = self.given().flags & REMOUNT != 0;
-        for row in self.configured(remount)? {
-            if (remount || self.matches(&row.kind)) && self.names(&row) {
-                let request = Request {
-                    source: &row.source,
-                    target: &row.target,
-                    kind: &row.kind,
-                    typed: false,
-                    opts: self.options(&row.options),
-                    propagation_only: false,
-                };
-                return go(&request, manner, out);
-            }
+        let typed = self.types.filter(|kind| {
+            let kind = kind.as_bytes();
+            !remount && !kind.contains(&b',') && !kind.starts_with(b"no")
+        });
+        if let Some(row) = self.named(self.configured(remount)?.iter()) {
+            let request = Request {
+                source: &row.source,
+                target: &row.target,
+                kind: typed.unwrap_or(&row.kind),
+                typed: typed.is_some(),
+                opts: self.options(&row.options),
+                propagation_only: false,
+            };
+            return go(&request, manner, out);
         }
         if remount && self.tables.1 {
             let live = if manner.fake {
@@ -479,18 +524,16 @@ impl<'a> Plan<'a> {
             } else {
                 bu_mount::mounts()?
             };
-            for m in live.iter().rev() {
-                if self.names(m) {
-                    let request = Request {
-                        source: &m.source,
-                        target: &m.target,
-                        kind: &m.kind,
-                        typed: false,
-                        opts: self.options(&kept(m)),
-                        propagation_only: false,
-                    };
-                    return go(&request, manner, out);
-                }
+            if let Some(m) = self.named(live.iter().rev()) {
+                let request = Request {
+                    source: &m.source,
+                    target: &m.target,
+                    kind: &m.kind,
+                    typed: false,
+                    opts: self.options(&kept(m)),
+                    propagation_only: false,
+                };
+                return go(&request, manner, out);
             }
         }
         // Without a table, the kernel still knows what is mounted there.
@@ -666,6 +709,9 @@ impl<'a> Plan<'a> {
     }
 }
 
+/// Whether a row of a table is the one that is looked for.
+type Test<'n> = Box<dyn Fn(&Mount) -> bool + 'n>;
+
 /// The status of -a.
 fn outcome(failed: bool, fine: bool) -> u8 {
     match (failed, fine) {
@@ -726,6 +772,51 @@ mod tests {
     #[test]
     fn a_device_is_no_fstab() {
         assert!(tables_below(OsStr::new("/dev/null")).is_err());
+    }
+
+    /// As Debian's mount chose, with a helper that showed the options it got.
+    #[test]
+    fn two_operands_name_the_first_row_that_fits() {
+        let dir = std::env::temp_dir().join(format!("mount-rows-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("to")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        std::fs::write(dir.join("disk"), "").unwrap();
+        std::os::unix::fs::symlink("disk", dir.join("link")).unwrap();
+        let path = |name: &str| dir.join(name).into_os_string();
+        let chosen = |kind: &str, names: [&str; 2], args: &[&OsStr]| {
+            let rows = names.map(|name| Mount {
+                source: path(name),
+                target: path("to"),
+                kind: kind.into(),
+                ..Mount::default()
+            });
+            let args = Vec::from_iter(args.iter().map(|arg| arg.to_os_string()));
+            let p = bu_opt::getopt_native(OPTIONS, &args).ok().unwrap();
+            let plan = Plan::new(&p).unwrap();
+            let row = plan.named(rows.iter()).unwrap();
+            rows.iter().position(|other| std::ptr::eq(other, row))
+        };
+        let (disk, link, to) = (path("disk"), path("link"), path("to"));
+        let rows = ["link", "disk"];
+        assert_eq!(chosen("ext4", rows, &[&disk, &to]), Some(0));
+        assert_eq!(chosen("tmpfs", rows, &[&disk, &to]), Some(1));
+        assert_eq!(
+            chosen("ext4", rows, &[OsStr::new("-c"), &disk, &to]),
+            Some(1)
+        );
+        let source = OsStr::new("--source");
+        assert_eq!(chosen("ext4", rows, &[source, &disk]), Some(1));
+        let rows = ["disk", "link"];
+        assert_eq!(chosen("ext4", rows, &[&link, &to]), Some(0));
+        assert_eq!(chosen("tmpfs", rows, &[&link, &to]), Some(1));
+        let followed = ["ext4", "fuseblk", "fuse.bindfs", "fuse.NAME", "ceph", "unheard"];
+        let literal = ["tmpfs", "overlay", "nfs", "nfs4", "cifs", "fuse", "fuse.sshfs"];
+        for (kinds, row) in [(&followed[..], Some(0)), (&literal[..], Some(1))] {
+            for kind in kinds {
+                assert_eq!(chosen(kind, rows, &[&link, &to]), row, "{kind}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

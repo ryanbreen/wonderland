@@ -404,6 +404,8 @@ Ask caches on the way for a new copy.
 .TP
 .BI "\-\-compression=" TYPE
 With auto or gzip, ask for a gzip body, and decompress it. The default is none.
+A file whose name in the URL ends in .gz or .tgz, or whose type is that of a gzip
+file, stays as it is.
 .TP
 .BI "\-\-post\-data=" DATA ", \-\-post\-file=" FILE
 Send DATA, or the contents of FILE, to each HTTP URL with POST. The media type

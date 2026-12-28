@@ -118,6 +118,16 @@ fn a_numeric_address_can_name_its_interface() {
         .any(|a| a.starts_with("[fe80::1%")));
 }
 
+/// As Debian's C library reads a hosts file for a program that wants IPv4 alone.
+#[test]
+fn a_line_of_the_hosts_file_for_ipv4() {
+    let four = |ip: &str| super::endpoint::four(ip.parse().unwrap()).to_string();
+    assert_eq!(four("127.0.0.2"), "127.0.0.2");
+    assert_eq!(four("::1"), "127.0.0.1");
+    assert_eq!(four("::ffff:192.0.2.1"), "192.0.2.1");
+    assert_eq!(four("2001:db8::1"), "2001:db8::1");
+}
+
 #[test]
 fn a_family_leaves_only_its_own_addresses() {
     let found = |host: &str, family| match endpoints_of(host.as_bytes(), 1, family) {

@@ -1,0 +1,7 @@
+moved
+http://{loopback}:29416/echo?a#b+c http://{loopback}:29416/toward/%2Fecho%3Fa%23b%20c
+GET /echo HTTP/1.1
+Host: {loopback}:29416
+User-Agent: t
+
+ http://{loopback}:29416/echo#b%20c

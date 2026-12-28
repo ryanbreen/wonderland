@@ -8,6 +8,7 @@ use crate::{
     read::{self, Fault, Ways},
     serve::as_path,
     signals::{self, Signals},
+    spool::beside,
     tally, tls,
     worker::{End, Worker},
 };
@@ -135,6 +136,17 @@ pub fn open_pid(config: &Config) -> Result<File, String> {
         .mode(MODE)
         .open(as_path(&path))
         .map_err(|error| failure("open()", &path, &error))
+}
+/// Have what the workers need where clients may change files: one turn for all of them.
+pub fn prepare_names(config: &Config) -> Result<(), String> {
+    let mut nodes = config.nodes.iter();
+    if nodes.all(|node| node.settings.dav_methods == 0) {
+        return Ok(());
+    }
+    // This process can make files beside that one.
+    let path = pid_path(config);
+    let made = config.memory.names.prepare(&path);
+    made.map_err(|error| failure("open()", &[&beside(&path)[..], b"*"].concat(), &error))
 }
 /// Write the number of this process to the pid file, which it takes away in the end.
 fn write_pid(config: &Config, mut file: &File) -> io::Result<()> {
@@ -688,6 +700,10 @@ impl Master<'_> {
             when,
             &say,
         ) {
+            say(Level::Emerg, &text);
+            return None;
+        }
+        if let Err(text) = prepare_names(&config) {
             say(Level::Emerg, &text);
             return None;
         }

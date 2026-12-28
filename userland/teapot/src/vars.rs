@@ -214,6 +214,9 @@ impl Exchange {
             Var::Tls(fact) => fact.of(self.link.agreed.get()?),
             Var::SecureLink => self.secure_link(),
             Var::SecureLinkExpires => self.link_end.clone(),
+            Var::SliceRange => self.slice_range(),
+            Var::UidGot => self.got_id(),
+            Var::UidSet => self.set_id(),
             Var::ServerAddr => Some(match &self.link.address {
                 Address::Local(_) => self.link.address.to_string().into(),
                 Address::Net(address) => {
@@ -264,16 +267,10 @@ impl Exchange {
             Var::CacheModified | Var::CacheEtag => None,
             Var::CacheStatus => self.kept.map(|kept| kept.name().into()),
             Var::Argument(name) => argument(self.args.as_deref()?, name).map(<[u8]>::to_vec),
-            Var::Cookie(name) => {
-                let cookies = join(request.fields(), b"cookie", b"; ")?;
-                cookies.split(|byte| *byte == b';').find_map(|pair| {
-                    let (known, value) = pair.trim_ascii().split_at_checked(name.len())?;
-                    let value = value.trim_ascii_start().strip_prefix(b"=")?;
-                    known
-                        .eq_ignore_ascii_case(name)
-                        .then(|| value.trim_ascii_start().into())
-                })
-            }
+            Var::Cookie(name) => request.cookie(name).map(|rest| {
+                let end = rest.iter().position(|byte| *byte == b';');
+                rest[..end.unwrap_or(rest.len())].trim_ascii_end().into()
+            }),
             Var::Field(name) => {
                 let by: &[u8] = if name == b"cookie" { b"; " } else { b", " };
                 join(request.fields(), name, by)

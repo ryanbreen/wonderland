@@ -109,6 +109,15 @@ pub fn named_endpoints(
         false => Ok((own, addresses)),
     }
 }
+/// What a line of the hosts file with this address gives a program that wants IPv4 alone. As
+/// seen of Debian's C library, a name of ::1 is this machine there too.
+pub(crate) fn four(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(own) if own.is_loopback() => std::net::Ipv4Addr::LOCALHOST.into(),
+        IpAddr::V6(own) => own.to_ipv4_mapped().map_or(ip, IpAddr::V4),
+        IpAddr::V4(_) => ip,
+    }
+}
 /// The same from the hosts file alone.
 pub fn listed(host: &[u8], port: u16, family: Family) -> Option<(Vec<u8>, Vec<SocketAddr>)> {
     let mut canonical = None;
@@ -116,11 +125,14 @@ pub fn listed(host: &[u8], port: u16, family: Family) -> Option<(Vec<u8>, Vec<So
     for line in config("/etc/hosts").ok()?.split(|b| *b == 10) {
         let mut f = fields(line);
         if let Some(ip) = f.next().and_then(crate::parse_ip) {
+            let ip = if family == Family::V4 { four(ip) } else { ip };
             let address = SocketAddr::new(ip, port);
             let names: Vec<_> = f.collect();
             if family.has(&address) && names.iter().any(|n| n.eq_ignore_ascii_case(host)) {
                 canonical.get_or_insert(names[0].to_vec());
-                addresses.push(address);
+                if !addresses.contains(&address) {
+                    addresses.push(address);
+                }
             }
         }
     }

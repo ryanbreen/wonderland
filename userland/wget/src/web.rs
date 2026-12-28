@@ -415,20 +415,28 @@ fn page(reply: &Response) -> Option<Kind> {
     })
 }
 /// Whether a reply has another coding than the file, which --compression asks
-/// for. A file that is an archive itself stays one.
-fn packed(opt: &Options, reply: &Response) -> bool {
+/// for. A file that is an archive itself stays one, which its type or its name in
+/// the URL tells: servers send such a file with this coding too.
+fn packed(opt: &Options, reply: &Response, url: &Url) -> bool {
     let coding = reply.header(b"Content-Encoding").unwrap_or_default();
     let archive = media(reply).is_some_and(|kind| {
         [&b"application/x-gzip"[..], b"application/gzip"]
             .iter()
             .any(|own| kind.eq_ignore_ascii_case(own))
     });
+    let path = url::decode(url.path()).to_ascii_lowercase();
     opt.decode
         && !archive
+        && !path.ends_with(b".gz")
+        && !path.ends_with(b".tgz")
         && (coding.eq_ignore_ascii_case(b"gzip") || coding.eq_ignore_ascii_case(b"x-gzip"))
 }
-fn moves(status: u16) -> bool {
-    matches!(status, 301 | 302 | 303 | 307 | 308)
+/// Whether a reply leads to another place. A 300 without one is a page.
+fn moves(reply: &Response) -> bool {
+    match reply.status {
+        300 => reply.header(b"Location").is_some(),
+        status => matches!(status, 301..=303 | 307 | 308),
+    }
 }
 
 /// What a caller wants from one URL.
@@ -749,7 +757,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         };
         let (reply, input) = exchange(self.job, &url, proxy, &ask)?;
         let status = reply.head.status;
-        if moves(status) {
+        if moves(&reply.head) {
             return self.follow(reply.head, input, head);
         }
         if head && matches!(status, 500 | 501) && mode == Mode::Check {
@@ -837,7 +845,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             told(1)
         })?;
         // The wget manual: a POST becomes a GET, except after a 307.
-        if matches!(status, 301 | 302) && self.verb == b"POST" || status == 303 {
+        if matches!(status, 301 | 302) && self.verb == b"POST" || matches!(status, 300 | 303) {
             self.body = None;
             self.verb = b"GET".to_vec();
         }
@@ -1129,7 +1137,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         };
         let status = reply.status;
         let text = String::from_utf8_lossy(&reply.reason).into_owned();
-        let packed = packed(opt, &reply) && !partial;
+        let packed = packed(opt, &reply, &self.url) && !partial;
         // A part can be the start of what this run saves, for --start-pos, or go
         // on with an earlier try. Otherwise the file has what came before it.
         let reads = self.want.reads && fine;
@@ -1396,7 +1404,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             };
             let (reply, input) = exchange(self.job, &url, self.opt.proxy(&url)?, &ask)?;
             let reply = reply.head;
-            let place = reply.header(b"Location").filter(|_| moves(reply.status));
+            let place = reply.header(b"Location").filter(|_| moves(&reply));
             let Some(place) = place else {
                 return Ok((reply, url));
             };

@@ -1,6 +1,6 @@
 //! What all workers know of TLS sessions, so that a client can go on with one at any of them.
 use crate::{
-    cache,
+    cache, dav,
     limits::{self, Table, Use},
     log::{cause, shown, since_epoch},
     tally::Tally,
@@ -175,6 +175,8 @@ impl Keys for Given {
 /// What the workers share under a configuration. A reload takes it from the one before, so that
 /// what its clients have stays good, and what they did still counts.
 pub struct Memory {
+    /// The turn of those that change files, whose file is there once a location lets clients do so.
+    pub names: dav::Names,
     /// The counts of stub_status.
     pub tally: Rc<Tally>,
     /// The zones by name, with the sizes that the configuration gives them.
@@ -207,6 +209,7 @@ impl Memory {
             None => Rc::new(Tally::new().map_err(failed)?),
         };
         let mut memory = Self {
+            names: before.map_or_else(Default::default, |before| before.names.clone()),
             tally,
             zones: Vec::new(),
             keys: None,

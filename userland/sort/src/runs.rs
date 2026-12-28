@@ -267,9 +267,10 @@ impl Storage {
             })?;
             status?;
         } else {
-            let written = bu_io::buffered(f, |w| write(w));
+            let written = bu_io::buffered(&f, |w| write(w));
             written.map_err(|e| temporary("cannot write", e))?
         }
+        settled(f)?;
         Ok(run)
     }
     fn readers(&self, runs: &[Run], order: &Order) -> io::Result<Vec<Reader>> {
@@ -328,8 +329,9 @@ impl Storage {
         let block = buffer(BLOCK)?;
         // It is read once and at once, so it is not worth a compressor.
         let (scratch, file) = self.scratch()?;
-        let written = bu_io::buffered(file, |out| send(out));
+        let written = bu_io::buffered(&file, |out| send(out));
         written.map_err(|e| temporary("cannot write", e))?;
+        settled(file)?;
         let text = File::open(scratch.path()).map_err(|e| temporary("cannot read", e))?;
         Ok(Whole {
             scratch,
@@ -392,6 +394,12 @@ impl<R: Read> Whole<R> {
             Err(e)
         })
     }
+}
+
+/// Close a scratch file. Some file systems tell only then that a write failed, and what is there
+/// would pass for all of it.
+fn settled(file: File) -> io::Result<()> {
+    bu_sys::server::close_checked(file).map_err(|e| temporary("cannot write", e))
 }
 
 fn longest(runs: &[Run]) -> Longest {

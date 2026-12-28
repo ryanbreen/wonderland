@@ -344,7 +344,7 @@ fn reply(request: &Request, port: u16) -> Reply {
             let fields = format!("Content-Range: bytes {start}-{end}/{}\r\n", DIGITS.len());
             ("206 Partial Content", fields, DIGITS[start..=end].into())
         }
-        "/packed" => (
+        "/packed" | "/packed.gz" => (
             "200 OK",
             "Content-Type: text/plain\r\nContent-Encoding: gzip\r\n".into(),
             PACKED.into(),

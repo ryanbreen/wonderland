@@ -15,6 +15,7 @@ use std::{
     fs::File,
     io,
     os::unix::fs::FileExt,
+    rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -158,6 +159,8 @@ pub struct Output {
     pub has_trailer: bool,
     unpacker: Option<Unpacking>,
     filter: Option<Filter>,
+    /// Where the body is among those of add_before_body and add_after_body.
+    addition: Option<Side>,
     packer: Option<GzipPacker>,
     block: usize,
     /// The buffer that the last block had. A new one for each costs more than to fill it.
@@ -260,6 +263,7 @@ pub fn finish(
         // No client gets it, so that no part of it is enough.
         reply.has_ranges = false;
     }
+    let has_client = !x.is_inner || x.is_part;
     let settings = x.settings();
     let mut status = x.final_status(reply.status);
     if status != 200 && reply.status == 200 && reply.theirs.is_none() {
@@ -280,18 +284,21 @@ pub fn finish(
         };
     // A part of a packed body cannot be unpacked without the parts ahead of it. A 304 speaks of the
     // body that the client has, and has the same fields as that.
-    let may_unpack = settings.gunzip
+    // A text of add_before_body or add_after_body goes into a body that is not packed.
+    let may_unpack = (settings.gunzip || x.is_part)
         && is_gzip
-        && !x.is_inner
+        && has_client
         && (reply.length != Some(0) || status == 304)
         && !matches!(reply.status, 206)
         && !matches!(status, 101 | 204);
     let unpacks = may_unpack
-        && !(takes_gzip(x, &settings) && suits_proxy(x, &settings, &Fields::default(), &reply));
+        && (x.is_part
+            || !(takes_gzip(x, &settings)
+                && suits_proxy(x, &settings, &Fields::default(), &reply)));
     // A 304 has no body, but it says the same of the page as an answer that has it.
     let filter = match (status, reply.length) {
         (101, _) | (_, Some(0)) => None,
-        _ if x.is_inner => None,
+        _ if !has_client => None,
         // The other server says which bytes of its page these are, and other bytes would be wrong.
         // That stays so where error_page gives them another code.
         _ if reply.status == 206 && reply.theirs.is_some() => None,
@@ -364,6 +371,13 @@ pub fn finish(
             more.add(&added.name, value);
         }
     }
+    for (name, value) in x.id_fields() {
+        if !value.is_empty() {
+            x.head
+                .extend([name.as_bytes(), b": ", &value, b"\r\n"].concat());
+            more.add(name, value);
+        }
+    }
     if unpacks {
         x.become_another(&mut reply, &mut etag);
         if let Some(theirs) = &mut reply.theirs {
@@ -382,6 +396,22 @@ pub fn finish(
             more.list
                 .retain(|(name, _)| !name.eq_ignore_ascii_case("last-modified"));
         }
+    }
+    let mut addition = None;
+    let (before, after) = (&settings.add_before_body, &settings.add_after_body);
+    if status == 200
+        && !x.is_inner
+        && !reply.is_packed
+        && !(before.is_empty() && after.is_empty())
+        && settings
+            .addition_types
+            .has(reply.kind.as_deref().unwrap_or_default())
+    {
+        x.become_another(&mut reply, &mut etag);
+        addition = Some(match before.is_empty() {
+            true => Side::Own,
+            false => Side::Before,
+        });
     }
     let is_packable = settings.gzip
         && !x.is_inner
@@ -428,13 +458,15 @@ pub fn finish(
     }
 
     let has_no_body = matches!(status, 101 | 204 | 304) || x.is_head();
+    // Nor does a part of the body of another answer have any around it.
+    let has_frames = x.request.version == 20 || x.is_part;
     let has_trailer = x.request.version >= 11
         && !has_no_body
+        && !x.is_part
         && settings
             .add_trailer
             .iter()
             .any(|added| added.always || is_usual(status));
-    let has_frames = x.request.version == 20;
     if has_trailer && !has_frames {
         reply.length = None;
     }
@@ -567,10 +599,17 @@ pub fn finish(
             x.end_upstream();
         }
     }
-    reply.body.is_open &= !x.is_drained();
+    let addition = addition.filter(|_| !has_no_body);
+    if let Some(Side::Before) = addition {
+        x.begin_part(&settings.add_before_body);
+    }
+    match &mut reply.body.slices {
+        Some(slices) => slices.settle(x),
+        None => reply.body.is_open &= !x.is_drained(),
+    }
     let (count, buffer) = settings.gzip_buffers;
     let (parts, part) = settings.gunzip_buffers;
-    let has_filter = filter.is_some();
+    let is_made = filter.is_some() || unpacks || addition.is_some() || reply.body.slices.is_some();
     let packer = (packs && !has_no_body).then(|| GzipPacker::new(settings.gzip_comp_level));
     if packs {
         x.packed = Some((0, 0));
@@ -598,13 +637,13 @@ pub fn finish(
             enough: parts.saturating_mul(part).clamp(4096, 1 << 20),
         }),
         filter: filter.filter(|_| !has_no_body),
+        addition,
         packer,
         has_ended: false,
         is_unflushed: false,
         keeps,
         uses_sendfile: settings.sendfile
-            && !has_filter
-            && !unpacks
+            && !is_made
             && !is_chunked
             && !has_frames
             && !x.link.has_tls(),
@@ -778,6 +817,10 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> 
     let base = reply.body.base;
     if let [(start, end)] = *parts {
         reply.length = Some(end - start);
+        if let Some(slices) = &mut reply.body.slices {
+            slices.cut(start, end);
+            return Some(range((start, end)));
+        }
         if reply.body.is_open {
             reply.body.window = Some((start, end - start));
             return Some(range((start, end)));
@@ -826,10 +869,130 @@ fn read(file: &File, at: u64, count: usize, out: &mut Vec<u8>) -> io::Result<()>
     file.read_exact_at(&mut out[start..], at)
 }
 
+/// Where a body is that others go ahead of and behind.
+enum Side {
+    Before,
+    Own,
+    After,
+}
+/// What comes next of a body.
+enum Next {
+    /// These bytes, and whether they are the last.
+    Bytes(Vec<u8>, bool),
+    Wait,
+    Broken,
+}
+
+impl Body {
+    /// Append what is here of the answer of another server.
+    fn draw(&mut self, x: &mut Exchange, out: &mut Vec<u8>, most: usize) -> io::Result<Pulled> {
+        if let Some(slices) = &mut self.slices {
+            let pulled = slices.read(x, out, most)?;
+            self.is_open = !slices.is_over();
+            return Ok(pulled);
+        }
+        loop {
+            let pulled = x.pull();
+            if !matches!(pulled, Pulled::Some) {
+                self.is_open &= !matches!(pulled, Pulled::End);
+                return Ok(pulled);
+            }
+            let start = out.len();
+            let Some(upstream) = &mut x.upstream else {
+                return Ok(Pulled::End);
+            };
+            let spool = &mut upstream.spool;
+            let fits = out.is_empty() && spool.held() <= most;
+            if !(fits && spool.swap(out)) {
+                spool.read(out, most)?;
+            }
+            if let Some((ahead, left)) = &mut self.window {
+                let count = usize::try_from(*ahead).unwrap_or(usize::MAX);
+                let count = count.min(out.len() - start);
+                out.drain(start..start + count);
+                *ahead -= count as u64;
+                let size = usize::try_from(*left).unwrap_or(usize::MAX);
+                out.truncate(start + size.min(out.len() - start));
+                *left -= (out.len() - start) as u64;
+                if *left == 0 {
+                    x.end_upstream();
+                } else if out.len() == start {
+                    continue;
+                }
+            }
+            self.is_open = !x.is_drained();
+            return Ok(Pulled::Some);
+        }
+    }
+    /// Take so many bytes from the front, or all that there are.
+    fn gather(&mut self, out: &mut Vec<u8>, mut room: usize) -> io::Result<()> {
+        while room > 0 {
+            match self.pieces.front_mut() {
+                None => break,
+                Some(Piece::Bytes(bytes)) => {
+                    let count = bytes.len().min(room);
+                    if count == bytes.len() {
+                        out.append(bytes);
+                        self.pieces.pop_front();
+                    } else {
+                        out.extend(bytes.drain(..count));
+                    }
+                    room -= count;
+                }
+                Some(Piece::File(start, end)) => {
+                    let count = usize::try_from(*end - *start)
+                        .unwrap_or(usize::MAX)
+                        .min(room);
+                    if let Some(file) = self.file.as_ref().filter(|_| count > 0) {
+                        read(file, *start, count, out)?;
+                    }
+                    *start += count as u64;
+                    if start == end {
+                        self.pieces.pop_front();
+                    }
+                    room -= count;
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Append what is here of it, wherever it comes from.
+    pub fn read(&mut self, x: &mut Exchange, out: &mut Vec<u8>, most: usize) -> io::Result<Pulled> {
+        if self.is_open {
+            return self.draw(x, out, most);
+        }
+        let start = out.len();
+        self.gather(out, most)?;
+        Ok(match out.len() == start {
+            true => Pulled::End,
+            false => Pulled::Some,
+        })
+    }
+}
+
 impl Output {
     /// Whether the body is another one than that which is there.
     fn is_made(&self) -> bool {
-        self.packer.is_some() || self.filter.is_some() || self.unpacker.is_some()
+        self.packer.is_some()
+            || self.filter.is_some()
+            || self.unpacker.is_some()
+            || self.addition.is_some()
+            || self.body.slices.is_some()
+    }
+    /// Append at most so many bytes of what is here, for the body of another answer.
+    pub fn give(&mut self, x: &mut Exchange, out: &mut Vec<u8>, most: usize) -> io::Result<Pulled> {
+        match self.look(x)? {
+            Turn::Wait => return Ok(Pulled::Dry),
+            Turn::Broken => return Ok(Pulled::Broken),
+            _ => (),
+        }
+        let start = out.len();
+        let is_over = self.fill(x, out, most)?;
+        Ok(match out.len() == start {
+            true if is_over => Pulled::End,
+            true => Pulled::Dry,
+            false => Pulled::Some,
+        })
     }
     /// Whether nothing follows the head.
     pub fn is_empty(&self) -> bool {
@@ -841,7 +1004,7 @@ impl Output {
     }
     /// Look whether there is something for `fill`, where another server has it.
     pub fn look(&mut self, x: &mut Exchange) -> io::Result<Turn> {
-        if self.at < self.ready.len() || !self.body.is_open {
+        if self.at < self.ready.len() || !self.body.is_open && self.addition.is_none() {
             return Ok(Turn::Bytes);
         }
         if self.is_made() {
@@ -857,41 +1020,6 @@ impl Output {
     pub fn is_drained(&self, x: &Exchange) -> bool {
         !self.is_made() && self.body.is_open && x.is_drained()
     }
-    /// Append what is here of the answer of another server.
-    fn draw(&mut self, x: &mut Exchange, out: &mut Vec<u8>, most: usize) -> io::Result<Pulled> {
-        loop {
-            let pulled = x.pull();
-            if !matches!(pulled, Pulled::Some) {
-                self.body.is_open &= !matches!(pulled, Pulled::End);
-                return Ok(pulled);
-            }
-            let start = out.len();
-            let Some(upstream) = &mut x.upstream else {
-                return Ok(Pulled::End);
-            };
-            let spool = &mut upstream.spool;
-            let fits = out.is_empty() && spool.held() <= most;
-            if !(fits && spool.swap(out)) {
-                spool.read(out, most)?;
-            }
-            if let Some((ahead, left)) = &mut self.body.window {
-                let count = usize::try_from(*ahead).unwrap_or(usize::MAX);
-                let count = count.min(out.len() - start);
-                out.drain(start..start + count);
-                *ahead -= count as u64;
-                let size = usize::try_from(*left).unwrap_or(usize::MAX);
-                out.truncate(start + size.min(out.len() - start));
-                *left -= (out.len() - start) as u64;
-                if *left == 0 {
-                    x.end_upstream();
-                } else if out.len() == start {
-                    continue;
-                }
-            }
-            self.body.is_open = !x.is_drained();
-            return Ok(Pulled::Some);
-        }
-    }
     /// The fields behind the body, for a client that gets them in a frame of their own.
     pub fn trailer(&self, x: &mut Exchange) -> Vec<u8> {
         x.trailer = trailer(x);
@@ -905,11 +1033,10 @@ impl Output {
         }
         if !self.is_made() {
             if self.body.is_open {
-                self.draw(x, out, most)?;
+                self.body.draw(x, out, most)?;
                 return Ok(!self.body.is_open);
             }
-            self.block = most;
-            self.gather(out)?;
+            self.body.gather(out, most)?;
             return Ok(self.body.pieces.is_empty());
         }
         if self.at == self.ready.len() {
@@ -935,48 +1062,25 @@ impl Output {
             return self.plain(x);
         }
         loop {
-            let mut block = std::mem::take(&mut self.room);
-            block.clear();
-            let mut is_dry = false;
-            match self.body.is_open {
-                _ if self.unpacker.as_ref().is_some_and(|own| !own.is_done()) => (),
-                true => match self.draw(x, &mut block, self.block)? {
-                    Pulled::Broken => return Ok(Turn::Broken),
-                    Pulled::Dry => is_dry = true,
-                    Pulled::Some | Pulled::End => (),
-                },
-                false => self.gather(&mut block)?,
-            }
-            if is_dry {
-                // Without buffers the client gets at once what the server sent.
-                let packer = self.packer.as_mut();
-                let Some(packer) = packer.filter(|_| self.is_unflushed && !x.is_buffered()) else {
-                    self.room = block;
-                    return Ok(Turn::Wait);
-                };
-                block = packer.flush();
-                self.is_unflushed = false;
-                if let Some((_, packed)) = &mut x.packed {
-                    *packed += block.len() as u64;
+            let (mut block, is_last) = match self.next(x)? {
+                Next::Bytes(block, is_last) => (block, is_last),
+                Next::Broken => return Ok(Turn::Broken),
+                Next::Wait => {
+                    // Without buffers the client gets at once what the server sent.
+                    let packer = self.packer.as_mut();
+                    let Some(packer) = packer.filter(|_| self.is_unflushed && !x.is_buffered())
+                    else {
+                        return Ok(Turn::Wait);
+                    };
+                    let block = packer.flush();
+                    self.is_unflushed = false;
+                    if let Some((_, packed)) = &mut x.packed {
+                        *packed += block.len() as u64;
+                    }
+                    self.put(&block);
+                    return Ok(Turn::Bytes);
                 }
-                self.put(&block);
-                return Ok(Turn::Bytes);
-            }
-            let mut is_last = self.body.pieces.is_empty() && !self.body.is_open;
-            if let Some(unpacking) = &mut self.unpacker {
-                if !block.is_empty() {
-                    (unpacking.packed, unpacking.at) = (block, 0);
-                }
-                block = unpacking.go()?;
-                is_last &= unpacking.is_done();
-                if is_last && !unpacking.unpacker.is_whole() {
-                    let text = "it ends too early";
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, text));
-                }
-            }
-            if let Some(filter) = &mut self.filter {
-                block = filter.go(x, block, is_last);
-            }
+            };
             if let Some(packer) = &mut self.packer {
                 let size = block.len() as u64;
                 self.is_unflushed = true;
@@ -1007,6 +1111,81 @@ impl Output {
                 false => Turn::Bytes,
             });
         }
+    }
+    /// The next bytes of the body, and of those that go around it.
+    fn next(&mut self, x: &mut Exchange) -> io::Result<Next> {
+        loop {
+            if let None | Some(Side::Own) = self.addition {
+                let next = self.next_own(x)?;
+                let (Next::Bytes(block, true), Some(_)) = (&next, &self.addition) else {
+                    return Ok(next);
+                };
+                let path = Rc::clone(&x.settings().add_after_body);
+                if path.is_empty() {
+                    return Ok(next);
+                }
+                x.begin_part(&path);
+                self.addition = Some(Side::After);
+                if !block.is_empty() {
+                    let Next::Bytes(block, _) = next else {
+                        return Ok(next);
+                    };
+                    return Ok(Next::Bytes(block, false));
+                }
+                continue;
+            }
+            let mut block = std::mem::take(&mut self.room);
+            block.clear();
+            match x.read_part(&mut block, self.block) {
+                Ok(Pulled::Some) => return Ok(Next::Bytes(block, false)),
+                Ok(Pulled::Dry) => {
+                    self.room = block;
+                    // What comes of the body meanwhile would be news without an end, and its time
+                    // goes on.
+                    x.absorb_own();
+                    return Ok(Next::Wait);
+                }
+                // One that breaks off is no fault of the others.
+                Ok(Pulled::End | Pulled::Broken) => (),
+                Err(error) => x.log_broken(&error),
+            }
+            if let Some(Side::After) = self.addition {
+                return Ok(Next::Bytes(Vec::new(), true));
+            }
+            self.addition = Some(Side::Own);
+        }
+    }
+    fn next_own(&mut self, x: &mut Exchange) -> io::Result<Next> {
+        let mut block = std::mem::take(&mut self.room);
+        block.clear();
+        match self.body.is_open {
+            _ if self.unpacker.as_ref().is_some_and(|own| !own.is_done()) => (),
+            true => match self.body.draw(x, &mut block, self.block)? {
+                Pulled::Broken => return Ok(Next::Broken),
+                Pulled::Dry => {
+                    self.room = block;
+                    return Ok(Next::Wait);
+                }
+                Pulled::Some | Pulled::End => (),
+            },
+            false => self.body.gather(&mut block, self.block)?,
+        }
+        let mut is_last = self.body.pieces.is_empty() && !self.body.is_open;
+        if let Some(unpacking) = &mut self.unpacker {
+            if !block.is_empty() {
+                (unpacking.packed, unpacking.at) = (block, 0);
+            }
+            block = unpacking.go()?;
+            is_last &= unpacking.is_done();
+            if is_last && !unpacking.unpacker.is_whole() {
+                let text = "it ends too early";
+                return Err(io::Error::new(io::ErrorKind::InvalidData, text));
+            }
+        }
+        if let Some(filter) = &mut self.filter {
+            block = filter.go(x, block, is_last);
+        }
+        Ok(Next::Bytes(block, is_last))
     }
     /// Make a part of the body ready, in a chunk if it is to be one.
     fn put(&mut self, block: &[u8]) {
@@ -1049,11 +1228,10 @@ impl Output {
         if self.body.pieces.iter().map(size).sum::<u64>() > small {
             return Ok(());
         }
-        self.block = small as usize;
         let mut ready = std::mem::take(spare);
         ready.clear();
         ready.append(&mut self.ready);
-        let result = self.gather(&mut ready);
+        let result = self.body.gather(&mut ready, small as usize);
         self.ready = ready;
         self.has_ended = true;
         self.body.file = None;
@@ -1075,7 +1253,7 @@ impl Output {
         }
         if self.body.is_open && self.body.pieces.is_empty() {
             let mut ready = std::mem::take(&mut self.ready);
-            let pulled = self.draw(x, &mut ready, self.block);
+            let pulled = self.body.draw(x, &mut ready, self.block);
             self.ready = ready;
             let pulled = pulled?;
             self.has_ended = !self.body.is_open;
@@ -1087,7 +1265,7 @@ impl Output {
             });
         }
         let mut ready = std::mem::take(&mut self.ready);
-        self.gather(&mut ready)?;
+        self.body.gather(&mut ready, self.block)?;
         self.ready = ready;
         if self.ready.is_empty() {
             self.has_ended = true;
@@ -1103,39 +1281,6 @@ impl Output {
                 self.body.pieces.pop_front();
             }
         }
-    }
-    /// Take about a block from the front of the body.
-    fn gather(&mut self, out: &mut Vec<u8>) -> io::Result<()> {
-        let mut room = self.block;
-        while room > 0 {
-            match self.body.pieces.front_mut() {
-                None => break,
-                Some(Piece::Bytes(bytes)) => {
-                    let count = bytes.len().min(room);
-                    if count == bytes.len() {
-                        out.append(bytes);
-                        self.body.pieces.pop_front();
-                    } else {
-                        out.extend(bytes.drain(..count));
-                    }
-                    room -= count;
-                }
-                Some(Piece::File(start, end)) => {
-                    let count = usize::try_from(*end - *start)
-                        .unwrap_or(usize::MAX)
-                        .min(room);
-                    if let Some(file) = self.body.file.as_ref().filter(|_| count > 0) {
-                        read(file, *start, count, out)?;
-                    }
-                    *start += count as u64;
-                    if start == end {
-                        self.body.pieces.pop_front();
-                    }
-                    room -= count;
-                }
-            }
-        }
-        Ok(())
     }
 }
 fn trailer(x: &mut Exchange) -> Vec<u8> {

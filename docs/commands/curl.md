@@ -4,7 +4,7 @@
 
 Transfer data to or from a URL.
 
-Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,071 test cases](../../userland/curl/suite).
+Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,076 test cases](../../userland/curl/suite).
 
 > [!NOTE]
 > **What's missing:** Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). [Limits](#limits-1) has more.
@@ -130,7 +130,7 @@ HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses H
   Add DATA to the query, in the forms that `--data-urlencode` takes. After a plus sign, add it as it is.
 
 - **`-H`**, **`--header FIELD`**\
-  Add a header or replace a default. Use a name followed by a colon to omit that field. End the name with a semicolon to send an empty value. An argument starting with @ reads lines from a file. Each line of FIELD is a header of its own. A name with a blank or another character that no name of a field has ends the command with status 43, where the original sends it. A Cookie field takes the place of the text of `-b`, but the cookies of a file go out too. A body whose length is not known goes out in chunks, unless there is a Transfer-Encoding field here: one with chunked in it always gives chunks, and any other never does.
+  Add a header or replace a default. Use a name followed by a colon to omit that field. End the name with a semicolon to send an empty value. A FIELD with no name does nothing. An argument starting with @ reads lines from a file. Each line of FIELD is a header of its own. A name with a blank or another character that no name of a field has ends the command with status 43, where the original sends it. A Cookie field takes the place of the text of `-b`, but the cookies of a file go out too. A body whose length is not known goes out in chunks, unless there is a Transfer-Encoding field here: one with chunked in it always gives chunks, and any other never does.
 
 - **`-d`**, **`--data DATA`**, **`--data-ascii DATA`**\
   Send form data with POST. Join repeated parts with an ampersand. An initial @ reads a file, discarding carriage returns, line feeds, and zero bytes. Use @- for standard input.
@@ -225,7 +225,7 @@ HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses H
   Fetch ipfs:// and ipns:// through this gateway. Without it, use the variable `IPFS_GATEWAY` or the file gateway in `$IPFS_PATH` or in `.ipfs` of the home directory.
 
 - **`--resolve HOST:PORT:ADDRESS`**\
-  Choose a connection address without changing the origin. Commas separate several addresses. A \* stands for any host without an entry of its own, and `-` in front with no address takes an earlier entry for the same host or \* back.
+  Choose a connection address without changing the origin. Commas separate several addresses, of which those of IPv6 are tried first. A \* stands for any host without an entry of its own, and `-` in front with no address takes an earlier entry for the same host or \* back.
 
 - **`--alt-svc FILE`**\
   Follow the servers that say in an Alt-Svc header where else they give the same replies (RFC 7838), and keep those places in FILE for later runs. An empty name keeps them for this run only. The next https request for that server then goes to the first place that speaks HTTP/3, HTTP/2, or HTTP/1.1, as the options allow, with an Alt-Used header that names it. The place needs a certificate for the server that the URL names. If the connection there fails, so does the transfer, and a place for HTTP/3 fails with status 3 when a proxy is in use, as in the original. A new Alt-Svc header replaces all that the server said before. The original keeps what it said over another version of HTTP, even when the server takes it back. A match of `--connect-to` comes first, HTTP/1.0 uses no such place, and an open HTTP/2 connection to the server itself goes on.
@@ -453,7 +453,7 @@ Transfers from one server with the same login and the same options about both sh
   Add an upload to the end of the file on the server.
 
 - **`-B`**, **`--use-ascii`**\
-  Transfer text, with the line ends of this machine. This works for TFTP too. For the web and for mail, this is `--crlf`.
+  Transfer text, with the line ends of this machine. This works for TFTP too. For the web and for mail, this is `--crlf`. At the end of an ftp:// URL, `;type=A` does the same for that one, `;type=D` gives the names as with `-l`, and ;type= with another letter transfers the file as it is. A question mark in such a URL ends the path, and what comes after it does nothing. Write %3F for one in a name.
 
 - **`-Q`**, **`--quote COMMAND`**\
   Send COMMAND before the transfer. After a dash, send it afterward. After a plus sign, send it just before the file. A \* then lets the command fail.
@@ -824,6 +824,10 @@ This is missing. After it comes where the command differs from the original.
 
 - **`--engine NAME`**\
   There are no engines, so this ends with status 53. The name list says so.
+
+### The notes of -v
+
+A few notes differ from the original's. With `-4`, the addresses of localhost say "IPv6: (none)", where the original names ::1. After an empty reply the connection is closing, where the original says shutting down. A bad chunk, and a body in chunks that is larger than `--max-filesize` allows, give one note about the reason, where the original adds a second one. When a length in the header is above that size, the end of the header comes ahead of the note, and not after it. At the limit of `--max-redirs` the last note says that the connection is closing, where the original says first that it is left intact.
 
 ### HTTP
 

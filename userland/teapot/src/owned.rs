@@ -18,7 +18,7 @@ pub fn disown() {
 
 pub struct Owned {
     path: PathBuf,
-    id: (u64, u64),
+    id: Id,
 }
 impl Owned {
     /// Take over what is at a path now.
@@ -29,9 +29,14 @@ impl Owned {
         })
     }
 }
-fn id(path: &Path) -> io::Result<(u64, u64)> {
-    let found = fs::symlink_metadata(path)?;
-    Ok((found.dev(), found.ino()))
+/// What a file is, whatever its name: its device, and its number there.
+pub type Id = (u64, u64);
+pub fn id_of(found: &fs::Metadata) -> Id {
+    (found.dev(), found.ino())
+}
+/// What a path names now.
+pub fn id(path: &Path) -> io::Result<Id> {
+    Ok(id_of(&fs::symlink_metadata(path)?))
 }
 impl Drop for Owned {
     fn drop(&mut self) {

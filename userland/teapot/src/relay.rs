@@ -278,6 +278,11 @@ impl Exchange {
     }
     /// Take what the server has while the client has no room for it.
     pub fn absorb(&mut self) {
+        self.absorb_part();
+        self.absorb_own();
+    }
+    /// The same for the server of the body while a part around it is awaited.
+    pub fn absorb_own(&mut self) {
         if let Some(mut upstream) = self.upstream.take() {
             upstream.absorb(self);
             self.upstream = Some(upstream);
@@ -293,6 +298,9 @@ impl Exchange {
     }
     /// Whether more of the answer may come.
     pub fn is_relaying(&self) -> bool {
+        self.has_part() || self.has_server()
+    }
+    fn has_server(&self) -> bool {
         let is_open = |own: &Relay| !matches!(own.stage, Stage::Over | Stage::Broken);
         self.upstream.as_deref().is_some_and(is_open)
     }
@@ -306,7 +314,7 @@ impl Exchange {
     }
     /// Whether the server waits for more of the body of the request than is here.
     pub fn needs_body(&self) -> bool {
-        (self.is_relaying() || self.is_gathering()) && !self.is_uploaded
+        (self.has_server() || self.is_gathering()) && !self.is_uploaded
     }
     /// Whether there is room for more of it.
     pub fn takes_body(&self) -> bool {
@@ -637,7 +645,8 @@ impl Relay {
     /// Answer with what a cache has.
     fn give_kept(&mut self, x: &mut Exchange, kept: Kept, entry: Entry) -> Outcome {
         x.kept = Some(kept);
-        (self.stage, self.cache) = (Stage::Over, None);
+        // Nothing has to come in time any more, neither the lock of another request nor an answer.
+        (self.stage, self.cache, self.until) = (Stage::Over, None, None);
         let settings = Rc::clone(&self.settings);
         let mut reply = match self.dress(x, &entry.head) {
             Ok(reply) => reply,
@@ -650,7 +659,10 @@ impl Relay {
         };
         reply.body.pieces = [piece].into();
         (reply.body.file, reply.body.base) = (Some(entry.file), entry.from);
-        weigh(x, &settings, reply)
+        match x.have_slices(reply) {
+            Outcome::Reply(reply) => weigh(x, &settings, reply),
+            outcome => outcome,
+        }
     }
     /// Answer with what a cache has although its time is over, if a failure may have that.
     fn stale(&mut self, x: &mut Exchange, kind: u16, is_code: bool) -> Option<Outcome> {
@@ -1319,10 +1331,10 @@ impl Relay {
         if self.stage == Stage::Relay {
             self.until = Some(Instant::now() + self.onward.read_timeout);
         }
-        Some(match self.cache {
+        Some(match (self.cache.is_some(), x.have_slices(reply)) {
             // The server did not see the conditions of the client.
-            Some(_) => weigh(x, &settings, reply),
-            None => Outcome::Reply(reply),
+            (true, Outcome::Reply(reply)) => weigh(x, &settings, reply),
+            (_, outcome) => outcome,
         })
     }
     /// Turn the head of an answer into what the client gets, unless the configuration has
