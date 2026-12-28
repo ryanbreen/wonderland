@@ -146,6 +146,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends htop \
     && dpkg-query -W -f='${Package}\t${Version}\n' htop >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
+# jq, with the libraries of its package.
+RUN apt-get update && apt-get install -y --no-install-recommends jq=1.7.1-6+deb13u4 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' jq >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
+
 # tmux. Each case starts a server of its own.
 RUN apt-get update && apt-get install -y --no-install-recommends tmux \
     && dpkg-query -W -f='${Package}\t${Version}\n' tmux >> /usr/share/bcapture-versions \

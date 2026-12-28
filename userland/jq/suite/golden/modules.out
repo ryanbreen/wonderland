@@ -1,0 +1,5 @@
+{"small":1,"large":10}
+"4 cm2"
+"12 cm2"
+"2 m"
+{"name":"area","version":1,"deps":[{"as":"units","is_data":false,"relpath":"units"}],"defs":["square/0","circle/0"]}

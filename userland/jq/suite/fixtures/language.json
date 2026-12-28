@@ -1,0 +1,84 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": ".jq",
+      "text": "def total: map(.qty * .price) | add // 0;\n"
+    },
+    {
+      "kind": "file",
+      "path": "assign.jq",
+      "text": ".a = 1, .a |= . + 1, .a += 10, .a -= 1, .a *= 3, .a /= 2, .a %= 2, .x //= 5, .a //= 5,\n.b[1] = \"new\", .b[4] = 1, .b[-1] = 0, .b[1:] = [\"x\"], (.b[] | select(. > 1)) |= . * 100,\n.c.d.e = [1], (.a, .n) = (7, 8), .a = .b, .a |= empty, .b |= map(. + 1),\n.b[] |= empty, (.. | numbers) |= -., .[\"a\", \"n\"] = 0, .b[1:2] |= [9, 9],\ndel(.a), del(.b[0, 2]), del(.b[1:]), del(.a, .b), del(.[]), del(.nope), del(.b[] | select(. == 2)),\nto_entries, with_entries(.value |= tostring), delpaths([[\"a\"], [\"b\", 0]]), setpath([\"b\", 0]; \"s\"),\n(.c = {} | .c.d |= 3), (. * {a: {z: 1}, n: {k: 2}} * {n: {j: 3}}), pick(.b[1], .a)\n"
+    },
+    {
+      "kind": "file",
+      "path": "dates.jq",
+      "text": "1709284500 as $t\n| ($t | todate, gmtime, (gmtime | mktime, todate), strftime(\"%Y-%m-%dT%H:%M:%SZ\"), strftime(\"%A, %B %d, %Y %j %U %e %I%p\")),\n(\"2024-03-01T09:15:00Z\" | fromdate, fromdateiso8601, strptime(\"%Y-%m-%dT%H:%M:%SZ\"), (strptime(\"%Y-%m-%dT%H:%M:%SZ\") | mktime)),\n(\"10 Feb 2024, 23:05\" | strptime(\"%d %b %Y, %H:%M\") | mktime | todate), (1709284500.75 | todate, (gmtime | .[5])), (0 | todate), (-86400 | todate),\n(try (\"yesterday\" | fromdate) catch .), (try (\"x\" | mktime) catch .), (now | type), ($t | localtime | mktime), ($t | strflocaltime(\"%H:%M\"))\n"
+    },
+    {
+      "kind": "file",
+      "path": "errors.jq",
+      "text": "def told(f): try f catch .;\ntold(error(\"text\")), told(error({a: 1})), told(error(null)), [.[] | tonumber?],\ntold({} + 1), told([] - {}), told({} * \"a\"), told([] / 1), told(5 % 0), told(1 / 0),\ntold({a: 1}.a.b), told([1].a), told(\"abc\"[0]), told([][{}]), told({}[0]),\ntold(1 | keys), told(1 | length), told(true | length), told({} | sort), told([1] | join(\",\")),\ntold([\"a\", {}] | join(\",\")), told([{}] | implode), told(\"a\" | explode | .[0] | ltrimstr(1)),\ntold([] | has(\"a\")), told({} | has(0)), told(\"abc\" | test(1)), told(\"a\" | fromjson),\ntold(\"{\\\"a\\\":nope}\" | fromjson), told({a: 1} | to_entries | from_entries | .a.b),\ntold([3, 1] | min_by(.a)), told(\"x\" | tonumber), told([1, \"a\"] | add), told({} | tojson | error),\ntold(\"1 2\" | fromjson), told(null | implode), told([1] | .[1e10] = 1), told([1] | .[-5] = 1),\ntold({} | .[[1]]), told(\"a\" * -1), told([\"a\"] | @csv, ([[1]] | @csv), ([[1]] | @tsv), ({} | @csv)),\ntold(\"a\" | @base64d), told(\"%%%\" | @base64d), told([{}] | @sh), told({} | splits(\"a\")),\n(try error(\"\\($__loc__)\") catch .), (try (1, error(\"x\"), 3) catch .), [(1, error(\"x\"), 3)?],\ntold(\"abcdefghijklmnopqrstuvwxyz\" | {} + .), told([range(50)] | {} + .)\n"
+    },
+    {
+      "kind": "file",
+      "path": "formats.jq",
+      "text": "([\"a,b\", \"say \\\"hi\\\"\", 1.50, null, true, \"tab\\tnew\\nline\\\\\"] | @csv, @tsv, @html, @json, @text, @base64),\n([\"it's\", 5, null, true] | @sh), (\"<a href='x'>&\\\"</a>\" | @html), (\"ü/ ?&=~-_.!*'()\" | @uri), (\"Zoë 😀\" | @base64, (@base64 | @base64d)),\n(\"YWJj\", \"YWI=\", \"YWI\", \"YQ\" | @base64d), @html \"<b>\\(\"<i>\", 2)</b>\", @uri \"q=\\(\"a b&c\")\", @sh \"rm \\(\"a b\", \"c'd\")\", @base64 \"x\\(\"y\")z\",\n@csv \"\\([1, \"a\"])\"\n"
+    },
+    {
+      "kind": "file",
+      "path": "functions.jq",
+      "text": "def fac: if . <= 1 then 1 else . * (. - 1 | fac) end;\ndef twice(f): f | f;\ndef add2($a; $b): $a + $b;\ndef outer($x): def inner: $x + 1; def outer: \"another\"; [inner, outer];\ndef count(n): def _c: if . >= n then . else . + 1 | _c end; 0 | _c;\ndef gen(f; $x): [f, $x, x];\n(10 | fac),\n(3 | twice(. * .)),\n[add2(1, 2; 10, 20)],\nouter(1),\ncount(1000000),\ngen(1, 2; 3, 4),\n([recurse(if . < 3 then . + 1 else empty end)] | length),\nlast(range(100000)),\n([1, [2, [3]]] | [recurse | numbers]),\n([limit(3; repeat(1))], [limit(0; error)], first(range(5; 10)), [until(. > 100; . * 2)?]),\n([.[]?] | length),\n(def f(g): 2 as $x | g; 1 as $x | f($x))\n"
+    },
+    {
+      "kind": "file",
+      "path": "lists.jq",
+      "text": "[{}, [], \"b\", \"a\", 2, 1, true, false, null, {\"b\": 1}, {\"a\": 2}, {\"a\": 1, \"b\": 0}, [0], [0, 1], \"B\", \"é\"] as $all\n| ($all | sort, (map(type) | unique), (map(select(. != null)) | min, max)),\n([3, 1, 2, 3, 1] | sort, unique, reverse, add, min, max, index(3), indices(1), (sort | bsearch(2), bsearch(5)), .[1:3], first, last, nth(2), any(. > 2), all(. > 2)),\n([{n: \"x\", v: 2}, {n: \"y\", v: 1}, {n: \"x\", v: 1}] | group_by(.n), unique_by(.n), sort_by(.v), sort_by(.n, .v), min_by(.v), max_by(.v), map(.v), (map({(.n): .v}) | add), INDEX(.n), (map(.v) | add)),\n([[1, [2, [3]]], []] | flatten, flatten(1)), ([[1, 2], [3]] | transpose, [combinations]), ([0, 1] | [combinations(2)] | length),\n([1, 2, 3, 4] - [2, 4], [1, 2] + [3], [1, 2, 1] | indices(1)), ([1, 2, 3] | contains([1]), inside([1, 2, 3, 4]), IN(.[]; 5)),\n({b: 1, a: 2} | keys, keys_unsorted, length, has(\"a\"), to_entries, map_values(. + 1), [.[]], (with_entries(.key |= \"k_\" + .)), add, any, contains({a: 2})),\n([[1, \"a\"], [2, \"b\"]] | map({key: .[1], value: .[0]}) | from_entries), ([{\"name\": \"n\", \"Value\": 1}, {\"k\": 1}] | try from_entries catch .),\n([limit(3; .[]?)]), ([1, [2]] | getpath([1, 0])), ([null, 1, \"a\", [1], {\"a\": 1}] | map(values), map(scalars), map(iterables), map(length)),\n({\"a\": [1, 2]} | tojson | fromjson), ([1, 2, 3] | tostream | select(length == 2) | .[1]), ({} | .a[1].b = 1 | [paths | length]), ([\"a\", \"b\"] | to_entries), ([5, 6] | [.[] as $x | $x] == .)\n"
+    },
+    {
+      "kind": "file",
+      "path": "loops.jq",
+      "text": "reduce range(5) as $i (0; . + $i),\n[foreach range(5) as $i (0; . + $i)],\n[foreach (\"a\", \"b\") as $x ({}; .[$x] = 1; [$x, length])],\nreduce empty as $x (3; 4),\n[reduce (1, 2) as $x (0; . + $x, . * $x)],\n[label $out | 1, 2, break $out, 3],\n[label $a | label $b | 1, break $a, 2],\n[range(10) | select(. % 3 == 0)],\n[first(empty)], [limit(2; 1, 2, error(\"late\"))],\nisempty(empty), isempty(1, error(\"late\")),\n[.[]? as [$a, $b] | {a: $a, b: $b}],\nany(1, false; .), all(true, false; .), ([] | any, all),\n([1, 2] | IN(.[]; 2, 3)), (2 | IN(1, 2)),\n[while(. < 3; . + 1)?], [range(1, 2; 3, 4)]\n"
+    },
+    {
+      "kind": "file",
+      "path": "math.jq",
+      "text": "[1.5, -1.5, 2.5 | floor, ceil, round, trunc, fabs, rint], [4 | sqrt, exp2, log2, exp10], [pow(2; 10), (100 | log10)],\n[8 | cbrt, logb, significand, frexp, (modf | .[1])], [5.25 | modf], [ldexp(3; 2), scalb(1; 3), fmin(1; 2), fmax(1; 2), fma(2; 3; 4), hypot(3; 4)?, atan2(0; 1), copysign(1; -2)?],\n[infinite, -infinite, nan | ., isinfinite, isnan, isnormal], ([nan] | sort, unique), (nan < nan, nan == nan), [1, 0 | . / 3], [10 % 3, -10 % 3, 10 % -3, 5.9 % 2.1], [1e1000, -1e1000],\n(0 | sin, cos, tan, exp, expm1, log1p), (1 | asin, acos, atan, sinh, cosh, tanh, log), 3.0, 3.10, 100000000000000000000, 1e2, 1E-7, 0.00001, 123456789012345678901234567890, -0, [-0 + 0], 0.1 + 0.2, 1 / 3, (3.0 | . + 0), (17 | tostring), ([1, 2] | min, max), (100000000000000000000 | . + 1, tojson)\n"
+    },
+    {
+      "kind": "file",
+      "path": "order.jq",
+      "text": "# What binds tighter than what, and which generator runs first.\n[1 + 2 * 3 - 4 / 2 % 3],\n[1, 2 | . * 10],\n[(1, 2) + (10, 20)],\n[(1, 2) as $x | (3, 4) as $y | [$x, $y]],\n{((\"a\", \"b\")): (1, 2)},\n[false, null, 1 // 2],\n[(false, null, 3, 4) // 5],\n[empty // 5],\n[1 == 1 and 2 < 3 or error(\"never\")],\n[null | not, (0 | not)],\n[-1 - -2, -(1, 2)],\n([1, 2, 3] | [.[1:][], .[-1], .[:-1][0]]),\n[.. | numbers],\n\"\\(1, 2) and \\(\"a\", \"b\")\",\n[range(0; 10; 4), range(3; 0; -2)],\n[1, 2 as $x | $x * 2],\n(1 as $x | 2 as $x | $x),\n{a: 1, \"b\": 2, \"c\\(1 + 2)\": 3, @base64 \"x\": 4, if: 5, $__loc__}\n"
+    },
+    {
+      "kind": "file",
+      "path": "paths.jq",
+      "text": "[paths], [paths(type == \"number\")], [path(..)], path(.a[0].b),\n[path(.a[]?, .b)], [path(.. | select(type == \"boolean\"))], path(first(.a[], .b)),\n[getpath([\"a\", 0, \"b\"], [\"x\", \"y\"])], (try path(1 | .a) catch .), (try path(.a | tojson) catch .),\n[path(if .b then .a else .c end)], [path(.a[1:][0])], [path(getpath([\"q\", \"r\"]))], [path(.a | last)],\n[path(.a // .b)], [path(.x // .b)], [tostream], fromstream(tostream), [1 | truncate_stream([[0], 1], [[1, 0], 2], [[1, 0]], [[1]])],\nwalk(if type == \"number\" then . + 1 else . end), [.. | scalars], [splits(\"a\")?]\n"
+    },
+    {
+      "kind": "file",
+      "path": "patterns.jq",
+      "text": ". as {a: [$first, {$b}], $c} | [$first, $b, $c],\n(. as {$c, \"a\": [$x], ((\"a\", \"c\")): $y} | [$c, $x, $y]),\n([[1, 2], {\"a\": 3}, 4][] as [$a] ?// {$a} ?// $a | [$a]),\n([[3]] | .[] as [$a] ?// $a | if ($a | type) == \"number\" then error(\"no\") else {$a} end)\n"
+    },
+    {
+      "kind": "file",
+      "path": "regex.jq",
+      "text": "(\"ab12 é34😀56\" | [match(\"[0-9]+\"; \"g\") | [.offset, .length, .string]], [scan(\"\\\\d+\")], [scan(\"([a-zé])(\\\\d)\")], [match(\"(?<l>[a-z]+)(?<n>\\\\d+)?\") | .captures[] | [.name, .string]]),\n(\"2024-03-01 to 2025-12-31\" | [capture(\"(?<y>\\\\d{4})-(?<m>\\\\d\\\\d)\"; \"g\")], sub(\"(?<y>\\\\d+)-(?<m>\\\\d+)\"; \"\\(.m)/\\(.y)\"), gsub(\"\\\\d\"; \"#\"), gsub(\"(?<d>\\\\d+)\"; \"<\\(.d | tonumber + 1)>\")),\n(\"foo Foo\\nFOO\" | test(\"FOO\"), test(\"foo$\"; \"i\"), test(\"foo.*FOO\"), test(\"foo.+FOO\"; \"p\"), [match(\"foo\"; \"gi\").offset], gsub(\"^f\"; \"g\"; \"i\"), [splits(\"\\\\s+\")], split(\"o+\"; \"g\")),\n(\"aaa\" | gsub(\"\"; \"-\"), gsub(\"a*\"; \"x\"), sub(\"a\"; \"b\", \"c\"), [match(\"a*?\"; \"gn\").length], gsub(\"(?<x>a)\"; \"\\(.x)\\(.x)\")),\n(\"test\" | [match([\"T\", \"gi\"]).offset], test([\"t\", null])), (\"a b\" | test(\"a\\\\ b\"; \"x\"), test(\"a b\"; \"x\")),\n(try (\"x\" | test(\"(\")) catch .), (try (\"x\" | test(\"a\"; \"q\")) catch .), (\"aXbX\" | ascii_downcase | [match(\"x\"; \"g\").offset]), (\"no\" | [match(\"z\"; \"g\")], sub(\"z\"; \"y\"), [capture(\"z\")])\n"
+    },
+    {
+      "kind": "file",
+      "path": "tables.jq",
+      "text": "def INDEXED: INDEX(.customers[]; .id);\nINDEXED,\n[JOIN(INDEXED; .sales[]; .who | tostring; {who: .[1].name, sum: .[0].sum})],\n[.sales[] | select(.who | IN(1, 2))],\n([.sales[] | .sum] | add), (.sales | group_by(.who) | map({who: .[0].who, sum: (map(.sum) | add)})),\n(.customers | map(.name) | @text), getpath([\"sales\", 0, \"sum\"]), splits(\"x\")?, (.sales | limit(1; .[])), ([.sales[].sum] | .[length / 2 | floor])\n"
+    },
+    {
+      "kind": "file",
+      "path": "text.jq",
+      "text": "\"Zoë says \\\"hi\\\"\\t😀 \\u00e9 \\ud83d\\ude00\" as $t\n| ($t | length, utf8bytelength, ascii_upcase, ascii_downcase, explode[4:6], (explode | implode == $t), .[4:8], .[-2:]),\n(\"a, b,c\" | split(\", \"), split(\", *\"; null), [splits(\", *\")], index(\",\"), rindex(\",\"), indices(\",\")),\n(\"prefix-x-suffix\" | ltrimstr(\"prefix-\"), rtrimstr(\"-suffix\"), startswith(\"pre\"), endswith(\"x\")),\n(\"ab\" * 3, \"ab\" * 0, \"ab\" / \"\", (\"a-b\" / \"-\")), (\"abc\" | contains(\"b\"), inside(\"xabcx\"), ascii_downcase < \"b\"),\n([\"a\", 1, null, true] | join(\"-\")), (\"\\u0000\\u001f\\u007f\\u2028\" | ., tojson), (\"[1,{\\\"a\\\":2.50}]\" | fromjson),\n([1, \"a\", null] | tojson, tostring), (\"x\" | tostring, tojson), (\"12\", \"1e3\", \" 5\", \"0x5\", \"nan\" | try tonumber catch \"no\"),\n(\"test\" | test(\"T\"; \"i\")), (\"a\\nb\" | @json, @text), (\"abcabc\" | [indices(\"bc\")], sub(\"b\"; \"X\"), .[2:4]), @json \"v: \\([1, \"a\"])\"\n"
+    },
+    {
+      "kind": "file",
+      "path": "sales.json",
+      "text": "{\"customers\":[{\"id\":1,\"name\":\"Ida\"},{\"id\":2,\"name\":\"Bo\"}],\"sales\":[{\"who\":1,\"sum\":5},{\"who\":2,\"sum\":7.5},{\"who\":1,\"sum\":1},{\"who\":3,\"sum\":2}]}\n"
+    }
+  ]
+}

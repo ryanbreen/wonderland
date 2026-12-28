@@ -112,6 +112,7 @@ project	vlock	https://tracker.debian.org/pkg/vlock	vlock
 project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	htop	https://github.com/htop-dev/htop/releases	htop
+project	jq	https://github.com/jqlang/jq/releases	jq
 project	tmux	https://github.com/tmux/tmux/releases	tmux
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
 project	Public Suffix List	https://publicsuffix.org/list/	publicsuffix
