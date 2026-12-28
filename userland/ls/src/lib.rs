@@ -209,20 +209,27 @@ impl Listing<'_> {
             let status = bu_sys::Entry { parent, name }.status();
             Some(status.map(|m| (Look::within(&m, o.time), m.st_mode)))
         } else {
-            let m = fs::symlink_metadata(path).map(|m| {
-                if operand
+            let m = fs::symlink_metadata(path).and_then(|m| {
+                let is_led = operand
                     && m.is_symlink()
                     && (o.follow == Some(Follow::Physical)
                         || (!o.directory
                             && o.format != Format::Long
-                            && o.mark != Indicator::Classify))
-                {
-                    fs::metadata(path)
-                        .ok()
-                        .filter(Metadata::is_dir)
-                        .unwrap_or(m)
-                } else {
-                    m
+                            && o.mark != Indicator::Classify));
+                if !is_led {
+                    return Ok(m);
+                }
+                // A link that leads nowhere is listed itself. Where something is in the way,
+                // nobody can say whether it leads to a directory.
+                match fs::metadata(path) {
+                    Ok(target) if target.is_dir() => Ok(target),
+                    Err(e)
+                        if e.kind() != io::ErrorKind::NotFound
+                            && e.raw_os_error() != Some(bu_sys::errno::ELOOP) =>
+                    {
+                        Err(e)
+                    }
+                    _ => Ok(m),
                 }
             });
             Some(m.map(seen))
