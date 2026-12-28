@@ -75,7 +75,7 @@ pub(crate) fn system_names() {
         }
         // ARM64 Linux 7.0.14, static musl. These calls use that runtime's
         // limits, which can differ from the container's getconf.
-        #[cfg(all(target_os = "linux", target_env = "musl", target_arch = "aarch64"))]
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
         match key {
             4 | 30 | 31 | 75 | 83..=86 => assert!(result.unwrap() > 0, "{name}"),
             _ => assert_eq!(result, musl_limit(key), "{name}"),
@@ -83,7 +83,7 @@ pub(crate) fn system_names() {
     }
 }
 
-#[cfg(all(target_os = "linux", target_env = "musl", target_arch = "aarch64"))]
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 fn musl_limit(key: i32) -> Option<i64> {
     Some(match key {
         0 => 131072,
@@ -161,7 +161,7 @@ pub(crate) fn path_names() {
             limits[name],
             "{name}"
         );
-        #[cfg(all(target_os = "linux", target_env = "musl"))]
+        #[cfg(target_os = "linux")]
         assert_eq!(
             result,
             match key {
@@ -199,7 +199,7 @@ pub(crate) fn string_names() {
                 .split(|&b| b == b':')
                 .any(|p| p == b"/usr/bin"));
         } else {
-            #[cfg(all(target_os = "linux", target_env = "musl"))]
+            #[cfg(target_os = "linux")]
             assert!(result.unwrap().0.is_empty(), "{name}");
         }
     }

@@ -138,7 +138,7 @@ pub fn processor_count(all: bool) -> usize {
     cpuinfo_count().max(1)
 }
 
-#[cfg(any(target_os = "breenix", all(target_os = "linux", target_env = "musl")))]
+#[cfg(any(target_os = "breenix", target_os = "linux"))]
 pub(crate) fn cpuinfo_count() -> usize {
     std::fs::read_to_string("/proc/cpuinfo")
         .unwrap_or_default()

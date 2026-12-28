@@ -27,7 +27,8 @@ pidwait it requests line buffering and releases one worker on the case's
 `BTEST_EXIT_ON` line. For pmap it records the header with the observed
 PID and executable path replaced by their fixture tokens.
 
-Install with `cargo install --locked --path tools/bcapture`. Build the
+Install with `cargo install --locked --path tools/bcapture`. On Linux, add the two options for
+[static programs](../../README.md#one-command). Build the
 reference from the repository root and select it with
 
     docker build -t breenix-bcapture-linux -f tools/bcapture/linux.Dockerfile tools/bcapture

@@ -45,7 +45,7 @@ A source in `/etc/nsswitch.conf` whose library is not installed counts as one th
 
 ## Where it works
 
-The groups of an account are those that the C library of the system gives, as at a login. On Linux it can count a group whose line in `/etc/group` is commented out, as with the original on Debian 13. Breenix does not. Remove the line to end a membership.
+The groups of an account are those that it gets at a login. On Linux they can include one whose line in `/etc/group` is commented out, as with the original on Debian 13. On Breenix they do not. Remove the line to end a membership.
 
 On Linux, accounts can also have the other sources that the lines passwd and group of `/etc/nsswitch.conf` name. id reads the files of extrausers and those of nss-systemd(8), and asks the services in `/run/systemd/userdb`. For every other source, such as ldap, sss, or nis, it runs the [getent(1)](getent.md) of the system, `/usr/bin/getent`, if that is not one of these programs and only root can change it. Without such a one, it asks systemd-userdbd.service(8), so that has to run then.
 

@@ -1,5 +1,5 @@
 //! The addresses of a name, asked for by the rules of resolv.conf(5), for every
-//! program on Linux and on Breenix, whatever C library it is built with. Where
+//! program on Linux and on Breenix. Where
 //! nsswitch.conf(5) names other sources of hosts than the file and name servers,
 //! the system's own getent(1) asks all of them, and has the last word.
 //!

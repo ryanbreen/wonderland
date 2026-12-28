@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-BIN = Path(__file__).resolve().parent / "target/debug"
+BIN = Path(os.environ.get("BIN") or Path(__file__).resolve().parent / "target/debug")
 
 
 class Images(unittest.TestCase):
@@ -121,7 +121,7 @@ class Images(unittest.TestCase):
             self.command(tool, *flags, "disk")
             self.command("fsck-minix", "-f", "disk")
 
-        suite = BIN.parents[1] / "fsck-minix/suite"
+        suite = Path(__file__).resolve().parent / "fsck-minix/suite"
         fixture = json.loads((suite / "fixtures/bad.json").read_text())
         bad = bytes.fromhex(fixture["entries"][0]["hex"])
         expected = bytearray(bad)

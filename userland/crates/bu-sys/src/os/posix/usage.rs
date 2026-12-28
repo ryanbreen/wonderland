@@ -91,7 +91,7 @@ pub fn reap(child: Child) -> io::Result<(ExitStatus, Usage)> {
     struct Record {
         usage: Usage<NativeTime>,
         /// What musl's header adds to the record.
-        #[cfg(target_env = "musl")]
+        #[cfg(target_os = "linux")]
         reserved: [i64; 16],
     }
     extern "C" {
