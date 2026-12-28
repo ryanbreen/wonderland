@@ -46,12 +46,15 @@ impl Client {
             [b"ascii"] => self.binary = false,
             [b"mode", m] => self.binary = mode(m)?,
             [b"connect", rest @ ..] => self.connect(rest)?,
-            [b"status"] => writeln!(
-                bu_sys::stdout(),
-                "Peer: {:?}\nMode: {}",
-                self.remote.first(),
-                if self.binary { "octet" } else { "netascii" }
-            )?,
+            [b"status"] => {
+                let mode = if self.binary { "octet" } else { "netascii" };
+                let mut out = bu_sys::stdout();
+                match self.remote.first() {
+                    Some(host) => writeln!(out, "Connected to {}.", host.ip())?,
+                    None => writeln!(out, "Not connected.")?,
+                }
+                writeln!(out, "Mode: {mode}")?
+            }
             [b"?" | b"help"] => writeln!(bu_sys::stdout(), "{HELP}")?,
             [verb @ (b"get" | b"put"), src, rest @ ..] if rest.len() <= 1 => {
                 let dest = rest
