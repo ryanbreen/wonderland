@@ -137,10 +137,11 @@ pub(super) struct Editor {
     pub size: (usize, usize),
     pub history: History,
     paste: Vec<u8>,
+    /// What was copied in a prompt.
+    answer: Vec<u8>,
     old: Option<usize>,
     draft: Vec<u8>,
     meta: bool,
-    csi: Option<Vec<u8>>,
     verbatim: Option<Vec<u8>>,
     last: Option<Cmd>,
     typing: bool,
@@ -156,6 +157,8 @@ pub(super) struct Editor {
     checked: usize,
     /// The buffer that was shown before the one now being opened.
     came_from: Option<usize>,
+    /// Ring at the next drawing.
+    pub bell: bool,
 }
 fn step(text: &[u8], at: usize) -> usize {
     at + text[at..].units().next().map_or(0, |u| u.width())
@@ -195,10 +198,10 @@ impl Editor {
                 History::default()
             },
             paste: vec![],
+            answer: vec![],
             old: None,
             draft: vec![],
             meta: false,
-            csi: None,
             verbatim: None,
             last: None,
             typing: false,
@@ -211,6 +214,7 @@ impl Editor {
             clicked: None,
             checked: 0,
             came_from: None,
+            bell: false,
             o,
             bufs,
         };
@@ -265,13 +269,21 @@ impl Editor {
     pub fn alarm(&mut self, text: impl Into<Vec<u8>>) {
         self.note(text, true, true)
     }
+    /// An alarm about a file or a program, which is heard too.
+    fn ring(&mut self, text: impl Into<Vec<u8>>) {
+        self.bell = true;
+        self.alarm(text)
+    }
     fn greet(&mut self) {
         if let Some(text) = self.bufs[self.at].greeting.take() {
             if text.is_empty() {
                 self.status = None
             } else {
-                let quiet = text.starts_with(b"Read ") || text.starts_with(b"Welcome ");
-                self.note(text, !quiet, false)
+                let quiet = [&b"Read "[..], b"Welcome "].iter().any(|t| text.starts_with(t));
+                // The rest is what went wrong with the file.
+                let alarm = !quiet && text != b"New File";
+                self.bell |= alarm;
+                self.note(text, !quiet, alarm)
             }
         }
     }
@@ -326,6 +338,8 @@ impl Editor {
                 b.lock = lock;
                 return b.lock.is_some();
             }
+            // What is wrong with the file itself is said first.
+            Err(_) if self.status.as_ref().is_some_and(|s| s.alarm) => (),
             Err(e) => {
                 let text = format!("Error writing lock file: {}", files::plain(&e));
                 self.alarm(text)
@@ -555,7 +569,7 @@ impl Editor {
             }
             Err(e) => {
                 b.format = old;
-                self.alarm(save_failure(&path, &e))
+                self.ring(save_failure(&path, &e))
             }
         }
         Outcome::Key
@@ -763,11 +777,11 @@ impl Editor {
     }
     fn not_found(&mut self) {
         let text = [b"\"", &self.query[..], b"\" not found"].concat();
-        self.say(text)
+        self.alarm(text)
     }
     fn find(&mut self, backward: bool) {
         if self.query.is_empty() {
-            self.say("No current search pattern");
+            self.alarm("No current search pattern");
             return;
         }
         let (query, regex, case) = (self.query.clone(), self.regex, self.case);
@@ -808,10 +822,7 @@ impl Editor {
     }
 
     fn insert_file(&mut self, name: &[u8]) {
-        let path = match (name.strip_prefix(b"~/"), env::var_os("HOME")) {
-            (Some(rest), Some(home)) => PathBuf::from(home).join(OsStr::from_bytes(rest)),
-            _ => PathBuf::from(OsStr::from_bytes(name)),
-        };
+        let path = files::real(name);
         if self.o.multi {
             let o = Config {
                 raw: !self.convert,
@@ -826,7 +837,7 @@ impl Editor {
                     }
                     self.adopt(b)
                 }
-                Err(e) => self.alarm(files::read_failure(&e)),
+                Err(e) => self.ring(files::read_failure(&e)),
             }
             return;
         }
@@ -834,6 +845,7 @@ impl Editor {
             if path.is_dir() {
                 return Err(files::directory(&path));
             }
+            files::is_device(&path)?;
             fs::read(&path).map_err(|e| match e.kind() {
                 io::ErrorKind::NotFound => {
                     options::complain("File \"", path.as_os_str().as_bytes(), "\" not found")
@@ -843,7 +855,7 @@ impl Editor {
         });
         match read {
             Ok(data) => self.take_text(data, Kind::Insertion),
-            Err(e) => self.alarm(files::read_failure(&e)),
+            Err(e) => self.ring(files::read_failure(&e)),
         }
     }
     /// Convert the line endings, unless the prompt or -N says to keep them.
@@ -860,6 +872,7 @@ impl Editor {
         let b = &mut self.bufs[self.at];
         b.mark = None;
         b.change(b.pos..b.pos, &data, kind, false);
+        b.aim = Aim::Reveal;
         self.say(format!("Read {note}"))
     }
     /// Run a shell command and read what it writes. A command after "|"
@@ -880,11 +893,11 @@ impl Editor {
         let mut data = match output {
             Ok(Some(data)) => data,
             Ok(None) => {
-                self.alarm("Error: ---");
+                self.ring("Error: ---");
                 return;
             }
             Err(e) => {
-                self.alarm(format!("Error: {}", files::plain(&e)));
+                self.ring(format!("Error: {}", files::plain(&e)));
                 return;
             }
         };
@@ -1078,6 +1091,11 @@ impl Editor {
                 (b'b', Ask::Write { .. }) if !self.o.restricted => self.back_up ^= true,
                 (b'f', Ask::Insert | Ask::Execute) if !self.o.view => self.o.multi ^= true,
                 (b'n', Ask::Insert) => self.convert ^= true,
+                (b'6' | b'^', _) => {
+                    self.answer.clone_from(&self.prompt);
+                    self.caret = 0
+                }
+                (b' ', _) => return self.prompt_key(Key::Modified(Key::Left.into(), 4)),
                 (b'\\', Ask::Execute) => {
                     if self.prompt.first() == Some(&b'|') {
                         self.prompt.remove(0);
@@ -1106,7 +1124,7 @@ impl Editor {
                 }
                 self.ask = Some(Ask::Find { replace })
             }
-            Key::Byte(20) if ask == (Ask::Find { replace: false }) => {
+            Key::Byte(20 | 31) if ask == (Ask::Find { replace: false }) => {
                 self.ask = Some(Ask::GoTo);
             }
             Key::Byte(20) if ask == Ask::GoTo => {
@@ -1143,11 +1161,33 @@ impl Editor {
             }
             Key::Up | Key::Byte(16) => self.recall(true),
             Key::Down | Key::Byte(14) => self.recall(false),
+            Key::Byte(0) => return self.prompt_key(Key::Modified(Key::Right.into(), 4)),
             Key::Left | Key::Byte(2) => self.caret = step_back(&self.prompt, self.caret),
             Key::Right | Key::Byte(6) => self.caret = step(&self.prompt, self.caret),
             Key::Home | Key::Byte(1) => self.caret = 0,
             Key::End | Key::Byte(5) => self.caret = self.prompt.len(),
             _ if named => (),
+            // The keys with Shift are the plain ones, but for Delete.
+            Key::Modified(base, 1) if *base == Key::Delete => {
+                return self.prompt_key(Key::Backspace)
+            }
+            Key::Modified(base, 1) if !matches!(*base, Key::Byte(9) | Key::Function(_)) => {
+                return self.prompt_key(*base)
+            }
+            Key::Modified(base, 4 | 5) if matches!(*base, Key::Left | Key::Right) => {
+                let answer = Buffer {
+                    data: self.prompt.clone(),
+                    pos: self.caret,
+                    ..Buffer::default()
+                };
+                self.caret = if *base == Key::Left {
+                    answer.previous_word(&self.o)
+                } else {
+                    answer.next_word(&self.o)
+                }
+            }
+            Key::Modified(base, 3) if *base == Key::Left => self.caret = 0,
+            Key::Modified(base, 3) if *base == Key::Right => self.caret = self.prompt.len(),
             Key::Backspace => {
                 let start = step_back(&self.prompt, self.caret);
                 self.prompt.drain(start..self.caret);
@@ -1157,15 +1197,29 @@ impl Editor {
                 let end = step(&self.prompt, self.caret);
                 self.prompt.drain(self.caret..end);
             }
-            Key::Byte(11) => self.prompt.truncate(self.caret),
-            Key::Byte(21) => {
-                let line = self.paste.split(|&c| c == 10).next().unwrap_or_default();
+            // The rest of the answer, or at its end all of it.
+            Key::Byte(11) | Key::Function(9) => {
+                if self.caret == self.prompt.len() {
+                    self.caret = 0
+                }
+                self.prompt.truncate(self.caret)
+            }
+            Key::Byte(21) | Key::Function(10) => {
+                let line = if self.answer.is_empty() {
+                    self.paste.split(|&c| c == 10).next().unwrap_or_default()
+                } else {
+                    &self.answer
+                };
                 let line = line.to_vec();
                 self.type_answer(&line)
             }
             Key::Byte(9) if matches!(ask, Ask::Insert | Ask::Write { .. }) => self.complete_name(),
-            Key::Byte(c @ (9 | 32..=255)) => self.type_answer(&[c]),
-            Key::Paste(text) => self.type_answer(&text),
+            Key::Byte(c @ 32..=255) => self.type_answer(&[c]),
+            Key::Paste(mut text) => {
+                // Only the text of the lines: an answer has no line ends.
+                text.retain(|c| !matches!(c, 10 | 13));
+                self.type_answer(&text)
+            }
             _ => (),
         }
         Outcome::Key
@@ -1180,7 +1234,7 @@ impl Editor {
         let at = typed.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
         let dir = if at == 0 { &b"."[..] } else { &typed[..at] };
         let mut found: Option<Vec<u8>> = None;
-        for e in fs::read_dir(OsStr::from_bytes(dir))
+        for e in fs::read_dir(files::real(dir))
             .into_iter()
             .flatten()
             .flatten()
@@ -1241,7 +1295,7 @@ impl Editor {
             }
             Ask::Write { .. } if text.is_empty() => self.quiet("Cancelled"),
             Ask::Write { exit } => {
-                self.prompt = text;
+                self.prompt = files::real(&text).into_os_string().into_vec();
                 return self.check_save(exit, false);
             }
             Ask::Insert if text.is_empty() && self.o.multi => {
@@ -1255,13 +1309,25 @@ impl Editor {
             Ask::Execute => self.execute(&text),
             Ask::GoTo if text.is_empty() => self.quiet("Cancelled"),
             Ask::GoTo => match std::str::from_utf8(&text).ok().and_then(options::location) {
-                Some((line, col)) => {
+                Some((line, Some(col))) => {
                     self.buf().go(line, col);
                     self.goal = None
                 }
+                // A line alone keeps the column.
+                Some((line, None)) => {
+                    let o = self.o.clone();
+                    let goal = self.goal.take();
+                    let b = self.buf();
+                    let lay = view::Lay::new(&b.data, &o, 1);
+                    let goal = goal.unwrap_or_else(|| lay.col(lay.line_of(b.pos), b.pos));
+                    b.go(line, 1);
+                    let lay = view::Lay::new(&b.data, &o, usize::MAX / 2);
+                    b.pos = lay.place(lay.spot(b.pos), goal);
+                    self.goal = Some(goal)
+                }
                 None => self.alarm("Invalid line or column number"),
             },
-            Ask::GoToDirectory => self.enter_directory(PathBuf::from(OsStr::from_bytes(&text))),
+            Ask::GoToDirectory => self.enter_directory(files::real(&text)),
             Ask::FindName => self.find_name(&text),
             _ => (),
         }
@@ -1466,19 +1532,19 @@ impl Editor {
             self.take_verbatim(k);
             return Outcome::Key;
         }
-        if let Some(seq) = &mut self.csi {
-            if let Key::Byte(c) = k {
-                seq.push(c);
-                // CSI M of the oldest mouse reports has three more bytes.
-                let old_mouse = seq.starts_with(b"M");
-                if old_mouse && seq.len() < 4 || !old_mouse && !(0x40..=0x7e).contains(&c) {
-                    return Outcome::Key;
-                }
-            }
-            let seq = self.csi.take().unwrap_or_default();
+        if let Key::Unknown(seq) = &k {
+            self.meta = false;
             self.fade();
+            // A key of a keypad, after ESC O, has no meaning, nor has a report of the focus.
+            // What else is after ESC [ may be the mouse.
+            let Some(seq) = seq
+                .strip_prefix(b"\x1b[")
+                .filter(|s| !matches!(s, [b'I' | b'O']))
+            else {
+                return Outcome::Key;
+            };
             if self.o.mouse && !self.o.raw_keys {
-                if let Some((row, col, press)) = mouse(&seq) {
+                if let Some((row, col, press)) = mouse(seq) {
                     if press {
                         return self.click(row, col);
                     }
@@ -1486,13 +1552,8 @@ impl Editor {
                 }
             }
             if self.ask.is_none() {
-                self.say("Unknown sequence")
+                self.alarm("Unknown sequence")
             }
-            return Outcome::Key;
-        }
-        if self.meta && k == Key::Byte(b'[') {
-            self.meta = false;
-            self.csi = Some(vec![]);
             return Outcome::Key;
         }
         if self.ask.is_some() {
@@ -1521,7 +1582,9 @@ impl Editor {
                 self.last = None;
                 let mut text = text;
                 text.iter_mut().filter(|c| **c == 13).for_each(|c| *c = 10);
+                self.bufs[self.at].unshift();
                 self.bufs[self.at].insert(&text);
+                self.status = None;
                 self.goal = None;
                 return Outcome::Key;
             }
@@ -1546,9 +1609,13 @@ impl Editor {
                 let text = match k {
                     Key::Byte(c @ 0..=31) => format!("Unbound key: ^{}", (c ^ 64) as char),
                     Key::Byte(c) => format!("Unbound key: M-{}", (c as char).to_ascii_uppercase()),
+                    Key::Modified(base, 1) if matches!(*base, Key::Function(_)) => match *base {
+                        Key::Function(n) => format!("Unbound key: F{}", n + 12),
+                        _ => "Unbound key".into(),
+                    },
                     _ => "Unbound key".into(),
                 };
-                self.say(text);
+                self.alarm(text);
                 Outcome::Key
             }
         }
@@ -1570,7 +1637,7 @@ impl Editor {
             return true;
         }
         if edits && self.o.view {
-            self.say("Key is invalid in view mode");
+            self.alarm("Key is invalid in view mode");
             return true;
         }
         false
@@ -1589,10 +1656,7 @@ impl Editor {
         let text = std::mem::take(&mut self.pieces);
         let goes_on = std::mem::replace(&mut self.typing, true);
         let b = &mut self.bufs[self.at];
-        if self.o.zap && b.soft {
-            b.mark = None
-        }
-        b.soft = false;
+        b.unshift();
         b.change(b.pos..b.pos, &text, Kind::Addition, goes_on);
         self.goal = None;
         self.last = None;
@@ -1948,7 +2012,7 @@ impl Editor {
             .get(b.pos)
             .and_then(|c| pairs.iter().position(|p| p == c))
         else {
-            self.say("Not a bracket");
+            self.alarm("Not a bracket");
             return;
         };
         let (own, other) = (pairs[i], pairs[(i + half) % (half * 2)]);
@@ -1974,7 +2038,7 @@ impl Editor {
                 b.pos = at;
                 b.aim = Aim::Reveal
             }
-            None => self.say("No matching bracket"),
+            None => self.alarm("No matching bracket"),
         }
     }
     fn anchors(&mut self, cmd: Cmd) {
@@ -1996,7 +2060,7 @@ impl Editor {
             return;
         }
         if b.anchors.is_empty() {
-            self.say("There are no anchors");
+            self.alarm("There are no anchors");
             return;
         }
         let to = if cmd == Cmd::NextAnchor {
@@ -2026,7 +2090,7 @@ impl Editor {
         let mut out = vec![];
         let region = b.region().filter(|_| !all);
         if region.as_ref().is_some_and(Range::is_empty) {
-            self.say("Selection is empty");
+            self.alarm("Selection is empty");
             return;
         }
         if let Some(r) = region {
@@ -2058,6 +2122,7 @@ impl Editor {
             }
             (0, shape.count(), "Justified file")
         } else {
+            b.aim = Aim::Reveal;
             let Some(p) = shape.at(shape.line_of(b.pos)) else {
                 b.pos = b.data.len();
                 return;
@@ -2230,6 +2295,7 @@ impl Editor {
             }
         }
         b.pos = starts[line];
+        b.aim = Aim::Reveal;
     }
     fn cut(&mut self, copy: bool, again: bool) {
         let whole = !self.o.cut;
@@ -2286,6 +2352,7 @@ impl Editor {
     pub fn run(&mut self, cmd: Cmd) -> Outcome {
         use Cmd::*;
         self.typing = false;
+        let goal = self.goal;
         if !matches!(cmd, Up | Down | PageUp | PageDown | ScrollUp | ScrollDown) {
             self.goal = None
         }
@@ -2354,7 +2421,7 @@ impl Editor {
             Copy => self.cut(true, last == Some(Copy)),
             Paste => {
                 if self.paste.is_empty() {
-                    self.say("Cutbuffer is empty")
+                    self.alarm("Cutbuffer is empty")
                 } else {
                     let text = self.paste.clone();
                     let b = &mut self.bufs[self.at];
@@ -2389,12 +2456,15 @@ impl Editor {
             Undo | Redo => {
                 let redo = cmd == Redo;
                 match self.bufs[self.at].undo(redo) {
-                    Some(kind) => self.quiet(format!(
-                        "{} {}",
-                        if redo { "Redid" } else { "Undid" },
-                        kind.name()
-                    )),
-                    None => self.say(if redo {
+                    Some(kind) => {
+                        self.buf().aim = Aim::Reveal;
+                        self.quiet(format!(
+                            "{} {}",
+                            if redo { "Redid" } else { "Undid" },
+                            kind.name()
+                        ))
+                    }
+                    None => self.alarm(if redo {
                         "Nothing to redo"
                     } else {
                         "Nothing to undo"
@@ -2491,14 +2561,17 @@ impl Editor {
                         _ => b.data.len(),
                     }
                 };
-                b.pos = to
+                b.pos = to;
+                b.aim = Aim::Reveal
             }
             TopRow | BottomRow => {
                 let b = self.buf();
                 let lay = view::Lay::new(&b.data, &o, geo.width);
                 let by = if cmd == TopRow { 0 } else { geo.height - 1 };
                 let spot = lay.step(b.top, by as isize).0;
-                b.pos = lay.place(spot, 0)
+                let goal = goal.unwrap_or_else(|| lay.col(lay.line_of(b.pos), b.pos));
+                b.pos = lay.place(spot, goal);
+                self.goal = Some(goal)
             }
             FirstLine => {
                 let b = self.buf();
@@ -2512,7 +2585,7 @@ impl Editor {
             PreviousFile | NextFile => {
                 let n = self.bufs.len();
                 if n == 1 {
-                    self.say("No more open file buffers");
+                    self.alarm("No more open file buffers");
                     return Outcome::Key;
                 }
                 self.at = (self.at + if cmd == NextFile { 1 } else { n - 1 }) % n;
@@ -2525,6 +2598,7 @@ impl Editor {
             Tab => self.tab(),
             Enter => {
                 let b = &mut self.bufs[self.at];
+                b.unshift();
                 let mut text = vec![10];
                 if o.indent {
                     let line = &b.data[b.start()..b.pos];
@@ -2549,6 +2623,9 @@ impl Editor {
             }
             Backspace | Delete => {
                 self.last = last;
+                if cmd == Backspace {
+                    self.bufs[self.at].unshift()
+                }
                 let b = &self.bufs[self.at];
                 if (cmd == Backspace) != o.rebind {
                     self.erase(b.prev()..b.pos, Kind::Backspace)
@@ -2574,6 +2651,7 @@ impl Editor {
                 self.erase(from..b.pos, Kind::Cut)
             }
             ChopRight => {
+                self.bufs[self.at].unshift();
                 let b = &self.bufs[self.at];
                 let end = b.end();
                 let to = b.next_word(&o);
@@ -2621,7 +2699,7 @@ impl Editor {
                     self.macros.clear();
                     self.alarm("Cannot run macro while recording")
                 } else if self.macros.is_empty() {
-                    self.say("Macro is empty")
+                    self.alarm("Macro is empty")
                 } else {
                     for k in self.macros.clone() {
                         let next = self.act(k);
@@ -2675,7 +2753,7 @@ impl Editor {
                     }
                 }
             }
-            Suspend => self.say("To suspend, type ^T^Z"),
+            Suspend => self.alarm("To suspend, type ^T^Z"),
             Toggle(what) => self.toggle(what),
         }
         Outcome::Key
@@ -2712,6 +2790,7 @@ impl Editor {
             }
             None => vec![9],
         };
+        b.unshift();
         b.change(b.pos..b.pos, &text, Kind::Addition, false);
         if o.hard_wrap {
             self.wrap_line()

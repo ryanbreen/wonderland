@@ -34,6 +34,29 @@ pub(super) fn allowed(path: &Path, o: &Config, read: bool) -> io::Result<()> {
 pub(super) fn directory(path: &Path) -> io::Error {
     options::complain("\"", path.as_os_str().as_bytes(), "\" is a directory")
 }
+/// Refuse a device: reading one may never end.
+pub(super) fn is_device(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::FileTypeExt;
+    let kind = fs::metadata(path).map(|m| m.file_type());
+    if kind.is_ok_and(|k| k.is_char_device() || k.is_block_device()) {
+        let name = path.as_os_str().as_bytes();
+        return Err(options::complain("\"", name, "\" is a device file"));
+    }
+    Ok(())
+}
+/// What to say first about a file that this account may not write, or that nobody is meant to.
+pub(super) fn read_only(path: &Path, meta: &fs::Metadata) -> Option<Vec<u8>> {
+    use std::os::unix::fs::PermissionsExt;
+    let name = path.as_os_str().as_bytes();
+    if bu_sys::user_ids().1 == 0 {
+        let shut = meta.permissions().mode() & 0o222 == 0;
+        return shut.then(|| [name, b" is meant to be read-only"].concat());
+    }
+    const WRITE: u32 = 2;
+    bu_sys::check_access(name, WRITE)
+        .is_err()
+        .then(|| [b"File '", name, b"' is unwritable"].concat())
+}
 pub(super) use bu_diag::file_error as plain;
 pub(super) fn reading(path: &Path, e: &io::Error) -> io::Error {
     options::complain(
@@ -74,12 +97,39 @@ pub(super) fn has_directory(path: &Path) -> io::Result<()> {
         _ => Ok(()),
     }
 }
+/// The user's home directory. For root it is the account's own: HOME can be another user's
+/// after su or sudo, and what root writes there would be shut to that user.
+pub(super) fn home() -> Option<PathBuf> {
+    let uid = bu_sys::user_ids().1;
+    let own = || bu_sys::accounts::user_by_id(uid).map(|u| OsString::from_vec(u.home));
+    let given = || env::var_os("HOME");
+    if uid == 0 {
+        own().or_else(given)
+    } else {
+        given().or_else(own)
+    }
+    .map(PathBuf::from)
+}
+/// The path of a name that starts with ~ or ~USER, and of any other name.
+pub(super) fn real(name: &[u8]) -> PathBuf {
+    let plain = || PathBuf::from(OsStr::from_bytes(name));
+    let Some(rest) = name.strip_prefix(b"~") else {
+        return plain();
+    };
+    let end = rest.iter().position(|&c| c == b'/').unwrap_or(rest.len());
+    let home = match &rest[..end] {
+        [] => home(),
+        user => bu_sys::accounts::user(user).map(|u| OsString::from_vec(u.home).into()),
+    };
+    let Some(home) = home else { return plain() };
+    match rest.get(end + 1..) {
+        None | Some([]) => home,
+        Some(below) => home.join(OsStr::from_bytes(below)),
+    }
+}
 /// The files of a pattern whose last part can have wildcards, in order.
 pub(super) fn expand(pattern: &[u8]) -> Vec<PathBuf> {
-    let pattern = match (pattern.strip_prefix(b"~/"), env::var_os("HOME")) {
-        (Some(rest), Some(home)) => PathBuf::from(home).join(OsStr::from_bytes(rest)),
-        _ => PathBuf::from(OsStr::from_bytes(pattern)),
-    };
+    let pattern = real(pattern);
     if pattern.is_file() {
         return vec![pattern];
     }
@@ -241,7 +291,7 @@ pub(super) fn lock(path: &Path, version: &str, over: bool) -> io::Result<Option<
 /// the user's data directory, which is made when it is first needed.
 fn data_directory() -> Option<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
-    let home = env::var_os("HOME").map(PathBuf::from);
+    let home = home();
     if let Some(old) = home
         .as_ref()
         .map(|h| h.join(".nano"))

@@ -90,20 +90,24 @@ fn an_unknown_key_is_no_text() {
         std::iter::from_fn(|| keys.take(true)).collect::<Vec<_>>()
     };
     let x = Key::Byte(b'x');
-    // F13, F13 with Control, a report of the focus, a keypad, and the Linux console.
-    for unknown in ["[25~", "[25;5~", "[I", "Oq", "O5P", "[[Z", "[?1;2c"] {
+    let unknown = |s: &str| Key::Unknown(s.as_bytes().to_vec());
+    // F13, F13 with Control, a report of the focus, a keypad, the Linux console, and the mouse.
+    let sequences = [
+        "[25~", "[25;5~", "[I", "Oq", "O5P", "[[Z", "[?1;2c", "[<0;3;4M", "[M #$",
+    ];
+    for one in sequences {
         let mut keys = Decoder::whole();
-        let sequence = format!("\x1b{unknown}");
+        let sequence = format!("\x1b{one}");
         for b in sequence.bytes() {
             assert_eq!(keys.take(false), None, "{sequence:?}");
             keys.push(&[b]);
         }
         keys.push(b"x");
-        assert_eq!(keys.take(false), Some(Key::Unknown), "{sequence:?}");
+        assert_eq!(keys.take(false), Some(unknown(&sequence)), "{sequence:?}");
         assert_eq!(keys.take(false), Some(x.clone()));
     }
-    assert_eq!(all(b"\x1b[25"), [Key::Unknown]);
-    assert_eq!(all(b"\x1b[25\rx"), [Key::Unknown, Key::Enter, x.clone()]);
+    assert_eq!(all(b"\x1b[25"), [unknown("\x1b[25")]);
+    assert_eq!(all(b"\x1b[25\rx"), [unknown("\x1b[25"), Key::Enter, x.clone()]);
     assert_eq!(
         all(b"\x1b[1;5Cx"),
         [Key::Modified(Box::new(Key::Right), 4), x.clone()]

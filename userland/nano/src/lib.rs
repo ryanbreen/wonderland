@@ -183,41 +183,59 @@ fn run_program(words: &[u8], text: &[u8]) -> io::Result<Option<Vec<u8>>> {
     let _ = fs::remove_file(&path);
     result
 }
-fn run(argv: impl Iterator<Item = OsString>, restricted: bool, version: &str) -> io::Result<()> {
+fn run(argv: impl Iterator<Item = OsString>, restricted: bool, version: &str) -> io::Result<ExitCode> {
     let args = argv.skip(1).collect::<Vec<_>>();
     let Some((o, buffers)) = config(&args, restricted, version)? else {
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     };
     let mut editor = Editor::new(o, buffers);
-    let result = edit(&mut editor);
-    let kept = match result {
-        Ok(()) => Ok(()),
-        Err(_) => recover(&editor.bufs, &editor.o),
-    };
+    // The terminal holds its signals until the text is safe: a shell that ends sends a second
+    // SIGHUP while the first one is being served.
+    let mut held = None;
+    let result = edit(&mut editor, &mut held);
     let stored = editor.history.store();
-    kept.and(result).and(stored)
+    let Err(e) = result else {
+        return stored.map(|()| ExitCode::SUCCESS);
+    };
+    let said = recover(&editor, &env::temp_dir());
+    editor.bufs.clear();
+    drop(held);
+    let mut err = io::stderr().lock();
+    let _ = complain(&mut err, &e).and_then(|()| err.write_all(&said));
+    Ok(ExitCode::FAILURE)
 }
-/// Keep the text of each changed buffer. One that cannot be kept does not stop
-/// the others; the first such failure is the result.
-fn recover(bufs: &[Buffer], o: &Config) -> io::Result<()> {
-    let mut result = Ok(());
-    for b in bufs.iter().filter(|b| b.dirty()) {
-        result = result.and(b.recover(o));
-    }
-    result
+/// Keep the text of each changed buffer, the shown one first, and say where. One that cannot be
+/// kept does not stop the others.
+fn recover(editor: &Editor, temporary: &Path) -> Vec<u8> {
+    let (before, from) = editor.bufs.split_at(editor.at);
+    from.iter()
+        .chain(before)
+        .filter(|b| b.dirty())
+        .flat_map(|b| b.recover(&editor.o, temporary))
+        .collect()
 }
-/// Show the editor and give it keys until it quits.
-fn edit(editor: &mut Editor) -> io::Result<()> {
+/// Show the editor and give it keys until it quits. The terminal stays open in `held` after a
+/// failure.
+fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
     // Text that is not saved is kept when nobody reads the output any more.
     bu_sys::ignore_sigpipe()?;
     editor.take_locks();
     loop {
-        let mut tty = open_terminal(&editor.o)?;
-        let mut decoder = Decoder::default();
+        let tty = held.insert(open_terminal(&editor.o)?);
+        let mut decoder = Decoder::whole();
         let mut screen = Screen::new(bu_sys::stdout(), false)?;
         screen.bracketed_paste(true)?;
         let mut modes = Modes::default();
         let program = loop {
+            // The terminal gets this mode before the text that says that a program or a search is
+            // done: who waits for the text may look at the mode, or type, at once.
+            let mut early = None;
+            if std::mem::take(&mut editor.o.post) {
+                match listen(&mut decoder, tty, editor.o.modern, Duration::ZERO)? {
+                    Heard::Timeout => post_process()?,
+                    typed => early = Some(typed),
+                }
+            }
             let (rows, cols) = tty.window();
             if cols >= 4 {
                 let page = editor.viewer.is_some() || editor.browser.is_some();
@@ -225,21 +243,17 @@ fn edit(editor: &mut Editor) -> io::Result<()> {
                 modes.set(editor.o.mouse && !editor.o.raw_keys, hidden)?;
                 let (lines, (row, col)) = draw::draw(editor, (rows, cols));
                 screen.draw_at(rows, cols, &lines, row + 1, col + 1)?;
+                if std::mem::take(&mut editor.bell) {
+                    let mut out = io::stdout();
+                    out.write_all(b"\x07").and_then(|()| out.flush())?;
+                }
             } else {
                 screen.invalidate();
             }
             let timeout = editor.fades().unwrap_or(Duration::from_secs(3600));
-            let mut heard = |time| listen(&mut decoder, &mut tty, editor.o.modern, time);
-            let next = if std::mem::take(&mut editor.o.post) {
-                match heard(Duration::ZERO)? {
-                    Heard::Timeout => {
-                        post_process()?;
-                        heard(timeout)?
-                    }
-                    key => key,
-                }
-            } else {
-                heard(timeout)?
+            let next = match early {
+                Some(typed) => typed,
+                None => listen(&mut decoder, tty, editor.o.modern, timeout)?,
             };
             let next = match next {
                 Heard::Key(k) => editor.key(k),
@@ -252,18 +266,22 @@ fn edit(editor: &mut Editor) -> io::Result<()> {
                     editor.faded();
                     Outcome::Key
                 }
-                Heard::Gone => return Err(io::Error::other("terminal disconnected")),
+                Heard::Gone => {
+                    return Err(options::complain("Received SIGHUP or SIGTERM", b"", ""))
+                }
             };
             match next {
                 Outcome::Key => (),
                 Outcome::Quit => {
                     modes.set(false, false)?;
+                    drop(screen);
+                    *held = None;
                     return Ok(());
                 }
                 Outcome::Suspend if editor.o.restricted => (),
                 Outcome::Suspend => {
                     modes.set(false, false)?;
-                    screen.suspend(&tty, false)?
+                    screen.suspend(tty, false)?
                 }
                 Outcome::Program { words, spell } => {
                     modes.set(false, false)?;
@@ -272,7 +290,7 @@ fn edit(editor: &mut Editor) -> io::Result<()> {
             }
         };
         drop(screen);
-        drop(tty);
+        *held = None;
         editor.o.post = true;
         let (words, spell) = program;
         let result = run_program(&words, &editor.program_text());
@@ -286,11 +304,13 @@ fn edit(editor: &mut Editor) -> io::Result<()> {
 /// Run nano, or rnano when `restricted`; `version` is the command's own.
 pub fn entry(argv: impl Iterator<Item = OsString>, restricted: bool, version: &str) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    let Err(e) = run(argv, restricted, version) else {
-        return ExitCode::SUCCESS;
-    };
-    let mut err = io::stderr().lock();
-    let _ = match e
+    run(argv, restricted, version).unwrap_or_else(|e| {
+        let _ = complain(&mut io::stderr().lock(), &e);
+        ExitCode::FAILURE
+    })
+}
+fn complain(err: &mut impl Write, e: &io::Error) -> io::Result<()> {
+    match e
         .get_ref()
         .and_then(|e| e.downcast_ref::<options::Complaint>())
     {
@@ -298,9 +318,8 @@ pub fn entry(argv: impl Iterator<Item = OsString>, restricted: bool, version: &s
         Some(c) => err
             .write_all(&[c.before.as_bytes(), &c.value, c.after.as_bytes()].concat())
             .and_then(|_| writeln!(err)),
-        None => writeln!(err, "nano: {}", bu_diag::file_error(&e)),
-    };
-    ExitCode::FAILURE
+        None => writeln!(err, "nano: {}", bu_diag::file_error(e)),
+    }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     entry(

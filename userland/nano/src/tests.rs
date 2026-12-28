@@ -86,7 +86,7 @@ fn keys(b: &mut Buffer, o: &Config, input: &[u8]) -> bool {
         ..o.clone()
     };
     let mut e = Editor::new(o, vec![std::mem::take(b)]);
-    let mut d = Decoder::default();
+    let mut d = Decoder::whole();
     d.push(input);
     let mut closed = false;
     while let Some(k) = d.take_distinct_lf(true) {
@@ -175,7 +175,14 @@ fn every_changed_buffer_is_recovered_when_one_cannot_be() {
         b
     };
     let bufs = ["missing/a", "work/b", "missing/c", "work/d"].map(changed);
-    assert!(recover(&bufs, &o).is_err());
+    let kept = s.0.join("kept");
+    fs::create_dir(&kept).unwrap();
+    let said = recover(&Editor::new(o, bufs.into()), &kept);
+    // One whose own directory refuses it goes to the directory for temporary files.
+    assert_eq!(fs::read(kept.join("a.save")).unwrap(), b"missing/a\n");
+    assert_eq!(fs::read(kept.join("c.save")).unwrap(), b"missing/c\n");
+    let said = String::from_utf8(said).unwrap();
+    assert_eq!(said.matches("\nBuffer written to ").count(), 4, "{said}");
     assert_eq!(fs::read(s.0.join("work/b.save")).unwrap(), b"work/b\n");
     assert_eq!(fs::read(s.0.join("work/d.save")).unwrap(), b"work/d\n");
 }
@@ -191,9 +198,12 @@ fn replace_all(text: &[u8], query: &[u8], with: &[u8], after: &[u8]) {
             ..Config::default()
         };
         let mut e = Editor::new(o, vec![b]);
+        // No key puts a newline into an answer, but the last pattern may have one.
+        let typed = if query == b"\n" { b"" } else { query };
+        e.query = query.to_vec();
         for k in [
             Key::Byte(28),
-            Key::Paste(query.to_vec()),
+            Key::Paste(typed.to_vec()),
             Key::Enter,
             Key::Paste(with.to_vec()),
             Key::Enter,

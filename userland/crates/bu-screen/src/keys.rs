@@ -24,8 +24,8 @@ pub enum Key {
     /// A key with modifiers: Shift 1, Alt 2, Control 4, and Super 8.
     Modified(Box<Key>, u8),
     Paste(Vec<u8>),
-    /// A key that is not in the table, from a `Decoder::whole` alone.
-    Unknown,
+    /// The bytes of a key that is not in the table, or of a report, from a `Decoder::whole` alone.
+    Unknown(Vec<u8>),
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum Input {
@@ -55,6 +55,8 @@ const KEYS: &[(&[u8], Key)] = &[
     (b"\x1b[F", Key::End),
     (b"\x1bOH", Key::Home),
     (b"\x1bOF", Key::End),
+    // The Enter of a keypad in its application mode.
+    (b"\x1bOM", Key::Enter),
     (b"\x1bOP", Key::Function(1)),
     (b"\x1bOQ", Key::Function(2)),
     // The Linux console: console_codes(4) and infocmp linux, kf1 to kf5.
@@ -172,6 +174,14 @@ fn sequence(bytes: &[u8]) -> Sequence {
                 Sequence::Ended(4)
             }
         }
+        // The oldest mouse report: a button, a column, and a row (XTerm Control Sequences).
+        [27, b'[', b'M', rest @ ..] => {
+            return if rest.len() < 3 {
+                Sequence::Unfinished
+            } else {
+                Sequence::Ended(6)
+            }
+        }
         [27, b'[', body @ ..] => (body, b' '..=b'?'),
         [27, b'O', body @ ..] => (body, b'0'..=b'9'),
         _ => return Sequence::No,
@@ -273,7 +283,7 @@ impl Decoder {
             } else if let Some(event) = modified(&self.pending) {
                 event
             } else if let Sequence::Ended(len) = unknown {
-                (Key::Unknown, len)
+                (Key::Unknown(self.pending[..len].to_vec()), len)
             } else if !expired
                 && (matches!(unknown, Sequence::Unfinished)
                     || START.starts_with(&self.pending)
@@ -286,7 +296,7 @@ impl Decoder {
                 return None;
             } else if matches!(unknown, Sequence::Unfinished) && self.pending.len() > 2 {
                 // The rest did not come.
-                (Key::Unknown, self.pending.len())
+                (Key::Unknown(self.pending.clone()), self.pending.len())
             } else {
                 (
                     if first == 10 {
