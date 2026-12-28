@@ -16,9 +16,9 @@ The messages are the reference's own, on standard error and in its form:
 `nginx: TEXT`. Whoever knows the one server reads the other's log. In front is the name that the
 server was called by, so the goldens have `{prog}` there.
 
-Four cases are written by hand. `unsupported-directive`, `unsupported-word`, and
-`unsupported-value` hold what the reference does and this server refuses, and `version`
-names this program beside the version whose behavior it follows.
+Three cases are written by hand. `unsupported-word` and `unsupported-value` hold what the
+reference does and this server refuses, and `version` names this program beside the version
+whose behavior it follows.
 
 ## Requests
 
