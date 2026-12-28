@@ -9,12 +9,14 @@ mod macos;
 
 pub mod database;
 mod lock;
-#[cfg(all(target_os = "linux", target_env = "musl"))]
-pub(crate) mod sources;
+#[cfg(target_os = "linux")]
+pub mod sources;
 pub use database::{
-    find_group, find_group_by_id, find_user, find_user_by_id, find_users, group, group_by_id, groups, services, user,
+    doubt, find_group, find_group_by_id, find_user, find_user_by_id, find_users, group, group_by_id, groups, services, user,
     user_by_id, users, Group, Table, User,
 };
+#[cfg(target_os = "linux")]
+pub(crate) use database::group_list;
 pub use lock::{lock_whole_file, try_lock_whole_file};
 
 pub mod session;

@@ -81,9 +81,10 @@ mod names;
 #[cfg(target_os = "freebsd")]
 pub use names::interface_traffic;
 pub use names::{
-    interface_addresses, network_interfaces, networks, resolve_family, resolve_host, set_hostname,
-    system_fields,
+    interface_addresses, network_interfaces, networks, set_hostname, system_fields,
 };
+#[cfg(not(target_os = "linux"))]
+pub use names::{resolve_family, resolve_host};
 pub(crate) mod credentials;
 #[cfg(all(test, target_os = "macos"))]
 mod mac_times;

@@ -549,9 +549,11 @@ fn a_late_reply_counts() {
 #[test]
 fn addresses_stand_in_the_order_to_try() {
     let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+    let file = std::cell::Cell::new("");
     let order = |found: &[&str], from: &[(&str, &str)]| {
         let source = |to: IpAddr| from.iter().find(|own| ip(own.0) == to).map(|own| ip(own.1));
-        let found = sorted(found.iter().map(|text| ip(text)).collect(), source);
+        let found = found.iter().map(|text| ip(text)).collect();
+        let found = sorted(found, source, &Policy::read(file.get().as_bytes()));
         found
             .iter()
             .map(IpAddr::to_string)
@@ -580,4 +582,37 @@ fn addresses_stand_in_the_order_to_try() {
         order(&many, &many.map(|to| (to, "10.0.0.2"))),
         many.join(" ")
     );
+    // The line of gai.conf(5) for sites that prefer IPv4, and one that puts a network of IPv6 first.
+    file.set("precedence ::ffff:0:0/96  100 # all\n");
+    assert_eq!(order(&[six, four], &own), format!("{four} {six}"));
+    file.set("precedence 2001:db8::/32 101\nprecedence ::ffff:0:0/96 100\nlabel x 1\n");
+    assert_eq!(order(&[four, six], &own), format!("{six} {four}"));
+}
+/// Which names the sources beside the hosts file and name servers are asked for.
+#[test]
+fn sources_of_hosts() {
+    let others = |sources: &str, name: &str| {
+        Sources(sources.split(' ').map(String::from).collect()).others(name.as_bytes())
+    };
+    for (sources, name, wanted) in [
+        ("files dns", "a.local", Others::None),
+        ("files", "a.test", Others::Nobody),
+        ("files mdns4_minimal dns myhostname", "a.test", Others::None),
+        ("files mdns4_minimal dns", "A.Local.", Others::Ask),
+        ("files dns myhostname", "x.localhost", Others::Ask),
+        ("files myhostname", "_gateway", Others::Ask),
+        ("files myhostname", "a.test", Others::Nobody),
+        ("resolve files dns", "a.test", Others::Ask),
+    ] {
+        assert_eq!(others(sources, name), wanted, "{sources}: {name}");
+    }
+}
+/// Lines of Debian 13's getent ahosts and ahostsv6.
+#[test]
+fn answers_of_the_system() {
+    let text = b"192.0.2.1       STREAM a.local\n192.0.2.1       DGRAM  \n192.0.2.1       RAW    \n2001:db8::1     STREAM \n";
+    let (name, found) = named(text, b"b", Family::Any).unwrap();
+    assert_eq!((&name[..], found.len()), (&b"a.local"[..], 2));
+    assert_eq!(named(b"::ffff:192.0.2.1 STREAM a.local\n", b"b", Family::V6), None);
+    assert_eq!(named(b"", b"b", Family::Any), None);
 }

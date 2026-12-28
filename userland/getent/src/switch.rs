@@ -42,6 +42,8 @@ enum Action {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rule {
     pub source: Source,
+    /// Whether the system's own getent has to ask it.
+    pub is_foreign: bool,
     /// What to do on SUCCESS, NOTFOUND, UNAVAIL, and TRYAGAIN.
     actions: [Action; 4],
 }
@@ -72,6 +74,7 @@ impl Rule {
         use Action::{Continue, Return};
         Self {
             source,
+            is_foreign: false,
             actions: [Return, Continue, Continue, Continue],
         }
     }
@@ -94,6 +97,17 @@ fn source(db: &str, name: &str) -> Source {
         "compat" if cfg!(target_os = "freebsd") => Source::Files,
         "dns" if db == "hosts" => Source::Dns,
         _ => Source::Other,
+    }
+}
+/// Whether a source that is none of ours can have anything for a database on this system.
+fn has_entries(db: &str, name: &str) -> bool {
+    match name {
+        // The files that makedb(1) makes, where Debian and the C library itself have them.
+        "db" => ["/var/lib/misc", "/var/db"].iter().any(|own| Path::new(own).join(db.to_owned() + ".db").exists()),
+        #[cfg(target_os = "linux")]
+        name => bu_sys::accounts::sources::is_set_up(name),
+        #[cfg(not(target_os = "linux"))]
+        _ => false,
     }
 }
 /// The actions between two brackets, or None if they make no sense.
@@ -136,7 +150,8 @@ pub fn rules(db: &str, text: &[u8]) -> Option<Vec<Rule>> {
         }
         let end = rest.find(|c: char| c.is_ascii_whitespace() || c == '[');
         let (name, after) = rest.split_at(end.unwrap_or(rest.len()));
-        rules.push(Rule::new(source(db, name)));
+        let source = source(db, name);
+        rules.push(Rule { is_foreign: source == Source::Other && has_entries(db, name), ..Rule::new(source) });
         rest = after.trim_ascii_start();
     }
     Some(rules)

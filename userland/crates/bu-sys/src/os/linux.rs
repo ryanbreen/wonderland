@@ -4,6 +4,8 @@
 use super::posix::checked;
 use std::{io, os::unix::process::CommandExt, process::Command};
 
+#[path = "linux/exec.rs"]
+mod exec;
 #[path = "linux/tty.rs"]
 pub(crate) mod tty;
 pub use tty::{set_terminal_attributes, terminal_attributes};
@@ -85,9 +87,9 @@ pub(crate) struct StatFs {
 pub(crate) type Mode = u32;
 pub(crate) type Device = u64;
 
-// uname(2), getpwuid(3), and getaddrinfo(3). ARM64 Linux 7.0.14.
+// uname(2) and getaddrinfo(3). ARM64 Linux 7.0.14.
 // system_names found field starts 0, 65, 130, 195, 260, and 325.
-// accounts found the home pointer at byte 32. resolver found the canonical
+// resolver found the canonical
 // name at byte 32 and the address at byte 24.
 table! {
     "open(2)" => archive_output {
@@ -128,7 +130,6 @@ table! {
         UTS_WIDTH: usize = 65;
         UTS_COUNT: usize = 6;
     }
-    "getpwuid(3), getgrgid(3)" => short_account_buffers { ERANGE: i32 = 34; }
     "getaddrinfo(3), getnameinfo(3)" => resolver {
         AI_CANONNAME: i32 = 2;
         NI_NUMERICHOST: i32 = 1;

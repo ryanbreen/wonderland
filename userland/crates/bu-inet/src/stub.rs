@@ -1,11 +1,10 @@
-//! The addresses of a name, asked for by the rules of resolv.conf(5), for
-//! getent(1), and for each program that carries its C library inside. The
-//! resolver in that library waits out its whole time where no server is there or
-//! where one says that it cannot tell, and it knows no `rotate` and no time for
-//! each server.
+//! The addresses of a name, asked for by the rules of resolv.conf(5), for every
+//! program on Linux and on Breenix, whatever C library it is built with. Where
+//! nsswitch.conf(5) names other sources of hosts than the file and name servers,
+//! the system's own getent(1) asks them.
 //!
 //! The messages are RFC 1035's, TCP is RFC 7766's, and the order of the
-//! addresses is RFC 6724's. What the files leave open goes as Debian 13's
+//! addresses is RFC 6724's, with the tables of gai.conf(5). What the files leave open goes as Debian 13's
 //! getaddrinfo(3) does it, watched from a name server, and the differences are
 //! in `CASES`, among the tests. In short:
 //!
@@ -73,11 +72,7 @@ pub fn silent(error: &io::Error) -> bool {
 }
 
 /// A host by its name or by its address, from the hosts file or a name server.
-#[cfg(any(
-    test,
-    target_os = "breenix",
-    all(target_os = "linux", target_env = "musl")
-))]
+#[cfg(any(test, target_os = "breenix", target_os = "linux"))]
 pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     if let Some(address) = crate::numeric(name, 0) {
         return Ok((name.to_vec(), vec![address.ip()]));
@@ -97,22 +92,22 @@ pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     }
     match first {
         Some(first) => Ok((first, order(found))),
-        None => lookup(name, Family::Any),
+        None => {
+            let (own, found) = lookup(name, Family::Any)?;
+            Ok((own, found.iter().map(SocketAddr::ip).collect()))
+        }
     }
 }
 
-/// A host that the hosts file does not list.
-#[cfg(any(
-    test,
-    target_os = "breenix",
-    all(target_os = "linux", target_env = "musl")
-))]
-pub fn lookup(name: &[u8], family: Family) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+/// A host that the hosts file does not list. The ports are zeros.
+#[cfg(any(test, target_os = "breenix", target_os = "linux"))]
+pub fn lookup(name: &[u8], family: Family) -> io::Result<Named> {
+    let plain = |found: Vec<IpAddr>| found.into_iter().map(|ip| (ip, 0).into()).collect();
     if let Some(ip) = crate::inet_aton(name) {
         if family == Family::V6 {
             return Err(failure(crate::endpoint::OTHER_FAMILY));
         }
-        return Ok((name.to_vec(), vec![ip.into()]));
+        return Ok((name.to_vec(), plain(vec![ip.into()])));
     }
     // Its library asks the local network for its own names, and knows the
     // servers of the networks that name none.
@@ -123,11 +118,109 @@ pub fn lookup(name: &[u8], family: Family) -> io::Result<(Vec<u8>, Vec<IpAddr>)>
             let answer = dns::resolve_auto(text).map_err(|_| unknown())?;
             return match family {
                 Family::V6 => Err(failure(NO_ADDRESS)),
-                _ => Ok((name.to_vec(), vec![IpAddr::from(answer.addr)])),
+                _ => Ok((name.to_vec(), plain(vec![IpAddr::from(answer.addr)]))),
             };
         }
     }
-    find(name, &resolver(), family).map(|host| (host.name, order(host.addresses)))
+    let ask = || find(name, &resolver(), family).map(|host| (host.name, plain(order(host.addresses))));
+    match Sources::here().others(name) {
+        Others::None => ask(),
+        Others::Nobody => Err(unknown()),
+        Others::Ask => {
+            let start = Instant::now();
+            match system(name, family) {
+                Ok(Some(found)) => Ok(found),
+                // It does not say why. Name servers do, unless they are what it waited for.
+                Ok(None) if start.elapsed() > Duration::from_secs(2) => Err(again()),
+                Ok(None) => Err(ask().map_or_else(|why| why, |_| unknown())),
+                Err(_) => ask(),
+            }
+        }
+    }
+}
+/// The canonical name of a host, and its addresses.
+pub type Named = (Vec<u8>, Vec<SocketAddr>);
+
+/// The sources of hosts, in the words of nsswitch.conf(5).
+#[cfg(any(test, target_os = "breenix", target_os = "linux"))]
+struct Sources(Vec<String>);
+/// What the sources beside the hosts file and name servers have to do with a name.
+#[cfg(any(test, target_os = "breenix", target_os = "linux"))]
+#[derive(Debug, PartialEq)]
+enum Others {
+    None,
+    /// One of them can know it.
+    Ask,
+    /// Name servers are not among the sources, and nobody else can know it.
+    Nobody,
+}
+#[cfg(any(test, target_os = "breenix", target_os = "linux"))]
+impl Sources {
+    fn here() -> Self {
+        let config = match cfg!(target_os = "linux") {
+            true => crate::config("/etc/nsswitch.conf").unwrap_or_default(),
+            false => Vec::new(),
+        };
+        Self(bu_sys::accounts::services(&config, b"hosts", &["files", "dns"]))
+    }
+    fn others(&self, name: &[u8]) -> Others {
+        let name = name.strip_suffix(b".").unwrap_or(name).to_ascii_lowercase();
+        let ends = |end: &str| name.ends_with(end.as_bytes());
+        let knows = |source: &String| match &source[..] {
+            "files" | "dns" => false,
+            // The names of its manual page.
+            "myhostname" => {
+                let own = bu_sys::system_fields().is_ok_and(|own| own[1].as_encoded_bytes().eq_ignore_ascii_case(&name));
+                let fixed = ["localhost", "localhost.localdomain", "_gateway", "_outbound"];
+                let local = [".localhost", ".localhost.localdomain"].into_iter().any(ends);
+                own || local || fixed.iter().any(|own| own.as_bytes() == name)
+            }
+            // Only mdns.allow lets these have other names than those of the local network.
+            source if source.starts_with("mdns") => ends(".local") || std::path::Path::new("/etc/mdns.allow").exists(),
+            _ => true,
+        };
+        if self.0.iter().any(knows) {
+            Others::Ask
+        } else if self.0.iter().any(|source| source == "dns") {
+            Others::None
+        } else {
+            Others::Nobody
+        }
+    }
+}
+/// What the system's own getent(1) says about a host, in its own order. It is an error if there
+/// is none. The question goes to all sources at once, because it does not tell a source that has
+/// nothing to do with a name from one that says there is none, and nsswitch.conf(5) can.
+#[cfg(any(test, target_os = "breenix", target_os = "linux"))]
+fn system(name: &[u8], family: Family) -> io::Result<Option<Named>> {
+    let table: &[u8] = match family {
+        Family::V4 => b"ahostsv4",
+        Family::V6 => b"ahostsv6",
+        _ => b"ahosts",
+    };
+    let ask = |options: &[&[u8]]| bu_sys::helper::getent(options, &[table, name], 1 << 20);
+    // Addresses of both kinds, whatever this system has itself. An older one has no such option.
+    let text = ask(&[b"-A"]).or_else(|why| match why.kind() {
+        io::ErrorKind::NotFound => Err(why),
+        _ => ask(&[]),
+    })?;
+    Ok(named(&text.unwrap_or_default(), name, family))
+}
+/// Its lines have an address each, and the first one the canonical name too.
+#[cfg(any(test, target_os = "breenix", target_os = "linux"))]
+fn named(text: &[u8], name: &[u8], family: Family) -> Option<Named> {
+    let (mut own, mut found) = (None, Vec::new());
+    for line in text.split(|&b| b == b'\n') {
+        let mut words = line.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
+        let Some(address) = words.next().and_then(|word| crate::numeric(word, 0)) else { continue };
+        own.get_or_insert(words.nth(1).unwrap_or(name).to_vec());
+        // Without an IPv6 address there is an IPv4 one in its form.
+        let foreign = matches!(address.ip(), IpAddr::V6(ip) if ip.to_ipv4_mapped().is_some());
+        if family.has(&address) && !foreign && !found.contains(&address) {
+            found.push(address);
+        }
+    }
+    own.filter(|_| !found.is_empty()).map(|own| (own, found))
 }
 /// Where and how names are asked for here: resolv.conf(5), its two words in the
 /// environment, and what holds without a word.
@@ -150,7 +243,7 @@ pub fn resolver() -> Resolver {
 }
 /// The addresses in the order that RFC 6724 has them tried.
 pub fn order(found: Vec<IpAddr>) -> Vec<IpAddr> {
-    sorted(found, source)
+    sorted(found, source, Policy::here())
 }
 
 /// Whether a name can be a host's: labels of letters, digits, `-`, and `_`, and
@@ -616,32 +709,95 @@ fn source(to: IpAddr) -> Option<IpAddr> {
     socket.connect((to, 9)).ok()?;
     Some(socket.local_addr().ok()?.ip())
 }
-/// RFC 6724's precedence and label of an address (section 2.1).
-fn policy(ip: Ipv6Addr) -> (u8, u8) {
-    let table: [(&str, u32, u8, u8); 9] = [
-        ("::1", 128, 50, 0),
-        ("::ffff:0:0", 96, 35, 4),
-        ("::", 96, 1, 3),
-        ("2001::", 32, 5, 5),
-        ("2002::", 16, 30, 2),
-        ("3ffe::", 16, 1, 12),
-        ("fec0::", 10, 1, 11),
-        ("fc00::", 7, 3, 13),
-        ("::", 0, 40, 1),
-    ];
-    let within = |start: &str, bits: u32| {
-        let start: Ipv6Addr = start.parse().expect("an address");
-        (ip.to_bits() ^ start.to_bits()).leading_zeros() >= bits
-    };
-    let row = table.iter().find(|(start, bits, ..)| within(start, *bits));
-    row.map_or((40, 1), |row| (row.2, row.3))
+/// The tables of section 2.1 and those of gai.conf(5), which can put others in their place. A
+/// row is a prefix, its length, and a value. The longest one that fits counts.
+#[derive(Default)]
+struct Policy {
+    labels: Vec<(u128, u32, u32)>,
+    precedences: Vec<(u128, u32, u32)>,
+    /// Scopes of IPv4 addresses.
+    scopes: Vec<(u128, u32, u32)>,
+}
+/// What holds without a line of the same kind, as gai.conf(5) of Debian 13 has it.
+const USUAL: &str = "
+label ::1/128 0
+label ::/0 1
+label 2002::/16 2
+label ::/96 3
+label ::ffff:0:0/96 4
+label fec0::/10 5
+label fc00::/7 6
+label 2001:0::/32 7
+precedence ::1/128 50
+precedence ::/0 40
+precedence 2002::/16 30
+precedence ::/96 20
+precedence ::ffff:0:0/96 10
+scopev4 ::ffff:169.254.0.0/112 2
+scopev4 ::ffff:127.0.0.0/104 2
+scopev4 ::ffff:0.0.0.0/96 14
+";
+impl Policy {
+    fn here() -> &'static Self {
+        static OWN: OnceLock<Policy> = OnceLock::new();
+        OWN.get_or_init(|| {
+            let file = if cfg!(target_os = "linux") { crate::config("/etc/gai.conf") } else { Ok(Vec::new()) };
+            Self::read(&file.unwrap_or_default())
+        })
+    }
+    fn read(file: &[u8]) -> Self {
+        let mut own = Self::rows(file);
+        let usual = Self::rows(USUAL.as_bytes());
+        for (own, usual) in [
+            (&mut own.labels, usual.labels),
+            (&mut own.precedences, usual.precedences),
+            (&mut own.scopes, usual.scopes),
+        ] {
+            if own.is_empty() {
+                *own = usual;
+            }
+            own.sort_by_key(|(_, bits, _)| Reverse(*bits));
+        }
+        own
+    }
+    fn rows(file: &[u8]) -> Self {
+        let mut own = Self::default();
+        for line in file.split(|b| *b == b'\n') {
+            let text = String::from_utf8_lossy(line.split(|b| *b == b'#').next().unwrap_or_default()).into_owned();
+            let words: Vec<_> = text.split_ascii_whitespace().collect();
+            let [kind, prefix, value, ..] = words[..] else { continue };
+            let (start, bits) = prefix.split_once('/').unwrap_or((prefix, "128"));
+            let (Ok(start), Ok(bits), Ok(value)) = (start.parse::<IpAddr>(), bits.parse::<u32>(), value.parse()) else {
+                continue;
+            };
+            let (start, bits) = match start {
+                IpAddr::V4(ip) => (ip.to_ipv6_mapped().to_bits(), bits.min(32) + 96),
+                IpAddr::V6(ip) => (ip.to_bits(), bits),
+            };
+            match kind {
+                _ if bits > 128 => {}
+                "label" => own.labels.push((start, bits, value)),
+                "precedence" => own.precedences.push((start, bits, value)),
+                "scopev4" => own.scopes.push((start, bits, value)),
+                _ => {}
+            }
+        }
+        own
+    }
+    fn value(table: &[(u128, u32, u32)], ip: Ipv6Addr) -> Option<u32> {
+        let fits = |(start, bits, _): &&(u128, u32, u32)| (ip.to_bits() ^ start).leading_zeros() >= *bits;
+        table.iter().find(fits).map(|row| row.2)
+    }
+    /// The precedence and the label of an address.
+    fn of(&self, ip: Ipv6Addr) -> (u32, u32) {
+        (Self::value(&self.precedences, ip).unwrap_or(40), Self::value(&self.labels, ip).unwrap_or(1))
+    }
 }
 /// The scope of an address, by the numbers of multicast ones (section 3.1).
-fn scope(ip: IpAddr) -> u8 {
+fn scope(ip: IpAddr, policy: &Policy) -> u32 {
     match ip {
-        IpAddr::V4(ip) if ip.is_loopback() || ip.is_link_local() => 2,
-        IpAddr::V4(_) => 14,
-        IpAddr::V6(ip) if ip.is_multicast() => ip.octets()[1] & 15,
+        IpAddr::V4(ip) => Policy::value(&policy.scopes, ip.to_ipv6_mapped()).unwrap_or(14),
+        IpAddr::V6(ip) if ip.is_multicast() => (ip.octets()[1] & 15).into(),
         IpAddr::V6(ip) if ip.is_loopback() || ip.is_unicast_link_local() => 2,
         IpAddr::V6(ip) if ip.segments()[0] & 0xffc0 == 0xfec0 => 5,
         IpAddr::V6(_) => 14,
@@ -650,7 +806,7 @@ fn scope(ip: IpAddr) -> u8 {
 /// The addresses in the order that section 6 has them tried. Rules 3, 4, and 7
 /// are about what only the system knows of its interfaces. Rule 9 stays with
 /// IPv6: for IPv4 it would undo the order in which a server spreads its load.
-fn sorted(found: Vec<IpAddr>, source: impl Fn(IpAddr) -> Option<IpAddr>) -> Vec<IpAddr> {
+fn sorted(found: Vec<IpAddr>, source: impl Fn(IpAddr) -> Option<IpAddr>, policy: &Policy) -> Vec<IpAddr> {
     let wide = |ip: IpAddr| match ip {
         IpAddr::V4(ip) => ip.to_ipv6_mapped(),
         IpAddr::V6(ip) => ip,
@@ -659,7 +815,7 @@ fn sorted(found: Vec<IpAddr>, source: impl Fn(IpAddr) -> Option<IpAddr>) -> Vec<
         .into_iter()
         .map(|to| {
             let from = source(to);
-            let (precedence, label) = policy(wide(to));
+            let (precedence, label) = policy.of(wide(to));
             let shared = |from: IpAddr| match (from, to) {
                 (IpAddr::V6(a), IpAddr::V6(b)) => {
                     (a.to_bits() ^ b.to_bits()).leading_zeros().min(64)
@@ -668,10 +824,10 @@ fn sorted(found: Vec<IpAddr>, source: impl Fn(IpAddr) -> Option<IpAddr>) -> Vec<
             };
             let key = (
                 from.is_none(),
-                from.is_some_and(|from| scope(from) != scope(to)),
-                from.is_some_and(|from| policy(wide(from)).1 != label),
+                from.is_some_and(|from| scope(from, policy) != scope(to, policy)),
+                from.is_some_and(|from| policy.of(wide(from)).1 != label),
                 Reverse(precedence),
-                scope(to),
+                scope(to, policy),
                 Reverse(from.map_or(0, shared)),
             );
             (key, to)

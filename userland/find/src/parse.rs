@@ -379,7 +379,7 @@ impl<'a> Parser<'a> {
                     Number('=', id.into()),
                 ));
             }
-            "-nouser" | "-nogroup" => return Ok(Unknown(op == "-nouser")),
+            "-nouser" | "-nogroup" => return Ok(Unknown(op == "-nouser", self.args.iter().any(|word| word == "-delete"))),
             "-uid" | "-gid" | "-links" | "-inum" => return Ok(Count(op.into(), self.number(op)?)),
             "-readable" => return Ok(Access(bu_sys::Access::READ)),
             "-writable" => return Ok(Access(bu_sys::Access::WRITE)),
@@ -615,7 +615,7 @@ fn cost(x: &Expr, level: u8) -> Option<u8> {
         Size(..) | Count(..) | Perm(..) | Newer(..) | Age(..) | Same(..) | Type(false, _) => {
             Some(3)
         }
-        Unknown(_) | Access(_) | Filesystem(_) | Type(true, _) if level == 3 => Some(4),
+        Unknown(..) | Access(_) | Filesystem(_) | Type(true, _) if level == 3 => Some(4),
         _ => None,
     }
 }
