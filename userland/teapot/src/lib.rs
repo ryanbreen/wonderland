@@ -9,6 +9,7 @@ mod client;
 mod conf;
 mod conn;
 mod content;
+mod dav;
 mod directives;
 mod fastcgi;
 mod geo;
@@ -240,7 +241,8 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
                  --with-http_realip_module --with-http_auth_request_module \
                  --with-http_stub_status_module --with-http_sub_module \
                  --with-http_gzip_static_module --with-http_gunzip_module \
-                 --with-http_secure_link_module --with-http_random_index_module"
+                 --with-http_secure_link_module --with-http_random_index_module \
+                 --with-http_dav_module"
             );
         }
         if asked.help {

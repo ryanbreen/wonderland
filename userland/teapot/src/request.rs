@@ -617,7 +617,7 @@ pub fn host_name(host: &[u8]) -> Option<Vec<u8>> {
     (!name.is_empty()).then(|| name.to_ascii_lowercase())
 }
 
-fn hex(pair: &[u8]) -> Option<u8> {
+pub fn hex(pair: &[u8]) -> Option<u8> {
     let digit = |byte: u8| (byte as char).to_digit(16);
     match pair {
         [high, low, ..] => Some((digit(*high)? * 16 + digit(*low)?) as u8),

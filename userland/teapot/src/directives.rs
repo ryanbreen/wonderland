@@ -299,6 +299,13 @@ table! {
         let kinds = [("html", Listing::Html), ("xml", Listing::Xml), ("json", Listing::Json), ("jsonp", Listing::Jsonp)];
         put(&mut r.said().autoindex_format, "autoindex_format", choice(&w[0], &kinds)?)
     });
+    "dav_methods" ALL_PLACES, 1..ANY, Simple(answers::dav_methods);
+    "dav_access" ALL_PLACES, 1..3, Simple(|r, _, w| {
+        let mode = answers::access(w)?;
+        put(&mut r.said().dav_access, "dav_access", mode)
+    });
+    "create_full_put_path" ALL_PLACES, 1..1, Flag(|s| &mut s.create_full_put_path);
+    "min_delete_depth" ALL_PLACES, 1..1, Number(|s| &mut s.min_delete_depth);
     "add_header" WITH_IF, 2..3, Simple(|r, _, w| add(r, w, |s| &mut s.add_header));
     "add_trailer" WITH_IF, 2..3, Simple(|r, _, w| add(r, w, |s| &mut s.add_trailer));
     "expires" WITH_IF, 1..2, Simple(expires);
@@ -318,7 +325,7 @@ table! {
         put(&mut r.said().gunzip_buffers, "gunzip_buffers", buffers)
     });
     "gzip_comp_level" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let level = units::number(&w[0]).ok_or("invalid number")?;
+        let level = proxy::number("gzip_comp_level", &w[0])?;
         if !(1..=9).contains(&level) {
             return Err("value must be between 1 and 9".into());
         }
@@ -619,9 +626,8 @@ impl Directive {
                 put(slot(said), self.name, size as usize)
             }
             Does::Number(slot) => {
-                let shown = || format!("invalid number \"{}\"", text(&words[0]));
-                let number = units::number(&words[0]).ok_or_else(shown)?;
-                put(slot(said), self.name, number as usize)
+                let number = proxy::number(self.name, &words[0])?;
+                put(slot(said), self.name, number)
             }
             Does::Time(slot) => put(
                 slot(said),
@@ -1039,13 +1045,14 @@ fn worker_priority(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Out
     let number = std::str::from_utf8(&words[0])
         .ok()
         .and_then(|word| word.parse().ok());
-    let number = number.ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
+    let number = number.ok_or("\"worker_priority\" directive invalid number")?;
     put(&mut reader.main.priority, "worker_priority", number)
 }
 fn worker_files(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let name = "worker_rlimit_nofile";
     let number = units::number(&words[0]);
-    let number = number.ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
-    put(&mut reader.main.files, "worker_rlimit_nofile", number)
+    let number = number.ok_or_else(|| format!("\"{name}\" directive invalid number"))?;
+    put(&mut reader.main.files, name, number)
 }
 fn worker_core(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let size = units::size(&words[0]).ok_or_else(|| invalid("worker_rlimit_core"))?;

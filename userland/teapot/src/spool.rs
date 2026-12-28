@@ -2,7 +2,7 @@
 use crate::serve::as_path;
 use std::{
     fs::{self, File, OpenOptions},
-    io,
+    io::{self, Write},
     os::unix::fs::{FileExt, OpenOptionsExt},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -19,6 +19,27 @@ pub struct Spool {
     base: u64,
     /// Whether the file is that of a cache, which has all of the body anyway.
     is_theirs: bool,
+    /// Whether a file of its own keeps its name, and that name.
+    keeps_name: bool,
+    name: Option<Held>,
+}
+
+/// The name of a file that goes away with this, unless something takes it.
+pub struct Held(pub Vec<u8>);
+impl Held {
+    /// Put the file in the place of another one, or of none.
+    pub fn become_file(mut self, path: &[u8]) -> io::Result<()> {
+        fs::rename(as_path(&self.0), as_path(path))?;
+        self.0.clear();
+        Ok(())
+    }
+}
+impl Drop for Held {
+    fn drop(&mut self) {
+        if !self.0.is_empty() {
+            let _ = fs::remove_file(as_path(&self.0));
+        }
+    }
 }
 
 /// Gives each file a name of its own for the moment that it has one.
@@ -56,8 +77,9 @@ impl Spool {
             (self.file, self.base, self.is_theirs) = (None, 0, false);
         }
         if self.file.is_none() {
-            let (file, path) = create(folder)?;
-            (self.file, name) = (Some(file), Some(path));
+            let (file, held) = new_file(&[folder, b"/"].concat())?;
+            (self.file, name) = (Some(file), Some(held.0.clone()));
+            self.name = Some(held).filter(|_| self.keeps_name);
         }
         if let Some(file) = &self.file {
             let room = usize::try_from(most.saturating_sub(self.filed)).unwrap_or(usize::MAX);
@@ -140,32 +162,55 @@ impl Spool {
             at: 0,
             base: self.base,
             is_theirs: self.is_theirs,
+            ..Self::default()
         })
     }
     /// Read it from its beginning again.
     pub fn rewind(&mut self) {
         self.at = 0;
     }
+    /// Have the file of what does not fit in memory keep its name, for `take_name`.
+    pub fn keep_name(&mut self) {
+        self.keeps_name = true;
+    }
+    /// The file and its name, if it has one. All of the body is in it then.
+    pub fn take_name(&mut self) -> io::Result<Option<(&File, Held)>> {
+        if self.name.is_some() {
+            self.spill(b"", u64::MAX)?;
+        }
+        Ok(self.file.as_ref().zip(self.name.take()))
+    }
+    /// Write all of it to a file.
+    pub fn write_to(&mut self, mut to: &File) -> io::Result<()> {
+        self.rewind();
+        let mut part = Vec::new();
+        while self.read(&mut part, 1 << 16)? > 0 {
+            to.write_all(&part)?;
+            part.clear();
+        }
+        Ok(())
+    }
 }
 
-/// A new file that nobody else can open, and the name that it had.
-fn create(folder: &[u8]) -> io::Result<(File, Vec<u8>)> {
+/// A name that begins in this way, and that no file has.
+pub fn unused(start: &[u8]) -> Vec<u8> {
     loop {
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-        let name = format!("/{}-{number:010}", std::process::id());
-        let path = [folder, name.as_bytes()].concat();
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create_new(true).mode(0o600);
-        match options.open(as_path(&path)) {
-            Ok(file) => {
-                fs::remove_file(as_path(&path))?;
-                return Ok((file, path));
-            }
-            // One that a process of the same number left behind.
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
-            Err(error) => return Err(error),
+        let end = format!("{}-{number:010}", std::process::id());
+        let path = [start, end.as_bytes()].concat();
+        // A process of the same number can have left one behind.
+        if fs::symlink_metadata(as_path(&path)).is_err() {
+            return path;
         }
     }
+}
+/// A new file by such a name. Without that name, nobody else can open it.
+pub fn new_file(start: &[u8]) -> io::Result<(File, Held)> {
+    let path = unused(start);
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create_new(true).mode(0o600);
+    let file = options.open(as_path(&path))?;
+    Ok((file, Held(path)))
 }
 
 #[test]
@@ -197,7 +242,7 @@ fn a_body_in_two_places() {
 fn a_body_in_the_file_of_a_cache() {
     let folder = std::env::temp_dir();
     let folder = std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str());
-    let (theirs, _) = create(folder).unwrap();
+    let (theirs, _) = new_file(&[folder, b"/"].concat()).unwrap();
     theirs.write_all_at(b"headabcd", 0).unwrap();
     let (mut spool, mut out) = (Spool::default(), Vec::new());
     spool.put(b"abcd");

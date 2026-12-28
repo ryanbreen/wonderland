@@ -8,6 +8,7 @@
 //! would add a line to a request. And clients that leave while a server answers, or that ask for
 //! something else while a copy of their request is on its way. And variables that need themselves,
 //! and a cache whose body the client has in another coding. And an application that speaks FastCGI.
+//! And clients that write files.
 use bu_tls::{
     server::{self, Site, Sites},
     Client, Identity, Settings, Trust,
@@ -17,6 +18,7 @@ use std::{
     fs,
     io::{Read, Write},
     net::{TcpListener, TcpStream, UdpSocket},
+    os::unix::fs::PermissionsExt,
     path::Path,
     process::{Child, Command, Stdio},
     rc::Rc,
@@ -1774,6 +1776,107 @@ fn a_client_that_leaves_while_another_server_is_asked() {
         "/leave/page GET 204\n",
     ];
     wait_for("the log", || lines.iter().all(|line| log().contains(line)));
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// What clients write and delete stays where the configuration has it, and nothing that they do
+/// loses a file that they did not name.
+#[test]
+fn files_of_clients_keep_to_their_folder() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-dav-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    for name in ["site/up/dir/in", "site/up/closed", "elsewhere"] {
+        let path = folder.join(name);
+        fs::create_dir_all(&path).unwrap();
+        // The workers of root have another user.
+        for path in path.ancestors().take_while(|path| *path != folder) {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o777)).unwrap();
+        }
+    }
+    let old = ["site/up/file", "site/up/dir/in/x", "elsewhere/kept"];
+    for name in old {
+        fs::write(folder.join(name), name).unwrap();
+    }
+    std::os::unix::fs::symlink("../../../elsewhere", folder.join("site/up/dir/link")).unwrap();
+    let ([port], silent) = (ports(), TcpListener::bind("127.0.0.1:0").unwrap());
+    let to = silent.local_addr().unwrap();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers; client_body_buffer_size 1k;
+        server {{ listen 127.0.0.1:{port}; root site; client_max_body_size 1m;
+        location /up/ {{ dav_methods PUT DELETE COPY MOVE; error_page 413 = @more; }}
+        location @more {{ dav_methods PUT; }}
+        location /up/closed/ {{ deny all; }}
+        location ~ x[.]run$ {{ proxy_pass http://{to}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask(port).is_some());
+    let begin = |line: &str, fields: &str| {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let limit = Some(Duration::from_secs(10));
+        stream.set_read_timeout(limit).unwrap();
+        write!(stream, "{line} HTTP/1.1\r\nHost: x\r\n{fields}\r\n").unwrap();
+        stream
+    };
+    let status = |line: &str, fields: &str| {
+        let mut head = [0; 12];
+        begin(line, fields).read_exact(&mut head).unwrap();
+        String::from_utf8_lossy(&head[9..]).into_owned()
+    };
+    // An upload that breaks off, and one that is refused with a page that has the file.
+    let mut stream = begin("PUT /up/file", "Content-Length: 9999\r\n");
+    stream.write_all(&[b'x'; 5000]).unwrap();
+    wait_for("a file for the body", || {
+        fs::read_dir(folder.join("bodies")).unwrap().count() == 1
+    });
+    drop(stream);
+    wait_for("the end of it", || {
+        fs::read_dir(folder.join("bodies")).unwrap().count() == 0
+    });
+    assert_eq!(status("PUT /up/file", "Content-Length: 9999999\r\n"), "500");
+    for (from, to, code) in [
+        ("file", "/up/file", "403"),
+        ("file", "/up/closed/file", "403"),
+        ("file", "/up/.//closed/file", "403"),
+        ("file", "/up/x%2Erun", "403"),
+        ("file", "/up/%2e%2e/file", "400"),
+        ("file", "/up/..%2ffile", "400"),
+        ("file", "http://y/up/new", "400"),
+        ("dir/", "/up/dir/in/", "403"),
+        ("dir/in/", "/up/dir/", "403"),
+        ("dir/link/", "/up/dir/", "403"),
+    ] {
+        for method in ["COPY", "MOVE"] {
+            let code = match (method, from, to) {
+                ("MOVE", "file", "/up/file") => "204",
+                _ => code,
+            };
+            let got = status(
+                &format!("{method} /up/{from}"),
+                &format!("Destination: {to}\r\n"),
+            );
+            assert_eq!(got, code, "{method} {from} {to}");
+        }
+    }
+    for name in old {
+        assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), name);
+    }
+    // A copy has what a link leads to. Without the folder, that is still there.
+    assert_eq!(status("COPY /up/dir/", "Destination: /up/new/\r\n"), "201");
+    assert_eq!(status("DELETE /up/dir/", ""), "204");
+    for name in ["site/up/new/link/kept", "elsewhere/kept"] {
+        assert_eq!(
+            fs::read_to_string(folder.join(name)).unwrap(),
+            "elsewhere/kept"
+        );
+    }
+    let left = fs::read_dir(folder.join("site/up")).unwrap();
+    let mut left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+    left.sort();
+    assert_eq!(left, ["closed", "file", "new"]);
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

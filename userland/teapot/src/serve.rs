@@ -6,7 +6,7 @@ use crate::{
     caching::Kept,
     client,
     conf::*,
-    content,
+    content, dav,
     inner::Beside,
     limits::{Hold, Verdict},
     listen::Address,
@@ -445,6 +445,11 @@ impl Exchange {
         let most = self.settings().client_max_body_size;
         most != 0 && matches!(self.request.body, Length::Bytes(length) if length > most)
     }
+    /// Whether a part of the body is gone, or all of it, or is not to have an effect.
+    pub fn has_lost_body(&self) -> bool {
+        // An error page can come ahead of the look at the size.
+        self.is_lost || self.is_spent || !self.is_weighed && self.is_too_large()
+    }
     /// See to it that another server can get the body from its beginning, or goes without one. The
     /// error is a code: a request that lost its body, in whatever way, goes to a server only with
     /// GET and HEAD, because an empty upload would take the place of what is there. The answer is
@@ -454,9 +459,7 @@ impl Exchange {
         settings: &Settings,
         protocol: Protocol,
     ) -> Result<Option<Vec<u8>>, u16> {
-        // An error page can come ahead of the look at the size.
-        let is_refused = !self.is_weighed && self.is_too_large();
-        if !self.is_lost && !self.is_spent && !is_refused {
+        if !self.has_lost_body() {
             return Ok(None);
         }
         let method = self.upstream_method(settings, protocol);
@@ -701,7 +704,7 @@ impl Exchange {
             (Some(Maker::Tally), _) => self.tally(),
             (Some(Maker::Pixel), _) => content::pixel(self),
             (None, Some(pass)) => self.proxy(&pass),
-            (None, None) => content::find(self),
+            (None, None) => dav::answer(self).unwrap_or_else(|| content::find(self)),
         }
     }
 
@@ -1063,6 +1066,24 @@ impl Exchange {
             Strip::Whole => b"",
         }
     }
+    /// Whether a path stands for the folder itself that root or alias names. Under a pattern,
+    /// nobody can tell.
+    pub fn is_root(&self, path: &[u8]) -> bool {
+        let strip = &self.config.nodes[self.node].settings.root.strip;
+        let is_pattern = matches!(strip, Strip::Whole);
+        !is_pattern && self.behind_root(path).iter().all(|byte| *byte == b'/')
+    }
+    /// Whether another path is in the location of the present one.
+    pub fn is_beside(&mut self, path: &[u8]) -> bool {
+        let server = self.config.servers[self.server].node;
+        let own = std::mem::replace(&mut self.path, path.into());
+        let groups = self.groups.take();
+        let other = self.find(server);
+        self.path = own;
+        let own = self.find(server);
+        self.groups = groups;
+        other.map(|(node, _)| node) == own.map(|(node, _)| node)
+    }
     /// Whether the file of a URI lies elsewhere than the configuration says.
     pub fn is_outside(&mut self, file: &[u8], path: &[u8]) -> bool {
         let settings = self.settings();
@@ -1090,6 +1111,11 @@ impl Exchange {
         // Every URI begins with a slash.
         is_own.push(behind.starts_with(b"/"));
         climbs(file, &is_own)
+    }
+    /// Say why the request gets an error, whose code is the answer here.
+    pub fn refused(&self, code: u16, text: &str) -> u16 {
+        self.log(Level::Error, text);
+        code
     }
     pub fn log_outside(&self, file: &[u8]) {
         let shown = shown(file);

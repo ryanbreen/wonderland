@@ -79,6 +79,8 @@ enum First {
     Leave(Inner, Option<u16>),
     /// Its body, which mirrors get as well.
     Body,
+    /// Its body, which becomes a file.
+    Upload,
 }
 
 impl Inner {
@@ -293,12 +295,22 @@ impl Exchange {
     pub fn question(&self) -> Option<&Self> {
         match self.beside.as_deref()?.first.as_ref()? {
             First::Leave(inner, _) => Some(&inner.x),
-            First::Body => None,
+            First::Body | First::Upload => None,
         }
     }
-    /// Whether its body has to be here for its mirrors.
+    /// Whether its body has to be here first.
     pub fn is_gathering(&self) -> bool {
-        matches!(self.beside.as_deref(), Some(own) if matches!(own.first, Some(First::Body)))
+        let first = self.beside.as_deref().and_then(|own| own.first.as_ref());
+        matches!(first, Some(First::Body | First::Upload))
+    }
+    /// Go on once the body is here, for a method that writes it to a file.
+    pub fn await_upload(&mut self) -> Outcome {
+        self.beside().first = Some(First::Upload);
+        self.upload.keep_name();
+        match self.make_room() {
+            Ok(()) => Outcome::Upstream,
+            Err(code) => self.lose_body(code),
+        }
     }
     /// When one of those beside it has to go on.
     pub fn wake_beside(&self) -> Option<Instant> {
@@ -382,8 +394,9 @@ impl Exchange {
                 Ok(_) => self.behind_mirrors(),
                 Err(code) => self.lose_body(code),
             })),
-            First::Body => {
-                self.beside().first = Some(First::Body);
+            First::Upload if self.is_uploaded => Some(Some(self.behind_mirrors())),
+            first => {
+                self.beside().first = Some(first);
                 Some(None)
             }
         }

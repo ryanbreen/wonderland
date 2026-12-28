@@ -255,6 +255,10 @@ settings! {
     ]
     root: Root = Root { value: Value::text(b"html"), strip: Strip::Nothing };
     index: Rc<Vec<Value>> = Rc::new(vec![Value::text(b"index.html")]);
+    dav_methods: u8 = 0;
+    dav_access: u32 = 0o600;
+    create_full_put_path: bool = false;
+    min_delete_depth: usize = 0;
     default_type: Rc<Vec<u8>> = Rc::new(b"text/plain".to_vec());
     types: Rc<Types> = Rc::new(default_types());
     random_index: bool = false;
