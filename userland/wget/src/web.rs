@@ -1207,12 +1207,14 @@ impl<'a> Fetch<'_, '_, 'a> {
                 let speed = speed(wire, spent, opt.progress.bits);
                 let at = start + wire;
                 let end = whole.map(|n| format!("/{n}")).unwrap_or_default();
-                let what = match error.kind() {
-                    io::ErrorKind::UnexpectedEof => format!("Connection closed at byte {at}."),
-                    _ => format!("Read error at byte {at}{end} ({}).", reason(&error)),
+                // The end can come in the line between two chunks as well.
+                let cut = error.kind() == io::ErrorKind::UnexpectedEof || bu_http::Cut::is(&error);
+                let what = match cut {
+                    true => format!("Connection closed at byte {at}."),
+                    false => format!("Read error at byte {at}{end} ({}).", reason(&error)),
                 };
                 opt.say(format_args!("{} ({speed}) - {what} ", clock()));
-                if error.kind() == io::ErrorKind::InvalidData && !packed {
+                if error.kind() == io::ErrorKind::InvalidData && !cut && !packed {
                     opt.say(format_args!("Giving up.\n\n"));
                     return Err(told(7));
                 }

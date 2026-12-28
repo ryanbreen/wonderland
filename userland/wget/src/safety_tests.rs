@@ -362,6 +362,23 @@ fn a_part_is_as_long_as_the_server_said() {
     assert_eq!(place.read("f"), "0123456789");
 }
 
+/// It is a loss as any other, not a reply that breaks the protocol.
+#[test]
+fn a_connection_can_end_between_two_chunks() {
+    let turn = Cell::new(0);
+    let site = Site::new(move |_, _| {
+        turn.set(turn.get() + 1);
+        let end = if turn.get() == 3 { "0\r\n\r\n" } else { "" };
+        format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n0123\r\n{end}")
+    });
+    let place = Place::new("chunks");
+    let url = format!("http://{}/f", site.origin);
+    let dir = format!("-P{}", place.path(""));
+    assert_eq!(wget(&["-qt1", &dir, &url]), 4);
+    assert_eq!(wget(&["-qt2", "--waitretry=0", "-O", &place.path("g"), &url]), 0);
+    assert_eq!(place.read("g"), "0123");
+}
+
 /// An FTP server, which has every file that a client asks for. What the client
 /// said comes when it is gone. `lost` comes whole, but the server calls it a
 /// failure, `short` lacks bytes that the server counted, `halves` comes in two
