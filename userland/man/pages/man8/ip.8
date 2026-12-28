@@ -50,13 +50,16 @@ Print a short row for each address or link.
 Print each record on one line, with a backslash where a line would end.
 .TP
 .BR \-j ", " \-json
-Print JSON. It takes precedence over colour.
+Print JSON. It takes precedence over color.
 .TP
 .BR \-p ", " \-pretty
 Indent the JSON.
 .TP
 .BR \-c [=WHEN] ", " \-color [=WHEN]
-Colour the output. WHEN is always (the default), auto, or never.
+Print names and addresses in color. WHEN is always (the default), auto, or never.
+Without this option, output has colors on a terminal, unless the variable NO_COLOR
+is set and not empty. When COLORFGBG says that the background is dark, the colors
+are bright.
 .TP
 .BR \-r ", " \-resolve
 Print the names that hosts(5) gives to addresses.

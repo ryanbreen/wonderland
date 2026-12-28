@@ -150,7 +150,14 @@ pub fn entry(
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = args.skip(1).collect();
     let argv: Vec<_> = args.iter().map(|a| a.as_encoded_bytes()).collect();
-    let mut out = bu_sys::stdout();
+    // Standard output writes each line on its own. That is right for a terminal, but a list
+    // of a thousand routes in a file or a pipe is written in a few pieces.
+    let room = if io::IsTerminal::is_terminal(&io::stdout()) {
+        0
+    } else {
+        1 << 16
+    };
+    let mut out = io::BufWriter::with_capacity(room, bu_sys::stdout());
     let short: &[&[u8]] = match cmd {
         "netstat" | "route" => &[b"-V"],
         _ => &[],
@@ -167,6 +174,8 @@ pub fn entry(
     }
     .and_then(|_| out.flush());
     if let Err(e) = result {
+        // What came before the error is shown before it.
+        let _ = out.flush();
         if let Some(r) = e.get_ref().and_then(|x| x.downcast_ref::<Refusal>()) {
             let _ = io::stderr().lock().write_all(&r.text);
             return std::process::ExitCode::from(r.status);

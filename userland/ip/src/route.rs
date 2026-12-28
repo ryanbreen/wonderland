@@ -106,10 +106,20 @@ pub fn kind_name(kind: u8, numeric: bool) -> String {
 /// The number of a type. The words in SHORT may be cut short, in this order.
 pub fn kind_number(word: &[u8]) -> Option<u8> {
     const SHORT: [&str; 8] = [
-        "broadcast", "anycast", "multicast", "prohibit", "unreachable", "blackhole", "unicast",
+        "broadcast",
+        "anycast",
+        "multicast",
+        "prohibit",
+        "unreachable",
+        "blackhole",
+        "unicast",
         "xresolve",
     ];
-    let word = if word == b"brd" { b"broadcast" } else { whole(word, &SHORT) };
+    let word = if word == b"brd" {
+        b"broadcast"
+    } else {
+        whole(word, &SHORT)
+    };
     let i = TYPES.iter().position(|t| t.as_bytes() == word);
     i.filter(|&i| i > 0).map(|i| i as u8)
 }
@@ -1365,7 +1375,11 @@ impl<'a> Change<'a> {
         self.family = ip.route_family();
         while let Some(key) = words.next() {
             let family = self.family;
-            let key = if key == b"rtt" { key } else { whole(key, &ADDING) };
+            let key = if key == b"rtt" {
+                key
+            } else {
+                whole(key, &ADDING)
+            };
             if let Some(&(attr, name, _, unit)) =
                 METRIC_NAMES.iter().find(|m| m.1.as_bytes() == key)
             {

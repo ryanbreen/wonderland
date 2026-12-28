@@ -246,7 +246,7 @@ impl Ip<'_> {
         }
         for m in self.counted(device, 1 << (FAMILIES - 1))? {
             let attrs = Attrs::parse(m.body.get(HEADER..).ok_or_else(invalid)?)?;
-            let mut counts = self.out.row();
+            let mut counts = self.out.both();
             mpls(self, &mut counts, attrs.get(FAMILIES).unwrap_or_default())?;
             let Some((_, Json::Object(fields))) = counts.json.pop() else {
                 continue;

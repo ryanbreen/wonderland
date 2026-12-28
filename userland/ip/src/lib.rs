@@ -39,7 +39,7 @@ use args::*;
 use bu_netcfg::kernel::{Message, Netlink, Request, DUMP};
 use bu_netcfg::{entry, refuse, Args, Net, Refusal, Result};
 use names::{Names, Set};
-use out::{Json, Paint, Printer};
+use out::{Color, Json, Paint, Printer};
 use std::collections::BTreeMap;
 use std::io::{self, IsTerminal, Read, Write};
 
@@ -100,7 +100,8 @@ struct Options {
     json: bool,
     pretty: bool,
     oneline: bool,
-    color: bool,
+    /// Whether to print colors. Without the option, a terminal has them.
+    color: Option<bool>,
     human: bool,
     iec: bool,
     numeric: bool,
@@ -143,9 +144,9 @@ impl Options {
                 .map(|i| &option[i + 1..])
             {
                 self.color = match when {
-                    b"always" => true,
-                    b"never" => false,
-                    b"auto" => io::stdout().is_terminal(),
+                    b"always" => Some(true),
+                    b"never" => Some(false),
+                    b"auto" => Some(io::stdout().is_terminal()),
                     _ => return Err(unknown()),
                 };
                 continue;
@@ -180,7 +181,7 @@ impl Options {
                 _ if is("json", 1) => self.json = true,
                 _ if is("pretty", 1) => self.pretty = true,
                 _ if is("oneline", 1) => self.oneline = true,
-                _ if is("color", 1) => self.color = true,
+                _ if is("color", 1) => self.color = Some(true),
                 _ if is("resolve", 1) => self.resolve = true,
                 _ if is("echo", 3) => self.echo = true,
                 _ if is("timestamp", 1) => self.time = Some(false),
@@ -212,6 +213,11 @@ impl Options {
         }
         Ok(())
     }
+}
+
+/// Whether output has colors when no option says so: on a terminal, unless NO_COLOR is there.
+fn colored() -> bool {
+    std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()) && io::stdout().is_terminal()
 }
 
 /// One command in progress.
@@ -298,7 +304,10 @@ fn command(
             json: opt.json,
             pretty: opt.pretty,
             oneline: opt.oneline,
-            color: opt.color,
+            color: match opt.color.unwrap_or_else(colored) {
+                true => Color::of_terminal(),
+                false => Color::None,
+            },
             ..Printer::default()
         },
         names: Names {

@@ -122,23 +122,61 @@ pub enum Paint {
     Inet = 35,
     Name = 36,
 }
+/// What colors names and addresses have.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Color {
+    #[default]
+    None,
+    /// For a light background, or one that is not known.
+    Plain,
+    /// For a dark background.
+    Bright,
+}
+impl Color {
+    /// ip(8), option -color: the background is the last number of COLORFGBG.
+    pub fn of_terminal() -> Self {
+        let colors = std::env::var("COLORFGBG").unwrap_or_default();
+        match colors.rsplit_once(';') {
+            Some((_, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "8")) => Self::Bright,
+            _ => Self::Plain,
+        }
+    }
+}
+/// The half of a row that is printed. The other one stays empty.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Half {
+    #[default]
+    Both,
+    Text,
+    Json,
+}
 #[derive(Default)]
 pub struct Row {
     pub text: Vec<u8>,
     pub json: Fields,
-    pub color: bool,
+    pub color: Color,
+    half: Half,
 }
 impl Row {
     pub fn put(&mut self, key: &'static str, value: impl Into<Json>) {
-        self.json.push((key, value.into()))
+        if self.half != Half::Text {
+            self.json.push((key, value.into()))
+        }
     }
     pub fn text(&mut self, text: impl AsRef<[u8]>) {
-        self.text.extend(text.as_ref())
+        if self.half != Half::Json {
+            self.text.extend_from_slice(text.as_ref())
+        }
     }
     pub fn paint(&mut self, paint: Option<Paint>, text: impl AsRef<[u8]>) {
-        match paint.filter(|_| self.color) {
+        match paint.filter(|_| self.color != Color::None) {
             Some(p) => {
-                self.text(format!("\x1b[{}m", p as u8));
+                let bold = if self.color == Color::Bright {
+                    "1;"
+                } else {
+                    ""
+                };
+                self.text(format!("\x1b[{bold}{}m", p as u8));
                 self.text(text);
                 self.text("\x1b[0m")
             }
@@ -165,7 +203,7 @@ pub struct Printer {
     pub json: bool,
     pub pretty: bool,
     pub oneline: bool,
-    pub color: bool,
+    pub color: Color,
     /// What precedes the next row, as ip monitor's times and labels do.
     pub lead: Vec<u8>,
     pub rows: Vec<Json>,
@@ -173,7 +211,14 @@ pub struct Printer {
 impl Printer {
     pub fn row(&self) -> Row {
         Row {
-            color: self.color && !self.json,
+            half: if self.json { Half::Json } else { Half::Text },
+            ..self.both()
+        }
+    }
+    /// A row for a caller that reads the fields again and prints either.
+    pub fn both(&self) -> Row {
+        Row {
+            color: if self.json { Color::None } else { self.color },
             ..Row::default()
         }
     }

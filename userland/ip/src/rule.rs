@@ -285,9 +285,8 @@ impl<'a> Spec<'a> {
                     let word = words.value()?;
                     bu_sys::eprintln!("Warning: route NAT is deprecated");
                     // The kernel ignores the address.
-                    Prefix::address(word, INET).map_err(|_| {
-                        say(&[b"Error: an IP address", EXPECTED, word, b"\""], 1)
-                    })?;
+                    Prefix::address(word, INET)
+                        .map_err(|_| say(&[b"Error: an IP address", EXPECTED, word, b"\""], 1))?;
                     self.nat |= self.action.is_none();
                     self.action = Some(NAT)
                 }

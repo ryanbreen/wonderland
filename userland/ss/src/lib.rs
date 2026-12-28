@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use table::{Column, Printer, Row, COLUMNS};
+use table::{Column, Printer, Rows, COLUMNS};
 
 const HELP: &str = "Usage: ss [OPTION]... [state STATE]... [exclude STATE]... [EXPRESSION]
 Show sockets: the connected ones unless an option or a filter says otherwise.
@@ -458,13 +458,25 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
         options: has("inet-sockopt"),
         oneline: has("oneline"),
     };
-    let mut printer = Printer::new(shown, !has("no-header"));
+    let mut printer = Printer::new(shown, !has("no-header"), room());
     if events {
         return watch(&mut show, &wanted, &filter, &mut printer, w);
     }
-    let rows: Vec<Row> = list.iter().map(|s| show.row(s)).collect();
+    let mut rows = Rows::default();
+    for s in &list {
+        show.row(s, &mut rows)
+    }
     printer.print(&rows, w)?;
     failure.map_or(Ok(()), Err)
+}
+/// The width that the table fills: the terminal's, or else that of COLUMNS.
+fn room() -> Option<usize> {
+    let out = std::io::stdout();
+    let columns = || std::env::var("COLUMNS").ok()?.parse().ok();
+    bu_sys::terminal_columns(std::os::fd::AsFd::as_fd(&out))
+        .map(usize::from)
+        .or_else(columns)
+        .filter(|&n| n > 0)
 }
 /// Show each socket that closes, until something ends this command.
 fn watch(
@@ -488,7 +500,7 @@ fn watch(
             }
             Err(e) => return Err(e),
         };
-        let mut rows = vec![];
+        let mut rows = Rows::default();
         let mut named = false;
         for m in messages.iter().filter(|m| m.kind == sock::BY_FAMILY) {
             let Some(s) = sock::closed(&m.body)? else {
@@ -504,7 +516,7 @@ fn watch(
                     show.interfaces = sock::interfaces(show.net)?;
                     named = true
                 }
-                rows.push(show.row(&s))
+                show.row(&s, &mut rows)
             }
         }
         if !rows.is_empty() {
@@ -540,34 +552,46 @@ fn raw(
 }
 
 /// The services(5) file.
-pub(crate) struct Services(Vec<u8>);
+pub(crate) struct Services {
+    data: Vec<u8>,
+    /// The first name of each port, for each kind of row that was asked for.
+    names: HashMap<&'static str, HashMap<u16, Vec<u8>>>,
+}
 pub(crate) fn services(net: &Net) -> Services {
-    Services(optional(net.root.join("etc/services")).unwrap_or_default())
+    Services {
+        data: optional(net.root.join("etc/services")).unwrap_or_default(),
+        names: HashMap::new(),
+    }
 }
 impl Services {
     /// The rows that end in a word such as "/tcp", or in anything.
-    fn rows<'a>(&'a self, protocol: &'a str) -> impl Iterator<Item = (u16, Vec<&'a [u8]>)> {
-        lines(&self.0).filter_map(move |line| {
+    fn rows<'a>(
+        data: &'a [u8],
+        protocol: &'a str,
+    ) -> impl Iterator<Item = (u16, impl Iterator<Item = &'a [u8]>)> {
+        lines(data).filter_map(move |line| {
             let mut f = bu_inet::fields(line);
             let name = f.next()?;
             let port = f.next()?.strip_suffix(protocol.as_bytes())?;
             let port = port.split(|&b| b == b'/').next()?;
-            Some((
-                bu_netcfg::num(port).ok()?,
-                std::iter::once(name).chain(f).collect(),
-            ))
+            Some((bu_netcfg::num(port).ok()?, std::iter::once(name).chain(f)))
         })
     }
     pub(crate) fn port(&self, name: &[u8], protocol: &str) -> Option<u32> {
         let protocol = format!("/{protocol}");
-        let mut rows = self.rows(&protocol);
-        rows.find(|(_, names)| names.contains(&name))
-            .map(|(port, _)| port.into())
+        let mut rows = Self::rows(&self.data, &protocol);
+        rows.find_map(|(port, mut names)| names.any(|n| n == name).then_some(port.into()))
     }
-    fn name(&self, port: u16, protocol: &str) -> Option<Vec<u8>> {
-        self.rows(protocol)
-            .find(|(p, _)| *p == port)
-            .map(|(_, names)| names[0].into())
+    fn name(&mut self, port: u16, protocol: &'static str) -> Option<&[u8]> {
+        let names = self.names.entry(protocol).or_insert_with(|| {
+            let mut names = HashMap::new();
+            for (port, mut list) in Self::rows(&self.data, protocol) {
+                let name = || list.next().unwrap_or_default().to_vec();
+                names.entry(port).or_insert_with(name);
+            }
+            names
+        });
+        names.get(&port).map(|n| &n[..])
     }
 }
 
@@ -678,30 +702,34 @@ struct Show<'a> {
     oneline: bool,
 }
 impl Show<'_> {
-    fn row(&mut self, s: &Socket) -> Row {
-        let mut row = Row::default();
-        row[Column::Kind as usize] = s.name().into();
+    /// Add one socket's row.
+    fn row(&mut self, s: &Socket, row: &mut Rows) {
         let state = STATES.get(s.state as usize).unwrap_or(&STATES[0]);
-        row[Column::State as usize] = (*state).into();
-        if let Some(state) = s.association {
+        match s.association {
             // It hangs from the socket in the row above.
-            let state = detail::association(state.into());
-            row[Column::Kind as usize].clear();
-            row[Column::State as usize] = format!("`- {state}").into()
+            Some(state) => {
+                row.end();
+                row.put(format!("`- {}", detail::association(state.into())))
+            }
+            None => {
+                row.put(s.name());
+                row.put(state)
+            }
         }
-        row[Column::Received as usize] = format!("{:<6}", s.received as i32).into();
-        row[Column::Sent as usize] = format!("{:<6}", s.sent as i32).into();
-        let (local, port) = self.end(s, &s.local);
-        row[Column::Local as usize] = local;
-        row[Column::LocalPort as usize] = port;
-        let (peer, port) = self.end(s, &s.peer);
-        row[Column::Peer as usize] = peer;
-        row[Column::PeerPort as usize] = port;
+        for n in [s.received, s.sent] {
+            let _ = write!(row.text, "{:<6}", n as i32);
+            row.end()
+        }
+        self.end(s, &s.local, row);
+        self.end(s, &s.peer, row);
         if let Some(list) = self.owners.get(&s.inode).filter(|_| s.inode != 0) {
-            row[Column::Process as usize] = [b" users:(", &list[..], b")"].concat()
+            row.text.extend(b" users:(");
+            row.text.extend(list);
+            row.text.push(b')')
         }
-        row[Column::More as usize] = self.more(s);
-        row
+        row.end();
+        let more = self.more(s);
+        row.put(more)
     }
     fn interface(&self, index: u32) -> Vec<u8> {
         let found = self.interfaces.iter().find(|i| i.0 == index);
@@ -716,8 +744,8 @@ impl Show<'_> {
             |n| String::from_utf8_lossy(&n).into(),
         )
     }
-    /// An address, and a port with the mark that sets it apart.
-    fn end(&self, s: &Socket, end: &End) -> (Vec<u8>, Vec<u8>) {
+    /// Two cells: an address, and a port with the mark that sets it apart.
+    fn end(&mut self, s: &Socket, end: &End, row: &mut Rows) {
         match end {
             End::Inet(ip, port) => {
                 let name = Some(*ip)
@@ -726,74 +754,78 @@ impl Show<'_> {
                 // The kernel does not say of a socket that has closed, and a raw one
                 // cannot be for IPv6 alone.
                 let either = s.only6 == Some(0) || s.gone || s.kind == Kind::Raw;
-                let mut address = match (ip, name) {
-                    (_, Some(name)) => name,
+                let _ = match (ip, name) {
+                    (_, Some(name)) => row.text.write_all(&name),
                     // This one takes connections over either IP version.
-                    _ if ip.is_ipv6() && ip.is_unspecified() && either => b"*".into(),
-                    _ if ip.is_ipv6() => format!("[{}]", bu_inet::presentation(*ip)).into(),
-                    _ => ip.to_string().into(),
+                    _ if ip.is_ipv6() && ip.is_unspecified() && either => row.text.write_all(b"*"),
+                    _ if ip.is_ipv6() => write!(row.text, "[{}]", bu_inet::presentation(*ip)),
+                    _ => write!(row.text, "{ip}"),
                 };
                 if s.interface != 0 && std::ptr::eq(end, &s.local) {
-                    address.push(b'%');
-                    address.extend(self.interface(s.interface))
+                    row.text.push(b'%');
+                    row.text.extend(self.interface(s.interface))
                 }
-                (address, [b":", &self.port(s.kind, *port)[..]].concat())
+                row.end();
+                self.port(s.kind, *port, row)
             }
             End::Unix(name, inode) => {
-                let name = if name.is_empty() {
-                    b"*".to_vec()
-                } else {
-                    name.clone()
-                };
+                let name: &[u8] = if name.is_empty() { b"*" } else { name };
                 let shown: Vec<u8> = name
                     .iter()
                     .map(|&b| if b == 0 { b'@' } else { b })
                     .collect();
-                (printable(&shown), format!(" {inode}").into())
+                row.put(printable(&shown));
+                let _ = write!(row.text, " {inode}");
+                row.end()
             }
             End::Vsock(context, port) => {
                 let any = |n: u32| match n {
                     u32::MAX => "*".into(),
                     n => n.to_string(),
                 };
-                (any(*context).into(), format!(":{}", any(*port)).into())
+                row.put(any(*context));
+                row.put(format!(":{}", any(*port)))
             }
             End::Packet(protocol, index) => {
                 let known = ETHERNET.iter().find(|p| p.0 == *protocol);
-                let name = match known.filter(|p| !self.numeric || p.0 == 3) {
-                    Some(p) => p.1.into(),
-                    None => format!("[{protocol}]").into(),
+                match known.filter(|p| !self.numeric || p.0 == 3) {
+                    Some(p) => row.put(p.1),
+                    None => row.put(format!("[{protocol}]")),
                 };
-                let port = if *index == 0 {
-                    b"*".into()
+                row.text.push(b':');
+                if *index == 0 {
+                    row.put("*")
                 } else {
-                    self.interface(*index)
-                };
-                (name, [b":", &port[..]].concat())
+                    row.put(self.interface(*index))
+                }
             }
             End::Netlink(protocol, port) => {
                 let known = NETLINK
                     .iter()
                     .find(|p| p.0 == *protocol)
                     .filter(|_| !self.numeric);
-                let name = known.map_or_else(|| protocol.to_string(), |p| p.1.into());
+                row.put(known.map_or_else(|| protocol.to_string(), |p| p.1.into()));
                 let comm = bu_proc::Proc::new(&self.net.root)
                     .stat(*port)
                     .map(|s| printable(&s.comm));
-                let port = match comm {
-                    _ if self.numeric => port.to_string().into(),
-                    _ if *port == 0 => b"kernel".into(),
-                    Ok(name) => [&name[..], format!("/{port}").as_bytes()].concat(),
-                    Err(_) => port.to_string().into(),
-                };
-                (name.into(), [b":", &port[..]].concat())
+                row.text.push(b':');
+                match comm {
+                    _ if self.numeric => row.put(port.to_string()),
+                    _ if *port == 0 => row.put("kernel"),
+                    Ok(name) => row.put([&name[..], format!("/{port}").as_bytes()].concat()),
+                    Err(_) => row.put(port.to_string()),
+                }
             }
-            End::None => (vec![], b"*".into()),
+            End::None => {
+                row.end();
+                row.put("*")
+            }
         }
     }
-    fn port(&self, kind: Kind, port: u16) -> Vec<u8> {
+    fn port(&mut self, kind: Kind, port: u16, row: &mut Rows) {
+        row.text.push(b':');
         if port == 0 {
-            return b"*".into();
+            return row.put("*");
         }
         let name = match kind {
             _ if self.numeric => None,
@@ -812,12 +844,19 @@ impl Show<'_> {
                 let known = lines(&self.protocols).find_map(|line| {
                     let mut f = bu_inet::fields(line);
                     let name = f.next()?;
-                    (f.next()? == number.as_bytes()).then(|| name.into())
+                    (f.next()? == number.as_bytes()).then_some(name)
                 });
-                known.or_else(|| Some(format!("ipproto-{number}").into()))
+                return match known {
+                    Some(name) => row.put(name),
+                    None => row.put(format!("ipproto-{number}")),
+                };
             }
         };
-        name.unwrap_or_else(|| port.to_string().into())
+        if let Some(name) = name {
+            return row.put(name);
+        }
+        let _ = write!(row.text, "{port}");
+        row.end()
     }
     fn group(&mut self, id: u64) -> String {
         let net = &mut *self.net;

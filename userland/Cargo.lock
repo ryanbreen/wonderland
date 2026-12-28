@@ -4977,6 +4977,7 @@ dependencies = [
  "bu-inet",
  "bu-netcfg",
  "bu-opt",
+ "bu-sys",
  "libbreenix",
 ]
 
