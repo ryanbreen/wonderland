@@ -2,9 +2,7 @@
 //! comes out as the same events, and answers go in the same way, so that a web server has one
 //! path for the requests of both. Here QUIC has the streams and their limits, and the bytes of
 //! a body stay with it until somebody wants them.
-use crate::{
-    code, control::Control, frame, frames::Frames, frames::Piece, qpack, Fault, DATA, HEADERS,
-};
+use crate::{code, control::Control, frame, frames::Frames, frames::Piece, Fault, DATA, HEADERS};
 pub use bu_http::h2::server::{Event, Failure, Limits};
 use bu_quic::{Connection, Read as Part};
 use std::{
@@ -408,8 +406,9 @@ impl Server {
             return 0;
         }
         let mut out = Vec::new();
-        if !self.is_plain {
-            frame(&mut out, HEADERS, &qpack::encode(fields));
+        if let Some(control) = &mut self.control {
+            let block = control.encode(&mut self.connection, fields);
+            frame(&mut out, HEADERS, &block);
             self.connection.write(id.into(), &out);
         }
         if is_last {

@@ -18,6 +18,9 @@ pub(crate) struct Peer {
 pub(crate) struct Control {
     is_server: bool,
     pub qpack: qpack::Decoder,
+    /// A server's table for its answers, and the stream that builds it.
+    pub encoder: qpack::Encoder,
+    table: Option<u64>,
     /// This side's streams for its settings, and for what the decoder has to say.
     pub own: u64,
     answers: u64,
@@ -49,6 +52,8 @@ impl Control {
         Ok(Self {
             is_server,
             qpack: qpack::Decoder::new(qpack::CAPACITY),
+            encoder: qpack::Encoder::default(),
+            table: None,
             own: open(&start)?,
             answers: open(&[DECODER as u8])?,
             peers: Vec::new(),
@@ -63,6 +68,19 @@ impl Control {
         if !answer.is_empty() {
             connection.write(self.answers, &answer);
         }
+    }
+    /// The block for the fields of an answer.
+    pub fn encode<'a>(
+        &mut self,
+        connection: &mut Connection,
+        fields: impl IntoIterator<Item = (&'a [u8], &'a [u8])>,
+    ) -> Vec<u8> {
+        let block = self.encoder.encode(fields);
+        let instructions = self.encoder.instructions();
+        if let Some(id) = self.table.filter(|_| !instructions.is_empty()) {
+            connection.write(id, &instructions);
+        }
+        block
     }
     /// Say that this side takes no requests from this one on.
     pub fn leave(&mut self, connection: &mut Connection, end: u64) {
@@ -111,13 +129,18 @@ impl Control {
             }
         }
         match peer.kind {
-            Some(CONTROL) => self.control(peer)?,
+            Some(CONTROL) => self.control(connection, peer)?,
             Some(ENCODER) => {
                 self.qpack.instructions(peer.input.rest())?;
                 peer.input.at = peer.input.bytes.len();
             }
-            // This side's encoder has no table that the other one could answer to.
-            Some(_) => peer.input.at = peer.input.bytes.len(),
+            Some(_) => {
+                // A client's encoder has no table that the other side could answer to.
+                if self.is_server {
+                    self.encoder.answers(peer.input.rest())?;
+                }
+                peer.input.at = peer.input.bytes.len();
+            }
             None => {}
         }
         let over = matches!(part, Part::End | Part::Reset(_));
@@ -126,7 +149,7 @@ impl Control {
         ensure(!critical, code::CLOSED_CRITICAL, reason)?;
         Ok(!over)
     }
-    pub fn control(&mut self, peer: &mut Peer) -> Result<(), Fault> {
+    pub fn control(&mut self, connection: &mut Connection, peer: &mut Peer) -> Result<(), Fault> {
         // No frame that counts here comes near this size.
         const MOST: u64 = 16384;
         loop {
@@ -168,8 +191,15 @@ impl Control {
             };
             if kind == SETTINGS {
                 ensure(first, code::FRAME_UNEXPECTED, "settings that change")?;
-                check(payload)?;
+                let table = check(payload)?;
                 self.settled = true;
+                if self.is_server && self.encoder.allow(table) {
+                    // Without a stream for it, no entry gets there, and no block names any.
+                    self.table = connection.open_stream(false);
+                    if let Some(id) = self.table {
+                        connection.write(id, &[ENCODER as u8]);
+                    }
+                }
             } else {
                 let mut input = Input(payload);
                 let last = input.number().filter(|_| input.is_empty());
@@ -183,21 +213,25 @@ impl Control {
         }
     }
 }
-/// The settings of the other side. None of them changes what this side does, whose encoder has
-/// no table.
-fn check(payload: &[u8]) -> Result<(), Fault> {
+/// Look at the settings of the other side. The only one that changes what this side does is how
+/// large a table it has for QPACK, which is the result.
+fn check(payload: &[u8]) -> Result<u64, Fault> {
+    let mut table = 0;
     let bad = Fault::Protocol(code::SETTINGS, "invalid settings");
     let mut input = Input(payload);
     let mut seen = Vec::new();
     while !input.is_empty() {
-        let (Some(id), Some(_)) = (input.number(), input.number()) else {
+        let (Some(id), Some(value)) = (input.number(), input.number()) else {
             return Err(Fault::Protocol(code::FRAME, "invalid settings"));
         };
         // Section 7.2.4.1: these belong to HTTP/2.
         if matches!(id, 0 | 2..=5) || seen.contains(&id) || seen.len() == 64 {
             return Err(bad);
         }
+        if id == 1 {
+            table = value;
+        }
         seen.push(id);
     }
-    Ok(())
+    Ok(table)
 }

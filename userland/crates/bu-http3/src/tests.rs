@@ -659,7 +659,11 @@ fn damaged_control_streams() {
         };
         for part in bytes.chunks(9) {
             peer.input.room().extend(part);
-            if mux.control.control(&mut peer).is_err() {
+            if mux
+                .control
+                .control(&mut mux.end.connection, &mut peer)
+                .is_err()
+            {
                 return;
             }
         }

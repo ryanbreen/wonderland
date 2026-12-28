@@ -44,6 +44,7 @@ pub mod code {
     pub const VERSION_FALLBACK: u64 = 0x110;
     pub const QPACK_DECOMPRESSION: u64 = 0x200;
     pub const QPACK_ENCODER: u64 = 0x201;
+    pub const QPACK_DECODER: u64 = 0x202;
 }
 /// The kinds of frames of section 7.2, and of streams of section 6.2.
 const DATA: u64 = 0;
