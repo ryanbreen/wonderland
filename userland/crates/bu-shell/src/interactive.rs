@@ -455,7 +455,7 @@ impl Shell {
         let notify = asked.command && self.notifies();
         let own_end = asked.delimiter != Some(b'\n');
         let mut typed = false;
-        if notify {
+        if self.interactive {
             self.traps.watch_children();
         }
         loop {
@@ -703,8 +703,16 @@ impl Shell {
                 traps.interrupting().is_some()
             }
         };
+        let seen = self.traps.arrivals();
         if self.traps.key_signaled() {
             self.follow_signal(drawing.editor, None)?;
+        }
+        let news = self.collect(notify);
+        if !news.is_empty() {
+            drawing.finish();
+            drawing.out.extend(news);
+            drawing.start();
+            return Ok(Waited::Again);
         }
         if interrupted(self) {
             return Ok(Waited::Signal);
@@ -742,7 +750,8 @@ impl Shell {
             }
         }
         let mut byte = [0];
-        match sys::read(0, &mut byte) {
+        let key = self.traps.wait_input(seen);
+        match key.and_then(|()| sys::read(0, &mut byte)) {
             Ok(0) => Ok(Waited::End),
             Ok(_) if self.traps.key_signaled() => {
                 self.follow_signal(drawing.editor, Some(byte[0]))?;
@@ -756,15 +765,7 @@ impl Shell {
             // that is typed ahead can be for a command. Both are Enter.
             Ok(_) if byte[0] == b'\n' && !self.bash && !pastes => Ok(Waited::Key(b'\r')),
             Ok(_) => Ok(Waited::Key(byte[0])),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                let news = if notify { self.news() } else { Bytes::new() };
-                if !news.is_empty() {
-                    drawing.finish();
-                    drawing.out.extend(news);
-                    drawing.start();
-                }
-                Ok(Waited::Again)
-            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(Waited::Again),
             Err(error) => Err(error),
         }
     }

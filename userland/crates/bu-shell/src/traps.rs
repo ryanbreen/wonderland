@@ -16,7 +16,7 @@ use bu_sys::{
         SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIGWINCH, SIG_IGN,
     },
 };
-use std::{borrow::Cow, collections::BTreeMap, ops::RangeInclusive};
+use std::{borrow::Cow, collections::BTreeMap, io, ops::RangeInclusive, os::fd::AsFd};
 
 /// The condition `EXIT` in the place of a signal number.
 pub const EXIT: i32 = 0;
@@ -93,6 +93,8 @@ pub struct Traps {
     /// While the editor reads a line, how often each signal of a key had been
     /// caught when it last looked.
     keys: Option<[u32; 3]>,
+    /// How often SIGCHLD had been caught when the shell last looked at its jobs.
+    ends: u32,
     /// How often SIGTSTP had been caught when nobody waited for a job to have it.
     stops: u32,
     /// Whether another program is about to take the place of the shell.
@@ -213,6 +215,7 @@ impl Default for Traps {
             children: false,
             window: false,
             keys: None,
+            ends: 0,
             stops: 0,
             leaving: false,
             numbers: Vec::new(),
@@ -419,6 +422,38 @@ impl Traps {
             self.children = true;
             self.apply(SIGCHLD);
         }
+    }
+
+    /// The shell looks at its jobs now.
+    pub fn see_children(&mut self) {
+        self.ends = caught(SIGCHLD);
+    }
+
+    /// Whether a child ended, stopped, or went on since then.
+    pub fn child_changed(&self) -> bool {
+        self.children && caught(SIGCHLD) != self.ends
+    }
+
+    /// How many signals came to a handler, to compare with a later number.
+    pub fn arrivals(&self) -> u32 {
+        let numbers = self.numbers.iter().map(|&number| caught(number));
+        numbers.fold(0, u32::wrapping_add)
+    }
+
+    /// Wait for a key. A signal ends the wait, also one that came since `seen` of `arrivals`
+    /// and that nobody would look at before the next key. Other errors are for the read.
+    pub fn wait_input(&self, seen: u32) -> io::Result<()> {
+        let old = self.set.block()?;
+        let result = if self.arrivals() == seen {
+            old.wait_input(io::stdin().as_fd())
+        } else {
+            Err(io::ErrorKind::Interrupted.into())
+        };
+        old.restore()?;
+        result.or_else(|error| match error.kind() {
+            io::ErrorKind::Interrupted => Err(error),
+            _ => Ok(()),
+        })
     }
 
     /// Let a new size of the screen interrupt a wait for a key from now on.

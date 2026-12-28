@@ -45,6 +45,8 @@ pub(crate) mod number {
     pub const EXECVEAT: usize = 322;
     pub const EPOLL_PWAIT: usize = 281;
     pub const EPOLL_CREATE1: usize = 291;
+    #[cfg(target_os = "breenix")]
+    pub const PPOLL: usize = 271;
     pub const COPY_FILE_RANGE: usize = 326;
     #[cfg(target_os = "linux")]
     pub const PWRITEV2: usize = 328;
@@ -60,6 +62,8 @@ pub(crate) mod number {
     pub const EPOLL_CTL: usize = 21;
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     pub const EPOLL_PWAIT: usize = 22;
+    #[cfg(target_os = "breenix")]
+    pub const PPOLL: usize = 73;
     pub const IOCTL: usize = 29;
     pub const FSTATFS: usize = 44;
     #[cfg(any(target_os = "linux", target_os = "breenix"))]

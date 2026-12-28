@@ -4,6 +4,7 @@ use crate::os::posix::checked;
 use crate::signal::{sigmask, Sigaction};
 use crate::Handler;
 use std::io;
+use std::os::fd::{AsRawFd, BorrowedFd};
 use std::{ptr, time::Duration};
 
 // sigsetops(3) and sigaction(2), Linux LP64. notifications tests the
@@ -214,6 +215,33 @@ pub(crate) fn suspend(bits: u64) -> io::Result<()> {
     let set = Set::from_bits(bits)?;
     // SAFETY: sigsuspend(2) only reads the initialized set, which outlives the wait.
     checked(unsafe { sigsuspend(&set) })
+}
+
+/// `SignalSet::wait_input`, by ppoll(2).
+pub(crate) fn wait_input(input: BorrowedFd<'_>, bits: u64) -> io::Result<()> {
+    #[repr(C)]
+    struct PollFd {
+        fd: i32,
+        events: i16,
+        revents: i16,
+    }
+    // nfds_t.
+    #[cfg(target_os = "linux")]
+    type Count = u64;
+    #[cfg(target_os = "freebsd")]
+    type Count = u32;
+    extern "C" {
+        fn ppoll(fds: *mut PollFd, count: Count, time: *const Time, mask: *const Set) -> i32;
+    }
+    let mut record = PollFd {
+        fd: input.as_raw_fd(),
+        events: super::POLLIN,
+        revents: 0,
+    };
+    let set = Set::from_bits(bits)?;
+    // SAFETY: ppoll(2) reads and updates the one live record, and reads the initialized set. No
+    // time is a wait without end.
+    checked(unsafe { ppoll(&mut record, 1, ptr::null(), &set) })
 }
 
 pub fn wait_signal(bits: u64, remaining: Option<Duration>) -> io::Result<Option<i32>> {

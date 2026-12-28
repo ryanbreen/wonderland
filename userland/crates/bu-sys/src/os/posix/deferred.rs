@@ -138,6 +138,9 @@ pub mod signal {
         pub fn suspend_without(self, excluded: Self) -> io::Result<()> {
             crate::os::abi::signals::suspend(self.0 & !excluded.0)
         }
+        pub fn wait_input(self, input: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
+            crate::os::abi::signals::wait_input(input, self.0)
+        }
     }
     #[derive(Clone, Copy, Debug, Default)]
     pub struct Sigaction {

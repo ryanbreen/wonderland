@@ -1424,11 +1424,12 @@ impl Shell {
     /// Read a line that the terminal edits, if there is one.
     pub fn read_plain(&mut self, first: bool) -> io::Result<Option<Bytes>> {
         let notify = first && self.notifies();
-        if notify {
+        if self.interactive {
             self.traps.watch_children();
         }
         let mut prompts = self.interactive;
         loop {
+            let seen = self.traps.arrivals();
             if prompts {
                 if first && !self.bash {
                     self.notify();
@@ -1436,8 +1437,16 @@ impl Shell {
                 let prompt = self.plain_prompt(first);
                 self.error_text(&prompt);
             }
-            let line = read_until(b'\n', || notify || self.traps.interrupting().is_some());
-            match line {
+            let line = if !self.interactive {
+                Ok(())
+            } else if self.traps.child_changed() {
+                Err(io::ErrorKind::Interrupted.into())
+            } else {
+                self.traps.wait_input(seen)
+            };
+            // The rest of a line that the terminal has edited is there, too.
+            let stops = || notify || self.traps.interrupting().is_some();
+            match line.and_then(|()| read_until(b'\n', stops)) {
                 Ok((line, _)) => {
                     // Ctrl-Z before the end of the line was not for its jobs.
                     self.traps.take_stop();
@@ -1447,7 +1456,7 @@ impl Shell {
                 Err(error) => return Err(error),
             }
             self.attend()?;
-            let news = if notify { self.news() } else { Bytes::new() };
+            let news = self.collect(notify);
             prompts = !news.is_empty();
             if prompts {
                 self.error_text(&[b"\n", &news[..]].concat());

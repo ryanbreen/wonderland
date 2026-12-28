@@ -135,9 +135,7 @@ impl Shell {
         let bytewise = self.charset() == Charset::Bytes;
         self.editing.line.start(specials, bytewise);
         let notify = first && self.notifies();
-        if notify {
-            self.traps.watch_children();
-        }
+        self.traps.watch_children();
         loop {
             if first {
                 self.notify();
@@ -230,21 +228,22 @@ impl Shell {
                     continue;
                 }
             }
+            let seen = self.traps.arrivals();
             if self.traps.interrupting().is_some() {
                 return Ok(End::Signal);
             }
+            let news = self.collect(notify);
+            if !news.is_empty() {
+                display.finish(out);
+                out.extend(news);
+                return Ok(End::Moved);
+            }
             let mut byte = [0];
-            match sys::read(0, &mut byte) {
+            let key = self.traps.wait_input(seen);
+            match key.and_then(|()| sys::read(0, &mut byte)) {
                 Ok(0) => return Ok(End::Input),
                 Ok(_) => editor.push(byte[0]),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                    let news = if notify { self.news() } else { Bytes::new() };
-                    if !news.is_empty() {
-                        display.finish(out);
-                        out.extend(news);
-                        return Ok(End::Moved);
-                    }
-                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }
         }

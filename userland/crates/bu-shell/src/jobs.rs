@@ -253,12 +253,13 @@ impl Shell {
             let mut news = pids.iter();
             let found = news.find_map(|&pid| Some((pid, jobs.look(pid, false, changes)?)));
             let found = found.or_else(|| self.poll_until(pids, changes));
-            if found.is_some() {
-                break found;
-            }
+            // Also of a job that ended together with what the shell waits for.
             if self.notifies() {
                 let text = self.changes();
                 self.error_text(&text);
+            }
+            if found.is_some() {
+                break found;
             }
             // Its one result is the error of an interrupted call.
             let _ = old.suspend_without(handled);
@@ -640,6 +641,7 @@ impl Shell {
 
     /// See which jobs have changed, without waiting.
     pub fn poll_jobs(&mut self) {
+        self.traps.see_children();
         self.poll_until(&[], false);
     }
 
@@ -691,6 +693,20 @@ impl Shell {
         let text = self.news();
         self.error_text(&text);
         !text.is_empty()
+    }
+
+    /// Collect the children that ended while the shell waits for a key, of which the first
+    /// process of a system also has those that others left. The news is for the user now with
+    /// `set -b`, and at the next prompt without.
+    pub fn collect(&mut self, notify: bool) -> Bytes {
+        if !self.interactive || !self.traps.child_changed() {
+            return Bytes::new();
+        }
+        if notify {
+            return self.news();
+        }
+        self.poll_jobs();
+        Bytes::new()
     }
 
     /// A session of bash hears of its jobs after each command that it waited
