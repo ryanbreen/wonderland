@@ -278,7 +278,7 @@ pub struct Connection {
 
     streams: BTreeMap<u64, Stream>,
     /// Those that may have something to send.
-    ready: BTreeSet<u64>,
+    ready: BTreeSet<(u8, u64)>,
     controls: BTreeSet<Control>,
     /// For streams that go both ways, and for those that go one way.
     opened: [u64; 2],
@@ -1055,7 +1055,8 @@ impl Connection {
             Frame::MaxStreamData(id, limit) => {
                 if let Some(stream) = self.outgoing(id)? {
                     stream.limit = stream.limit.max(limit);
-                    self.ready.insert(id);
+                    let rank = stream.rank;
+                    self.ready.insert((rank, id));
                 }
             }
             Frame::StreamBlocked(id) => {
@@ -1246,10 +1247,11 @@ impl Connection {
             Item::Ack(_) | Item::Probe(_) => {}
             Item::Crypto(part) => self.space(level).send.lose(*part),
             Item::Stream(id, part) => {
-                let stream = self.streams.get_mut(id);
-                if let Some(send) = stream.and_then(|stream| stream.send.as_mut()) {
-                    send.lose(*part);
-                    self.ready.insert(*id);
+                if let Some(stream) = self.streams.get_mut(id) {
+                    if let Some(send) = &mut stream.send {
+                        send.lose(*part);
+                        self.ready.insert((stream.rank, *id));
+                    }
                 }
             }
             Item::Control(Control::Ping) => {}
@@ -1286,7 +1288,7 @@ impl Connection {
                 continue;
             }
             if self.since.is_none_or(|since| sent.at >= since) {
-                self.congestion.lost(sent.at, now);
+                self.congestion.lost(sent.at, now, &self.trip);
             }
             sent.items.iter().for_each(|item| self.repeat(level, item));
             run = match run {

@@ -5,7 +5,7 @@ use bu_damage::{changed, Random};
 use bu_fixture::relay::{Relay, Weather};
 use bu_http::h2::Got;
 use bu_http3::{Fault, Mux};
-use bu_quic::{Connection, Endpoint, Wire};
+use bu_quic::{Connection, Endpoint, Read, Wire};
 use bu_tls::{quic::Client, Settings, Trust};
 use std::{
     cell::{Cell, RefCell},
@@ -347,6 +347,50 @@ fn requests_up_to_the_limits() {
             }
         }
     }
+}
+
+/// Large files end in the order that the client wants. A frame can say so ahead of a request, and
+/// counts more than its field.
+#[test]
+fn answers_in_order() {
+    let _turn = TURN.lock();
+    let server = Server::new("order", 1, "");
+    fs::write(server.folder.join("site/big"), text(1 << 20, 1)).unwrap();
+    let mut end = connect(server.address, &Rc::default()).unwrap();
+    // Settings, and u=0 for the stream with the number 12.
+    let control = end.connection.open_stream(false).unwrap();
+    let update = b"\0\x04\0\x80\x0f\x07\0\x04\x0cu=0";
+    end.connection.write(control, update);
+    let mut left = Vec::new();
+    for priority in ["u=5", "", "u=1", "u=6", "u=5"] {
+        let mut request = b"\0\0\xd1\xd7\x50\x08one.test\x51\x04/big".to_vec();
+        if !priority.is_empty() {
+            request.extend(b"\x27\x01priority\x03");
+            request.extend(priority.as_bytes());
+        }
+        let id = end.connection.open_stream(true).unwrap();
+        end.connection.write(id, &[1, request.len() as u8]);
+        end.connection.write(id, &request);
+        end.connection.finish(id);
+        left.push(id);
+    }
+    let (mut order, mut part) = (Vec::new(), Vec::new());
+    while !left.is_empty() {
+        end.pump(PATIENCE).unwrap();
+        left.retain(|id| loop {
+            part.clear();
+            match end.connection.read(*id, &mut part) {
+                Read::Data => (),
+                Read::Wait => return true,
+                Read::End => {
+                    order.push(*id);
+                    return false;
+                }
+                Read::Reset(code) => panic!("{id} {code}"),
+            }
+        });
+    }
+    assert_eq!(order, [12, 8, 4, 0, 16]);
 }
 
 /// Whatever comes on a stream, the worker goes on for the others.

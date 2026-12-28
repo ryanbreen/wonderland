@@ -6,9 +6,14 @@ use super::*;
 /// streams together may have twice that on their way to this side, so one whose
 /// reader is slow does not hold up the others.
 pub(super) const WINDOW: u64 = 10 << 20;
+/// The rank of a stream about which nobody said anything.
+const TURNS: u8 = 8;
 
 pub(super) struct Stream {
     pub(super) send: Option<Sender>,
+    /// Its place among those that have something to send, the lowest first. Those that go one way
+    /// have 0, as they carry little and what the others need. The others are as in `prioritize`.
+    pub(super) rank: u8,
     /// How much the other side lets this one send.
     pub(super) limit: u64,
     /// This side ended the stream early, with a code and a size.
@@ -79,6 +84,7 @@ impl Connection {
         };
         let stream = Stream {
             send: send.then(Sender::default),
+            rank: if one_way(id) == 1 { 0 } else { TURNS },
             limit,
             reset: None,
             reset_known: false,
@@ -310,9 +316,27 @@ impl Connection {
         let all = self.sent.1.saturating_sub(self.wrote);
         usize::try_from(own.unwrap_or(0).min(all)).unwrap_or(usize::MAX)
     }
-    /// How many bytes of all streams did not go out yet.
-    pub fn waiting(&self) -> usize {
-        (self.wrote - self.sent.0) as usize
+    /// Give a stream that goes both ways its place. What waits on one with a lower rank goes out
+    /// first. Of those with the same, streams with an even rank take turns, and those with an odd
+    /// one go out one after the other, as they were opened. At first they all take turns.
+    pub fn prioritize(&mut self, id: u64, rank: u8) {
+        let Some(stream) = self.streams.get_mut(&id) else {
+            return;
+        };
+        let old = std::mem::replace(&mut stream.rank, rank.max(1));
+        if self.ready.remove(&(old, id)) {
+            self.ready.insert((stream.rank, id));
+        }
+    }
+    /// Whether the other side may use a stream by now that it opens.
+    pub fn allows(&self, id: u64) -> bool {
+        id >> 2 < self.allowed[one_way(id)]
+    }
+    /// How many bytes did not go out yet of the streams with this rank or a lower one.
+    pub fn waiting(&self, rank: u8) -> usize {
+        let ready = self.ready.range(..=(rank, u64::MAX));
+        let sends = ready.filter_map(|(_, id)| self.streams.get(id)?.send.as_ref());
+        sends.map(|send| (send.top() - send.sent()) as usize).sum()
     }
     /// Whether all of a stream went out, or the stream is over.
     pub fn is_out(&self, id: u64) -> bool {
@@ -337,19 +361,23 @@ impl Connection {
     }
     /// Send bytes on a stream, whatever room there is.
     pub fn write(&mut self, id: u64, data: &[u8]) {
-        let stream = self.streams.get_mut(&id);
-        if let Some(send) = stream.and_then(|stream| stream.send.as_mut()) {
+        let Some(stream) = self.streams.get_mut(&id) else {
+            return;
+        };
+        if let Some(send) = &mut stream.send {
             send.write(data);
             self.wrote += data.len() as u64;
-            self.ready.insert(id);
+            self.ready.insert((stream.rank, id));
         }
     }
     /// Say that a stream has no more bytes.
     pub fn finish(&mut self, id: u64) {
-        let stream = self.streams.get_mut(&id);
-        if let Some(send) = stream.and_then(|stream| stream.send.as_mut()) {
+        let Some(stream) = self.streams.get_mut(&id) else {
+            return;
+        };
+        if let Some(send) = &mut stream.send {
             send.end();
-            self.ready.insert(id);
+            self.ready.insert((stream.rank, id));
         }
     }
     /// Whether the other side has all that this one sent on a stream.
@@ -372,7 +400,7 @@ impl Connection {
         if let Some(send) = stream.send.take_if(|send| !send.over()) {
             stream.reset = Some((code, send.sent()));
             self.wrote -= send.top() - send.sent();
-            self.ready.remove(&id);
+            self.ready.remove(&(stream.rank, id));
             self.controls.insert(Control::Reset(id));
         }
     }

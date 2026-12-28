@@ -1,5 +1,6 @@
-//! A connection over HTTP/2 or HTTP/3, with many requests at once. Their answers take turns, a
-//! frame of each, and none begins to fill the buffer before the client has taken what was in it.
+//! A connection over HTTP/2 or HTTP/3, with many requests at once. Their answers go in the order
+//! that the client wants, or take turns, a frame of each, and none begins to fill the buffer
+//! before the client has taken what was in it.
 use super::{
     carrier::{Carrier, PART},
     *,
@@ -11,6 +12,7 @@ use crate::{
 use bu_http::{
     fields::Field,
     h2::server::{Event, Limits, NO_ERROR, PROTOCOL_ERROR},
+    priority::{self, Priority},
 };
 
 /// How much of the body of a request may be on its way to another server.
@@ -21,8 +23,8 @@ const INTERNAL_ERROR: u32 = 2;
 pub(super) struct Session {
     carrier: Carrier,
     streams: Vec<Stream>,
-    /// Whose turn is next.
-    turn: usize,
+    /// Whose turn was the last.
+    turn: u32,
     /// When a client that does not take what goes out has to have taken some of it.
     stuck: Option<Instant>,
     /// When the rest of a head has to be here.
@@ -38,6 +40,8 @@ pub(super) struct Session {
 }
 struct Stream {
     id: u32,
+    /// Its place among the others, as in `Priority::rank`.
+    rank: u8,
     x: Box<Exchange>,
     work: Work,
     /// When a request that waits goes on, or when the client has to have made room.
@@ -159,22 +163,41 @@ impl Session {
         self.streams.iter().position(|stream| stream.id == id)
     }
 
-    /// Put a frame of each answer that can go on into the buffer, until it is full. False means
-    /// that there was none.
+    /// Put frames of the answers that can go on into the buffer, until it is full. One with a
+    /// higher rank has to wait until those before it have nothing for now. False means that there
+    /// was none.
     fn fill(&mut self) -> bool {
         let mut has_any = false;
-        // How many answers in a row had nothing to send.
-        let mut idle = 0;
-        while idle < self.streams.len() && !self.carrier.is_full() {
-            self.turn = (self.turn + 1) % self.streams.len();
-            if self.streams[self.turn].go_on(&mut self.carrier) {
-                (idle, has_any) = (0, true);
-            } else {
-                idle += 1;
+        let answers = self.streams.iter().enumerate();
+        let mut order: Vec<_> = answers
+            .filter(|(_, stream)| matches!(stream.work, Work::Answer(_)))
+            .map(|(index, stream)| {
+                // Turns go on behind the last one.
+                let had_turn = stream.rank % 2 == 0 && stream.id <= self.turn;
+                (stream.rank, had_turn, stream.id, index)
+            })
+            .collect();
+        order.sort_unstable();
+        for group in order.chunk_by(|one, other| one.0 == other.0) {
+            let rank = group[0].0;
+            // How many answers in a row had nothing to send.
+            let (mut idle, mut at) = (0, 0);
+            while idle < group.len() && !self.carrier.is_full(rank) {
+                let (.., id, index) = group[at % group.len()];
+                let has_more = self.streams[index].go_on(&mut self.carrier);
+                if has_more {
+                    (idle, has_any, self.turn) = (0, true, id);
+                } else {
+                    idle += 1;
+                }
+                // Where there are no turns, the same one goes on for as long as it can.
+                at += usize::from(!has_more || rank % 2 == 0);
             }
-            // One that failed is over, and not to be sent.
-            if matches!(self.streams[self.turn].work, Work::Failed) {
-                self.streams.remove(self.turn).end(false);
+        }
+        // One that failed is over, and not to be sent.
+        for index in (0..self.streams.len()).rev() {
+            if matches!(self.streams[index].work, Work::Failed) {
+                self.streams.remove(index).end(false);
             }
         }
         has_any
@@ -728,6 +751,12 @@ impl Connection {
                     }
                     stream.end(false);
                 }
+                Event::Priority(id, own) => {
+                    if let Some(index) = session.position(id) {
+                        session.streams[index].rank = own.rank();
+                        session.carrier.prioritize(id, own.rank());
+                    }
+                }
                 Event::Refused => {
                     let most = match session.line() {
                         Some(line) => line.server.limits.streams as usize,
@@ -822,8 +851,18 @@ impl Connection {
                 }
             },
         };
+        // A field that comes twice is one with a comma.
+        let said = fields.iter().filter(|(name, _)| name == b"priority");
+        let said: Vec<&[u8]> = said.map(|(_, value)| &value[..]).collect();
+        let rank = match said[..] {
+            [] => None,
+            _ => Priority::read(&said.join(&b","[..])),
+        }
+        .map_or(priority::SILENT, Priority::rank);
+        session.carrier.prioritize(id, rank);
         let mut stream = Stream {
             id,
+            rank,
             x,
             work: Work::Held,
             until: None,

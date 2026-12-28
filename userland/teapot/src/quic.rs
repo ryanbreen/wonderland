@@ -531,7 +531,7 @@ impl Line {
                 return false;
             }
             if !is_full {
-                return self.server.connection.waiting() == 0;
+                return self.server.connection.waiting(u8::MAX) == 0;
             }
         }
     }

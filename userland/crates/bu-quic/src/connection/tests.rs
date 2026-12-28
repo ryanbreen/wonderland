@@ -906,7 +906,7 @@ fn a_client_that_acknowledges_nothing() {
         while server.send(time, &mut Vec::new()) {}
         if count == 0 {
             // The window is full, and all that comes now is a PING.
-            assert!(server.full && server.waiting() > 0);
+            assert!(server.full && server.waiting(u8::MAX) > 0);
             (server.active, server.asked) = (time, false);
         }
         if let Some(wake) = server.wake() {
