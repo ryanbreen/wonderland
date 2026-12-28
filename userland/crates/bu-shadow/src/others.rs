@@ -4,6 +4,7 @@
 //! One that cannot be asked may have it too. What the others said counts all the same. A
 //! command that gives a name or an ID to somebody then goes on, with one warning at its end,
 //! as Debian's does without one. A command that removes something gets the reason, and refuses.
+use super::{parse::id, path, store::Row};
 use bu_sys::accounts::{find_users, Table, User};
 use std::{io, path::Path, sync::Mutex};
 
@@ -59,18 +60,23 @@ impl Others {
         Self::or_warn(self.find(kind, id))
     }
 
-    /// Every account beside the one with this name and this ID, also those of the files. The
-    /// same name with another ID is another account.
-    pub fn users(self, name: &[u8], uid: u32) -> Known {
+    /// Every account that is left when the one of this row goes, also those of the files.
+    pub fn users(self, gone: Option<&Row>) -> Known {
         if !self.0 {
             return Known::default();
         }
         let (users, unasked) = find_users();
-        (beside(users, name, uid), unasked.map(|why| bu_diag::file_error(&why)))
+        (beside(users, gone), unasked.map(|why| bu_diag::file_error(&why)))
     }
 }
-fn beside(mut users: Vec<User>, name: &[u8], uid: u32) -> Vec<User> {
-    users.retain(|user| (&user.name[..], user.uid) != (name, uid));
+/// An account that differs from the row in an ID or in its home is one of another source. It
+/// stays, whatever its name is. One that does not differ is the row itself.
+fn beside(mut users: Vec<User>, gone: Option<&Row>) -> Vec<User> {
+    let is_gone = |user: &User, row: &Row| {
+        let ids = (Some(user.uid), Some(user.gid));
+        user.name == row[0] && ids == (id(&row[2]), id(&row[3])) && path(&user.home) == path(&row[5])
+    };
+    users.retain(|user| !gone.is_some_and(|row| is_gone(user, row)));
     users
 }
 
@@ -91,9 +97,16 @@ mod tests {
     }
 
     #[test]
-    fn an_account_with_the_same_name_and_another_id_counts() {
-        let all = vec![user("a", 1, 5), user("a", 2, 6), user("b", 1, 5)];
-        assert_eq!(beside(all, b"a", 1), [user("a", 2, 6), user("b", 1, 5)]);
+    fn an_account_with_the_same_name_that_differs_counts() {
+        let away = User { home: b"/home/b/a".to_vec(), ..user("a", 1, 5) };
+        let same = User { home: b"/home/a/".to_vec(), shell: b"/s".to_vec(), ..user("a", 1, 5) };
+        let left = [user("a", 2, 5), user("a", 1, 6), away, user("b", 1, 5)];
+        let all: Vec<_> = [user("a", 1, 5), same].into_iter().chain(left.clone()).collect();
+        let row = ["a", "x", "1", "5", "", "/home/a", ""].map(|field| field.as_bytes().to_vec()).to_vec();
+        assert_eq!(beside(all.clone(), Some(&row)), left);
+        assert_eq!(beside(all.clone(), None), all);
+        // The group of the one that is left is not free.
+        assert_eq!(of_group((beside(all, Some(&row)), None), 6), Ok(Some(b"a".to_vec())));
     }
 
     /// What one source said counts, whatever another one could not say.

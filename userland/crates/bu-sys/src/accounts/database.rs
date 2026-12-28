@@ -131,9 +131,10 @@ pub(crate) fn once<T, K: Eq + std::hash::Hash>(entries: impl IntoIterator<Item =
     let mut seen = std::collections::HashSet::new();
     entries.into_iter().filter(|entry| seen.insert(key(entry))).collect()
 }
-/// Every account once. The same name with another ID is another account.
+/// Every account once. One that differs in an ID or in its home comes from another source, and
+/// stays when the first one goes.
 pub(crate) fn distinct(users: impl IntoIterator<Item = User>) -> Vec<User> {
-    once(users, |user| (user.name.clone(), user.uid))
+    once(users, |user| (user.name.clone(), user.uid, user.gid, user.home.clone()))
 }
 /// The first account of each name, in the system's order.
 pub fn users() -> Vec<User> {
@@ -359,13 +360,13 @@ mod tests {
     }
 
     #[test]
-    fn a_name_with_another_id_is_another_account() {
-        let users: Vec<_> = [&b"a:x:1:1::/a:"[..], b"a:x:1:1::/b:", b"a:x:2:1::/a:", b"b:x:1:1::/a:"]
-            .into_iter()
-            .filter_map(User::parse)
-            .collect();
+    fn an_account_that_differs_is_another_one() {
+        let lines = [&b"a:x:1:1::/a:"[..], b"a:x:1:1:A:/a:/s", b"a:x:1:1::/b:", b"a:x:1:2::/a:", b"a:x:2:1::/a:", b"b:x:1:1::/a:"];
+        let mut users: Vec<_> = lines.into_iter().filter_map(User::parse).collect();
         let all = distinct(users.clone());
-        assert_eq!(all, [&users[0], &users[2], &users[3]].map(User::clone));
+        // Only the second one has nothing of its own that a command could take away.
+        users.remove(1);
+        assert_eq!(all, users);
     }
 
     #[test]

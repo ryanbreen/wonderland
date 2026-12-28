@@ -58,7 +58,7 @@ A process whose first thread has ended while others go on still runs, and stops 
 
 On macOS the accounts are not in `/etc/passwd`, so userdel refuses there with status 1, unless `-R` or `-P` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
-On Linux, a group also stays if it is the primary group of an account that another source of `/etc/nsswitch.conf` lists, such as a directory, and `-r` refuses a home that such an account shares, also with `-f`. An account there that has the same name and another user ID is another account. One that has both counts as the one to remove, and its home goes.
+On Linux, a group also stays if it is the primary group of an account that another source of `/etc/nsswitch.conf` lists, such as a directory, and `-r` refuses a home that such an account shares, also with `-f`. An account there that has the same name, but another user ID, primary group, or home, is another account. One that has all of them in common counts as the one to remove, and its home goes.
 
 If a source cannot be asked, the account goes, and the group stays with a warning. With `-r` userdel then changes nothing and ends with an error. `-f` removes the group all the same, and the home too if no source that answered has an account that shares it. [id(1)](id.md) says which sources a static program can ask, and it cannot ask ldap, sss, or nis for all of their accounts. With `-R` or `-P` only the files of that tree count.
 

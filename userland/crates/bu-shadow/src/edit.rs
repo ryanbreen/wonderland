@@ -289,7 +289,7 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
         if !a.has("force") {
             let user = match db.users.iter().find(|row| row[3] == gid) {
                 Some(row) => Some(row[0].clone()),
-                None => others::of_group(db.others.users(b"", 0), number(&gid)?)
+                None => others::of_group(db.others.users(None), number(&gid)?)
                     .map_err(|why| format!("cannot remove group '{}': {why}", shown(old)))?,
             };
             if let Some(user) = user {
@@ -1085,7 +1085,7 @@ pub(super) fn user(
             let theirs = db.users.iter().any(|u| u[3] == db.groups[k][2]);
             let others = match theirs || a.has("force") {
                 true => None,
-                false => match others::of_group(db.others.users(user, uid), number(&row[3])?) {
+                false => match others::of_group(db.others.users(Some(&row)), number(&row[3])?) {
                     Ok(other) => other.map(|_| b" is the primary group of another user and is not removed.".to_vec()),
                     Err(why) => Some(format!(" is not removed: {why}").into_bytes()),
                 },
@@ -1115,7 +1115,7 @@ pub(super) fn user(
         if a.has("remove") {
             let mut removal = Removal::find(tool, root, user, &home, uid)?;
             removal.tree = a.get("prefix").map(<[u8]>::to_vec);
-            let mut known = db.others.users(user, uid);
+            let mut known = db.others.users(Some(&row));
             if a.has("force") {
                 known.1 = None;
             }

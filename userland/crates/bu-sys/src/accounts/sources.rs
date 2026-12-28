@@ -285,6 +285,9 @@ fn named<T: Entry>() -> io::Result<Vec<Source>> {
 /// nsswitch.conf of Red Hat's systems names sss, and nothing there starts it. What cannot be
 /// told counts as set up. The files are those of sssd.conf(5), nslcd.conf(5),
 /// libnss-ldap.conf(5), and nss_ldap(5). NIS has a `domain`, as in domainname(1).
+///
+/// sssd(8) can have its configuration elsewhere, and slapo-nssov(5) answers in the place of
+/// nslcd. So the socket that the module asks counts too. That of sssd stays when it stops.
 fn is_unused(source: &str, root: &Path, domain: Option<&[u8]>) -> bool {
     let is_absent = |e: io::Error| e.kind() == io::ErrorKind::NotFound;
     let lacks = |file: &str| fs::symlink_metadata(root.join(file)).is_err_and(is_absent);
@@ -294,9 +297,12 @@ fn is_unused(source: &str, root: &Path, domain: Option<&[u8]>) -> bool {
             let parts = fs::read_dir(root.join("etc/sssd/conf.d")).map(|mut entries| {
                 !entries.any(|entry| entry.map_or(true, |entry| is_part(entry.file_name().as_bytes())))
             });
-            lacks("etc/sssd/sssd.conf") && parts.unwrap_or_else(is_absent)
+            lacks("etc/sssd/sssd.conf") && parts.unwrap_or_else(is_absent) && lacks("var/lib/sss/pipes/nss")
         }
-        "ldap" => ["etc/nslcd.conf", "etc/libnss-ldap.conf", "etc/ldap.conf"].into_iter().all(lacks),
+        "ldap" => {
+            let signs = ["etc/nslcd.conf", "etc/libnss-ldap.conf", "etc/ldap.conf", "var/run/nslcd/socket"];
+            signs.into_iter().all(lacks)
+        }
         "nis" => domain.is_some_and(|name| name.is_empty() || name == b"(none)"),
         _ => false,
     }
@@ -627,16 +633,21 @@ mod tests {
         for name in ["sss", "ldap"] {
             assert!(is_unused(name, &root, None), "{name}");
         }
-        fs::create_dir_all(root.join("etc/sssd/conf.d")).unwrap();
+        for folder in ["etc/sssd/conf.d", "var/lib/sss/pipes/private", "var/run/nslcd"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
         fs::write(root.join("etc/sssd/conf.d/README"), "").unwrap();
         fs::write(root.join("etc/sssd/conf.d/.a.conf"), "").unwrap();
         assert!(is_unused("sss", &root, None));
         for (name, file) in [
             ("sss", "etc/sssd/sssd.conf"),
             ("sss", "etc/sssd/conf.d/a.conf"),
+            // All that Debian 13's sssd --config FILE leaves where everybody can see it.
+            ("sss", "var/lib/sss/pipes/nss"),
             ("ldap", "etc/nslcd.conf"),
             ("ldap", "etc/libnss-ldap.conf"),
             ("ldap", "etc/ldap.conf"),
+            ("ldap", "var/run/nslcd/socket"),
         ] {
             let file = root.join(file);
             fs::write(&file, "").unwrap();

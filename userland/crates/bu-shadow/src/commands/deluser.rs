@@ -376,7 +376,7 @@ impl Work<'_> {
         // The reference runs groupdel and relays its refusal and status.
         let user = match db.users.iter().find(|u| u[3] == db.groups[i][2]) {
             Some(row) => Some(row[0].clone()),
-            None => others::of_group(db.others.users(b"", 0), number(&db.groups[i][2])?)
+            None => others::of_group(db.others.users(None), number(&db.groups[i][2])?)
                 .map_err(|why| format!("cannot remove group '{}': {why}", shown(group)))?,
         };
         if let Some(user) = user {
@@ -442,7 +442,7 @@ impl Work<'_> {
         let (user, home) = (&row[0], &row[5]);
         policy.info("Looking for files to backup/remove ...");
         let removal = edit::Removal::find("deluser", root, user, home, uid)?;
-        let known = db.others.users(user, uid);
+        let known = db.others.users(Some(row));
         // The files tell only the ID.
         if everything {
             let same = db.users.iter().find(|other| parse::id(&other[2]) == Some(uid)).map(|other| &other[0]);
