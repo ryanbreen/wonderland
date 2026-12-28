@@ -107,6 +107,7 @@ pub type Mode = os::abi::Mode;
 mod children;
 pub use children::{children, children_into, visit_names, Child};
 pub mod front;
+pub mod places;
 mod handover;
 mod common;
 pub use common::Common;
