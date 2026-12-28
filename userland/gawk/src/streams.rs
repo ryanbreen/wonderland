@@ -9,11 +9,13 @@ use super::{
     ByteSlice, Failure, Flow, OsStr, OsStrExt, Res,
 };
 use bu_regex::find_byte;
+use bu_sys::places;
 use std::{
     cell::RefCell,
     ffi::OsString,
     fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, IsTerminal, Read, Write},
+    ops::Range,
     os::{
         fd::{AsFd, OwnedFd},
         unix::{ffi::OsStringExt, process::CommandExt},
@@ -165,15 +167,32 @@ impl Patience {
 
 pub(super) struct Reader {
     source: Box<dyn Input>,
-    buf: Vec<u8>,
+    /// The record of the program can be a part of this, and so can values.
+    buf: Rc<Vec<u8>>,
+    /// Another buffer to go on with while one of them is.
+    spare: Rc<Vec<u8>>,
     start: usize,
     eof: bool,
     pending: Vec<u8>,
     /// Take all of the file as one record.
     pub(super) whole: bool,
+    /// The ends of records that are known already. Many records are shorter than a search for
+    /// the end of one takes to begin, so the ends are looked for in a block at a time.
+    ends: Ends,
+    /// Whether all of the buffer is ASCII. If not, this may still say so of none of it.
+    ascii: bool,
     /// What a program sends to the module revtwoway, and reads from it.
     glass: Option<Glass>,
     pub(super) patience: Option<Patience>,
+}
+
+/// Where the byte `byte` is in the buffer of a reader, from the start of the record on. Every
+/// place before `next` is in `bits`, where the last one stands for the byte before `next`.
+#[derive(Default)]
+struct Ends {
+    byte: u8,
+    bits: u64,
+    next: usize,
 }
 
 /// Text on its way from the output of a two-way pipe to its input.
@@ -205,9 +224,10 @@ impl Reader {
         };
         let source = file.and_then(|file| match file {
             Some(file) => Ok(Box::new(Shared::new(file)) as Box<dyn Input>),
-            None => Ok(Box::new(BufReader::new(File::open(OsStr::from_bytes(
-                path,
-            ))?))),
+            None => {
+                let file = File::open(OsStr::from_bytes(path))?;
+                Ok(Box::new(BufReader::with_capacity(Shared::MOST, file)))
+            }
         });
         Ok(Self::new(source.map_err(|e| bu_diag::file_error(&e))?))
     }
@@ -222,26 +242,43 @@ impl Reader {
     fn new(source: Box<dyn Input>) -> Self {
         Self {
             source,
-            buf: Vec::new(),
+            buf: Rc::default(),
+            spare: Rc::default(),
             start: 0,
             eof: false,
             pending: Vec::new(),
             whole: false,
+            ends: Ends::default(),
+            ascii: false,
             glass: None,
             patience: None,
         }
     }
-    fn refill(&mut self, bytes: bool) -> Res<()> {
-        if self.start > 0 {
-            // Keep the preceding scalar for ^ and word assertions.
-            let keep = if bytes {
-                1
-            } else {
-                self.buf[..self.start].units().next_back().unwrap().width()
-            };
-            self.buf.drain(..self.start - keep);
-            self.start = keep;
+    /// Leave out what is before FROM, and get a buffer that nothing else looks at.
+    fn turn(&mut self, from: usize) -> &mut Vec<u8> {
+        if Rc::get_mut(&mut self.buf).is_some() {
+            let buf = Rc::make_mut(&mut self.buf);
+            buf.drain(..from);
+            return buf;
         }
+        if Rc::get_mut(&mut self.spare).is_none() {
+            self.spare = Rc::default();
+        }
+        std::mem::swap(&mut self.buf, &mut self.spare);
+        let buf = Rc::make_mut(&mut self.buf);
+        buf.clear();
+        buf.extend_from_slice(&self.spare[from..]);
+        buf
+    }
+    fn refill(&mut self, bytes: bool) -> Res<()> {
+        // Keep the preceding scalar for ^ and word assertions.
+        let keep = match self.start {
+            0 => 0,
+            _ if bytes => 1,
+            _ => self.buf[..self.start].units().next_back().unwrap().width(),
+        };
+        self.turn(self.start - keep);
+        self.start = keep;
         // A prompt may have no newline when getline blocks on a tty.
         if terminal() {
             io::stdout().flush()?;
@@ -250,7 +287,7 @@ impl Reader {
             if let Err(e) = patience.wait(&*self.source) {
                 if !matches!(&e, Flow::Fail(e) if matches!(**e, Failure::Late(_, true))) {
                     // Nothing more is read, and what there was of a record is lost.
-                    self.buf.truncate(self.start);
+                    Rc::make_mut(&mut self.buf).truncate(self.start);
                     self.pending.clear();
                     self.eof = true;
                 }
@@ -259,16 +296,21 @@ impl Reader {
         }
         let chunk = self.source.fill_buf()?;
         self.eof = chunk.is_empty();
-        self.buf.append(&mut self.pending);
-        self.buf.extend_from_slice(chunk);
+        let rest = &self.buf[self.start..];
+        self.ascii = (self.ascii || rest.len() < 4096 && rest.is_ascii())
+            && self.pending.is_empty()
+            && chunk.is_ascii();
+        let buf = Rc::make_mut(&mut self.buf);
+        buf.append(&mut self.pending);
+        buf.extend_from_slice(chunk);
         // Only a trailing, incomplete UTF-8 sequence can change on refill.
         // Earlier malformed bytes must not hide that suffix.
         if !self.eof && !bytes {
-            let start = self.buf.len().saturating_sub(3);
-            if let Some(i) = self.buf[start..].iter().rposition(|b| b & 0xc0 != 0x80) {
+            let start = buf.len().saturating_sub(3);
+            if let Some(i) = buf[start..].iter().rposition(|b| b & 0xc0 != 0x80) {
                 let tail = start + i;
-                if std::str::from_utf8(&self.buf[tail..]).is_err_and(|e| e.error_len().is_none()) {
-                    self.pending.extend(self.buf.drain(tail..));
+                if std::str::from_utf8(&buf[tail..]).is_err_and(|e| e.error_len().is_none()) {
+                    self.pending.extend(buf.drain(tail..));
                 }
             }
         }
@@ -276,8 +318,41 @@ impl Reader {
         self.source.consume(n);
         Ok(())
     }
+    /// The next record as a part of the buffer, if BYTE ends it and all of it is there. The flag
+    /// says that it is known to be ASCII.
+    #[inline(always)]
+    pub(super) fn quick(&mut self, byte: u8) -> Option<(&Rc<Vec<u8>>, Range<usize>, bool)> {
+        let ends = &mut self.ends;
+        if ends.byte != byte {
+            *ends = Ends {
+                byte,
+                bits: 0,
+                next: self.start,
+            };
+        }
+        while ends.bits == 0 {
+            let block = self.buf.get(ends.next..).and_then(<[u8]>::first_chunk);
+            ends.bits = places::in_block(block?, byte);
+            ends.next += places::BLOCK;
+        }
+        let end = ends.next - places::BLOCK + ends.bits.trailing_zeros() as usize;
+        ends.bits &= ends.bits - 1;
+        let start = std::mem::replace(&mut self.start, end + 1);
+        Some((&self.buf, start..end, self.ascii))
+    }
     /// Read a record into OUT and return the text that ended it.
     pub(super) fn next(
+        &mut self,
+        separator: &Separator,
+        bytes: bool,
+        out: &mut Vec<u8>,
+    ) -> Res<Option<Value>> {
+        let next = self.search(separator, bytes, out);
+        // This may have gone on, and may have moved the buffer.
+        (self.ends.bits, self.ends.next) = (0, self.start);
+        next
+    }
+    fn search(
         &mut self,
         separator: &Separator,
         bytes: bool,
@@ -704,6 +779,18 @@ impl Stream {
             self.names.push(name.to_vec());
             self.held.reserve(self.room - self.held.len());
         }
+    }
+    /// Print two texts one behind the other under no name, if that takes no more than a copy.
+    #[inline]
+    fn write_both(&mut self, one: &[u8], other: &[u8]) -> bool {
+        let quick = one.len() + other.len() < self.room - self.held.len()
+            && !self.lines
+            && self.names.last().is_some_and(Vec::is_empty);
+        if quick {
+            self.held.extend_from_slice(one);
+            self.held.extend_from_slice(other);
+        }
+        quick
     }
     #[inline(never)]
     fn write_now(&mut self, name: &[u8], data: &[u8]) -> Result<(), Lost> {
@@ -1146,6 +1233,11 @@ impl Streams {
     #[inline]
     pub(super) fn print(&mut self, data: &[u8], path: &[u8]) -> Result<(), Lost> {
         self.stdout.get_mut().write(path, data)
+    }
+    /// The same for a text and the one behind it. If this is false, nothing was written.
+    #[inline]
+    pub(super) fn print_both(&mut self, one: &[u8], other: &[u8]) -> bool {
+        self.stdout.get_mut().write_both(one, other)
     }
     /// Let what the program prints to standard output go to FILE, or to standard output again.
     /// What commands print there does not follow.

@@ -217,6 +217,7 @@ name = "bu-num"
 version = "0.1.0"
 dependencies = [
  "bu-fmt",
+ "bu-sys",
 ]
 
 [[package]]

@@ -5,6 +5,7 @@
 //! argument but the ones taken out first. The series and the constants are those of Brent
 //! and Zimmermann, "Modern Computer Arithmetic", chapter 4.
 use super::{
+    burst,
     float::{Class, Context, Float},
     Natural,
 };
@@ -12,6 +13,9 @@ use std::cell::RefCell;
 
 /// An angle of this power of two or more takes too many digits of pi.
 const LARGEST_ANGLE: i64 = 1 << 24;
+/// The bits from which the series of short pieces take less time.
+const BURST: usize = 3000;
+const BURST_SINE: usize = 50_000;
 
 /// A fraction in units of 2^-WIDTH, a width that goes with it. It is off by less than ERROR
 /// units.
@@ -170,53 +174,57 @@ thread_local! {
 
 /// The bits that go with a product of two fractions.
 fn product(a: &Natural, b: &Natural, width: usize) -> Natural {
-    a.mul(b).shr(width)
+    a.mul(b).moved_down(width)
 }
 
-/// The halvings of an argument for WIDTH bits, and the bits that they and the terms of the
-/// series lose.
-fn halvings(width: usize) -> (usize, usize) {
-    let halved = (width / 2).isqrt() + 2;
-    (halved, self::width(halved + width.ilog2() as usize + 20))
+/// The halvings of an argument for WIDTH bits. Each saves terms of the series, and takes a
+/// square in the end.
+fn halvings(width: usize) -> usize {
+    (1.75 * (width as f64).cbrt()) as usize
 }
-/// The terms i of x^i/i! with the same rest of i/4, added up, for a fraction X of at most
-/// 2^-HALVED. Each sum is too small by less than eight units for each term.
-fn exponential_series(x: &Natural, halved: usize, width: usize) -> [Natural; 4] {
-    // The powers of X up to x^GROUP, which every term makes from the ones before.
-    let terms = width / halved + 1;
-    let group = ((terms.isqrt() / 2).max(1) * 4).min(64);
-    let mut sums = vec![Natural::default(); group];
-    let mut term = Natural::power_of_two(width);
-    let mut power = x.clone();
-    let mut powers = 1;
-    while powers < group {
+/// The terms i of x^i/(d(1) .. d(i)) with the same rest of i/4, added up, for a fraction X
+/// below 2^-SMALL. Each sum is too small by less than eight units for each term.
+fn exponential_series(
+    x: &Natural,
+    small: usize,
+    width: usize,
+    divisor: impl Fn(u64) -> u64,
+) -> [Natural; 4] {
+    // The powers of X up to x^GROUP, which every term makes from the ones before. The divisors
+    // take some bits more off each term.
+    let terms = width / (small + 4) + 1;
+    let fours = (terms / 2).isqrt().div_ceil(4).max(1);
+    let square = product(x, x, width);
+    let fourth = product(&square, &square, width);
+    let mut power = fourth.clone();
+    for i in (0..fours.ilog2()).rev() {
         power = product(&power, &power, width);
-        powers *= 2;
+        if fours >> i & 1 == 1 {
+            power = product(&power, &fourth, width);
+        }
     }
-    let group = powers;
-    sums.resize(group, Natural::default());
+    let mut sums = vec![Natural::default(); 4 * fours];
+    let mut term = Natural::power_of_two(width);
     let mut i = 0u64;
     'all: loop {
         // x^i without the part of X that the place of the sum stands for.
         for sum in &mut sums {
             if i != 0 {
-                term = term.div_small(i).0;
+                term = term.divided(divisor(i)).0;
             }
             if term.is_zero() {
                 break 'all;
             }
-            *sum = sum.add(&term);
+            *sum = std::mem::take(sum).plus(&term);
             i += 1;
         }
         term = product(&term, &power, width);
     }
     // Horner's scheme for each rest, in powers of x^4.
-    let square = product(x, x, width);
-    let fourth = product(&square, &square, width);
     let found = [0, 1, 2, 3].map(|rest| {
         let mut sum = Natural::default();
         for part in sums.iter().skip(rest).step_by(4).rev() {
-            sum = product(&sum, &fourth, width).add(part);
+            sum = product(&sum, &fourth, width).plus(part);
         }
         sum
     });
@@ -231,9 +239,13 @@ fn exponential_series(x: &Natural, halved: usize, width: usize) -> [Natural; 4] 
 
 /// e^X for a fraction from 0 to 1.
 fn exp_fixed(x: &Fixed, width: usize) -> Fixed {
-    let (halved, lost) = halvings(width);
+    if width >= BURST {
+        return Fixed::new(burst::exp(&x.size, 0, width), 2 + 4 * x.error);
+    }
+    let halved = halvings(width);
+    let lost = self::width(halved + width.ilog2() as usize + 20);
     let width = width + lost;
-    let sums = exponential_series(&x.size.shl(lost).shr(halved), halved, width);
+    let sums = exponential_series(&x.size.shl(lost - halved), halved, width, |i| i);
     let mut y = sums[0].add(&sums[1]).add(&sums[2]).add(&sums[3]);
     // Each square doubles the error over the number, which stays below 3.
     for _ in 0..halved {
@@ -243,20 +255,26 @@ fn exp_fixed(x: &Fixed, width: usize) -> Fixed {
 }
 /// The sine and one minus the cosine of a fraction from 0 to 2.
 fn sine_fixed(x: &Fixed, width: usize) -> (Fixed, Fixed) {
-    let (halved, lost) = halvings(width);
-    let width = width + lost;
-    let one = Natural::power_of_two(width);
-    let sums = exponential_series(&x.size.shl(lost).shr(halved), halved - 1, width);
-    let mut sine = sums[1].sub(&sums[3]);
-    // The first term is 1.
-    let mut rest = sums[2].sub(&sums[0].sub(&one));
-    for _ in 0..halved {
-        let double = sine.shl(1);
-        (sine, rest) = (
-            product(&double, &one.sub(&rest), width),
-            product(&double, &sine, width),
-        );
+    if width >= BURST_SINE {
+        let (sine, rest) = burst::sine(&x.size, width);
+        let error = 2 + 2 * x.error;
+        return (Fixed::new(sine, error), Fixed::new(rest, error));
     }
+    let halved = halvings(width) / 2 + 1;
+    // The cosine has the bits of the sine that a small fraction lacks in front.
+    let zeros = (width + 1).saturating_sub(x.size.bits());
+    let lost = self::width(2 * halved + zeros + width.ilog2() as usize + 20);
+    let width = width + lost;
+    let square = x.size.square().shl(2 * lost - 2 * halved).shr(width);
+    let sums = exponential_series(&square, 2 * halved - 2, width, |i| 2 * i * (2 * i - 1));
+    // 1 - cos(x) = x^2/2 - x^4/24 and so on. The first term is 1.
+    let one = Natural::power_of_two(width);
+    let mut rest = sums[1].add(&sums[3]).sub(&sums[2]).sub(&sums[0].sub(&one));
+    // 1 - cos(2x) = 4 r - 2 r^2
+    for _ in 0..halved {
+        rest = rest.shl(2).sub(&product(&rest, &rest, width - 1));
+    }
+    let sine = rest.shl(width + 1).sub(&rest.square()).sqrt().0;
     let error = 2 + 2 * x.error;
     (
         Fixed::new(sine.shr(lost), error),
@@ -266,7 +284,8 @@ fn sine_fixed(x: &Fixed, width: usize) -> (Fixed, Fixed) {
 
 /// The logarithm of a fraction M from 0.75 to 1.5.
 fn log_fixed(m: &Fixed, width: usize) -> Fixed {
-    // Half of the bits come from a logarithm of half the width.
+    // The first bits come from a logarithm of a sixth of the width, and the others from the
+    // first terms of a series.
     let near = if width <= 512 {
         let below = width - 60;
         let lead = m.size.shr(below).to_u64().unwrap_or(0) as f64;
@@ -277,7 +296,7 @@ fn log_fixed(m: &Fixed, width: usize) -> Fixed {
             error: 0,
         }
     } else {
-        let half = self::width(width / 2 + 32);
+        let half = self::width(width / 6 + 32);
         let less = width - half;
         let log = log_fixed(&Fixed::new(m.size.shr(less), 0), half);
         Fixed {
@@ -332,7 +351,7 @@ fn atan_fixed(t: &Fixed, width: usize) -> Fixed {
         let angle = (lead / (1u64 << 60) as f64).atan();
         Natural::from((angle * (1u64 << 60) as f64) as u64).shl(below)
     } else {
-        let half = self::width(width / 2 + 32);
+        let half = self::width(width / 6 + 32);
         let less = width - half;
         let angle = atan_fixed(&Fixed::new(t.size.shr(less), 0), half);
         angle.size.shl(less)
@@ -413,6 +432,22 @@ impl Context {
         loop {
             let width = self::width(self.precision + spare);
             let x = find(width);
+            // A small argument may have few bits, which the rest of a division would not.
+            let whole = x.size.bits().saturating_sub(width);
+            if width >= BURST && whole <= 3 {
+                let mut y = burst::exp(&x.size, whole, width);
+                let mut error = 2 + (x.error << (3 << whole));
+                if x.negative {
+                    y = Natural::power_of_two(2 * width).div_rem(&y).0;
+                    error += 1;
+                }
+                let power = Fixed::new(y, error);
+                if let Some(found) = power.settled(self, false, -(width as i64)) {
+                    return found;
+                }
+                spare *= 2;
+                continue;
+            }
             // The whole powers of two, for which log(2) needs as many bits more.
             let more = (x.size.bits() + 8).saturating_sub(width);
             let (count, rest) = if more == 0 && !x.negative {
@@ -891,6 +926,45 @@ mod tests {
                     "{what} {precision} {round:?}"
                 );
             }
+        }
+    }
+
+    /// The series of short pieces and the ones of the whole fraction, for fractions of a few
+    /// bits or many, and with zeros in front.
+    #[test]
+    fn pieces_make_the_same_sums() {
+        let mut random = Random(7);
+        let close = |a: &Natural, b: &Natural| {
+            let apart = if a > b { a.sub(b) } else { b.sub(a) };
+            apart <= 4u64.into()
+        };
+        for i in 0..120 {
+            let width = self::width([600, 1500, 2900][i % 3]);
+            let limbs = (0..width / 64).map(|_| match random.next() % 3 {
+                0 => 0,
+                1 => u64::MAX,
+                _ => random.next(),
+            });
+            let mut x = Natural::new(limbs.collect());
+            if i % 4 == 1 {
+                x = x.shr(width - 20).shl(width - 20);
+            }
+            if i % 4 == 2 {
+                x = x.shr(random.next() as usize % width);
+            }
+            let all = Fixed::new(x.clone(), 0);
+            let power = exp_fixed(&all, width).size;
+            assert!(close(&burst::exp(&x, 0, width), &power), "{i}");
+            // The square of it, from twice the fraction.
+            let square = product(&power, &power, width);
+            let double = burst::exp(&x.shl(1), 1, width);
+            assert!(close(&double.shr(4), &square.shr(4)), "{i}");
+            let (sine, rest) = sine_fixed(&all, width);
+            let found = burst::sine(&x, width);
+            assert!(
+                close(&found.0, &sine.size) && close(&found.1, &rest.size),
+                "{i}"
+            );
         }
     }
 

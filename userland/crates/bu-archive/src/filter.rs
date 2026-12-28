@@ -392,7 +392,10 @@ pub fn read(
                 .is_some_and(|f| f.metadata().is_ok_and(|m| m.is_file()));
             o.progress.own.set(plain && o.archive != b"-");
             // No filter owns the remaining blocks of an ordinary archive.
-            consume(&mut prefix.as_slice().chain(source), file.as_ref())
+            // cpio leaves the offset of its standard input behind the archive.
+            let shared = input.as_ref().filter(|_| !o.tar);
+            let mut whole = prefix.as_slice().chain(source);
+            consume(&mut whole, file.as_ref().or(shared))
         }
         Some(Program(program)) => {
             let pipe = file.is_none();

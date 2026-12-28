@@ -103,6 +103,9 @@ The number of \-T, \-B, or \-M stands right behind the letter.
 .B \-\-single\-thread
 Do all the work in one thread, also with \-d.
 Without it, a second thread writes what \-d restores, once that is more than 1 MiB and writing takes time.
+A third one reads ahead in a regular file while more than 8 MiB are left to restore. It needs a
+third processor, and data that are neither random nor almost all repeats. If the file does not say
+how much it holds, that thread starts after 32 MiB at the earliest.
 .TP
 .B \-\-auto\-threads=physical, \-\-auto\-threads=logical
 Choose the cores that \-T0 counts.

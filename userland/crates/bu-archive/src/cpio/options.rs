@@ -334,16 +334,17 @@ impl Options {
     pub fn resume(&mut self) -> Result<()> {
         let file = File::open(path(&self.archive)).map_err(|e| self.unopened(e))?;
         let mut input = Input::new(io::BufReader::new(file));
-        let mut inode = 0;
+        let (mut inode, mut format) = (0, self.format);
         let end = loop {
-            let Some(e) = next(&mut input, &mut self.format).map_err(short)? else {
+            let Some(e) = next(self, &mut input, &mut format).map_err(short)? else {
                 // Junk in front of the end marker stays. It can be a damaged member.
                 break input.header;
             };
             inode = inode.max(e.id.1 + 1);
-            let align = self.format.unwrap_or(Format::Bin).align();
+            let align = format.unwrap_or(Format::Bin).align();
             skip(&mut input, e.stored + pad(e.stored, align)).map_err(short)?;
         };
+        self.format = format;
         // New members go where the end marker is. Another archive after it, as in a
         // Linux initramfs, would be lost, so only padding may follow.
         let mut rest = [0; 16384];

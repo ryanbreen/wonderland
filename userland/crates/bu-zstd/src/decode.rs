@@ -1,6 +1,8 @@
 use super::*;
-use crate::entropy::{Reverse, Tree, MARGIN};
+use crate::entropy::{Left, Reverse, Tree, MARGIN};
 use std::cell::Cell as Slot;
+use std::collections::VecDeque;
+use std::sync::mpsc;
 
 /// One state of a table for literal lengths, offsets, or match lengths: what
 /// its code stands for, and where the next state comes from. It is one word,
@@ -88,6 +90,16 @@ static PREDEFINED: std::sync::LazyLock<[Steps; 3]> = std::sync::LazyLock::new(||
     })
 });
 
+/// How a frame codes its blocks, as far as the next block depends on it.
+#[derive(Default)]
+struct Codes {
+    tables: [Steps; 3],
+    /// Which of the tables are set.
+    known: [bool; 3],
+    offsets: [u32; 3],
+    tree: Tree,
+}
+
 /// What a frame needs and the next one can use again.
 #[derive(Default)]
 struct Memory {
@@ -97,10 +109,11 @@ struct Memory {
     literals: Vec<u8>,
     /// A compressed block, behind a margin.
     block: Vec<u8>,
-    tables: [Steps; 3],
-    tree: Tree,
+    codes: Codes,
     /// Input that was read ahead.
     input: Vec<u8>,
+    /// Memory for blocks that a thread reads.
+    spare: Vec<Job>,
 }
 thread_local! {
     /// Many small files would spend most of their time on new memory.
@@ -109,9 +122,6 @@ thread_local! {
 
 struct Frame {
     memory: Box<Memory>,
-    /// Which of the tables are set.
-    known: [bool; 3],
-    offsets: [u32; 3],
     window: usize,
     /// The largest block.
     max: usize,
@@ -135,6 +145,9 @@ pub struct Limits<'a> {
     pub dictionary: Option<&'a Dictionary>,
     /// Compare each frame's checksum, when it has one.
     pub check: bool,
+    /// Read the codes of a large frame in a thread of their own. The input is a file, which never
+    /// makes anyone wait.
+    pub apart: bool,
 }
 impl Default for Limits<'_> {
     fn default() -> Self {
@@ -142,6 +155,7 @@ impl Default for Limits<'_> {
             window: 128 << 20,
             dictionary: None,
             check: true,
+            apart: false,
         }
     }
 }
@@ -209,11 +223,66 @@ fn repeat_old(buf: &mut [u8], from: usize, at: usize, dist: usize, len: usize) {
     }
 }
 
-/// Where the sequences of a block read from and write to.
+/// The sequences of a block, as they are read: how many literals each copies, how many bytes it
+/// repeats, and from how far back.
+struct Sequences<'a> {
+    left: Left<'a>,
+    tables: [&'a [Step; 512]; 3],
+    states: [u32; 3],
+    offsets: [u32; 3],
+}
+impl Sequences<'_> {
+    /// The next one. The last of a block has no states behind it.
+    #[inline(always)]
+    fn next(&mut self, last: bool) -> Result<[u32; 3]> {
+        let [lls, ofs, mls] = self.tables;
+        let [ll, of, ml] = self.states;
+        let l = lls[ll as usize & 511];
+        let o = ofs[of as usize & 511];
+        let m = mls[ml as usize & 511];
+        let mut word = self.left.load()?;
+        let value = o.base().wrapping_add(word.take(o.extra()));
+        // The states take 26 bits at most, and a word has 57 or more.
+        let much = l.extra().wrapping_add(o.extra()).wrapping_add(m.extra()) > 31;
+        if much {
+            self.left.set(&word);
+            word = self.left.load()?;
+        }
+        let len = m.base().wrapping_add(word.take(m.extra()));
+        let run = l.base().wrapping_add(word.take(l.extra()));
+        if !last {
+            if much {
+                self.left.set(&word);
+                word = self.left.load()?;
+            }
+            let ll = l.next().wrapping_add(word.take(l.bits()));
+            let ml = m.next().wrapping_add(word.take(m.bits()));
+            let of = o.next().wrapping_add(word.take(o.bits()));
+            self.states = [ll, of, ml];
+        }
+        self.left.set(&word);
+        // Section 3.1.1.5: small values name one of the last offsets. Which
+        // it will be is hard to foresee, so nothing here is a branch.
+        let [one, two, three] = self.offsets;
+        let place = value.wrapping_add(u32::from(run == 0));
+        let named = [one, one, two, three][place as usize & 3];
+        let named = if place > 3 {
+            one.wrapping_sub(1)
+        } else {
+            named
+        };
+        let new = value > 3;
+        let next = if new { value.wrapping_sub(3) } else { named };
+        let third = if new || place > 2 { two } else { three };
+        let second = if new || place > 1 { one } else { two };
+        self.offsets = [next, second, third];
+        Ok([run, len, next])
+    }
+}
+
+/// Where the sequences of a block copy from and to.
 struct Spans<'a> {
     literals: &'a [u8],
-    /// How many literals there are.
-    count: usize,
     history: &'a mut [u8],
     at: usize,
     /// The end of the largest block.
@@ -225,116 +294,87 @@ struct Spans<'a> {
     old: usize,
 }
 impl Spans<'_> {
-    /// Run `n` sequences, and return how many literals they used.
     #[inline(always)]
-    fn run(
-        &mut self,
-        bits: &Reverse,
-        n: usize,
-        tables: [&Steps; 3],
-        offsets: &mut [u32; 3],
-    ) -> Result<usize> {
-        // Copies of this function's own can stay in registers.
-        let mut bits = *bits;
-        let [lls, ofs, mls] = tables.map(|t| &*t.list);
-        let [mut ll, mut of, mut ml] = [0, 1, 2].map(|i| bits.take(tables[i].log));
-        let [mut one, mut two, mut three] = *offsets;
-        let (mut at, end, window, open) = (self.at, self.end, self.window, self.open);
-        let old = self.old;
-        let history = &mut *self.history;
-        let mut literals = self.literals;
-        let mut left = bits.left();
-        for more in (0..n).rev() {
-            let l = lls[ll as usize & 511];
-            let o = ofs[of as usize & 511];
-            let m = mls[ml as usize & 511];
-            let mut word = left.load()?;
-            let value = o.base().wrapping_add(word.take(o.extra()));
-            // The states take 26 bits at most, and a word has 57 or more.
-            let much = l.extra().wrapping_add(o.extra()).wrapping_add(m.extra()) > 31;
-            if much {
-                left.set(&word);
-                word = left.load()?;
-            }
-            let len = m.base().wrapping_add(word.take(m.extra())) as usize;
-            let run = l.base().wrapping_add(word.take(l.extra())) as usize;
-            if more != 0 {
-                if much {
-                    left.set(&word);
-                    word = left.load()?;
-                }
-                ll = l.next().wrapping_add(word.take(l.bits()));
-                ml = m.next().wrapping_add(word.take(m.bits()));
-                of = o.next().wrapping_add(word.take(o.bits()));
-            }
-            left.set(&word);
-            // Section 3.1.1.5: small values name one of the last offsets. Which
-            // it will be is hard to foresee, so nothing here is a branch.
-            let place = value.wrapping_add(u32::from(run == 0));
-            let named = [one, one, two, three][place as usize & 3];
-            let named = if place > 3 {
-                one.wrapping_sub(1)
-            } else {
-                named
-            };
-            let new = value > 3;
-            let next = if new { value.wrapping_sub(3) } else { named };
-            three = if new || place > 2 { two } else { three };
-            two = if new || place > 1 { one } else { two };
-            one = next;
-            let dist = next as usize;
-            let start = at.wrapping_add(run);
-            let stop = start.wrapping_add(len);
-            check(stop <= end)?;
-            // Section 3.1.1.1.3: a dictionary stays within reach until the
-            // frame's own data fill the window.
-            let near = dist.wrapping_sub(1) < start && (dist <= window || start <= open);
-            let back = dist.wrapping_sub(start);
-            check(near || back.wrapping_sub(1) < old && dist <= window)?;
-            let bytes: [u8; CHUNK] = *literals.first_chunk().ok_or_else(invalid)?;
-            *history[at..].first_chunk_mut().unwrap() = bytes;
-            let (head, rest) = literals.split_at_checked(run).ok_or_else(invalid)?;
-            literals = rest;
-            if run > CHUNK {
-                history[at..start].copy_from_slice(head);
-            }
-            if near {
-                repeat(history, start, dist, len);
-            } else {
-                repeat_old(history, old - back, start, dist, len);
-            }
-            at = stop;
+    fn put(&mut self, [run, len, dist]: [u32; 3]) -> Result<()> {
+        let [run, len, dist] = [run, len, dist].map(|n| n as usize);
+        let at = self.at;
+        let start = at.wrapping_add(run);
+        let stop = start.wrapping_add(len);
+        check(stop <= self.end)?;
+        // Section 3.1.1.1.3: a dictionary stays within reach until the
+        // frame's own data fill the window.
+        let near = dist.wrapping_sub(1) < start && (dist <= self.window || start <= self.open);
+        let back = dist.wrapping_sub(start);
+        check(near || back.wrapping_sub(1) < self.old && dist <= self.window)?;
+        let bytes: [u8; CHUNK] = *self.literals.first_chunk().ok_or_else(invalid)?;
+        *self.history[at..].first_chunk_mut().unwrap() = bytes;
+        let (head, rest) = self.literals.split_at_checked(run).ok_or_else(invalid)?;
+        self.literals = rest;
+        if run > CHUNK {
+            self.history[at..start].copy_from_slice(head);
         }
-        check(left.is_empty())?;
-        *offsets = [one, two, three];
-        self.at = at;
-        let used = self.literals.len() - literals.len();
-        check(used <= self.count)?;
-        Ok(used)
+        if near {
+            repeat(self.history, start, dist, len);
+        } else {
+            repeat_old(self.history, self.old - back, start, dist, len);
+        }
+        self.at = stop;
+        Ok(())
     }
 }
 
-impl Frame {
-    /// Decode the compressed block in memory.
-    fn block(&mut self) -> Result<()> {
-        let max = self.max;
-        let Memory {
-            history,
-            literals,
-            block,
-            tables,
-            tree,
-            ..
-        } = &mut *self.memory;
+/// Run `n` sequences. The result says where the data end, how many literals are left, and what
+/// the last offsets were.
+#[inline(always)]
+fn run(from: Sequences, to: Spans, n: usize) -> Result<(usize, usize, [u32; 3])> {
+    // Copies of this function's own can stay in registers.
+    let (mut from, mut to) = (from, to);
+    for more in (0..n).rev() {
+        to.put(from.next(more == 0)?)?;
+    }
+    check(from.left.is_empty())?;
+    Ok((to.at, to.literals.len(), from.offsets))
+}
+
+/// Read the sequences that fill `all`, and return what the last offsets were.
+#[inline(always)]
+fn note(from: Sequences, all: &mut [[u32; 3]]) -> Result<[u32; 3]> {
+    let mut from = from;
+    if let Some((last, all)) = all.split_last_mut() {
+        for one in all {
+            *one = from.next(false)?;
+        }
+        *last = from.next(true)?;
+    }
+    check(from.left.is_empty())?;
+    Ok(from.offsets)
+}
+/// Run sequences that were read, as `run` does.
+#[inline(always)]
+fn replay(all: &[[u32; 3]], to: Spans) -> Result<(usize, usize)> {
+    let mut to = to;
+    for one in all {
+        to.put(*one)?;
+    }
+    Ok((to.at, to.literals.len()))
+}
+
+impl Codes {
+    /// Read a compressed block, which is behind a margin, up to its sequences. The result is
+    /// how many literals and how many sequences it has.
+    fn open<'a>(
+        &'a mut self,
+        block: &'a [u8],
+        max: usize,
+        literals: &mut [u8],
+    ) -> Result<(usize, usize, Option<Sequences<'a>>)> {
         let mut b = &block[MARGIN..];
-        let count = tree.literals(block, &mut b, max, literals)?;
+        let count = self.tree.literals(block, &mut b, max, literals)?;
         let h = num(&mut b, 1)?;
         let n = match h {
             0 => {
                 check(b.is_empty())?;
-                history[self.at..][..count].copy_from_slice(&literals[..count]);
-                self.at += count;
-                return Ok(());
+                return Ok((count, 0, None));
             }
             1..=127 => h,
             255 => num(&mut b, 2)? + 0x7f00,
@@ -343,7 +383,7 @@ impl Frame {
         check(n <= max / 3)?;
         let modes = num(&mut b, 1)?;
         check(modes & 3 == 0)?;
-        for (i, (t, known)) in tables.iter_mut().zip(&mut self.known).enumerate() {
+        for (i, (t, known)) in self.tables.iter_mut().zip(&mut self.known).enumerate() {
             let limit = [35, 31, 52][i];
             match (modes >> (6 - i * 2)) & 3 {
                 0 => t.copy(&PREDEFINED[i]),
@@ -359,35 +399,136 @@ impl Frame {
             }
             *known = true;
         }
-        let bits = Reverse::new(&block[block.len() - b.len() - MARGIN..])?;
-        // The bytes that may still come before the window has passed the start.
-        let open = (self.window as u64).saturating_sub(self.total);
-        let mut spans = Spans {
-            literals,
-            count,
-            history: &mut history[..],
-            at: self.at,
-            end: self.at + max,
-            window: self.window,
-            open: self
-                .at
-                .saturating_add(usize::try_from(open).unwrap_or(usize::MAX)),
-            old: self.old,
+        let mut bits = Reverse::new(&block[block.len() - b.len() - MARGIN..])?;
+        let states = [0, 1, 2].map(|i| bits.take(self.tables[i].log));
+        let sequences = Sequences {
+            left: bits.left(),
+            tables: self.tables.each_ref().map(|t| &*t.list),
+            states,
+            offsets: self.offsets,
         };
-        let [ll, of, ml] = &*tables;
-        let used = bu_sys::newer(|| spans.run(&bits, n, [ll, of, ml], &mut self.offsets))?;
-        let at = spans.at;
-        let end = spans.end;
-        let rest = &literals[used..count];
-        check(at + rest.len() <= end)?;
-        history[at..][..rest.len()].copy_from_slice(rest);
-        self.at = at + rest.len();
+        Ok((count, n, Some(sequences)))
+    }
+}
+
+/// A block for the thread that reads the codes, and what that makes of it.
+#[derive(Default)]
+struct Job {
+    header: usize,
+    /// What the block holds, behind a margin.
+    block: Vec<u8>,
+    literals: Vec<u8>,
+    count: usize,
+    /// The first `n` are of this block.
+    sequences: Vec<[u32; 3]>,
+    n: usize,
+    error: Option<io::Error>,
+}
+impl Job {
+    /// Only these blocks have codes.
+    fn compressed(&self) -> bool {
+        (self.header >> 1) & 3 == 2
+    }
+    fn read(&mut self, codes: &mut Codes, max: usize) -> Result<()> {
+        self.literals.resize(max + SPARE, 0);
+        let (count, n, sequences) = codes.open(&self.block, max, &mut self.literals)?;
+        (self.count, self.n) = (count, n);
+        if let Some(from) = sequences {
+            if self.sequences.len() < n {
+                self.sequences.resize(n, [0; 3]);
+            }
+            let all = &mut self.sequences[..n];
+            codes.offsets = bu_sys::newer(|| note(from, all))?;
+        }
         Ok(())
     }
+}
+/// How much goes to that thread at once, in bytes of compressed blocks. To wake a thread can take
+/// as long as to read a block, and one of the two is always the slower one, for which the other has
+/// to wait.
+const PIECE: usize = 128 << 10;
+/// The most blocks of a piece.
+const MOST: usize = 12;
+/// How many pieces the thread can have.
+const AHEAD: usize = 2;
+/// So many bytes in `MOST` blocks are worth a thread, and so few are not.
+const DENSE: usize = 192 << 10;
+const THIN: usize = 8 << 10;
+/// What must follow to make a thread worth its start.
+const LARGE: u64 = 8 << 20;
 
-    /// Make room for one more block: go on over what is before the window, or
-    /// grow. `most` is all that the frame can still bring.
-    fn room(&mut self, most: u64) {
+impl Frame {
+    /// Decode the compressed block in memory.
+    fn block(&mut self) -> Result<()> {
+        let max = self.max;
+        let Memory {
+            history,
+            literals,
+            block,
+            codes,
+            ..
+        } = &mut *self.memory;
+        let (count, n, sequences) = codes.open(block, max, literals)?;
+        let end = self.at + max;
+        let mut used = 0;
+        if let Some(from) = sequences {
+            let to = Spans {
+                literals,
+                history,
+                at: self.at,
+                end,
+                window: self.window,
+                open: open(self.at, self.window, self.total),
+                old: self.old,
+            };
+            let left;
+            (self.at, left, codes.offsets) = bu_sys::newer(|| run(from, to, n))?;
+            used = literals.len() - left;
+            check(used <= count)?;
+        }
+        self.rest(end, used, count, None)
+    }
+    /// Copy the literals behind the last sequence.
+    fn rest(&mut self, end: usize, used: usize, count: usize, job: Option<&Job>) -> Result<()> {
+        let memory = &mut *self.memory;
+        let literals = job.map_or(&memory.literals, |job| &job.literals);
+        let rest = &literals[used..count];
+        check(self.at + rest.len() <= end)?;
+        memory.history[self.at..][..rest.len()].copy_from_slice(rest);
+        self.at += rest.len();
+        Ok(())
+    }
+    /// Decode a compressed block whose codes were read. The result is where it starts in the
+    /// history.
+    fn replay(&mut self, job: &Job) -> Result<usize> {
+        self.room(job.header >> 3);
+        let start = self.at;
+        let end = self.at + self.max;
+        let to = Spans {
+            literals: &job.literals,
+            history: &mut self.memory.history,
+            at: self.at,
+            end,
+            window: self.window,
+            open: open(self.at, self.window, self.total),
+            old: self.old,
+        };
+        let left;
+        (self.at, left) = bu_sys::newer(|| replay(&job.sequences[..job.n], to))?;
+        let used = job.literals.len() - left;
+        check(used <= job.count)?;
+        self.rest(end, used, job.count, Some(job))?;
+        Ok(start)
+    }
+
+    /// Make room for one more block, of `n` bytes in the frame: go on over what is before the
+    /// window, or grow.
+    fn room(&mut self, n: usize) {
+        // A last block is no larger than it says, or than what is missing.
+        let most = self
+            .expected
+            .map_or(u64::MAX, |n| n.saturating_sub(self.total));
+        let most = most.max(n as u64);
         let history = &mut self.memory.history;
         let need = self.at + self.max + SPARE;
         if need <= history.len() {
@@ -416,56 +557,215 @@ impl Frame {
     }
 
     /// Decode what follows the header.
-    fn blocks(&mut self, r: &mut Input, out: &mut dyn Write) -> Result<()> {
-        let last = loop {
-            let header = read(r, 3)? as usize;
-            let n = header >> 3;
-            check(n <= self.max)?;
-            // A last block is no larger than it says, or than what is missing.
-            let most = self
+    fn blocks(&mut self, r: &mut Input, out: &mut dyn Write, limits: &Limits) -> Result<()> {
+        let mut from = 0;
+        // The last blocks, and the bytes of the compressed ones.
+        let (mut count, mut size, mut dense) = (0, 0, false);
+        loop {
+            // Without a size, a quarter as much may follow as there was.
+            let more = self
                 .expected
-                .map_or(u64::MAX, |n| n.saturating_sub(self.total));
-            self.room(most.max(n as u64));
-            let start = self.at;
-            let memory = &mut *self.memory;
-            match (header >> 1) & 3 {
-                0 => {
-                    fill(r, &mut memory.history[start..start + n])?;
-                    self.at += n;
+                .map_or(self.total / 4, |n| n.saturating_sub(self.total));
+            if limits.apart && dense && self.total >= from && more >= LARGE {
+                if self.apart(r, out)? {
+                    return Ok(());
                 }
-                1 => {
-                    let byte = read(r, 1)? as u8;
-                    memory.history[start..start + n].fill(byte);
-                    self.at += n;
-                }
-                2 => {
-                    memory.block.resize(MARGIN + n, 0);
-                    fill(r, &mut memory.block[MARGIN..])?;
-                    self.block()?
-                }
-                _ => return Err(invalid()),
+                // Data that a thread does not help are often so again.
+                (from, dense) = (2 * self.total, false);
             }
-            let chunk = &self.memory.history[start..self.at];
-            self.total += chunk.len() as u64;
-            check(self.expected.is_none_or(|n| self.total <= n))?;
+            let header = read(r, 3)? as usize;
+            let start = self.one(r, header)?;
+            count += 1;
+            if (header >> 1) & 3 == 2 {
+                size += header >> 3;
+            }
+            if count == MOST {
+                dense = size >= DENSE;
+                (count, size) = (0, 0);
+            }
+            if self.pass(start, header, r, out)? {
+                return Ok(());
+            }
+        }
+    }
+    /// Decode one block. The result is where it starts in the history.
+    fn one(&mut self, mut r: &mut dyn Read, header: usize) -> Result<usize> {
+        let n = header >> 3;
+        check(n <= self.max)?;
+        self.room(n);
+        let start = self.at;
+        let memory = &mut *self.memory;
+        match (header >> 1) & 3 {
+            0 => {
+                fill(&mut r, &mut memory.history[start..start + n])?;
+                self.at += n;
+            }
+            1 => {
+                let byte = read(&mut r, 1)? as u8;
+                memory.history[start..start + n].fill(byte);
+                self.at += n;
+            }
+            2 => {
+                memory.block.resize(MARGIN + n, 0);
+                fill(&mut r, &mut memory.block[MARGIN..])?;
+                self.block()?
+            }
+            _ => return Err(invalid()),
+        }
+        Ok(start)
+    }
+    /// Pass a block on. The result says whether it was the last one.
+    fn pass(
+        &mut self,
+        start: usize,
+        header: usize,
+        r: &mut Input,
+        out: &mut dyn Write,
+    ) -> Result<bool> {
+        let chunk = &self.memory.history[start..self.at];
+        self.total += chunk.len() as u64;
+        check(self.expected.is_none_or(|n| self.total <= n))?;
+        if header & 1 == 0 {
             if let Some(hash) = &mut self.hash {
-                hash.add(chunk)
-            }
-            if header & 1 != 0 {
-                break start;
+                hash.add(chunk);
             }
             out.write_all(chunk)?;
-        };
+            return Ok(false);
+        }
         check(self.expected.is_none_or(|n| self.total == n))?;
         if self.summed {
             let sum = read(r, 4)? as u32;
-            if self.hash.take().is_some_and(|hash| hash.finish() != sum) {
-                return Err(fault(Fault::Checksum));
+            if let Some(mut hash) = self.hash.take() {
+                hash.add(chunk);
+                if hash.finish() != sum {
+                    return Err(fault(Fault::Checksum));
+                }
             }
         }
         // Damage to a frame of one block shows before any of it is written.
-        out.write_all(&self.memory.history[last..self.at])
+        out.write_all(chunk)?;
+        Ok(true)
     }
+
+    /// Go on with the blocks while a thread reads the codes of those behind them. The result says
+    /// whether that was all of them. If not, those that come have hardly any codes.
+    fn apart(&mut self, r: &mut Input, out: &mut dyn Write) -> Result<bool> {
+        let max = self.max;
+        let (lend, borrowed) = mpsc::channel::<Codes>();
+        let (give, pieces) = mpsc::channel::<Vec<Job>>();
+        let (done, results) = mpsc::channel();
+        std::thread::scope(|scope| {
+            // Without a sender, the thread ends after the pieces that it has.
+            let give = give;
+            let work = move || {
+                let mut codes = borrowed.recv().unwrap_or_default();
+                for mut piece in pieces {
+                    for job in piece.iter_mut().filter(|job| job.compressed()) {
+                        job.error = job.read(&mut codes, max).err();
+                    }
+                    if done.send(piece).is_err() {
+                        break;
+                    }
+                }
+                codes
+            };
+            let Ok(thread) = std::thread::Builder::new().spawn_scoped(scope, work) else {
+                return Ok(false);
+            };
+            let _ = lend.send(std::mem::take(&mut self.memory.codes));
+            let mut spare = std::mem::take(&mut self.memory.spare);
+            // What the thread has read, how many pieces it still has, and the next one for it.
+            let mut read = VecDeque::new();
+            let mut given = 0;
+            let mut piece = Vec::new();
+            let mut size = 0;
+            // Whether it gets no more after that.
+            let mut stop = false;
+            // An error in what was read ahead comes after the blocks before it.
+            let mut failed = None;
+            let all = loop {
+                if read.is_empty() {
+                    if given > 0 {
+                        let piece = results.recv();
+                        let piece = piece.map_err(|_| io::Error::other("a thread failed"))?;
+                        read = VecDeque::from(piece);
+                        given -= 1;
+                    }
+                    while given < AHEAD && !stop {
+                        match self.take(r, &mut spare) {
+                            Ok(job) => {
+                                if job.compressed() {
+                                    size += job.header >> 3;
+                                }
+                                let last = job.header & 1 != 0;
+                                piece.push(job);
+                                let full = piece.len() == MOST;
+                                stop = last || full && size < THIN;
+                                if size < PIECE && !full && !stop {
+                                    continue;
+                                }
+                            }
+                            Err(e) => {
+                                failed = Some(e);
+                                stop = true;
+                            }
+                        }
+                        // A thread that is gone shows above.
+                        let _ = give.send(std::mem::take(&mut piece));
+                        size = 0;
+                        given += 1;
+                    }
+                }
+                let Some(mut job) = read.pop_front() else {
+                    if given > 0 {
+                        continue;
+                    }
+                    if let Some(e) = failed {
+                        return Err(e);
+                    }
+                    break false;
+                };
+                if let Some(e) = job.error.take() {
+                    return Err(e);
+                }
+                let start = if job.compressed() {
+                    self.replay(&job)?
+                } else {
+                    self.one(&mut &job.block[MARGIN..], job.header)?
+                };
+                let header = job.header;
+                spare.push(job);
+                if self.pass(start, header, r, out)? {
+                    break true;
+                }
+            };
+            drop(give);
+            self.memory.spare = spare;
+            self.memory.codes = thread.join().unwrap_or_default();
+            Ok(all)
+        })
+    }
+    /// Read the next block, and none of its codes.
+    fn take(&self, r: &mut Input, spare: &mut Vec<Job>) -> Result<Job> {
+        let header = read(r, 3)? as usize;
+        let n = header >> 3;
+        check(n <= self.max)?;
+        let n = match (header >> 1) & 3 {
+            0 | 2 => n,
+            1 => 1,
+            _ => return Err(invalid()),
+        };
+        let mut job = spare.pop().unwrap_or_default();
+        job.header = header;
+        job.block.resize(MARGIN + n, 0);
+        fill(r, &mut job.block[MARGIN..])?;
+        Ok(job)
+    }
+}
+/// The end of the bytes that may still come before the window has passed the start.
+fn open(at: usize, window: usize, total: u64) -> usize {
+    let open = (window as u64).saturating_sub(total);
+    at.saturating_add(usize::try_from(open).unwrap_or(usize::MAX))
 }
 
 /// The input, and how to get more of it.
@@ -514,8 +814,8 @@ pub fn decode(input: impl Read, out: impl Write) -> Result<()> {
 }
 
 /// Decode every frame, and return the number of bytes written.
-pub fn decode_with(input: impl Read, out: impl Write, limits: &Limits<'_>) -> Result<u64> {
-    let (sum, rest) = all(input, out, limits)?;
+pub fn decode_with(input: impl Read, mut out: impl Write, limits: &Limits<'_>) -> Result<u64> {
+    let (sum, rest) = all(input, &mut out, limits)?;
     if rest.is_empty() {
         Ok(sum)
     } else {
@@ -524,17 +824,17 @@ pub fn decode_with(input: impl Read, out: impl Write, limits: &Limits<'_>) -> Re
 }
 /// Decode the frames at the start of the input. If something else follows them, return
 /// what was read of it.
-pub fn frames(input: impl Read, out: impl Write, limits: &Limits<'_>) -> Result<Vec<u8>> {
+pub fn frames(input: impl Read, out: &mut dyn Write, limits: &Limits<'_>) -> Result<Vec<u8>> {
     Ok(all(input, out, limits)?.1)
 }
-fn all(mut input: impl Read, mut out: impl Write, limits: &Limits<'_>) -> Result<(u64, Vec<u8>)> {
+fn all(mut input: impl Read, out: &mut dyn Write, limits: &Limits<'_>) -> Result<(u64, Vec<u8>)> {
     let mut more = |data: &mut [u8]| loop {
         match input.read(data) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             done => return done,
         }
     };
-    let done = each(&mut more, &mut out, limits)?;
+    let done = each(&mut more, out, limits)?;
     out.flush()?;
     Ok(done)
 }
@@ -582,8 +882,8 @@ fn each(
                 _ => Fault::Short,
             }));
         }
-        let mut frame = open(r, memory, limits)?;
-        frame.blocks(r, out)?;
+        let mut frame = start(r, memory, limits)?;
+        frame.blocks(r, out, limits)?;
         sum += frame.total;
         memory = frame.memory;
     }
@@ -598,7 +898,7 @@ fn each(
 }
 
 /// Read a frame's header, behind its magic number.
-fn open(r: &mut Input, mut memory: Box<Memory>, limits: &Limits<'_>) -> Result<Frame> {
+fn start(r: &mut Input, mut memory: Box<Memory>, limits: &Limits<'_>) -> Result<Frame> {
     let h = read(r, 1)? as usize;
     let single = h & 32 != 0;
     let mut window = 0u64;
@@ -632,8 +932,6 @@ fn open(r: &mut Input, mut memory: Box<Memory>, limits: &Limits<'_>) -> Result<F
     }
     let summed = h & 4 != 0;
     let mut frame = Frame {
-        known: [false; 3],
-        offsets: [1, 4, 8],
         window,
         max,
         at: 0,
@@ -645,12 +943,12 @@ fn open(r: &mut Input, mut memory: Box<Memory>, limits: &Limits<'_>) -> Result<F
         memory,
     };
     let memory = &mut *frame.memory;
-    memory.tree.forget();
+    let codes = &mut memory.codes;
+    codes.tree.forget();
+    (codes.known, codes.offsets) = ([false; 3], [1, 4, 8]);
     if let Some(d) = limits.dictionary {
-        for ((known, to), from) in frame
-            .known
-            .iter_mut()
-            .zip(&mut memory.tables)
+        for ((known, to), from) in (codes.known.iter_mut())
+            .zip(&mut codes.tables)
             .zip(&d.tables)
         {
             if let Some(from) = from {
@@ -658,8 +956,8 @@ fn open(r: &mut Input, mut memory: Box<Memory>, limits: &Limits<'_>) -> Result<F
                 *known = true;
             }
         }
-        memory.tree = d.tree.clone();
-        frame.offsets = d.offsets;
+        codes.tree = d.tree.clone();
+        codes.offsets = d.offsets;
         frame.at = d.content.len();
         if memory.history.len() < frame.at {
             memory.history.resize(frame.at, 0);
