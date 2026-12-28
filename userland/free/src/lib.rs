@@ -20,23 +20,26 @@ impl Options {
         if !self.human {
             return (bytes / base.pow(self.power.unwrap_or(1) as u32)).to_string();
         }
-        let mut i = 0;
-        let mut unit = 1;
-        while i < 6 && bytes >= unit * base {
-            unit *= base;
-            i += 1
-        }
         let suffix = if self.si {
-            ["B", "k", "M", "G", "T", "P", "E"]
+            ["B", "K", "M", "G", "T", "P", "E"]
         } else {
             ["B", "Ki", "Mi", "Gi", "Ti", "Pi", "Ei"]
         };
-        let value = bytes as f64 / unit as f64;
-        if i > 0 && value < 10. {
-            format!("{value:.1}{}", suffix[i])
-        } else {
-            format!("{value:.0}{}", suffix[i])
+        // The first unit in which the number takes at most three places: rounded to a
+        // tenth, or cut to a whole number. So 1000 Ki is 1.0Mi, and 9.99 Mi is 9Mi.
+        let mut unit = 1;
+        for (i, suffix) in suffix.iter().enumerate() {
+            let rounded = format!("{:.1}", bytes as f64 / unit as f64);
+            let whole = bytes / unit;
+            if i > 0 && rounded.len() < 4 {
+                return rounded + suffix;
+            }
+            if whole < 1000 || i == 6 {
+                return format!("{whole}{suffix}");
+            }
+            unit *= base
         }
+        unreachable!()
     }
 }
 fn report(m: &Counters, o: &Options) -> io::Result<String> {
