@@ -9,7 +9,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **931,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **937,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **Each command is a program of its own**, and builds as one static binary on Linux. Take
   the one you want, or [take them all](#build).
@@ -308,7 +308,7 @@ their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 615 manual pages come with the commands.
+  set that their language had before UTF-8. 622 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -330,7 +330,7 @@ And some things about the whole pile:
   we compared against does something risky, so we do something safer. For example, `tar`,
   `cpio`, and `unzip` won't write an archive member through an existing symbolic link.
 - **We test the commands together.** Nine [shell batteries](userland/batteries/README.md)
-  push data through 118 commands in 1,284 steps, and check the output, the exit status,
+  push data through 119 commands in 1,288 steps, and check the output, the exit status,
   and the files after each one.
 - **We run other people's scripts.** We took
   [100 scripts from 100 projects](userland/batteries/real-world/README.md) that use `curl`
@@ -355,7 +355,7 @@ stand:
   `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 9,236 options and modes](tools/breplay/options.tsv), and
-  5,569 of them (60.3%) are used in at least one test. For the ones people use every day,
+  5,573 of them (60.3%) are used in at least one test. For the ones people use every day,
   it's 89%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
