@@ -3159,6 +3159,7 @@ name = "ip"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-netcfg",
  "bu-sys",
@@ -3732,7 +3733,9 @@ name = "lsof"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-holds",
+ "bu-inet",
  "bu-mount",
  "bu-netcfg",
  "bu-proc",
@@ -5522,6 +5525,7 @@ name = "ss"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-netcfg",
  "bu-opt",

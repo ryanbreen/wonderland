@@ -37,11 +37,17 @@ mod xfrm;
 
 use args::*;
 use bu_netcfg::kernel::{Message, Netlink, Request, DUMP};
+use bu_netcfg::Names as Hosts;
 use bu_netcfg::{entry, refuse, Args, Net, Refusal, Result};
 use names::{Names, Set};
 use out::{Color, Json, Paint, Printer};
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::io::{self, IsTerminal, Read, Write};
+use std::time::Duration;
+
+/// How long a name server has for a name.
+const NAME_WAIT: Duration = Duration::from_secs(2);
 
 const HELP: &str = "Usage: ip [OPTION]... OBJECT [COMMAND [ARGUMENT]...]
        ip [-force] -batch FILE
@@ -227,6 +233,8 @@ struct Ip<'a> {
     opt: Options,
     out: Printer,
     names: Names,
+    /// The names of addresses, once -resolve needs one.
+    hosts: OnceCell<Hosts>,
     /// The names and flags of the links seen so far, by index.
     links: BTreeMap<u32, (Vec<u8>, u32)>,
     /// The named network namespaces that have a number, once one is needed.
@@ -314,6 +322,7 @@ fn command(
             numeric: opt.numeric,
             ..Names::default()
         },
+        hosts: OnceCell::new(),
         opt,
         links: BTreeMap::new(),
         namespaces: None,
@@ -522,10 +531,21 @@ impl Ip<'_> {
     /// An address in text, or its host name with -resolve.
     fn address_text(&self, bytes: &[u8]) -> Vec<u8> {
         if self.opt.resolve {
-            if let Some(name) = address(bytes).and_then(|a| self.net.host_name(a)) {
+            let load = || {
+                let load = Hosts::load(self.net, |ip| bu_dns::name_of(ip, NAME_WAIT));
+                load.unwrap_or_else(|_| Hosts::numeric())
+            };
+            let hosts = self.hosts.get_or_init(load);
+            // No host has the address of any host.
+            let ip = address(bytes).map(|ip| ip.to_canonical());
+            let ip = ip.filter(|ip| !ip.is_unspecified());
+            if let Some(name) = ip.and_then(|ip| hosts.host(ip)) {
                 return name;
             }
         }
+        Self::number_text(bytes)
+    }
+    fn number_text(bytes: &[u8]) -> Vec<u8> {
         match address(bytes) {
             Some(ip) => bu_inet::presentation(ip).to_string().into(),
             None => link::hexadecimal(bytes),

@@ -7,6 +7,7 @@ mod sock;
 mod table;
 
 use bu_netcfg::kernel::Netlink;
+use bu_netcfg::Names;
 use bu_netcfg::{entry, fields, lines, optional, printable, refuse, Args, Net, Result};
 use bu_opt::{getopt_native, Arg, Spec};
 use filter::{Filter, Parser, ALL, BOUND, CLOSED, ESTABLISHED, LISTENING, OPEN, STATES};
@@ -14,8 +15,13 @@ use sock::{End, Kind, Socket, Wanted, INET, PACKET, TOLD, UNIX, VSOCK};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
+use std::net::IpAddr;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::time::Duration;
 use table::{Column, Printer, Rows, COLUMNS};
+
+/// How long a name server has for a name.
+const NAME_WAIT: Duration = Duration::from_secs(2);
 
 const HELP: &str = "Usage: ss [OPTION]... [state STATE]... [exclude STATE]... [EXPRESSION]
 Show sockets: the connected ones unless an option or a filter says otherwise.
@@ -435,6 +441,10 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     shown[Column::Sent as usize] = !has("no-queues");
     shown[Column::Process as usize] = has("processes");
     let mut show = Show {
+        hosts: match has("resolve") {
+            true => Names::load(net, |ip| bu_dns::name_of(ip, NAME_WAIT))?,
+            false => Names::numeric(),
+        },
         owners: if has("processes") {
             owners(net, has("threads"))
         } else {
@@ -447,7 +457,6 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
         net,
         kinds,
         numeric: has("numeric"),
-        resolve: has("resolve"),
         timer: has("options") || has("extended") || has("bpf"),
         extended: has("extended"),
         memory: has("memory"),
@@ -682,6 +691,8 @@ pub(crate) fn netlink_number(name: &[u8]) -> Option<u32> {
 /// How rows are written.
 struct Show<'a> {
     net: &'a mut Net,
+    /// Without --resolve, they have no names.
+    hosts: Names,
     interfaces: Vec<(u32, Vec<u8>)>,
     owners: HashMap<u32, Vec<u8>>,
     services: Services,
@@ -690,7 +701,6 @@ struct Show<'a> {
     groups: HashMap<u64, String>,
     kinds: u16,
     numeric: bool,
-    resolve: bool,
     timer: bool,
     extended: bool,
     memory: bool,
@@ -735,11 +745,12 @@ impl Show<'_> {
         let found = self.interfaces.iter().find(|i| i.0 == index);
         found.map_or_else(|| format!("if{index}").into(), |i| i.1.clone())
     }
-    fn address(&self, ip: std::net::IpAddr) -> String {
-        let name = Some(ip)
-            .filter(|_| self.resolve)
-            .and_then(|ip| self.net.host_name(ip.to_canonical()));
-        name.map_or_else(
+    fn host(&self, ip: IpAddr) -> Option<Vec<u8>> {
+        let ip = Some(ip.to_canonical()).filter(|ip| !ip.is_unspecified());
+        self.hosts.host(ip?)
+    }
+    fn address(&self, ip: IpAddr) -> String {
+        self.host(ip).map_or_else(
             || bu_inet::presentation(ip).to_string(),
             |n| String::from_utf8_lossy(&n).into(),
         )
@@ -748,9 +759,7 @@ impl Show<'_> {
     fn end(&mut self, s: &Socket, end: &End, row: &mut Rows) {
         match end {
             End::Inet(ip, port) => {
-                let name = Some(*ip)
-                    .filter(|_| self.resolve)
-                    .and_then(|ip| self.net.host_name(ip.to_canonical()));
+                let name = self.host(*ip);
                 // The kernel does not say of a socket that has closed, and a raw one
                 // cannot be for IPv6 alone.
                 let either = s.only6 == Some(0) || s.gone || s.kind == Kind::Raw;

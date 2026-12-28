@@ -63,15 +63,6 @@ impl Net {
     pub fn fixture(&self) -> bool {
         self.replay.is_some()
     }
-    /// The first name that the hosts(5) file gives an address.
-    pub fn host_name(&self, ip: IpAddr) -> Option<Vec<u8>> {
-        lines(&optional(self.root.join("etc/hosts")).ok()?).find_map(|line| {
-            let mut f = bu_inet::fields(line);
-            (bu_inet::parse_ip(f.next()?)? == ip)
-                .then(|| f.next().map(Into::into))
-                .flatten()
-        })
-    }
     /// The addresses of a host name: the hosts(5) file's, or else the ones a
     /// name server gives.
     pub fn host_addresses(&self, name: &[u8]) -> Vec<IpAddr> {

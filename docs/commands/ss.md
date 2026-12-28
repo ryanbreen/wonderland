@@ -74,7 +74,7 @@ Show sockets with their queues and addresses. Without an option or a filter that
   Show numbers in place of the names of services, and exact rates.
 
 - **`-r`**, **`--resolve`**\
-  Show the names that hosts(5) gives to addresses.
+  Show the names of hosts in place of addresses. Names come from hosts(5), or from a name server, which has two seconds for each address.
 
 - **`-o`**, **`--options`**\
   Show the timer of each socket: its name, the time left, and its retransmissions.

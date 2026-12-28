@@ -3,10 +3,16 @@ use bu_holds::{
     net::{Endpoint, Inet, Names, Protocol, Socket},
 };
 use std::{
+    cell::RefCell,
+    collections::HashMap,
     io,
     net::{IpAddr, Ipv6Addr},
     ops::RangeInclusive,
+    time::Duration,
 };
+
+/// How long a name server has for a name.
+const NAME_WAIT: Duration = Duration::from_secs(2);
 
 // lsof(8) -i: one address per option. Ports within an address are alternatives.
 #[derive(Default)]
@@ -26,7 +32,8 @@ fn split(raw: &[u8], sep: u8) -> (&[u8], Option<&[u8]>) {
     }
 }
 impl Filter {
-    pub fn parse(raw: &[u8], names: &Names) -> Result<Self, String> {
+    pub fn parse(raw: &[u8], display: &Display) -> Result<Self, String> {
+        let names = &display.names;
         let shown = |raw: &[u8]| String::from_utf8_lossy(&escaped(raw)).into_owned();
         let mut filter = Self {
             text: raw.to_vec(),
@@ -75,6 +82,9 @@ impl Filter {
             filter.hosts = names.addresses(host);
             if host.is_empty() {
                 return Err("unacceptable Internet address".into());
+            }
+            if filter.hosts.is_empty() && display.live {
+                filter.hosts = bu_inet::host(host).map_or_else(|_| Vec::new(), |found| found.1);
             }
             if filter.hosts.is_empty() {
                 return Err(format!("unknown host name ({})", shown(host)));
@@ -216,27 +226,43 @@ pub struct Row {
 }
 pub struct Display {
     pub names: Names,
+    /// Whether name servers are asked: not for the copied files of another system.
+    live: bool,
+    asked: RefCell<HashMap<IpAddr, Option<Vec<u8>>>>,
     pub numeric_hosts: bool,
     pub numeric_ports: bool,
     /// The letters of -T: q for the queues, and s for the state.
     pub info: Option<Vec<u8>>,
 }
 impl Display {
-    pub fn new(names: Names) -> Self {
+    pub fn new(names: Names, live: bool) -> Self {
         Self {
             names,
+            live,
+            asked: RefCell::default(),
             numeric_hosts: false,
             numeric_ports: false,
             info: None,
         }
+    }
+    fn host(&self, ip: IpAddr) -> Option<Vec<u8>> {
+        if self.numeric_hosts {
+            return None;
+        }
+        if let Some(name) = self.names.host(ip) {
+            return Some(name.to_vec());
+        }
+        let ask = || self.live.then(|| bu_dns::name_of(ip, NAME_WAIT))?;
+        let mut asked = self.asked.borrow_mut();
+        asked.entry(ip).or_insert_with(ask).clone()
     }
     fn endpoint(&self, out: &mut Vec<u8>, proto: Protocol, (ip, port): Endpoint) {
         // An IPv4 address that an IPv6 socket holds shows as itself.
         let ip = ip.to_canonical();
         if ip.is_unspecified() {
             out.push(b'*');
-        } else if let Some(name) = self.names.host(ip).filter(|_| !self.numeric_hosts) {
-            out.extend(escaped(name));
+        } else if let Some(name) = self.host(ip) {
+            out.extend(escaped(&name));
         } else if ip.is_ipv6() {
             out.extend(format!("[{ip}]").bytes());
         } else {

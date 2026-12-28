@@ -145,7 +145,7 @@ A FILE matches the object even through another name, and its NAME is then the on
 
 ## Columns
 
-After its number a descriptor has r, w, or u for reading, writing, or both, and then a lock: R or W for a whole file, and r or w for a part. DEVICE of an Internet socket is its inode, and of a UNIX domain socket the kernel's address.
+After its number a descriptor has r, w, or u for reading, writing, or both, and then a lock: R or W for a whole file, and r or w for a part. A lock counts for each row that the process has for the file, so a mapped one can be mem-W. DEVICE of an Internet socket is its inode, and of a UNIX domain socket the kernel's address.
 
 ## Exit status
 
@@ -153,7 +153,7 @@ After its number a descriptor has r, w, or u for reading, writing, or both, and 
 
 ## Limits
 
-Host names come from hosts(5) alone, without a query to a name server. The working directory, the root, or the program of a process can be on a file system that another one covers, or that was detached, as umount `-l` does. lsof knows it by the number of its mount then. A server that keeps that back too has up to 2 seconds for each of these files, and with `-O` as long as it takes. Where there can be such a server, a child process does the work, so that lsof itself ends when a question to a FUSE server stays without an answer. The child ends with that server.
+A name server has two seconds for each address. `-n` asks none, and is faster. The working directory, the root, or the program of a process can be on a file system that another one covers, or that was detached, as umount `-l` does. lsof knows it by the number of its mount then. A server that keeps that back too has up to 2 seconds for each of these files, and with `-O` as long as it takes. Where there can be such a server, a child process does the work, so that lsof itself ends when a question to a FUSE server stays without an answer. The child ends with that server.
 
 Where the kernel does not tell the file that a UNIX domain socket is bound to, as on Breenix, a name finds every server that was bound to it.
 

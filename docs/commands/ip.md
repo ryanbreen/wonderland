@@ -89,16 +89,16 @@ Each option may start with one dash or two.
   Print each record on one line, with a backslash where a line would end.
 
 - **`-j`**, **`-json`**\
-  Print JSON. It takes precedence over colour.
+  Print JSON. It takes precedence over color.
 
 - **`-p`**, **`-pretty`**\
   Indent the JSON.
 
 - **`-c[=WHEN]`**, **`-color[=WHEN]`**\
-  Colour the output. WHEN is always (the default), auto, or never.
+  Print names and addresses in color. WHEN is always (the default), auto, or never. Without this option, output has colors on a terminal, unless the variable `NO_COLOR` is set and not empty. When COLORFGBG says that the background is dark, the colors are bright.
 
 - **`-r`**, **`-resolve`**\
-  Print the names that hosts(5) gives to addresses.
+  Print the names of hosts in place of addresses. Names come from hosts(5), or from a name server, which has two seconds for each address. A network, the source address that a route prefers, and the addresses of a rule stay numbers, as in the original.
 
 - **`-N`**, **`-Numeric`**\
   Print numbers in place of the names of protocols, VLAN protocols among them, scopes, and tables.
