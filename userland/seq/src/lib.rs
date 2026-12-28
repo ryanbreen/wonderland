@@ -350,6 +350,15 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
                     return count(out, sep, (a, b, z), width);
                 }
             }
+            // Up to there binary64 has all integers, and so has the last one with a step more.
+            let small = |n: &Number| {
+                let n = n.to_i64().filter(|n| n.unsigned_abs() < 1 << 51)?;
+                (scale == 0).then_some(n)
+            };
+            let mut whole = fmt.as_ref().and_then(|_| {
+                let end = end.as_ref().filter(|n| n.scale() == 0);
+                Some((small(&x)?, small(&by)?, small(end?)?))
+            });
             let mut index = 0u64;
             let mut previous = String::new();
             loop {
@@ -364,6 +373,11 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
                         final_field = true;
                     }
                     Some(v)
+                } else if let Some((n, by, end)) = whole {
+                    if if by < 0 { n < end } else { n > end } {
+                        break;
+                    }
+                    Some(n as f64)
                 } else {
                     if end
                         .as_ref()
@@ -374,13 +388,18 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
                     None
                 };
                 if let Some(f) = &fmt {
-                    let input = if negative_zero {
-                        "-0".into()
-                    } else {
-                        value.map_or_else(|| x.to_string(), |v| v.to_string())
+                    let input = || {
+                        if negative_zero {
+                            "-0".into()
+                        } else {
+                            value.map_or_else(|| x.to_string(), |v| v.to_string())
+                        }
                     };
-                    let field = bu_fmt::number(&f.spec, &input)
-                        .ok_or_else(|| std::io::Error::other("invalid conversion"))?;
+                    let field = match value.filter(|v| !negative_zero && v.abs() < 9e15) {
+                        Some(v) => bu_fmt::real(&f.spec, v),
+                        None => bu_fmt::number(&f.spec, &input()),
+                    };
+                    let field = field.ok_or_else(|| io::Error::other("invalid conversion"))?;
                     if final_field {
                         // One rounded step can overshoot a decimal endpoint.
                         let z = floating.unwrap().2;
@@ -395,7 +414,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
                     if numbers.is_plain() {
                         out.write_all(field.as_bytes())?;
                     } else {
-                        let field = bu_fmt::number_in(&f.spec, &input, &numbers);
+                        let field = bu_fmt::number_in(&f.spec, &input(), &numbers);
                         out.write_all(&field.unwrap_or_default())?;
                     }
                     out.write_all(&f.right)?;
@@ -419,7 +438,9 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
                 if single || final_field {
                     break;
                 }
-                if floating.is_none() {
+                if let Some((n, by, _)) = &mut whole {
+                    *n += *by;
+                } else if floating.is_none() {
                     x = x.add(&by);
                 }
             }

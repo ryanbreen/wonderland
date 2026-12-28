@@ -188,9 +188,57 @@ pub trait Real {
     fn fixed(&self, places: usize) -> String;
     /// One digit, a number of places, and the exponent: 1.25e-3.
     fn scientific(&self, places: usize) -> String;
+    /// The same as digits without the point, and the exponent.
+    fn digits(&self, places: usize) -> (String, i32) {
+        apart(&self.scientific(places))
+    }
     /// The bits, of which the last ones fill a number of hexadecimal digits after the
     /// point, and the power of two of the bit before the point.
     fn significand(&self) -> (u128, usize, i64);
+}
+
+/// The digits and the exponent of 1.25e-3.
+fn apart(text: &str) -> (String, i32) {
+    let (mantissa, exponent) = text.split_once('e').unwrap();
+    (mantissa.replace('.', ""), exponent.parse().unwrap())
+}
+/// A number without its sign times 10^PLACES, as an integer that is rounded once, half to even.
+/// There is none when 128 bits do not hold it exactly before that.
+fn scaled(value: f64, places: usize) -> Option<u64> {
+    let (significand, _, exponent) = value.significand();
+    // Less than 2^53 times less than 2^74.
+    let ten = 10u128.checked_pow(u32::try_from(places).ok().filter(|n| *n <= 22)?)?;
+    let exact = significand * ten;
+    let shift = exponent - 52;
+    if shift >= 0 {
+        let shift = u32::try_from(shift).ok()?;
+        return u64::try_from(exact)
+            .ok()?
+            .checked_mul(1u64.checked_shl(shift)?);
+    }
+    let shift = u32::try_from(-shift).ok().filter(|n| *n < 128)?;
+    let whole = exact >> shift;
+    let twice = (exact - (whole << shift)).checked_mul(2)?;
+    let unit = 1u128 << shift;
+    let up = twice > unit || twice == unit && whole % 2 == 1;
+    u64::try_from(whole + u128::from(up)).ok()
+}
+/// Decimal digits with a point before the last places, if there are any.
+fn pointed(digits: &str, places: usize) -> String {
+    let mut text = String::with_capacity(digits.len().max(places) + 2);
+    if digits.len() <= places {
+        text.push_str("0.");
+        text.extend(std::iter::repeat_n('0', places - digits.len()));
+        text.push_str(digits);
+        return text;
+    }
+    let (whole, rest) = digits.split_at(digits.len() - places);
+    text.push_str(whole);
+    if places != 0 {
+        text.push('.');
+        text.push_str(rest);
+    }
+    text
 }
 
 impl Real for f64 {
@@ -204,10 +252,33 @@ impl Real for f64 {
         self.is_sign_negative()
     }
     fn fixed(&self, places: usize) -> String {
-        format!("{:.places$}", self.abs())
+        match scaled(*self, places) {
+            Some(n) => pointed(&n.to_string(), places),
+            None => format!("{:.places$}", self.abs()),
+        }
     }
     fn scientific(&self, places: usize) -> String {
         format!("{:.places$e}", self.abs())
+    }
+    fn digits(&self, places: usize) -> (String, i32) {
+        let quick = || {
+            // A guess that can be one off. Zero has none.
+            let guess = self.abs().log10().floor();
+            let mut exponent = guess.is_finite().then_some(guess as i32)?;
+            let least = 10u64.checked_pow(u32::try_from(places).ok()?)?;
+            for _ in 0..3 {
+                let n = scaled(*self, usize::try_from(places as i32 - exponent).ok()?)?;
+                if n < least {
+                    exponent -= 1;
+                } else if n / 10 >= least {
+                    exponent += 1;
+                } else {
+                    return Some((n.to_string(), exponent));
+                }
+            }
+            None
+        };
+        quick().unwrap_or_else(|| apart(&self.scientific(places)))
     }
     fn significand(&self) -> (u128, usize, i64) {
         let bits = self.abs().to_bits();
@@ -233,13 +304,12 @@ fn float(value: &dyn Real, kind: char, precision: usize, alternate: bool) -> Str
     if kind == 'f' {
         text = value.fixed(precision);
     } else {
-        let raw = value.scientific(precision - usize::from(general));
-        let (mantissa, exp) = raw.split_once('e').unwrap();
-        let exp: i32 = exp.parse().unwrap();
+        let places = precision - usize::from(general);
+        let (digits, exp) = value.digits(places);
         if general && exp >= -4 && exp < precision as i32 {
-            text = value.fixed((precision as i32 - exp - 1) as usize);
+            text = pointed(&digits, (precision as i32 - exp - 1) as usize);
         } else {
-            text = mantissa.to_owned();
+            text = pointed(&digits, places);
             exponent = Some(exp);
         }
     }
@@ -461,7 +531,7 @@ fn field(spec: &str, input: &str, value: Option<&dyn Real>, numbers: &Numbers) -
         out.resize(std::mem::take(&mut pad), b' ');
     }
     let start = out.len();
-    out.extend([sign, prefix].concat().bytes());
+    out.extend(sign.bytes().chain(prefix.bytes()));
     out.extend(std::iter::repeat_n(b'0', zeros));
     out.extend(&digits[..]);
     if kind.is_ascii_uppercase() {
@@ -469,4 +539,40 @@ fn field(spec: &str, input: &str, value: Option<&dyn Real>, numbers: &Numbers) -
     }
     out.resize(out.len() + pad, b' ');
     Some(out)
+}
+
+#[test]
+fn quick_digits_are_exact_digits() {
+    let check = |v: f64| {
+        for places in [0, 1, 2, 3, 5, 6, 9, 14, 17, 19, 25] {
+            assert_eq!(v.fixed(places), format!("{v:.places$}"), "{v:e} {places}");
+            let (digits, exponent) = v.digits(places);
+            let text = format!("{}e{exponent}", pointed(&digits, places));
+            assert_eq!(text, format!("{v:.places$e}"), "{v:e} {places}");
+        }
+    };
+    let mut quick = 0;
+    let mut bits = 1u64;
+    for i in 0..20_000u64 {
+        bits = bits.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(i);
+        // All numbers there are, some of everyday size, and halves of the last place.
+        for v in [
+            f64::from_bits(bits).abs(),
+            (bits >> 40) as f64 / 1000.,
+            (bits >> 30) as f64,
+            (bits >> 50) as f64 / 64.,
+            (bits % 1000) as f64 * 1e-7,
+        ] {
+            if v.is_finite() {
+                check(v);
+                quick += u32::from(scaled(v, 3).is_some());
+            }
+        }
+    }
+    for n in 0..23 {
+        let v = 10f64.powi(n);
+        [v, v.next_down(), v.next_up(), 1. / v, 0.5 / v, 9.5 * v, 0.].map(check);
+    }
+    [f64::MAX, f64::MIN_POSITIVE, 5e-324].map(check);
+    assert!(quick > 60_000, "{quick}");
 }
