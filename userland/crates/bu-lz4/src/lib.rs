@@ -1,7 +1,7 @@
 //! LZ4 frames and blocks, from the published "LZ4 Frame Format Description" (1.6.4) and
 //! "LZ4 Block Format Description". The sections named here are theirs.
 #![forbid(unsafe_code)]
-mod block;
+pub mod block;
 mod checksum;
 mod chain;
 mod fast;
