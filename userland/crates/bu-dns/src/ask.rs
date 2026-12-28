@@ -415,7 +415,8 @@ impl Rules {
                     },
                     elapsed: start.elapsed(),
                     size: bytes.len(),
-                    rest,
+                    // Another reply ends its connection: a server may serve one at a time.
+                    rest: rest.filter(|_| transfer),
                 });
             }
         }
