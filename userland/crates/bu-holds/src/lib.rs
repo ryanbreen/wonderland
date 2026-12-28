@@ -388,18 +388,22 @@ pub fn files_with(p: &Proc, pid: u32, care: &dyn Care) -> Vec<File> {
             return files;
         }
     };
+    let mut at = dir.join("fd");
     for (n, open) in descriptors {
-        let mut file = File::new(n.to_string(), open.path, open.metadata, b'f');
+        let n = n.to_string();
+        at.push(&n);
+        let mut file = File::new(n, open.path, open.metadata, b'f');
         if let Some(info) = open.info {
             file.info(&info);
             file.mount = mount(&info);
             file.info = info;
         }
         file.spared = care.spare(&Place {
-            at: &dir.join(format!("fd/{n}")),
+            at: &at,
             device: None,
             ..file.place()
         });
+        at.pop();
         file.socket = open.internet.map(Into::into);
         files.push(file)
     }

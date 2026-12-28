@@ -1,0 +1,18 @@
+00:01.0 Card slot bridge: First Vendor Serial Bus Part
+	Subsystem: Second "Quoted" Vendor [short] Board for Two
+	Control: I/O- Mem- BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap- 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Region 0: Memory at fe000000 (32-bit, non-prefetchable) [disabled]
+	Bus: primary=00, secondary=05, subordinate=06, sec-latency=176
+	Memory window 0: 40000000-43ffffff [disabled] (prefetchable)
+	Memory window 1: 00000000-00000fff [disabled]
+	I/O window 0: 00000000-00000003 [disabled]
+	I/O window 1: 00002400-000024ff [disabled]
+	BridgeCtl: Parity- SERR- ISA- VGA- MAbort- >Reset- 16bInt- PostWrite-
+	16-bit legacy interface ports at 03e1
+
+03:01.0 USB controller: First Vendor Serial Bus Part (prog-if 00 [First kind])
+	Control: I/O- Mem- BusMaster- SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap- 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+

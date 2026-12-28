@@ -25,3 +25,14 @@ ProgIf:	02
 Driver:	nvme
 NUMANode:	0
 
+Slot:	00:04.0
+Class:	Non-Volatile memory controller
+Vendor:	Virtual Vendor
+Device:	Older Network
+SVendor:	Unknown vendor 8086
+SDevice:	Device 0001
+ProgIf:	02
+Module:	nvme
+Module:	ifcvf
+NUMANode:	0
+

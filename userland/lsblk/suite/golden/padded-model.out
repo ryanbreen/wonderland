@@ -1,0 +1,10 @@
+{
+   "blockdevices": [
+      {
+         "vendor": "ATA     ",
+         "model": "  Fast Disk 1  ",
+         "rev": "0001",
+         "serial": "   S 12"
+      }
+   ]
+}

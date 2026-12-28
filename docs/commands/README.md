@@ -896,7 +896,7 @@ FAT file systems.
 
 ### pciutils
 
-- [`lspci`](lspci.md): List PCI functions and their bound drivers
+- [`lspci`](lspci.md): List PCI functions, their drivers, and their registers
 
 ### usbutils
 

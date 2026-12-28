@@ -277,7 +277,7 @@ impl Host {
             return Ok(1);
         }
         // After a truncated reply, the next questions go over TCP at once.
-        self.rules.tcp |= reply.rest.is_some();
+        self.rules.tcp |= reply.tcp;
         if usual {
             // The later questions are about what an alias stands for.
             let target = ask::follow(&reply.message, &name.wire).map(|wire| Name {
@@ -291,6 +291,7 @@ impl Host {
                 let Some(reply) = self.rules.ask(&servers, &name.wire, &name.text, ty) else {
                     continue;
                 };
+                self.rules.tcp |= reply.tcp;
                 self.answer(&reply, name, ty, true);
                 self.trailer(&reply, true);
                 failed |= reply.message.rcode() != 0;
@@ -532,4 +533,42 @@ pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
         status
     });
     talk::finish("host", status.into(), 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn a_later_reply_that_is_cut_short_moves_the_rest_to_tcp() {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = socket.local_addr().unwrap();
+        let listener = std::net::TcpListener::bind(address).unwrap();
+        let (tell, asked) = mpsc::channel();
+        std::thread::spawn(move || {
+            // The reply about IPv4 is whole, and the one about IPv6 is cut short.
+            for flags in [0x80, 0x82] {
+                let mut bytes = [0; 512];
+                let (size, from) = socket.recv_from(&mut bytes).unwrap();
+                bytes[2] = flags;
+                socket.send_to(&bytes[..size], from).unwrap();
+            }
+            loop {
+                let mut stream = talk::Stream(listener.accept().unwrap().0);
+                let mut bytes = stream.message().unwrap();
+                bytes[2] = 0x80;
+                stream.send(&bytes).unwrap();
+                tell.send(bytes[bytes.len() - 3]).unwrap();
+            }
+        });
+        let port = address.port().to_string();
+        let words = ["-W", "1", "-p", &port, "a.test.", "127.0.0.1"];
+        let words = words.map(|word| word.as_bytes().to_vec());
+        let mut host = Host::parse(&words, "").ok().flatten().unwrap();
+        assert!(matches!(host.run(), Ok(0)));
+        let second = std::time::Duration::from_secs(1);
+        let types = [(); 3].map(|()| asked.recv_timeout(second).unwrap_or(0));
+        assert_eq!(types, [28, 15, 65]);
+    }
 }

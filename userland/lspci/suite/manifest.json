@@ -946,6 +946,68 @@
       "env": {
         "BREENIX_BUS_ROOT": "."
       }
+    },
+    {
+      "id": "long",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "express",
+        "-vv"
+      ],
+      "source": "manual",
+      "fixture": "dumps"
+    },
+    {
+      "id": "long-numbers",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "express",
+        "-vvvnn",
+        "-s",
+        "1:"
+      ],
+      "source": "manual",
+      "fixture": "dumps"
+    },
+    {
+      "id": "long-card",
+      "argv": [
+        "-i",
+        "names",
+        "-F",
+        "rare",
+        "-vv",
+        "-s",
+        "1"
+      ],
+      "source": "manual",
+      "fixture": "dumps"
+    },
+    {
+      "id": "linux-long",
+      "argv": [
+        "-vv"
+      ],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
+    },
+    {
+      "id": "linux-modules",
+      "argv": [
+        "-k"
+      ],
+      "source": "manual",
+      "fixture": "linux",
+      "env": {
+        "BREENIX_BUS_ROOT": "."
+      }
     }
   ]
 }

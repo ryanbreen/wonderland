@@ -17,6 +17,8 @@ impl Proc {
         };
         let mut channel = self.read(name).unwrap_or_default();
         channel.truncate(channel.trim_ascii_end().len());
+        // The kernel's names for the inner part of a function start with underscores.
+        channel.drain(..channel.iter().take_while(|&&b| b == b'_').count());
         if channel == b"0" {
             channel.clear();
         }

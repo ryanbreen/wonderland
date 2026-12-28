@@ -418,7 +418,7 @@ either, it isn't here.
 | [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`sadf`](docs/commands/sadf.md) | SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). |
-| [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
+| [`lspci`](docs/commands/lspci.md) | Asking for names over the network (`-q`), and the registers of PCI-X, HyperTransport, and AGP capabilities. |
 
 ### Where a command works
 
@@ -678,13 +678,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,941 cases. bcapture records the 14,665 marked
-`"source":"gnu"`, and the 1,276 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,296 rows, for 593 commands: 15,154 name a pinned reference
-program (546 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 15,954 cases. bcapture records the 14,673 marked
+`"source":"gnu"`, and the 1,281 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 15,309 rows, for 593 commands: 15,167 name a pinned reference
+program (551 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,941
-cases have no ORACLE row (681 of the 1,276 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,954
+cases have no ORACLE row (681 of the 1,281 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
