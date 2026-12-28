@@ -6,7 +6,7 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::Path,
 };
-fn label(file: &Path, context: bool) -> std::ffi::OsString {
+fn label(file: &Path, context: bool, zone: &bu_time::Zone) -> std::ffi::OsString {
     let m = std::fs::metadata(file).ok();
     let stdin = file == Path::new("-");
     let path = super::header_path(file.as_os_str().as_bytes());
@@ -28,8 +28,6 @@ fn label(file: &Path, context: bool) -> std::ffi::OsString {
             |t| t.subsec_nanos(),
         ),
     );
-    let zone = bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
-        .unwrap_or_else(|_| bu_time::Zone::utc());
     // Context output has the traditional date in the POSIX locale only.
     let format = if context && super::posix_locale("LC_TIME") {
         "%a %b %e %T %Y"
@@ -108,6 +106,13 @@ impl Job<'_> {
             })
             .unwrap_or(usual)
     }
+    /// The time zone, which is read once.
+    fn zone(&self) -> &bu_time::Zone {
+        self.zone.get_or_init(|| {
+            bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
+                .unwrap_or_else(|_| bu_time::Zone::utc())
+        })
+    }
     pub(super) fn render(&self, d: &Diff, a: &Path, b: &Path) -> Vec<u8> {
         let mut out = vec![];
         if self.has("rcs") {
@@ -149,12 +154,14 @@ impl Job<'_> {
             .filter_map(|o| o.value)
             .map(|s| s.as_bytes().to_vec());
         let context = matches!(self.format, Format::Context(_));
-        let x = labels
-            .next()
-            .unwrap_or_else(|| label(a, context).into_vec());
-        let y = labels
-            .next()
-            .unwrap_or_else(|| label(b, context).into_vec());
+        // The other formats do not name the files.
+        let named = context || matches!(self.format, Format::Unified(_));
+        let mut name = |file| match labels.next() {
+            Some(label) => label,
+            None if named => label(file, context, self.zone()).into_vec(),
+            None => Vec::new(),
+        };
+        let (x, y) = (name(a), name(b));
         let raw = if let Format::SideBySide(w) = self.format {
             d.columns(
                 w,
@@ -275,8 +282,7 @@ impl Job<'_> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| "clock before epoch")?;
-        let zone = bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
-            .unwrap_or_else(|_| bu_time::Zone::utc());
+        let zone = self.zone();
         let date = bu_time::Timestamp::new(now.as_secs() as i64, 0)
             .and_then(|t| zone.format(t, "%Y-%m-%d %H:%M"))
             .map_err(|_| "invalid page date")?;
@@ -519,5 +525,6 @@ fn directive<'a>(
 #[test]
 fn header_name_bytes() {
     let path = Path::new(std::ffi::OsStr::from_bytes(b"a\xff"));
-    assert!(label(path, false).as_bytes().starts_with(b"a\xff\t"));
+    let utc = bu_time::Zone::utc();
+    assert!(label(path, false, &utc).as_bytes().starts_with(b"a\xff\t"));
 }

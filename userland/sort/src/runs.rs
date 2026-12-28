@@ -15,6 +15,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
 
+mod arrange;
+
 /// Rows in order, in a file.
 struct Run {
     file: ScratchFile,
@@ -559,6 +561,15 @@ struct Row {
     key: Range<usize>,
 }
 const WHOLE: usize = 1 << (usize::BITS - 1);
+impl Row {
+    /// Where the first key is, and whether the rank has all of it.
+    fn key(&self) -> (Range<usize>, bool) {
+        (
+            self.key.start..self.key.end & !WHOLE,
+            self.key.end & WHOLE != 0,
+        )
+    }
+}
 
 /// What a read added to the rows.
 pub enum Step {
@@ -586,8 +597,8 @@ pub struct Rows {
     /// First keys that differ from what is in the text.
     keys: Vec<u8>,
     rows: Vec<Row>,
-    /// The places of the rows in order, when several threads found it.
-    places: Vec<u32>,
+    /// What has the places of the rows in order, unless the rows themselves are in order.
+    places: Vec<arrange::Item>,
     longest: Longest,
     /// There was no more memory once. Make do with what there is.
     fixed: bool,
@@ -607,7 +618,8 @@ impl Rows {
     }
     /// The memory that the rows need until they are written.
     fn size(&self) -> usize {
-        let row = std::mem::size_of::<Row>() + std::mem::size_of::<u32>();
+        let lists = if self.threads > 1 { 2 } else { 1 };
+        let row = std::mem::size_of::<Row>() + lists * std::mem::size_of::<arrange::Item>();
         self.end + self.keys.len() + self.rows.len() * row
     }
     /// Have room for more elements.
@@ -790,15 +802,14 @@ impl Rows {
         let sorter = Sorter::new(&self.text, &self.keys, order);
         let count = self.rows.len();
         let threads = self.threads.min(count / SHARE).min(MOST);
-        // A thread that starts without the memory for its stacks ends the process.
-        let several = threads > 1
-            && !presorted
-            && u32::try_from(count).is_ok()
-            && self.places.try_reserve_exact(count).is_ok()
-            && buffer(SPARE * threads).is_ok();
-        if several {
-            sorter.share(&mut self.rows, &mut self.places, threads);
+        let arranged = match presorted {
+            true => None,
+            false => sorter.arrange(&self.rows, threads),
+        };
+        if let Some(places) = arranged {
+            self.places = places;
         } else {
+            // Without the memory for more, the rows themselves move.
             if !presorted {
                 self.rows.sort_unstable_by(|a, b| sorter.cmp(a, b));
             }
@@ -808,8 +819,7 @@ impl Rows {
         }
         Ok(move |out: &mut dyn Write| {
             let mut out = Block { room, len: 0, out };
-            let mut put = |row: &Row| {
-                let line = &self.text[row.line.clone()];
+            let mut put = |line: &[u8]| {
                 if final_pass && order.debug {
                     out.flush()?;
                     return order.annotate(out.out, line);
@@ -817,10 +827,24 @@ impl Rows {
                 out.line(line, self.delimiter)
             };
             if self.places.is_empty() {
-                self.rows.iter().try_for_each(put)?
+                let mut lines = self.rows.iter().map(|row| &self.text[row.line.clone()]);
+                lines.try_for_each(put)?
             } else {
-                let mut places = self.places.iter();
-                places.try_for_each(|&i| put(&self.rows[i as usize]))?
+                // To look for some rows at once, and then for their text, costs one wait for
+                // the memory and not one for each.
+                for items in self.places.chunks(32) {
+                    let places = items.iter().filter_map(|&item| arrange::place(item));
+                    let mut lines = [const { 0..0 }; 32];
+                    let mut count = 0;
+                    for (line, at) in lines.iter_mut().zip(places) {
+                        *line = self.rows[at].line.clone();
+                        count += 1;
+                    }
+                    lines
+                        .iter()
+                        .take(count)
+                        .try_for_each(|line| put(&self.text[line.clone()]))?
+                }
             }
             out.flush()
         })
@@ -851,10 +875,11 @@ impl<'a> Sorter<'a> {
         held
     }
     fn line(&self, row: &Row) -> Line<'_> {
+        let (key, whole) = row.key();
         Line {
             text: &self.text[row.line.clone()],
-            key: &self.keys[row.key.start..row.key.end & !WHOLE],
-            whole: row.key.end & WHOLE != 0,
+            key: &self.keys[key],
+            whole,
         }
     }
     fn keys(&self, a: &Row, b: &Row) -> Ordering {
@@ -869,104 +894,6 @@ impl<'a> Sorter<'a> {
     /// The place in the input settles ties, which keeps their order.
     fn cmp(&self, a: &Row, b: &Row) -> Ordering {
         self.keys(a, b).then(a.line.start.cmp(&b.line.start))
-    }
-    /// Sort in several threads: a part of the rows in each, and then a part
-    /// of the result in each. No two rows are equal, so neither the parts nor
-    /// the turns of the threads can change the result.
-    fn share(&self, rows: &mut [Row], places: &mut Vec<u32>, threads: usize) {
-        let part = rows.len().div_ceil(threads);
-        work(threads, rows.chunks_mut(part), |rows: &mut [Row]| {
-            rows.sort_unstable_by(|a, b| self.cmp(a, b))
-        });
-        let rows = &*rows;
-        let lists: Vec<&[Row]> = rows.chunks(part).collect();
-        // Rows at even steps through each list tell where to divide all of them.
-        let step = part.div_ceil(threads * 8);
-        let mut samples: Vec<&Row> = lists.iter().flat_map(|l| l.iter().step_by(step)).collect();
-        samples.sort_unstable_by(|a, b| self.cmp(a, b));
-        places.resize(rows.len(), 0);
-        let mut left = &mut places[..];
-        let mut starts = vec![0; lists.len()];
-        let mut jobs = Vec::new();
-        for i in 1..=threads {
-            let ends: Vec<usize> = match samples.get(i * samples.len() / threads) {
-                Some(to) => {
-                    let below = |row: &Row| self.cmp(row, to).is_lt();
-                    lists.iter().map(|l| l.partition_point(below)).collect()
-                }
-                None => lists.iter().map(|l| l.len()).collect(),
-            };
-            let spans: Vec<Range<usize>> = starts.iter().zip(&ends).map(|(a, b)| *a..*b).collect();
-            let size = spans.iter().map(Range::len).sum();
-            let (mine, rest) = left.split_at_mut(size);
-            left = rest;
-            starts = ends;
-            jobs.push((spans, mine));
-        }
-        let counts: Vec<_> = jobs.iter().map(|(_, places)| places.len()).collect();
-        let kept = Mutex::new(vec![0; jobs.len()]);
-        work(
-            threads,
-            jobs.into_iter().enumerate(),
-            |(i, (spans, places))| {
-                let count = self.merge(&lists, part, &spans, places);
-                if let Ok(mut kept) = kept.lock() {
-                    kept[i] = count;
-                }
-            },
-        );
-        if !self.order.unique {
-            return;
-        }
-        // Each part has one of each of its own keys. Its first can be the last before it.
-        let kept = kept.into_inner().unwrap_or_default();
-        let (mut from, mut to) = (0, 0);
-        for (kept, count) in kept.into_iter().zip(counts) {
-            let mut mine = from..from + kept;
-            from += count;
-            if to != 0 && !mine.is_empty() {
-                let row = |at: usize| &rows[places[at] as usize];
-                mine.start += usize::from(self.keys(row(to - 1), row(mine.start)).is_eq());
-            }
-            let count = mine.len();
-            places.copy_within(mine, to);
-            to += count;
-        }
-        places.truncate(to);
-    }
-    /// Merge a span of each list. Return how many places there are.
-    fn merge(
-        &self,
-        lists: &[&[Row]],
-        part: usize,
-        spans: &[Range<usize>],
-        places: &mut [u32],
-    ) -> usize {
-        let mut rest: Vec<&[Row]> = lists
-            .iter()
-            .zip(spans)
-            .map(|(list, span)| &list[span.clone()])
-            .collect();
-        let before = |rest: &[&[Row]], a: usize, b: usize| match (rest[a].first(), rest[b].first())
-        {
-            (Some(a), Some(b)) => self.cmp(a, b).is_lt(),
-            (a, _) => a.is_some(),
-        };
-        let mut next = Tournament::new(rest.len(), |a, b| before(&rest, a, b));
-        let mut last = None;
-        let mut count = 0;
-        while let Some((row, others)) = rest[next.winner()].split_first() {
-            let list = next.winner();
-            if !self.order.unique || last.is_none_or(|last| self.keys(last, row).is_ne()) {
-                let at = spans[list].end - others.len() - 1;
-                places[count] = (list * part + at) as u32;
-                count += 1;
-                last = Some(row);
-            }
-            rest[list] = others;
-            next.replay(|a, b| before(&rest, a, b));
-        }
-        count
     }
 }
 /// Do some jobs in at most this many threads. This one does all of them when
@@ -1071,7 +998,18 @@ fn any_number_of_threads_gives_one_result() {
         assert!(matches!(step, Step::End));
         let mut out = Vec::new();
         rows.prepare(&order, false, true).unwrap()(&mut out).unwrap();
-        assert_eq!(rows.places.is_empty(), threads == 1);
+        assert!(!rows.places.is_empty());
+        // Rows that move themselves are compared with nothing left out.
+        let sorter = Sorter::new(&rows.text, &rows.keys, &order);
+        rows.rows.sort_unstable_by(|a, b| sorter.cmp(a, b));
+        if order.unique {
+            rows.rows.dedup_by(|a, b| sorter.keys(a, b).is_eq());
+        }
+        let plain: Vec<u8> = (rows.rows.iter())
+            .flat_map(|row| &rows.text[row.line.start..row.line.end + 1])
+            .copied()
+            .collect();
+        assert!(out == plain, "{unique} {stable} {keys:?} {mode:?}");
         out
     };
     for unique in [false, true] {

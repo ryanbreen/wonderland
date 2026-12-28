@@ -111,6 +111,33 @@ pub struct Output<'a, W> {
     pub first: bool,
     pub previous: usize,
     pub printed: &'a mut bool,
+    /// What `line` writes before each line of the file: the name and what ends it. It is empty
+    /// before the first one.
+    pub head: Vec<u8>,
+}
+
+/// Write NUMBER in decimal, and then END.
+fn write_number(out: &mut impl Write, mut number: usize, end: u8) -> io::Result<()> {
+    // A u64 has at most 20 digits.
+    let mut text = [end; 21];
+    let mut at = text.len() - 1;
+    loop {
+        at -= 1;
+        text[at] = b'0' + (number % 10) as u8;
+        number /= 10;
+        if number == 0 {
+            return out.write_all(&text[at..]);
+        }
+    }
+}
+
+#[test]
+fn a_number_is_written_as_the_formatter_does() {
+    for number in [0, 9, 10, 99, 1234567890, usize::MAX] {
+        let mut out = Vec::new();
+        write_number(&mut out, number, b':').unwrap();
+        assert_eq!(out, format!("{number}:").into_bytes());
+    }
 }
 
 impl<W: Write> Output<'_, W> {
@@ -168,12 +195,16 @@ impl<W: Write> Output<'_, W> {
     /// A LINE with its end, in a run without colors. MARK says if it is selected.
     pub fn line(&mut self, number: usize, line: &[u8], mark: char) -> io::Result<()> {
         if self.show {
-            self.out.write_all(self.name.as_bytes())?;
-            let end = if self.opts.null { '\0' } else { mark };
-            self.out.write_all(&[end as u8])?;
+            let end = if self.opts.null { b'\0' } else { mark as u8 };
+            if self.head.last() != Some(&end) {
+                self.head.clear();
+                self.head.extend_from_slice(self.name.as_bytes());
+                self.head.push(end);
+            }
+            self.out.write_all(&self.head)?;
         }
         if self.opts.number {
-            write!(self.out, "{number}{mark}")?;
+            write_number(self.out, number, mark as u8)?;
         }
         self.out.write_all(line)
     }

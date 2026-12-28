@@ -31,15 +31,24 @@ use std::{fs::File, io, marker::PhantomData, os::fd::AsRawFd, path::Path};
 /// where that cannot do it, as between two file systems. Both take each file past what they
 /// copied and no farther, so after an error nothing is lost.
 pub fn copy_part(from: &File, to: std::os::fd::BorrowedFd<'_>) -> io::Result<usize> {
-    use crate::calls::{call, number};
     /// The most that one call copies, as sendfile(2) has it.
     const MOST: usize = 0x7fff_f000;
+    copy_up_to(MOST, from, to)
+}
+
+/// `copy_part`, but no more than so many bytes.
+pub fn copy_up_to(
+    most: usize,
+    from: &File,
+    to: std::os::fd::BorrowedFd<'_>,
+) -> io::Result<usize> {
+    use crate::calls::{call, number};
     let (from, to) = (from.as_raw_fd() as usize, to.as_raw_fd() as usize);
     // SAFETY: both descriptors are live. The zeros are null pointers, for which the kernel
     // uses the places of the files, so it reads and writes none of our memory.
     unsafe {
-        call(number::COPY_FILE_RANGE, [from, 0, to, 0, MOST, 0])
-            .or_else(|_| call(number::SENDFILE, [to, from, 0, MOST, 0, 0]))
+        call(number::COPY_FILE_RANGE, [from, 0, to, 0, most, 0])
+            .or_else(|_| call(number::SENDFILE, [to, from, 0, most, 0, 0]))
     }
 }
 

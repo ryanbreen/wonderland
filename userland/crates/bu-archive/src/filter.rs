@@ -254,6 +254,19 @@ pub fn write(
         Some(Compress) => Some(Program(b"compress".to_vec())),
         other => other,
     };
+    let plain = match &file {
+        Some(file) => file.metadata().is_ok_and(|m| m.is_file()),
+        // A device can keep each write as a record.
+        None => {
+            use std::os::{fd::AsFd, unix::fs::FileTypeExt};
+            let out = io::stdout().as_fd().try_clone_to_owned();
+            let kind = out
+                .and_then(|out| File::from(out).metadata())
+                .map(|m| m.file_type());
+            kind.is_ok_and(|kind| kind.is_file() || kind.is_fifo())
+        }
+    };
+    o.progress.own.set(plain || codec.is_some());
     match codec {
         None => match file {
             Some(f) => produce(&mut standard::Sink::new(o, f)),
@@ -361,7 +374,9 @@ pub fn read(
     fn unpack(
         consume: impl FnOnce(&mut dyn Read, Option<&File>) -> Result<()>,
         mut r: impl Read,
+        o: &Options,
     ) -> Result<()> {
+        o.progress.own.set(true);
         consume(&mut r, None)?;
         io::copy(&mut r, &mut io::sink())?;
         Ok(())
@@ -372,6 +387,10 @@ pub fn read(
                 Some(f) => Box::new(f),
                 None => Box::new(io::stdin().lock()),
             };
+            let plain = file
+                .as_ref()
+                .is_some_and(|f| f.metadata().is_ok_and(|m| m.is_file()));
+            o.progress.own.set(plain && o.archive != b"-");
             // No filter owns the remaining blocks of an ordinary archive.
             consume(&mut prefix.as_slice().chain(source), file.as_ref())
         }
@@ -384,7 +403,7 @@ pub fn read(
                 true,
                 pipe,
             )?;
-            let result = unpack(consume, child.stdout.take().expect("piped output"));
+            let result = unpack(consume, child.stdout.take().expect("piped output"), o);
             ended(wait(child), result)
         }
         Some(codec) => {
@@ -393,7 +412,7 @@ pub fn read(
                 Some(f) => codec.decode(f, w),
                 None => codec.decode(io::stdin().lock(), w),
             })?;
-            let result = unpack(consume, r);
+            let result = unpack(consume, r, o);
             let decoded = worker
                 .join()
                 .map_err(|_| bad("decompression worker failed"))?;

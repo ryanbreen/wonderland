@@ -725,20 +725,7 @@ impl Order {
                 span = at..keys.len();
                 (word(&keys[at..]), false)
             }
-            Some('n') => {
-                const MOST: u64 = 1_000_000_000_000_000_000;
-                let number = decimal(text, self.marks);
-                let (size, whole) = number.thousandths(15, MOST);
-                let rank = if number.sign < 0 {
-                    MOST - size
-                } else {
-                    MOST + size
-                };
-                (rank, whole)
-            }
-            Some('h') => bu_collate::human_rank(text, lead.fold, self.marks),
-            Some('g') => (bu_collate::general_rank(text, self.marks), true),
-            Some('M') => (self.month(text).map_or(0, u64::from), true),
+            Some('n' | 'h' | 'g' | 'M') => self.value(text, lead),
             Some('V') => {
                 let whole = if lead.cleans() {
                     bu_collate::version_key(lead.clean(text, &self.letters), keys)
@@ -783,6 +770,121 @@ impl Order {
             rank: if lead.reverse { !rank } else { rank },
             span,
             whole,
+        }
+    }
+    /// A number for the value of a key, in the order of the values, and whether it has all of
+    /// it. This is for the kinds of keys that have one.
+    fn value(&self, text: &[u8], flags: Flags) -> (u64, bool) {
+        match flags.mode {
+            Some('n') => {
+                const MOST: u64 = 1_000_000_000_000_000_000;
+                let number = decimal(text, self.marks);
+                let (size, whole) = number.thousandths(15, MOST);
+                let rank = if number.sign < 0 {
+                    MOST - size
+                } else {
+                    MOST + size
+                };
+                (rank, whole)
+            }
+            Some('h') => bu_collate::human_rank(text, flags.fold, self.marks),
+            Some('g') => (bu_collate::general_rank(text, self.marks), true),
+            Some('M') => (self.month(text).map_or(0, u64::from), true),
+            _ => (0, false),
+        }
+    }
+    /// How the rank of a line, as `load` finds it, tells lines apart.
+    pub fn first(&self) -> Way {
+        let is_text = self.lead().mode.is_none() && self.collation.weights().is_none();
+        match is_text {
+            true => Way::Text { key: 0, from: 0 },
+            false => Way::Value(0),
+        }
+    }
+    /// What `load` found, as a part of the first key.
+    pub fn first_part(&self, rank: u64, length: usize, whole: bool) -> Part {
+        let rest = match self.first() {
+            Way::Text { .. } => rest(length, self.lead()),
+            _ => u32::from(!whole),
+        };
+        Part { rank, rest }
+    }
+    /// The part of a line for a way that is not `Compare`.
+    pub fn part(&self, way: Way, line: Line) -> Part {
+        let (key, from) = match way {
+            Way::Text { key, from } => (key, from),
+            Way::Value(key) => (key, 0),
+            Way::Compare => return Part { rank: 0, rest: 0 },
+        };
+        let flags = self.flags_of(key);
+        let text = match (key, self.keys.get(key)) {
+            (0, _) => line.key,
+            (_, Some(key)) => &line.text[key.range(line.text, self.sep, flags)],
+            (_, None) => line.text,
+        };
+        let (rank, rest) = match way {
+            Way::Text { .. } => {
+                let text = text.get(from..).unwrap_or(&[]);
+                (word(text), rest(text.len(), flags))
+            }
+            _ => {
+                let (rank, whole) = self.value(text, flags);
+                (rank, u32::from(!whole))
+            }
+        };
+        let rank = if flags.reverse { !rank } else { rank };
+        Part { rank, rest }
+    }
+    /// The way to tell lines apart that have the same part, or None if they are equal. REST is
+    /// the greatest that one of them has.
+    pub fn after(&self, way: Way, rest: u32) -> Option<Way> {
+        let key = match way {
+            Way::Text { key, from } => {
+                if rest == self::rest(usize::MAX, self.flags_of(key)) {
+                    return Some(Way::Text {
+                        key,
+                        from: from + 8,
+                    });
+                }
+                key
+            }
+            Way::Value(_) if rest != 0 => return Some(Way::Compare),
+            Way::Value(key) => key,
+            Way::Compare => return None,
+        };
+        let next = key + 1;
+        let is_text = self.collation.weights().is_none();
+        if next < self.keys.len() {
+            let flags = self.flags_of(next);
+            return Some(match flags.mode {
+                None if is_text && !flags.cleans() => Way::Text { key: next, from: 0 },
+                Some('n' | 'h' | 'g' | 'M') => Way::Value(next),
+                _ => Way::Compare,
+            });
+        }
+        // The whole line comes after all keys.
+        if key >= self.keys.len().max(1) || self.stable || self.unique || self.is_line() {
+            return None;
+        }
+        Some(match is_text {
+            true => Way::Text {
+                key: self.keys.len().max(1),
+                from: 0,
+            },
+            false => Way::Compare,
+        })
+    }
+    /// How a key is compared, or the whole line after all keys.
+    fn flags_of(&self, key: usize) -> Flags {
+        if key == 0 {
+            return self.lead();
+        }
+        match self.keys.get(key) {
+            Some(key) => key.flags.unwrap_or(self.flags),
+            None => Flags {
+                reverse: self.flags.reverse,
+                ..Flags::default()
+            },
         }
     }
     /// Whether the first key is in the bytes that `load` adds, not in the line.
@@ -851,6 +953,31 @@ impl Order {
         }
     }
 }
+/// What stands for a part of a line.
+pub struct Part {
+    pub rank: u64,
+    /// What sets lines with equal ranks apart: how much of a text the rank has, or whether it
+    /// lacks something of a value.
+    pub rest: u32,
+}
+/// What tells lines apart.
+#[derive(Clone, Copy, Debug)]
+pub enum Way {
+    /// The bytes of a key from one place on, as they are. The key after the last one is the
+    /// whole line.
+    Text { key: usize, from: usize },
+    /// The value of a key.
+    Value(usize),
+    /// `settle`, which compares two lines.
+    Compare,
+}
+/// How much text there is for a rank of eight bytes, where 9 is for all that is more. Of two
+/// texts with the same rank, the shorter one is the start of the other.
+fn rest(length: usize, flags: Flags) -> u32 {
+    let rest = length.min(9) as u32;
+    if flags.reverse { 9 - rest } else { rest }
+}
+
 /// What `Order::load` finds out about the first key of a line.
 #[derive(Clone, Default)]
 pub struct Lead {

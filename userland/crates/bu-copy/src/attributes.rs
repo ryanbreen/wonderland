@@ -11,7 +11,7 @@ use bu_acl::{Acl, GROUP, GROUP_OBJ, OTHER, UNDEFINED, USER};
 use bu_sys::acl;
 use bu_xattr::native;
 use std::os::unix::ffi::OsStrExt;
-use target::Target;
+use target::{Known, Target};
 
 const SET_ID: u32 = 0o6000;
 /// The permissions of the group and of others.
@@ -150,9 +150,17 @@ impl Engine {
         if self.options.preserve.mode || m.is_symlink() || mode & 0o070 == 0 {
             return mode;
         }
-        match list(src, false) {
+        match self.source_list(src) {
             Ok(Some(list)) => mode & !SHARED | without(&list),
             _ => mode,
+        }
+    }
+
+    /// The access control list of the source, of which the open file saves a search.
+    fn source_list(&self, src: &Path) -> io::Result<Option<Acl>> {
+        match &*self.input.borrow() {
+            Some(file) => decode(acl::get_open(file, false)),
+            None => list(src, false),
         }
     }
 
@@ -163,6 +171,50 @@ impl Engine {
             Ok(Some(list)) => bits & (list.mode_bits() | !0o777),
             _ => bits & !self.umask,
         }
+    }
+
+    /// What a copy of the file with `m` has as soon as it is made. In a directory of this copy
+    /// that has no default list, a file gets no list, and all get the same owner and group. If
+    /// those are the source's, the permissions can be the source's from the start.
+    pub(super) fn known(&self, src: &Path, m: &Metadata) -> Known {
+        let keep = self.options.preserve;
+        let Some(new) = self.new.as_ref().filter(|new| new.unlisted) else {
+            return Known::default();
+        };
+        let mut known = Known {
+            unlisted: true,
+            ..Known::default()
+        };
+        if keep.xattr == Xattr::No {
+            known.bare = keep.mode && matches!(self.source_list(src), Ok(None));
+        } else {
+            let input = self.input.borrow();
+            let names = whole(|buffer| match &*input {
+                Some(file) => bu_sys::xattr::list(file, buffer),
+                None => native::list(src, m.is_symlink(), buffer),
+            });
+            known.names = names.ok();
+            let names = known.names.as_ref();
+            let is_list = |name: &[u8]| name == acl::ACCESS;
+            known.bare = names.is_some_and(|names| !names.split(|&b| b == 0).any(is_list));
+        }
+        let Some(habit) = new.habit.get() else {
+            return known;
+        };
+        known.owned = keep.ownership && habit.owner == (m.uid(), m.gid());
+        let mode = m.mode() & 0o7777;
+        // An attribute needs a file that its owner can write to.
+        let writable = keep.xattr == Xattr::No || mode & 0o200 != 0;
+        if keep.mode
+            && known.owned
+            && known.bare
+            && habit.kept
+            && writable
+            && mode & (0o7000 | self.umask) == 0
+        {
+            known.mode = Some(mode);
+        }
+        known
     }
 
     /// Whether a new file stays closed to all but its owner until it is
@@ -417,6 +469,9 @@ impl Engine {
     /// Give a destination the owner and the group of its source, or say that
     /// it has another one now. Only root expects to be able to.
     fn owner(&self, to: &Target, m: &Metadata) -> io::Result<bool> {
+        if to.known.owned {
+            return Ok(true);
+        }
         if self.options.preserve.mode && !m.is_symlink() && !to.made {
             let now = to.metadata().map_err(|e| self.refused(to, e))?;
             let moves = (now.uid(), now.gid()) != (m.uid(), m.gid());
@@ -454,16 +509,21 @@ impl Engine {
         }
         let (moving, link) = (self.stage.is_some(), m.is_symlink());
         let mut errors: Vec<io::Error> = Vec::new();
-        let mut problem = |name: &[u8], e: io::Error, what: String| {
-            let e = failed(e, || what);
+        let mut problem = |name: &[u8], e: io::Error, what: &dyn Fn() -> String| {
+            let e = failed(e, what);
             if level == Xattr::Require || moving && !reserved(name, &e) {
                 errors.push(e);
             } else if level == Xattr::Report {
                 self.warn(&e);
             }
         };
-        let (from, to) = (bu_quote::diagnostic(src), self.shown(target.path));
-        let names = match whole(|buffer| native::list(src, link, buffer)) {
+        let from = || bu_quote::diagnostic(src);
+        let to = || self.shown(target.path);
+        let names = match &target.known.names {
+            Some(names) => Ok(Cow::Borrowed(&names[..])),
+            None => whole(|buffer| native::list(src, link, buffer)).map(Cow::Owned),
+        };
+        let names = match names {
             Ok(names) => names,
             Err(e) if unsupported(&e) => return Ok(()),
             // listxattr(2) of macOS: a FIFO, a socket, or a device has none.
@@ -475,8 +535,8 @@ impl Engine {
                 return Ok(())
             }
             Err(e) => {
-                problem(b"", e, format!("listing attributes of {from}"));
-                Vec::new()
+                problem(b"", e, &|| format!("listing attributes of {}", from()));
+                Cow::Borrowed(&[][..])
             }
         };
         // Said once for all of them.
@@ -489,23 +549,27 @@ impl Engine {
             let value = match whole(|buffer| native::get(src, link, name, buffer)) {
                 Ok(value) => value,
                 Err(e) => {
-                    problem(name, e, format!("getting attribute {shown} of {from}"));
+                    let what = || format!("getting attribute {shown} of {}", from());
+                    problem(name, e, &what);
                     continue;
                 }
             };
             match target.set_attribute(name, &value) {
                 Ok(()) => (),
                 Err(e) if unsupported(&e) => lost = Some(e),
-                Err(e) => problem(name, e, format!("setting attribute {shown} for {to}")),
+                Err(e) => {
+                    let what = || format!("setting attribute {shown} for {}", to());
+                    problem(name, e, &what)
+                }
             }
         }
         if let Some(e) = lost {
             if moving {
                 self.warn(&failed(e, || {
-                    format!("the extended attributes of {to} are lost")
+                    format!("the extended attributes of {} are lost", to())
                 }));
             } else if level == Xattr::Require {
-                problem(b"", e, format!("setting attributes for {to}"));
+                problem(b"", e, &|| format!("setting attributes for {}", to()));
             }
         }
         let Some(first) = errors.first() else {
@@ -537,7 +601,11 @@ impl Engine {
     ) -> io::Result<()> {
         let result = self.lists(src, to, m, bits, parted);
         let (bits, lost) = result.map_err(|e| self.unfinished(to, m, self.refused(to, e)))?;
-        let done = to.chmod(bits).and(lost.map_or(Ok(()), Err));
+        let given = match to.known.mode == Some(bits) {
+            true => Ok(()),
+            false => to.chmod(bits),
+        };
+        let done = given.and(lost.map_or(Ok(()), Err));
         match done.map_err(|e| self.refused(to, e)) {
             Err(e) if self.stage.is_some() => self.warn(&e),
             result => return result,
@@ -568,7 +636,10 @@ impl Engine {
                 to.remove_list(true)?;
             }
         }
-        let kept = if install { None } else { list(src, false)? };
+        let kept = match install || to.known.bare {
+            true => None,
+            false => list(src, false)?,
+        };
         let mut wanted = kept.unwrap_or_else(|| Acl::from_mode(bits));
         if parted && to.metadata()?.gid() != m.gid() {
             part(&mut wanted);
@@ -587,7 +658,7 @@ impl Engine {
                 }
             }
         }
-        if !set && to.list(false)?.is_some() {
+        if !set && !to.known.unlisted && to.list(false)?.is_some() {
             // The bits of the group are the list's mask until it goes, and the
             // group's own right after.
             let now = to.mode()?;

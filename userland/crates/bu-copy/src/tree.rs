@@ -2,6 +2,7 @@ use super::*;
 use bu_walk::{walk, Disk, Event, FileSystem, Node};
 use std::cell::Cell;
 use std::cell::RefCell;
+use std::os::unix::ffi::OsStrExt;
 use target::Target;
 
 pub(super) fn parent(path: &Path) -> &Path {
@@ -18,6 +19,19 @@ struct Traversal {
     stop: Option<fn() -> bool>,
     /// What the event that comes next is about.
     seen: RefCell<Option<Metadata>>,
+    /// Open each regular file rather than look at its name first and open that after.
+    opens: bool,
+    input: Cell<Option<File>>,
+    /// How many directories of the source stay open.
+    most: usize,
+    levels: RefCell<Vec<Level>>,
+}
+/// A directory of the source.
+struct Level {
+    /// The names in it are found from here, if it is one of the innermost.
+    dir: Option<File>,
+    /// Whether each file that the walk has yet to come to is called a regular one.
+    regular: std::vec::IntoIter<bool>,
 }
 impl Traversal {
     fn seen(&self) -> Metadata {
@@ -29,15 +43,40 @@ impl Traversal {
     fn over(&self) -> bool {
         self.failed.get() || self.stopped()
     }
+    /// The next file of the walk, if its directory calls it a regular file and it is one.
+    /// What is known of it is what the open file says, so nothing comes in between.
+    fn open_next(&self, path: &Path) -> Option<(File, Metadata)> {
+        let mut levels = self.levels.borrow_mut();
+        let regular = loop {
+            match levels.last_mut()?.regular.next() {
+                Some(regular) => break regular,
+                None => levels.pop(),
+            };
+        };
+        let dir = levels.last().and_then(|level| level.dir.as_ref());
+        if !regular || !self.opens {
+            return None;
+        }
+        let file = backup::place(dir, path).open_read(false, false).ok()?;
+        let m = file.metadata().ok().filter(|m| m.is_file())?;
+        Some((file, m))
+    }
 }
 impl FileSystem for Traversal {
     fn stat(&self, path: &Path, follow: bool) -> io::Result<Node> {
-        if self.over() {
+        let over = self.over();
+        let next = self.open_next(path).filter(|_| !over);
+        self.input.set(None);
+        if over {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        let m = match follow {
-            true => fs::metadata(path)?,
-            false => fs::symlink_metadata(path)?,
+        let m = match (next, follow) {
+            (Some((file, m)), _) => {
+                self.input.set(Some(file));
+                m
+            }
+            (None, true) => fs::metadata(path)?,
+            (None, false) => fs::symlink_metadata(path)?,
         };
         let node = Node {
             dev: m.dev(),
@@ -52,18 +91,24 @@ impl FileSystem for Traversal {
         if self.over() {
             return Ok(Vec::new());
         }
-        let place = Place {
-            parent: None,
-            name: path,
-        };
-        let mut names = Vec::new();
-        bu_sys::Directory::new(place.open_component(true)?)?.visit(|name, _, _| {
-            if name != "." && name != ".." {
-                names.push(path.join(name));
+        let dir = whole(path).open_read(true, true)?;
+        let mut children = bu_sys::children(&dir)?;
+        // As the walk has them.
+        children.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        let is_regular = |child: &bu_sys::Child| child.kind == bu_sys::S_IFREG;
+        let regular: Vec<bool> = children.iter().map(is_regular).collect();
+        if !children.is_empty() {
+            let mut levels = self.levels.borrow_mut();
+            if let Some(far) = levels.len().checked_sub(self.most) {
+                levels[far].dir = None;
             }
-            Ok(true)
-        })?;
-        Ok(names)
+            levels.push(Level {
+                dir: Some(dir),
+                regular: regular.into_iter(),
+            });
+        }
+        let names = children.into_iter().map(|child| path.join(child.name));
+        Ok(names.collect())
     }
 }
 
@@ -74,19 +119,12 @@ struct Frame {
     restore: Option<u32>,
     id: Id,
     dir: Option<Rc<Held>>,
+    new: Option<Rc<New>>,
     /// Something else has its name, so nothing more goes into it.
     lost: bool,
 }
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
-}
-/// How many directories of the copy stay open, the innermost ones of a tree. The
-/// others are opened again for what comes after the directories in them. A low
-/// limit of descriptors (ulimit -n) has to be enough for the files too.
-pub(super) fn most_open() -> usize {
-    use bu_sys::shell::{limit, Limit};
-    let most = limit(Limit::Files).ok().and_then(|[soft, _]| soft);
-    most.map_or(64, |most| (most / 4).clamp(1, 64) as usize)
 }
 
 impl Engine {
@@ -151,6 +189,7 @@ impl Engine {
             }
         }
         self.dir = frame.dir.clone();
+        self.new = frame.new.clone();
         Ok(())
     }
 
@@ -165,13 +204,26 @@ impl Engine {
         let mut no_prompt = |_: &Existing<'_>| unreachable!();
         let confirm = confirm.unwrap_or(&mut no_prompt);
         let mut stack: Vec<Frame> = Vec::new();
-        let open = most_open();
+        // How many directories of the copy stay open, the innermost ones of a tree. The
+        // others are opened again for what comes after the directories in them.
+        let open = bu_sys::shell::most_open();
         let above = self.dir.clone();
         // What this copy has created. It can lie inside the source.
         let mut created = HashSet::new();
         let mut inside = false;
         let traversal = Traversal {
             stop: self.options.stop,
+            // Another kind of copy can need no more than a look.
+            opens: self.options.operation == Operation::Copy
+                && self.options.follow == Follow::Physical
+                && self.options.overwrite == Overwrite::Replace
+                && matches!(self.options.backup, Backup::None)
+                && !self.options.update,
+            most: match self.options.parents {
+                // The parents take the other half.
+                true => (open / 2).max(1),
+                false => open,
+            },
             ..Traversal::default()
         };
         let mut failure = None;
@@ -182,15 +234,20 @@ impl Engine {
             ..Default::default()
         };
         let caught = self.caught.clone();
+        let mut out = PathBuf::new();
         let mut visit = |path: &Path, event: io::Result<Event>| -> io::Result<()> {
-            let out = if path == src {
-                dst.to_owned()
-            } else {
-                dst.join(
-                    path.strip_prefix(src)
-                        .map_err(|_| invalid("walk left source tree"))?,
-                )
-            };
+            // The walk adds names to the end of SRC.
+            let bytes = path.as_os_str().as_bytes();
+            let rest = bytes.strip_prefix(src.as_os_str().as_bytes());
+            let mut rest = rest.ok_or_else(|| invalid("walk left source tree"))?;
+            while let [b'/', after @ ..] = rest {
+                rest = after;
+            }
+            out.as_mut_os_string().clear();
+            out.push(dst);
+            if bytes.len() != src.as_os_str().len() {
+                out.push(OsStr::from_bytes(rest));
+            }
             let event = event.map_err(|e| {
                 let directory = fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
                 cannot(if directory { "access" } else { "stat" }, path)(e)
@@ -273,7 +330,7 @@ impl Engine {
                             backup = Some(saved);
                         }
                     }
-                    let (restore, id, dir) = match existing {
+                    let (restore, id, dir, new) = match existing {
                         Some(existing) if id(&existing) == id(&m) => {
                             return Err(same_file(path, &out))
                         }
@@ -286,7 +343,7 @@ impl Engine {
                                 Err(e) if e.kind() == io::ErrorKind::PermissionDenied => None,
                                 dir => Some(dir.map_err(|e| self.unreached(&out, e))?),
                             };
-                            (None, id, dir)
+                            (None, id, dir, None)
                         }
                         Some(_) => return Err(directory_conflict(path, &out, true)),
                         None => {
@@ -303,7 +360,7 @@ impl Engine {
                                 self.backups.insert(self.entry(&saved)?);
                             }
                             created.insert(made.id);
-                            (Some(made.mode), made.id, Some(made.dir))
+                            (Some(made.mode), made.id, Some(made.dir), Some(made.new))
                         }
                     };
                     if let Some(far) = stack.len().checked_sub(open) {
@@ -314,6 +371,7 @@ impl Engine {
                         restore,
                         id,
                         dir,
+                        new,
                         lost: false,
                     });
                     if let Some(report) = self.options.report.filter(|_| restore.is_some()) {
@@ -334,7 +392,12 @@ impl Engine {
                 }
                 Event::Leaf(_) => {
                     let m = traversal.seen();
-                    self.replace(path, &out, &m, confirm, false, None)?;
+                    self.input.replace(traversal.input.take().map(Rc::new));
+                    let done = self.replace(path, &out, &m, confirm, false, None);
+                    // It can have failed before it came to the contents, and the next file has
+                    // others.
+                    self.input.take();
+                    done?;
                 }
                 Event::Boundary => {
                     if lookup(&out)?.is_none() {
@@ -380,6 +443,7 @@ impl Engine {
             }
         });
         self.dir = above;
+        self.new = None;
         match failure {
             Some(kind) => Err(said(kind, diagnostics)),
             None => Ok(()),
@@ -445,9 +509,11 @@ impl Engine {
             preserve: Preserve::ALL,
             warn: self.options.warn,
             report: self.options.report.filter(|_| m.is_dir()),
+            // The report of --debug says that the kernel does not copy the data.
+            apart: self.options.debug,
             ..Options::recursive()
         });
-        copier.stage = Some((payload.clone(), self.name(dst)));
+        copier.stage = Some((payload.clone(), self.name(dst).into_owned()));
         copier.links = links;
         copier.caught = Some(caught.clone());
         let copied = if m.is_dir() {
@@ -494,6 +560,27 @@ impl Engine {
         fs::remove_dir(&stage)?;
         Ok(true)
     }
+}
+
+/// The walk opens a file whose copy fails before it comes to the contents. The next operand is
+/// another file.
+#[test]
+fn a_file_that_fails_leaves_nothing_to_the_next() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-next-{}", std::process::id()));
+    fs::create_dir_all(dir.join("out/src/x")).unwrap();
+    fs::create_dir(dir.join("src")).unwrap();
+    fs::write(dir.join("src/x"), "first").unwrap();
+    fs::write(dir.join("next"), "second").unwrap();
+    let mut engine = Engine::new(Options::recursive());
+    let mut copy = |name: &str| {
+        let out = dir.join("out").join(name);
+        engine.run(&dir.join(name), &out, |_| Ok(true)).is_ok()
+    };
+    let results = [copy("src"), copy("next")];
+    let found = fs::read_to_string(dir.join("out/next"));
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(results, [false, true]);
+    assert_eq!(found.unwrap(), "second");
 }
 
 /// Another program took the place of a directory before it was made. The backup is then the

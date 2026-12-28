@@ -4,7 +4,7 @@
 
 Search records for matching patterns.
 
-Compared with **GNU Grep 3.11**, the version in Debian 13, in 212 of its [217 test cases](../../userland/grep/suite).
+Compared with **GNU Grep 3.11**, the version in Debian 13, in 213 of its [218 test cases](../../userland/grep/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -123,6 +123,8 @@ With `-i` and without `-P`, the nine old shapes of Cyrillic letters, U+1C80 to U
 With `-o` and `-w`, the original can print a text of a list that starts where the last one ended, without a look at the letter before it. Here a word starts after no letter.
 
 With `-w`, the original does not take an empty match where a longer one starts that ends next to a word, so that -\* does not select `-1` there. It does here.
+
+With `-w`, `-x`, and `-o` together, a match that ends in a blank is followed by one more empty line in the original, and not here.
 
 ## Related
 

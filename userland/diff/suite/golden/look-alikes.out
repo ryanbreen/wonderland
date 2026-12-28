@@ -1,0 +1,12 @@
+Binary files l/bytes and r/bytes differ
+diff -r l/filled r/filled
+0a1
+> text
+diff -r l/longer r/longer
+1a2
+> two
+diff -r l/sub/size r/sub/size
+2c2
+< two
+---
+> too

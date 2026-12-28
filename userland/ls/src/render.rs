@@ -197,7 +197,8 @@ struct Shown {
 }
 
 /// What stands before the names: the text of each field of each file.
-struct Fields {
+#[derive(Default)]
+pub(super) struct Fields {
     /// Whether each column starts at its left, and how wide it is.
     columns: Vec<(bool, usize)>,
     /// The columns of the owner, the group, and the author.
@@ -215,7 +216,13 @@ impl Entry<'_> {
 }
 
 impl Fields {
-    fn new(o: &Options, rows: usize) -> Self {
+    /// None yet, in the memory of the fields of another directory.
+    fn new(o: &Options, rows: usize, room: Self) -> Self {
+        let Self {
+            mut text, mut ends, ..
+        } = room;
+        text.clear();
+        ends.clear();
         let long = o.format == Format::Long;
         let columns: Vec<_> = [
             (o.inode, false),
@@ -233,8 +240,9 @@ impl Fields {
         .filter(|column| column.0)
         .map(|column| (column.1, 0))
         .collect();
+        ends.reserve(rows * columns.len());
         Self {
-            ends: Vec::with_capacity(rows * columns.len()),
+            ends,
             accounts: if long {
                 let start = usize::from(o.inode) + usize::from(o.show_blocks) + 2;
                 let shown = [o.owner, o.group, o.author, o.context];
@@ -243,7 +251,7 @@ impl Fields {
                 0..0
             },
             columns,
-            text: Vec::new(),
+            text,
         }
     }
     /// End a field that was written to `text`.
@@ -566,7 +574,7 @@ impl Listing<'_> {
             .max()
             .unwrap_or(0);
         let has_lists = all().any(|e| e.acl);
-        let mut fields = Fields::new(o, entries.len());
+        let mut fields = Fields::new(o, entries.len(), std::mem::take(&mut self.fields));
         if !fields.columns.is_empty() {
             for entry in all() {
                 self.fields(entry, minors, has_lists, &mut fields);
@@ -671,6 +679,7 @@ impl Listing<'_> {
                 }
             }
         }
+        self.fields = fields;
         match o.format {
             Format::Columns | Format::Across => {
                 let mut reset = Vec::new();

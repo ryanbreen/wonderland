@@ -10,6 +10,10 @@ fn fd(file: &File) -> Fd {
     Fd::from_raw(file.as_raw_fd() as u64)
 }
 
+/// List the names into `names` and return their length.
+pub fn list(file: &File, names: &mut [u8]) -> io::Result<usize> {
+    fs::flistxattr(fd(file), names).map_err(error)
+}
 /// Read one value into `value` and return its length.
 pub fn get(file: &File, name: &[u8], value: &mut [u8]) -> io::Result<usize> {
     fs::fgetxattr(fd(file), name, value).map_err(error)

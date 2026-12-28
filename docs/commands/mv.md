@@ -58,7 +58,7 @@ With several sources DEST must be a directory. Across filesystems the move copie
   Report each completed operation. When nobody reads these lines any more, as after a pipe to [head(1)](head.md), mv completes the move that it is at and then ends.
 
 - **`--debug`**\
-  Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. A move across filesystems copies with plain reads and writes, so that line always says no. A directory that moves is one operation, without that line.
+  Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. With `--debug` a move across filesystems copies with plain reads and writes, so that line always says no. A directory that moves is one operation, without that line.
 
 ## Limits
 

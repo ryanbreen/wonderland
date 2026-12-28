@@ -107,7 +107,7 @@ unzstd is zstd `-d`, zstdcat is zstd `-dcf`, and zstdmt is zstd `-T0`. N may end
   Raise the level while the output is slower than the compression, and go back to the level that was asked for when it is not. The level does not fall below that one, unless N of max is less.
 
 - **`-TN`**, **`--threads=N`**\
-  Compress pieces of the input in N threads. 0 takes one for each core. The number of `-T`, `-B`, or `-M` stands right behind the letter.
+  Compress pieces of the input in N threads. 0 takes one for each core. The default is a quarter of the cores of the machine, from one to four, and no more than the program may use. The number of `-T`, `-B`, or `-M` stands right behind the letter.
 
 - **`--single-thread`**\
   Do all the work in one thread, also with `-d`. Without it, a second thread writes what `-d` restores, once that is more than 1 MiB and writing takes time.

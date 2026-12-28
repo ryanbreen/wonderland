@@ -248,6 +248,11 @@
     {"id": "verbose-before-failure", "argv": ["-v", "tree/data", "no/such"], "fixture": "links", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "attributes-only-link", "argv": ["-v", "--attributes-only", "-l", "a", "new"], "fixture": "edges", "env": {"LC_ALL": "C"}, "tree": ["new"], "source": "gnu"},
     {"id": "no-clobber-nowhere", "argv": ["-n", "a", "gone"], "fixture": "nowhere", "env": {"LC_ALL": "C"}, "source": "gnu"},
-    {"id": "verbose-nowhere", "argv": ["-nv", "a", "gone"], "fixture": "nowhere", "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "verbose-nowhere", "argv": ["-nv", "a", "gone"], "fixture": "nowhere", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "archive-modes", "argv": ["-a", "d", "new"], "source": "gnu", "fixture": "mixed-modes", "env": {"LC_ALL": "C"}, "tree": ["new"]},
+    {"id": "recursive-modes", "argv": ["-r", "d", "new"], "source": "gnu", "fixture": "mixed-modes", "env": {"LC_ALL": "C"}, "tree": ["new"]},
+    {"id": "recursive-into-modes", "argv": ["-rT", "d", "old"], "source": "gnu", "fixture": "mixed-modes", "env": {"LC_ALL": "C"}, "tree": ["old"]},
+    {"id": "file-after-failed-tree", "argv": ["-r", "d", "f", "out"], "source": "gnu", "fixture": "folder-for-a-file", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "archive-after-failed-tree", "argv": ["-a", "d", "f", "out"], "source": "gnu", "fixture": "folder-for-a-file", "env": {"LC_ALL": "C"}, "tree": ["out"]}
   ]
 }

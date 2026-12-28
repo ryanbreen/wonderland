@@ -21,7 +21,41 @@ pub fn copy(to: &mut [u8], text: &[u8]) {
         4..=8 => two::<4>(to, text),
         9..=16 => two::<8>(to, text),
         17..=32 => two::<16>(to, text),
+        33..=64 => two::<32>(to, text),
+        65..=128 => two::<64>(to, text),
         _ => to.copy_from_slice(text),
+    }
+}
+
+/// Whether two texts are the same. The memcmp of some C libraries goes byte by byte.
+#[inline]
+pub fn same(one: &[u8], other: &[u8]) -> bool {
+    /// Whether the blocks of N bytes at the start and at the end are the same.
+    #[inline(always)]
+    fn ends<const N: usize>(one: &[u8], other: &[u8]) -> bool {
+        one.first_chunk::<N>() == other.first_chunk() && one.last_chunk::<N>() == other.last_chunk()
+    }
+    #[inline(always)]
+    fn block(one: &[u8], other: &[u8]) -> bool {
+        one.iter().zip(other).fold(0, |any, (x, y)| any | (x ^ y)) == 0
+    }
+    const BLOCK: usize = 64;
+    let len = one.len();
+    if len != other.len() {
+        return false;
+    }
+    match len {
+        0 => true,
+        1 => one[0] == other[0],
+        2..=3 => ends::<2>(one, other),
+        4..=7 => ends::<4>(one, other),
+        8..=15 => ends::<8>(one, other),
+        16..=32 => ends::<16>(one, other),
+        33..=BLOCK => ends::<32>(one, other),
+        _ => {
+            let mut blocks = one.chunks_exact(BLOCK).zip(other.chunks_exact(BLOCK));
+            blocks.all(|(x, y)| block(x, y)) && block(&one[len - BLOCK..], &other[len - BLOCK..])
+        }
     }
 }
 
@@ -153,6 +187,22 @@ fn a_copy_is_whole() {
         to.resize(20, 0);
         replace(&mut to, &text[..len]);
         assert_eq!(to, text[..len]);
+    }
+}
+
+#[test]
+fn a_difference_is_seen_wherever_it_is() {
+    for len in 0..300 {
+        let one = vec![b'a'; len];
+        let mut other = one.clone();
+        assert!(same(&one, &other));
+        for at in 0..len {
+            other[at] ^= 0x80;
+            assert!(!same(&one, &other), "{at} of {len}");
+            other[at] ^= 0x80;
+        }
+        other.push(b'a');
+        assert!(!same(&one, &other));
     }
 }
 

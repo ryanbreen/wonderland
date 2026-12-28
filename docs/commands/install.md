@@ -49,7 +49,7 @@ Install a file with mode 755 unless another mode is given. In directory mode eve
   Name each file when its copy begins, and each directory that is made. When nobody reads these lines any more, as after a pipe to [head(1)](head.md), install completes the file that it is at and then ends.
 
 - **`--debug`**\
-  Report each operation as `-v` does, and add how the contents were copied. This install copies with plain reads and writes, so that line always says no.
+  Report each operation as `-v` does, and add how the contents were copied. With `--debug` install copies with plain reads and writes, so that line always says no.
 
 ## Limits
 
