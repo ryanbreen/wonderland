@@ -1,6 +1,6 @@
 //! The search that goes on with each letter that is typed (C-s and C-r). What each key does
 //! follows what the reference showed for the same keys; suite/README.md has the notes.
-use super::{Reader, Search};
+use super::{Found, Reader, Search};
 use bu_screen::Key;
 use std::ops::Range;
 
@@ -70,16 +70,16 @@ impl Reader<'_> {
         match key {
             Key::Byte(key @ (18 | 19)) => {
                 typed.back = key == 18;
+                let is_first = typed.steps.is_empty();
                 if typed.text.is_empty() {
                     let last = typed.before.as_ref();
                     typed.text = last.map_or_else(Vec::new, |s| s.text.clone().into_bytes());
                 }
                 typed.steps.push(step);
                 if !typed.text.is_empty() {
-                    let point = self.view.point;
-                    // A match without letters would be found again.
-                    let stays = typed.found.is_empty() && point == typed.found.end;
-                    self.seek(&mut typed, point + usize::from(stays && key == 19));
+                    // The text of the last search can be at the cursor, for C-r too.
+                    let from = self.view.point + usize::from(typed.back && is_first);
+                    self.seek(&mut typed, from, true);
                 }
             }
             Key::Byte(byte @ (b' '..=b'~' | 0x80..)) => {
@@ -95,7 +95,7 @@ impl Reader<'_> {
                     return;
                 }
                 let from = typed.found.start + usize::from(typed.back);
-                self.seek(&mut typed, from);
+                self.seek(&mut typed, from, false);
             }
             Key::Backspace | Key::Delete | Key::Byte(8) => {
                 // The last character goes, with the moves to other matches after it.
@@ -128,19 +128,34 @@ impl Reader<'_> {
                 if self.search.is_none() {
                     self.search = typed.before;
                 }
+                let is_behind = !typed.back && !typed.found.is_empty();
+                self.behind = is_behind.then_some(typed.found.end);
                 return;
             }
         }
         self.typed = Some(typed);
     }
 
-    /// Search from a byte of this node: forward from it, or back from the one before it.
-    fn seek(&mut self, typed: &mut Typed, from: usize) {
+    /// Search from a byte of this node: forward from it, or back from the one before it. The
+    /// same text `again` goes past a match without letters at the cursor.
+    fn seek(&mut self, typed: &mut Typed, from: usize, again: bool) {
         let text = String::from_utf8_lossy(&typed.text).into_owned();
         typed.failing = match self.pattern(&text, false) {
             Ok(pattern) => {
                 self.search = Some(Search { text, pattern });
-                match self.look(!typed.back, from) {
+                let mut found = self.look(!typed.back, from);
+                let here = self.view.point;
+                let stays = |f: &Found| f.node.is_none() && f.at == (here..here);
+                if again && found.as_ref().is_some_and(stays) {
+                    let next = if typed.back {
+                        here
+                    } else {
+                        let next = self.view.step(here, true);
+                        next.unwrap_or(self.view.page.text.len())
+                    };
+                    found = self.look(!typed.back, next);
+                }
+                match found {
                     Some(found) => {
                         typed.found = found.at.clone();
                         let point = if typed.back {

@@ -47,7 +47,9 @@ Observed, and followed:
   to the next node or the one before. After the last one, the way does not go on
   through the top's Next.
 - C-s looks from the start of the match for a longer text, and puts the cursor after the match. C-r
-  puts it at the start. C-s and C-r again look from the cursor. DEL takes the last letter back, with
+  puts it at the start. C-s and C-r again look from the cursor, so C-s finds a match that starts
+  where the last one ended. The first of them that looks for the text of the search before takes a
+  match at the cursor, also C-r. DEL takes the last letter back, with
   the moves to other matches after it. C-g takes back the letters without a match, or else all.
 - A count is a number of lines for the keys that move by a screen, and the number of a node for `<`
   and `>`. `n`, `p`, `u`, `l`, `}`, and `{` move once, whatever the count.
@@ -89,7 +91,8 @@ place is named:
   `--init-file`, `--restore`, `--dribble`, `--speech-friendly`, commands by name, and more
   than one window are not provided.
 - `}` and `{` go on with a search that C-s or C-r began, and those with one that `/` began. The
-  reference keeps the two apart.
+  reference keeps the two apart. After C-s and RET, when the cursor is behind the match, `}` finds
+  one that starts there. The reference's `}`, with a text from `/`, passes over it.
 - M- and a number is a count before every key. The reference takes it before keys such as Down, and
   calls it unknown before a letter.
 - A search back from the start of the first node starts at the end of the manual. For some

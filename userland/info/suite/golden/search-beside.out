@@ -1,0 +1,52 @@
+before 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 4 4 visible true
+1|Up: (dir)
+3|foofoo foo
+4|café café
+13|-----Info: (beside)Top, 4 lines --All-----------------------
+14|Regexp I-search: caf
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 4 9 visible true
+1|Up: (dir)
+3|foofoo foo
+4|café café
+13|-----Info: (beside)Top, 4 lines --All-----------------------
+14|Regexp I-search: caf
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 4 6 visible true
+1|Up: (dir)
+3|foofoo foo
+4|café café
+13|-----Info: (beside)Top, 4 lines --All-----------------------
+14|Regexp I-search backward: caf
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 4 1 visible true
+1|Up: (dir)
+3|foofoo foo
+4|café café
+13|-----Info: (beside)Top, 4 lines --All-----------------------
+14|Regexp I-search backward: caf
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 3 4 visible true
+1|Up: (dir)
+3|foofoo foo
+4|café café
+13|-----Info: (beside)Top, 4 lines --All-----------------------
+14|Regexp I-search: foo
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 3 7 visible true
+1|Up: (dir)
+3|foofoo foo
+4|café café
+13|-----Info: (beside)Top, 4 lines --All-----------------------
+14|Regexp I-search: foo
+during 14x60 0:1:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:ff:0:0:0
+screen 14x60 cursor 3 11 visible true
+1|Up: (dir)
+3|foofoo foo
+4|café café
+13|-----Info: (beside)Top, 4 lines --All-----------------------
+14|Regexp I-search: foo
+after 14x60 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

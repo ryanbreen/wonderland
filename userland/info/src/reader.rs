@@ -57,6 +57,8 @@ struct Reader<'a> {
     asking: Option<Asking>,
     /// A search that goes on with each letter.
     typed: Option<typed::Typed>,
+    /// The end of the match that such a search left the cursor behind.
+    behind: Option<usize>,
     /// The column that moves by lines keep, past lines that are shorter.
     column: Option<usize>,
     vi: bool,
@@ -202,6 +204,7 @@ impl<'a> Reader<'a> {
             index: None,
             asking: None,
             typed: None,
+            behind: None,
             column: None,
             vi,
         };
@@ -672,6 +675,7 @@ impl<'a> Reader<'a> {
     fn once(&mut self, command: Command) {
         let height = self.height();
         let column = self.column.take();
+        let behind = self.behind.take();
         match command {
             Command::Read(forward) => self.read_on(forward),
             Command::Screen(forward) => self.scroll_screen(forward),
@@ -765,7 +769,7 @@ impl<'a> Reader<'a> {
                     None => self.message = format!("There aren't {n} items in this menu"),
                 }
             }
-            Command::Match(forward) => self.find(forward),
+            Command::Match(forward) => self.find(forward, behind == Some(self.view.point)),
             Command::Literal => {
                 self.literal = !self.literal;
                 let kind = if self.literal {
@@ -1021,7 +1025,7 @@ impl<'a> Reader<'a> {
             };
             self.start_search(text, exact);
             if self.message.is_empty() {
-                self.find(!back);
+                self.find(!back, false);
             }
             return;
         }
@@ -1157,14 +1161,15 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Go to the next match, or the one before.
-    fn find(&mut self, forward: bool) {
+    /// Go to the next match, or the one before. The next one can start at the cursor when that
+    /// is behind a match.
+    fn find(&mut self, forward: bool, behind: bool) {
         if self.search.is_none() {
             self.message = "No previous search string".into();
             return;
         }
         let point = self.view.point;
-        let from = if forward {
+        let from = if forward && !behind {
             let next = self.view.step(point, true);
             next.unwrap_or(self.view.page.text.len())
         } else {
@@ -1399,6 +1404,51 @@ mod tests {
         \x1f\nFile: m.info,  Node: Two,  Next: Three,  Prev: One\n\n2 Two\n=====\n\n\
         Fresh.\nSee *note One::.\n\
         \x1f\nFile: m.info,  Node: Three,  Prev: Two,  Up: (dir)\n\n3 Three\n=======\n\nWarm it.\n";
+
+    /// The cursor after each key, for keys that are typed one after the other.
+    fn columns_after(reader: &mut Reader, keys: &[u8]) -> Vec<(usize, usize)> {
+        let press = |&byte: &u8| {
+            let key = if byte == b'\r' {
+                Key::Enter
+            } else {
+                Key::Byte(byte)
+            };
+            if reader.typed.is_some() {
+                reader.type_on(key);
+            } else {
+                reader.act(command(Prefix::None, &key, reader.vi).unwrap(), None);
+            }
+            let (_, row, column) = reader.draw();
+            (row, column)
+        };
+        keys.iter().map(press).collect()
+    }
+
+    // The places are those that the reference showed for the same text, but for }, which it
+    // does not have for a text that C-s looked for.
+    #[test]
+    fn a_match_beside_the_last_one_is_not_passed_over() {
+        let text = "\x1f\nFile: m.info,  Node: Top,  Up: (dir)\n\nfoofoo foo\ncafé café\n";
+        let desk = Desk::new("beside", text);
+        let last = |keys: &[u8], count: usize| {
+            let mut reader = desk.open("Top", 14, false);
+            let places = columns_after(&mut reader, keys);
+            places[places.len() - count..].to_vec()
+        };
+        let (s, r) = ("\x13", "\x12");
+        let after = |keys: String, count| last(keys.as_bytes(), count);
+        assert_eq!(after(format!("{s}caf\r{s}{s}{s}"), 2), [(3, 8), (3, 3)]);
+        assert_eq!(after(format!("{s}foo\r{s}{s}{s}"), 2), [(2, 6), (2, 10)]);
+        assert_eq!(after(format!("{s}caf{s}\r{r}{r}{r}"), 2), [(3, 5), (3, 0)]);
+        assert_eq!(after(format!("{r}caf\r{r}{r}{r}"), 2), [(3, 5), (3, 0)]);
+        assert_eq!(
+            after(format!("{s}foo\r}}}}}}"), 3),
+            [(2, 3), (2, 7), (2, 0)]
+        );
+        // A match without letters does not hold the search, which goes on to the next é.
+        let places = after(format!("{s}é*{s}{s}{s}{s}"), 4);
+        assert_eq!(places, [(3, 5), (3, 6), (3, 7), (3, 9)]);
+    }
 
     // The rows and places in the next three tests are those that the reference
     // showed for nodes with these numbers of lines.

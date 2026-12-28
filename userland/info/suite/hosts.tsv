@@ -26,5 +26,7 @@ search	stdout	freebsd
 search	stdout	macos
 search-around	stdout	freebsd
 search-around	stdout	macos
+search-beside	stdout	freebsd
+search-beside	stdout	macos
 search-typed	stdout	freebsd
 search-typed	stdout	macos
