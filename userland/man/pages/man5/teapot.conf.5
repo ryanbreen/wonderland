@@ -692,7 +692,7 @@ uwsgi_ssl_protocols, uwsgi_ssl_server_name, uwsgi_ssl_session_reuse, uwsgi_ssl_t
 .BR uwsgi_param " NAME VALUE [if_not_empty]"
 .TQ
 .BR scgi_param " NAME VALUE [if_not_empty]"
-One parameter for the application, as with fastcgi_param. Only fields of the client go there without a line of these. An application of SCGI looks for the parameter SCGI with the value 1. The size of the body goes there as CONTENT_LENGTH in any case, and a line for that name counts for nothing.
+One parameter for the application, as with fastcgi_param. Only fields of the client go there without a line of these. An application of SCGI looks for the parameter SCGI with the value 1. The size of the body goes there as CONTENT_LENGTH in any case, and a line for that name counts for nothing. Of two lines for one name, SCGI gets the last.
 .TP
 .BR uwsgi_modifier1 " NUMBER"
 .TQ
@@ -709,14 +709,14 @@ server behind. Every part goes on as soon as it is there, in both directions, an
 In a location, and in an if in a location: give the requests to the gRPC server there, or to those of a group of upstream, as the client sent them. grpcs:// goes over TLS, and grpc:// or nothing does not. The port is needed, and no
 URI may stand behind it, since the URI is the name of the call. rewrite with break changes that. With variables, it is worked out for each request, as with proxy_pass.
 .IP
-What the server sends behind the body, such as grpc\-status, goes to the client, and add_trailer adds to that. A client of HTTP/1.1 gets it behind the chunks, and one of HTTP/1.0 does not.
+What the server sends behind the body, such as grpc\-status, goes to the client, and add_trailer adds to that. A client of HTTP/1.1 gets it behind the chunks, and one of HTTP/1.0 does not. So only a client of HTTP/1.1 gets no Content\-Length where the server gave one.
 Groups need only keepalive to use a connection again. Each one has one call at a time.
 .TP
 .BR grpc_set_header " NAME VALUE"
 Send this field to the server, as proxy_set_header does. The name of the server in grpc_pass goes as :authority, unless a Host is set here, and the client's Content\-Length and its TE: trailers go along. A field of the client that belongs to its connection does not.
 .TP
 .BR grpc_read_timeout " TIME, " grpc_send_timeout " TIME"
-How long the server may say nothing (default 60 seconds), and how long it may take none of the request. A call whose server is silent for longer needs more. An answer to a ping counts for both.
+How long the server may say nothing (default 60 seconds), and how long it may take none of the request. A call whose server is silent for longer needs more. An answer to a ping counts for both. Both go on counting once the answer has begun, but then a server that only keeps the window of HTTP/2 shut has time for as long as it says something.
 .PP
 A client learns of a server that fails from the status 502 or 504, which its library turns into UNAVAILABLE. A page for them can say more, and has to have a 204 or no body. It is in EXAMPLES. A server that breaks off in the middle of an answer makes the client's stream end with INTERNAL_ERROR.
 .PP
@@ -1448,11 +1448,11 @@ An application behind fastcgi_pass, uwsgi_pass, or scgi_pass gets no Proxy field
 A body whose length the client does not say goes to an application once it is whole, whatever fastcgi_request_buffering and its like say. With off, the original sends it on as it comes, with $content_length empty, and PHP then takes it for an empty body: a PUT could empty a file.
 With FastCGI, an answer whose connection closes before the application says that it is over is cut, even where it has all of its Content\-Length: no cache keeps it, and over HTTP/2 the client learns that. Over HTTP/1.1 it has all that the head promised, and cannot tell. The original takes it for a whole one. A Status that is not a number of three digits from 200 on gets 502, where the original sends
 100, 101, and longer ones on. A line of its head that is no field gets 502 too, and so does a status line with 101, while one with another code below 200 is passed over with its fields. The original sends all of these on. Without fastcgi_cache_key, or that of the other two, the original keeps one answer for all requests, and it keeps the answer to a HEAD, without its body, for a GET with the same key. Neither is kept here.
-The CONTENT_LENGTH of SCGI is always that of the body which follows. The original sends a second one if scgi_param has it, and says what came so far, or what does not come, with scgi_request_buffering or scgi_pass_request_body off. The application then waits, or cuts the body.
+The CONTENT_LENGTH of SCGI is always that of the body which follows. The original sends a second one if scgi_param has it, and says what came so far, or what does not come, with scgi_request_buffering or scgi_pass_request_body off. The application then waits, or cuts the body. It also sends both of two scgi_param lines for one name, which SCGI does not allow.
 uWSGI hangs up without a word when its answer over TLS is over, so uwsgi_ssl_verify, unlike proxy_ssl_verify, does not tell an answer that someone cut from a whole one, unless that has a Content\-Length. The original does not either.
 The text of standard error is one line in error_log, with ? for the end of each of its lines.
 .PP
-With grpc_pass, interim answers such as 100 and 103 are passed over, where the original answers 502. An answer to HEAD, and a 304, have no Content\-Length unless the server gives one, where the original has 0.
+With grpc_pass, interim answers such as 100 and 103 are passed over, where the original answers 502. What comes behind an answer with a Content\-Length gets to a client of HTTP/1.1 as well, in chunks, where the original leaves out all of it, grpc\-status too. An answer to HEAD, and a 304, have no Content\-Length unless the server gives one, where the original has 0.
 A call that the server says it did not look at, on a connection that an earlier call left, goes out once more on another one, unless some of its body is gone already. The original answers 502. What a client sends behind the body of its request goes to no server, as with the original, which ends the connection of the client.
 .PP
 Of WebDAV, PROPFIND, PROPPATCH, LOCK, UNLOCK, and OPTIONS are missing, as they are in the original, so most programs that mount a WebDAV folder cannot. Where a client could lose or reach files that it did not name, this server does less than the original:

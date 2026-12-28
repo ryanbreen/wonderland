@@ -164,6 +164,8 @@ pub struct Relay {
     began: Instant,
     /// When something has to have happened.
     until: Option<Instant>,
+    /// When a gRPC server whose answer has begun has to have taken more of the request.
+    stuck: Option<Instant>,
     /// Whether proxy_limit_rate lets the server wait until then.
     is_paused: bool,
     tries: usize,
@@ -238,6 +240,7 @@ fn timed_out() -> String {
 }
 const BAD_CHUNKS: &str = "upstream sent invalid chunked response";
 const HANDSHAKE: &str = " while SSL handshaking to upstream";
+const SENDS: &str = "sending request to upstream";
 const READS_HEAD: &str = "reading response header from upstream";
 
 impl Exchange {
@@ -275,6 +278,7 @@ impl Exchange {
             first: now,
             began: now,
             until: None,
+            stuck: None,
             is_paused: false,
             tries: 0,
             is_first: true,
@@ -352,8 +356,8 @@ impl Exchange {
     }
     /// When to go on even if nothing happens.
     pub fn wake(&self) -> Option<Instant> {
-        let own = self.upstream.as_ref().and_then(|own| own.until);
-        own.into_iter().chain(self.wake_beside()).min()
+        let own = self.upstream.iter().flat_map(|own| [own.until, own.stuck]);
+        own.flatten().chain(self.wake_beside()).min()
     }
     pub fn is_late(&self) -> bool {
         self.wake().is_some_and(|until| until <= Instant::now())
@@ -954,9 +958,9 @@ impl Relay {
     }
 
     /// The server took more of the request, and has time for the next part. Once its answer has
-    /// begun, only that counts.
+    /// begun, only that counts, except for gRPC, where the request can go on for as long.
     fn took_more(&mut self, now: Instant) {
-        self.has_sent = false;
+        (self.has_sent, self.stuck) = (false, None);
         if self.stage != Stage::Relay {
             self.until = Some(now + self.onward.send_timeout);
         }
@@ -1142,11 +1146,7 @@ impl Relay {
         let is_waiting = !is_sent && is_out && !is_blocked;
         // Time is up for a server that did nothing, and not for one whose client does nothing.
         if is_late(self) && !is_waiting {
-            let doing = if is_sent {
-                READS_HEAD
-            } else {
-                "sending request to upstream"
-            };
+            let doing = if is_sent { READS_HEAD } else { SENDS };
             let text = format!("{} while {doing}", timed_out());
             return Err(Failure::new(next::TIMEOUT, Level::Error, text));
         }
@@ -1467,6 +1467,8 @@ impl Relay {
         }
         self.stage = Stage::Relay;
         reply.body.is_open = true;
+        reply.may_have_trailer =
+            matches!(&self.inside, Some(Inside::Frames(link)) if !link.has_only_head());
         let has_none = self.is_head || matches!(head.status, 204 | 304);
         if self.is_head && !x.is_head() && !matches!(head.status, 204 | 304) {
             // proxy_method leaves nothing of the body that the length is about.
@@ -1643,6 +1645,7 @@ impl Relay {
         let since = self.began.elapsed();
         note(x, |attempt| attempt.ended = Some(since));
         (self.stage, self.until, self.is_paused) = (stage, None, false);
+        self.stuck = None;
         if let Some(cache) = &mut self.cache {
             cache.end(x, stage == Stage::Over);
         }
@@ -1671,7 +1674,10 @@ impl Relay {
         }
     }
     fn break_off(&mut self, x: &mut Exchange, text: &str) {
-        x.log(Level::Error, &format!("{text} while reading upstream"));
+        self.break_off_while(x, text, "reading upstream");
+    }
+    fn break_off_while(&mut self, x: &mut Exchange, text: &str, doing: &str) {
+        x.log(Level::Error, &format!("{text} while {doing}"));
         self.finish(x, Stage::Broken);
     }
 
@@ -1696,6 +1702,7 @@ impl Relay {
                     let next = Duration::from_secs(got / self.rate);
                     let pause = (self.began + next).max(Instant::now() + Duration::from_millis(10));
                     (self.until, self.is_paused) = (Some(pause), true);
+                    self.stuck = None;
                     return self.watch(Interest::Nothing);
                 }
                 part = part.min((allowed - got) as usize);
@@ -1742,6 +1749,10 @@ impl Relay {
                         self.input.resize(count - own as usize, 0);
                     }
                     self.take_records(x, "reading upstream");
+                    if self.stuck.is_some() && self.is_out(x) {
+                        // It can have its reasons to give no more room, and is not silent.
+                        self.stuck = None;
+                    }
                     if !self.unframe(x) {
                         self.break_off(x, BAD_CHUNKS);
                     }
@@ -1757,7 +1768,11 @@ impl Relay {
                         return self.break_off(x, &timed_out());
                     }
                     (self.is_paused, self.until) = (false, until);
-                    return self.wait_for_more(x);
+                    self.wait_for_more(x);
+                    if self.stuck.is_some_and(|until| until <= now) {
+                        self.break_off_while(x, &timed_out(), SENDS);
+                    }
+                    return;
                 }
                 Err(error) => {
                     let text = format!("recv() failed ({})", trouble(&error));
@@ -1766,8 +1781,8 @@ impl Relay {
             }
         }
         if self.stage == Stage::Relay {
-            // It waits for the client.
-            (self.until, self.is_paused) = (None, false);
+            // It waits for the client, and so may the server, before it takes more.
+            (self.until, self.stuck, self.is_paused) = (None, None, false);
         }
     }
     /// Have the server go on, and give it time for that.
@@ -1775,6 +1790,13 @@ impl Relay {
         let next = Instant::now() + self.onward.read_timeout;
         self.until.get_or_insert(next);
         let is_out = self.is_cut || self.is_out(x);
+        let is_grpc = matches!(self.inside, Some(Inside::Frames(_)));
+        if is_grpc && !self.is_cut && (!is_out || self.is_blocked(x)) {
+            let next = Instant::now() + self.onward.send_timeout;
+            self.stuck.get_or_insert(next);
+        } else {
+            self.stuck = None;
+        }
         self.watch(match is_out {
             true => Interest::Read,
             false => Interest::Both,

@@ -117,6 +117,8 @@ pub struct Reply {
     /// Whether the connection ends without any answer.
     pub is_silent: bool,
     pub body: Body,
+    /// Whether another server can send fields behind the body.
+    pub may_have_trailer: bool,
     /// The words and the fields of the server that it came from.
     pub theirs: Option<Theirs>,
 }

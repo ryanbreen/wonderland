@@ -469,7 +469,9 @@ pub fn finish(
             .add_trailer
             .iter()
             .any(|added| added.always || is_usual(status));
-    if adds_trailer && !has_frames {
+    // Only behind chunks is there a place for them: RFC 9112 section 7.1.2.
+    let may_have_trailer = takes_trailer && reply.may_have_trailer && can_chunk;
+    if (adds_trailer || may_have_trailer) && !has_frames {
         reply.length = None;
     }
     let is_chunked = reply.length.is_none() && !has_no_body && can_chunk && !has_frames;

@@ -1619,7 +1619,9 @@ fn an_application_gets_requests_in_records() {
 
 /// Something in place of a gRPC server: it sends each part of a body back as it comes, and takes no
 /// more than five bytes before it has done that. Its trailer names the connection. On /leave it
-/// takes a second request of a connection for one too many.
+/// takes a second request of a connection for one too many, on /sized the head has the size of the
+/// answer, and on /late and /never a body comes back only as its size: /late has room for it after a
+/// moment, and /never has none.
 fn echo_in_frames() -> u16 {
     use bu_http::h2::{self, hpack, Frame};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1637,17 +1639,36 @@ fn echo_in_frames() -> u16 {
             out
         };
         let mut decoder = hpack::Decoder::default();
+        // The size of a body that does not come back.
+        let mut whole = None;
         while let Ok(frame) = Frame::read(&mut stream) {
             let (id, mut out) = (frame.stream, Vec::new());
             if frame.kind == h2::HEADERS {
                 let fields = decoder.decode(&frame.payload).unwrap();
-                if id > 1 && fields.contains(&(b":path".to_vec(), b"/leave".to_vec())) {
+                let is_for = |path: &[u8]| fields.contains(&(b":path".to_vec(), path.to_vec()));
+                let head = [(":status", "200"), ("content-length", "10")];
+                if id > 1 && is_for(b"/leave") {
                     h2::frame(&mut out, h2::GOAWAY, 0, 0, &[0, 0, 0, 1, 0, 0, 0, 0]);
                 } else {
-                    h2::headers(&mut out, id, &block(&[(":status", "200")]), false);
+                    let count = 1 + usize::from(is_for(b"/sized"));
+                    h2::headers(&mut out, id, &block(&head[..count]), false);
+                }
+                whole = (is_for(b"/late") || is_for(b"/never")).then_some(0);
+                if is_for(b"/late") {
+                    stream.write_all(&out).unwrap();
+                    out.clear();
+                    std::thread::sleep(Duration::from_millis(300));
+                    for id in [0, id] {
+                        h2::frame(&mut out, h2::WINDOW_UPDATE, 0, id, &[0x40, 0, 0, 0]);
+                    }
                 }
             }
-            if frame.kind == h2::DATA {
+            if let Some(size) = whole.as_mut().filter(|_| frame.kind == h2::DATA) {
+                *size += frame.payload.len();
+                if frame.flags & h2::END != 0 {
+                    h2::headers(&mut out, id, &block(&[("x-size", &size.to_string())]), true);
+                }
+            } else if frame.kind == h2::DATA {
                 h2::frame(&mut out, h2::DATA, 0, id, &frame.payload);
                 let size = u32::try_from(frame.payload.len()).unwrap().to_be_bytes();
                 if size != [0; 4] {
@@ -1694,7 +1715,7 @@ fn a_stream_goes_both_ways() {
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
-    for (path, connection) in [("/a", 0), ("/b", 0), ("/leave", 1)] {
+    for (path, connection) in [("/a", 0), ("/sized", 0), ("/leave", 1)] {
         write!(
             stream,
             "POST {path} HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -1716,9 +1737,109 @@ fn a_stream_goes_both_ways() {
             }
         }
         assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
+        assert!(!got.contains("Content-Length"), "{got}");
         let end = format!("0\r\ngrpc-status: 0\r\nx-connection: {connection}\r\n\r\n");
         assert!(got.ends_with(&end), "{got}");
     }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A server whose answer began takes the rest of a body once it has room for that, and the client,
+/// which had to wait, hears that it can send on. A server that never has room holds up nobody for
+/// longer than grpc_send_timeout.
+#[test]
+fn a_body_goes_on_behind_the_head_of_the_answer() {
+    use bu_http::h2::{self, hpack, Frame};
+    const SIZE: usize = 1 << 20;
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-late-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], other) = (ports(), echo_in_frames());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; http2 on;
+        client_body_temp_path body; server {{ listen 127.0.0.1:{port};
+        location /up {{ return 200 up; }}
+        location / {{ grpc_pass 127.0.0.1:{other}; grpc_send_timeout 1s; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/up", "").is_some());
+    let connect = || {
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let limit = Some(Duration::from_secs(10));
+        stream.set_read_timeout(limit).unwrap();
+        stream.set_write_timeout(limit).unwrap();
+        stream
+    };
+    let is_timeout = |error: &std::io::Error| {
+        use std::io::ErrorKind::{TimedOut, WouldBlock};
+        matches!(error.kind(), TimedOut | WouldBlock)
+    };
+    for path in ["/late", "/never"] {
+        let mut stream = connect();
+        let head = "Host: x\r\nConnection: close\r\nTransfer-Encoding: chunked";
+        write!(stream, "POST {path} HTTP/1.1\r\n{head}\r\n\r\n{SIZE:x}\r\n").unwrap();
+        let body = [&vec![b'x'; SIZE][..], b"\r\n0\r\n\r\n"].concat();
+        let sent = stream.write_all(&body);
+        assert!(!sent.is_err_and(|error| is_timeout(&error)), "{path}");
+        let mut answer = Vec::new();
+        let got = stream.read_to_end(&mut answer);
+        assert!(!got.is_err_and(|error| is_timeout(&error)), "{path}");
+        let end = format!("0\r\nx-size: {SIZE}\r\n\r\n");
+        assert_eq!(answer.ends_with(end.as_bytes()), path == "/late");
+
+        // The same over HTTP/2.
+        let mut stream = connect();
+        let (mut out, mut block) = (h2::PREFACE.to_vec(), Vec::new());
+        h2::frame(&mut out, h2::SETTINGS, 0, 0, b"");
+        let head = [(":method", "POST"), (":scheme", "http"), (":path", path)];
+        for (name, value) in head.into_iter().chain([(":authority", "x")]) {
+            hpack::encode(&mut block, name.as_bytes(), value.as_bytes());
+        }
+        h2::headers(&mut out, 1, &block, false);
+        // What there is room for: on the connection, and on the stream.
+        let (mut left, mut room) = (SIZE, [65535, 65535]);
+        let mut decoder = hpack::Decoder::default();
+        let last = loop {
+            let count = left.min(room[0]).min(room[1]).min(h2::FRAME);
+            if count > 0 {
+                left -= count;
+                room = room.map(|room| room - count);
+                let flags = if left == 0 { h2::END } else { 0 };
+                h2::frame(&mut out, h2::DATA, flags, 1, &vec![b'x'; count]);
+                continue;
+            }
+            stream.write_all(&std::mem::take(&mut out)).unwrap();
+            let frame = Frame::read(&mut stream).expect("a frame in time");
+            match frame.kind {
+                h2::SETTINGS if frame.flags & h2::END == 0 => {
+                    let first = frame.payload.chunks(6).find(|own| own[..2] == [0, 4]);
+                    if let Some(own) = first {
+                        let first = u32::from_be_bytes(own[2..].try_into().unwrap());
+                        room[1] = room[1] + first as usize - 65535;
+                    }
+                }
+                h2::WINDOW_UPDATE => {
+                    let more = u32::from_be_bytes(frame.payload[..].try_into().unwrap());
+                    room[usize::from(frame.stream != 0)] += more as usize;
+                }
+                h2::HEADERS => {
+                    let fields = decoder.decode(&frame.payload).unwrap();
+                    if frame.flags & h2::END != 0 {
+                        break Some(fields);
+                    }
+                }
+                h2::RST_STREAM => break None,
+                _ => (),
+            }
+        };
+        let size = (b"x-size".to_vec(), SIZE.to_string().into_bytes());
+        assert_eq!(last, (path == "/late").then(|| vec![size]));
+    }
+    let log = fs::read_to_string(folder.join("error.log")).unwrap();
+    let count = log.matches(" while sending request to upstream").count();
+    assert_eq!(count, 2, "{log}");
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

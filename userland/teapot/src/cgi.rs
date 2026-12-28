@@ -196,7 +196,12 @@ fn uwsgi(modifiers: (u8, u8), params: &Params) -> Result<Vec<u8>, usize> {
 fn scgi(params: &Params, size: u64) -> Vec<u8> {
     const SIZE: &[u8] = b"CONTENT_LENGTH";
     let mut block = [SIZE, b"\0", size.to_string().as_bytes(), b"\0"].concat();
-    for (name, value) in params.iter().filter(|(name, _)| name != SIZE) {
+    // Of two lines for one name, the last one counts.
+    let last: HashMap<_, _> = params.iter().map(|(name, value)| (name, value)).collect();
+    let is_last = |(name, value): &&(Vec<u8>, Vec<u8>)| {
+        name != SIZE && last.get(name).is_some_and(|own| std::ptr::eq(*own, value))
+    };
+    for (name, value) in params.iter().filter(is_last) {
         for word in [name, value] {
             // A zero byte in a value would end it, and begin a parameter of its own.
             block.extend(
@@ -215,6 +220,8 @@ fn blocks_of_parameters() {
     let params = vec![pair("A", "bc"), pair("CONTENT_LENGTH", "9"), pair("D", "")];
     // The example of the description of SCGI has this form.
     assert_eq!(scgi(&params, 27), b"26:CONTENT_LENGTH\027\0A\0bc\0D\0\0,");
+    let twice = vec![pair("A", "b"), pair("D", "e"), pair("A", "c")];
+    assert_eq!(scgi(&twice, 0), b"25:CONTENT_LENGTH\00\0D\0e\0A\0c\0,");
     let out = uwsgi((5, 7), &vec![pair("A", "bc"), pair("D", "")]).unwrap();
     assert_eq!(out, b"\x05\x0c\0\x07\x01\0A\x02\0bc\x01\0D\0\0");
     let whole = |size: usize| uwsgi((0, 0), &vec![(vec![b'n'], vec![b'v'; size - 5])]);
