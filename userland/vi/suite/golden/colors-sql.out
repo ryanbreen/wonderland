@@ -1,0 +1,114 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 4 visible true
+1|-- Who is here
+style 1 1 (Color { r: 79, g: 136, b: 222 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|CREATE TABLE users (
+style 2 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 8 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|  id INTEGER PRIMARY KEY,
+style 3 1 blank Color { r: 30, g: 30, b: 40 }
+style 3 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 6 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 14 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|  name VARCHAR(40) NOT NULL,
+style 4 1 blank Color { r: 30, g: 30, b: 40 }
+style 4 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 8 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 15 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 16 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 18 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 20 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 24 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 28 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|  born DATE DEFAULT NULL
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 8 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 13 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|);
+style 6 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|/* Fill it */
+style 7 1 (Color { r: 79, g: 136, b: 222 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|INSERT INTO users VALUES (1, 'Ann', NULL);
+style 8 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 8 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 13 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 19 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 26 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 27 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 28 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 30 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 31 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 34 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 35 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 37 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 41 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|SELECT name, count(*) FROM users
+style 9 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 8 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 14 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 19 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 23 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 28 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10| WHERE id > 10 AND name LIKE 'A%'
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 2 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 8 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 13 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 16 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 20 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 25 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 30 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 31 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 33 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11| GROUP BY name ORDER BY name DESC;
+style 11 1 blank Color { r: 30, g: 30, b: 40 }
+style 11 2 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 11 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 16 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 25 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 30 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 34 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|UPDATE users SET name = 'Bob' WHERE id = 1.5;
+style 12 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 8 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 14 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 18 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 25 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 26 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 29 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 37 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 42 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 45 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|DELETE FROM users;
+style 13 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 8 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 13 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|~
+style 14 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|~
+style 15 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|~
+style 16 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|~
+style 17 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|~
+style 18 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|~
+style 19 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|~
+style 20 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|~
+style 21 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|~
+style 22 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|~
+style 23 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+24|:q!
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

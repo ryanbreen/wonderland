@@ -6,8 +6,10 @@ use crate::{
     edit::{control, word, Visual, LEAVE, TEXT},
     insert::{plain_key, Quote},
     motion::{next, prev},
+    paint::dressed,
 };
 use bu_bytes::ByteSlice;
+use bu_lines::colors::Look;
 use bu_lines::{Ending, RegisterShape};
 use bu_screen::Key;
 
@@ -336,7 +338,7 @@ impl Prompt {
         self.select(selected);
     }
     /// The row of names that Tab goes through.
-    pub(crate) fn names(&mut self, cols: usize) -> Option<Vec<u8>> {
+    pub(crate) fn names(&mut self, cols: usize, [line, picked]: [Look; 2]) -> Option<Vec<u8>> {
         let choice = self.choice.as_mut().filter(|choice| choice.row)?;
         let wide = |at: usize| PLAIN.width(&choice.endings[at].name) + 2;
         // Two columns at the start are for a <, and one at the end is for a >.
@@ -356,32 +358,34 @@ impl Prompt {
             choice.first = selected;
         }
         let end = last(choice.first)?;
-        let mut row = b"\x1b[1;7m".to_vec();
+        let mut row = Vec::new();
         let mut used = 0;
-        let mut put = |row: &mut Vec<u8>, text: &[u8]| {
+        let mut put = |row: &mut Vec<u8>, look: Look, text: &[u8]| {
             let text = one_row(text, 0, cols.saturating_sub(used));
             used += PLAIN.width(&text);
-            row.extend(text);
+            row.extend(dressed(look, &text));
         };
         if choice.first > 0 {
-            put(&mut row, b"< ");
+            put(&mut row, line, b"< ");
         }
         for at in choice.first..=end {
             let name = &choice.endings[at].name;
-            if choice.selected == Some(at) {
-                row.extend(b"\x1b[27m");
-                put(&mut row, name);
-                row.extend(b"\x1b[7m");
-            } else {
-                put(&mut row, name);
-            }
-            put(&mut row, b"  ");
+            put(
+                &mut row,
+                if choice.selected == Some(at) {
+                    picked
+                } else {
+                    line
+                },
+                name,
+            );
+            put(&mut row, line, b"  ");
         }
         if end + 1 < choice.endings.len() {
-            put(&mut row, b">");
+            put(&mut row, line, b">");
         }
-        row.resize(row.len() + cols.saturating_sub(used), b' ');
-        row.extend(b"\x1b[22;27m");
+        let blanks = vec![b' '; cols];
+        put(&mut row, line, &blanks);
         Some(row)
     }
 }

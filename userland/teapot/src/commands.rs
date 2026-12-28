@@ -3,12 +3,15 @@
 use crate::{
     read::Fault,
     tls::{fail, text},
+    units,
 };
 use bu_tls::{names, Version};
 use std::rc::Rc;
 
 /// The name and the value of each, in order.
 pub type Commands = Rc<Vec<[Vec<u8>; 2]>>;
+/// The one whose value is a file.
+pub const FIELD: &[u8] = b"DHParameters";
 
 /// What they change. The parts that no command names stay as the directives have them.
 pub struct Tuned {
@@ -20,6 +23,12 @@ pub struct Tuned {
     pub older: Option<(Vec<u16>, u8)>,
     pub groups: Option<Vec<u16>>,
     pub schemes: Vec<u16>,
+    /// What clients of a server may sign with, if that is another list.
+    pub client_schemes: Option<Vec<u16>>,
+    /// How many sessions a new client gets.
+    pub count: Option<u8>,
+    /// The file with the modulus for DHE.
+    pub field: Option<Vec<u8>>,
     pub prefers_own: Option<bool>,
     /// Whether ChaCha20 comes first for a client that has it first.
     pub yields: bool,
@@ -80,16 +89,13 @@ const OPTIONS: [(&[u8], [bool; 2]); 24] = [
     (b"PrioritizeChaCha", [true, true]),
 ];
 /// Commands that exist, and that this side does not have.
-const OTHERS: [&[u8]; 16] = [
+const OTHERS: [&[u8]; 13] = [
     b"Certificate",
     b"ChainCAFile",
     b"ChainCAPath",
     b"ClientCAFile",
     b"ClientCAPath",
     b"ClientSignatureAlgorithms",
-    b"DHParameters",
-    b"ECDHParameters",
-    b"NumTickets",
     b"PrivateKey",
     b"RecordPadding",
     b"RequestCAFile",
@@ -109,6 +115,9 @@ impl Tuned {
             older: None,
             groups: None,
             schemes: Vec::new(),
+            client_schemes: None,
+            count: None,
+            field: None,
             prefers_own: None,
             yields: false,
             tickets: None,
@@ -140,8 +149,26 @@ impl Tuned {
             self.older = Some(names::older_suites(value).ok_or(Why::Bad)?);
         } else if is(b"Groups") || is(b"Curves") {
             self.groups = Some(names::groups(value).ok_or(Why::Bad)?.0);
-        } else if is(b"SignatureAlgorithms") && !is_server {
+        } else if is(b"ECDHParameters") {
+            // One group, or the choice of this side, which it has anyway.
+            let word = value.strip_prefix(b"+").unwrap_or(value);
+            if !word.eq_ignore_ascii_case(b"Automatic") {
+                let (groups, _) = names::groups(value).ok_or(Why::Bad)?;
+                match groups[..] {
+                    [_] => self.groups = Some(groups),
+                    _ => return Err(Why::Bad),
+                }
+            }
+        } else if is(b"SignatureAlgorithms") {
             self.schemes = names::schemes(value).ok_or(Why::Bad)?;
+        } else if is(b"ClientSignatureAlgorithms") && is_server {
+            self.client_schemes = Some(names::schemes(value).ok_or(Why::Bad)?);
+        } else if is(FIELD) && is_server {
+            self.field = Some(value.to_vec());
+        } else if is(b"NumTickets") {
+            // Each has a number of its own in one byte.
+            let count = units::number(value).and_then(|count| u8::try_from(count).ok());
+            self.count = Some(count.ok_or(Why::Bad)?);
         } else if is(b"MinProtocol") {
             self.bounds[0] = bound(value, self.bounds[0])?;
         } else if is(b"MaxProtocol") {
@@ -150,7 +177,7 @@ impl Tuned {
             each(value, |word, is_on| self.protocol(word, is_on))?;
         } else if is(b"Options") {
             each(value, |word, is_on| self.option(word, is_on, is_server))?;
-        } else if is(b"SignatureAlgorithms") || OTHERS.iter().any(|own| is(own)) {
+        } else if OTHERS.iter().any(|own| is(own)) {
             return Err(Why::Missing);
         } else {
             return Err(Why::Unknown);

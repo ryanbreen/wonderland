@@ -12,13 +12,14 @@ mod userid;
 
 use crate::{
     callers::Demand,
-    commands::Commands,
+    commands,
     conf::{place::*, *},
     lex::{End, Source},
     limits::{Requests, Use},
     listen,
     log::failure,
     names::{self, ServerNames},
+    outward::Named,
     quic::Seed,
     read::{duplicate, invalid, Fault, Outcome, Reader, ServerName},
     sessions::Declared,
@@ -28,7 +29,7 @@ use crate::{
     value::{self, target, variable_name, Pattern, Value},
 };
 use bu_sys::accounts;
-use bu_tls::Version;
+use bu_tls::{server::Asks, Version};
 pub use charset::check as check_charsets;
 pub use process::check_pools;
 use std::{ffi::OsStr, net::IpAddr, os::unix::ffi::OsStrExt, rc::Rc, time::Duration};
@@ -399,6 +400,11 @@ table! {
     // Answers.
     "empty_gif" LOCATION, 0..0, Simple(|r, _, _| answers::makes(r, Maker::Pixel));
     "random_index" LOCATION, 1..1, Flag(|s| &mut s.random_index);
+    "mp4" LOCATION, 0..0, Simple(|r, _, _| answers::makes(r, Maker::Mp4));
+    "mp4_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.mp4_buffer_size);
+    "mp4_max_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.mp4_max_buffer_size);
+    "mp4_start_key_frame" ALL_PLACES, 1..1, Flag(|s| &mut s.mp4_start_key_frame);
+    "flv" LOCATION, 0..0, Simple(|r, _, _| answers::makes(r, Maker::Flv));
     "autoindex" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex);
     "autoindex_exact_size" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex_exact_size);
     "autoindex_localtime" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex_localtime);
@@ -452,6 +458,19 @@ table! {
     "gzip_proxied" ALL_PLACES, 1..ANY, Simple(gzip_proxied);
     "gzip_vary" ALL_PLACES, 1..1, Flag(|s| &mut s.gzip_vary);
     "gzip_disable" ALL_PLACES, 1..ANY, Simple(gzip_disable);
+    "modern_browser" ALL_PLACES, 1..2, Simple(client::modern_browser);
+    "ancient_browser" ALL_PLACES, 1..ANY, Simple(|r, _, w| {
+        w.iter().try_for_each(|word| proxy::push(&mut r.said().ancient_browser, word.clone()))
+    });
+    // The last one of a block counts.
+    "modern_browser_value" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        r.said().modern_browser_value = Some(Rc::new(w[0].clone()));
+        Ok(())
+    });
+    "ancient_browser_value" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        r.said().ancient_browser_value = Some(Rc::new(w[0].clone()));
+        Ok(())
+    });
     "sub_filter" ALL_PLACES, 2..2, Simple(|r, _, w| {
         if w[0].is_empty() {
             return Err("empty search pattern".into());
@@ -556,7 +575,9 @@ table! {
     });
     "ssl_prefer_server_ciphers" TOP, 1..1, Flag(|s| &mut s.ssl_prefer_server_ciphers);
     "ssl_conf_command" TOP, 2..2, Simple(|r, _, w| {
-        command(&mut r.said().ssl_conf_command, w)
+        let own = command(r, w);
+        Rc::make_mut(r.said().ssl_conf_command.get_or_insert_default()).push(own);
+        Ok(())
     });
     "ssl_ecdh_curve" TOP, 1..1, Simple(|r, _, w| {
         put(&mut r.said().ssl_ecdh_curve, "ssl_ecdh_curve", Rc::new(w[0].clone()))
@@ -573,11 +594,21 @@ table! {
     "ssl_session_timeout" TOP, 1..1, Time(|s| &mut s.ssl_session_timeout);
     "ssl_stapling" TOP, 1..1, Flag(|s| &mut s.ssl_stapling);
     "ssl_stapling_file" TOP, 1..1, Simple(|r, _, w| file(r, "ssl_stapling_file", w, |s| &mut s.ssl_stapling_file));
-    // Nobody asks a responder here, and the original does not look at an answer from a file.
-    "ssl_stapling_verify" TOP, 1..1, Simple(|_, _, w| {
-        flag("ssl_stapling_verify", &w[0]).map(drop).map_err(Into::into)
+    "ssl_stapling_responder" TOP, 1..1, Simple(|r, _, w| {
+        let url = Some(w[0].clone());
+        put(&mut r.said().ssl_stapling_responder, "ssl_stapling_responder", url)
     });
-    "ssl_early_data" TOP, 1..1, Simple(|_, _, w| only_off("ssl_early_data", w));
+    // As in the original, nobody looks at an answer from a file.
+    "ssl_stapling_verify" TOP, 1..1, Flag(|s| &mut s.ssl_stapling_verify);
+    "ssl_ocsp" TOP, 1..1, Simple(|r, _, w| {
+        let asks = choice(&w[0], &[("off", Asks::None), ("on", Asks::All), ("leaf", Asks::First)])?;
+        put(&mut r.said().ssl_ocsp, "ssl_ocsp", asks)
+    });
+    "ssl_ocsp_responder" TOP, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().ssl_ocsp_responder, "ssl_ocsp_responder", Some(w[0].clone()))
+    });
+    "ssl_ocsp_cache" TOP, 1..1, Simple(ssl_ocsp_cache);
+    "ssl_early_data" TOP, 1..1, Flag(|s| &mut s.ssl_early_data);
     "ssl_verify_client" TOP, 1..1, Simple(|r, _, w| {
         let demand = choice(&w[0], &[
             ("off", Demand::Off),
@@ -624,7 +655,9 @@ table! {
         put(&mut of.said(r).ssl_ciphers, of.name, Rc::new(w[0].clone()))
     });
     "ssl_conf_command" ALL_PLACES, 2..2, Shared(|r, _, w, of| {
-        command(&mut of.said(r).ssl_conf_command, w)
+        let own = command(r, w);
+        Rc::make_mut(of.said(r).ssl_conf_command.get_or_insert_default()).push(own);
+        Ok(())
     });
     "ssl_name" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
         let name = Value::parse(&w[0], &mut r.names)?;
@@ -887,23 +920,19 @@ fn extent(word: &[u8]) -> Result<Extent, String> {
         ],
     )
 }
-/// A directive of which only the default is done.
-fn only_off(name: &str, words: Words<'_>) -> Outcome {
-    match words {
-        [word] if word == b"off" => Ok(()),
-        _ => Err(format!("\"{name}\" directive is not supported, except as \"off\"").into()),
-    }
-}
+
 /// One more of a list.
 fn more(slot: &mut Option<Paths>, path: Vec<u8>) -> Outcome {
     Rc::make_mut(slot.get_or_insert_default()).push(path);
     Ok(())
 }
 /// One more command for TLS. What it says is looked at once the certificates are there.
-fn command(slot: &mut Option<Commands>, words: Words<'_>) -> Outcome {
-    let own = [words[0].clone(), words[1].clone()];
-    Rc::make_mut(slot.get_or_insert_default()).push(own);
-    Ok(())
+fn command(reader: &Reader<'_>, words: Words<'_>) -> [Vec<u8>; 2] {
+    let value = match words[0].eq_ignore_ascii_case(commands::FIELD) {
+        true => reader.path(&words[1], true),
+        false => words[1].clone(),
+    };
+    [words[0].clone(), value]
 }
 /// The file of a directive that comes once.
 fn file(
@@ -923,23 +952,17 @@ fn passwords(reader: &Reader<'_>, words: Words<'_>) -> Result<Vec<u8>, Fault> {
         Err(error) => Err(failure("open()", &path, &error).into()),
     }
 }
-/// Refuse what is no path, but something else with a certificate or a key.
-fn is_file(name: &str, word: &[u8]) -> Result<(), String> {
-    let mut kinds = ["data:", "engine:", "store:"].iter();
-    match kinds.find(|kind| word.starts_with(kind.as_bytes())) {
-        Some(kind) => Err(format!("\"{kind}\" in \"{name}\" is not supported")),
-        None => Ok(()),
+/// A certificate or a key, of which a server can have several.
+fn secret(
+    reader: &mut Reader<'_>,
+    name: &str,
+    words: Words<'_>,
+    slot: Slot<Rc<Vec<Named>>>,
+) -> Outcome {
+    match proxy::secret(reader, name, words)? {
+        Some(named) => proxy::push(slot(reader.said()), named),
+        None => Err(format!("empty name in \"{name}\"").into()),
     }
-}
-/// A file with a certificate or a key, of which a server can have several.
-fn secret(reader: &mut Reader<'_>, name: &str, words: Words<'_>, slot: Slot<Paths>) -> Outcome {
-    let word = &words[0];
-    if word.contains(&b'$') {
-        return Err(format!("variables in \"{name}\" are not supported").into());
-    }
-    is_file(name, word)?;
-    // Messages have it as it is written.
-    more(slot(reader.said()), word.to_vec())
 }
 /// The versions to take. Those before TLS 1.2 have a name, but no client gets one.
 fn protocols(name: &str, words: Words<'_>) -> Result<Rc<Vec<Version>>, String> {
@@ -995,6 +1018,24 @@ fn ssl_session_cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> O
         "ssl_session_cache",
         cache,
     )
+}
+fn ssl_ocsp_cache(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let word = &words[0];
+    let wrong = || format!("invalid OCSP cache \"{}\"", text(word));
+    let parts: Vec<&[u8]> = word.split(|byte| *byte == b':').collect();
+    let cache = match &parts[..] {
+        [b"off"] => None,
+        [b"shared", name, size] if !name.is_empty() => {
+            let size = units::size(size).ok_or_else(wrong)?;
+            if size < 8 * 4096 {
+                return Err(format!("OCSP cache \"{}\" is too small", text(word)).into());
+            }
+            zone(reader, name, Some(size as usize), Use::Statuses)?;
+            Some(name.to_vec())
+        }
+        _ => return Err(wrong().into()),
+    };
+    put(&mut reader.said().ssl_ocsp_cache, "ssl_ocsp_cache", cache)
 }
 /// Memory that the workers share, which more than one directive can name. The answer is its
 /// number.

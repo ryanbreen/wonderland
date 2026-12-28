@@ -579,3 +579,44 @@ fn keys_of_every_kind() {
         }
     }
 }
+
+/// openssl made the question and the answers, as tests/data/generate.sh tells.
+#[test]
+fn questions_to_a_responder() {
+    let text = include_bytes!("../../tests/data/asked.pem");
+    let mut chain = Vec::new();
+    import(text, false, &mut chain);
+    let texts = |kind: &[u8]| -> Vec<Vec<u8>> {
+        bu_cipher::pem::texts(text)
+            .into_iter()
+            .filter(|(label, _)| *label == kind)
+            .map(|(_, body)| bu_cipher::pem::decode(body).unwrap())
+            .collect()
+    };
+    let [certificate, issuer] = &chain[..] else {
+        panic!("not two certificates");
+    };
+    // Whoever did not sign it is no issuer.
+    assert_eq!(Inquiry::new(certificate, &[certificate.clone()]), None);
+    let inquiry = Inquiry::new(certificate, &[certificate.clone(), issuer.clone()]).unwrap();
+    assert_eq!(inquiry, Inquiry::along(&chain)[0]);
+    assert_eq!(inquiry.responder(), Some(&b"http://127.0.0.1/ask"[..]));
+    assert_eq!(vec![inquiry.request()], texts(b"OCSP REQUEST"));
+    let answers = texts(b"OCSP RESPONSE");
+    let now = 1_800_000_000;
+    let read = |raw: &[u8], is_checked| {
+        let answer = status::answer(raw, &chain, now, is_checked);
+        (answer.status, answer.until.map(|until| until > now))
+    };
+    assert_eq!(read(&answers[0], true), (Status::Good, Some(true)));
+    assert_eq!(read(&answers[1], true), (Status::Good, None));
+    let (status, until) = read(&answers[2], true);
+    assert!(matches!(status, Status::Revoked(_)) && until == Some(true));
+    // One with a signature that is wrong counts only for those who do not look at it.
+    let mut forged = answers[0].clone();
+    let own = Certificate::parse(issuer).unwrap().raw.len();
+    let last = forged.len() - own - 12;
+    forged[last] ^= 1;
+    assert_eq!(read(&forged, true).0, Status::Unsigned);
+    assert_eq!(read(&forged, false), (Status::Good, Some(true)));
+}

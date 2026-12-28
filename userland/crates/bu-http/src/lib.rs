@@ -12,6 +12,7 @@ pub mod fields;
 pub mod h2;
 pub use bu_idn as idn;
 mod pace;
+pub mod priority;
 mod suffixes;
 #[cfg(test)]
 mod tests;

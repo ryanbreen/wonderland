@@ -5,7 +5,7 @@ mod input;
 mod keys;
 pub use capabilities::{capability, entry, template, Entry};
 pub use input::{Event, InputMode, Terminal};
-pub use keys::{Decoder, Input, Key, Prompt, PASTE_END};
+pub use keys::{Decoder, Input, Key, Prompt, BACKGROUND, PASTE_END};
 use std::io::{self, Write};
 
 // xterm terminfo(5) smcup/rmcup, sgr0, clear, el and cup.

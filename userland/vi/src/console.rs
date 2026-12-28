@@ -3,7 +3,7 @@
 //! answer.
 use crate::{display::one_row, notice};
 use bu_lines::{Answer, Asks, Opener};
-use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal, PASTE_END};
+use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal, BACKGROUND, PASTE_END};
 use bu_sys::signal::{SIGINT, SIGQUIT};
 use std::{
     cell::{Cell, RefCell, RefMut},
@@ -137,6 +137,39 @@ fn enter() -> io::Result<Display> {
     Ok(screen)
 }
 
+/// Ask the terminal for the color of its background, which it answers like a key. xterm's
+/// control sequences, OSC 11. A console that does not know them would show the question.
+fn ask_background() -> io::Result<()> {
+    let term = std::env::var("TERM").unwrap_or_default();
+    let knows = [
+        "xterm",
+        "screen",
+        "tmux",
+        "rxvt",
+        "alacritty",
+        "foot",
+        "kitty",
+    ];
+    if knows.iter().any(|name| term.starts_with(name)) || term.contains("256color") {
+        let mut stdout = io::stdout().lock();
+        stdout.write_all(b"\x1b]11;?\x07")?;
+        stdout.flush()?;
+    }
+    Ok(())
+}
+
+/// Whether the background is dark, by the answer of the terminal: `rgb:RRRR/GGGG/BBBB`.
+pub(crate) fn dark_background(answer: &[u8]) -> Option<bool> {
+    let parts = answer.strip_prefix(BACKGROUND)?.strip_prefix(b"rgb:")?;
+    let parts = parts.split(|b| matches!(b, b'/' | 7 | 27)).take(3);
+    let mut light = 0;
+    for (part, weight) in parts.zip([299, 587, 114]) {
+        let first = std::str::from_utf8(part.get(..2)?).ok()?;
+        light += usize::from_str_radix(first, 16).ok()? * weight;
+    }
+    Some(light < 128_000)
+}
+
 impl Console {
     pub fn new(keys: Vec<u8>, record: Option<File>, restricted: bool) -> Self {
         Self {
@@ -157,8 +190,10 @@ impl Console {
                 let mut decoder = Decoder::whole_csi();
                 decoder.push(&self.keys.take());
                 let tty = Terminal::open_in(InputMode::Editor)?;
+                let screen = enter()?;
+                ask_background()?;
                 Parts {
-                    screen: Some(enter()?),
+                    screen: Some(screen),
                     held: None,
                     tty,
                     drawn: Vec::new(),

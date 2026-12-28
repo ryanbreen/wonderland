@@ -10,10 +10,11 @@
 //! and a cache whose body the client has in another coding. And an application that speaks FastCGI.
 //! And a gRPC server that talks while the client does.
 //! And clients that write files, and files that change while they go out in slices. And answers that
-//! become files. And servers that ask for certificates, and bodies in parts.
+//! become files. And servers that ask for certificates, what a responder says of those, and bodies in
+//! parts.
 use bu_tls::{
     server::{self, Site, Sites},
-    Client, Identity, Piece, Session, Settings, Trust, Version, Watch,
+    Client, Identity, Piece, Session, Settings, Status, Trust, Version, Watch,
 };
 use std::{
     cell::RefCell,
@@ -1055,6 +1056,324 @@ fn each_server_asks_for_certificates_of_its_own_clients() {
         !check.status.success() && text.contains("no \"ssl_certificate\" is defined"),
         "{text}"
     );
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// What a responder says of the certificate of the server goes to the clients behind the first one,
+/// and what it says of a client's own decides about that client, while others go on. The responder
+/// is in the path of its URL.
+#[test]
+fn a_responder_says_what_certificates_are_worth() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-status-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let text = fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../crates/bu-tls/tests/data/asked.pem"
+    ));
+    let text = text.unwrap();
+    fs::write(folder.join("own.pem"), &text).unwrap();
+    let answers: Vec<Vec<u8>> = bu_cipher::pem::texts(&text)
+        .into_iter()
+        .filter(|(label, _)| *label == b"OCSP RESPONSE")
+        .map(|(_, body)| bu_cipher::pem::decode(body).unwrap())
+        .collect();
+    let responder = pausing(move |head| {
+        let head = head.strip_prefix("GET /").unwrap();
+        let (name, question) = head.split_once('/').unwrap();
+        // DER in base64 begins like this, and a field of HTTP/1.1 is not needed.
+        assert!(question.starts_with("ME") && question.contains(" HTTP/1.0\r\n"));
+        let (pause, answer) = match name {
+            "good" => (0, &answers[0]),
+            "revoked" => (0, &answers[2]),
+            "late" => (1, &answers[0]),
+            _ => return (Duration::ZERO, b"HTTP/1.0 500 Away\r\n\r\n".to_vec()),
+        };
+        let mut out =
+            b"HTTP/1.0 200 OK\r\nContent-Type: application/ocsp-response\r\n\r\n".to_vec();
+        out.extend(answer);
+        (Duration::from_secs(pause), out)
+    });
+    let [port] = ports();
+    let mut text = "daemon off; pid pid; error_log error.log; events {} http { access_log off;
+        client_body_temp_path b; ssl_certificate own.pem; ssl_certificate_key own.pem;
+        ssl_client_certificate own.pem; http2 on; ssl_stapling_verify on;"
+        .to_owned();
+    for name in ["good", "revoked", "late", "away"] {
+        let url = format!("http://127.0.0.1:{responder}/{name}");
+        text += &format!(
+            "server {{ listen 127.0.0.1:{port} ssl; server_name {name}.test; ssl_stapling on;
+            ssl_stapling_responder {url}; ssl_verify_client optional; ssl_ocsp leaf;
+            ssl_ocsp_responder {url}; return 200 $ssl_client_verify; }}"
+        );
+    }
+    fs::write(folder.join("nginx.conf"), text + "}").unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let own = fs::read(folder.join("own.pem")).unwrap();
+    let own = Identity::read(&own, &own).unwrap();
+    let staple = |name: &str| {
+        let settings = Settings {
+            trust: Trust::Anyone,
+            groups: &[29, 23],
+            status: true,
+            ..Settings::default()
+        };
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let client = Client::connect(stream, name.as_bytes(), &settings).unwrap();
+        client.status().unwrap()
+    };
+    assert_eq!(staple("good.test"), Status::Missing);
+    wait_for("a staple", || staple("good.test") == Status::Good);
+    // One that says that the server is no good helps nobody.
+    for name in ["revoked.test", "away.test"] {
+        assert_eq!(staple(name), Status::Missing);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(staple(name), Status::Missing);
+    }
+    let ask = |name: &str, is_h2, newest, identity| {
+        let caller = Caller {
+            port,
+            newest,
+            is_h2,
+            identity,
+        };
+        caller.ask(name, name, None).1
+    };
+    for newest in [Version::Tls12, Version::Tls13] {
+        for is_h2 in [false, true] {
+            assert!(ask("good.test", is_h2, newest, Some(&own)).ends_with("SUCCESS"));
+            for name in ["revoked.test", "away.test"] {
+                let answer = ask(name, is_h2, newest, Some(&own));
+                assert!(answer.contains("400 The SSL certificate error"), "{answer}");
+                assert!(ask(name, is_h2, newest, None).ends_with("NONE"));
+            }
+        }
+    }
+    std::thread::scope(|threads| {
+        let begun = Instant::now();
+        let late = threads.spawn(|| ask("late.test", false, Version::Tls13, Some(&own)));
+        while !late.is_finished() && begun.elapsed() < Duration::from_millis(500) {
+            let begun = Instant::now();
+            assert!(ask("late.test", false, Version::Tls13, None).ends_with("NONE"));
+            assert!(begun.elapsed() < Duration::from_millis(500));
+        }
+        assert!(late.join().unwrap().ends_with("SUCCESS"));
+        assert!(begun.elapsed() >= Duration::from_secs(1));
+    });
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// The files of a certificate can come from the name that a client says, which then leads to no
+/// other folder, or from a part of that name. And a key that is in the configuration itself is in no
+/// message, wherever it comes from there.
+#[test]
+fn certificates_have_the_names_of_clients() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-named-{}", std::process::id()));
+    fs::create_dir_all(folder.join("sites")).unwrap();
+    let own = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../crates/bu-tls/tests/data/asked.pem"
+    );
+    let own = fs::read_to_string(own).unwrap();
+    fs::write(folder.join("sites/one.test"), &own).unwrap();
+    fs::write(folder.join("outside"), &own).unwrap();
+    let [port] = ports();
+    let secret = own.split_once("-----BEGIN PRIVATE KEY-----").unwrap().1;
+    let secret = secret.trim().lines().next().unwrap();
+    let start = |certificate: &str, key: &str| {
+        let text = format!(
+            "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+            client_body_temp_path b; map $ssl_server_name $own {{ one.test \"data:{own}\";
+            bare.test \"{own}\"; }}
+            server {{ listen 127.0.0.1:{port} ssl; server_name ~^(?<first>.+)[.](?<last>.+)$;
+            ssl_certificate \"{certificate}\"; ssl_certificate_key \"{key}\"; }} }}"
+        );
+        fs::write(folder.join("nginx.conf"), text).unwrap();
+        Server::new(&folder)
+    };
+    let reach = |name: &str| {
+        let settings = Settings {
+            trust: Trust::Anyone,
+            groups: &[29, 23],
+            ..Settings::default()
+        };
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        Client::connect(stream, name.as_bytes(), &settings).is_ok()
+    };
+    let name = "sites/$ssl_server_name";
+    let server = start(name, name);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    for (name, want) in [
+        ("one.test", true),
+        ("two.test", false),
+        ("../outside", false),
+        ("..", false),
+    ] {
+        assert_eq!(reach(name), want, "{name}");
+    }
+    let log = || fs::read_to_string(folder.join("error.log")).unwrap();
+    let want = "sites/two.test\": open() failed (2: No such file or directory)";
+    assert!(log().contains(want), "{}", log());
+    drop(server);
+
+    let certificate = format!("data:{own}");
+    let server = start(&certificate, "data:$ssl_server_name secret");
+    wait_for("the second start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    assert!(!reach("one.test"));
+    let log = log();
+    let want = "cannot load certificate key \"data:...\"";
+    assert!(log.contains(want) && !log.contains("secret"), "{log}");
+    drop(server);
+
+    // All of it from a variable, and one where the word that says so is missing, or in the middle.
+    let server = start("$own", "$own");
+    wait_for("the third start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    assert!(reach("one.test") && !reach("bare.test"));
+    drop(server);
+    let server = start(&certificate, "sites/$own");
+    wait_for("the fourth start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    assert!(!reach("one.test") && !reach("bare.test"));
+    let log = fs::read_to_string(folder.join("error.log")).unwrap();
+    let want = "sites/data:...\": open() failed";
+    assert!(log.contains(want) && !log.contains(secret), "{log}");
+    drop(server);
+
+    // The names of groups, and a folder of the configuration that is relative itself.
+    let _ = start("sites/$first.$last", "$last/../sites/$first.$last");
+    fs::create_dir_all(folder.join("test")).unwrap();
+    let server = Command::new(env!("CARGO_BIN_EXE_teapot"))
+        .args(["-p", "./", "-c"])
+        .arg(
+            Path::new("..")
+                .join(folder.file_name().unwrap())
+                .join("nginx.conf"),
+        )
+        .current_dir(&folder)
+        .stdin(Stdio::null())
+        .spawn();
+    let server = Server(server.unwrap());
+    wait_for("the fifth start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    assert!(reach("one.test") && reach("ONE.test") && !reach("two.test"));
+    drop(server);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+/// What a request with early data can tell of it, and that a server without a word of it, one that
+/// waits for the rest of the request, and one whose limits are others now have none. The server
+/// without it has the certificate of the other one, and gets none by way of that one either.
+#[test]
+fn requests_ahead_of_the_handshake() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-early-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let own = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../crates/bu-tls/tests/data/asked.pem"
+    );
+    let [port] = ports();
+    let write = |more: &str| {
+        let text = format!(
+            "daemon off; worker_processes 2; pid pid; error_log error.log; events {{}}
+            http {{ access_log off; client_body_temp_path b; http2 on; {more}
+            server {{ listen 127.0.0.1:{port} ssl; server_name on.test; ssl_early_data on;
+            ssl_certificate {own}; ssl_certificate_key {own};
+            location / {{ return 200 \"early [$ssl_early_data]\"; }}
+            location /not {{ if ($ssl_early_data) {{ return 425; }} return 200 late; }} }}
+            server {{ listen 127.0.0.1:{port} ssl; server_name off.test; }} }}"
+        );
+        fs::write(folder.join("nginx.conf"), text).unwrap();
+    };
+    write("");
+    let server = Server::new(&folder);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    let ask =
+        |name: &str, request: &[u8], ahead: usize, protocol: &[u8], session: Option<&Session>| {
+            let heard = Arc::new(Heard::default());
+            let watch: Arc<dyn Watch> = heard.clone();
+            let settings = Settings {
+                trust: Trust::Anyone,
+                protocols: &[protocol],
+                groups: &[29, 23],
+                session,
+                early: Some(&request[..ahead]),
+                watch: Some(&watch),
+                ..Settings::default()
+            };
+            let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let wait = Some(Duration::from_secs(10));
+            stream.set_read_timeout(wait).unwrap();
+            let mut client = Client::connect(stream, name.as_bytes(), &settings).unwrap();
+            let count = client.early();
+            client.write_all(&request[count..]).unwrap();
+            client.flush().unwrap();
+            let mut answer = Vec::new();
+            while !answer.ends_with(b"]") && !answer.ends_with(b"late") {
+                let mut byte = [0];
+                if client.read(&mut byte).unwrap() == 0 {
+                    break;
+                }
+                answer.push(byte[0]);
+            }
+            client.keep();
+            let session = std::mem::take(&mut *heard.0.lock().unwrap()).1.pop();
+            let answer = String::from_utf8_lossy(&answer).into_owned();
+            (count, answer, session)
+        };
+    let get = |path: &str| {
+        format!("GET {path} HTTP/1.1\r\nHost: on.test\r\nConnection: close\r\n\r\n").into_bytes()
+    };
+    let mut two = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0".to_vec();
+    two.extend(b"\0\0\x0c\x01\x05\0\0\0\x01\x82\x87\x84\x41\x07on.test");
+    let one = get("/");
+    for (request, protocol) in [(&one, &b"http/1.1"[..]), (&two, b"h2")] {
+        let whole = request.len();
+        let (count, answer, session) = ask("on.test", request, whole, protocol, None);
+        assert!(count == 0 && answer.ends_with("early []"), "{answer}");
+        for (ahead, end) in [(whole, "early [1]"), (whole - 3, "early []")] {
+            let (count, answer, _) = ask("on.test", request, ahead, protocol, session.as_ref());
+            assert!(count == ahead && answer.ends_with(end), "{answer}");
+        }
+    }
+    let first = || ask("on.test", &one, 0, b"http/1.1", None).2.unwrap();
+    let other = b"GET / HTTP/1.1\r\nHost: off.test\r\n\r\n";
+    let request = get("/not");
+    let session = first();
+    let ahead =
+        |session: Option<&Session>| ask("on.test", &request, request.len(), b"http/1.1", session);
+    let (count, answer, _) = ahead(Some(&session));
+    assert!(count > 0 && answer.starts_with("HTTP/1.1 425"), "{answer}");
+    let (count, answer, session) = ask("off.test", &one, one.len(), b"http/1.1", None);
+    assert!(count == 0 && answer.ends_with("early []"), "{answer}");
+    assert_eq!(session.unwrap().early(), 0);
+
+    let session = first();
+    let (count, answer, _) = ask("on.test", other, other.len(), b"http/1.1", Some(&session));
+    assert!(count > 0 && answer.starts_with("HTTP/1.1 425"), "{answer}");
+
+    let session = first();
+    write("large_client_header_buffers 4 4k;");
+    server.reload();
+    wait_for("the reload", || ahead(Some(&session)).0 == 0);
+    let (_, answer, _) = ahead(Some(&session));
+    assert!(answer.ends_with("late"), "{answer}");
+    drop(server);
     fs::remove_dir_all(folder).unwrap();
 }
 

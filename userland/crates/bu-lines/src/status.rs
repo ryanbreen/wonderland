@@ -1,8 +1,5 @@
 //! The formats of statusline, rulerformat, and tabline: Vim's reference manual, statusline.
-use crate::{
-    more::{COLORS, SCRIPT},
-    Result,
-};
+use crate::{more::SCRIPT, Result};
 
 pub(crate) const ILLEGAL: &str = "Illegal character";
 pub(crate) const UNCLOSED: &str = "Unclosed expression sequence";
@@ -21,6 +18,18 @@ pub enum Item {
     Spread,
     /// A line that is too long is cut here.
     Cut,
+    /// The look of what comes after it.
+    Look(Mark),
+}
+
+/// The groups that a format names.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mark {
+    /// That of the line itself.
+    Usual,
+    /// One of User1 to User9.
+    User(u8),
+    Group(Vec<u8>),
 }
 
 #[derive(Clone, Copy)]
@@ -58,7 +67,6 @@ fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
         let left = take(rest, b'-');
         let zeros = take(rest, b'0');
         let least = number(rest);
-        let numbered = least.is_some();
         let most = match take(rest, b'.') {
             true => number(rest).filter(|&most| most > 0),
             false => None,
@@ -88,9 +96,22 @@ fn items(rest: &mut &[u8], inside: bool) -> Result<Vec<Item>> {
                 *rest = &rest[end + 1..];
                 Item::Value(expression, size)
             }
-            b'#' => return Err(COLORS),
-            b'*' if numbered => return Err(COLORS),
-            b'*' => continue,
+            b'#' => {
+                let end = rest.iter().position(|&b| b == b'#');
+                let Some(end) = end else {
+                    // Measured: a name without an end takes the rest.
+                    *rest = &[];
+                    found.push(Item::Text(Vec::new()));
+                    continue;
+                };
+                let name = rest[..end].to_vec();
+                *rest = &rest[end + 1..];
+                Item::Look(Mark::Group(name))
+            }
+            b'*' => Item::Look(match least.unwrap_or(0) {
+                0 => Mark::Usual,
+                n => Mark::User(if n > 9 { 1 } else { n as u8 }),
+            }),
             key if FIELDS.contains(&key) => Item::Field(key, size),
             _ => return Err(ILLEGAL),
         });

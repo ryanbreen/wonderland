@@ -4,6 +4,7 @@ use crate::{
     conf::{Onward, Protocol},
     log::cause,
     read::Fault as Wrong,
+    serve::Exchange,
     tls,
     upstream::Raw,
     value::Value,
@@ -21,18 +22,35 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-/// A file whose name can have variables, and the word of the directive.
+/// A certificate or a key: a file whose name can have variables, or `data:` with what a file would
+/// have.
 #[derive(Clone)]
 pub struct Named {
+    /// How the configuration has it.
     pub word: Vec<u8>,
     pub value: Value,
+    /// The folder of the configuration, for a name that begins with a variable. Any other has it in
+    /// front already, and gets nothing here.
+    pub folder: Rc<Vec<u8>>,
+}
+impl Named {
+    /// The name of the file, or the data. It is empty where nothing is there at all.
+    pub fn found(&self, x: &mut Exchange) -> Vec<u8> {
+        let mut found = x.expand(&self.value);
+        // The data can come from the variable.
+        let is_whole = found.starts_with(b"/") || tls::is_data(&found);
+        if !is_whole && !found.is_empty() {
+            found.splice(..0, self.folder.iter().copied());
+        }
+        found
+    }
 }
 /// The certificate that this side shows.
 pub enum Own {
     None,
     Read(Rc<Identity>),
     /// One that each connection reads.
-    Named([Value; 2], Option<Vec<u8>>),
+    Named(Box<[Named; 2]>, Option<Vec<u8>>),
 }
 /// Who may vouch for a server.
 pub struct Trusted {

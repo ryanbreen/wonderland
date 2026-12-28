@@ -23,7 +23,7 @@ pub(crate) struct Head<'a> {
 pub(crate) enum Kind<'a> {
     /// A packet with frames. An Initial one has a token too.
     Data(Level, &'a [u8]),
-    /// Early data, which this side never has keys for.
+    /// Early data.
     Early,
     /// A token and the tag.
     Retry(&'a [u8], [u8; 16]),

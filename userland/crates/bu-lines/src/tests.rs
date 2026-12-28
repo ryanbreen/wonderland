@@ -201,6 +201,19 @@ fn a_file_that_was_not_known_before_has_its_modeline() {
 }
 
 #[test]
+fn a_modeline_cannot_ask_for_more_colors_than_the_user() {
+    with_file("columns", b"one\n", |e, dir| {
+        run(e, "set modeline synmaxcol=200").unwrap();
+        for (asked, columns) in [("0", 200), ("201", 200), ("9", 9)] {
+            let file = dir.join(asked);
+            fs::write(&file, format!("# vim: smc={asked} ts=3\n")).unwrap();
+            run(e, format!("e {}", file.display())).unwrap();
+            assert_eq!((e.num("synmaxcol"), e.num("tabstop")), (columns, 3));
+        }
+    });
+}
+
+#[test]
 fn what_comes_after_a_list_that_asks_waits_for_the_number() {
     with_file("pick", b"one\ntwo\n", |e, dir| {
         let tags = "foo\tother\t1\nfoo\tother\t2\n";
@@ -1413,7 +1426,10 @@ fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
     for (line, message) in [
         ("set nosuch", "E518: Unknown option: nosuch"),
         ("set foldenable", "Folds are not here"),
-        ("set background=dark", "Syntax colors are not here"),
+        (
+            "set background=gray",
+            "E474: Invalid argument: background=gray",
+        ),
         (
             "set loadplugins",
             "Packages and runtime files of Vim are not here",

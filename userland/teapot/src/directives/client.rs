@@ -1,7 +1,9 @@
-//! The directives of ngx_http_realip_module, ngx_http_referer_module, and ngx_http_geo_module.
+//! The directives of ngx_http_realip_module, ngx_http_referer_module, ngx_http_browser_module, and
+//! ngx_http_geo_module.
 use super::*;
 use crate::{
     access::{self, Net},
+    browser::{self, Browser},
     geo::{Added, Geo, Networks, Ranges, Table},
     proxy::Url,
     referer::Referers,
@@ -62,6 +64,31 @@ pub fn real_ip_header(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> 
     put(&mut reader.said().real_ip_header, name, Rc::new(header))
 }
 
+pub fn modern_browser(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let slot = reader.said().modern_browser.get_or_insert_default();
+    let modern = Rc::get_mut(slot).ok_or("a list that is in use already")?;
+    let word = &words[0];
+    let known = [
+        ("opera", Browser::Opera),
+        ("msie", Browser::Msie),
+        ("gecko", Browser::Gecko),
+        ("safari", Browser::Safari),
+        ("konqueror", Browser::Konqueror),
+    ];
+    match words.get(1) {
+        None if word == b"unlisted" => modern.has_unlisted = true,
+        None => return Err(format!("no version for the browser \"{}\"", text(word)).into()),
+        Some(version) => {
+            let mut known = known.iter();
+            let browser = known.find(|own| word.eq_ignore_ascii_case(own.0.as_bytes()));
+            let wrong = || format!("unknown browser name \"{}\"", text(word));
+            let browser = browser.ok_or_else(wrong)?.1;
+            let wrong = || format!("invalid browser version \"{}\"", text(version));
+            modern.add(browser, browser::least(version).ok_or_else(wrong)?);
+        }
+    }
+    Ok(())
+}
 pub fn valid_referers(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let slot = &mut reader.said().valid_referers;
     let mut own = slot.take().flatten().unwrap_or_default();

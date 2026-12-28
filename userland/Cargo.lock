@@ -1117,6 +1117,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-rsync"
+version = "0.1.0"
+dependencies = [
+ "bu-flate",
+ "bu-hash",
+ "bu-lz4",
+ "bu-ntlm",
+ "bu-sys",
+ "bu-zstd",
+]
+
+[[package]]
 name = "bu-run"
 version = "0.1.0"
 dependencies = [
@@ -5933,6 +5945,7 @@ dependencies = [
  "bu-hash",
  "bu-http",
  "bu-http3",
+ "bu-inet",
  "bu-nls",
  "bu-pcre",
  "bu-quic",

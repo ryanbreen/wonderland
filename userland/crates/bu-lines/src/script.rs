@@ -33,6 +33,7 @@ pub(crate) const OPEN_IF: &str = "Missing :endif";
 pub(crate) const LOCKED: &str = "Cannot change read-only variable";
 pub(crate) const NO_FOLDER: &str = "Cannot create directory";
 pub(crate) const ARGUMENTS: &str = "Wrong number of arguments for function";
+pub(crate) const NO_MATCH: &str = "ID not found";
 pub(crate) const FLOAT_NUMBER: &str = "A floating-point number stands for no condition";
 pub(crate) const FLOAT_REST: &str = "No remainder of a floating-point number";
 pub(crate) const TEXT_FLOAT: &str = "A text beside a floating-point number";
@@ -228,7 +229,7 @@ fn blanks(s: &mut &[u8]) {
 /// read, so that nothing is wrong with what they name.
 struct Reader<'a, 'e> {
     s: &'a [u8],
-    editor: &'e Editor,
+    editor: Access<'e>,
     idle: bool,
     depth: usize,
     /// Whether a point comes before the next part, which is no floating-point number then.
@@ -535,6 +536,12 @@ impl Reader<'_, '_> {
             true => Ok(Number(0)),
             false if !FUNCTIONS.contains(&name) => Err(self.blame(name, NO_FUNCTION)),
             false if name == b"mkdir" => self.make_folder(&given),
+            false if matches!(name, b"matchadd" | b"matchdelete" | b"clearmatches") => {
+                let Access::Change(editor) = &mut self.editor else {
+                    return Err(self.blame(name, NO_FUNCTION));
+                };
+                editor.change_matches(name, &given).map(Number)
+            }
             false if name == b"expand" && given.len() == 1 => {
                 self.editor.made_name(&given[0].text()).map(Text)
             }
@@ -586,7 +593,7 @@ fn has(feature: &[u8]) -> bool {
     const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
         comments digraphs eval ex_extra extra_search file_in_path float insert_expand jumplist \
         linebreak listcmds modify_fname multi_byte multi_byte_encoding path_extra persistent_undo smartindent \
-        statusline textobjects title unix vertsplit virtualedit visual visualextra vreplace \
+        statusline syntax termguicolors textobjects title unix vertsplit virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";
     if feature == b"linux" {
         return cfg!(target_os = "linux");
@@ -598,12 +605,28 @@ fn has(feature: &[u8]) -> bool {
     known.any(|name| name.as_bytes() == feature)
 }
 
+/// The editor that an expression is read in. That of a status line changes nothing.
+enum Access<'e> {
+    Read(&'e Editor),
+    Change(&'e mut Editor),
+}
+impl std::ops::Deref for Access<'_> {
+    type Target = Editor;
+    fn deref(&self) -> &Editor {
+        match self {
+            Self::Read(editor) => editor,
+            Self::Change(editor) => editor,
+        }
+    }
+}
+
 impl Editor {
     /// The value of an expression, and what comes after it.
     pub(crate) fn evaluate<'a>(&mut self, s: &'a [u8], idle: bool) -> Result<(Value, &'a [u8])> {
+        self.detail.clear();
         let mut reader = Reader {
             s,
-            editor: self,
+            editor: Access::Change(self),
             idle,
             depth: 0,
             joined: false,
@@ -617,6 +640,7 @@ impl Editor {
                 Ok((value, rest))
             }
             Err(BAD_EXPRESSION) => Err(self.blame(s, BAD_EXPRESSION)),
+            Err(error) if about.is_empty() => Err(error),
             Err(error) => Err(self.blame(&about, error)),
         }
     }
@@ -624,7 +648,7 @@ impl Editor {
     pub fn text_of(&self, expression: &[u8]) -> Result<Vec<u8>> {
         let mut reader = Reader {
             s: expression,
-            editor: self,
+            editor: Access::Read(self),
             idle: false,
             depth: 0,
             joined: false,
@@ -681,7 +705,7 @@ impl Editor {
             _ => [b"g:", name].concat(),
         }
     }
-    fn variable(&self, name: &[u8]) -> Option<Value> {
+    pub(crate) fn variable(&self, name: &[u8]) -> Option<Value> {
         let known = match name {
             b"v:version" => Number(VERSION),
             b"v:versionlong" => Number(VERSION * 10_000 + PATCH),
@@ -738,6 +762,26 @@ impl Editor {
             Ok((name, _)) => [name, rest.to_vec()].concat(),
             Err(_) => Vec::new(),
         })
+    }
+    /// matchadd(), matchdelete(), and clearmatches().
+    fn change_matches(&mut self, name: &[u8], given: &[Value]) -> Result<i64> {
+        match (name, given) {
+            (b"clearmatches", []) => self.matches.clear(),
+            (b"matchdelete", [id]) => {
+                let (id, before) = (id.number(), self.matches.len());
+                self.matches.retain(|own| own.id != id);
+                if self.matches.len() == before {
+                    return Err(self.blame(id.to_string().as_bytes(), NO_MATCH));
+                }
+            }
+            (b"matchadd", [group, pattern, more @ ..]) if more.len() < 3 => {
+                let number = |at: usize| more.get(at).map(Value::number);
+                let (priority, id) = (number(0).unwrap_or(10), number(1).filter(|&id| id != -1));
+                return self.add_match(&group.text(), &pattern.text(), priority, id);
+            }
+            _ => return Err(self.blame(name, ARGUMENTS)),
+        }
+        Ok(0)
     }
     /// What a function makes of what it is given, or None if that is not one value.
     fn call_function(&self, name: &[u8], given: &[Value]) -> Option<Value> {
@@ -1111,6 +1155,7 @@ impl Editor {
 const FUNCTIONS: &[&[u8]] = &[
     b"abs",
     b"ceil",
+    b"clearmatches",
     b"col",
     b"empty",
     b"executable",
@@ -1126,6 +1171,8 @@ const FUNCTIONS: &[&[u8]] = &[
     b"isdirectory",
     b"len",
     b"line",
+    b"matchadd",
+    b"matchdelete",
     b"mkdir",
     b"mode",
     b"round",

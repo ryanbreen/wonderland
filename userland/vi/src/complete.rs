@@ -3,7 +3,9 @@
 use crate::display::{Drawn, PLAIN};
 use crate::edit::{Result, Visual};
 use crate::motion::{next, prev, Pos};
+use crate::paint::dressed;
 use bu_bytes::ByteSlice;
+use bu_lines::colors::Part;
 use bu_lines::{classes::class, in_name, Reader};
 use bu_screen::Key;
 use std::{
@@ -858,6 +860,13 @@ impl Visual {
         let selected = c
             .selected
             .and_then(|at| visible.iter().position(|&v| v == at));
+        let looks = [
+            Part::Pmenu,
+            Part::PmenuSel,
+            Part::PmenuSbar,
+            Part::PmenuThumb,
+        ];
+        let [plain, picked, side, held] = looks.map(|part| self.look_of(part));
         let first = scrolled(c.first, selected, height, visible.len());
         let top = if up { above - height } else { below };
         let chosen = |at: usize| Some(at) == selected;
@@ -873,17 +882,10 @@ impl Visual {
             }
             text.resize(text.len() + width - cells, b' ');
             let pad = usize::from(col > 0);
-            let blank = &b" "[..pad];
-            let look: &[&[u8]] = match chosen(first + at) {
-                true => &[b"\x1b[1m", blank, &text, b"\x1b[22m"],
-                false => &[b"\x1b[7m", blank, &text, b"\x1b[27m"],
-            };
-            let mut piece = look.concat();
+            text.splice(0..0, vec![b' '; pad]);
+            let mut piece = dressed(if chosen(first + at) { picked } else { plain }, &text);
             if bar > 0 {
-                piece.extend(match thumb.contains(&at) {
-                    true => &b" "[..],
-                    false => b"\x1b[7m \x1b[27m",
-                });
+                piece.extend(dressed(if thumb.contains(&at) { held } else { side }, b" "));
             }
             *line = covered(line, col - pad, pad + width + bar, &piece);
         }
@@ -913,7 +915,7 @@ fn scrolled(first: usize, selected: Option<usize>, height: usize, count: usize) 
 }
 
 /// A row of the screen with something else in some of its cells.
-fn covered(row: &[u8], col: usize, width: usize, piece: &[u8]) -> Vec<u8> {
+pub(crate) fn covered(row: &[u8], col: usize, width: usize, piece: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(row.len() + piece.len());
     let (mut rest, mut used) = (row, 0);
     // How the row's text looks where the piece ends.
@@ -938,6 +940,7 @@ fn covered(row: &[u8], col: usize, width: usize, piece: &[u8]) -> Vec<u8> {
             out.resize(out.len() + col.saturating_sub(used), b' ');
         }
         if !done && past > col + width {
+            out.extend(b"\x1b[m");
             out.extend(piece);
             out.extend_from_slice(look);
             done = true;
@@ -954,6 +957,7 @@ fn covered(row: &[u8], col: usize, width: usize, piece: &[u8]) -> Vec<u8> {
     }
     if !done {
         out.resize(out.len() + col.saturating_sub(used), b' ');
+        out.extend(b"\x1b[m");
         out.extend(piece);
     }
     out

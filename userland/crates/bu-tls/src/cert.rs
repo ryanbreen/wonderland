@@ -20,7 +20,7 @@ pub use name::Naming;
 pub(crate) use path::{refusal, text, Rules};
 pub use revoked::Revocations;
 pub(crate) use status::status;
-pub use status::Status;
+pub use status::{Answer, Inquiry, Status};
 use std::cell::Cell;
 use std::io;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -279,10 +279,7 @@ pub(crate) fn naming(chain: &[Vec<u8>], host: &[u8]) -> Naming {
     let leaf = chain.first().and_then(|raw| Certificate::parse(raw));
     leaf.map_or(Naming::Nameless, |leaf| leaf.naming(host))
 }
-/// Whether a certificate names a server that knows its status.
-pub(crate) fn has_responder(raw: &[u8]) -> bool {
-    Certificate::parse(raw).is_some_and(|own| own.asks)
-}
+
 /// What is wrong with a chain when nobody is trusted.
 pub(crate) fn verdict(chain: &[Vec<u8>], now: i64, short: bool) -> u8 {
     let rules = Rules {
@@ -294,13 +291,13 @@ pub(crate) fn verdict(chain: &[Vec<u8>], now: i64, short: bool) -> u8 {
     path::judge(chain, &[], None, &rules).map_or_else(|code| code, |_| path::FINE)
 }
 /// What the chain of a client is worth, as a number of verify(1ssl), where no more than so many
-/// authorities may stand between it and one that is trusted.
+/// authorities may stand between it and one that is trusted. The path to that one comes along.
 pub(crate) fn client(
     chain: &[Vec<u8>],
     authorities: &crate::Authorities,
     lists: Option<&Revocations>,
     depth: usize,
-) -> io::Result<u8> {
+) -> io::Result<(u8, Vec<Vec<u8>>)> {
     let rules = Rules {
         now: now()?,
         client: true,
@@ -308,9 +305,9 @@ pub(crate) fn client(
     };
     let path = authorities.judge(|anchors| path::judge(chain, anchors, lists, &rules));
     Ok(match path {
-        Ok(path) if path.len().saturating_sub(2) > depth => 22,
-        Ok(_) => path::FINE,
-        Err(code) => code,
+        Ok(path) if path.len().saturating_sub(2) > depth => (22, Vec::new()),
+        Ok(path) => (path::FINE, path),
+        Err(code) => (code, Vec::new()),
     })
 }
 /// The names of the certificates in a file, as they are encoded, and each once.
@@ -361,8 +358,8 @@ struct Certificate<'a> {
     strict: bool,
     /// Where the lists are that could revoke it.
     points: Option<&'a [u8]>,
-    /// Whether it names a server that knows its status (RFC 5280 section 4.2.2.1).
-    asks: bool,
+    /// The URL of a server that knows its status (RFC 5280 section 4.2.2.1).
+    responder: Option<&'a [u8]>,
 }
 
 impl<'a> Certificate<'a> {
@@ -420,7 +417,7 @@ impl<'a> Certificate<'a> {
             short: false,
             strict: false,
             points: None,
-            asks: false,
+            responder: None,
         };
         if v3 && tbs.peek() == Some(0xa3) {
             c.extensions(Der::sequence(tbs.read(0xa3)?)?)?;
@@ -481,7 +478,9 @@ impl<'a> Certificate<'a> {
                 }
                 [85, 29, 17] => self.san = Some(Der::sequence(value)?.0),
                 [85, 29, 31] => self.points = Some(Der::sequence(value)?.0),
-                b"\x2b\x06\x01\x05\x05\x07\x01\x01" => self.asks = asks(value),
+                b"\x2b\x06\x01\x05\x05\x07\x01\x01" => {
+                    self.responder = responder(value);
+                }
                 [85, 29, 30 | 33 | 36 | 54] => self.strange = true,
                 _ if critical => self.strange = true,
                 _ => {}
@@ -491,10 +490,13 @@ impl<'a> Certificate<'a> {
     }
 }
 
-/// Whether the ways to information about an authority have one to ask by OCSP.
-fn asks(value: &[u8]) -> bool {
-    let mut ways = Der::sequence(value).unwrap_or(Der(&[]));
-    std::iter::from_fn(|| ways.seq()?.oid()).any(|way| way == b"\x2b\x06\x01\x05\x05\x07\x30\x01")
+/// The first URL among the ways to information about an authority that is for OCSP.
+fn responder(value: &[u8]) -> Option<&[u8]> {
+    let mut ways = Der::sequence(value)?;
+    std::iter::from_fn(|| ways.seq()).find_map(|mut way| {
+        let is_it = way.oid()? == b"\x2b\x06\x01\x05\x05\x07\x30\x01";
+        way.read(0x86).filter(|_| is_it)
+    })
 }
 
 const RSA: &[u8] = b"\x2a\x86\x48\x86\xf7\x0d\x01\x01";
