@@ -7,7 +7,9 @@ use super::{
     folders::Reach,
     maps::WindowCommand,
     modifiers::{unmodified, Modifier},
-    more, read_line,
+    more,
+    picks::Picking,
+    read_line,
     redirect::{Tee, UNKEPT},
     seen,
     settings::{ListChars, Scope},
@@ -233,6 +235,25 @@ pub(crate) fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<
     Ok(None)
 }
 
+/// Where a command ends that does not run, if another follows after a bar.
+pub(crate) fn command_line_end(editor: &Editor, line: &[u8]) -> Option<usize> {
+    let mut s = after_address(line)?;
+    let at = |s: &[u8]| line.len() - s.len();
+    loop {
+        s = s.trim_ascii_start();
+        let mut args = s;
+        let Some((what, _)) = more::command(&mut args) else {
+            let (command, _) = ex_command(&mut s).ok()?;
+            let end = separator(editor, command, s).ok()??;
+            return Some(at(s) + end);
+        };
+        if what.modifier(args).is_none() {
+            return Some(at(args) + what.end(editor, args)?);
+        }
+        s = args;
+    }
+}
+
 /// A command with nothing before it but its address.
 fn bare(line: &[u8]) -> &[u8] {
     let range = |b: &u8| !b.is_ascii_alphabetic() && *b != b'&';
@@ -391,8 +412,8 @@ pub(crate) fn first_command(s: &mut &[u8]) -> Result<Option<Vec<u8>>> {
     Ok(Some(command))
 }
 
-/// What comes after a substitution that asks. The lines of :g have its command, and the
-/// lines where it did not run yet by their identities.
+/// What comes after a substitution that asks, or after a list that asks for a number. The
+/// lines of :g have its command, and the lines where it did not run yet by their identities.
 pub(crate) enum Later {
     /// The files or the windows where a command did not run yet.
     Each(Each),
@@ -405,6 +426,8 @@ pub(crate) enum Later {
     Normal(Vec<u8>, bool, (usize, usize)),
     /// The rest of a file of commands: its name, its text, and the line where it goes on.
     Script(Vec<u8>, Vec<u8>, usize),
+    /// What to do with the line of a list that has a number, which is 0 for none.
+    Pick(Picking, usize),
 }
 
 /// That, with the place that it came from: a file of commands says what is wrong there, and
@@ -415,9 +438,16 @@ pub(crate) struct Waiting {
     sources: Vec<(Vec<u8>, usize)>,
     /// Which command of the command line it is from, if from any.
     caller: Option<usize>,
+    /// The parts of each :if that it is in.
+    branches: Vec<super::script::Branch>,
 }
 
 impl Waiting {
+    pub(crate) fn number(&mut self, answer: usize) {
+        if let Later::Pick(_, number) = &mut self.step {
+            *number = answer;
+        }
+    }
     pub(crate) fn is_global(&self) -> bool {
         matches!(self.step, Later::Lines(_, true) | Later::Global(..))
     }
@@ -451,9 +481,10 @@ impl Editor {
         }
         Ok(())
     }
-    /// Whether the commands that come next wait for the answers to a substitution.
+    /// Whether the commands that come next wait for the answers to a substitution, or for the
+    /// number of a line in a list.
     pub fn waits(&self) -> bool {
-        self.asking.is_some()
+        self.asking.is_some() || self.picks()
     }
     /// Keep commands for when a substitution has its answers.
     pub fn defer(&mut self, list: &[u8]) {
@@ -465,9 +496,11 @@ impl Editor {
             step: Later::Lines(text, global),
             sources,
             caller,
+            branches,
         }) = self.later.back_mut()
         {
-            if (*global, *caller) == here && *sources == self.sources {
+            let same = *sources == self.sources && *branches == self.branches;
+            if (*global, *caller) == here && same {
                 text.push(b'\n');
                 text.extend_from_slice(list);
                 return;
@@ -477,11 +510,16 @@ impl Editor {
     }
     /// Keep something for then, with the place where the editor is.
     pub(crate) fn wait(&mut self, step: Later) {
-        self.later.push_back(Waiting {
+        let waiting = self.at_this_place(step);
+        self.later.push_back(waiting);
+    }
+    pub(crate) fn at_this_place(&self, step: Later) -> Waiting {
+        Waiting {
             step,
             sources: self.sources.clone(),
             caller: self.caller,
-        });
+            branches: self.branches.clone(),
+        }
     }
     /// Run some of what a substitution kept waiting, as if at its place. Returns whether that
     /// went well. What is wrong in a file of commands or on the command line is said there, and
@@ -489,6 +527,7 @@ impl Editor {
     pub(crate) fn resume(&mut self, waiting: Waiting, out: &mut dyn Write) -> Result<bool> {
         let sources = std::mem::replace(&mut self.sources, waiting.sources);
         let caller = std::mem::replace(&mut self.caller, waiting.caller);
+        let branches = std::mem::replace(&mut self.branches, waiting.branches);
         let result = match self.step(waiting.step, out) {
             Err(error) if self.caller.is_some() || !self.sources.is_empty() => {
                 self.report_there(error, out).map(|()| false)
@@ -496,6 +535,7 @@ impl Editor {
             result => result.map(|()| true),
         };
         (self.sources, self.caller) = (sources, caller);
+        self.branches = branches;
         result
     }
     /// Say what is wrong at the place that a step came from.
@@ -527,6 +567,7 @@ impl Editor {
                 self.quiet = true;
                 result
             }
+            Later::Pick(picking, number) => self.picked(picking, number, &mut input, out),
         }
     }
     /// Run the command that came with a file's name.
@@ -1000,13 +1041,22 @@ impl Editor {
         }
         result
     }
-    fn source(&mut self, path: &[u8], input: &mut Input<'_>, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn source(
+        &mut self,
+        path: &[u8],
+        own: bool,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         if self.in_global {
             return Err("Invalid global command");
         }
         // Measured: all of the file is one change for undo.
         let held = self.buffer.hold(true);
-        let result = self.source_file(path, &mut Vec::new(), input, out);
+        let result = match own {
+            true => self.source_own(path, input, out),
+            false => self.source_file(path, &mut Vec::new(), input, out),
+        };
         self.buffer.hold(held);
         // Each command has said what it did.
         self.quiet = true;
@@ -1180,6 +1230,11 @@ impl Editor {
                 return Ok(());
             }
         }
+        if ex {
+            if let Some(result) = self.scripted(s, next, input, out) {
+                return result;
+            }
+        }
         // The numbers before some commands are not those of lines.
         let start = s;
         let counted = if ex { self.counted(&mut s)? } else { None };
@@ -1221,6 +1276,11 @@ impl Editor {
             }
             let n = range.map_or(self.after_dot(), |r| r.1);
             return self.print(n, n, b'p', out);
+        }
+        if ex && s.first().is_some_and(u8::is_ascii_uppercase) {
+            if let Some(result) = self.run_own(s, range, next, input, out) {
+                return result;
+            }
         }
         // ed has none of these, and its own commands start with the same letters.
         if let Some((what, bang)) = ex.then(|| more::command(&mut s)).flatten() {
@@ -1827,7 +1887,7 @@ impl Editor {
                 self.leave_text(force || cmd == b'Q', out)?;
             }
             b'S' if ex => self.set_options(Scope::Both, s, out)?,
-            b'@' if ex => self.source(&self.filename(trimmed(s))?, input, out)?,
+            b'@' if ex => self.source(&self.filename(trimmed(s))?, false, input, out)?,
             b'z' if ex => self.window(range.map(|_| hi), s, out)?,
             b'z' => {
                 if s.starts_with(b"0") {
