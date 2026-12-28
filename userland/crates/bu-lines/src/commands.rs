@@ -1026,7 +1026,12 @@ impl Editor {
         }
         result
     }
-    fn source(&mut self, path: &[u8], input: &mut Input<'_>, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn source(
+        &mut self,
+        path: &[u8],
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         if self.in_global {
             return Err("Invalid global command");
         }

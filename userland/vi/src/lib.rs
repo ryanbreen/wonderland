@@ -34,7 +34,7 @@ use bu_screen::{Decoder, Input, Key};
 use bu_sys::signal::{self, SIGINT, SIGQUIT};
 use console::{Console, ExOutput};
 use edit::Visual;
-use pager::After;
+use pager::{After, Pager};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, IsTerminal, Read, Write},
@@ -60,7 +60,8 @@ view starts read-only. Use :w! for an explicit write.
   -r, -L       recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
   -e, -E       start in ex, where -s suppresses prompts and notices (vi, view)
-  -i NONE      keep no history of commands between sessions, which is always so
+  -i FILE      keep histories, registers, and marks for the next session in FILE and not
+               in ~/.viminfo, or with NONE not at all
   -b           read and write files as they are, without a newline that is missing
                at the end, line ends of other systems, or encodings
   -n           keep no copy of unsaved text for -r
@@ -244,6 +245,7 @@ pub fn run_with_args(
     let mut initial = Vec::new();
     let mut settings = Vec::new();
     let mut windows = None;
+    let mut kept = None;
     for opt in options {
         // A script file name must be its own argument, and a session records
         // to one script output: vim refuses the second before opening it.
@@ -299,10 +301,12 @@ pub fn run_with_args(
             "local" | "noplugin" | "literal" | "nofork" | "not-a-term" | "window file" => {}
             "restricted" => opts.restricted = true,
             "cmd" => opts.before.push(opt.value.unwrap().as_bytes().to_vec()),
-            "clean" => opts.startup = Some("DEFAULTS".into()),
+            "clean" => {
+                opts.startup = Some("DEFAULTS".into());
+                kept = kept.or(Some(OsStr::new("NONE")));
+            }
             "ttyfail" => ttyfail = true,
-            "history" if opt.value == Some(OsStr::new("NONE")) => {}
-            "history" => return diag.error("-i takes only NONE: no history is kept", 1),
+            "history" => kept = opt.value,
             "startup" => opts.startup = opt.value.map(OsStr::to_owned),
             "scriptin" => {
                 let path = opt.value.unwrap();
@@ -420,6 +424,9 @@ pub fn run_with_args(
     if editor.done() {
         return editor.exit.unwrap_or(0).into();
     }
+    if !silent {
+        editor.recall(kept);
+    }
     let warning = editor.take_note();
     // A file starts at its first line on the screen, and at its last one without it.
     editor.ask = visual;
@@ -490,6 +497,7 @@ pub fn run_with_args(
             return diag.error(bu_diag::write_error(&e), 1);
         }
     }
+    let placed = tag.is_some() || editor.went.is_some();
     let mut vi = Visual::new(editor);
     let mut note = vi.editor.take_note();
     if let Some((how, count)) = windows {
@@ -522,7 +530,7 @@ pub fn run_with_args(
         told.splice(0..0, std::mem::take(&mut note));
     }
     if visual {
-        vi.start(note, std::mem::take(&mut initial), tag.is_none());
+        vi.start(note, std::mem::take(&mut initial), !placed);
         vi.editor.opened();
         if !told.is_empty() {
             told.append(&mut vi.unseen);
@@ -549,6 +557,7 @@ pub fn run_with_args(
             initial.clear();
             if !vi.editor.take_visual() {
                 vi.editor.leave(&mut io::stdout());
+                vi.remember();
                 return status.into();
             }
             vi.editor.ask = true;
@@ -572,7 +581,9 @@ pub fn run_with_args(
         }
     }
     vi.editor.typist = Some(Box::new(Visual::typist()));
+    vi.locate();
     vi.editor.leave(&mut io::stdout());
+    vi.remember();
     vi.editor.exit.unwrap_or(0).into()
 }
 
@@ -709,9 +720,19 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     }
                 }
                 let (rows, cols) = parts.tty.size();
-                if let Some((pager, key)) = vi.pager.as_mut().zip(key.as_ref()) {
+                let picks = vi.editor.picks();
+                let answers = |pager: &Pager, key: &Key| {
+                    picks && pager.is_at_end() && key != &Key::Byte(b':')
+                };
+                let paged = vi.pager.as_mut().zip(key.as_ref());
+                if let Some((pager, key)) = paged.filter(|(pager, key)| !answers(pager, key)) {
                     match pager.key(key, rows) {
                         After::Stay => continue,
+                        // Measured: the question comes below what showed.
+                        After::Done if picks => {
+                            pager.cut();
+                            continue;
+                        }
                         done => {
                             if key == &Key::Byte(b':') {
                                 vi.covered = Some(pager.screen(&vi.drawn, rows, cols));

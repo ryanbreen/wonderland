@@ -40,6 +40,7 @@ pub(crate) enum Modifier {
     /// It changes nothing here: there are no windows of a desktop and no newer script language,
     /// and a filter always leaves the marks in their rows.
     Plain,
+    Browse,
 }
 
 /// The lines that a listing shows: those that a pattern matches, or the others.
@@ -176,6 +177,12 @@ impl Editor {
                 result
             }
             Modifier::Unsilent => self.single_with(rest, next, input, out),
+            Modifier::Browse => {
+                let before = std::mem::replace(&mut self.browsing, true);
+                let result = self.single_with(rest, next, input, out);
+                self.browsing = before;
+                result
+            }
             Modifier::Confirm => {
                 let before = std::mem::replace(&mut self.confirming, true);
                 let result = self.single_with(rest, next, input, out);

@@ -2,6 +2,7 @@
 //! changes that are undone before another change is made stay, as a branch, and each change
 //! has a number. The text after a change is the state with that number, and the text before
 //! all changes is state 0.
+mod kept;
 use super::{Buffer, Line, Lines, Result, NEWEST, OLDEST};
 use std::time::{SystemTime, UNIX_EPOCH};
 

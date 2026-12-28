@@ -9,7 +9,7 @@ use crate::{
     status::{asked_width, show, Key, Value},
 };
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::{Editor, Folder, Local, Size, Trail, WindowCommand};
+use bu_lines::{Editor, Folder, Local, Size, Tags, Trail, WindowCommand};
 use std::{collections::BTreeMap, io};
 
 mod tabs;
@@ -487,13 +487,14 @@ impl Visual {
                 };
                 self.enter(id, Leave::Open, out)?;
             }
-            WindowCommand::Find(file) => {
+            WindowCommand::Find { file, pages } => {
                 let ids = self.layout().ids();
                 let shows = |id: &usize| {
                     let window = self.windows.others.get(id);
                     window.is_some_and(|window| window.file == file)
                 };
-                match (ids.into_iter().find(shows), self.find_on_pages(file)) {
+                let there = self.find_on_pages(file).filter(|_| pages);
+                match (ids.into_iter().find(shows), there) {
                     (Some(id), _) => self.enter(id, Leave::Open, out)?,
                     (_, Some((page, id))) => {
                         self.go_to_page(page, Leave::Open, out)?;
@@ -629,7 +630,7 @@ impl Visual {
         let ids = self.layout().ids();
         let at = ids.iter().position(|&id| id == current).unwrap_or(0);
         match key {
-            b']' | 29 => return self.tag_key(false, n, true, out),
+            b']' | 29 => return self.tag_key(Tags::Go, n, true, out),
             b'f' | 6 | b'F' => return self.open_named(Where::Window, key == b'F', n, out),
             _ => {}
         }

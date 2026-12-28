@@ -39,6 +39,8 @@ const OPTIONS: &[Entry] = &[
     ("binary", "bin", Flag(false)),
     ("bomb", "", Flag(false)),
     ("breakat", "brk", Text(b" \t!@*-+;:,./?")),
+    ("breakindent", "bri", Flag(false)),
+    ("breakindentopt", "briopt", Text(b"")),
     ("buflisted", "bl", Flag(true)),
     ("cindent", "cin", Flag(false)),
     ("cinkeys", "cink", Text(b"0{,0},0),0],:,0#,!^F,o,O,e")),
@@ -127,6 +129,7 @@ const OPTIONS: &[Entry] = &[
     ("scrolljump", "sj", Number(1)),
     ("scrolloff", "so", Number(0)),
     ("sections", "sect", Text(b"SHNHH HUnhsh")),
+    ("secure", "", Flag(false)),
     ("shell", "sh", Text(b"sh")),
     ("shiftround", "sr", Flag(false)),
     ("shiftwidth", "sw", Number(8)),
@@ -158,6 +161,7 @@ const OPTIONS: &[Entry] = &[
     ("suffixesadd", "sua", Text(b"")),
     ("swapfile", "swf", Flag(true)),
     ("swapsync", "sws", Text(b"fsync")),
+    ("switchbuf", "swb", Text(b"")),
     ("t_EI", "", Text(b"")),
     ("t_SI", "", Text(b"")),
     ("t_SR", "", Text(b"")),
@@ -165,6 +169,7 @@ const OPTIONS: &[Entry] = &[
     ("tabline", "tal", Text(b"")),
     ("tabpagemax", "tpm", Number(10)),
     ("tabstop", "ts", Number(8)),
+    ("tagcase", "tc", Text(b"followic")),
     ("taglength", "tl", Number(0)),
     ("tags", "tag", Text(b"./tags,./TAGS,tags,TAGS")),
     ("term", "", Text(b"")),
@@ -177,10 +182,15 @@ const OPTIONS: &[Entry] = &[
     ("ttimeout", "", Flag(true)),
     ("ttimeoutlen", "ttm", Number(100)),
     ("ttyfast", "tf", Flag(true)),
+    ("undodir", "udir", Text(b".")),
+    ("undofile", "udf", Flag(false)),
     ("undolevels", "ul", Number(1000)),
     ("undoreload", "ur", Number(10_000)),
     ("updatecount", "uc", Number(200)),
     ("updatetime", "ut", Number(4000)),
+    ("viminfo", "vi", Text(b"'100,<50,s10,h")),
+    ("viminfofile", "vif", Text(b"")),
+    ("virtualedit", "ve", Text(b"")),
     ("visualbell", "vb", Flag(false)),
     ("warn", "", Flag(true)),
     ("whichwrap", "ww", Text(b"b,s")),
@@ -206,7 +216,6 @@ const OPTIONS: &[Entry] = &[
 const FIXED: &[(&str, &str, &[&str])] = &[
     ("ambiwidth", "ambw", &["=single"]),
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
-    ("breakindent", "bri", &["no"]),
     ("bufhidden", "bh", &["="]),
     ("buftype", "bt", &["="]),
     ("cmdheight", "ch", &["=1"]),
@@ -240,7 +249,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("revins", "ri", &["no"]),
     ("rightleft", "rl", &["no"]),
     ("scrollbind", "scb", &["no"]),
-    ("secure", "", &["no"]),
     ("selection", "sel", &["=inclusive"]),
     ("selectmode", "slm", &["="]),
     ("shortname", "sn", &["no"]),
@@ -253,10 +261,7 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("termguicolors", "tgc", &["no"]),
     ("thesaurus", "tsr", &["="]),
     ("titlestring", "", &["="]),
-    ("undofile", "udf", &["no"]),
     ("verbose", "vbs", &["=0"]),
-    ("viminfo", "vi", &["="]),
-    ("virtualedit", "ve", &["="]),
     ("wildoptions", "wop", &["="]),
     ("winfixheight", "wfh", &["no"]),
     ("winfixwidth", "wfw", &["no"]),
@@ -296,7 +301,7 @@ const ABSENT: &[(&str, &str)] = &[
 /// The other options of Vim that are not here.
 const LACKING: &str = "\
     aleph al allowrevins ari arabic arab arabicshape arshape backupcopy bkc \
-    balloonevalterm bevalterm balloondelay bdlay breakindentopt briopt casemap cmp cdhome cdh \
+    balloonevalterm bevalterm balloondelay bdlay casemap cmp cdhome cdh \
     cdpath cd cedit columns co commentstring cms completepopup cpp concealcursor \
     cocu cscopepathcomp cspc cscopeprg csprg cscopequickfix csqf cscoperelative csre cscopetag \
     cst cscopetagorder csto cscopeverbose csverb cursorbind crb cursorlineopt culopt define def \
@@ -313,11 +318,11 @@ const LACKING: &str = "\
     scrollopt sbo sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir \
     srr shelltemp stmp shellxescape sxe shellxquote sxq showcmdloc sloc showfulltag sft \
     smoothscroll sms spellcapcheck spc spellfile spf spelllang spl spelloptions spo \
-    spellsuggest sps switchbuf swb tabclose tcl tagcase tc \
+    spellsuggest sps tabclose tcl \
     termbidi tbidi termwinkey twk termwinscroll twsl termwinsize tws textauto ta textmode tx \
-    titlelen titleold ttybuiltin tbi ttymouse ttym ttyscroll tsl ttytype tty undodir udir \
+    titlelen titleold ttybuiltin tbi ttymouse ttym ttyscroll tsl ttytype tty \
     varsofttabstop vsts vartabstop vts verbosefile vfile viewdir vdir \
-    viewoptions vop viminfofile vif weirdinvert wiv winfixbuf wfb writedelay wd xtermcodes";
+    viewoptions vop weirdinvert wiv winfixbuf wfb writedelay wd xtermcodes";
 
 /// Options that Vim takes for other systems and for windows of a desktop, and that do nothing
 /// in the reference either: Vim's reference manual, hidden-options.
@@ -425,6 +430,7 @@ const LOCAL: &[&str] = &[
     "matchpairs",
     "signcolumn",
     "binary",
+    "breakindent",
     "cindent",
     "cinkeys",
     "cinoptions",
@@ -453,6 +459,7 @@ const LOCAL: &[&str] = &[
     "swapfile",
     "tabstop",
     "textwidth",
+    "undofile",
     "undolevels",
     "wrap",
     "wrapmargin",
@@ -476,6 +483,7 @@ pub(crate) fn is_local(setting: &[u8]) -> bool {
 /// Options that each window has values of its own for.
 const OF_WINDOW: &[&str] = &[
     "cursorline",
+    "breakindent",
     "signcolumn",
     "linebreak",
     "list",
@@ -841,7 +849,7 @@ impl Editor {
         }
     }
 
-    fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
+    pub(crate) fn set_text(&mut self, key: &'static str, value: Vec<u8>) {
         // These belong to the text.
         let form = &mut self.buffer.form;
         match key {
@@ -855,6 +863,10 @@ impl Editor {
         }
     }
 
+    /// Whether something gave an option a text.
+    pub(crate) fn has_text(&self, key: &str) -> bool {
+        self.settings.strings.contains_key(key)
+    }
     pub fn value(&self, name: &str) -> &[u8] {
         let Some((key, _, Text(default))) = lookup(name.as_bytes()) else {
             return b"";
@@ -1245,6 +1257,25 @@ impl Editor {
                 return Err(error);
             }
         }
+        if key == "virtualedit" {
+            let known: [&[u8]; 7] = [
+                b"", b"onemore", b"block", b"insert", b"all", b"none", b"NONE",
+            ];
+            let mut parts = value.split(|&b| b == b',');
+            if parts.clone().any(|part| !known.contains(&part)) {
+                return Err(INVALID);
+            }
+            // Columns without text are not here.
+            if parts.any(|part| known[2..5].contains(&part)) {
+                return Err(UNSUPPORTED);
+            }
+        }
+        if key == "viminfo" {
+            super::session::check(&value).map_err(|(error, letter)| {
+                self.letter = Some(letter).filter(|_| error == super::status::ILLEGAL);
+                error
+            })?;
+        }
         if !is_valid(key, &value) {
             return Err(INVALID);
         }
@@ -1409,6 +1440,8 @@ const LISTS: &[&str] = &[
     "suffixes",
     "suffixesadd",
     "tags",
+    "undodir",
+    "viminfo",
     "whichwrap",
     "wildignore",
     "wildmode",
@@ -1464,6 +1497,29 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         // The sign column has nothing to show, but it can have its place.
         "signcolumn" => [&b"auto"[..], b"no", b"yes"].contains(&value),
         "t_vb" => value.is_empty(),
+        "breakindentopt" => value.split(|&b| b == b',').all(|part| {
+            let number = |start: &[u8]| {
+                let number = part.strip_prefix(start)?;
+                let digits = number.strip_prefix(b"-").filter(|_| start == b"shift:");
+                Some(digits.unwrap_or(number))
+            };
+            let number = number(b"shift:")
+                .or_else(|| number(b"min:"))
+                .or_else(|| number(b"column:"));
+            matches!(part, b"" | b"sbr")
+                || number
+                    .is_some_and(|n| (1..5).contains(&n.len()) && n.iter().all(u8::is_ascii_digit))
+        }),
+        "tagcase" => {
+            let known: [&[u8]; 5] = [b"followic", b"followscs", b"ignore", b"match", b"smart"];
+            known.contains(&value)
+        }
+        "switchbuf" => value.split(|&b| b == b',').all(|part| {
+            let known: [&[u8]; 7] = [
+                b"", b"useopen", b"usetab", b"split", b"vsplit", b"newtab", b"uselast",
+            ];
+            known.contains(&part)
+        }),
         "backupext" => !value.is_empty() && !value.contains(&b'/'),
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",

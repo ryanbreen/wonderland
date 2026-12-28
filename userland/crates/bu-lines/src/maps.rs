@@ -60,7 +60,11 @@ pub enum WindowCommand {
     /// Go to a window by its number, from 1. Fails if there is none.
     Go(usize),
     /// Go to the first window that shows a file. Fails if there is none.
-    Find(usize),
+    Find {
+        file: usize,
+        /// Whether the windows of the other tab pages count.
+        pages: bool,
+    },
     /// Whether a window of this page shows a file.
     Shows(usize),
     /// Close the windows of this page but one for each of some files, and those whose text
@@ -149,7 +153,7 @@ impl Editor {
                 WindowCommand::Close { .. }
                 | WindowCommand::Forget(_)
                 | WindowCommand::Go(_)
-                | WindowCommand::Find(_)
+                | WindowCommand::Find { .. }
                 | WindowCommand::Only { .. } => {
                     if !many {
                         return Ok(false);

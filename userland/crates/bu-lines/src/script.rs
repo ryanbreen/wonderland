@@ -12,7 +12,10 @@ use std::{
     ffi::OsStr,
     fs,
     io::Write,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, MetadataExt},
+    },
     path::Path,
 };
 
@@ -27,6 +30,7 @@ pub(crate) const NO_VARIABLE: &str = "No such variable";
 pub(crate) const NO_OPTION: &str = "Unknown option in an expression";
 pub(crate) const OPEN_IF: &str = "Missing :endif";
 pub(crate) const LOCKED: &str = "Cannot change read-only variable";
+pub(crate) const NO_FOLDER: &str = "Cannot create directory";
 pub(crate) const ARGUMENTS: &str = "Wrong number of arguments for function";
 /// How deep parentheses and conditions go in each other.
 const DEPTH: usize = 100;
@@ -416,10 +420,29 @@ impl Reader<'_, '_> {
         match self.idle {
             true => Ok(Number(0)),
             false if !FUNCTIONS.contains(&name) => Err(self.blame(name, NO_FUNCTION)),
+            false if name == b"mkdir" => self.make_folder(&given),
             false => {
                 let value = self.editor.call_function(name, &given);
                 value.ok_or_else(|| self.blame(name, ARGUMENTS))
             }
+        }
+    }
+    /// mkdir(): a folder, and with "p" those above it that are not there, which is no error
+    /// if it is there already.
+    fn make_folder(&mut self, given: &[Value]) -> Result<Value> {
+        let (Some(path), true) = (given.first(), given.len() < 4) else {
+            return Err(self.blame(b"mkdir", ARGUMENTS));
+        };
+        let path = path.text();
+        let above = given.get(1).is_some_and(|how| how.text().contains(&b'p'));
+        let mode = given
+            .get(2)
+            .map_or(0o755, |mode| mode.number() as u32 & 0o7777);
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(above).mode(mode);
+        match builder.create(OsStr::from_bytes(&path)) {
+            Ok(()) => Ok(Number(1)),
+            Err(_) => Err(self.blame(&path, NO_FOLDER)),
         }
     }
     fn blame(&mut self, about: &[u8], error: &'static str) -> &'static str {
@@ -444,7 +467,7 @@ fn has(feature: &[u8]) -> bool {
     }
     const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
         comments digraphs eval ex_extra extra_search file_in_path insert_expand jumplist \
-        linebreak listcmds modify_fname multi_byte multi_byte_encoding path_extra smartindent \
+        linebreak listcmds modify_fname multi_byte multi_byte_encoding path_extra persistent_undo smartindent \
         statusline textobjects title unix vertsplit virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";
     if feature == b"linux" {
@@ -929,7 +952,7 @@ impl Editor {
     }
 }
 
-/// The functions that are here, each with one argument.
+/// The functions that are here, each with one argument but mkdir.
 const FUNCTIONS: &[&[u8]] = &[
     b"col",
     b"empty",
@@ -944,6 +967,7 @@ const FUNCTIONS: &[&[u8]] = &[
     b"isdirectory",
     b"len",
     b"line",
+    b"mkdir",
     b"mode",
     b"strftime",
     b"strlen",

@@ -10,6 +10,7 @@ use super::{
     maps::{self, MapCommand, Side as Place, Size, WindowCommand},
     modifiers::Modifier,
     pattern::Pattern,
+    picks::Picking,
     seen,
     settings::Scope,
     tabs::Tabs,
@@ -18,7 +19,7 @@ use super::{
     Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
-use std::{cmp::Ordering, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
+use std::{cmp::Ordering, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, path::Path, rc::Rc};
 
 /// Text at a side of a line's width.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +58,7 @@ pub(crate) enum More {
     WritePrevious,
     /// Open windows for files of the lists.
     Opens(Opens),
-    SplitTag,
+    SplitTag(Tags),
     /// Go to a buffer by its number or its name, or list them.
     Buffer,
     Step(Step),
@@ -79,6 +80,7 @@ pub(crate) enum More {
         across: bool,
     },
     SplitBuffer,
+    Runtime,
     /// A command whose window comes at some place.
     Placed(Place),
     Beside,
@@ -110,6 +112,7 @@ pub(crate) enum More {
     Sleep,
     Character,
     ForgetJumps,
+    OldFiles,
     CopyName,
     /// Run another command in some other way.
     Before(Modifier),
@@ -217,7 +220,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("silent", 3, More::Before(Modifier::Silent)),
     ("unsilent", 3, More::Before(Modifier::Unsilent)),
     ("confirm", 4, More::Before(Modifier::Confirm)),
-    ("browse", 3, More::Before(Modifier::Plain)),
+    ("browse", 3, More::Before(Modifier::Browse)),
     ("noautocmd", 3, More::Before(Modifier::NoEvents)),
     ("legacy", 3, More::Before(Modifier::Plain)),
     ("keepmarks", 3, More::Before(Modifier::Plain)),
@@ -242,6 +245,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("sleep", 2, More::Sleep),
     ("ascii", 2, More::Character),
     ("clearjumps", 3, More::ForgetJumps),
+    ("oldfiles", 2, More::OldFiles),
     ("swapname", 2, More::CopyName),
     ("mode", 3, More::Redraw),
     ("redraw", 4, More::Redraw),
@@ -256,7 +260,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("colorscheme", 4, More::Refused(COLORS)),
     ("match", 3, More::Refused(COLORS)),
     ("filetype", 5, More::Events(Events::Types)),
-    ("runtime", 2, More::Refused(PLUGINS)),
+    ("runtime", 2, More::Runtime),
     ("packadd", 2, More::Refused(PLUGINS)),
     ("packloadall", 5, More::Refused(PLUGINS)),
     ("autocmd", 2, More::Events(Events::Command)),
@@ -363,7 +367,11 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("trewind", 2, More::Tag(Tags::First)),
     ("tlast", 2, More::Tag(Tags::Last)),
     ("pop", 2, More::Tag(Tags::Back)),
-    ("stag", 3, More::SplitTag),
+    ("stag", 3, More::SplitTag(Tags::Go)),
+    ("tselect", 2, More::Tag(Tags::Select)),
+    ("tjump", 2, More::Tag(Tags::Jump)),
+    ("stselect", 3, More::SplitTag(Tags::Select)),
+    ("stjump", 3, More::SplitTag(Tags::Jump)),
     ("find", 3, More::Find { split: false }),
     ("sfind", 2, More::Find { split: true }),
 ];
@@ -639,7 +647,7 @@ impl More {
             More::Tab(_) => Some(Unit::Page),
             More::Step(_)
             | More::Tag(_)
-            | More::SplitTag
+            | More::SplitTag(_)
             | More::Find { .. }
             | More::Split { .. }
             | More::SplitNew { .. }
@@ -679,6 +687,8 @@ impl More {
             | More::First
             | More::Last
             | More::Opens(Opens::Drop)
+            | More::Tag(Tags::Select | Tags::Jump)
+            | More::SplitTag(Tags::Select | Tags::Jump)
             | More::Scripted
             | More::Events(_)
             | More::Messages
@@ -693,6 +703,7 @@ impl More {
             | More::Redirect
             | More::Character
             | More::ForgetJumps
+            | More::OldFiles
             | More::CopyName
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
             | More::Tag(Tags::List)
@@ -732,11 +743,13 @@ impl More {
                 | More::Marks
                 | More::Buffers
                 | More::Messages
+                | More::OldFiles
                 | More::History
                 | More::Directory
                 | More::Digraphs
                 | More::Changes
-                | More::Tag(Tags::List)
+                | More::Tag(Tags::List | Tags::Select | Tags::Jump)
+                | More::SplitTag(Tags::Select | Tags::Jump)
         )
     }
 
@@ -923,13 +936,14 @@ impl Editor {
     pub fn find_tag(
         &mut self,
         name: &[u8],
+        what: Tags,
         which: usize,
         window: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
         let what = match window {
-            true => More::SplitTag,
-            false => More::Tag(Tags::Go),
+            true => More::SplitTag(what),
+            false => More::Tag(what),
         };
         let mut nothing = std::io::empty();
         let mut input = Input::typed(&mut nothing);
@@ -1188,8 +1202,14 @@ impl Editor {
                 self.by_number = false;
                 return self.settle_window(from, result, first, input, out);
             }
+            More::Tag(what @ (Tags::Select | Tags::Jump)) => {
+                return self.choose_tag(what, false, args, bang, input, out)
+            }
+            More::SplitTag(what @ (Tags::Select | Tags::Jump)) => {
+                return self.choose_tag(what, true, args, bang, input, out)
+            }
             More::Tag(what) => return self.tags(what, args, range.map(|r| r.1), bang, out),
-            More::SplitTag => {
+            More::SplitTag(_) => {
                 let from = self.number;
                 self.make_window(false, None, b"", out)?;
                 let result = self.tags(Tags::Go, args, range.map(|r| r.1), bang, out);
@@ -1211,6 +1231,9 @@ impl Editor {
                 let mut args = args;
                 let first = super::commands::first_command(&mut args)?;
                 let number = self.wanted_buffer(range.map(|r| r.1), args)?;
+                if self.finds_window(number, out)? {
+                    return self.run_first(first, input, out);
+                }
                 let from = self.number;
                 self.make_window(false, None, b"", out)?;
                 let result = self.go_to_buffer(number, buffer, out);
@@ -1372,6 +1395,25 @@ impl Editor {
             }
             More::Character => self.note = self.character(here.0, self.cursor),
             More::ForgetJumps => self.jumps.clear(),
+            More::OldFiles => {
+                let mut list = Vec::new();
+                for (at, name) in self.old_files().enumerate() {
+                    if self.sifts(name) {
+                        list.extend(format!("{}: ", at + 1).bytes());
+                        list.extend_from_slice(&seen(name));
+                        list.push(b'\n');
+                    }
+                }
+                if list.is_empty() {
+                    self.note = "No old files".into();
+                }
+                let most = self.old_files().count();
+                out.write_all(&list).map_err(|_| WRITE)?;
+                if self.browsing && !list.is_empty() {
+                    let force = bang;
+                    return self.ask_to_pick(Picking::File { most, force }, input, out);
+                }
+            }
             More::CopyName => {
                 let name = self.copy_name();
                 self.note = name.unwrap_or_else(|| "No swap file".to_owned());
@@ -1390,6 +1432,24 @@ impl Editor {
                 let result = self.execute(&line, input, out);
                 self.set_flag("magic", before);
                 return result;
+            }
+            More::Runtime => {
+                // Measured: START, OPT, and the like say where to look, not what for.
+                let mut found = false;
+                for name in args
+                    .split(|b| b" \t".contains(b))
+                    .filter(|name| !name.is_empty())
+                {
+                    let path = files::expanded(&[b"~/.vim/", name].concat());
+                    if Path::new(OsStr::from_bytes(&path)).is_file() && (bang || !found) {
+                        found = true;
+                        self.source(&path, input, out)?;
+                    }
+                }
+                // Those that come with Vim are not here.
+                if !found {
+                    return Err(PLUGINS);
+                }
             }
             // These run what comes after them, and never come here.
             More::Before(_) => {}
@@ -1694,6 +1754,7 @@ impl Editor {
         let order = (b"'".iter().copied())
             .chain(b'a'..=b'z')
             .chain(b'A'..=b'Z')
+            .chain(b'0'..=b'9')
             .chain(*b"\"[]^.<>");
         for name in order {
             if !names.is_empty() && !names.contains(&name) {
@@ -1705,7 +1766,12 @@ impl Editor {
                     let line = self.buffer.line(place.0).unwrap_or_default();
                     (place, line.trim_ascii_start())
                 }
-                (_, Some((file, place))) => (*place, self.name_of(*file).unwrap_or_default()),
+                (_, Some((file, place))) => {
+                    let name = self.name_of(*file).unwrap_or_default();
+                    let own = self.number_of(name) == Some(self.number);
+                    let line = self.buffer.line(place.0).filter(|_| own);
+                    (*place, line.map_or(name, <[u8]>::trim_ascii_start))
+                }
                 _ => continue,
             };
             if !self.sifts(line) {

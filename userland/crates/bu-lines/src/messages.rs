@@ -30,6 +30,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "E15: Invalid expression",
         true,
     ),
+    (
+        super::script::NO_FOLDER,
+        "E739: Cannot create directory",
+        true,
+    ),
     (super::script::ARGUMENTS, super::script::ARGUMENTS, true),
     (
         super::script::LOCKED,
@@ -70,6 +75,12 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     (super::own::NO_BANG, "E477: No ! allowed", false),
     (super::own::BAD_ATTRIBUTE, super::own::BAD_ATTRIBUTE, true),
     (super::events::NO_EVENT, super::events::NO_EVENT, true),
+    (super::session::NO_NUMBER, "E526: Missing number", true),
+    (
+        super::session::NO_FILES,
+        "E528: Must specify a ' value",
+        true,
+    ),
     (super::events::NO_GROUP, "E367: No such group", true),
     (super::events::NO_KIND, "E216: No such group or event", true),
     (

@@ -14,7 +14,7 @@ use crate::rows::Measured;
 use crate::typing::meaning;
 use crate::windows::{Aim, Windows};
 use bu_bytes::ByteSlice;
-use bu_lines::{Editor, CANNOT_OPEN, UNWRITABLE};
+use bu_lines::{Editor, Tags, CANNOT_OPEN, UNWRITABLE};
 use bu_screen::Key;
 use std::{cell::RefCell, io, ops::Range, rc::Rc};
 
@@ -164,6 +164,8 @@ pub struct Visual {
     pub message: Vec<u8>,
     /// Whether the last key had something to say.
     pub said: bool,
+    /// The number that was typed so far for a list that asks for one.
+    pub(crate) picked: String,
     /// The message comes after what the command printed.
     pub(crate) noted: bool,
     /// The message is only what was typed, which the screen loses when it scrolls.
@@ -326,7 +328,21 @@ impl Visual {
         v.editor.ask = true;
         v.shown = Some(v.editor.number());
         v.sync();
+        if let Some((row, Some(col))) = v.editor.went.take() {
+            // A command of the startup files, or a mark, says where the first file starts.
+            v.pos = v.clamp(Pos::new(row, col), false);
+        }
+        v.prompt.exchange(&mut v.editor.session.lines);
+        v.offset = v.editor.session.way.into();
+        v.unlit = v.editor.session.dark;
         v
+    }
+    /// Give the next session what this one had.
+    pub(crate) fn remember(&mut self) {
+        self.prompt.exchange(&mut self.editor.session.lines);
+        self.editor.session.way = self.offset.into();
+        self.editor.session.dark = self.unlit || !self.editor.flag("hlsearch");
+        self.editor.remember();
     }
     pub fn sync(&mut self) {
         let row = self.editor.buffer.current().max(1);
@@ -360,9 +376,9 @@ impl Visual {
         };
         let known: &[u8] = match before {
             Key::Byte(b'z') => b"aAcCdDEfFgGimMnNojkOrRuvwWxX=",
-            Key::Byte(b'g') => b"\x08\x1d@hHQRx]",
+            Key::Byte(b'g') => b"\x08@hHQRx",
             Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiIrsSz",
-            Key::Byte(WINDOW) => b"\t\x04\x06\x09\x0c\x1a\x1d]}dDfFgiIPz",
+            Key::Byte(WINDOW) => b"\t\x04\x06\x09\x0c\x1a}dDfFgiIPz",
             Key::Byte(b'q') => b":/?",
             _ => b"\x07\x1cK",
         };
@@ -627,6 +643,7 @@ impl Visual {
             && self.partial.is_empty()
             && self.asking.is_none()
             && self.editor.question().is_none()
+            && !self.editor.picks()
             && self.op.is_none()
             && self.prefix.is_none()
             && self.count == 0
@@ -690,6 +707,13 @@ impl Visual {
         }
         if self.editor.question().is_some() {
             return self.reply(&key, out);
+        }
+        if self.editor.picks() {
+            if key != Key::Byte(b':') {
+                return self.pick_key(&key, out);
+            }
+            self.editor.drop_pick();
+            self.picked.clear();
         }
         // A paste and an Escape act on the selection too, and are no commands.
         self.selected_to_end = self.anchor.is_some() && self.goal == Some(usize::MAX);
@@ -1010,6 +1034,15 @@ impl Visual {
             (WINDOW_G, b'f' | b'F') => {
                 let (_, count) = self.take_count()?;
                 self.open_named(Where::Page, k == b'F', count, out)
+            }
+            (WINDOW_G, b']' | 29) => {
+                self.follow(self.pos);
+                self.take_aim();
+                let (_, count) = self.take_count()?;
+                let what = if k == 29 { Tags::Jump } else { Tags::Select };
+                let result = self.tag_key(what, count, true, out);
+                self.fit();
+                result
             }
             (WINDOW_G, b't' | b'T' | 9) => self.command((b'g', k), out),
             (WINDOW, _) => {
@@ -1358,7 +1391,7 @@ impl Visual {
         if op.is_none() {
             let places = matches!(
                 keys,
-                (b'g', b't' | b'T' | 7 | 9 | b'f' | b'F') | (0, 29 | b'K')
+                (b'g', b't' | b'T' | 7 | 9 | b'f' | b'F' | b']' | 29) | (0, 29 | b'K')
             );
             if self.anchor.is_some() && !places {
                 if self.selection_command(keys, count)? {
@@ -1593,9 +1626,11 @@ impl Visual {
                 self.go_to_buffer(number, None, out)?;
             }
             (0, 29) => {
-                self.tag_key(false, count, false, out)?;
+                self.tag_key(Tags::Go, count, false, out)?;
             }
-            (0, 20) => self.tag_key(true, count, false, out)?,
+            (b'g', b']') => self.tag_key(Tags::Select, count, false, out)?,
+            (b'g', 29) => self.tag_key(Tags::Jump, count, false, out)?,
+            (0, 20) => self.tag_key(Tags::Back, count, false, out)?,
             (b'g', b'f' | b'F') => self.open_named(Where::Here, k == b'F', count, out)?,
             (0, b'K') => self.open_manual(count, out)?,
             _ => return Ok(false),
@@ -1715,12 +1750,12 @@ impl Visual {
         let mut printed = false;
         (self.starting, self.editor.headed) = (true, false);
         let mut commands = commands.into_iter().enumerate();
-        let mut alone = self.pos.row == 1;
+        let mut alone = true;
         while let Some((number, line)) = commands.next() {
             self.editor.caller = Some(number);
             let from = self.pos;
             let whole = std::mem::take(&mut alone) && line.starts_with(b"/");
-            if whole {
+            if whole && from.row == 1 {
                 // The first line counts too for a pattern.
                 self.pos = Pos::new(self.end(), 0);
             }

@@ -68,6 +68,8 @@ impl Shown<'_> {
 /// Puts cells in the rows of the screen, one after the other.
 struct Painter<'a> {
     rows: &'a Rows,
+    /// What the rows after the first one start with, and its cells.
+    lead: (Vec<u8>, usize),
     out: Vec<Painted>,
     /// How many rows there are for the line.
     most: usize,
@@ -103,9 +105,9 @@ impl Painter<'_> {
     /// Start a row, with what showbreak puts there.
     fn begin(&mut self) {
         let mut row = Painted::default();
-        if self.edge > 0 && self.rows.marked > 0 {
-            row.text.extend_from_slice(&self.rows.mark);
-            row.cells = self.rows.marked;
+        if self.edge > 0 {
+            row.text.extend_from_slice(&self.lead.0);
+            row.cells = self.lead.1;
         }
         self.col = self.edge + row.cells;
         self.edge += self.rows.width;
@@ -153,6 +155,10 @@ fn render(
 ) -> Vec<Painted> {
     let mut paint = Painter {
         rows,
+        lead: match rows.wrap {
+            true => (rows.lead(line), rows.marked(line)),
+            false => Default::default(),
+        },
         out: Vec::new(),
         most,
         col: from,
@@ -611,7 +617,7 @@ impl Visual {
                 false => 0,
             };
             let above = if rows.wrap && from > 0 { 3 } else { 0 };
-            let aside = match rows.marked {
+            let aside = match rows.marked(text) {
                 0 => above.min(signs + number - kept.min(number)),
                 _ => 0,
             };
@@ -803,7 +809,10 @@ impl Visual {
             }
             self.drawn.resize(rows - 1, Vec::new());
             let mut screen = pager.screen(&self.drawn, rows, cols);
-            let prompt = pager.prompt();
+            let prompt = match self.editor.picks() && pager.is_at_end() {
+                true => [bu_lines::PICK, &self.picked].concat(),
+                false => pager.prompt().to_owned(),
+            };
             screen.push(one_row(prompt.as_bytes(), 0, cols));
             return (screen, rows, prompt.len().min(cols - 1) + 1);
         }

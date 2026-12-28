@@ -275,6 +275,16 @@ impl Editor {
             b'%' => &self.name[..],
             // <afile> is the file of the event whose command runs.
             b'<' => self.events.file.as_deref().unwrap_or_default(),
+            // Vim's reference manual, :_#<: a file that has marks from another session.
+            _ if matches!(rest, [b'<', b'0'..=b'9', ..]) => {
+                let count = rest[1..].iter().take_while(|b| b.is_ascii_digit()).count();
+                let number = std::str::from_utf8(&rest[1..=count]).ok();
+                let number: usize = number.and_then(|n| n.parse().ok()).unwrap_or(0);
+                *rest = &rest[1 + count..];
+                let at = number.checked_sub(1);
+                at.and_then(|at| self.old_files().nth(at))
+                    .unwrap_or_default()
+            }
             _ if digits == 0 => self.alternate_name(),
             _ => {
                 let number = rest[..digits].iter().fold(0usize, |number, b| {

@@ -28,6 +28,15 @@ pub(crate) struct Substitution {
     quiet: bool,
 }
 impl Substitution {
+    /// One that another session did.
+    pub(crate) fn again(pattern: &[u8], replacement: &[u8], charset: Charset) -> Self {
+        Self {
+            pattern: pattern.to_vec(),
+            replacement: replacement.to_vec(),
+            charset,
+            ..Self::default()
+        }
+    }
     /// ed's replacement: & and \1 to \9.
     fn expand(&self, data: &[u8], groups: &Captures, out: &mut ByteString) {
         let mut units = self.charset.units(&self.replacement);

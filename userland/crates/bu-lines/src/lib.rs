@@ -36,10 +36,12 @@ mod openers;
 mod outside;
 mod own;
 pub mod pattern;
+mod picks;
 mod recovery;
 mod redirect;
 mod replace;
 mod script;
+mod session;
 pub mod settings;
 mod sources;
 mod startup;
@@ -50,6 +52,7 @@ mod tags;
 #[cfg(test)]
 mod tests;
 mod typed;
+mod undofile;
 mod windows;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
@@ -71,6 +74,8 @@ pub use modifiers::unmodified;
 pub use names::absolute;
 pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
+pub use picks::PICK;
+pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};
 use sources::names_in;
 pub use sources::{in_name, Reader};
@@ -80,7 +85,7 @@ use std::{
     io::{self, BufRead, IsTerminal, Write},
     rc::Rc,
 };
-pub use tags::TagStack;
+pub use tags::{TagStack, Tags};
 
 type Result<T> = std::result::Result<T, &'static str>;
 /// A line, and a column if one is known.
@@ -257,6 +262,8 @@ pub struct Editor {
     pub stopping: bool,
     /// Whether the command that runs is one of :confirm.
     confirming: bool,
+    /// :browse runs a command.
+    browsing: bool,
     /// Whether it asked for the screen to be drawn.
     pub redrawn: bool,
     /// Whether :retab gave the lines other blanks, so that the cursor's column holds
@@ -305,6 +312,8 @@ pub struct Editor {
     pub caller: Option<usize>,
     /// Whether it was said that an error was one of the command line.
     pub headed: bool,
+    /// What the last sessions left, and what the next one gets.
+    pub session: Session,
     /// What :messages shows.
     pub messages: Vec<Vec<u8>>,
     last_macro: Option<u8>,
@@ -338,6 +347,8 @@ pub struct Editor {
     /// A screen editor's column, and the text that it has selected.
     pub cursor: usize,
     pub tag_stack: TagStack,
+    /// A list that waits for the number of one of its lines.
+    picking: Option<picks::Picking>,
     pub area: Option<pattern::Area>,
     last_sub: Option<substitute::Substitution>,
     /// Whether the screen asks before each change of a substitution that wants it, and the

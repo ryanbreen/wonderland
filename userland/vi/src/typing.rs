@@ -128,7 +128,8 @@ impl Visual {
         if self.literal || !self.editor.flag("remap") && self.expansion > 0 {
             return None;
         }
-        if self.editor.question().is_some() || self.is_taking_a_character() {
+        let asks = self.editor.question().is_some() || self.editor.picks();
+        if asks || self.is_taking_a_character() {
             return None;
         }
         Some(match () {

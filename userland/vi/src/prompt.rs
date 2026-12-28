@@ -130,6 +130,17 @@ impl Prompt {
     pub(crate) fn history(&self, kind: u8) -> &[Vec<u8>] {
         &self.histories[usize::from(kind != b':')].lines
     }
+    /// Start with the lines of the last sessions, or give those for the next one. The newest
+    /// is the first.
+    pub(crate) fn exchange(&mut self, lines: &mut [Vec<Vec<u8>>; 2]) {
+        for (history, lines) in self.histories.iter_mut().zip(lines) {
+            history.numbers = (1..=lines.len()).collect();
+            history.made = lines.len();
+            std::mem::swap(&mut history.lines, lines);
+            history.lines.reverse();
+            lines.reverse();
+        }
+    }
     /// Keep a line in the history of its kind.
     pub(crate) fn remember(&mut self, kind: u8, line: &[u8]) {
         let history = &mut self.histories[usize::from(kind != b':')];

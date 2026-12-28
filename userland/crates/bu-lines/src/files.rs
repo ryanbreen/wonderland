@@ -1282,6 +1282,7 @@ impl Editor {
                         self.disk = Disk::now(&name);
                         self.known = Default::default();
                         self.is_in_file(&name, form);
+                        self.write_changes(&name);
                         if force && current && !self.compatible {
                             self.options.readonly = false;
                         }
