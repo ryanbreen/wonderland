@@ -154,7 +154,7 @@ A file that is copied onto itself, as in scp h:a h:a, stays as it is, with what 
 .IP \(bu 2
 When a copy from one server to another breaks off, a file that was there keeps its length. The original empties it before it begins.
 .IP \(bu 2
-A file of a server that ends before the size that the server told is an error, and what arrived stays. The original ends with 0. The files of /sys always
+A file that ends before the size that it had at the start is an error, and what arrived stays. The original ends with 0. The files of /sys always
 have less in them than their size says, and are no error.
 .PP
 It differs from the original here too:
@@ -191,7 +191,7 @@ Some errors have other words.
 .PP
 What ssh(1) lacks is missing here too.
 .SH SECURITY
-This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there never gets shorter: it has the first part of the new one, and the rest of the old one behind that. Without \-O, an error says so.
+This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there never gets shorter: it has the first part of the new one, and the rest of the old one behind that. Without \-O, an error says so. What another program adds to a longer file while a whole copy goes over it is lost with the old end.
 .SH SEE ALSO
 sftp(1), ssh(1), ssh_config(5), cp(1), sftp\-server(8), sshd(8)
 .PP

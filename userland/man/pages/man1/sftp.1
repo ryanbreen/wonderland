@@ -45,7 +45,7 @@ Copy folders with all that is in them. Symbolic links in them are left out.
 Keep times and rights. Without it, a file that is there keeps its own. A new file gets the rights of the source, less those that umask takes, and you can always write to one that comes here.
 .TP
 .B \-a
-Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. A copy that broke off leaves nothing of an older file behind it, unless an error said that the file can be a mix. Remove such a file first.
+Go on with copies that broke off. What is there already has to be the beginning of the same file: sftp does not compare it. When a copy broke off and an error said that the file can be a mix, or can have a gap, copy all of it again without \-a.
 .TP
 .B \-f
 Have each copy on the disk before the next one begins. A server has to support that for copies that go there.
@@ -211,7 +211,9 @@ These differ from the original on purpose, because it can lose a file or a part 
 .IP \(bu 2
 A put or a get of a file onto itself, as with a server on this computer, leaves it as it is, with what another program adds to its end in the meantime. The original leaves an empty file.
 .IP \(bu 2
-When a copy breaks off, a file that was there and was as long as the source or longer keeps its length, with its old end behind the part that arrived, because it can be the source itself. The original cuts it.
+When a copy breaks off, a file that was there keeps its length, with its old end behind the part that arrived, because it can be the source itself, or have something new from another program. The original cuts it.
+.IP \(bu 2
+A put of a file that another program makes shorter in the meantime is an error, and what arrived stays. The original says nothing.
 .IP \(bu 2
 A file of a server that ends before the size that the server told is an error, and what arrived stays. The original says nothing. The files of /sys always
 have less in them than their size says, and are no error.
@@ -250,7 +252,7 @@ Some errors have other words.
 .PP
 What ssh(1) lacks is missing here too.
 .SH SECURITY
-This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there and was shorter than the new one has only the first part of the new one, and is empty if nothing arrived. A longer one, or one of the same length, keeps the rest of the old one behind that part. So can any file at the server when the connection breaks, or a signal ends sftp. An error says so. Remove such a file before you go on with \-a.
+This program has had no outside audit. It writes over files of the same name without a question. When a copy breaks off, a file that was there never gets shorter: it has the first part of the new one, and the rest of the old one behind that. An error says so. Do not go on with \-a then, but copy all of the file again. What another program adds to a longer file while a whole copy goes over it is lost with the old end.
 .SH SEE ALSO
 scp(1), ssh(1), ssh_config(5), sftp\-server(8), sshd(8)
 .PP

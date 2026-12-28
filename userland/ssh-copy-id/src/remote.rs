@@ -301,7 +301,8 @@ fn append(server: &mut Server, target: &[u8], keys: &[u8]) -> std::result::Resul
     let closed = upload.close();
     let done = sent.and(closed);
     done.map_err(|error| said("did not take the keys", error))?;
-    let text = tail(server, target, from, MOST + 1 + keys.len());
+    // One byte was there, and one can have ended its line.
+    let text = tail(server, target, from, MOST + 2 + keys.len());
     let text = text.map_err(|error| {
         said(
             "cannot be read again, to see that the keys are there",

@@ -722,7 +722,7 @@ impl<C: Carrier> Sftp<C> {
             next: from,
             sent: VecDeque::new(),
             arrived: from,
-            gap: false,
+            failed: None,
             trimmed: false,
             size: None,
             began: None,
@@ -902,9 +902,9 @@ pub struct Upload<'a, C> {
     next: u64,
     /// The numbers of the requests on their way, and what each is for.
     sent: VecDeque<(u32, Job)>,
-    /// The end of what the server has without a gap, and whether it refused what comes there.
+    /// The end of what the server has without a gap, and of the first write that it refused.
     arrived: u64,
-    gap: bool,
+    failed: Option<u64>,
     trimmed: bool,
     size: Option<u64>,
     /// How long the file was before anything was written, if the server told that.
@@ -969,8 +969,8 @@ impl<C: Carrier> Upload<'_, C> {
         }
         let done = answer.fine();
         match (job, &done) {
-            (Job::Write(end), Ok(())) if !self.gap => self.arrived = end,
-            (Job::Write(_), Err(_)) => self.gap = true,
+            (Job::Write(end), Ok(())) if self.failed.is_none() => self.arrived = end,
+            (Job::Write(end), Err(_)) => self.failed = self.failed.or(Some(end)),
             (Job::Trim, Ok(())) => self.trimmed = true,
             // The caller asks for this.
             (Job::Trim, Err(Error::Status(_))) => return Ok(()),
@@ -980,8 +980,8 @@ impl<C: Carrier> Upload<'_, C> {
     }
     /// Ask how long the file is before anything is written. If the copy covers all of that, what is
     /// behind the copy at its end came from another program, or the file is a device, and then
-    /// `trim` and `cut` leave it alone. For `trim`, that holds only for a copy whose source came to its
-    /// end after the answer, because the source can be the same file: see `measured`.
+    /// `trim` leaves it alone. That holds only for a copy whose source came to its end after the
+    /// answer, because the source can be the same file: see `measured`.
     pub fn measure(&mut self) -> Result<()> {
         self.ask_size(Job::Began)
     }
@@ -1003,7 +1003,7 @@ impl<C: Carrier> Upload<'_, C> {
     }
     /// Whether nothing older than the copy can be behind its end.
     fn covers(&self) -> bool {
-        self.began.is_some_and(|size| size <= self.arrived) && !self.gap
+        self.began.is_some_and(|size| size <= self.arrived) && self.failed.is_none()
     }
     /// Set attributes of the file.
     pub fn set(&mut self, attributes: &Attributes) -> Result<()> {
@@ -1016,11 +1016,11 @@ impl<C: Carrier> Upload<'_, C> {
         Ok(())
     }
     /// Have the file end here, when there was one that can have been longer. That waits until the
-    /// server has all that was written, and fails if it does not.
+    /// server has all that was written, and fails if it does not. It is only for a whole copy: what
+    /// is behind an unfinished one can be the only copy of the source, or come from another program.
     pub fn trim(&mut self) -> Result<()> {
         self.settle(0)?;
         if self.covers() {
-            self.trimmed = true;
             return Ok(());
         }
         self.set(&Attributes {
@@ -1033,56 +1033,20 @@ impl<C: Carrier> Upload<'_, C> {
         // Only a server that refuses this has a use for the answer, but it costs no wait.
         self.ask_size(Job::Size)
     }
-    /// Have an unfinished copy end where the first gap is, or where it broke off, once all that is on
-    /// its way has an answer. What is behind that can be the only copy of the source, which can be the
-    /// same file. So one that was there stays as long as it is, unless `source` proves that it is
-    /// another one: so long was the source at a moment before `measure`, and the file was shorter then.
-    /// Also, nobody can have added to it since. `trimmed` tells what became of it.
-    pub fn cut(&mut self, new: bool, source: Option<u64>) -> Result<()> {
-        while !self.sent.is_empty() {
-            if let Err(error @ Error::Ssh(_)) = self.take() {
-                return Err(error);
-            }
-        }
-        if self.trimmed || self.covers() || (new && !self.has_gap()) {
-            self.trimmed = true;
-            return Ok(());
-        }
-        if !new {
-            self.ask_size(Job::Size)?;
-            self.settle(0)?;
-            let other =
-                matches!((self.began, source), (Some(began), Some(source)) if began < source);
-            let most = self.began.max(Some(self.next));
-            if !other || self.size.is_none() || self.size > most {
-                return Ok(());
-            }
-        }
-        let end = Attributes {
-            size: Some(self.arrived),
-            ..Attributes::default()
-        };
-        match self.sftp.set_open(&self.handle, &end) {
-            Err(error @ Error::Ssh(_)) => Err(error),
-            done => {
-                self.trimmed = done.is_ok();
-                Ok(())
-            }
-        }
-    }
     /// The end of what the server has without a gap.
     pub fn arrived(&self) -> u64 {
         self.arrived
     }
-    /// Whether the server has something behind a gap.
-    pub fn has_gap(&self) -> bool {
-        self.arrived < self.next
+    /// Where the first write ended that the server refused, if more came behind it, which can be in
+    /// the file. One that is no longer than this has no gap: a server can write a part and refuse the rest.
+    pub fn gap(&self) -> Option<u64> {
+        self.failed.filter(|end| *end < self.next)
     }
     /// Whether nothing of an older file is behind the copy.
     pub fn trimmed(&self) -> bool {
-        self.trimmed
+        self.trimmed || self.covers()
     }
-    /// The size that the server told in `trim` or `cut`.
+    /// The size that the server told in `trim`.
     pub fn size(&self) -> Option<u64> {
         self.size
     }

@@ -5,10 +5,13 @@
 //! length at the end, once all of the copy is in it. Where the copy covers all that the target had,
 //! its end stays as it is: what is there then came from another program in the meantime.
 //!
-//! A copy that breaks off, for whatever reason, cuts nothing off a file that was there, because what
-//! it did not reach can be the only copy of the source. There is one exception, for sftp, where a later
-//! copy can go on: a target that was shorter than the source was just before is another file for sure,
-//! and is cut to what arrived, so that nothing of an earlier file is in the middle in the end.
+//! A copy that breaks off, for whatever reason, never makes a file shorter, not even a new one. What it
+//! did not reach can be the only copy of the source, or something that another program adds at that
+//! moment. Sizes do not tell: another program can change them between two looks, and between a look
+//! and the cut. So a file that can be a mix, or have a gap, stays so, and that is told.
+//!
+//! A whole copy has nothing else in it, as with cp. What another program adds to a longer target while the
+//! copy runs is lost with the old end, because to keep it would keep the old end too.
 use crate::{did, local, meter::Meter, paths, say, shown, stop, tells, why, Lost, Result, Server};
 use bu_diag::file_error;
 use bu_ssh::sftp::{Attributes, Download, Error, Extra, Upload, MISSING};
@@ -35,8 +38,6 @@ pub struct How {
     pub syncs: bool,
     /// Go through symbolic links in a folder. Without this they are left out.
     pub follows: bool,
-    /// Cut the target of a copy that breaks off, if it is another file than the source for sure.
-    pub cuts: bool,
 }
 /// The most folders within one another. A link can lead back to where it is.
 const DEEP: usize = 64;
@@ -81,9 +82,6 @@ pub fn less(now: u32, wanted: u32) -> Option<u32> {
 struct Last {
     /// Whether the file was not there before. Then nothing can be behind the copy.
     new: bool,
-    /// How long the source was before the server measured the target, if that lets a copy that breaks
-    /// off cut it.
-    source: Option<u64>,
     kept: Option<Attributes>,
     syncs: bool,
 }
@@ -105,8 +103,9 @@ impl Last {
 /// What became of a file at a server.
 struct End {
     fine: bool,
-    /// Where the copy ends.
+    /// Where the copy ends, and the most that the file can have without something else in it.
     arrived: u64,
+    most: u64,
     /// Whether something else can be behind that, and the size of the file, if the server told it.
     open: bool,
     size: Option<u64>,
@@ -217,29 +216,22 @@ impl Copy<'_> {
             result => result.map(|_| false),
         };
         self.meter.end();
-        // Also when the server is gone, or the program has to end. The size was that of the source
-        // before this side measured the target. That of a path can be the size of another file.
-        let source = known.size.filter(|_| self.how.cuts && !file.guessed);
+        // Also when the server is gone, or the program has to end.
         let whole = matches!(result, Ok(true));
-        let mut cut = || -> io::Result<bool> {
+        let mut trim = || -> io::Result<bool> {
             let (now, end) = (own.metadata()?, own.stream_position()?);
             if !now.is_file() || before <= end {
                 return Ok(false);
             }
-            let other = source.is_some_and(|source| before < source) && now.len() <= before;
-            if whole || other {
+            if whole {
                 own.set_len(end)?;
-                return Ok(false);
             }
-            Ok(now.len() > end)
+            Ok(!whole && now.len() > end)
         };
-        let result = match cut() {
+        let result = match trim() {
             Ok(mixed) => {
                 if mixed {
-                    say(&format!(
-                        "\"{}\" can be a mix of the new file and an older one",
-                        local(to)
-                    ));
+                    say(&format!("\"{}\" {MIX}", local(to)));
                 }
                 result?
             }
@@ -487,7 +479,7 @@ impl Copy<'_> {
         }
         self.meter
             .begin(paths::base(own.as_os_str().as_bytes()), from, status.len());
-        let mut fine = true;
+        let (mut fine, mut end) = (true, from);
         let sent = loop {
             if stop::interrupted() {
                 fine = false;
@@ -497,12 +489,19 @@ impl Copy<'_> {
                 // This can be the file at the server too, so its end counts only from here on.
                 Ok(0) => match upload.measured() {
                     Ok(true) => {}
-                    done => break done.map(drop),
+                    Ok(false) => {
+                        let now = || Ok(file.metadata().ok().map(|now| now.len()));
+                        let what = || format!("read local \"{}\"", local(own));
+                        fine = ended(end, Some(status.len()), now, what)?;
+                        break Ok(());
+                    }
+                    Err(error) => break Err(error),
                 },
                 Ok(size) => {
                     if let Err(error) = upload.write(&buffer[..size]) {
                         break Err(error);
                     }
+                    end += size as u64;
                     self.meter.add(size);
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -515,7 +514,6 @@ impl Copy<'_> {
         };
         let last = Last {
             new,
-            source: self.how.cuts.then_some(status.len()),
             kept: self.how.keeps.then(|| kept(&status)),
             syncs,
         };
@@ -667,8 +665,6 @@ impl Copy<'_> {
         };
         let last = Last {
             new,
-            // Only scp copies so.
-            source: None,
             kept: self.how.keeps.then_some(Attributes {
                 mode,
                 times: known.times,
@@ -787,13 +783,33 @@ fn shut(
     let what = || format!("remote setstat \"{}\"", shown(path));
     Ok(did(server.set(path, &set), what)?.is_some())
 }
-/// Whether a file from a server came to its end, and not only to an end before the size that the
-/// server told. If not, that is told.
+/// What an error says of a file that has something else in it than the copy. No size tells `-a` where to
+/// go on in it.
+const MIX: &str = "can be a mix of the new file and an older one: copy all of it again";
+const GAP: &str = "can have a gap where a write failed: copy all of it again";
+/// Whether a file from a server came to its end: see `ended`.
 fn whole(
     file: &mut Download<'_, crate::pipe::Pipe>,
     path: &[u8],
     end: u64,
     size: Option<u64>,
+) -> Result<bool> {
+    let now = || match file.size_now() {
+        Ok(now) => Ok(now),
+        Err(error) => why(error).map(|_| None),
+    };
+    ended(end, size, now, || {
+        format!("read remote \"{}\"", shown(path))
+    })
+}
+/// Whether the source of a copy came to its end, and not only to an end before the size that it had at
+/// the start. If not, that is told. Another program made it shorter then, and it can be the target
+/// too, with something new in it by now.
+fn ended(
+    end: u64,
+    size: Option<u64>,
+    now: impl FnOnce() -> Result<Option<u64>>,
+    what: impl Fn() -> String,
 ) -> Result<bool> {
     /// The sizes that Linux gives the files of /sys, which are the pages of its processors.
     const PAGES: [u64; 3] = [4 << 10, 16 << 10, 64 << 10];
@@ -801,21 +817,16 @@ fn whole(
         return Ok(true);
     };
     // Those have less in them than that, always. Another file that lost its end has a new size.
-    if PAGES.contains(&size) {
-        match file.size_now() {
-            Ok(now) if now == Some(size) => return Ok(true),
-            Ok(_) => {}
-            Err(error) => drop(why(error)?),
-        }
+    if PAGES.contains(&size) && now()? == Some(size) {
+        return Ok(true);
     }
     say(&format!(
-        "read remote \"{}\": the file ended after {end} of {size} bytes",
-        shown(path)
+        "{}: the file ended after {end} of {size} bytes",
+        what()
     ));
     Ok(false)
 }
-/// Close a file at a server, and say what went wrong with it first. A new one that is not whole ends
-/// where the first gap is.
+/// Close a file at a server, and say what went wrong with it first.
 fn finish(
     fine: bool,
     sent: bu_ssh::sftp::Result<()>,
@@ -832,23 +843,22 @@ fn finish(
         Err(Error::Ssh(error)) => return Err(error.into()),
         sent => sent,
     };
-    if !fine || sent.is_err() {
-        upload.cut(last.new, last.source)?;
-    }
     let closed = upload.end();
     meter.end();
     let sent = did(sent, &what)?.is_some();
     let fine = both(fine && sent, closed, what)?;
+    let (arrived, gap) = (upload.arrived(), upload.gap());
     Ok(End {
         fine,
-        arrived: upload.arrived(),
+        arrived,
+        most: gap.filter(|_| last.new).unwrap_or(arrived),
         // A new file has nothing behind the copy but what came after a gap.
-        open: !upload.trimmed() && (!last.new || upload.has_gap()),
+        open: !upload.trimmed() && (!last.new || gap.is_some()),
         size: upload.size(),
     })
 }
 /// Whether a file at a server is a whole copy. If something else can be behind the bytes that
-/// arrived, that is told, but a new file is cut there.
+/// arrived, that is told.
 fn settle(server: &mut Server, path: &[u8], end: Result<End>, new: bool) -> Result<bool> {
     let settled = end.and_then(|end| match (end.open, end.fine) {
         (false, fine) => Ok((fine, true)),
@@ -862,18 +872,6 @@ fn settle(server: &mut Server, path: &[u8], end: Result<End>, new: bool) -> Resu
             }
             Ok((fine, true))
         }
-        // An error of a write to a new file can come as late as the answer to the last request.
-        (true, false) if new => {
-            let size = Attributes {
-                size: Some(end.arrived),
-                ..Attributes::default()
-            };
-            let cut = match server.set(path, &size) {
-                Err(Error::Ssh(error)) => return Err(error.into()),
-                cut => cut.is_ok(),
-            };
-            Ok((false, cut || ends(server, path, &end)?))
-        }
         (true, false) => Ok((false, ends(server, path, &end)?)),
     });
     let mixed = match &settled {
@@ -881,14 +879,12 @@ fn settle(server: &mut Server, path: &[u8], end: Result<End>, new: bool) -> Resu
         Err(_) => !new,
     };
     if mixed {
-        say(&format!(
-            "\"{}\" at the server can be a mix of the new file and an older one",
-            shown(path)
-        ));
+        let what = if new { GAP } else { MIX };
+        say(&format!("\"{}\" at the server {what}", shown(path)));
     }
     Ok(settled?.0)
 }
-/// Whether the server tells a size for a file, and it is that of the copy. What kind of file the
+/// Whether the server tells a size for a file, and it is one of the copy alone. What kind of file the
 /// server says it is does not count.
 fn ends(server: &mut Server, path: &[u8], end: &End) -> Result<bool> {
     let mut size = end.size;
@@ -899,7 +895,7 @@ fn ends(server: &mut Server, path: &[u8], end: &End) -> Result<bool> {
             size = known.and_then(|known| known.size);
         }
     }
-    Ok(size == Some(end.arrived))
+    Ok(size.is_some_and(|size| (end.arrived..=end.most).contains(&size)))
 }
 pub fn fits(deep: usize) -> bool {
     if deep > DEEP {

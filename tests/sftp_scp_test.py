@@ -135,7 +135,7 @@ class Between:
             self.seen += 1
             if self.seen >= 3 and how == "gone":
                 sys.exit()
-            if self.seen == 3:
+            if self.seen == 3 or (self.seen > 3 and how == "rest"):
                 return refused
         if what == "device" and kind in (8, 10):
             return refused
@@ -145,6 +145,29 @@ class Between:
             time.sleep(0.3)
             with open("log", "a") as log:
                 log.write("more\n")
+        # The second write does not work, and nor does what follows it. Another program is faster than the end.
+        if self.kind == "add-refused" and kind == 6:
+            self.seen += 1
+            if self.seen == 2:
+                with open("there/old", "a") as log:
+                    log.write("more\n")
+            if self.seen > 1:
+                return refused
+        # The file gets another name, and one that is done takes its place.
+        if self.kind == "write-moved" and kind == 4:
+            os.rename("there/old", "there/moved")
+            os.rename("done", "there/old")
+        # What asks for a new size of an open file, or of a name.
+        if kind in (9, 10):
+            at = 9 + struct.unpack(">I", body[5:9])[0]
+            if struct.unpack(">I", body[at:at + 4])[0] & 1:
+                Path("cut").touch()
+        # A log begins anew right after the server measured it.
+        if self.kind == "anew" and kind == 8 and not self.seen:
+            self.seen = 1
+            answer = pass_on(body)
+            Path("log").write_text("")
+            return answer
         answer = pass_on(body)
         self.seen += what == "page" and kind == 8
         if self.kind == "add-key" and kind == 6:
@@ -263,41 +286,72 @@ class Copies(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("cannot set the size", done.stderr)
 
-    def test_sftp_leaves_nothing_of_a_shorter_file_when_a_copy_breaks_off(self):
-        new, old = os.urandom(3_000_000), b"o" * 2_000_000
+    def test_a_new_file_goes_on_where_its_copy_broke_off(self):
+        new = os.urandom(3_000_000)
         Path("new").write_bytes(new)
         Path("there/new").write_bytes(new)
-
-        def begun(path, why):
-            there = Path(path).read_bytes()
-            self.assertTrue(0 < len(there) < len(new) and new.startswith(there), (len(there), why))
-
-        def broken(kind, text):
-            Path("old").write_bytes(old)
-            Path("there/old").write_bytes(old)
-            words = [binary / "sftp", "-b", "-", "-D", self.bad(kind)]
-            done = subprocess.run(words, input=text, capture_output=True, text=True, timeout=60)
-            self.assertNotEqual(done.returncode, 0, kind)
-            return done.stderr
-
         for kind, text, path in (
-            ("write", "put new there/old\n", "there/old"),
+            ("write-rest", "put new there/old\n", "there/old"),
             ("read", "get there/new old\n", "old"),
             ("read-gone", "get there/new old\n", "old"),
         ):
-            self.assertNotIn("mix", broken(kind, text), kind)
-            begun(path, kind)
+            Path(path).unlink(missing_ok=True)
+            words = [binary / "sftp", "-b", "-", "-D", self.bad(kind)]
+            done = subprocess.run(words, input=text, capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(done.returncode, 0, kind)
+            self.assertNotIn("can ", done.stderr, kind)
+            there = Path(path).read_bytes()
+            self.assertTrue(0 < len(there) < len(new) and new.startswith(there), (len(there), kind))
             self.assertEqual(self.sftp("re" + text.strip()).returncode, 0)
             self.assertEqual(Path(path).read_bytes(), new)
-        self.assertIn("can be a mix", broken("write-gone", "put new there/old\n"))
-        # A new file has no gap either.
-        Path("there/old").unlink()
-        words = [binary / "scp", "-D", self.bad("write"), "new", self.there("old")]
-        self.assertEqual(subprocess.run(words, capture_output=True, timeout=60).returncode, 1)
-        begun("there/old", "new")
+        # What came behind a write that failed stays there, and an error tells of the gap.
+        for program in ("sftp", "scp"):
+            Path("there/old").unlink()
+            words = [binary / program, "-D", self.bad("write"), *(["-b", "-"] if program == "sftp" else ["new", self.there("old")])]
+            done = subprocess.run(words, input="put new there/old\n" * (program == "sftp"), capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("can have a gap", done.stderr)
+            self.assertEqual((Path("there/old").stat().st_size, Path("cut").exists()), (len(new), False))
+        self.assertEqual(self.sftp("put new there/old").returncode, 0)
+        self.assertEqual(Path("there/old").read_bytes(), new)
+
+    def test_what_another_program_adds_stays_when_a_write_fails(self):
+        new = os.urandom(3_000_000)
+        Path("new").write_bytes(new)
+        for program in ("sftp", "scp"):
+            for old in (None, 32768, 2_000_000):
+                Path("there/old").unlink(missing_ok=True)
+                if old:
+                    Path("there/old").write_bytes(b"o" * old)
+                words = [binary / program, "-D", self.bad("add-refused"), *(["-b", "-"] if program == "sftp" else ["new", self.there("old")])]
+                done = subprocess.run(words, input="put new there/old\n" * (program == "sftp"), capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                left = Path("there/old").read_bytes()
+                self.assertTrue(left.startswith(new[:32768]) and left.endswith(b"more\n"), (program, old, len(left)))
+                self.assertFalse(Path("cut").exists(), (program, old))
+
+    def test_a_file_that_takes_the_place_of_a_broken_copy_stays(self):
+        Path("new").write_bytes(os.urandom(3_000_000))
+        for program in ("sftp", "scp"):
+            Path("there/old").unlink(missing_ok=True)
+            Path("done").write_text("all of it\n")
+            words = [binary / program, "-D", self.bad("write-moved"), *(["-b", "-"] if program == "sftp" else ["new", self.there("old")])]
+            done = subprocess.run(words, input="put new there/old\n" * (program == "sftp"), capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 1, done.stderr)
+            self.assertEqual(Path("there/old").stat().st_size, len("all of it\n"))
+            self.assertEqual(Path("there/old").read_text(), "all of it\n")
+
+    def test_a_log_that_begins_anew_while_it_is_copied_onto_itself_is_not_cut(self):
+        # More than a pipe holds, so that scp cannot have read all of it when the log begins anew.
+        Path("log").write_bytes(os.urandom(4 << 20))
+        os.link("log", "there/log")
+        words = [binary / "scp", "-D", self.bad("anew"), "log", self.there("log")]
+        done = subprocess.run(words, capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, Path("cut").exists()), (1, False), done.stderr)
+        self.assertIn("the file ended after", done.stderr)
 
     def test_a_copy_that_breaks_off_cuts_no_file_that_can_be_the_source(self):
-        new, old = os.urandom(3_000_000), b"o" * 4_000_000
+        new = os.urandom(3_000_000)
         put, get = "put new there/old\n", "get there/new old\n"
         there = [self.there("new"), self.there("old")]
         for program, kind, given, path in (
@@ -306,8 +360,9 @@ class Copies(unittest.TestCase):
             ("scp", "write", ["new", there[1]], "there/old"), ("scp", "read", [there[0], "old"], "old"),
             ("scp", "write", there, "there/old"), ("scp", "read", there, "there/old"),
         ):
-            # Another file, which was longer, and the source by another name.
-            for same in (False, True):
+            # Another file, which was longer or shorter, and the source by another name.
+            for size in (4_000_000, 2_000_000, None):
+                same, old = size is None, b"o" * (size or 0)
                 for name in ("new", "old", "there/new", "there/old"):
                     Path(name).unlink(missing_ok=True)
                 Path("new").write_bytes(new)
@@ -327,6 +382,8 @@ class Copies(unittest.TestCase):
                 else:
                     # Between the two can be more of the new one, behind a write that was refused.
                     self.assertTrue(left[:32768] == new[:32768] and left[len(new):] == old[len(new):], (len(left), words))
+                    self.assertTrue(len(left) >= len(old) and b"o" * 32768 in left, (len(left), words))
+                self.assertFalse(Path("cut").exists(), words)
 
     def test_what_another_program_adds_stays_when_the_interrupt_key_ends_the_copy(self):
         Path("log").write_text("data\n")
@@ -656,7 +713,7 @@ class Copies(unittest.TestCase):
         Path("large").write_bytes(bytes(1 << 20))
         Path("there/large").write_bytes(b"o" * (1 << 19))
         words = [binary / "sftp", "-l", "8", "-D", str(SERVER)]
-        with subprocess.Popen(words, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+        with subprocess.Popen(words, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
             child.stdin.write("put large there\n")
             child.stdin.flush()
             for line in child.stdout:
@@ -665,11 +722,14 @@ class Copies(unittest.TestCase):
             time.sleep(0.3)
             child.send_signal(signal.SIGINT)
             started = time.monotonic()
-            out, _ = self.talk(child, "!echo after\nbye\n")
+            out, said = self.talk(child, "!echo after\nbye\n")
             self.assertLess(time.monotonic() - started, 10)
             self.assertIn("\nafter\n", out)
             self.assertEqual(child.returncode, 0)
-        self.assertNotIn(b"o", Path("there/large").read_bytes())
+        left = Path("there/large").read_bytes()
+        size = left.count(0)
+        self.assertTrue(size < 1 << 19 and left == bytes(size) + b"o" * ((1 << 19) - size), size)
+        self.assertIn("can be a mix", said)
 
     def typed(self, *steps):
         """What sftp shows at a terminal: at each prompt, a step types its keys and then waits for its text."""
@@ -856,7 +916,7 @@ class Copies(unittest.TestCase):
 if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] in ("acks", "names", "home", "empty"):
         Bad(sys.argv[1]).serve()
-    elif len(sys.argv) == 2 and sys.argv[1].partition("-")[0] in ("read", "write", "device", "page", "add"):
+    elif len(sys.argv) == 2 and sys.argv[1].partition("-")[0] in ("read", "write", "device", "page", "add", "anew"):
         Between(sys.argv[1]).serve()
     elif sys.argv[1:] == ["cut"]:
         left = 300_000
