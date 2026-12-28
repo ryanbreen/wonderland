@@ -122,7 +122,11 @@ This is missing:
 - Keys in hardware: security keys, tokens, and smart cards. `-O` and `-P`, which are about them, end ssh-agent with an error.
 - Limits of where a key can be used (`-h` of the original ssh-add). The agent refuses a key that comes with a limit that it does not know, so that no such limit is lost.
 
-It differs from the original here:
+These differ from the original on purpose:
+
+- The agent refuses a key when a list of all its keys would be longer than 256 KiB with it, which is room for hundreds of keys. That is the longest message that ssh and ssh-add read, theirs and these. The original has no limit, and with one key too many none of its keys can be used or listed.
+
+It differs from the original here too:
 
 - While the question of `-c` is open, and in the wait after a wrong password, the agent answers others, forgets keys whose time is over, and ends at a signal, which takes the question off the screen. A key that is gone when you say yes signs nothing. The original does nothing else until then.
 - A comment of a key cannot add lines to the question of `-c`.

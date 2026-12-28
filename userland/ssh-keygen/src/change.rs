@@ -57,7 +57,7 @@ pub fn comment(options: &Options) -> Result<()> {
     let secret = secret.unwrap_or(Secret(Vec::new()));
     // Only this form has a place for it.
     save(options, Form::Usual, &key, &new, &secret, &file, false)?;
-    write_public(key.public(), &new, &beside(&file, ".pub"))?;
+    write_public(key.public(), &new, &beside(&file, ".pub"), false)?;
     print(&match new.is_empty() {
         true => "Comment removed\n".to_owned(),
         false => format!("Comment '{}' applied\n", shown(&new)),

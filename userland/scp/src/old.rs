@@ -431,8 +431,9 @@ impl<C: Carrier> End<'_, C> {
         let mut options = OpenOptions::new();
         options.write(true).create(true).truncate(false);
         let opened = options.mode(mode | 0o200).open(to);
-        let (own, regular) = match opened.and_then(|own| Ok((own.metadata()?.is_file(), own))) {
-            Ok((regular, own)) => (own, regular),
+        // A file that was no longer than the copy has only what others add behind it.
+        let (own, longer) = match opened.and_then(|own| Ok((own.metadata()?, own))) {
+            Ok((status, own)) => (own, status.is_file() && status.len() > size),
             Err(error) => return self.trouble(&failed(to, &error)),
         };
         self.send(&[0])?;
@@ -444,7 +445,7 @@ impl<C: Carrier> End<'_, C> {
         let whole = self.agreed()?;
         let finish = || -> io::Result<()> {
             written?;
-            if whole && regular {
+            if whole && longer {
                 own.set_len(size)?;
             }
             if whole && self.how.keeps {

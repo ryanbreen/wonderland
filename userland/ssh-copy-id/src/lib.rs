@@ -1,5 +1,5 @@
-//! ssh-copy-id(1): lets public keys log in to an account on another computer. It runs ssh(1), and
-//! sftp(1) with -s, and has no part of their protocol itself.
+//! ssh-copy-id(1): lets public keys log in to an account on another computer. It runs ssh(1)
+//! for that, and with -s it speaks SFTP over it.
 #![forbid(unsafe_code)]
 
 mod remote;

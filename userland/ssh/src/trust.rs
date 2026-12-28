@@ -788,6 +788,9 @@ fn untrusted(plan: &Plan, loose: bool, why: impl Fn() -> String) -> Result<Trust
     if settings.yes("forwardagent") || settings.word("forwardagent").len() > 3 {
         log::error("Agent forwarding is disabled to avoid man-in-the-middle attacks.");
     }
+    if settings.yes("forwardx11") {
+        log::error("X11 forwarding is disabled to avoid man-in-the-middle attacks.");
+    }
     if !settings.forwards.is_empty() {
         log::error("Port forwarding is disabled to avoid man-in-the-middle attacks.");
     }
