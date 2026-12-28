@@ -792,7 +792,8 @@ impl Connection {
         let reply = self.pass_over_body(&mut x, reply);
         self.reply(x, reply, shared)
     }
-    /// Let a client in, or tell it what is wrong with the certificate that it showed or not.
+    /// Let a client in, or tell it what is wrong with the certificate that it showed or not, or that
+    /// it is too early for this server (RFC 8470 section 5.2).
     fn admit(&self, x: &mut Exchange) -> Result<(), Result<Reply, Pending>> {
         let Some(agreed) = self.link.agreed.get() else {
             return Ok(());
@@ -801,6 +802,14 @@ impl Connection {
         let [own, first] =
             [x.server, self.server].map(|number| self.config.settings(number).ssl_verify_client);
         let other = (x.server != self.server).then_some(first);
+        if self.link.is_early.get() && !self.config.settings(x.server).ssl_early_data {
+            let text = "client sent early data to a server that takes none";
+            x.log(
+                Level::Info,
+                &format!("{text} while reading client request headers"),
+            );
+            return Err(x.refuse(425));
+        }
         admit(agreed, own, other).map_err(|Refusal(code, text)| {
             x.log(
                 Level::Info,

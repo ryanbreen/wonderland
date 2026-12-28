@@ -29,14 +29,16 @@ pub struct Named {
     /// How the configuration has it.
     pub word: Vec<u8>,
     pub value: Value,
-    /// The folder of the configuration, where a name that begins with a variable may begin.
+    /// The folder of the configuration, for a name that begins with a variable. Any other has it in
+    /// front already, and gets nothing here.
     pub folder: Rc<Vec<u8>>,
 }
 impl Named {
     /// The name of the file, or the data. It is empty where nothing is there at all.
     pub fn found(&self, x: &mut Exchange) -> Vec<u8> {
         let mut found = x.expand(&self.value);
-        let is_whole = found.starts_with(b"/") || tls::is_data(&self.word);
+        // The data can come from the variable.
+        let is_whole = found.starts_with(b"/") || tls::is_data(&found);
         if !is_whole && !found.is_empty() {
             found.splice(..0, self.folder.iter().copied());
         }

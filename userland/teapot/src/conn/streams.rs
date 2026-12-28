@@ -637,6 +637,8 @@ impl Connection {
             if !was_over {
                 self.link.is_plain.set(line.is_plain());
                 session.inquest = self.agree(&choice, &agreed);
+                // From here on, the time is that of the server that the client named.
+                session.idle = Some(Instant::now() + self.settings.client_header_timeout);
             }
             let mut refusal = None;
             if let Some(inquest) = &mut session.inquest {

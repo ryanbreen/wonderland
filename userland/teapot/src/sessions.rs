@@ -22,7 +22,8 @@ use std::{
 };
 
 /// The sessions that the workers keep for clients that have no tickets. Each has a few places
-/// where it can be, and the oldest one there makes room for a new one. Nobody waits for anybody:
+/// where it can be, and the oldest one there makes room for a new one, unless one with the same name
+/// is there, which nobody would look behind. Nobody waits for anybody:
 /// a place that two workers write at the same time does not fit its checksum, and is empty.
 pub struct Kept {
     words: Common,
@@ -69,13 +70,18 @@ impl Kept {
     /// behind another part.
     fn put_part(&self, name: &[u8; 32], state: &[u8], mark: u64) {
         let mut words: Vec<u64> = name.chunks_exact(8).map(word).collect();
+        let is_same = |place: &&[AtomicU64]| {
+            let own = place[1..5].iter().map(|word| word.load(SeqCst));
+            own.eq(words.iter().copied()) && place[6].load(SeqCst) & GOES_ON == mark
+        };
+        let same = self.places(name).find(is_same);
         words.push(since_epoch().as_secs());
         words.push(state.len() as u64 | mark);
         let mut state = state[..state.len().min(PART)].to_vec();
         state.resize(PART, 0);
         words.extend(state.chunks_exact(8).map(word));
         let oldest = self.places(name).min_by_key(|place| place[5].load(SeqCst));
-        if let Some(place) = oldest {
+        if let Some(place) = same.or(oldest) {
             place[0].store(0, SeqCst);
             for (own, word) in place[1..].iter().zip(&words) {
                 own.store(*word, SeqCst);
@@ -400,6 +406,10 @@ fn sessions_in_their_places() {
         assert_eq!(kept.get(name), Some(vec![number as u8; 94]));
         assert_eq!(count(), (number + 1).min(WAYS));
     }
+    // What is said of a name again counts from then on, and takes no other place.
+    kept.put(&names[8], b"new");
+    assert_eq!(kept.get(&names[8]), Some(b"new".to_vec()));
+    assert_eq!(count(), WAYS);
     assert_eq!(kept.get(b"short"), None);
     // One with a certificate takes several places, and is gone with any of them.
     let kept = Kept::new(1 << 16).unwrap();

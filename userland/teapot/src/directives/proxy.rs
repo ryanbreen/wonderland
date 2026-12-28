@@ -458,7 +458,10 @@ pub fn secret(
     let named = outward::Named {
         word: word.to_vec(),
         value,
-        folder: Rc::new(reader.path(b"", true)),
+        folder: Rc::new(match word.starts_with(b"$") {
+            true => reader.path(b"", true),
+            false => Vec::new(),
+        }),
     };
     Ok(Some(named).filter(|_| !word.is_empty()))
 }

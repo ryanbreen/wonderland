@@ -90,12 +90,9 @@ impl Choice<'_> {
         files: &Files,
         agreed: &Agreed,
     ) -> Result<Vec<(Rc<Identity>, Option<Rc<Staple>>)>, Fault> {
-        // No host has such a name, and it would lead to another folder.
-        if agreed
-            .name
-            .as_ref()
-            .is_some_and(|name| name.contains(&b'/'))
-        {
+        // No host has such a name, and it, or a part of it, could lead to another folder.
+        let name = agreed.name.as_deref();
+        if name.is_some_and(|name| !is_host(name)) {
             return fail("invalid server name for a certificate".into());
         }
         let link = Rc::new(Link {
@@ -104,6 +101,12 @@ impl Choice<'_> {
         });
         let (config, clock) = (Rc::clone(self.config), Rc::clone(self.clock));
         let mut x = Exchange::new(config, clock, link, Rc::default(), server);
+        if let Some((name, found)) = name.and_then(|name| Some((name, self.find(name)?))) {
+            if let Some((pattern, groups)) = found.by {
+                // As the variables of a request have it.
+                x.matched(pattern, name.to_ascii_lowercase(), groups);
+            }
+        }
         let read = |pair: &Pair| match pair {
             Pair::Read(own, staple) => Ok((Rc::clone(own), staple.clone())),
             Pair::Named([certificate, key]) => {
@@ -114,13 +117,13 @@ impl Choice<'_> {
         };
         files.pairs.iter().map(read).collect()
     }
+    fn find(&self, name: &[u8]) -> Option<Match<'_, usize>> {
+        let small = name.strip_suffix(b".").unwrap_or(name).to_ascii_lowercase();
+        self.site.names.find(&small, name)
+    }
     /// The server with this name.
     pub fn server(&self, name: Option<&[u8]>) -> usize {
-        let found = name.and_then(|name| {
-            let small = name.strip_suffix(b".").unwrap_or(name).to_ascii_lowercase();
-            self.site.names.find(&small, name)
-        });
-        match found {
+        match name.and_then(|name| self.find(name)) {
             Some(Match { value, .. }) => *value,
             None => self.site.default_server(),
         }
@@ -191,16 +194,29 @@ pub fn text(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
 pub fn is_data(word: &[u8]) -> bool {
     word.starts_with(b"data:")
 }
-/// The name of a file for a message. Data can have a key in them.
+/// The name of a file for a message. Data can have a key in them, also where they are behind a folder
+/// by mistake, or came from a variable without a word of what they are.
 fn name_of(path: &[u8]) -> std::borrow::Cow<'_, str> {
-    text(if is_data(path) { b"data:..." } else { path })
+    let secret = [&b"data:"[..], b"-----BEGIN"]
+        .iter()
+        .filter_map(|mark| path.windows(mark.len()).position(|part| part == *mark))
+        .min();
+    match secret {
+        Some(at) => format!("{}data:...", text(&path[..at])).into(),
+        None => text(path),
+    }
+}
+/// Whether a name can be that of a host, as far as folders go: it has no slash and no empty label.
+fn is_host(name: &[u8]) -> bool {
+    let name = name.strip_suffix(b".").unwrap_or(name);
+    !name.contains(&b'/') && !name.split(|byte| *byte == b'.').any(<[u8]>::is_empty)
 }
 fn read(what: &str, path: &[u8]) -> Result<Vec<u8>, Fault> {
     if is_data(path) {
         return Ok(path[5..].to_vec());
     }
     fs::read(as_path(path)).or_else(|error| {
-        let shown = text(path);
+        let shown = name_of(path);
         fail(format!(
             "cannot load {what} \"{shown}\": open() failed ({})",
             cause(&error)
@@ -484,15 +500,6 @@ impl Maker<'_> {
             true => self.tickets(&settings.ssl_session_ticket_key)?,
             false => None,
         };
-        let is_late = !settings.ssl_session_ticket_key.is_empty();
-        let fresh = self.memory.fresh.as_ref();
-        site.early = fresh.filter(|_| settings.ssl_early_data).map(|fresh| {
-            let fresh = Rc::clone(fresh);
-            Early {
-                once: Rc::new(First { fresh, is_late }),
-                terms: Vec::new(),
-            }
-        });
         secure.site = Some(site);
         Ok(secure)
     }
@@ -604,7 +611,9 @@ impl Maker<'_> {
                 }
                 // One without a certificate shows that of the default server, even where that one
                 // rejects clients itself. The suites and the rest come with it, as in the original.
-                let Some(site) = secure.site.as_ref().or(first.site.as_ref()) else {
+                let own = secure.site.as_ref().map(|site| (site, server));
+                let borrowed = || Some((first.site.as_ref()?, &servers[site.default_server()]));
+                let Some((site, owner)) = own.or_else(borrowed) else {
                     return fail(format!(
                         "no \"ssl_certificate\" is defined for the \"listen ... {kind}\" directive{}",
                         server.place
@@ -613,17 +622,24 @@ impl Maker<'_> {
                 let mut site = site.clone();
                 // But whom it lets in is always its own affair: this is the one place that says so,
                 // and nothing here comes from another server. So is a session, which goes on only
-                // where it began.
+                // where it began, and what it answers ahead of the handshake.
                 if let Some(callers) = self.callers.find(&server.settings)? {
                     site.ask(callers);
                 }
                 let names = server.names.join(&b' ');
                 site.belong(&[&(number as u64).to_be_bytes()[..], &names].concat());
-                if let Some(early) = &mut site.early {
+                let fresh = self.memory.fresh.as_ref();
+                let fresh = fresh.filter(|_| server.settings.ssl_early_data);
+                site.early = fresh.map(|fresh| {
+                    let fresh = Rc::clone(fresh);
+                    let is_late = !owner.settings.ssl_session_ticket_key.is_empty();
                     // The client goes by the limits of the time before (RFC 9114 section 7.2.4.2).
                     let (count, size) = server.settings.large_client_header_buffers;
-                    early.terms = [count, size].map(usize::to_be_bytes).concat();
-                }
+                    Early {
+                        once: Rc::new(First { fresh, is_late }),
+                        terms: [count, size].map(usize::to_be_bytes).concat(),
+                    }
+                });
                 if !is_quic && (has_h2 || secure.has_h2) {
                     site.protocols.insert(0, b"h2".to_vec());
                 }

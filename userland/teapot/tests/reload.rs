@@ -1168,7 +1168,8 @@ fn a_responder_says_what_certificates_are_worth() {
 }
 
 /// The files of a certificate can come from the name that a client says, which then leads to no
-/// other folder. And a key that is in the configuration itself is in no message.
+/// other folder, or from a part of that name. And a key that is in the configuration itself is in no
+/// message, wherever it comes from there.
 #[test]
 fn certificates_have_the_names_of_clients() {
     let _turn = TURN.lock();
@@ -1182,10 +1183,14 @@ fn certificates_have_the_names_of_clients() {
     fs::write(folder.join("sites/one.test"), &own).unwrap();
     fs::write(folder.join("outside"), &own).unwrap();
     let [port] = ports();
+    let secret = own.split_once("-----BEGIN PRIVATE KEY-----").unwrap().1;
+    let secret = secret.trim().lines().next().unwrap();
     let start = |certificate: &str, key: &str| {
         let text = format!(
             "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
-            client_body_temp_path b; server {{ listen 127.0.0.1:{port} ssl;
+            client_body_temp_path b; map $ssl_server_name $own {{ one.test \"data:{own}\";
+            bare.test \"{own}\"; }}
+            server {{ listen 127.0.0.1:{port} ssl; server_name ~^(?<first>.+)[.](?<last>.+)$;
             ssl_certificate \"{certificate}\"; ssl_certificate_key \"{key}\"; }} }}"
         );
         fs::write(folder.join("nginx.conf"), text).unwrap();
@@ -1209,6 +1214,7 @@ fn certificates_have_the_names_of_clients() {
         ("one.test", true),
         ("two.test", false),
         ("../outside", false),
+        ("..", false),
     ] {
         assert_eq!(reach(name), want, "{name}");
     }
@@ -1227,11 +1233,49 @@ fn certificates_have_the_names_of_clients() {
     let want = "cannot load certificate key \"data:...\"";
     assert!(log.contains(want) && !log.contains("secret"), "{log}");
     drop(server);
+
+    // All of it from a variable, and one where the word that says so is missing, or in the middle.
+    let server = start("$own", "$own");
+    wait_for("the third start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    assert!(reach("one.test") && !reach("bare.test"));
+    drop(server);
+    let server = start(&certificate, "sites/$own");
+    wait_for("the fourth start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    assert!(!reach("one.test") && !reach("bare.test"));
+    let log = fs::read_to_string(folder.join("error.log")).unwrap();
+    let want = "sites/data:...\": open() failed";
+    assert!(log.contains(want) && !log.contains(secret), "{log}");
+    drop(server);
+
+    // The names of groups, and a folder of the configuration that is relative itself.
+    let _ = start("sites/$first.$last", "$last/../sites/$first.$last");
+    fs::create_dir_all(folder.join("test")).unwrap();
+    let server = Command::new(env!("CARGO_BIN_EXE_teapot"))
+        .args(["-p", "./", "-c"])
+        .arg(
+            Path::new("..")
+                .join(folder.file_name().unwrap())
+                .join("nginx.conf"),
+        )
+        .current_dir(&folder)
+        .stdin(Stdio::null())
+        .spawn();
+    let server = Server(server.unwrap());
+    wait_for("the fifth start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    assert!(reach("one.test") && reach("ONE.test") && !reach("two.test"));
+    drop(server);
     fs::remove_dir_all(&folder).unwrap();
 }
 
 /// What a request with early data can tell of it, and that a server without a word of it, one that
-/// waits for the rest of the request, and one whose limits are others now have none.
+/// waits for the rest of the request, and one whose limits are others now have none. The server
+/// without it has the certificate of the other one, and gets none by way of that one either.
 #[test]
 fn requests_ahead_of_the_handshake() {
     let _turn = TURN.lock();
@@ -1245,9 +1289,9 @@ fn requests_ahead_of_the_handshake() {
     let write = |more: &str| {
         let text = format!(
             "daemon off; worker_processes 2; pid pid; error_log error.log; events {{}}
-            http {{ access_log off; client_body_temp_path b; ssl_certificate {own};
-            ssl_certificate_key {own}; http2 on; {more}
+            http {{ access_log off; client_body_temp_path b; http2 on; {more}
             server {{ listen 127.0.0.1:{port} ssl; server_name on.test; ssl_early_data on;
+            ssl_certificate {own}; ssl_certificate_key {own};
             location / {{ return 200 \"early [$ssl_early_data]\"; }}
             location /not {{ if ($ssl_early_data) {{ return 425; }} return 200 late; }} }}
             server {{ listen 127.0.0.1:{port} ssl; server_name off.test; }} }}"
@@ -1308,6 +1352,7 @@ fn requests_ahead_of_the_handshake() {
         }
     }
     let first = || ask("on.test", &one, 0, b"http/1.1", None).2.unwrap();
+    let other = b"GET / HTTP/1.1\r\nHost: off.test\r\n\r\n";
     let request = get("/not");
     let session = first();
     let ahead =
@@ -1317,6 +1362,10 @@ fn requests_ahead_of_the_handshake() {
     let (count, answer, session) = ask("off.test", &one, one.len(), b"http/1.1", None);
     assert!(count == 0 && answer.ends_with("early []"), "{answer}");
     assert_eq!(session.unwrap().early(), 0);
+
+    let session = first();
+    let (count, answer, _) = ask("on.test", other, other.len(), b"http/1.1", Some(&session));
+    assert!(count > 0 && answer.starts_with("HTTP/1.1 425"), "{answer}");
 
     let session = first();
     write("large_client_header_buffers 4 4k;");

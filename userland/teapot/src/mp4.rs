@@ -4,7 +4,8 @@
 //! A file is a row of boxes, each with its size and its name, and some have others in them. `moov`
 //! says of each track how long each sample lasts (`stts`), which ones a player can begin with
 //! (`stss`), how much later each is shown than it is read (`ctts`), how large it is (`stsz`), how
-//! many are in each chunk (`stsc`), and where the chunks are (`stco` or `co64`).
+//! many are in each chunk (`stsc`), and where the chunks are (`stco` or `co64`). `elst` says what of
+//! it is shown when, so that a sound can begin later than the pictures.
 use crate::reply::read;
 use std::{fs::File, io};
 
@@ -30,6 +31,10 @@ pub struct Film<'a> {
     pub name: &'a str,
     pub most: usize,
 }
+/// How many boxes a film can have in front of its index and its data, and how large the one is that
+/// says of what kind it is. A client waits for each of them, and so do all others of its worker.
+const MOST: usize = 1000;
+const LARGEST: usize = 1024;
 type Name = [u8; 4];
 type Boxes<'b> = [(Name, &'b [u8])];
 
@@ -90,31 +95,47 @@ impl Film<'_> {
         })?;
         Ok(out)
     }
-    /// A box of the file that is kept in memory.
-    fn load(&self, kind: &str, at: u64, size: u64) -> Result<Vec<u8>, String> {
-        if size > self.most as u64 {
+    /// Take a box of the file that is kept in memory, and that is there once.
+    fn load(
+        &self,
+        own: &mut Option<Vec<u8>>,
+        kind: &str,
+        (at, size): (u64, u64),
+        most: usize,
+    ) -> Result<(), String> {
+        if own.is_some() {
+            return Err(format!("duplicate mp4 {kind} atom in \"{}\"", self.name));
+        }
+        if size > most as u64 {
             let text = format!("{kind} atom is too large:{size}");
             return Err(self.fault(&match kind {
                 "moov" => format!("{text}, you may want to increase mp4_max_buffer_size"),
                 _ => text,
             }));
         }
-        self.bytes(at, size)
+        *own = Some(self.bytes(at, size)?);
+        Ok(())
     }
 
     /// Cut the film. None stands for the file as it is, whose `moov` is in front already.
     pub fn cut(&self, wish: &Wish) -> Result<Option<Part>, String> {
         let (mut at, mut ftyp, mut moov, mut has_data) = (0, None, None, false);
+        let mut count = 0;
         while at < self.size && !(moov.is_some() && has_data) {
+            count += 1;
+            if count > MOST {
+                return Err(self.fault(&format!("has no index within its first {MOST} atoms")));
+            }
             let left = self.size - at;
             let bytes = self.bytes(at, left.min(16))?;
             let (head, kind, size) = self.head(&bytes, left)?;
+            let place = (at + head, size - head);
             match &kind {
-                b"ftyp" => ftyp = Some(self.load("ftyp", at + head, size - head)?),
+                b"ftyp" => self.load(&mut ftyp, "ftyp", place, LARGEST)?,
                 b"moov" if !has_data && wish.start == 0 && wish.length.is_none() => {
                     return Ok(None)
                 }
-                b"moov" => moov = Some(self.load("moov", at + head, size - head)?),
+                b"moov" => self.load(&mut moov, "moov", place, self.most)?,
                 b"mdat" => has_data = true,
                 _ => (),
             }
@@ -200,16 +221,14 @@ impl Film<'_> {
     /// The part of a track, or nothing for one that is over by then.
     fn track(&self, trak: &[u8], scale: u64, wish: &Wish) -> Result<Option<Track>, String> {
         let own = self.boxes(trak)?;
-        let mut front = Vec::new();
-        let mut shown = 0;
+        let mut head = None;
         if let Some((_, body)) = find(&own, &[b"tkhd"]) {
             let mut clock = Clock::of(body, 20).ok_or_else(|| self.fault("tkhd atom too small"))?;
             clock.scale = scale;
             if wish.start > 0 && clock.duration <= clock.ticks(wish.start) {
                 return Ok(None);
             }
-            shown = clock.part(wish);
-            put(&mut front, b"tkhd", &[&clock.put(body, wish, 0)]);
+            head = Some((body, clock));
         }
         let mdia = self.boxes(self.inside(&own, b"mdia")?)?;
         let mdhd = self.inside(&mdia, b"mdhd")?;
@@ -218,9 +237,41 @@ impl Film<'_> {
         let minf = self.boxes(self.inside(&mdia, b"minf")?)?;
         let stbl = self.boxes(self.inside(&minf, b"stbl")?)?;
 
-        // Which samples.
+        // Which samples. Those with a list of what is shown when go by that.
         let durations = self.rows::<2>(self.inside(&stbl, b"stts")?, "stts")?;
-        let start = clock.ticks(wish.start);
+        let shifts = match find(&stbl, &[b"ctts"]) {
+            Some((_, body)) => Some((body[0], self.rows::<2>(body, "ctts")?)),
+            None => None,
+        };
+        let scales = [scale, clock.scale];
+        let mut edits = self.edits(&own).filter(|_| scale > 0);
+        if let Some(edits) = &mut edits {
+            let end = time(&durations, u64::MAX);
+            *edits = shown(edits, wish, scales, end);
+        }
+        let (mut start, mut end) = (clock.ticks(wish.start), None);
+        if let Some(edits) = &edits {
+            let parts = edits.iter().filter_map(|edit| {
+                let from = edit.begin?;
+                Some((from, from.saturating_add(edit.ticks(edit.length, scales))))
+            });
+            let Some((from, to)) = parts.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else {
+                return Ok(Some(Track::default()));
+            };
+            // Each sample is shown so much later than it is read, or earlier.
+            let shifts = shifts.iter().flat_map(|(_, shifts)| shifts);
+            let shifts = shifts.map(|shift| i64::from(shift[1] as i32));
+            let (least, most) = shifts.fold((0, 0), |(a, b), own| (own.min(a), own.max(b)));
+            // From the start, all of it is there, since what is shown first can need those ahead.
+            start = match wish.start {
+                0 => 0,
+                _ => from.saturating_sub(most as u64),
+            };
+            if wish.length.is_some() {
+                let (last, more) = place(&durations, to.saturating_add(least.unsigned_abs()));
+                end = Some(last + u64::from(more > 0));
+            }
+        }
         let (mut first, late) = place(&durations, start);
         if late > 0 && first == total(&durations) {
             let name = self.name;
@@ -238,13 +289,24 @@ impl Film<'_> {
             }
         }
         let rest = slice(&durations, first, u64::MAX);
-        let count = match wish.length {
-            Some(length) => place(&rest, clock.ticks(length).saturating_add(lead)).0,
-            None => total(&rest),
+        let count = match (end, wish.length) {
+            (Some(end), _) => end.saturating_sub(first).min(total(&rest)),
+            (None, Some(length)) => place(&rest, clock.ticks(length).saturating_add(lead)).0,
+            (None, None) => total(&rest),
         };
         let sizes = self.sizes(self.inside(&stbl, b"stsz")?)?;
-        let last = first + count.min(sizes.count().saturating_sub(first));
-        let count = last.saturating_sub(first);
+        let out = |what: &str| {
+            let name = self.name;
+            Err(format!("{what} time is out mp4 stsz samples in \"{name}\""))
+        };
+        if first > sizes.count() || first == sizes.count() && count > 0 {
+            return out("start");
+        }
+        if wish.length.is_some() && first + count > sizes.count() {
+            return out("end");
+        }
+        let count = count.min(sizes.count() - first);
+        let last = first + count;
 
         // Where they are.
         let (kind, body) = find(&stbl, &[b"stco", b"co64"]).ok_or_else(|| self.missing("stco"))?;
@@ -315,10 +377,9 @@ impl Film<'_> {
             let keys: Vec<_> = keys.map(|key| [(key - first) as u32]).collect();
             put_rows(&mut table, b"stss", 0, &keys);
         }
-        if let Some((_, body)) = find(&stbl, &[b"ctts"]) {
-            let shifts = self.rows::<2>(body, "ctts")?;
+        if let Some((version, shifts)) = shifts {
             // In version 1, a sample can be shown earlier too.
-            put_rows(&mut table, b"ctts", body[0], &slice(&shifts, first, count));
+            put_rows(&mut table, b"ctts", version, &slice(&shifts, first, count));
         }
         put_rows(&mut table, b"stsc", 0, &layout);
         sizes.put(&mut table, first, last);
@@ -331,19 +392,43 @@ impl Film<'_> {
                 put(&mut data, &kind, &[body]);
             }
         }
-        if lead > 0 {
-            // The version, the only entry with its two times, and the usual speed.
-            let list = [
-                &[1, 0, 0, 0, 0, 0, 0, 1][..],
-                &shown.to_be_bytes(),
-                &lead.to_be_bytes(),
-            ];
+        let base = time(&durations, first);
+        let mdhd = match &edits {
+            Some(_) => clock.set(mdhd, time(&durations, last) - base),
+            None => clock.put(mdhd, wish, lead),
+        };
+        let mut front = Vec::new();
+        let mut length = 0;
+        if let Some((body, clock)) = head {
+            length = match &edits {
+                Some(edits) => edits
+                    .iter()
+                    .fold(0, |all, edit| edit.length.saturating_add(all)),
+                None => clock.part(wish),
+            };
+            put(&mut front, b"tkhd", &[&clock.set(body, length)]);
+        }
+        let edits = match edits {
+            Some(mut edits) => {
+                for begin in edits.iter_mut().filter_map(|edit| edit.begin.as_mut()) {
+                    *begin = begin.saturating_sub(base);
+                }
+                edits
+            }
+            None if lead > 0 => vec![Edit {
+                length,
+                begin: Some(lead),
+                rate: Edit::USUAL,
+            }],
+            None => Vec::new(),
+        };
+        if !edits.is_empty() {
             let mut own = Vec::new();
-            put(&mut own, b"elst", &[&list.concat(), &[0, 1, 0, 0]]);
+            put(&mut own, b"elst", &[&Edit::list(&edits)]);
             put(&mut front, b"edts", &[&own]);
         }
         let mut media = Vec::new();
-        put(&mut media, b"mdhd", &[&clock.put(mdhd, wish, lead)]);
+        put(&mut media, b"mdhd", &[&mdhd]);
         if let Some((_, body)) = find(&mdia, &[b"hdlr"]) {
             put(&mut media, b"hdlr", &[body]);
         }
@@ -356,6 +441,29 @@ impl Film<'_> {
         Ok(Some(track))
     }
 
+    /// The list of what of a track is shown when. One that is damaged counts as none.
+    fn edits(&self, track: &Boxes) -> Option<Vec<Edit>> {
+        let own = self.boxes(find(track, &[b"edts"])?.1).ok()?;
+        let list = find(&own, &[b"elst"])?.1;
+        let is_wide = *list.first()? == 1;
+        let size = if is_wide { 20 } else { 12 };
+        let count = usize::try_from(word(list, 4)?).ok()?;
+        let rows = list.get(8..)?.get(..count.checked_mul(size)?)?;
+        let row = |row: &[u8]| {
+            let (length, begin) = match is_wide {
+                true => (long(row, 0)?, long(row, 8)? as i64),
+                false => (word(row, 0)?, i64::from(word(row, 4)? as i32)),
+            };
+            Some(Edit {
+                length,
+                begin: u64::try_from(begin).ok(),
+                // None goes backwards.
+                rate: i32::try_from(word(row, size - 4)?).ok()?.unsigned_abs(),
+            })
+        };
+        let edits: Option<Vec<_>> = rows.chunks_exact(size).map(row).collect();
+        edits.filter(|edits| !edits.is_empty())
+    }
     /// What is in a box that has to be there.
     fn inside<'b>(&self, boxes: &Boxes<'b>, name: &Name) -> Result<&'b [u8], String> {
         let own = find(boxes, &[name]).map(|own| own.1);
@@ -468,15 +576,80 @@ impl Clock {
     }
     /// The box with what is left, and with some more in front.
     fn put(&self, body: &[u8], wish: &Wish, lead: u64) -> Vec<u8> {
+        self.set(body, self.part(wish).saturating_add(lead))
+    }
+    /// The box with this duration.
+    fn set(&self, body: &[u8], duration: u64) -> Vec<u8> {
         let mut out = body.to_vec();
         let (at, size) = self.place;
-        let left = self.part(wish).saturating_add(lead).to_be_bytes();
-        out[at..at + size].copy_from_slice(&left[8 - size..]);
+        out[at..at + size].copy_from_slice(&duration.to_be_bytes()[8 - size..]);
         out
     }
 }
 
-/// A track that is cut.
+/// What a track shows for some time (section 8.6.6).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Edit {
+    /// How long, in ticks of the film.
+    length: u64,
+    /// From where on, in ticks of the track, or nothing at all.
+    begin: Option<u64>,
+    /// How fast, in parts of 65536. With 0, the same picture stays.
+    rate: u32,
+}
+impl Edit {
+    const USUAL: u32 = 1 << 16;
+    /// How far the track goes in this time, by how many ticks the film and the track have.
+    fn ticks(&self, time: u64, [film, track]: [u64; 2]) -> u64 {
+        let ticks = u128::from(time) * u128::from(track) * u128::from(self.rate);
+        (ticks / u128::from(film) >> 16)
+            .try_into()
+            .unwrap_or(u64::MAX)
+    }
+    fn list(edits: &[Self]) -> Vec<u8> {
+        let mut out = vec![1, 0, 0, 0];
+        out.extend((edits.len() as u32).to_be_bytes());
+        for edit in edits {
+            out.extend(edit.length.to_be_bytes());
+            out.extend(edit.begin.unwrap_or(u64::MAX).to_be_bytes());
+            out.extend(edit.rate.to_be_bytes());
+        }
+        out
+    }
+}
+/// What is left of a list for the time that a client asks for, in a track with so many ticks.
+fn shown(edits: &[Edit], wish: &Wish, scales: [u64; 2], end: u64) -> Vec<Edit> {
+    let ticks = |time: u64| time.saturating_mul(scales[0]) / 1000;
+    let from = ticks(wish.start);
+    let to = wish.length.map(|length| from.saturating_add(ticks(length)));
+    let (mut at, mut out) = (0u64, Vec::new());
+    for (number, edit) in edits.iter().enumerate() {
+        let mut edit = *edit;
+        // The last one can go on to the end without a word of how long that is.
+        if let (0, Some(begin)) = (edit.length, edit.begin) {
+            if number + 1 == edits.len() {
+                let [film, track] = scales.map(u128::from);
+                let left = u128::from(end.saturating_sub(begin)) * film / track;
+                edit.length = left.try_into().unwrap_or(u64::MAX);
+            }
+        }
+        let next = at.saturating_add(edit.length);
+        let (first, last) = (at.max(from), next.min(to.unwrap_or(u64::MAX)));
+        if first < last {
+            let skipped = edit.ticks(first - at, scales);
+            out.push(Edit {
+                length: last - first,
+                begin: edit.begin.map(|begin| begin.saturating_add(skipped)),
+                ..edit
+            });
+        }
+        at = next;
+    }
+    out
+}
+
+/// A track that is cut. One without chunks has nothing to show.
+#[derive(Default)]
 struct Track {
     /// What each of its boxes begins with, from the outer one to the inner one.
     front: Vec<(Name, Vec<u8>)>,
@@ -569,9 +742,10 @@ fn slice(runs: &[[u32; 2]], mut from: u64, mut count: u64) -> Vec<[u32; 2]> {
     out
 }
 
-#[test]
-fn sounds_of_one_size() {
-    // 9 samples with 2 bytes each in 3 chunks, and 10 samples in a second.
+/// A film with nothing but what a track needs, whose samples last 100 ticks of 1000, and are in three
+/// chunks in front of the index, as FRONT is.
+#[cfg(test)]
+fn example(front: &[u8], sizes: &[u32], edits: &[Edit]) -> Vec<u8> {
     let words = |list: &[u32]| {
         list.iter()
             .flat_map(|word| word.to_be_bytes())
@@ -580,19 +754,33 @@ fn sounds_of_one_size() {
     let (mut stbl, mut minf, mut mdia, mut trak) = Default::default();
     put_rows(&mut stbl, b"stts", 0, &[[9, 100]]);
     put_rows(&mut stbl, b"stsc", 0, &[[1, 3, 1]]);
-    put(&mut stbl, b"stsz", &[&words(&[0, 2, 9])]);
-    put_rows(&mut stbl, b"stco", 0, &[[8], [15], [21]]);
+    put(&mut stbl, b"stsz", &[&words(sizes)]);
+    let places = [8, 15, 21].map(|place| [front.len() as u32 + place]);
+    put_rows(&mut stbl, b"stco", 0, &places);
     put(&mut minf, b"stbl", &[&stbl]);
     put(&mut mdia, b"mdhd", &[&words(&[0, 0, 0, 1000, 900, 0])]);
     put(&mut mdia, b"minf", &[&minf]);
+    if !edits.is_empty() {
+        let mut own = Vec::new();
+        put(&mut own, b"elst", &[&Edit::list(edits)]);
+        put(&mut trak, b"edts", &[&own]);
+    }
     put(&mut trak, b"mdia", &[&mdia]);
-    let (mut moov, mut bytes) = (Vec::new(), Vec::new());
+    let (mut moov, mut bytes) = (Vec::new(), front.to_vec());
+    put(&mut moov, b"mvhd", &[&words(&[0, 0, 0, 500, 700, 0])]);
     put(&mut moov, b"trak", &[&trak]);
     put(&mut bytes, b"mdat", &[b"aabbcc-ddeeffgghhii"]);
     put(&mut bytes, b"moov", &[&moov]);
-
-    let path = std::env::temp_dir().join(format!("teapot-film-{}", std::process::id()));
-    std::fs::write(&path, &bytes).unwrap();
+    bytes
+}
+/// What of a film a player finds at each place that the table names, and the list of what it shows.
+#[cfg(test)]
+fn cut(bytes: &[u8], start: u64, length: Option<u64>) -> Result<(String, Vec<u8>), String> {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let number = COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let name = format!("teapot-film-{}-{number}", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    std::fs::write(&path, bytes).unwrap();
     let file = File::open(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
     let film = Film {
@@ -602,27 +790,88 @@ fn sounds_of_one_size() {
         name: "film",
         most: 1000,
     };
-    let cut = |start, length| {
-        let part = film.cut(&Wish {
-            start,
-            length,
-            from_key: false,
-        });
-        let part = part.unwrap().unwrap();
-        // What a player finds at each place that the table names.
-        let out = [&part.head, &bytes[part.from as usize..part.to as usize]].concat();
-        let table = part
-            .head
-            .windows(4)
-            .position(|name| name == b"stco")
-            .unwrap()
-            + 4;
-        let count = word(&out, table + 4).unwrap() as usize;
-        let place = |number| word(&out, table + 8 + 4 * number).unwrap() as usize;
-        let found = (0..count).map(|number| out[place(number)..][..2].to_vec());
-        String::from_utf8(found.collect::<Vec<_>>().join(&b' ')).unwrap()
+    let wish = Wish {
+        start,
+        length,
+        from_key: false,
     };
-    assert_eq!(cut(0, None), "aa dd gg");
-    assert_eq!(cut(100, None), "bb dd gg");
-    assert_eq!(cut(500, Some(200)), "ff gg");
+    let part = film.cut(&wish)?.unwrap();
+    let out = [&part.head, &bytes[part.from as usize..part.to as usize]].concat();
+    let table = |name: &Name| {
+        let place = part.head.windows(4).position(|own| own == name)?;
+        let size = word(&part.head, place - 4).unwrap() as usize;
+        Some(&part.head[place + 4..place - 4 + size])
+    };
+    let places = table(b"stco").unwrap()[8..].chunks_exact(4);
+    let found = places.map(|place| out[word(place, 0).unwrap() as usize..][..2].to_vec());
+    let found = String::from_utf8(found.collect::<Vec<_>>().join(&b' ')).unwrap();
+    Ok((found, table(b"elst").unwrap_or_default().to_vec()))
+}
+#[test]
+fn sounds_of_one_size() {
+    // 9 samples with 2 bytes each in 3 chunks, and 10 samples in a second.
+    let film = example(b"", &[0, 2, 9], &[]);
+    let cut = |start, length| cut(&film, start, length).unwrap();
+    assert_eq!(cut(0, None), ("aa dd gg".into(), Vec::new()));
+    assert_eq!(cut(100, None).0, "bb dd gg");
+    assert_eq!(cut(500, Some(200)).0, "ff gg");
+}
+/// A track that begins later than others still does so, by as much as is left of that time.
+#[test]
+fn what_is_shown_when() {
+    let edit = |length, begin| Edit {
+        length,
+        begin,
+        rate: Edit::USUAL,
+    };
+    // Half a second with nothing, and then all but the first sample. The film has 500 ticks.
+    let film = example(b"", &[0, 2, 9], &[edit(250, None), edit(400, Some(100))]);
+    let cut = |start, length| cut(&film, start, length).unwrap();
+    for (start, length, places, edits) in [
+        (0, None, "aa dd gg", &[(250, None), (400, Some(100))][..]),
+        (200, None, "bb dd gg", &[(150, None), (400, Some(0))]),
+        // 0.1 s behind the second sample is the third.
+        (600, None, "cc dd gg", &[(350, Some(0))]),
+        (650, Some(100), "cc dd", &[(50, Some(50))]),
+        (300, Some(300), "bb", &[(100, None), (50, Some(0))]),
+    ] {
+        let edits: Vec<_> = edits.iter().map(|own| edit(own.0, own.1)).collect();
+        let want = (places.to_owned(), Edit::list(&edits));
+        assert_eq!(cut(start, length), want, "{start}");
+    }
+    // The last one goes on to the end, and a picture stays while the time goes on.
+    let still = Edit {
+        rate: 0,
+        ..edit(100, Some(300))
+    };
+    let wish = Wish {
+        start: 100,
+        length: None,
+        from_key: false,
+    };
+    let left = shown(&[still, edit(0, Some(300))], &wish, [500, 1000], 900);
+    assert_eq!(
+        left,
+        [
+            Edit {
+                length: 50,
+                ..still
+            },
+            edit(300, Some(300))
+        ]
+    );
+}
+#[test]
+fn films_that_are_damaged() {
+    let wrong = |film: &[u8], start, length| cut(film, start, length).unwrap_err();
+    let short = example(b"", &[0, 0, 3, 2, 2, 2], &[]);
+    let text = "time is out mp4 stsz samples in \"film\"";
+    assert_eq!(wrong(&short, 500, None), format!("start {text}"));
+    assert_eq!(wrong(&short, 200, Some(400)), format!("end {text}"));
+    assert_eq!(cut(&short, 200, None).unwrap().0, "cc");
+    let free = |count| example(&b"\0\0\0\x08free".repeat(count), &[0, 2, 9], &[]);
+    assert_eq!(cut(&free(MOST - 2), 0, None).unwrap().0, "aa dd gg");
+    assert!(wrong(&free(MOST - 1), 0, None).contains("within its first 1000 atoms"));
+    let two = example(b"\0\0\0\x08ftyp\0\0\0\x08ftyp", &[0, 2, 9], &[]);
+    assert!(wrong(&two, 0, None).starts_with("duplicate mp4 ftyp atom"));
 }
