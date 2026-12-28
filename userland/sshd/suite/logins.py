@@ -466,6 +466,37 @@ def own_server(lab):
 
 
 @scene
+def files(lab):
+    """Who gets files over SFTP: the shell of the account decides, but not about internal-sftp."""
+    def ask(user):
+        words = ["sftp", "-q", "-b", "-", "-F", "none", "-P", PORT, "-o", "IdentitiesOnly=yes", "-i", KEYS / "one",
+                 "-o", f"UserKnownHostsFile={HOME}/known", f"{user}@127.0.0.1"]
+        done = subprocess.run([str(word) for word in words], input=b"pwd\n", capture_output=True, timeout=40)
+        print("$ sftp", user)
+        for line in (done.stdout + done.stderr).decode(errors="replace").splitlines():
+            print("  ", clean(line))
+        print("  =", done.returncode)
+
+    server = "/usr/lib/openssh/sftp-server"
+    lab.lets("root", (KEYS / "one.pub").read_text())
+    try:
+        for rule in (server, "internal-sftp"):
+            lab.serve(f"Subsystem sftp {rule}", "PermitRootLogin yes")
+            for shell in ("/bin/bash", "/usr/sbin/nologin"):
+                sh("usermod", "-s", shell, "una")
+                print("  shell", shell)
+                ask("una")
+            ask("root")
+        # Nothing in this directory can run, and every part of the way there is root's.
+        Path("/srv/files").mkdir(exist_ok=True)
+        lab.serve(f"Subsystem sftp {server}", last=["Match User una", "ChrootDirectory /srv/files", "ForceCommand internal-sftp"])
+        ask("una")
+        lab.run("una", keys=["one"])
+    finally:
+        sh("usermod", "-s", "/bin/bash", "una")
+
+
+@scene
 def times(lab):
     """How long a refusal takes, which must not say whether there is such an account."""
     lab.serve()

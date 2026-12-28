@@ -875,8 +875,8 @@ fn subsystem(words: &Words) -> Result<Values, Fault> {
     values.insert(1, rest);
     Ok(values)
 }
-/// Whether a command is the SFTP server that is built in, which stands for the usual ones too.
-pub fn own_sftp(command: &[u8]) -> bool {
+/// Whether a command is the SFTP server that is built in, or a program with the usual name, which takes the same options.
+pub fn serves_sftp(command: &[u8]) -> bool {
     let words = bu_ssh::config::words(command).unwrap_or_default();
     let name = words
         .first()
@@ -885,7 +885,7 @@ pub fn own_sftp(command: &[u8]) -> bool {
 }
 /// Any other command goes to a shell.
 fn sftp(values: &[Vec<u8>]) -> Verdict {
-    match own_sftp(&values[1]) {
+    match serves_sftp(&values[1]) {
         true => sftp_options(&bu_ssh::config::words(&values[1]).unwrap_or_default()[1..]),
         false => Verdict::Done,
     }

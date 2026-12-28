@@ -72,7 +72,7 @@ pub fn enter(
         shown(settings.word("user")),
         shown(settings.word("hostname"))
     );
-    if log::shows(Level::Error) {
+    if log::shows(Level::Info) {
         login.on_banner(|text| log::raw(banner(text).as_bytes()));
     }
     let lost = |error: Error| lost(peer, &error);
@@ -304,7 +304,9 @@ impl Entrance<'_> {
             }
             // The certificate comes ahead of its key.
             let own = certificates.iter().cloned();
-            let beside = certified(&file::beside(&path, "-cert.pub"));
+            // CertificateFile takes the place of the file beside the key, also with none.
+            let beside = file::beside(&path, "-cert.pub");
+            let beside = certified(&beside).filter(|_| settings.all("certificatefile").is_empty());
             let own = own.chain(beside).filter(|one| {
                 let key = Certificate::read(one).map(|one| one.key);
                 public.is_none() || key.ok() == public

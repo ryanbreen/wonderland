@@ -38,13 +38,19 @@ fn planned(argv: impl IntoIterator<Item = impl Into<OsString>>) -> Option<Box<Pl
         _ => None,
     }
 }
+/// A new folder. Its mode is said, because a test that listens on a path changes the umask of all
+/// the tests for a moment.
+pub fn folder(name: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let own = std::env::temp_dir().join(format!("{name}{}", std::process::id()));
+    fs::create_dir_all(&own).unwrap();
+    fs::set_permissions(&own, fs::Permissions::from_mode(0o700)).unwrap();
+    own
+}
 struct Home(PathBuf);
 impl Home {
     fn new(name: &str) -> Self {
-        let own = format!("ssh-trust-{}-{name}", std::process::id());
-        let dir = std::env::temp_dir().join(own);
-        fs::create_dir_all(&dir).unwrap();
-        Self(dir)
+        Self(folder(&format!("ssh-trust-{name}-")))
     }
     /// A user who wants to reach the host `web` on port 2222, and cannot be asked.
     fn plan(&self, options: &[&str]) -> Box<Plan> {

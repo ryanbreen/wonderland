@@ -132,10 +132,25 @@ impl Visit<'_> {
     fn subsystem(&self, name: &[u8]) -> Option<Vec<u8>> {
         let lines = self.config.every("subsystem", Some(&self.to));
         if lines.is_empty() && name == b"sftp" {
-            return Some(crate::keywords::INTERNAL_SFTP.to_vec());
+            return Some(b"sftp-server".to_vec());
         }
         let own = lines.into_iter().find(|values| values[0] == name);
         own.map(|values| values[1].clone())
+    }
+    /// The command for an sftp-server that is not internal-sftp. This program stands in for one
+    /// that is not there. The shell of the account runs either, so that an account without a shell
+    /// gets no files.
+    fn sftp_program(&self, command: Vec<u8>) -> Vec<u8> {
+        let words = bu_ssh::config::words(&command).unwrap_or_default();
+        let Some((name, options)) = words.split_first() else {
+            return command;
+        };
+        if name.contains(&b'/') && Path::new(OsStr::from_bytes(name)).exists() {
+            return command;
+        }
+        let own = [self.own.as_os_str().as_bytes(), b"--sftp-server"];
+        let words = own.into_iter().chain(options.iter().map(Vec::as_slice));
+        words.map(visit::quoted).collect::<Vec<_>>().join(&b' ')
     }
     /// The variables that the key and ~/.ssh/environment set, as far as PermitUserEnvironment
     /// lets them. The process is the user's by now, and in the directory of ChrootDirectory.
@@ -269,7 +284,7 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
             let command = visit.subsystem(&name);
             sftp =
                 command.ok_or_else(|| format!("no subsystem {}", bu_ssh::config::shown(&name)))?;
-            match crate::keywords::own_sftp(&sftp) {
+            match crate::keywords::serves_sftp(&sftp) {
                 true => Program::Sftp(sftp),
                 false => Program::Command(sftp),
             }
@@ -280,7 +295,12 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     let rc = !subsystem && rule.is_none() && visit.says_yes("permituserrc") && visit.grant.rc;
     let rule = rule.or(visit.grant.command.as_deref());
     forced |= rule.is_some();
-    let (program, original) = visit::program(rule, asked);
+    let (program, original) = match visit::program(rule, asked) {
+        (Program::Sftp(command), original) if !visit::is_internal(&command) => {
+            (Program::Command(visit.sftp_program(command)), original)
+        }
+        other => other,
+    };
     let (mut more, mut last) = (Vec::new(), Vec::new());
     if let Some(original) = original {
         last.push([b"SSH_ORIGINAL_COMMAND=", &original[..]].concat());
@@ -430,6 +450,8 @@ struct Plan<'a> {
     display: Option<&'a Display>,
     /// It is the SFTP server that is this program too.
     own: bool,
+    /// Nothing runs, because only SFTP is allowed.
+    closed: bool,
     confinement: Option<PathBuf>,
     /// The program becomes the account by itself, because it is not in the directory.
     later: bool,
@@ -454,11 +476,7 @@ impl<'a> Plan<'a> {
                 let words = vec![name.to_vec(), b"-c".to_vec(), command];
                 (shell.to_vec(), words, "exec request")
             }
-            Program::SftpOnly => {
-                let command = b"echo 'This service allows sftp connections only.'; exit 1";
-                let words = vec![b"sh".to_vec(), b"-c".to_vec(), command.to_vec()];
-                (b"/bin/sh".to_vec(), words, "exec request")
-            }
+            Program::SftpOnly => (Vec::new(), Vec::new(), "exec request"),
             Program::Sftp(command) => {
                 let confinement = confinement.or_else(|| visit.jail().map(|_| "/".into()));
                 let mut words = match &confinement {
@@ -482,6 +500,7 @@ impl<'a> Plan<'a> {
                     rc: false,
                     display: None,
                     own: true,
+                    closed: false,
                     confinement,
                     later,
                 });
@@ -490,12 +509,13 @@ impl<'a> Plan<'a> {
         Ok(Self {
             visit,
             greets: what == "shell started",
-            path,
             words,
             what,
             rc: false,
             display: None,
             own: false,
+            closed: path.is_empty(),
+            path,
             confinement,
             later: false,
         })
@@ -511,6 +531,12 @@ impl<'a> Plan<'a> {
         match self.prepare(ends, terminal, others) {
             Ok(()) => {}
             Err(why) => return why,
+        }
+        if self.closed {
+            // The directory of ChrootDirectory has no shell that could say it.
+            let line = b"This service allows sftp connections only.\n";
+            let _ = io::stdout().lock().write_all(line);
+            exit(1);
         }
         let user = match self.own {
             true => Vec::new(),

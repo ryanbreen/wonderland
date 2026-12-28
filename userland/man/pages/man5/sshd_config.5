@@ -370,13 +370,14 @@ The bits that the file of a forwarded Unix socket does not have (default 0177).
 Whether a Unix socket takes the place of an old one (default no).
 .TP
 .B Subsystem NAME COMMAND *
-A program for a subsystem, which the account's shell runs. When COMMAND is
-internal\-sftp or a program whose name is sftp\-server, the server's own SFTP
-server runs in its place, with the options that COMMAND has: sftp\-server(8) explains
-them. For example, internal\-sftp \-R lets clients read only. Quotes keep a path with spaces together, and then
+A program for a subsystem, which the account's shell runs. An account whose shell is nologin(8) gets
+no files that way. When COMMAND is internal\-sftp, the server's own SFTP server runs without a shell, also for such an account,
+with the options that COMMAND has: sftp\-server(8) explains
+them. For example, internal\-sftp \-R lets clients read only. The same server stands in, below the shell, for a program with
+the name sftp\-server that is not there. Quotes keep a path with spaces together, and then
 the arguments stand after the quoted path. What the program writes to its standard error
 goes nowhere. Subsystem lines in a Match block take
-the place of all others. With no Subsystem line, sshd offers sftp, which OpenSSH
+the place of all others. With no Subsystem line, sshd offers sftp as if the line named a program sftp\-server, which OpenSSH
 does not.
 .TP
 .B SyslogFacility FACILITY

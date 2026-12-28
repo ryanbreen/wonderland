@@ -54,7 +54,7 @@ scp -A -R web.example.com:site.tar una@backup.example.com:sites/
 ## Usage
 
 ```
-scp [-346ABCOpqRrsTv] [-c CIPHER] [-D COMMAND] [-F FILE] [-i FILE]
+scp [-346ABCOpqRrsTv] [-c CIPHER] [-D PROGRAM] [-F FILE] [-i FILE]
 [-J HOST] [-l LIMIT] [-o OPTION] [-P PORT] [-S PROGRAM]
 [-X NAME=VALUE] SOURCE... TARGET
 ```
@@ -141,8 +141,8 @@ A copy writes over a file of the same name, and keeps the file's own rights then
 - **`-S PROGRAM`**\
   Run PROGRAM in place of ssh, with the same options.
 
-- **`-D COMMAND`**\
-  Talk to a server that COMMAND starts on this computer, such as [sftp-server(8)](sftp-server.md), whatever HOST says.
+- **`-D PROGRAM`**\
+  Talk to PROGRAM on this computer, such as [sftp-server(8)](sftp-server.md), whatever HOST says. It is the path of a program without arguments, and can have spaces in it. `-D` of [sftp(1)](sftp.md) takes arguments too.
 
 - **`-f`**, **`-t`**, **`-d`**\
   scp starts scp with these at the other end of a copy with `-O`: to send files, to receive them, and to take only a folder as TARGET. They are not for people.
