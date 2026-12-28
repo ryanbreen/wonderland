@@ -6,6 +6,8 @@ Reserve file space or discard data in a range.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in 10 of its [12 test cases](../../userland/fallocate/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 ## Examples
 
 Reserve 1 GiB for a file at once.
@@ -36,6 +38,10 @@ With `-v` or `--verbose`, the command says how many bytes it reserved, cleared, 
 ## Exit status
 
 Success returns 0. Errors return 1.
+
+## Where it works
+
+FreeBSD has posix\_fallocate(2), so `-l` and `-x` work there where the file system can reserve space, as UFS can. The other operations are not supported there, and on macOS only `-x` works, by writing zeros.
 
 ## Related
 
