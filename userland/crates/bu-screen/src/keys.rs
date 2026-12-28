@@ -275,10 +275,17 @@ impl Decoder {
         self.quiet_at(Instant::now())
     }
     fn quiet_at(&self, now: Instant) -> Duration {
-        match self.last.filter(|_| self.interrupts > 0) {
-            Some(last) => PAUSE.saturating_sub(now.duration_since(last)),
-            None => Duration::MAX,
-        }
+        let lull = self.lull_at(now).filter(|_| self.interrupts > 0);
+        lull.unwrap_or(Duration::MAX)
+    }
+    /// While a paste goes on, how long until nothing has come for so long that a Ctrl-C would
+    /// end it. From zero on is the time to say so.
+    pub fn lull(&self) -> Option<Duration> {
+        self.lull_at(Instant::now())
+    }
+    fn lull_at(&self, now: Instant) -> Option<Duration> {
+        let last = self.last.filter(|_| self.in_paste())?;
+        Some(PAUSE.saturating_sub(now.duration_since(last)))
     }
     /// The terminal had nothing for as long as `quiet` said. The paste ends in front of Ctrl-C,
     /// which has done its work and is no key: a command that it gave up could lose the text.
@@ -458,10 +465,18 @@ mod tests {
                 assert_eq!(keys.quiet_at(now), waits);
                 assert_eq!(keys.take(true), None);
             }
-            keys.push_at(b"dd\x1b", now);
+            // The time counts from the last byte, however long the paste goes on. From then on,
+            // and not before, a Ctrl-C is no text.
+            for byte in b"dd\x1b" {
+                now += PAUSE / 3;
+                assert_ne!(keys.lull_at(now), Some(Duration::ZERO));
+                keys.push_at(&[*byte], now);
+                assert_eq!(keys.lull_at(now), Some(PAUSE));
+            }
             assert_eq!(keys.quiet_at(now + PAUSE), Duration::MAX);
             assert_eq!(keys.take(true), None);
             now += PAUSE;
+            assert_eq!(keys.lull_at(now), Some(Duration::ZERO));
             // More than one is as good as one, and none of them is a key.
             keys.push_at(&[INTERRUPT], now);
             now += PAUSE / 2;
@@ -472,6 +487,7 @@ mod tests {
             let text = b"a\n\x03a\n\x03dd\x1b".to_vec();
             assert_eq!(keys.end_paste(), Some(Key::Paste(text)));
             assert_eq!(keys.take(true), None);
+            assert_eq!(keys.lull_at(now + PAUSE), None);
             keys.push_at(&[INTERRUPT], now + PAUSE);
             assert_eq!(keys.take(false), Some(Key::Byte(INTERRUPT)));
             // The same behind a part that was taken already.

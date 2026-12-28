@@ -554,6 +554,7 @@ pub fn run_with_args(
     vi.editor.exit.unwrap_or(0).into()
 }
 
+/// What is said for as long as a Ctrl-C would end a paste.
 const PASTING: &str = "Pasting. Ctrl-C ends it";
 
 /// What Vim asks for after output that covers the text.
@@ -637,11 +638,19 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 vi.say(e);
                 continue;
             }
-            input = console.input(parts, patience - pause, vi.key_patience())?;
+            if !parts.decoder.in_paste() {
+                input = console.input(parts, patience - pause, vi.key_patience())?;
+            }
         }
         match input {
             // Its end can be lost, and then all keys are text of it.
-            Input::Timeout if parts.decoder.in_paste() => vi.say(PASTING),
+            Input::Timeout if parts.decoder.in_paste() => {
+                if parts.decoder.lull().is_some_and(|lull| lull.is_zero()) {
+                    vi.say(PASTING)
+                } else if vi.message == PASTING.as_bytes() {
+                    vi.unsay()
+                }
+            }
             // A report of the mouse or the focus, or a key without a meaning.
             Input::Key(Key::Unknown(_)) => continue,
             // A mapping that could have been longer runs without another key.

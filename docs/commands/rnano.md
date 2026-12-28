@@ -7,7 +7,9 @@ Edit only the files named at startup.
 Compared with **GNU nano 8.4**, the version in Debian 13, in all of its [49 test cases](../../userland/rnano/suite).
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **Limits:** The limits of [nano(1)](nano.md) apply.
+>
+> When a signal or the loss of the terminal ends rnano, unsaved text is lost, as in GNU rnano.
 
 ## Usage
 
@@ -35,12 +37,6 @@ All other options and keys are those of [nano(1)](nano.md), which describes them
 
 - **`-V`**, **`--version`**\
   Print the version.
-
-## Limits
-
-The limits of [nano(1)](nano.md) apply.
-
-When a signal or the loss of the terminal ends rnano, the text of a changed file is kept in NAME.save beside the file, or in NAME.save.1 and so on, where GNU rnano writes nothing. It goes to no other directory than the one that held the file when it was opened or saved, wherever the path leads by then. When that directory was moved, the text is lost, and so is text without a name.
 
 ## Related
 

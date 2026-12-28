@@ -288,8 +288,9 @@ Ctrl-O runs one command. \fBCtrl-G u\fR starts another step of undo, \fBCtrl-G j
 above, in the column where the text started, and after \fBCtrl-G U\fR an arrow to the left or right does not end the
 change, which \fB.\fR then repeats as a whole. Text that the terminal pastes goes in as it is, without
 indentation or mappings, and takes the place of a selection. It shows when all of it is there. If the terminal
-never sends its end, as when a connection drops a part, vi says so after a second. Ctrl-C ends the paste then, if nothing
-comes for another second, because the text itself can have that byte. What came goes in, and the command goes on. Vim shows
+never sends its end, as when a connection drops a part, vi says so when nothing has come for a second, also in place of a : line
+or a search that is typed. Ctrl-C ends the paste then, if nothing comes for another second, because the text itself can have that
+byte. What came goes in, and the command goes on. Vim shows
 such a text, and the keys after it, as they come, also until Ctrl-C.
 .SS Files, declarations, and tags
 .TP

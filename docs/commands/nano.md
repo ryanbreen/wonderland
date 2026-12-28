@@ -230,7 +230,7 @@ nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/n
   The lock file of `-G` for the file NAME.
 
 - **`NAME.save`**\
-  The text of a changed buffer when a signal or the loss of the terminal ends nano, with the mode and the owner of the file NAME where the account may set them. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. The directory is the one that held NAME when it was opened or saved, wherever its path leads by then. When that directory was moved, or refuses the file, it goes to TMPDIR, or `/tmp`. There, and where NAME is a symbolic link or another file by then, only the account that runs nano can read it.
+  The text of a changed buffer when a signal or the loss of the terminal ends nano. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. When the directory refuses the file, it goes to TMPDIR, or `/tmp`. Only the account that runs nano can read it, where GNU nano gives it the mode of NAME. With `-R` nothing is kept, as in [rnano(1)](rnano.md).
 
 ## Saving
 

@@ -322,6 +322,19 @@ fn a_paste_over_lines_goes_where_the_deletion_leaves_the_cursor() {
 }
 
 #[test]
+fn the_note_about_a_paste_shows_at_a_prompt() {
+    for keys in [&b""[..], b"A", b":s/a", b"/a"] {
+        let mut vi = edit(b"text", keys);
+        let before = vi.frame(5, 60).0.pop();
+        vi.say(PASTING);
+        let shown = vi.frame(5, 60).0.pop().unwrap();
+        assert!(shown.starts_with(PASTING.as_bytes()), "{keys:?}");
+        vi.unsay();
+        assert_eq!(vi.frame(5, 60).0.pop(), before);
+    }
+}
+
+#[test]
 fn quit_warning_does_not_authorize_discard_on_edit() {
     let vi = edit(b"keep", b"A changes\x1b:q\r:e another\r");
     assert_eq!(vi.editor.buffer.bytes(), b"keep changes\n");

@@ -148,21 +148,25 @@ impl Console {
 
     /// The next key, or what else comes, for as long as `limit` says. An Escape waits for
     /// `escape`, because it can be the start of the bytes of another key.
-    /// While a paste goes on, a second without its end counts as a timeout.
+    /// While a paste goes on, a second in which nothing comes counts as a timeout, and so does
+    /// what comes after it, because the note about the first is wrong then.
     pub fn input(&self, parts: &mut Parts, limit: Duration, escape: Duration) -> io::Result<Input> {
         const SECOND: Duration = Duration::from_secs(1);
         let start = Instant::now();
         loop {
             let left = limit.saturating_sub(start.elapsed());
-            let input = self.wait(parts, left.min(SECOND), escape)?;
-            if input != Input::Timeout || left <= SECOND || parts.decoder.in_paste() {
+            let lull = parts.decoder.lull();
+            let next = lull.filter(|lull| !lull.is_zero()).unwrap_or(SECOND);
+            let input = self.wait(parts, left.min(next), escape)?;
+            let paused = [lull, parts.decoder.lull()].contains(&Some(Duration::ZERO));
+            if input != Input::Timeout || left <= next || paused {
                 return Ok(input);
             }
         }
     }
 
     fn wait(&self, parts: &mut Parts, limit: Duration, escape: Duration) -> io::Result<Input> {
-        if self.record.is_none() && escape == ESCAPE {
+        if self.record.is_none() && escape == ESCAPE && !parts.decoder.in_paste() {
             return parts.decoder.read_distinct_lf(&mut parts.tty, limit);
         }
         read_input(
@@ -493,7 +497,11 @@ fn read_input(
         let quiet = decoder.quiet();
         match tty.wait(wait.min(quiet))? {
             Event::Key(b) => {
+                let paused = decoder.lull() == Some(Duration::ZERO) || decoder.interrupts() > 0;
                 take_in(decoder, record, b)?;
+                if paused && decoder.interrupts() == 0 {
+                    return Ok(Input::Timeout);
+                }
                 expired = false;
             }
             Event::Timeout if quiet <= wait => {
@@ -505,7 +513,12 @@ fn read_input(
             Event::Timeout => expired = true,
             Event::Resize => return Ok(Input::Resize),
             Event::Suspend => return Ok(Input::Suspend),
-            Event::Signal(n) => return Ok(Input::Signal(n)),
+            Event::Signal(n) => {
+                if decoder.in_paste() {
+                    *decoder = Decoder::whole_csi();
+                }
+                return Ok(Input::Signal(n));
+            }
             Event::Eof => {
                 return Ok(decoder
                     .take_distinct_lf(true)

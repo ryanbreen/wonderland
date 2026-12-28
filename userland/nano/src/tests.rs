@@ -243,117 +243,53 @@ fn every_changed_buffer_is_recovered_when_one_cannot_be() {
     assert_eq!(fs::read(s.0.join("work/d.save")).unwrap(), b"work/d\n");
 }
 #[test]
-fn a_restricted_editor_rescues_only_beside_a_file() {
-    let s = Scratch::new("restricted");
-    let o = Config {
-        restricted: true,
-        ..Config::default()
-    };
-    let kept = s.0.join("kept");
-    fs::create_dir(&kept).unwrap();
-    let rescue = |path: PathBuf| {
+fn a_rescued_text_is_private_and_a_restricted_editor_keeps_none() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let s = Scratch::new("private");
+    let copies = s.0.join("copies");
+    let rescue = |path: &str, restricted| {
         let mut b = Buffer {
-            path,
+            path: s.0.join(path),
             ..Buffer::empty()
         };
-        b.insert(b"text");
-        String::from_utf8(b.recover(&o, &kept)).unwrap()
+        b.insert(b"new");
+        let o = Config {
+            restricted,
+            ..Config::default()
+        };
+        String::from_utf8(b.recover(&o, &copies)).unwrap()
     };
+    let private = |path: &str| {
+        let path = s.0.join(path);
+        let mode = fs::symlink_metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o600, "{path:?}");
+        assert_eq!(fs::read(path).unwrap(), b"new\n");
+    };
+    let set = |mode| fs::set_permissions(s.0.join("work/doc"), fs::Permissions::from_mode(mode));
+    set(0o644).unwrap();
+    assert_eq!(rescue("work/doc", true) + &rescue("missing/doc", true), "");
+    assert_eq!(fs::read_dir(s.0.join("work")).unwrap().count(), 1);
+    assert_eq!(s.copies(), 0);
+    rescue("work/doc", false);
+    private("work/doc.save");
+    // A link in the way is not followed, wherever it leads.
+    symlink("doc", s.0.join("work/doc.save.1")).unwrap();
+    symlink("nothing", s.0.join("work/doc.save.2")).unwrap();
+    assert!(rescue("work/doc", false).ends_with("/work/doc.save.3\n"));
+    private("work/doc.save.3");
+    assert_eq!(fs::read(s.0.join("work/doc")).unwrap(), b"old\n");
+    assert!(!s.0.join("work/nothing").exists());
+    symlink("../work/nothing", copies.join("doc.save")).unwrap();
+    assert!(rescue("missing/doc", false).contains("Error writing"));
+    private("copies/doc.save.1");
+    assert!(!s.0.join("work/nothing").exists());
     // The name goes to the terminal, which must not act on it, and neither on a value.
     assert_eq!(
         view::visible(b"\n\xff\x9b\xc3\xa9"),
         b"^J\xff\xef\xbf\xbd\xc3\xa9"
     );
-    let said = rescue(s.0.join("work/a\x1b[7m\u{9b}b"));
+    let said = rescue("work/a\x1b[7m\u{9b}b", false);
     assert!(said.ends_with("/work/a^[[7m^[b.save\n"), "{said:?}");
-    assert!(s.0.join("work/a\x1b[7m\u{9b}b.save").exists());
-    assert!(rescue(s.0.join("missing/c")).contains("Error writing"));
-    assert_eq!(rescue(PathBuf::new()), "");
-    assert_eq!(fs::read_dir(&kept).unwrap().count(), 0);
-}
-#[test]
-fn a_rescued_text_is_no_more_open_than_its_file() {
-    use std::os::unix::fs::PermissionsExt;
-    let s = Scratch::new("private");
-    let o = Config::default();
-    let mode = |path: &str| {
-        let meta = fs::metadata(s.0.join(path)).unwrap();
-        meta.permissions().mode() & 0o777
-    };
-    let set = |path: &str, mode| {
-        fs::set_permissions(s.0.join(path), fs::Permissions::from_mode(mode)).unwrap()
-    };
-    let rescue = |path: &str| {
-        let mut b = Buffer::open(s.0.join(path), &o).unwrap();
-        b.insert(b"new");
-        b.recover(&o, &s.0.join("copies"))
-    };
-    set("work/doc", 0o644);
-    rescue("work/doc");
-    assert_eq!(mode("work/doc.save"), 0o644);
-    // Nor than the file is by now.
-    let mut b = Buffer::open(s.0.join("work/doc"), &o).unwrap();
-    b.insert(b"new");
-    set("work/doc", 0o600);
-    b.recover(&o, &s.0.join("copies"));
-    assert_eq!(mode("work/doc.save.1"), 0o600);
-    // The folder of the file can be what protects it, and another folder does not.
-    std::os::unix::fs::symlink("work/doc", s.0.join("link")).unwrap();
-    rescue("link");
-    assert_eq!(mode("link.save"), 0o600);
-    if bu_sys::user_ids().1 != 0 {
-        fs::remove_file(s.0.join("work/doc.save")).unwrap();
-        set("work", 0o500);
-        rescue("work/doc");
-        assert_eq!(mode("copies/doc.save"), 0o600);
-        set("work", 0o700);
-    }
-}
-#[test]
-fn a_rescued_text_stays_where_its_file_was_opened() {
-    use std::os::unix::fs::{symlink, PermissionsExt};
-    let s = Scratch::new("moved");
-    let (link, doc) = (s.0.join("link"), s.0.join("work/doc"));
-    fs::set_permissions(&doc, fs::Permissions::from_mode(0o644)).unwrap();
-    fs::set_permissions(s.0.join("work"), fs::Permissions::from_mode(0o700)).unwrap();
-    fs::create_dir(s.0.join("shared")).unwrap();
-    fs::write(s.0.join("shared/doc"), "of others\n").unwrap();
-    let count = |dir: &str| fs::read_dir(s.0.join(dir)).unwrap().count();
-    for restricted in [true, false] {
-        let o = Config {
-            restricted,
-            ..Config::default()
-        };
-        symlink("work", &link).unwrap();
-        let mut b = Buffer::open(link.join("doc"), &o).unwrap();
-        b.insert(b"new ");
-        // The name leads to a directory that everybody can read now.
-        fs::remove_file(&link).unwrap();
-        symlink("shared", &link).unwrap();
-        let said = String::from_utf8(b.recover(&o, &s.0.join("copies"))).unwrap();
-        assert!(said.ends_with("/work/doc.save\n"), "{said:?}");
-        let kept = s.0.join("work/doc.save");
-        assert_eq!(fs::read(&kept).unwrap(), b"new old\n");
-        fs::remove_file(kept).unwrap();
-        // The first one has another name now, too.
-        fs::rename(s.0.join("work"), s.0.join("away")).unwrap();
-        let said = String::from_utf8(b.recover(&o, &s.0.join("copies"))).unwrap();
-        assert!(said.contains(": The directory was moved\n"), "{said:?}");
-        fs::rename(s.0.join("away"), s.0.join("work")).unwrap();
-        assert_eq!((count("shared"), count("work")), (1, 1));
-        assert_eq!(count("copies"), usize::from(!restricted));
-        fs::remove_file(&link).unwrap();
-    }
-    let mode = |path: &str| fs::metadata(s.0.join(path)).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode("copies/doc.save"), 0o600);
-    // Another file has the name of the one that was opened, whose mode says nothing here.
-    let o = Config::default();
-    let mut b = Buffer::open(doc.clone(), &o).unwrap();
-    b.insert(b"new ");
-    fs::remove_file(&doc).unwrap();
-    symlink("../shared/doc", &doc).unwrap();
-    b.recover(&o, &s.0.join("copies"));
-    assert_eq!(mode("work/doc.save"), 0o600);
 }
 #[test]
 fn a_name_below_home_may_have_more_slashes() {
