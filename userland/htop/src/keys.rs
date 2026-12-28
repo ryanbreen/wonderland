@@ -2,9 +2,11 @@
 use crate::{
     app::{App, Bar, End, FILTER_BAR, MAIN_BAR, SEARCH_BAR},
     fields, list,
+    process::{same_start, Task},
     screens::Info,
     settings::Opt,
 };
+use bu_proc::Proc;
 use bu_screen::Key;
 use bu_sys::process::{getpriority, setpriority, Scope};
 use std::time::{Duration, Instant};
@@ -27,6 +29,38 @@ pub enum Change {
     /// The key ended the typing, and does nothing else.
     Done,
 }
+
+/// A process or thread that a command is for. Its ID can be another's by the time that a menu
+/// is answered, or while the list is paused, but not with the same start.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Target {
+    /// What the system calls take.
+    pub pid: u32,
+    tgid: u32,
+    start: i64,
+}
+impl Target {
+    /// On macOS and FreeBSD (`native`) the number of a thread is not one of a process, so a
+    /// command goes to the process of the thread.
+    pub fn new(task: &Task, native: bool) -> Self {
+        Self {
+            pid: if native { task.tgid } else { task.pid },
+            tgid: task.tgid,
+            start: task.start(),
+        }
+    }
+    /// Whether the ID is still that of the process that was shown.
+    pub fn is_there(&self, proc: &Proc) -> bool {
+        let stat = match self.pid == self.tgid {
+            true => proc.stat(self.pid),
+            false => proc.task_stat(self.tgid, self.pid),
+        };
+        let start = stat.ok().and_then(|stat| stat.field(22));
+        start.is_some_and(|start| same_start(start as i64, self.start))
+    }
+}
+/// How long the keys that change a process rest after the one that they were for has ended.
+const REST: Duration = Duration::from_secs(1);
 
 /// The text typed into the last row to find lines, or to leave the others out.
 #[derive(Default)]
@@ -137,6 +171,7 @@ pub fn pressed(bar: Bar, col: usize) -> Option<Key> {
 impl App {
     pub fn key(&mut self, key: Key) -> Result<(), End> {
         let marked = std::mem::take(&mut self.marked);
+        let ended = self.ended.take().filter(|ended| ended.elapsed() < REST);
         if self.finder.typing.is_some() {
             self.type_key(&key);
             return Ok(());
@@ -213,7 +248,7 @@ impl App {
                 if marked {
                     self.following = self.selected().map(|t| t.pid);
                 }
-                self.arrange();
+                self.reorder();
                 self.following = follow;
             }
             b'>' => return self.sort_menu(),
@@ -239,6 +274,9 @@ impl App {
             b'H' => {
                 self.settings.toggle(Opt::HideUserThreads);
                 self.refresh();
+                if self.paused {
+                    self.arrange();
+                }
             }
             b'K' => self.toggle(Opt::HideKernelThreads),
             b'O' => self.toggle(Opt::HideInContainer),
@@ -254,6 +292,12 @@ impl App {
             _ if self.readonly => (),
             b'l' => return self.info(Info::Files),
             b's' => return self.info(Info::Trace),
+            // The process that the key was meant for has just ended, and another one took its
+            // place on the screen.
+            b'k' | b'a' | b'i' | b'Y' | b']' | b'[' | b'}' | b'{' if ended.is_some() => {
+                self.ended = Some(Instant::now());
+                self.bell();
+            }
             b'k' => return self.signal_menu(),
             b'a' => return self.processor_menu(),
             b'i' => return self.disk_menu(),
@@ -310,7 +354,7 @@ impl App {
     }
 
     /// Follow the process under the bar until the next key.
-    fn mark(&mut self, on: bool) {
+    pub fn mark(&mut self, on: bool) {
         self.marked = on;
         if on {
             self.following = self.selected().map(|t| t.pid);
@@ -344,7 +388,7 @@ impl App {
 
     pub fn sort_by(&mut self, field: u16) {
         self.settings.screen_mut().sort_by(field);
-        self.arrange();
+        self.reorder();
     }
     fn toggle(&mut self, option: Opt) {
         self.settings.toggle(option);
@@ -423,29 +467,52 @@ impl App {
         }
     }
     /// The processes that a command is for: the tagged ones, or the one under the bar.
-    pub fn targets(&self) -> Vec<u32> {
+    pub fn targets(&mut self) -> Vec<Target> {
+        let native = self.proc.native();
         let tagged = self.table.tasks.values().filter(|t| t.tagged);
-        let mut pids: Vec<u32> = tagged.map(|t| t.pid).collect();
-        pids.sort_unstable();
-        if pids.is_empty() {
-            pids.extend(self.selected().map(|t| t.pid));
+        let mut all: Vec<Target> = tagged.map(|t| Target::new(t, native)).collect();
+        if all.is_empty() {
+            all.extend(self.selected().map(|t| Target::new(t, native)));
         }
-        pids
+        all.sort_unstable_by_key(|t| t.pid);
+        all.dedup();
+        // The kernel is process 0 of macOS and FreeBSD, but for the system calls 0 is the caller
+        // or its group.
+        let count = all.len();
+        all.retain(|t| t.pid != 0);
+        if all.len() != count {
+            self.bell();
+        }
+        all
     }
-    /// Do something to each of them. The terminal says with its bell that one was refused.
-    pub fn each<T>(&mut self, mut act: impl FnMut(&mut Self, u32) -> std::io::Result<T>) {
+    /// Do something to each of them. The terminal says with its bell that one was refused, or
+    /// has ended.
+    pub fn each<T>(
+        &mut self,
+        targets: &[Target],
+        mut act: impl FnMut(&mut Self, u32) -> std::io::Result<T>,
+    ) {
+        // The processes in the files of HTOP_ROOT can be those of another system.
+        let here = Proc::new("/");
         let mut refused = false;
-        for pid in self.targets() {
-            refused |= act(self, pid).is_err();
+        for target in targets {
+            refused |= !target.is_there(&here) || act(self, target.pid).is_err();
         }
         if refused {
             self.bell();
+        }
+        // The next key is for the same process, wherever the order puts it.
+        let native = self.proc.native();
+        let under = self.selected().map(|t| Target::new(t, native));
+        if self.following.is_none() && under.is_some_and(|t| targets.contains(&t)) {
+            self.mark(true);
         }
         // The next look shows what has come of it.
         self.next = self.next.min(Instant::now() + Duration::from_millis(200));
     }
     fn nice(&mut self, by: i32) {
-        self.each(|app, pid| {
+        let targets = self.targets();
+        self.each(&targets, |app, pid| {
             let old = getpriority(Scope::Process, pid)?;
             setpriority(Scope::Process, pid, old + by)?;
             let new = getpriority(Scope::Process, pid)?;
@@ -457,7 +524,8 @@ impl App {
     }
     /// The same for the group that the kernel made of a session, sched(7).
     fn group_nice(&mut self, by: i32) {
-        self.each(|app, pid| {
+        let targets = self.targets();
+        self.each(&targets, |app, pid| {
             let gone = || std::io::Error::from(std::io::ErrorKind::NotFound);
             let (_, old) = app.proc.autogroup(pid).ok_or_else(gone)?;
             let new = (old + i128::from(by)).clamp(-20, 19);
@@ -496,6 +564,7 @@ impl App {
                 self.turn(row);
             }
             (self.place.selected, self.following) = (row, None);
+            self.ended = None;
         }
         Ok(())
     }
@@ -554,6 +623,20 @@ mod tests {
         assert_eq!(find(Step::Next, 3), Some(0));
         assert_eq!(find(Step::Back, 2), Some(0));
         assert_eq!(find(Step::Back, 0), Some(3));
+    }
+
+    #[test]
+    fn an_id_with_another_start_is_another_process() {
+        let proc = Proc::new("/");
+        let pid = std::process::id();
+        let start = proc.stat(pid).unwrap().field(22).unwrap() as i64;
+        let target = |start| Target {
+            pid,
+            tgid: pid,
+            start,
+        };
+        assert!(target(start).is_there(&proc));
+        assert!(!target(start - 100).is_there(&proc));
     }
 
     #[test]

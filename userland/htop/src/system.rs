@@ -3,8 +3,11 @@ use bu_proc::Proc;
 use std::{
     collections::BTreeMap,
     fs,
+    io::{self, Read},
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{Command, Stdio},
+    sync::mpsc,
+    time::Duration,
 };
 
 /// Shares of the time of one processor since the last refresh, in percent.
@@ -558,10 +561,36 @@ fn battery(folder: &Path) -> Option<(f64, Option<bool>)> {
     (full > 0.).then(|| (now * 100. / full, mains))
 }
 
+/// What a program writes, if it ends in time. One that waits for a disk or a service that does
+/// not answer is left behind, because no key does anything until this is done.
+pub fn output(command: &mut Command, limit: Duration) -> io::Result<Vec<u8>> {
+    let mut child = command.stdout(Stdio::piped()).spawn()?;
+    let from = child.stdout.take();
+    let (sender, all) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut output = Vec::new();
+        let done = from.map_or(Ok(0), |mut from| from.read_to_end(&mut output));
+        let _ = sender.send(done.map(|_| output));
+    });
+    match all.recv_timeout(limit) {
+        Ok(output) => {
+            // It ends with its last word.
+            std::thread::spawn(move || child.wait());
+            output
+        }
+        Err(_) => {
+            let _ = child.kill();
+            std::thread::spawn(move || child.wait());
+            Err(io::Error::other("It does not answer"))
+        }
+    }
+}
+
 /// What the manager of the services says of itself, as systemctl(1) prints its properties.
 fn units(whose: &str) -> Units {
     let mut units = Units::default();
-    let output = std::process::Command::new("systemctl")
+    let mut command = Command::new("systemctl");
+    command
         .args(["show", whose])
         .args(
             [
@@ -574,12 +603,11 @@ fn units(whose: &str) -> Units {
             .map(|p| format!("--property={p}")),
         )
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
-    let Ok(output) = output else {
+        .stderr(Stdio::null());
+    let Ok(output) = output(&mut command, Duration::from_secs(2)) else {
         return units;
     };
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
+    for line in String::from_utf8_lossy(&output).lines() {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };

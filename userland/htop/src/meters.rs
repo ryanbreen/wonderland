@@ -238,7 +238,8 @@ impl Header<'_> {
         } else {
             (half..all, name.strip_prefix("RightCPUs")?)
         };
-        Some((range, rest.parse().unwrap_or(1)))
+        // A file can have any number there.
+        Some((range, rest.parse().unwrap_or(1).max(1)))
     }
 
     pub fn height(&self, name: &str, mode: u8) -> usize {

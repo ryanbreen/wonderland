@@ -92,6 +92,9 @@ impl Selection {
     }
 }
 
+/// The bytes of a guide after which those further down stay at the same depth.
+const DEEPEST: usize = 600;
+
 struct Tree<F> {
     children: HashMap<u32, Vec<u32>>,
     closed: F,
@@ -113,6 +116,8 @@ impl<F: Fn(u32, bool) -> bool> Tree<F> {
         while let Some((pid, before, place)) = open.pop() {
             let below = self.children.remove(&pid).unwrap_or_default();
             let closed = (self.closed)(pid, place.is_none());
+            // A chain of thousands of children would make a guide of that length for each.
+            let deep = before.len() >= DEEPEST;
             let mark = if closed { "+" } else { line };
             let (guide, next) = match place {
                 None => (String::new(), String::new()),
@@ -122,6 +127,7 @@ impl<F: Fn(u32, bool) -> bool> Tree<F> {
                     format!("{before}{through}  "),
                 ),
             };
+            let next = if deep { before } else { next };
             self.rows.push(Row { pid, guide });
             if !closed {
                 let count = below.len();

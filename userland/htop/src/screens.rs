@@ -4,10 +4,11 @@ use crate::{
     app::{App, Bar, End, Event},
     cells::Line,
     fields,
-    keys::{pressed, Change, Finder, Typing},
+    keys::{pressed, Change, Finder, Target, Typing},
     list,
     panel::{self, Panel, Place, Rect},
     settings::Opt,
+    system::output,
     theme::El,
 };
 use bu_proc::Proc;
@@ -17,13 +18,13 @@ use bu_sys::{
         ioprio, sched_getaffinity, sched_getscheduler, sched_priority_range, sched_setaffinity,
         sched_setscheduler,
     },
-    signal::{signame, LAST_NAMED, SIGIO},
+    signal::{signame, LAST_NAMED, SIGIO, SIGKILL, SIGTERM},
 };
 use std::{
     fmt::Write,
     io::{self, BufRead, BufReader, Read},
     process::{Child, Command, Stdio},
-    sync::mpsc,
+    sync::mpsc::{self, TrySendError},
     time::Duration,
 };
 
@@ -53,6 +54,9 @@ impl App {
         let bar = [("Enter", label), LEAVE];
         let mut typed = String::new();
         self.with_bar = true;
+        // The bar stays on the process that the menu was opened for.
+        let followed = self.following;
+        self.following = self.selected().map(|t| t.pid);
         let answer = loop {
             self.draw_list(width + 1);
             let rect = Rect {
@@ -97,6 +101,7 @@ impl App {
             }
         };
         self.with_bar = false;
+        self.following = followed;
         Ok(answer)
     }
     /// Let the user choose one of some names, from that in force. The answer is its number.
@@ -130,8 +135,10 @@ impl App {
         let sorted = screen.order().0;
         let at = columns.iter().position(|&c| c == sorted).unwrap_or(0);
         let names = columns.iter().map(|&c| fields::get(c).name.to_string());
-        if let Some(n) = self.choose("Sort by", 14, "Sort   ", names, at)? {
-            self.sort_by(columns[n]);
+        let chosen = self.choose("Sort by", 14, "Sort   ", names, at)?;
+        // The columns of a newer htop are not known, so there can be none.
+        if let Some(&column) = chosen.and_then(|n| columns.get(n)) {
+            self.sort_by(column);
         }
         Ok(())
     }
@@ -162,13 +169,17 @@ impl App {
     }
 
     pub fn signal_menu(&mut self) -> Result<(), End> {
+        let targets = self.targets();
+        if targets.is_empty() {
+            return Ok(());
+        }
         let signals = signals();
         let at = signals.iter().position(|s| s.0 == self.signal).unwrap_or(0);
         let names = signals.iter().map(|(n, name)| format!("{n:2} {name}"));
         let chosen = self.choose("Send signal:", 14, "Send   ", names, at)?;
         if let Some(signal) = chosen.map(|n| signals[n].0).filter(|&n| n != 0) {
             self.signal = signal;
-            self.each(|_, pid| bu_sys::signal::kill(pid as i32, signal));
+            self.each(&targets, |_, pid| bu_sys::signal::kill(pid as i32, signal));
         }
         Ok(())
     }
@@ -187,7 +198,8 @@ impl App {
             }
         }
         values.push((class(3, 7), "Idle".into()));
-        let Some(&first) = self.targets().first() else {
+        let targets = self.targets();
+        let Some(first) = targets.first().map(|t| t.pid) else {
             return Ok(());
         };
         let Ok(now) = ioprio(PROCESS, first, None) else {
@@ -201,7 +213,7 @@ impl App {
         };
         let names = values.iter().map(|v| v.1.clone());
         if let Some(n) = self.choose("IO Priority:", 20, "Set    ", names, at)? {
-            self.each(|_, pid| ioprio(PROCESS, pid, Some(values[n].0)));
+            self.each(&targets, |_, pid| ioprio(PROCESS, pid, Some(values[n].0)));
         }
         Ok(())
     }
@@ -215,7 +227,8 @@ impl App {
             (3, "Batch"),
             (5, "Idle"),
         ];
-        let Some(&first) = self.targets().first() else {
+        let targets = self.targets();
+        let Some(first) = targets.first().map(|t| t.pid) else {
             return Ok(());
         };
         let Ok(now) = sched_getscheduler(first) else {
@@ -248,13 +261,14 @@ impl App {
             }
         }
         let policy = policy | if reset { RESET_ON_FORK } else { 0 };
-        self.each(|_, pid| sched_setscheduler(pid, policy, priority));
+        self.each(&targets, |_, pid| sched_setscheduler(pid, policy, priority));
         Ok(())
     }
 
     pub fn processor_menu(&mut self) -> Result<(), End> {
         let mut mask = [0; 1024];
-        let Some(&first) = self.targets().first() else {
+        let targets = self.targets();
+        let Some(first) = targets.first().map(|t| t.pid) else {
             return Ok(());
         };
         let Ok(length) = sched_getaffinity(first, &mut mask) else {
@@ -292,7 +306,7 @@ impl App {
             }
             place = menu.place;
         }
-        self.each(|_, pid| sched_setaffinity(pid, &mask[..length]));
+        self.each(&targets, |_, pid| sched_setaffinity(pid, &mask[..length]));
         Ok(())
     }
 }
@@ -347,8 +361,10 @@ const TRACE_BAR: [(&str, &str); 5] = [
     ("F9", "Stop Tracing   "),
     ("Esc", "Done   "),
 ];
-/// Lines of a trace that are kept.
+/// Lines of a trace that are kept, and those that can wait to be shown.
 const MOST: usize = 100_000;
+const QUEUE: usize = 10_000;
+const ENDED: &str = "The process has ended.";
 
 #[derive(Default)]
 struct Page {
@@ -405,6 +421,7 @@ impl App {
             return Ok(());
         };
         let (pid, tgid, command) = (task.pid, task.tgid, task.command.clone());
+        let target = Target::new(task, self.proc.native());
         let what = match kind {
             Info::Environment => "Environment",
             Info::Command => "Command",
@@ -422,13 +439,17 @@ impl App {
             },
             ..Page::default()
         };
-        let mut trace = None;
         if kind == Info::Trace {
-            match Trace::start(pid) {
-                Ok(started) => trace = Some(started),
-                Err(e) => page.add(missing("strace", &e)),
+            if !target.is_there(&self.proc) {
+                page.add(ENDED.into());
+            } else {
+                match Trace::start(target.pid) {
+                    Ok(started) => self.trace = Some(started),
+                    Err(e) => page.add(missing("strace", &e)),
+                }
             }
         }
+        let mut traces = self.trace.is_some();
         let mut bar = TRACE_BAR;
         let bar: &mut [(&str, &str)] = match kind {
             Info::Trace => &mut bar,
@@ -436,14 +457,13 @@ impl App {
         };
         let (mut follows, mut stopped) = (true, false);
         let mut width = 0;
-        self.still = Some(Duration::from_millis(if trace.is_some() {
-            100
-        } else {
-            60_000
-        }));
+        self.still = Some(Duration::from_millis(if traces { 100 } else { 60_000 }));
         let end = loop {
             if width != self.grid.cols && (width == 0 || kind == Info::Command) {
+                let there = kind == Info::Command || target.is_there(&self.proc);
                 page.lines = match kind {
+                    Info::Trace => std::mem::take(&mut page.lines),
+                    _ if !there => vec![ENDED.into()],
                     Info::Environment => environment(&self.proc, tgid),
                     Info::Command => wrap(&command.text, self.grid.cols),
                     Info::Locks => locks(&self.proc, tgid),
@@ -452,17 +472,25 @@ impl App {
                         page.columns = columns;
                         lines
                     }
-                    Info::Trace => std::mem::take(&mut page.lines),
                 };
                 page.sift();
                 width = self.grid.cols;
             }
-            if let Some(trace) = trace.as_ref().filter(|_| !stopped) {
-                let before = page.lines.len();
-                trace.lines.try_iter().for_each(|line| page.add(line));
-                if follows && page.lines.len() != before {
-                    page.place.selected = page.shown.len().saturating_sub(1);
+            let before = page.lines.len();
+            if let Some(trace) = &self.trace {
+                for line in trace.lines.try_iter().take(QUEUE) {
+                    // While it is stopped, the lines still have to come out of the pipe: strace
+                    // would wait for room in it, and the process for strace.
+                    if !stopped {
+                        page.add(line);
+                    }
                 }
+            } else if traces {
+                page.add("The trace ended when htop was suspended.".into());
+                traces = false;
+            }
+            if follows && kind == Info::Trace && page.lines.len() != before {
+                page.place.selected = page.shown.len().saturating_sub(1);
             }
             if let Err(end) = self.draw_page(&mut page, bar) {
                 break Err(end);
@@ -509,7 +537,7 @@ impl App {
                 Key::Function(4) | Key::Byte(b'\\') => page.finder.start(Typing::Filter),
                 Key::Function(5) | Key::Byte(0x0c) => {
                     self.redraw();
-                    if trace.is_none() && kind != Info::Trace {
+                    if kind != Info::Trace {
                         width = 0;
                     }
                 }
@@ -530,8 +558,13 @@ impl App {
                 _ => (),
             }
         };
+        self.trace = None;
         self.still = None;
         self.next = std::time::Instant::now();
+        // The list has another order by now.
+        if self.following.is_none() {
+            self.mark(true);
+        }
         end
     }
 
@@ -823,7 +856,7 @@ fn missing(program: &str, e: &io::Error) -> String {
 }
 
 /// strace(1) at work on a process, whose lines come as it writes them.
-struct Trace {
+pub struct Trace {
     child: Child,
     lines: mpsc::Receiver<String>,
 }
@@ -840,16 +873,33 @@ impl Trace {
         let child = command.spawn()?;
         // The command holds the other end of the pipe.
         drop(command);
-        let (sender, lines) = mpsc::sync_channel(10_000);
+        let (sender, lines) = mpsc::sync_channel(QUEUE);
         std::thread::spawn(move || {
             let mut reader = BufReader::new(&mut reader);
             let mut line = Vec::new();
+            // Nobody takes the lines while the terminal is slow. This goes on reading all the
+            // same, because the traced process would stand still.
+            let mut lost = 0;
+            let send = |text| match sender.try_send(text) {
+                Err(TrySendError::Full(_)) => Some(false),
+                Err(TrySendError::Disconnected(_)) => None,
+                Ok(()) => Some(true),
+            };
             // A line can be long, but not without an end.
             while let Ok(1..) = (&mut reader).take(65536).read_until(b'\n', &mut line) {
                 let text = crate::process::decode(line.trim_ascii_end());
                 line.clear();
-                if sender.send(text).is_err() {
-                    break;
+                if lost > 0 {
+                    match send(format!("({lost} lines came too fast to be shown)")) {
+                        None => break,
+                        Some(true) => lost = 0,
+                        Some(false) => (),
+                    }
+                }
+                match send(text) {
+                    None => break,
+                    Some(true) => (),
+                    Some(false) => lost += 1,
                 }
             }
         });
@@ -857,18 +907,30 @@ impl Trace {
     }
 }
 impl Drop for Trace {
-    /// strace lets go of the process when it is asked to end.
+    /// strace lets go of the process when it is asked to end. It cannot do that while the
+    /// process waits for a disk that does not answer. Then the kernel does it, as strace is
+    /// killed, and nobody waits for more than a second.
     fn drop(&mut self) {
-        let _ = bu_sys::signal::kill(self.child.id() as i32, bu_sys::signal::SIGTERM);
-        // It could wait for room in the pipe.
-        self.lines = mpsc::sync_channel(0).1;
-        let _ = self.child.wait();
+        for signal in [SIGTERM, SIGKILL] {
+            let _ = bu_sys::signal::kill(self.child.id() as i32, signal);
+            for _ in 0..50 {
+                if !matches!(self.child.try_wait(), Ok(None)) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
     }
 }
 
 fn environment(proc: &Proc, pid: u32) -> Vec<String> {
-    let Ok(raw) = proc.read(format!("{pid}/environ")) else {
-        return vec!["Could not read process environment.".into()];
+    // A process can make it as long as it likes.
+    let raw = match proc.whole_text(format!("{pid}/environ")) {
+        Ok(Some(raw)) => raw,
+        Ok(None) => {
+            return vec!["The environment is longer than any that a program can get.".into()]
+        }
+        Err(_) => return vec!["Could not read process environment.".into()],
     };
     let mut lines: Vec<String> = raw
         .split(|&b| b == 0)
@@ -949,8 +1011,8 @@ fn files(pid: u32) -> (String, Vec<String>) {
         .stdin(Stdio::null())
         .stderr(Stdio::null());
     bu_sys::preserve_sigpipe(&mut command);
-    let output = match command.output() {
-        Ok(output) => output.stdout,
+    let output = match output(&mut command, Duration::from_secs(10)) {
+        Ok(output) => output,
         Err(e) => return (FILES.into(), vec![missing("lsof", &e)]),
     };
     let mut files: Vec<[String; 8]> = Vec::new();

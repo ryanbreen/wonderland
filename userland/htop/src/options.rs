@@ -73,7 +73,8 @@ pub struct Wanted {
     pub asked: Asked,
 }
 impl Wanted {
-    /// The options go over the settings of the file. They do not have the file written.
+    /// The options go over the settings of the file. They do not have the file written, but when
+    /// something else does, they are in it, as Debian's htop has them.
     pub fn apply(&self, settings: &mut Settings) {
         let changed = settings.changed;
         let mut set = |option, value: Option<i32>| {

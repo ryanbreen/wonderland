@@ -7,7 +7,8 @@ use crate::{
     meters::{self, Header, History},
     number::Colors,
     panel::{self, Place, Rect},
-    process::{Needs, Scan, Table, Task},
+    process::{same_start, Needs, Scan, Table, Task},
+    screens::Trace,
     settings::{Opt, Settings, LAYOUTS},
     system::System,
     theme::{El, Theme},
@@ -109,6 +110,10 @@ pub struct App {
     pub place: Place,
     /// The process that the bar stays on.
     pub following: Option<u32>,
+    /// When the process that the bar stayed on, or the last tagged one, was found to have ended.
+    pub ended: Option<Instant>,
+    /// strace at work, while its page is open.
+    pub trace: Option<Trace>,
     pub finder: Finder,
     /// Whether the bar shows what a search has found, until the next key.
     pub marked: bool,
@@ -124,6 +129,10 @@ pub struct App {
     pub signal: i32,
     /// Whether the graphs get another value.
     sample: bool,
+    /// Ticks that one processor had since the processes were read, also while they are paused.
+    ticks: f64,
+    /// What was read of the processes beyond their records.
+    known: Needs,
 }
 
 fn whole(place: &str) -> Option<String> {
@@ -228,6 +237,8 @@ impl App {
             rows: Vec::new(),
             place: Place::default(),
             following: None,
+            ended: None,
+            trace: None,
             finder,
             marked: false,
             paused: false,
@@ -238,6 +249,8 @@ impl App {
             number: 0,
             signal: bu_sys::signal::SIGTERM,
             sample: false,
+            ticks: 0.,
+            known: Needs::default(),
         };
         app.open(mouse)?;
         Ok(app)
@@ -302,12 +315,32 @@ impl App {
             }
         }
         self.system.read(&self.proc, &sources, now);
+        self.ticks += self.system.elapsed;
         if self.paused {
             return;
         }
+        let bar = self.following.and_then(|pid| self.table.tasks.get(&pid));
+        let bar = bar.map(|task| (task.pid, task.start()));
+        let tagged = |table: &Table| table.tasks.values().any(|t| t.tagged);
+        let had_tags = tagged(&self.table);
+        self.read_processes();
+        let ended = bar.is_some_and(|(pid, start)| {
+            let task = self.table.tasks.get(&pid).filter(|t| t.gone.is_none());
+            !task.is_some_and(|t| same_start(t.start(), start))
+        });
+        if ended {
+            self.following = None;
+        }
+        if ended || had_tags && !tagged(&self.table) {
+            self.ended = Some(Instant::now());
+        }
+        self.arrange();
+    }
+    fn read_processes(&mut self) {
         let how = self.how();
         self.table.read(&self.proc, &how);
-        self.arrange();
+        self.ticks = 0.;
+        self.known = how.needs;
     }
     /// What a look at the processes needs.
     fn how(&self) -> Scan {
@@ -317,7 +350,7 @@ impl App {
             threads: !on(Opt::HideUserThreads),
             no_containers: on(Opt::HideInContainer),
             needs: self.needs(),
-            ticks: self.system.elapsed,
+            ticks: self.ticks,
             limit: 100. * self.system.processors() as f32,
             now,
             linger: on(Opt::HighlightChanges)
@@ -327,8 +360,11 @@ impl App {
         }
     }
     fn needs(&self) -> Needs {
+        let screen = self.settings.screen();
+        // The list can be sorted by a column that it does not show.
+        let columns = screen.columns.iter().copied();
         Needs::of(
-            &self.settings.screen().columns,
+            columns.chain([screen.order().0]),
             self.settings.on(Opt::HideInContainer),
             self.settings
                 .header
@@ -341,7 +377,16 @@ impl App {
     pub fn complete(&mut self) {
         let needs = self.needs();
         self.table.complete(&self.proc, needs);
+        self.known = needs;
         self.arrange();
+    }
+    /// After the list is sorted by another column.
+    pub fn reorder(&mut self) {
+        if self.known == self.needs() {
+            self.arrange();
+        } else {
+            self.complete();
+        }
     }
 
     pub fn view(&self) -> View<'_> {
@@ -424,6 +469,8 @@ impl App {
                 }
                 Input::Suspend => {
                     self.close();
+                    // A process that is traced would wait until somebody reads on.
+                    self.trace = None;
                     self.tty.suspend()?;
                     let mouse = self.settings.on(Opt::EnableMouse);
                     self.open(mouse)?;
@@ -786,9 +833,8 @@ impl App {
 
     pub fn run(&mut self) -> Result<(), End> {
         // A first look only gives the counters that the next one is measured from.
-        let how = self.how();
         self.system.read(&self.proc, &[], 0.);
-        self.table.read(&self.proc, &how);
+        self.read_processes();
         std::thread::sleep(Duration::from_millis(75));
         self.refresh();
         self.sample = true;

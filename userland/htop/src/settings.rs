@@ -215,6 +215,8 @@ pub struct Settings {
     /// Lines that this program does not know.
     unknown: Vec<String>,
     path: Option<PathBuf>,
+    /// Whether that file is there and could not be read.
+    unread: bool,
     /// On macOS and FreeBSD, whose kernels tell less about a process.
     pub native: bool,
     /// Set by whatever changes a setting that the file keeps.
@@ -264,6 +266,7 @@ impl Settings {
             active: 0,
             unknown: Vec::new(),
             path: None,
+            unread: false,
             native,
             changed: false,
         }
@@ -310,28 +313,42 @@ impl Settings {
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from)
         };
-        let home = variable("HOME").filter(|p| p.is_absolute()).or_else(|| {
-            let user = bu_sys::accounts::user_by_id(bu_sys::user_ids().0)?;
+        // After sudo, HOME can still be that of the user. What root wrote there would be shut to
+        // the user, who could also have led it to any other place.
+        let (real, effective) = bu_sys::user_ids();
+        let root = effective == 0;
+        let folder =
+            |name| variable(name).filter(|p| p.is_absolute() && (!root || follow(p, true).is_ok()));
+        let home = folder("HOME").or_else(|| {
+            let user = bu_sys::accounts::user_by_id(if root { 0 } else { real })?;
             Some(PathBuf::from(OsString::from_vec(user.home)))
         });
         let own = variable("HTOPRC").or_else(|| {
             // The XDG Base Directory Specification: a relative path is invalid.
-            let config = variable("XDG_CONFIG_HOME")
-                .filter(|p| p.is_absolute())
-                .or_else(|| Some(home.as_ref()?.join(".config")));
+            let config = folder("XDG_CONFIG_HOME").or_else(|| Some(home.as_ref()?.join(".config")));
             Some(config?.join("htop/htoprc"))
         });
         // An older place, which is read but not written.
         let old = home.map(|h| h.join(".htoprc"));
         let system = PathBuf::from("/etc/htoprc");
-        let found = own
-            .iter()
-            .chain(&old)
-            .chain([&system])
-            .find_map(|path| Some((path, fs::read(path).ok()?)));
-        self.changed = own.as_ref() != found.as_ref().map(|f| f.0);
+        // A file that cannot be read is not one that is not there: it is never written over.
+        let (mut found, mut unread) = (None, false);
+        for path in own.iter().chain(&old).chain([&system]) {
+            match fs::read(path) {
+                Ok(text) => {
+                    found = Some(text);
+                    break;
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(_) => {
+                    unread = true;
+                    self.unread |= own.as_ref() == Some(path);
+                }
+            }
+        }
+        self.changed = found.is_none() && !unread;
         let mut newer = false;
-        if let Some((_, text)) = found {
+        if let Some(text) = found {
             newer = !self.parse(&String::from_utf8_lossy(&text));
         }
         // A file that a newer htop wrote stays as it is.
@@ -554,18 +571,13 @@ impl Settings {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        // The file that a link leads to is the one to replace, also if there is none yet.
-        // As many links in a row as Linux follows, path_resolution(7).
-        let root = bu_sys::user_ids().1 == 0;
-        let mut real = path.clone();
-        for _ in 0..40 {
-            let Ok(to) = fs::read_link(&real) else { break };
-            // Root may have another user's HOME, whose link could name any file.
-            if root && fs::symlink_metadata(&real)?.uid() != 0 {
-                return Err(io::Error::other("The link belongs to another user"));
-            }
-            real = real.parent().unwrap_or(Path::new("")).join(to);
+        if self.unread {
+            return Err(io::Error::other(
+                "It could not be read, so it stays as it is",
+            ));
         }
+        // The file that a link leads to is the one to replace, also if there is none yet.
+        let real = follow(path, bu_sys::user_ids().1 == 0)?;
         // A device such as /dev/null stays.
         let mode = match fs::metadata(&real) {
             Ok(old) if !old.is_file() => return Err(io::Error::other("Not a regular file")),
@@ -601,6 +613,47 @@ impl Settings {
         self.path.as_deref()
     }
 }
+
+/// The path of a file, which does not have to be there, without links. Where root asks, each part
+/// of the way has to be root's own, and closed to others: whoever can change a link or a folder
+/// there could lead what root writes to any other file.
+fn follow(path: &Path, root: bool) -> io::Result<PathBuf> {
+    let parts = |path: &Path| -> Vec<OsString> {
+        let parts = path.components().map(|c| c.as_os_str().to_owned());
+        parts.rev().collect()
+    };
+    let mut left = parts(&std::path::absolute(path)?);
+    let mut real = PathBuf::new();
+    let mut links = 0;
+    while let Some(part) = left.pop() {
+        if part == ".." {
+            real.pop();
+            continue;
+        }
+        real.push(part);
+        let found = match fs::symlink_metadata(&real) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            found => found?,
+        };
+        let link = found.is_symlink();
+        // In a folder such as /tmp, only the owner of a file can take it away: inode(7), S_ISVTX.
+        let open = !link && found.mode() & 0o002 != 0 && found.mode() & 0o1000 == 0;
+        if root && (found.uid() != 0 || open) {
+            let other = "A part of the way to it belongs to another user";
+            return Err(io::Error::other(other));
+        }
+        if link {
+            links += 1;
+            // As many as Linux follows, path_resolution(7).
+            if links > 40 {
+                return Err(io::Error::other("Too many levels of symbolic links"));
+            }
+            left.extend(parts(&fs::read_link(&real)?));
+            real.pop();
+        }
+    }
+    Ok(real)
+}
 /// The form of the file, and what stands for a column of the header without meters.
 const VERSION: i32 = 3;
 const NONE: &str = "!";
@@ -611,6 +664,22 @@ const HEAD: &str = "\
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn links_are_followed_also_to_what_is_not_there() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("htop-links-{}", std::process::id()));
+        fs::create_dir_all(base.join("real")).unwrap();
+        symlink("real", base.join("folder")).unwrap();
+        symlink("../real/file", base.join("real/link")).unwrap();
+        symlink("round", base.join("round")).unwrap();
+        let whole = fs::canonicalize(&base).unwrap();
+        let found = follow(&base.join("folder/link"), false);
+        let round = follow(&base.join("round"), false);
+        fs::remove_dir_all(&base).unwrap();
+        assert_eq!(found.unwrap(), whole.join("real/file"));
+        assert!(round.is_err());
+    }
 
     #[test]
     fn a_line_that_nobody_knows_stays() {

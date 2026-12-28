@@ -24,8 +24,21 @@ pub fn decode(raw: &[u8]) -> String {
         }
         return text;
     }
-    let control = |c: char| if c.is_control() { '\u{fffd}' } else { c };
-    String::from_utf8_lossy(raw).chars().map(control).collect()
+    let shown = |c: char| match c {
+        // The marks that turn the direction of a text round would do so with the rest of the row.
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {
+            '\u{fffd}'
+        }
+        c if c.is_control() => '\u{fffd}',
+        c => c,
+    };
+    String::from_utf8_lossy(raw).chars().map(shown).collect()
+}
+
+/// Whether two starts of a process are the same one. macOS and FreeBSD count them from the start
+/// of the system, which they correct with their clock.
+pub fn same_start(one: i64, other: i64) -> bool {
+    one.abs_diff(other) <= 1
 }
 
 /// The command line and the program, which change only when the program does.
@@ -39,6 +52,10 @@ pub struct Command {
     /// Whether the file of the program is gone, or has been replaced.
     pub deleted: bool,
 }
+/// Whether the link of a program, or a line of a map, names a file that is gone.
+fn is_deleted(name: &[u8]) -> bool {
+    name.ends_with(b" (deleted)")
+}
 /// Whether an argument begins with this program, and not with another whose name goes on.
 fn program_is(argument: &[u8], exe: &[u8]) -> bool {
     let rest = argument.strip_prefix(exe);
@@ -46,7 +63,7 @@ fn program_is(argument: &[u8], exe: &[u8]) -> bool {
 }
 impl Command {
     fn new(raw: &[u8], comm: &str, link: Option<String>) -> Self {
-        let deleted = link.as_ref().is_some_and(|l| l.ends_with(" (deleted)"));
+        let deleted = link.as_ref().is_some_and(|l| is_deleted(l.as_bytes()));
         let exe = link.map(|mut l| {
             if deleted {
                 l.truncate(l.len() - " (deleted)".len());
@@ -187,8 +204,9 @@ pub struct Task {
     /// Whether a library that it runs is gone, or has been replaced, once that was looked up.
     pub outdated: Option<bool>,
     pub extra: Extra,
-    /// The last scan that saw it, and the one that saw it first.
+    /// The last scan that saw it, and the last one that read all threads of the process.
     seen: u32,
+    listed: u32,
     pub born: f64,
     /// When it was found to be gone.
     pub gone: Option<f64>,
@@ -198,9 +216,18 @@ impl Task {
     pub fn number(&self, n: usize) -> i64 {
         self.numbers[n - FIRST]
     }
-    /// Show another nice value until the next look at the process.
+    /// Show another nice value until the next look at the process. The priority goes with it,
+    /// but for one of real time, which is below 0.
     pub fn set_nice(&mut self, nice: i32) {
-        self.numbers[18 - FIRST] = nice.into();
+        let more = i64::from(nice) - self.number(19);
+        self.numbers[19 - FIRST] += more;
+        if self.number(18) >= 0 {
+            self.numbers[18 - FIRST] += more;
+        }
+    }
+    /// When it began, in ticks since the start of the system.
+    pub fn start(&self) -> i64 {
+        self.number(22)
     }
     /// A counter, which the kernel writes without a sign.
     pub fn counter(&self, n: usize) -> u64 {
@@ -253,10 +280,10 @@ impl Needs {
     const GRAPHICS: u16 = 2048;
 
     /// The need of these columns, of hiding containers, and of the meter for graphics.
-    pub fn of(columns: &[u16], containers: bool, graphics: bool) -> Self {
+    pub fn of(columns: impl Iterator<Item = u16>, containers: bool, graphics: bool) -> Self {
         let start =
             if containers { Self::STATUS } else { 0 } | if graphics { Self::GRAPHICS } else { 0 };
-        Self(columns.iter().fold(start, |needs, &column| {
+        Self(columns.fold(start, |needs, column| {
             needs
                 | match column {
                     f::M_VIRT | f::M_RESIDENT | f::PERCENT_MEM => Self::MEMORY,
@@ -306,6 +333,11 @@ pub struct Table {
     pub tasks: HashMap<u32, Task>,
     scan: u32,
     last: f64,
+    /// Whether the last scan read threads.
+    threads: bool,
+    /// Whether the counters of processes are of another kind than at the last scan: with the
+    /// threads in view they are those of the first thread, and else those of all of them.
+    switched: bool,
     page: u64,
     /// Processes, threads of processes, kernel threads, and those that run.
     pub counts: [usize; 4],
@@ -322,12 +354,13 @@ impl Table {
         }
         self.scan += 1;
         self.counts = [0; 4];
-        let elapsed = how.now - self.last;
+        self.span = how.now - self.last;
         self.last = how.now;
-        self.span = elapsed;
+        self.switched = self.threads != how.threads && !proc.native();
+        self.threads = how.threads;
         self.engines.iter_mut().for_each(|e| e.1 = 0);
         for pid in proc.pids().unwrap_or_default() {
-            self.read_process(proc, pid, how, elapsed);
+            self.read_process(proc, pid, how);
         }
         let scan = self.scan;
         self.tasks.retain(|_, task| {
@@ -339,7 +372,7 @@ impl Table {
         });
     }
 
-    fn read_process(&mut self, proc: &Proc, pid: u32, how: &Scan, elapsed: f64) {
+    fn read_process(&mut self, proc: &Proc, pid: u32, how: &Scan) {
         // With the threads in view, the line of a process is that of its first one.
         let whole = pid.to_string();
         let first = format!("{pid}/task/{pid}");
@@ -348,10 +381,13 @@ impl Table {
         } else {
             &whole
         };
-        let Some(threads) = self.read_task(proc, pid, pid, place, how, elapsed) else {
+        let Some(threads) = self.read_task(proc, pid, pid, place, how, true) else {
             return;
         };
-        let task = &self.tasks[&pid];
+        let scan = self.scan;
+        let Some(task) = self.tasks.get_mut(&pid) else {
+            return;
+        };
         if how.no_containers && task.extra.in_container == Some(true) {
             return;
         }
@@ -362,7 +398,13 @@ impl Table {
         } else {
             self.counts[1] += threads.saturating_sub(1);
         }
-        if threads < 2 || !how.threads {
+        if !how.threads {
+            return;
+        }
+        // A thread that was out of view until now is not new, and did not use its time just now.
+        let fresh = task.listed + 1 == scan || task.born == how.now;
+        task.listed = scan;
+        if threads < 2 {
             return;
         }
         for tid in proc.tasks(pid).unwrap_or_default() {
@@ -370,14 +412,15 @@ impl Table {
             let another = || self.tasks.get(&tid).is_some_and(|t| !t.is_thread());
             if tid != pid && !(proc.native() && another()) {
                 let place = format!("{pid}/task/{tid}");
-                self.read_task(proc, tid, pid, &place, how, elapsed);
+                self.read_task(proc, tid, pid, &place, how, fresh);
                 let runs = self.tasks.get(&tid).is_some_and(|t| t.state == b'R');
                 self.counts[3] += usize::from(runs);
             }
         }
     }
 
-    /// Read one process or thread, and give the number of its threads.
+    /// Read one process or thread, and give the number of its threads. One that is `fresh`, if
+    /// it is not known, began since the last scan.
     fn read_task(
         &mut self,
         proc: &Proc,
@@ -385,8 +428,11 @@ impl Table {
         tgid: u32,
         place: &str,
         how: &Scan,
-        elapsed: f64,
+        fresh: bool,
     ) -> Option<usize> {
+        // Counters of another kind tell nothing of the time since the last scan.
+        let switched = self.switched && pid == tgid;
+        let elapsed = (!switched).then_some(self.span);
         let stat = if place.contains('/') {
             proc.task_stat(tgid, pid)
         } else {
@@ -411,7 +457,7 @@ impl Table {
         let known = self
             .tasks
             .get_mut(&pid)
-            .filter(|t| t.tgid == tgid && t.number(22) == start && t.gone.is_none());
+            .filter(|t| t.tgid == tgid && same_start(t.start(), start) && t.gone.is_none());
         let kernel = numbers[9 - FIRST] & KERNEL_THREAD != 0;
         let share = |ran: i64| match how.ticks > 0. {
             true => (ran.max(0) as f64 * 100. / how.ticks).min(how.limit.into()) as f32,
@@ -422,7 +468,9 @@ impl Table {
                 let before = task.ticks();
                 task.numbers = numbers;
                 let ran = task.ticks().wrapping_sub(before) as i64;
-                task.cpu = share(ran);
+                if !switched {
+                    task.cpu = share(ran);
+                }
                 if task.comm != comm || how.names {
                     task.comm = comm;
                     task.command = command(proc, place, &task.comm, kernel);
@@ -452,8 +500,9 @@ impl Table {
                     outdated: None,
                     extra: Extra::default(),
                     seen: 0,
+                    listed: 0,
                     // Those of the first scan are not new.
-                    born: if self.scan == 1 {
+                    born: if self.scan == 1 || !fresh {
                         f64::NEG_INFINITY
                     } else {
                         how.now
@@ -462,7 +511,7 @@ impl Table {
                     tagged: false,
                 };
                 // A process that began since the last look used all its time since then.
-                if self.scan > 1 {
+                if self.scan > 1 && fresh {
                     new.cpu = share(new.ticks() as i64);
                 }
                 self.tasks.insert(pid, new);
@@ -475,7 +524,15 @@ impl Table {
         }
         if pid == tgid && !kernel && how.libraries {
             // An upgrade is no hurry, and the list of what a large program maps is long.
-            if task.outdated.is_none() || self.scan.wrapping_add(pid) % 16 == 0 {
+            let again = self.scan.wrapping_add(pid) % 16 == 0;
+            if again {
+                let exe = proc.read_link(format!("{place}/exe")).ok();
+                let exe = exe.as_ref().map(|exe| exe.as_os_str().as_encoded_bytes());
+                if exe.is_some_and(is_deleted) != task.command.deleted {
+                    task.command = command(proc, place, &task.comm, kernel);
+                }
+            }
+            if task.outdated.is_none() || again {
                 task.outdated = Some(outdated(proc, pid));
             }
         } else {
@@ -486,7 +543,7 @@ impl Table {
         task.size = task.counter(23) / 1024;
         task.resident = task.number(24).max(0) as u64 * page;
         if pid == tgid {
-            task.fill(proc, place, how.needs, Some(elapsed), page);
+            task.fill(proc, place, how.needs, elapsed, page);
             if how.needs.has(Needs::GRAPHICS) {
                 let mut now = Graphics::read(proc, pid);
                 let before = std::mem::take(&mut task.extra.graphics);
@@ -499,7 +556,7 @@ impl Table {
                         worked += more;
                         add(&mut self.engines, name, more);
                     }
-                    now.share = (worked as f64 / 1e7 / elapsed) as f32;
+                    now.share = (worked as f64 / 1e7 / self.span) as f32;
                 }
                 task.extra.graphics = now;
             }
@@ -520,7 +577,7 @@ impl Table {
         (task.size, task.resident) = (size, resident);
         task.extra.memory = [0, memory[1], memory[2]];
         task.extra.graphics = graphics;
-        task.fill(proc, place, how.needs, Some(elapsed), page);
+        task.fill(proc, place, how.needs, elapsed, page);
         None
     }
 
@@ -604,8 +661,20 @@ fn after(text: &[u8], key: &str) -> Option<u64> {
 
 impl Task {
     /// Read what the columns need. `elapsed` is the time since the last refresh in seconds,
-    /// where this is one.
+    /// where this is one and the counters are those of that time.
     fn fill(&mut self, proc: &Proc, place: &str, needs: Needs, elapsed: Option<f64>, page: u64) {
+        if elapsed.is_some() {
+            // What nobody looks at now is no start to measure from later.
+            if !needs.has(Needs::IO) {
+                (self.extra.io, self.extra.rates) = (None, None);
+            }
+            if !needs.has(Needs::STATUS) {
+                self.extra.switches = None;
+            }
+            if !needs.has(Needs::GRAPHICS) {
+                self.extra.graphics = None;
+            }
+        }
         if needs == Needs::default() {
             return;
         }
@@ -722,6 +791,94 @@ mod tests {
     fn base(raw: &str, exe: Option<&str>) -> String {
         let command = Command::new(raw.as_bytes(), "comm", exe.map(String::from));
         command.text[command.base].into()
+    }
+
+    /// A process 7 with a thread 8 in a made-up proc(5). Its time is that of both.
+    struct World(std::path::PathBuf);
+    impl World {
+        fn new() -> Self {
+            let name = format!("htop-table-{}", std::process::id());
+            let world = Self(std::env::temp_dir().join(name));
+            for id in [7, 8] {
+                std::fs::create_dir_all(world.0.join(format!("proc/7/task/{id}"))).unwrap();
+            }
+            std::fs::write(world.0.join("proc/7/status"), "Uid:\t0\t0\t0\t0\n").unwrap();
+            world
+        }
+        fn write(&self, first: u64, second: u64) {
+            for (place, id, time) in [
+                ("", 7, first + second),
+                ("task/7/", 7, first),
+                ("task/8/", 8, second),
+            ] {
+                // The fields from the 14th to the 22nd: times, priority, nice, threads, and start.
+                let text = format!(
+                    "{id} (x) S 1 7 7 0 -1 0 0 0 0 0 {time} 0 0 0 20 0 2 0 5{}",
+                    " 0".repeat(20)
+                );
+                std::fs::write(self.0.join(format!("proc/7/{place}stat")), text).unwrap();
+            }
+        }
+        fn exe(&self, to: &str) {
+            for place in ["", "task/7/"] {
+                let link = self.0.join(format!("proc/7/{place}exe"));
+                let _ = std::fs::remove_file(&link);
+                std::os::unix::fs::symlink(to, link).unwrap();
+            }
+        }
+    }
+    impl Drop for World {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn what_a_process_did_before_is_not_of_this_refresh() {
+        let world = World::new();
+        let proc = Proc::new(&world.0);
+        let mut table = Table::default();
+        let mut now = 0.;
+        let mut read = |table: &mut Table, threads| {
+            now += 1.;
+            let how = Scan {
+                no_containers: false,
+                threads,
+                needs: Needs::default(),
+                ticks: 100.,
+                limit: 400.,
+                now,
+                linger: None,
+                names: false,
+                libraries: true,
+            };
+            table.read(&proc, &how);
+        };
+        let cpu = |table: &Table, id| table.tasks[&id].cpu;
+        world.exe("/bin/x");
+        world.write(3000, 5000);
+        read(&mut table, false);
+        world.write(3010, 5000);
+        read(&mut table, false);
+        assert_eq!(cpu(&table, 7), 10.);
+        // The thread that comes into view is an old one. The process has another counter now.
+        read(&mut table, true);
+        assert_eq!(cpu(&table, 7), 10.);
+        assert!(cpu(&table, 8).is_nan());
+        world.write(3010, 5020);
+        read(&mut table, true);
+        assert_eq!((cpu(&table, 7), cpu(&table, 8)), (0., 20.));
+        read(&mut table, false);
+        assert_eq!(cpu(&table, 7), 0.);
+
+        assert!(!table.tasks[&7].command.deleted);
+        world.exe("/bin/x (deleted)");
+        (0..16).for_each(|_| read(&mut table, false));
+        assert!(table.tasks[&7].command.deleted);
+
+        let task = table.tasks.get_mut(&7).unwrap();
+        task.set_nice(5);
+        assert_eq!((task.number(18), task.number(19)), (25, 5));
     }
 
     #[test]

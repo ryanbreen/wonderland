@@ -11,7 +11,7 @@ Compared with **htop 3.4.1**, the version in Debian 13, in all of its [66 test c
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Keys](#keys) · [Mouse](#mouse) · [Setup](#setup) · [Colors](#colors) · [Columns](#columns) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Mouse](#mouse) · [Setup](#setup) · [Colors](#colors) · [Columns](#columns) · [Files](#files) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -47,7 +47,7 @@ CPU% is the time since the refresh before, as a share of one processor. The firs
 
 ## Options
 
-An option overrides the setup and is not written there. A long option can be cut short while it stays the only one with its start.
+An option overrides the setup. It alone does not have the setup written, but when a setting is changed too, the file gets the options with it, as with the original. A long option can be cut short while it stays the only one with its start.
 
 - **`-d TENTHS`**, **`--delay=TENTHS`**\
   Refresh every TENTHS of a second, from 1 to 255.
@@ -90,12 +90,6 @@ An option overrides the setup and is not written there. A long option can be cut
 
 - **`-V`**, **`--version`**\
   Print the version.
-
-## Limits
-
-A terminal without a way to move the cursor, such as `TERM=dumb`, is refused. The last 100,000 lines of a trace are kept.
-
-The meter for graphics processors and their columns show what drivers write to `/proc/PID/fdinfo`, which the one of NVIDIA does not. The columns for time spent waiting (CPUD%, IOD%, and SWPD%) show N/A, because the kernel gives those figures only to root over a socket, which htop does not open. There is no pcp-htop, which shows the measures of Performance Co-Pilot, and no option `--drop-capabilities`, which the original has where it is built with it.
 
 ## Keys
 
@@ -147,7 +141,7 @@ The meter for graphics processors and their columns show what drivers write to `
 
 ### Act
 
-These keys act on all tagged processes, or on the one under the bar when none is tagged.
+These keys act on all tagged processes, or on the one under the bar when none is tagged. A menu is for those that it was opened for, whatever the list does behind it. After a command the bar stays on its process until the next key. The bell rings when the system refuses a command, and when a process has ended. If the one that a key would have been for has just ended, these keys do nothing for a second, so they do not reach the next one in the list.
 
 - **`Space`**, **`c`**, **`U`**\
   Tag a process and go to the next, tag it with all its children, or untag all.
@@ -221,7 +215,7 @@ A bar for a processor is blue for processes of low priority, green for normal on
 
 The state of a process is one letter: R runs, S sleeps, D waits for a disk, I is an idle thread of the kernel, T is stopped, t is traced, and Z is a zombie.
 
-The name of a program that was replaced while it runs is red, and yellow when one of its libraries was, as after an upgrade: such a process needs a restart. Libraries are looked up when a process is first seen, and again at every 16th refresh.
+The name of a program that was replaced while it runs is red, and yellow when one of its libraries was, as after an upgrade: such a process needs a restart. Both are looked up when a process is first seen, and again at every 16th refresh.
 
 ## Columns
 
@@ -247,7 +241,9 @@ The screen I/O shows what a process reads from disks and writes to them in a sec
 ## Files
 
 - **`~/.config/htop/htoprc`**\
-  The setup. It has the form of the original, so each reads the file of the other. Lines that htop does not know stay in it. The new file takes the place of the old one only when it is whole, so a crash or a full disk leaves the old one. A file for a newer version than 3 of the form is read as far as it is known and never written.
+  The setup. It has the form of the original, so each reads the file of the other. Lines that htop does not know stay in it. The new file takes the place of the old one only when it is whole, so a crash or a full disk leaves the old one. A file for a newer version than 3 of the form is read as far as it is known and never written, and one that cannot be read stays as it is.
+
+  Root writes only where each folder and link on the way is root's own and closed to others. So after sudo the setup is that of root, also where HOME is still that of the user.
 
 - **`~/.htoprc`**, **`/etc/htoprc`**\
   Read when there is no such file, in this order.
@@ -258,7 +254,7 @@ The screen I/O shows what a process reads from disks and writes to them in a sec
   The file to use in place of `~/.config/htop/htoprc`. Its folder has to exist.
 
 - **`XDG_CONFIG_HOME`**\
-  The folder in place of `~/.config`.
+  The folder in place of `~/.config`. For root it counts only if it is root's own, as HOME does.
 
 - **`LC_ALL`**, **`LC_CTYPE`**, **`LANG`**\
   Whether the terminal shows UTF-8.
@@ -274,11 +270,17 @@ The screen I/O shows what a process reads from disks and writes to them in a sec
 
 Other than the original, htop shows a new order, tree, or set of rows at once and not at the next refresh, follows a process until a key moves the bar, reports a setup file that it cannot write also in a folder that it may not write to, and leaves `~/.htoprc` where it is. CPU% and the average count only processors that are online. `-n` counts refreshes and not keys. The menu for users also lists those without a name. An empty HTOPRC counts as none.
 
-The name of a process and its command line can hold anything. Control characters are shown as a sign, so they do nothing to the terminal.
+The name of a process and its command line can hold anything. Control characters, and those that turn the direction of a text round, are shown as a sign, so they do nothing to the terminal.
+
+## Limits
+
+A terminal without a way to move the cursor, such as `TERM=dumb`, is refused. The last 100,000 lines of a trace are kept, and lines that come faster than the terminal takes them are left out and counted, so that the process never waits for htop. A trace ends when htop is suspended. An environment of more than 6 MiB, which no program can get but a process can claim, is not shown. lsof is given up after 10 seconds, and systemctl after 2. Below some 100 to 200 levels, the branches of the tree stay at one depth.
+
+The meter for graphics processors and their columns show what drivers write to `/proc/PID/fdinfo`, which the one of NVIDIA does not. The columns for time spent waiting (CPUD%, IOD%, and SWPD%) show N/A, because the kernel gives those figures only to root over a socket, which htop does not open. There is no pcp-htop, which shows the measures of Performance Co-Pilot, and no option `--drop-capabilities`, which the original has where it is built with it.
 
 ## Where it works
 
-On macOS and FreeBSD htop reads the system without proc(5). A column or a meter that has no source there is not offered: shared memory, disks, control groups, pressure, and systemd, for instance. Unless htop runs as root, the sizes and times of other users' processes are N/A. a, i, Y, and the keys for autogroups ring the bell, and x says that it cannot tell.
+On macOS and FreeBSD htop reads the system without proc(5). A column or a meter that has no source there is not offered: shared memory, disks, control groups, pressure, and systemd, for instance. Unless htop runs as root, the sizes and times of other users' processes are N/A. a, i, Y, and the keys for autogroups ring the bell, and x says that it cannot tell. The kernel is process 0 there and takes no command, and one for a thread goes to its process.
 
 On Breenix, a meter without a file in `/proc` or `/sys` shows N/A or no figure.
 
