@@ -708,8 +708,8 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     };
     let file = if shell.bash { found } else { name.clone() };
-    let parameters =
-        (args.len() > 2).then(|| std::mem::replace(&mut shell.parameters, args[2..].to_vec().into()));
+    let parameters = (args.len() > 2)
+        .then(|| std::mem::replace(&mut shell.parameters, args[2..].to_vec().into()));
     let replaced = shell.replaced;
     if parameters.is_some() {
         shell.replaced = false;
