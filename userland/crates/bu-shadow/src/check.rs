@@ -250,10 +250,10 @@ fn passwd(s: &mut Session, args: &Args, root: Option<&Path>, files: &mut [Lines]
             let gid = value(&row[3]);
             if !gid.is_some_and(|gid| groups.contains(&gid)) {
                 let text = format!("user '{name}': no group {}", shown(&row[3]));
-                match gid.map_or(Ok(false), |gid| others.has("GID", gid)) {
+                match gid.map_or(Ok(false), |gid| others.find("GID", gid)) {
                     Ok(true) => {}
                     Ok(false) => s.fault(text)?,
-                    Err(why) => s.fault(format!("{text}: {}", String::from(why)))?,
+                    Err(why) => s.fault(format!("{text}: {why}"))?,
                 }
             }
             let system = value(&row[2]).is_some_and(|uid| system.contains(&uid));
@@ -346,10 +346,10 @@ fn without_strangers(
     let (mut kept, mut changed) = (Vec::new(), false);
     for member in members(list) {
         let name = shown(member);
-        let is_known = users.contains(member) || match others.uid_of(member) {
+        let is_known = users.contains(member) || match others.find_uid(member) {
             Ok(found) => found.is_some(),
             Err(why) => {
-                s.fault(format!("{group}: no {kind}user {name}: {}", String::from(why)))?;
+                s.fault(format!("{group}: no {kind}user {name}: {why}"))?;
                 true
             }
         };

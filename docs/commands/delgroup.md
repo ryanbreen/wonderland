@@ -59,6 +59,6 @@ delgroup removes GROUP from the group files, or USER from the group. The exit va
 
 On macOS the accounts are not in `/etc/passwd`, so delgroup refuses there with status 82, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
-On Linux, a group also stays if it is the primary group of an account that another source of `/etc/nsswitch.conf` lists, such as a directory. If one cannot be asked, delgroup changes nothing and ends with an error. [id(1)](id.md) says which sources a static program can ask.
+On Linux, a group also stays if it is the primary group of an account that another source of `/etc/nsswitch.conf` lists, such as a directory. If one cannot be asked, delgroup changes nothing and ends with status 82. [id(1)](id.md) says which sources a static program can ask.
 
 [Manual page](../../userland/man/pages/man8/delgroup.8) · [All commands](README.md)

@@ -125,17 +125,24 @@ pub fn services(config: &[u8], database: &[u8], usual: &[&str]) -> Vec<String> {
     line.split_ascii_whitespace().map(str::to_string).collect()
 }
 
-/// Every account, in the system's order.
-pub fn users() -> Vec<User> {
-    imp::users().0
+/// The first entry of each key. The directory service of macOS lists the accounts of the
+/// two files a second time.
+pub(crate) fn once<T, K: Eq + std::hash::Hash>(entries: impl IntoIterator<Item = T>, key: impl Fn(&T) -> K) -> Vec<T> {
+    let mut seen = std::collections::HashSet::new();
+    entries.into_iter().filter(|entry| seen.insert(key(entry))).collect()
 }
-/// `users`, with an error if there can be more, because a source could not be asked. The C
-/// library of the other systems does not tell that.
-pub fn find_users() -> io::Result<Vec<User>> {
-    match imp::users() {
-        (_, Some(why)) => Err(why),
-        (users, None) => Ok(users),
-    }
+/// Every account once. The same name with another ID is another account.
+pub(crate) fn distinct(users: impl IntoIterator<Item = User>) -> Vec<User> {
+    once(users, |user| (user.name.clone(), user.uid))
+}
+/// The first account of each name, in the system's order.
+pub fn users() -> Vec<User> {
+    once(imp::users().0, |user| user.name.clone())
+}
+/// Every account that the sources of the system list, and why there can be more, if one of
+/// them could not be asked. The C library of the other systems does not tell that.
+pub fn find_users() -> (Vec<User>, Option<io::Error>) {
+    imp::users()
 }
 /// Every group, in the system's order.
 pub fn groups() -> Vec<Group> {
@@ -288,7 +295,7 @@ use library as imp;
 mod imp {
     pub use super::library::memberships;
     use super::{files, library, Group, User};
-    use crate::os::posix::identity::once;
+    use super::{distinct, once};
     use std::io;
 
     fn real_user(user: &User) -> bool {
@@ -321,11 +328,11 @@ mod imp {
     pub fn users() -> (Vec<User>, Option<io::Error>) {
         let ((own, unread), (more, unasked)) = (files::users(), library::users());
         let all = own.into_iter().chain(more.into_iter().filter(real_user));
-        (once(all, |user| &user.name), unread.or(unasked))
+        (distinct(all), unread.or(unasked))
     }
     pub fn groups() -> Vec<Group> {
         let all = files::groups().into_iter().chain(library::groups().into_iter().filter(real_group));
-        once(all, |group| &group.name)
+        once(all, |group| group.name.clone())
     }
 }
 
@@ -349,6 +356,16 @@ mod tests {
         assert_eq!(Group::parse(b"dev:*:60:bob,").unwrap().members, [b"bob"]);
         assert_eq!(Group::parse(b"g:x"), None);
         assert_eq!(Group::parse(b"#g:x:71:a"), None);
+    }
+
+    #[test]
+    fn a_name_with_another_id_is_another_account() {
+        let users: Vec<_> = [&b"a:x:1:1::/a:"[..], b"a:x:1:1::/b:", b"a:x:2:1::/a:", b"b:x:1:1::/a:"]
+            .into_iter()
+            .filter_map(User::parse)
+            .collect();
+        let all = distinct(users.clone());
+        assert_eq!(all, [&users[0], &users[2], &users[3]].map(User::clone));
     }
 
     #[test]

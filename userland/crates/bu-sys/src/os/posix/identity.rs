@@ -242,7 +242,10 @@ pub fn group_id(name: &[u8]) -> Option<u32> {
 /// Whole group records and whole tables, for accounts/database.rs.
 mod tables {
     use super::*;
-    use crate::accounts::Group as Entry;
+    use crate::accounts::{
+        database::{distinct, once},
+        Group as Entry,
+    };
 
     /// Copy one group record.
     ///
@@ -327,13 +330,7 @@ mod tables {
         };
         #[cfg(not(all(target_os = "linux", target_env = "musl")))]
         let unasked = None;
-        (once(users, |user: &User| &user.name), unasked)
-    }
-    /// The first entry of each name. The directory service of macOS lists the
-    /// accounts of the two files a second time.
-    pub fn once<T>(entries: impl IntoIterator<Item = T>, name: impl Fn(&T) -> &Vec<u8>) -> Vec<T> {
-        let mut seen = std::collections::HashSet::new();
-        entries.into_iter().filter(|entry| seen.insert(name(entry).clone())).collect()
+        (distinct(users), unasked)
     }
     pub fn all_groups() -> Vec<Entry> {
         let _one = LISTING.lock().unwrap_or_else(|held| held.into_inner());
@@ -348,11 +345,9 @@ mod tables {
         }
         #[cfg(all(target_os = "linux", target_env = "musl"))]
         groups.extend(crate::accounts::sources::list().0);
-        once(groups, |group: &Entry| &group.name)
+        once(groups, |group: &Entry| group.name.clone())
     }
 }
-#[cfg(not(target_os = "macos"))]
-pub(crate) use tables::once;
 pub(crate) use tables::{all_groups, all_users, seek_group, seek_group_by_id};
 
 /// The groups of the account of that name, whose own group is `gid`.

@@ -29,24 +29,16 @@ const FAILED: u8 = 82;
 fn fatal<T>(status: u8, text: impl Into<String>) -> Result<T> {
     Err(Failure::whole(status, text))
 }
-fn free(db: &Db, kind: &str, id: u32) -> Result<bool> {
+fn free(db: &Db, kind: &str, id: u32) -> bool {
     let rows = if kind == "UID" { &db.users } else { &db.groups };
-    Ok(!rows.iter().any(|r| parse::id(&r[2]) == Some(id)) && !db.others.has(kind, id)?)
+    !rows.iter().any(|r| parse::id(&r[2]) == Some(id)) && !db.others.has(kind, id)
 }
 /// The first ID in a range that nobody has, and that no pool keeps for another name.
-fn allocate(db: &Db, range: RangeInclusive<u32>, kinds: &[&str], pools: &[&Pool]) -> Result<Option<u32>> {
+fn allocate(db: &Db, range: RangeInclusive<u32>, kinds: &[&str], pools: &[&Pool]) -> Option<u32> {
     let rows = kinds.iter().flat_map(|kind| if *kind == "UID" { &db.users } else { &db.groups });
     let used: BTreeSet<u32> = rows.filter_map(|row| parse::id(&row[2])).collect();
-    let free = range.filter(|id| !used.contains(id));
-    'ids: for id in free.filter(|id| !pools.iter().any(|pool| pool.keeps(*id))) {
-        for kind in kinds {
-            if db.others.has(kind, id)? {
-                continue 'ids;
-            }
-        }
-        return Ok(Some(id));
-    }
-    Ok(None)
+    let mut free = range.filter(|id| !used.contains(id) && !pools.iter().any(|pool| pool.keeps(*id)));
+    free.find(|id| !kinds.iter().any(|kind| db.others.has(kind, *id)))
 }
 const BAD_NAMES: [&str; 4] = ["allow-bad-names", "allow-badname", "force-badname", "allow-all-names"];
 /// The names that adduser(8) and addgroup(8) take, fewer than useradd does.
@@ -150,7 +142,7 @@ pub(super) fn add_group(db: &mut Db, a: &Args, policy: &Policy, root: &Path, gro
     let name = shown(group);
     let found = match index(&db.groups, group) {
         Some(i) => Some(number(&db.groups[i][2])?),
-        None => db.others.gid_of(group)?,
+        None => db.others.gid_of(group),
     };
     if let Some(found) = found {
         if !system {
@@ -170,13 +162,13 @@ pub(super) fn add_group(db: &mut Db, a: &Args, policy: &Policy, root: &Path, gro
     check_name(a, policy, group)?;
     let pool = Pool::load(policy, root, "GID")?;
     let gid = match asked.or(pool.id(group)) {
-        Some(gid) if gid == 0 || !free(db, "GID", gid)? => {
+        Some(gid) if gid == 0 || !free(db, "GID", gid) => {
             return fatal(ID_USED, format!("fatal: The GID `{gid}' is already in use."));
         }
         Some(gid) => gid,
         None => {
             policy.info(&format!("Selecting GID from range {} to {} ...", ids.start(), ids.end()));
-            allocate(db, ids.clone(), &["GID"], &[&pool])?.ok_or_else(|| {
+            allocate(db, ids.clone(), &["GID"], &[&pool]).ok_or_else(|| {
                 let word = if system { "err" } else { "fatal" };
                 let first = exhausted("GID", &ids, "GID", system);
                 Failure::whole(NO_FREE_ID, format!("{first}\n{word}: The group `{name}' was not created."))
@@ -236,7 +228,7 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
     let asked = id(a, "uid")?;
     let found = match index(&db.users, user) {
         Some(i) => Some(number(&db.users[i][2])?),
-        None => db.others.uid_of(user)?,
+        None => db.others.uid_of(user),
     };
     if let Some(found) = found {
         if system && ids.contains(&found) && asked.is_none_or(|id| id == found) {
@@ -304,12 +296,12 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
         Failure::whole(NO_FREE_ID, format!("{first}\nfatal: The user `{who}' was not created."))
     };
     let uid = match asked.or(uids.id(user)) {
-        Some(uid) if system && !free(db, "UID", uid)? => {
+        Some(uid) if system && !free(db, "UID", uid) => {
             let text = format!("fatal: The user `{who}' already exists with a different UID. Exiting.");
             return fatal(WRONG_KIND, text);
         }
         // An ID of the pool that another account has.
-        Some(uid) if asked.is_none() && !free(db, "UID", uid)? => return Err(spent()),
+        Some(uid) if asked.is_none() && !free(db, "UID", uid) => return Err(spent()),
         Some(uid) => uid,
         None => {
             let kind = if pair { "UID/GID" } else { "UID" };
@@ -319,7 +311,7 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
                 true => (&["UID", "GID"], &[&uids, &gids]),
                 false => (&["UID"], &[&uids]),
             };
-            allocate(db, ids.clone(), kinds, pools)?.ok_or_else(spent)?
+            allocate(db, ids.clone(), kinds, pools).ok_or_else(spent)?
         }
     };
     let taken = |gid| fatal(ID_USED, format!("fatal: The GID {gid} is already in use."));
@@ -327,12 +319,12 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
         let there = index(&db.groups, user);
         let gid = match asked.or(gids.id(user)) {
             _ if there.is_some() => None,
-            Some(gid) if !free(db, "GID", gid)? => return taken(gid),
+            Some(gid) if !free(db, "GID", gid) => return taken(gid),
             Some(gid) => Some(gid),
             None => {
                 let ids = policy.range(a, "GID", true)?;
                 policy.info(&format!("Selecting GID from range {} to {} ...", ids.start(), ids.end()));
-                Some(allocate(db, ids.clone(), &["GID"], &[&gids])?.ok_or_else(|| {
+                Some(allocate(db, ids.clone(), &["GID"], &[&gids]).ok_or_else(|| {
                     let first = exhausted("GID", &ids, "GID", true);
                     Failure::whole(NO_FREE_ID, format!("{first}\nfatal: The user `{who}' was not created."))
                 })?)
@@ -345,10 +337,10 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
         }
         group = index(&db.groups, user);
     } else if private {
-        if index(&db.groups, user).is_some() || db.others.gid_of(user)?.is_some() {
+        if index(&db.groups, user).is_some() || db.others.gid_of(user).is_some() {
             return fatal(EXISTS, format!("fatal: The group `{who}' already exists."));
         }
-        if !free(db, "GID", uid)? {
+        if !free(db, "GID", uid) {
             return taken(uid);
         }
         policy.info(&format!("Adding new group `{who}' ({uid}) ..."));

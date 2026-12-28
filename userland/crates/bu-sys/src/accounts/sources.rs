@@ -276,19 +276,30 @@ fn named<T: Entry>() -> io::Result<Vec<Source>> {
             _ => others.push(Source { name, is_partial: false }),
         }
     }
-    // Without a domain, NIS has nothing.
     let domain = crate::system_fields().ok().map(|own| own[5].as_bytes().to_vec());
-    let no_domain = domain.is_none_or(|name| name.is_empty() || name == b"(none)");
-    // Red Hat's systems name SSSD where only the module of the C library is installed. The
-    // package of the service brings the folder of its data.
-    let has_sssd = Path::new("/var/lib/sss").try_exists().unwrap_or(true);
-    others.retain(|source| match &source.name[..] {
-        "files" => false,
-        "nis" => !no_domain,
-        "sss" => has_sssd,
-        _ => true,
-    });
+    others.retain(|source| source.name != "files" && !is_unused(&source.name, Path::new("/"), domain.as_deref()));
     Ok(others)
+}
+
+/// Whether a source was never set up on this system. It has no accounts then: the stock
+/// nsswitch.conf of Red Hat's systems names sss, and nothing there starts it. What cannot be
+/// told counts as set up. The files are those of sssd.conf(5), nslcd.conf(5),
+/// libnss-ldap.conf(5), and nss_ldap(5). NIS has a `domain`, as in domainname(1).
+fn is_unused(source: &str, root: &Path, domain: Option<&[u8]>) -> bool {
+    let is_absent = |e: io::Error| e.kind() == io::ErrorKind::NotFound;
+    let lacks = |file: &str| fs::symlink_metadata(root.join(file)).is_err_and(is_absent);
+    match source {
+        "sss" => {
+            let is_part = |name: &[u8]| name.ends_with(b".conf") && !name.starts_with(b".");
+            let parts = fs::read_dir(root.join("etc/sssd/conf.d")).map(|mut entries| {
+                !entries.any(|entry| entry.map_or(true, |entry| is_part(entry.file_name().as_bytes())))
+            });
+            lacks("etc/sssd/sssd.conf") && parts.unwrap_or_else(is_absent)
+        }
+        "ldap" => ["etc/nslcd.conf", "etc/libnss-ldap.conf", "etc/ldap.conf"].into_iter().all(lacks),
+        "nis" => domain.is_some_and(|name| name.is_empty() || name == b"(none)"),
+        _ => false,
+    }
 }
 /// The source whose accounts lines with a plus put among those of a file. It is NIS, or the
 /// first one of a line passwd_compat or group_compat: the C library asks no second one.
@@ -606,6 +617,42 @@ mod tests {
             assert!(found.is_none_or(|source| source.name == "ldap"));
         }
         assert_eq!(compat(b"passwd: compat\n", b"passwd", b"+\n").unwrap().name, "nis");
+    }
+
+    /// Red Hat's stock systems name sss, and have its folders without a configuration.
+    #[test]
+    fn sources_never_set_up() {
+        let root = std::env::temp_dir().join(format!("bu-unused-{}", std::process::id()));
+        fs::create_dir_all(root.join("etc")).unwrap();
+        for name in ["sss", "ldap"] {
+            assert!(is_unused(name, &root, None), "{name}");
+        }
+        fs::create_dir_all(root.join("etc/sssd/conf.d")).unwrap();
+        fs::write(root.join("etc/sssd/conf.d/README"), "").unwrap();
+        fs::write(root.join("etc/sssd/conf.d/.a.conf"), "").unwrap();
+        assert!(is_unused("sss", &root, None));
+        for (name, file) in [
+            ("sss", "etc/sssd/sssd.conf"),
+            ("sss", "etc/sssd/conf.d/a.conf"),
+            ("ldap", "etc/nslcd.conf"),
+            ("ldap", "etc/libnss-ldap.conf"),
+            ("ldap", "etc/ldap.conf"),
+        ] {
+            let file = root.join(file);
+            fs::write(&file, "").unwrap();
+            assert!(!is_unused(name, &root, None), "{file:?}");
+            fs::remove_file(file).unwrap();
+            assert!(is_unused(name, &root, None), "{name}");
+        }
+        // A folder that cannot be read may have one.
+        fs::remove_dir_all(root.join("etc/sssd/conf.d")).unwrap();
+        fs::write(root.join("etc/sssd/conf.d"), "").unwrap();
+        assert!(!is_unused("sss", &root, None));
+        for (domain, wanted) in [(None, false), (Some(&b""[..]), true), (Some(b"(none)"), true), (Some(b"home"), false)] {
+            assert_eq!(is_unused("nis", &root, domain), wanted, "{domain:?}");
+        }
+        assert!(!is_unused("winbind", &root, None));
+        fs::remove_dir_all(root).unwrap();
     }
 
     /// A service that answers each question about 4242 with a record, and about 4244 with an

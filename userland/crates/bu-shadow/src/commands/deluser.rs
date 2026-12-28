@@ -296,28 +296,14 @@ enum Next {
 }
 impl Work<'_> {
     fn edit(&self, names: &[&[u8]]) -> Done<(Db, Next)> {
-        let Self { tool, a, policy, root, .. } = *self;
+        let Self { tool, policy, root, .. } = *self;
         let old = snapshot(root)?;
         let mut db = old.clone();
-        let mut next = Next::Nothing;
-        match (tool, names) {
-            ("adduser", [user, group]) => adduser::enroll(&mut db, a, policy, user, group)?,
-            ("adduser", [user]) if a.has("system") || !a.has("group") => {
-                if let Some(added) = adduser::add_user(&mut db, a, policy, root, user)? {
-                    next = Next::Added(added);
-                }
-            }
-            ("adduser" | "addgroup", [group, ..]) => adduser::add_group(&mut db, a, policy, root, group)?,
-            (_, [user, group]) => leave(&mut db, a, policy, user, group)?,
-            // adduser 3.152's deluser ignores --group: it removes the user NAME.
-            ("delgroup", [group]) => self.delete_group(&mut db, group)?,
-            (_, [user, ..]) => {
-                if let Some(removed) = self.delete_user(&mut db, user)? {
-                    next = Next::Removed(removed);
-                }
-            }
-            (_, []) => {}
+        let next = self.change(&mut db, names);
+        if let Some(why) = others::warning() {
+            policy.warn(&format!("{why}."));
         }
+        let next = next?;
         if old != db {
             guarded(root, &old, |_| match &next {
                 Next::Added(added) => {
@@ -331,6 +317,23 @@ impl Work<'_> {
             })?;
         }
         Ok((db, next))
+    }
+    /// What the names ask for, in the copy of the databases.
+    fn change(&self, db: &mut Db, names: &[&[u8]]) -> Done<Next> {
+        let Self { tool, a, policy, root, .. } = *self;
+        match (tool, names) {
+            ("adduser", [user, group]) => adduser::enroll(db, a, policy, user, group)?,
+            ("adduser", [user]) if a.has("system") || !a.has("group") => {
+                return Ok(adduser::add_user(db, a, policy, root, user)?.map_or(Next::Nothing, Next::Added));
+            }
+            ("adduser" | "addgroup", [group, ..]) => adduser::add_group(db, a, policy, root, group)?,
+            (_, [user, group]) => leave(db, a, policy, user, group)?,
+            // adduser 3.152's deluser ignores --group: it removes the user NAME.
+            ("delgroup", [group]) => self.delete_group(db, group)?,
+            (_, [user, ..]) => return Ok(self.delete_user(db, user)?.map_or(Next::Nothing, Next::Removed)),
+            (_, []) => {}
+        }
+        Ok(Next::Nothing)
     }
 }
 
@@ -373,7 +376,8 @@ impl Work<'_> {
         // The reference runs groupdel and relays its refusal and status.
         let user = match db.users.iter().find(|u| u[3] == db.groups[i][2]) {
             Some(row) => Some(row[0].clone()),
-            None => db.others.of_group(number(&db.groups[i][2])?, b"")?.map(|user| user.name),
+            None => others::of_group(db.others.users(b"", 0), number(&db.groups[i][2])?)
+                .map_err(|why| format!("cannot remove group '{}': {why}", shown(group)))?,
         };
         if let Some(user) = user {
             return fatal(
@@ -438,23 +442,19 @@ impl Work<'_> {
         let (user, home) = (&row[0], &row[5]);
         policy.info("Looking for files to backup/remove ...");
         let removal = edit::Removal::find("deluser", root, user, home, uid)?;
+        let known = db.others.users(user, uid);
         // The files tell only the ID.
         if everything {
-            let same = match db.users.iter().find(|other| parse::id(&other[2]) == Some(uid)) {
-                Some(other) => Some(other[0].clone()),
-                None => match db.others.users(user) {
-                    Ok(others) => others.into_iter().find(|other| other.uid == uid).map(|other| other.name),
-                    Err(why) => {
-                        let why = String::from(why);
-                        return refuse(FAILED, format!("another user can have the user ID {uid} too: {why}"));
-                    }
-                },
-            };
+            let same = db.users.iter().find(|other| parse::id(&other[2]) == Some(uid)).map(|other| &other[0]);
+            let same = same.or_else(|| Some(&known.0.iter().find(|other| other.uid == uid)?.name));
             if let Some(other) = same {
-                return refuse(FAILED, format!("shared user ID {uid}: user '{}' has the same files", shown(&other)));
+                return refuse(FAILED, format!("shared user ID {uid}: user '{}' has the same files", shown(other)));
+            }
+            if let Some(why) = &known.1 {
+                return refuse(FAILED, format!("another user can have the user ID {uid} too: {why}"));
             }
         }
-        if let Some(why) = removal.shares_home(db, root, !everything, false)? {
+        if let Some(why) = removal.shares_home(db, root, !everything, &known)? {
             return refuse(FAILED, format!("shared home: {why}"));
         }
         let (places, names): (Vec<_>, Vec<_>) = removal.places().into_iter().unzip();

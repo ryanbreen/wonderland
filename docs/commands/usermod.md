@@ -139,6 +139,6 @@ If usermod is killed while it gives the files of a home their new numbers, the a
 
 On macOS the accounts are not in `/etc/passwd`, so usermod refuses there with status 1, unless `-R` or `-P` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
-On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, usermod changes nothing and ends with an error, because the name or the ID could be another account's. [id(1)](id.md) says which sources a static program can ask. It gives nobody a new name or ID where ldap, sss, or nis is named, because nothing tells it for sure that the directory lacks the account. With `-R` or `-P` only the files of that tree count.
+On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, usermod says so in one warning and goes on, so the name or the ID can be another account's too. [id(1)](id.md) says which sources a static program can ask. Where ldap, sss, or nis is set up, it warns about every new name or ID, because nothing tells it for sure that the directory lacks the account. With `-R` or `-P` only the files of that tree count.
 
 [Manual page](../../userland/man/pages/man8/usermod.8) · [All commands](README.md)

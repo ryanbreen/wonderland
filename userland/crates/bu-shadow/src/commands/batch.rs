@@ -139,11 +139,11 @@ fn primary(
         return Ok(group[2].clone());
     }
     if let (None, false) = (id, value.is_empty()) {
-        if let Some(gid) = db.others.gid_of(value)? {
+        if let Some(gid) = db.others.gid_of(value) {
             return Ok(gid.to_string().into_bytes());
         }
     } else if let Some(id) = id {
-        if db.others.has("GID", id)? {
+        if db.others.has("GID", id) {
             return Ok(id.to_string().into_bytes());
         }
     }
@@ -158,7 +158,7 @@ fn primary(
     let same = id.is_none()
         && c.range("GID", system)?.contains(&uid)
         && !db.groups.iter().any(|g| parse::id(&g[2]) == Some(uid))
-        && !db.others.has("GID", uid)?;
+        && !db.others.has("GID", uid);
     let gid = c.id(db, "GID", system, if same { Some(uid) } else { id })?;
     edit::insert_group(db, group, gid)?;
     // Nobody can join it with a password, as in the original.
@@ -206,7 +206,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
                 }
             }
             i
-        } else if db.others.uid_of(user)?.is_some() {
+        } else if db.others.uid_of(user).is_some() {
             let user = shown(user);
             return Err(format!("cannot update the entry of user {user} (not in the passwd database)").into());
         } else {

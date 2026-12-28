@@ -97,7 +97,8 @@ deluser \-\-remove\-home \-\-backup\-to /var/backups ann
 .PP
 On Linux, the accounts of other sources of /etc/nsswitch.conf count too, such as those of a
 directory: a group that is the primary one of such an account stays, and a home or a user ID that it
-shares makes \-\-remove\-home or \-\-remove\-all\-files refuse. If a source cannot be asked, the
+shares makes \-\-remove\-home or \-\-remove\-all\-files refuse. An account there that has the same
+name and another user ID is another account, and one that has both counts as the one to remove. If a source cannot be asked, the
 group stays with a warning, and those two options refuse with status 82 and change nothing. id(1)
 says which sources a static program can ask, and it cannot ask ldap, sss, or nis for all of their
 accounts. There, use deluser alone, and remove the files yourself. With \-\-root only the files of

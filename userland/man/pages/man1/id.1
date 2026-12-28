@@ -34,8 +34,12 @@ Those two say the same of an account that is not there and of a directory that i
 program takes nobody's word that an account is missing: where /etc/nsswitch.conf names such a
 source, and no source has the account, it says that nobody can tell, and that is an error. The
 manual pages of other commands call this a source that cannot be asked. A record of nss-systemd(8)
-that cannot be read is an error too. sss does not count without a folder /var/lib/sss, which means
-that SSSD is not installed.
+that cannot be read is an error too.
+.PP
+A source that was never set up on this system counts as empty, because stock systems name some that
+nothing there starts. That is sss without /etc/sssd/sssd.conf and without a file in /etc/sssd/conf.d
+whose name ends with .conf, ldap without /etc/nslcd.conf, /etc/libnss\-ldap.conf, and /etc/ldap.conf,
+and nis without a domain name. If the user may not look there, the source counts as set up.
 .PP
 Where the source is compat, passwd_compat and group_compat say what the line + in /etc/passwd and
 /etc/group stands for, and it is nis without them. Such a program does not take the accounts of
