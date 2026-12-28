@@ -72,7 +72,11 @@ const KEYWORDS: [&[u8]; 9] = [
 pub struct Lines {
     text: Vec<u8>,
     at: usize,
+    /// The end of the last expansion or backslash, where the same word can go on.
+    joint: usize,
     levels: Vec<Level>,
+    /// The commands around the levels that `enter` began.
+    outer: Vec<Outer>,
     /// The here-documents that the text does not have yet.
     documents: VecDeque<Document>,
     /// Whether the text goes on with the first of them.
@@ -82,6 +86,9 @@ pub struct Lines {
     starts: bool,
     /// Whether only assignments came before this in a command.
     assigned: bool,
+    /// Whether the next word is the file of a redirection, which can come before
+    /// the name of a command.
+    target: bool,
     /// Words of `for`, `select`, or `case` that are before its `in`.
     names: Option<(usize, bool)>,
     /// The next word is the name of a function, or it can be one of a
@@ -94,6 +101,19 @@ pub struct Lines {
     parted: bool,
     /// Whether a backslash at the end of the last line joins the next one to it.
     joins: bool,
+    /// The line of a here-document that goes on after such a backslash, so far.
+    partial: Vec<u8>,
+}
+
+/// What a quote or an expansion interrupts, for its end.
+struct Outer {
+    starts: bool,
+    assigned: bool,
+    target: bool,
+    names: Option<(usize, bool)>,
+    named: Option<bool>,
+    /// Whether it starts a word.
+    whole: bool,
 }
 
 /// A here-document that is still to come.
@@ -110,18 +130,22 @@ impl Default for Lines {
         Self {
             text: Vec::new(),
             at: 0,
+            joint: 0,
             levels: Vec::new(),
+            outer: Vec::new(),
             documents: VecDeque::new(),
             reading: false,
             last: Last::GoesOn,
             starts: true,
             assigned: false,
+            target: false,
             names: None,
             named: None,
             commented: false,
             alone: false,
             parted: false,
             joins: false,
+            partial: Vec::new(),
         }
     }
 }
@@ -134,6 +158,9 @@ fn is_meta(b: u8) -> bool {
 fn assigns(word: &[u8]) -> bool {
     let name = word.iter().position(|&b| b == b'=').map(|end| &word[..end]);
     name.is_some_and(|name| {
+        let name = name.strip_suffix(b"+").unwrap_or(name);
+        let element = name.iter().position(|&b| b == b'[' && name.ends_with(b"]"));
+        let name = &name[..element.unwrap_or(name.len())];
         let letter = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
         !name.is_empty() && !name[0].is_ascii_digit() && name.iter().all(letter)
     })
@@ -160,10 +187,14 @@ impl Lines {
             self.joins = false;
             if b == b'\\' && !matches!(self.levels.last(), Some(Level::Single)) {
                 self.joins = self.peek(1) == Some(b'\n');
+                let whole = self.starts_word();
                 if !self.joins && self.in_code() {
-                    self.word(b"");
+                    self.part(whole);
                 }
                 self.at = (self.at + 2).min(self.text.len());
+                if !(self.joins && whole) {
+                    self.joint = self.at;
+                }
             } else if self.in_code() {
                 self.code(b);
             } else {
@@ -238,7 +269,20 @@ impl Lines {
         )
     }
 
+    /// Whether no part of a word is right before this.
+    fn starts_word(&self) -> bool {
+        self.at == 0 || is_meta(self.text[self.at - 1]) && self.at != self.joint
+    }
+
     fn enter(&mut self, level: Level, len: usize) {
+        self.outer.push(Outer {
+            starts: self.starts,
+            assigned: std::mem::take(&mut self.assigned),
+            target: std::mem::take(&mut self.target),
+            names: self.names.take(),
+            named: self.named.take(),
+            whole: self.starts_word() || self.peek(0) == Some(b'('),
+        });
         self.levels.push(level);
         self.at += len;
         (self.starts, self.last) = (true, Last::GoesOn);
@@ -265,9 +309,26 @@ impl Lines {
 
     /// Take the end of a level.
     fn leave(&mut self, len: usize) {
-        self.levels.pop();
+        let level = self.levels.pop();
         self.at += len;
-        self.word(b"");
+        if level == Some(Level::Dollar) {
+            self.joint = self.at;
+        }
+        if let Some(outer) = self.outer.pop() {
+            (self.starts, self.assigned, self.target) =
+                (outer.starts, outer.assigned, outer.target);
+            (self.names, self.named) = (outer.names, outer.named);
+            self.part(outer.whole);
+        }
+    }
+
+    /// Take a part of a word that has no name. Only the first part of one counts as a word.
+    fn part(&mut self, whole: bool) {
+        if whole {
+            self.word(b"");
+        } else {
+            self.last = Last::Ends;
+        }
     }
 
     fn quoted(&mut self, b: u8) {
@@ -290,6 +351,10 @@ impl Lines {
 
     /// A word ended, or a part of one.
     fn word(&mut self, word: &[u8]) {
+        if std::mem::take(&mut self.target) {
+            self.last = Last::Ends;
+            return;
+        }
         let starts = std::mem::replace(&mut self.starts, false);
         self.last = Last::Ends;
         // The rest of a word after a quote has no name.
@@ -345,7 +410,7 @@ impl Lines {
     /// Take what is next outside of quotes.
     fn code(&mut self, b: u8) {
         let level = self.levels.last().copied();
-        let word_starts = self.at == 0 || is_meta(self.text[self.at - 1]);
+        let word_starts = self.starts_word();
         match b {
             b' ' | b'\t' => self.at += 1,
             b'\n' => {
@@ -373,7 +438,9 @@ impl Lines {
             b')' => match level {
                 Some(Level::Case(true)) => {
                     self.levels.pop();
-                    self.enter(Level::Case(false), 1);
+                    self.levels.push(Level::Case(false));
+                    self.at += 1;
+                    (self.starts, self.last) = (true, Last::GoesOn);
                 }
                 Some(Level::Math) => {
                     let outer = self.levels.iter().rev().nth(1);
@@ -383,13 +450,16 @@ impl Lines {
                 Some(Level::Paren | Level::Dollar | Level::Array) => self.leave(1),
                 _ => self.at += 1,
             },
-            b'<' if self.after(b"<<<") => self.at += 3,
+            b'<' if self.after(b"<<<") => (self.at, self.target) = (self.at + 3, true),
             b'<' if self.after(b"<<") && !self.counts() => self.document(),
             b'<' | b'>' => {
                 self.at += 1;
                 self.at += usize::from(matches!(self.peek(0), Some(b'&' | b'|' | b'>')));
+                // A substitution of a process is a word itself.
+                let compares = level == Some(Level::Condition) || self.counts();
+                self.target |= !compares && self.peek(0) != Some(b'(');
             }
-            b'&' if self.after(b"&>") => self.at += 2,
+            b'&' if self.after(b"&>") => (self.at, self.target) = (self.at + 2, true),
             b';' | b'&' | b'|' => self.operator(),
             _ if self.begins(b) => {}
             _ => {
@@ -403,11 +473,16 @@ impl Lines {
                         self.levels.pop();
                         self.last = Last::Ends;
                     }
-                } else if word_starts {
+                } else if word_starts && !self.numbers_a_file(&word) {
                     self.word(&word);
                 }
             }
         }
+    }
+
+    /// Whether this word before the present place is the number of a redirection.
+    fn numbers_a_file(&self, word: &[u8]) -> bool {
+        matches!(self.peek(0), Some(b'<' | b'>')) && word.iter().all(u8::is_ascii_digit)
     }
 
     /// Whether this is in an arithmetic expression.
@@ -482,15 +557,20 @@ impl Lines {
             return false;
         };
         let mut line = &rest[..end];
-        // The end of a line that began before is no delimiter.
-        let joined = std::mem::take(&mut self.joins);
         let slashes = line.iter().rev().take_while(|&&b| b == b'\\').count();
         let ends = self.documents.front().is_none_or(|document| {
+            if !self.joins {
+                self.partial.clear();
+            }
             self.joins = !document.exact && slashes % 2 == 1;
-            while let (true, Some(rest)) = (document.tabs, line.strip_prefix(b"\t")) {
+            // As in the parser, the joined line has no tabs before it, and can be the end.
+            let tabs = document.tabs && self.partial.is_empty();
+            while let (true, Some(rest)) = (tabs, line.strip_prefix(b"\t")) {
                 line = rest;
             }
-            !joined && line == document.delimiter
+            let own = line.len() - usize::from(self.joins);
+            self.partial.extend_from_slice(&line[..own]);
+            !self.joins && self.partial == document.delimiter
         });
         self.at += end + 1;
         if ends {
@@ -525,6 +605,7 @@ mod tests {
             ("[[ a &&\n", Blank),
             ("((1+\n", Blank),
             ("{ ((1<<2))\n", Semicolon),
+            ("[[ a < b ]] && if\n", Blank),
             ("{ echo $((1<<2)) $(( (1<<2) ))\n", Semicolon),
             ("echo $((1+\n", Newline),
             ("echo \"$(echo x)\n", Newline),
@@ -538,6 +619,11 @@ mod tests {
             ("cat <<E\na\\\nE\n", Newline),
             ("cat <<E\na\\\\\n", Newline),
             ("cat <<'E'\na\\\n", Newline),
+            ("{ cat <<-EF\n\\\n\tE\\\nF\n", Blank),
+            ("cat <<-EF\nE\\\n\tF\n", Newline),
+            ("case a$(b)\\ \"c\" in\n", Blank),
+            ("case $(b) in\n", Blank),
+            ("{ case a in $(b)) c\n", Semicolon),
             ("for i in 1; do # c\n", Newline),
             ("cat <<E\nx\n", Newline),
             ("{ cat <<-'A B' <<C\n\tA B\nC\n", Blank),
@@ -572,6 +658,13 @@ mod tests {
             ("if true; then ls \\\n", false),
             ("A=1 B='2 3' \\\n", true),
             ("A=1 ls \\\n", false),
+            ("A=$(pwd) \\\n", true),
+            ("A=\"$(pwd; ls)\" B=(1 2) \\\n", true),
+            ("ls $(A=1) \\\n", false),
+            ("A+=1 a[1]=2 \\\n", true),
+            (">a A=1 2>\"b\"c >&2 \\\n", true),
+            ("ls >a \\\n", false),
+            ("cat <(ls) \\\n", false),
             ("ls A=1 \\\n", false),
             ("for i in \\\n", false),
             ("echo \"a\n", false),

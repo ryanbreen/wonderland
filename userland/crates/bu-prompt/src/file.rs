@@ -106,7 +106,7 @@ pub fn append(name: &Path, text: &[u8]) -> io::Result<()> {
 }
 
 /// Replace the text of a file. Whoever reads it meanwhile, and a failure,
-/// find the old text. Only its owner can read the new one.
+/// find the old text. Only its owner can read a new file. One with other links stays as it is.
 pub fn replace(name: &Path, text: &[u8]) -> io::Result<()> {
     let name = fs::canonicalize(name).unwrap_or_else(|_| name.into());
     let old = fs::metadata(&name).ok();

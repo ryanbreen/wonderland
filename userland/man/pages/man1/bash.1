@@ -1053,9 +1053,11 @@ shortens the file at once. A limit from a startup file holds right before the fi
 and only if
 .B HISTFILE
 still names the file that it named when the limit was set. A prompt also shortens the file that
-it reads then, and a shell the file that it saves to at the end. After that, and after
-.BR "history \-w" ,
-only its owner can read the file.
+it reads then, and a shell the file that it saves to at the end. That and
+.B "history \-w"
+put a new file in its place, which only its owner can read. A file that the shell only adds
+to keeps its permissions, and so does one that it cannot replace, such as one with two hard
+links.
 .TP
 .B HISTCONTROL
 Words with colons between:

@@ -17,8 +17,8 @@ pub use bu_jobs::{Job, Jobs, Terminal};
 use bu_sys::{
     shell::{self as sys, Fork},
     signal::{
-        self, kill as send, Signal, SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGSTOP, SIGTERM, SIGTSTP,
-        SIGTTIN, SIGTTOU,
+        self, kill as send, Signal, SignalSet, SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGSTOP, SIGTERM,
+        SIGTSTP, SIGTTIN, SIGTTOU,
     },
 };
 use std::{
@@ -92,12 +92,14 @@ impl Shell {
         // stops jobs does not stop it.
         let apart = job.is_none() && self.control;
         let mut muted = false;
-        // Whether the keys that end the shell are also for the new process.
-        let mut shares = true;
+        // The keys that end the shell are also for the new process.
+        let mut endings = self.traps.endings();
         let mut place = None;
         if let Some((job, foreground)) = job {
             muted = !foreground && !self.control;
-            shares = !muted && !self.control;
+            if muted || self.control {
+                endings = SignalSet::default();
+            }
             if self.control {
                 job.terminal |= foreground && self.terminal.has_group(sys::own_group());
                 place = Some(job);
@@ -105,7 +107,7 @@ impl Shell {
         }
         // A signal between the fork and the child's own actions waits.
         let mut waits = self.traps.handled();
-        for signal in sys::ENDINGS {
+        for signal in [Signal::HUP, Signal::INT, Signal::QUIT] {
             waits.insert(signal);
         }
         if self.interactive {
@@ -153,8 +155,8 @@ impl Shell {
             }
             Ok(Fork::Parent(pid)) => {
                 self.jobs.started(pid);
-                if let Some(old) = old.filter(|_| shares) {
-                    sys::pass_endings(pid, old);
+                if let Some(old) = old {
+                    sys::pass_endings(pid, endings, old);
                 }
             }
             Err(_) => {}

@@ -158,16 +158,25 @@ pub fn fork() -> io::Result<Fork> {
     })
 }
 
-/// The signals with which a terminal ends the processes that use it.
-pub const ENDINGS: [Signal; 3] = [Signal::HUP, Signal::INT, Signal::QUIT];
+/// Those of the signals with which a terminal ends the processes that use it that also end the
+/// caller, as `ends` says.
+pub fn endings(ends: impl Fn(Signal) -> bool) -> SignalSet {
+    let mut set = SignalSet::default();
+    for signal in ENDINGS.into_iter().filter(|signal| ends(*signal)) {
+        set.insert(signal);
+    }
+    set
+}
+const ENDINGS: [Signal; 3] = [Signal::HUP, Signal::INT, Signal::QUIT];
 
-/// Give a process that this one just started those of the `ENDINGS` that came meanwhile. The
+/// Give a process that this one just started those of the `endings` that came meanwhile. The
 /// caller has blocked them since before the start, and `old` is the mask that it had.
 ///
 /// The new process can be in the group too late for a key. If the key ends the caller, that
-/// process would live on without it, and keep the pipe of a substitution open.
-pub fn pass_endings(pid: i32, old: SignalSet) {
-    let came = SignalSet(pending().unwrap_or(0) & !old.0);
+/// process would live on without it, and keep the pipe of a substitution open. A signal that the
+/// caller withstands is not passed on, since somebody can have sent it to the caller alone.
+pub fn pass_endings(pid: i32, endings: SignalSet, old: SignalSet) {
+    let came = SignalSet(pending().unwrap_or(0) & endings.0 & !old.0);
     for signal in ENDINGS.into_iter().filter(|signal| came.contains(*signal)) {
         // It fails only if the process is gone.
         let _ = signal::kill(pid, signal.number());
@@ -190,7 +199,7 @@ fn pending() -> io::Result<u64> {
 pub const STARTS: bool = cfg!(not(target_os = "breenix"));
 
 /// Start a program with the descriptors and the signal mask of this process, and
-/// return its number. The `ENDINGS` that come meanwhile are for it too. Those
+/// return its number. The `endings` that come meanwhile are for it too. Those
 /// `defaults` that are ignored here are not ignored there. Std would also reset the
 /// mask and SIGPIPE, and cannot pass an entry that is not NAME=VALUE. The system does
 /// this without a copy of the memory of the caller.
@@ -205,6 +214,7 @@ pub fn start(
     args: &[CString],
     env: &[CString],
     defaults: SignalSet,
+    endings: SignalSet,
 ) -> io::Result<i32> {
     /// Room for the records of the C library, which are a pointer or have up to 336
     /// bytes for the attributes and up to 128 for a set of signals.
@@ -243,10 +253,6 @@ pub fn start(
         set.0[..8].copy_from_slice(&signals.0.to_le_bytes());
         set
     };
-    let mut endings = SignalSet::default();
-    for signal in ENDINGS {
-        endings.insert(signal);
-    }
     // SAFETY: the record is larger than that of each C library, which init fills.
     result(unsafe { posix_spawnattr_init(&mut attributes) })?;
     let old = endings.block()?;
@@ -272,13 +278,19 @@ pub fn start(
         code
     };
     if code == 0 {
-        pass_endings(pid, old);
+        pass_endings(pid, endings, old);
     }
     let _ = old.restore();
     result(code).map(|()| pid)
 }
 #[cfg(target_os = "breenix")]
-pub fn start(_: &CStr, _: &[CString], _: &[CString], _: SignalSet) -> io::Result<i32> {
+pub fn start(
+    _: &CStr,
+    _: &[CString],
+    _: &[CString],
+    _: SignalSet,
+    _: SignalSet,
+) -> io::Result<i32> {
     Err(io::ErrorKind::Unsupported.into())
 }
 

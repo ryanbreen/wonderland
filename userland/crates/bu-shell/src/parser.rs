@@ -2047,15 +2047,16 @@ impl<'a> Parser<'a> {
                     break;
                 };
                 let mut line = &line[..];
-                if pending.strip && !continued {
-                    let tabs = line.iter().take_while(|&&b| b == b'\t').count();
-                    line = &line[tabs..];
-                }
-                let body = line.strip_suffix(b"\n").unwrap_or(line);
                 if !continued {
                     joined.clear();
                     start = text.len();
                 }
+                // The tabs before the joined line go, also those after a lone backslash.
+                if pending.strip && joined.is_empty() {
+                    let tabs = line.iter().take_while(|&&b| b == b'\t').count();
+                    line = &line[tabs..];
+                }
+                let body = line.strip_suffix(b"\n").unwrap_or(line);
                 let slashes = body.iter().rev().take_while(|&&b| b == b'\\').count();
                 continued = !pending.quoted && slashes % 2 == 1;
                 joined.extend_from_slice(&body[..body.len() - usize::from(continued)]);

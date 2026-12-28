@@ -260,6 +260,17 @@ impl Traps {
         !self.numbers.is_empty()
     }
 
+    /// The signals of a terminal that end this shell or its command. One that comes while a
+    /// process starts is for that process too. With an action, or if the shell ignores it, it can
+    /// be for the shell alone.
+    pub fn endings(&self) -> SignalSet {
+        bu_sys::shell::endings(|signal| {
+            let number = signal.number();
+            let now = self.states[number as usize].now;
+            !self.actions.contains_key(&number) && now != Some(Action::Ignore)
+        })
+    }
+
     /// The signals that only the shell itself ignores, for a program that it starts. One
     /// that is `apart` from the jobs does not stop either. This gives nothing if the system
     /// has no such start, or if the program must find another signal in another way than

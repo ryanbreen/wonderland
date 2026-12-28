@@ -8,7 +8,7 @@ use std::{
         fd::AsFd,
         unix::process::{CommandExt, ExitStatusExt},
     },
-    process::{Child, Command},
+    process::{Child, Command, Stdio},
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -42,6 +42,30 @@ fn a_stop_reaches_a_shell_that_starts_programs() {
         child.wait().unwrap();
         assert!(stopped, "try {turn}");
     }
+}
+
+/// A signal for the shell alone, which has an action for it, does not end the program or the
+/// subshell that starts just then.
+#[test]
+fn a_signal_for_the_shell_spares_its_children() {
+    let script = "trap : HUP; echo; for i in {1..300}; do
+        /bin/sleep 0 || exit 3; (exit 5); (($? == 5)) || exit 4; done";
+    let mut child = Command::new(BASH)
+        .args(["-c", script])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The trap is there after this.
+    let mut output = child.stdout.take().unwrap();
+    output.read_exact(&mut [0]).unwrap();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        signal::kill(child.id() as i32, signal::SIGHUP).unwrap();
+        sleep(Duration::from_micros(50));
+    };
+    assert_eq!(status.code(), Some(0), "{status}");
 }
 
 /// Each child runs the trap for CHLD once, also one that ends while the shell still starts the

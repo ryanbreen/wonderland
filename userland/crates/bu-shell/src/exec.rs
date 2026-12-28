@@ -2684,7 +2684,8 @@ impl Shell {
             self.environment()
         };
         self.poll_before_start();
-        let pid = sys::start(&own_path, &arguments, &environment, defaults)?;
+        let endings = self.traps.endings();
+        let pid = sys::start(&own_path, &arguments, &environment, defaults, endings)?;
         self.jobs.started(pid);
         Ok(pid)
     }
