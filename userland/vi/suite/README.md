@@ -48,7 +48,7 @@ driver for it, and give each script a fresh `/work`, for example:
 
 ```sh
 bin="$PWD/userland/target/aarch64-unknown-linux-musl/debug"
-nice -n 15 docker run --rm --network none --read-only \
+docker run --rm --network none --read-only \
   --tmpfs /work:size=4096 --tmpfs /copies:size=8192,mode=700 \
   -v "$bin/vi:/editor:ro" -v "$bin/examples/bcapture-pty:/pty:ro" \
   -v "$PWD/userland/vi/tests/full-disk.sh:/case:ro" debian:trixie-slim /bin/sh /case

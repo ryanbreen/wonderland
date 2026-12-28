@@ -103,7 +103,7 @@ def programs_commit():
 def build():
     env = dict(os.environ, CARGO_TARGET_DIR=str(CACHE / "target"))
     env[f"CARGO_TARGET_{TARGET.upper().replace('-', '_')}_LINKER"] = "rust-lld"
-    subprocess.run(["nice", "-n", "15", "cargo", "build", "-j", "4", "--release", "--locked", "-p", "bu", "--target",
+    subprocess.run(["cargo", "build", "-j", "4", "--release", "--locked", "-p", "bu", "--target",
                     TARGET, "--manifest-path", str(USERLAND / "Cargo.toml")], check=True, env=env, cwd=ROOT)
     context = CACHE / "image"
     context.mkdir(parents=True, exist_ok=True)
@@ -509,7 +509,7 @@ def build_whole():
         *(row["commands"] for row in scripts().values() if row["dir"].parent == FRESH)))
     env = dict(os.environ, CARGO_TARGET_DIR=str(USERLAND / "target"))
     env[f"CARGO_TARGET_{TARGET.upper().replace('-', '_')}_LINKER"] = "rust-lld"
-    subprocess.run(["nice", "-n", "15", "cargo", "build", "-j", "4", "--release", "--locked",
+    subprocess.run(["cargo", "build", "-j", "4", "--release", "--locked",
                     *(arg for name in names for arg in ("-p", name)), "--target", TARGET, "--manifest-path",
                     str(USERLAND / "Cargo.toml")], check=True, env=env, cwd=ROOT)
     context = CACHE / "whole"
