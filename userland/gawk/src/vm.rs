@@ -2507,10 +2507,10 @@ impl Vm {
         let Num(x) = &mut self.globals[i as usize] else {
             return false;
         };
-        let n = *x + if up { 1. } else { -1. };
-        if self.exact.is_some() && whole(n).is_none() {
+        let m = if up { Math::Add } else { Math::Sub };
+        let Some(n) = quick(self.plain, m, *x, 1.) else {
             return false;
-        }
+        };
         self.before = std::mem::replace(x, n);
         true
     }

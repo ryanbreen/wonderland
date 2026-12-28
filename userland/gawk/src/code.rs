@@ -378,7 +378,12 @@ impl Code {
                 self.matched = if when { to as usize } else { at + 2 };
             }
             sieve.push(i);
-            at = if when { at + 2 } else { to as usize };
+            let next = if when { at + 2 } else { to as usize };
+            if next <= at {
+                // A loop, which such a record may never leave.
+                return;
+            }
+            at = next;
         }
         if matches!(self.ops[at], Op::End) {
             self.sieve = sieve;
