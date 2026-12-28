@@ -243,8 +243,9 @@ impl Shell {
             if self.unwind.is_some() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
-            // A stopped job that `kill` ended is told of below, once.
-            if self.jobs.list.iter().all(|job| job.again.is_none()) {
+            // The editor tells of a stopped job that `kill` ended below, once.
+            let waits = self.jobs.list.iter().any(|job| job.again.is_some());
+            if !waits || !self.edits_keys() {
                 self.notify();
             }
             self.check_mail();

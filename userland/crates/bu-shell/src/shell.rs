@@ -364,6 +364,8 @@ pub struct Shell {
     /// subshell, which does not.
     pub control: bool,
     pub terminal: Terminal,
+    /// While the processes of a job with the terminal start, the pipe whose end lets them begin.
+    pub gate: Option<(io::PipeReader, io::PipeWriter)>,
     /// The source of the pipeline that runs, which names its job.
     pub text: Rc<[u8]>,
     pub traps: Traps,
@@ -575,6 +577,7 @@ impl Shell {
             jobs: Jobs::default(),
             control: false,
             terminal: Terminal::default(),
+            gate: None,
             text: Rc::default(),
             traps: Traps::default(),
             trapped: None,
@@ -1439,7 +1442,7 @@ impl Shell {
             }
             let line = if !self.interactive {
                 Ok(())
-            } else if self.traps.child_changed() {
+            } else if self.has_news(notify) {
                 Err(io::ErrorKind::Interrupted.into())
             } else {
                 self.traps.wait_input(seen)
@@ -1455,11 +1458,14 @@ impl Shell {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }
-            self.attend()?;
             let news = self.collect(notify);
             prompts = !news.is_empty();
             if prompts {
                 self.error_text(&[b"\n", &news[..]].concat());
+            }
+            // The action for the end of a child waits until the user has entered the line.
+            if self.traps.interrupting().is_some() {
+                self.attend()?;
             }
         }
     }

@@ -634,6 +634,19 @@ impl Shell {
         job: &mut Job,
         count: usize,
         foreground: bool,
+        output: Option<OwnedFd>,
+        run: &dyn Fn(&mut Shell, usize) -> Flow,
+    ) -> Flow {
+        let result = self.fork_stages(job, count, foreground, output, run);
+        self.hand_over(job);
+        result
+    }
+
+    fn fork_stages(
+        &mut self,
+        job: &mut Job,
+        count: usize,
+        foreground: bool,
         mut output: Option<OwnedFd>,
         run: &dyn Fn(&mut Shell, usize) -> Flow,
     ) -> Flow {
@@ -952,6 +965,8 @@ impl Shell {
         if self.interactive {
             // The prompt tells of a job that ended while its substitution ran.
             self.poll_jobs();
+            // Ctrl-Z was for the substitution, which does not stop, and not for the next job.
+            self.traps.take_stop();
         }
         self.end_capture(status);
         if self.interactive && self.traps.interrupting().is_some() {
@@ -1500,7 +1515,7 @@ impl Shell {
             shell.error_text(&prompt);
             let status = shell.status;
             let reply = [b"read".to_vec(), b"-r".to_vec()];
-            if builtins::read(shell, &reply)? != 0 {
+            if shell.without_stop(|shell| builtins::read(shell, &reply))? != 0 {
                 shell.check_signals()?;
                 let ended = write_all(1, b"\n").is_ok();
                 shell.status = i32::from(ended);
@@ -1553,7 +1568,7 @@ impl Shell {
 
     fn looped(&mut self, run: impl FnOnce(&mut Self) -> Flow) -> Flow {
         self.loops += 1;
-        let result = run(self);
+        let result = self.without_stop(run);
         self.loops -= 1;
         self.left(result)
     }
@@ -2296,13 +2311,7 @@ impl Shell {
                 return Ok(());
             }
         }
-        let status = (builtin.run)(self, words)?;
-        if self.interactive
-            && matches!(&words[0][..], b"read" | b"mapfile" | b"readarray" | b"wait")
-        {
-            // Ctrl-Z while one of these waited was not for the next job.
-            self.traps.take_stop();
-        }
+        let status = self.without_stop(|shell| (builtin.run)(shell, words))?;
         // A signal that ends the shell leaves `$?` to the action for EXIT.
         let ends = self.bash && status > 128 && self.traps.ending().is_some();
         if !ends {
@@ -2540,6 +2549,7 @@ impl Shell {
             let mut job = self.new_job(self.text.clone());
             let result = self.spawn(Some((&mut job, true)));
             if !matches!(result, Ok(Fork::Child)) {
+                self.hand_over(&job);
                 self.restore_apart(scope);
             }
             if result.is_err() {

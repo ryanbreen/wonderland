@@ -690,11 +690,13 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.error_about(&[&args[0][..], b": ", name].concat(), "is a directory");
         return failed(shell, 1);
     }
-    let script = if name.contains(&b'/') {
-        Script::open(name).map(|script| (script, name.clone()))
-    } else {
-        open_in_path(shell, name)
-    };
+    let script = shell.without_stop(|shell| {
+        if name.contains(&b'/') {
+            Script::open(name).map(|script| (script, name.clone()))
+        } else {
+            open_in_path(shell, name)
+        }
+    });
     let (script, found) = match script {
         Ok(script) => script,
         Err(error) => {

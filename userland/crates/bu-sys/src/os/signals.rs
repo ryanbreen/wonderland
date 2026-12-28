@@ -230,6 +230,7 @@ pub(crate) fn wait_input(input: BorrowedFd<'_>, bits: u64) -> io::Result<()> {
     type Count = u64;
     #[cfg(target_os = "freebsd")]
     type Count = u32;
+    #[allow(clashing_extern_declarations)] // events.rs has the same call with other pointers.
     extern "C" {
         fn ppoll(fds: *mut PollFd, count: Count, time: *const Time, mask: *const Set) -> i32;
     }

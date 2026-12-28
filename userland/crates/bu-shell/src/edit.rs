@@ -242,7 +242,11 @@ impl Shell {
             let key = self.traps.wait_input(seen);
             match key.and_then(|()| sys::read(0, &mut byte)) {
                 Ok(0) => return Ok(End::Input),
-                Ok(_) => editor.push(byte[0]),
+                Ok(_) => {
+                    // Ctrl-Z before Enter was not for the jobs of the line.
+                    self.traps.take_stop();
+                    editor.push(byte[0]);
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(error),
             }

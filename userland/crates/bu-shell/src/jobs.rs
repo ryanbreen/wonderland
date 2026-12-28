@@ -114,21 +114,21 @@ impl Shell {
         let blocks = muted || self.interactive || self.traps.handles_any();
         let blocked = blocks.then_some(waits);
         let old = blocked.and_then(|set| set.block().ok());
-        if self.interactive && self.traps.interrupting() == Some(SIGINT) {
+        // Ctrl-C while a job starts is for all of it, when its last process is there.
+        let starts = self.gate.is_some();
+        if self.interactive && !starts && self.traps.interrupting() == Some(SIGINT) {
             if let Some(old) = old {
                 let _ = old.restore();
             }
             self.run_traps()?;
             return Err(Unwind::Interrupt);
         }
-        // The first process of a job waits until the shell has given it the terminal. If it took
-        // the terminal itself, it could do so after a stop had given it back to the shell. The
-        // others join a job that has it already.
-        let first = place.as_ref().is_some_and(|job| job.group.is_none());
-        let takes = first && place.as_ref().is_some_and(|job| job.terminal);
-        let gate = takes.then(io::pipe).and_then(Result::ok);
+        // The processes of a job wait for `hand_over`. If one took the terminal itself, it could
+        // do so after a stop had given it back to the shell.
+        if place.as_ref().is_some_and(|job| job.terminal) && !starts {
+            self.gate = io::pipe().ok();
+        }
         let result = sys::fork();
-        let mut handed = None;
         if let (Some(job), Ok(fork)) = (place, &result) {
             let pid = match fork {
                 Fork::Child => std::process::id() as i32,
@@ -138,18 +138,13 @@ impl Shell {
             // Both sides do this, so neither can be too early. It fails after the child has run
             // a program, which did it first.
             let _ = sys::set_group(pid, group);
-            match (fork, gate) {
-                (Fork::Child, Some((mut shell, own))) => {
-                    drop(own);
-                    let _ = shell.read_to_end(&mut Vec::new());
-                }
-                _ if takes => self.terminal.give_to(group),
-                _ => {}
-            }
-            handed = takes.then_some(group);
         }
         match result {
             Ok(Fork::Child) => {
+                if let Some((mut shell, own)) = self.gate.take() {
+                    drop(own);
+                    let _ = shell.read_to_end(&mut Vec::new());
+                }
                 self.jobs.own.clear();
                 self.jobs.apart.clear();
                 self.jobs.early.clear();
@@ -162,10 +157,18 @@ impl Shell {
         if let Some(old) = old {
             let _ = old.restore();
         }
-        if let Some(group) = handed {
+        result.map_err(|error| self.cannot_fork(&error))
+    }
+
+    /// Give the terminal to a job whose processes are all there, and let them begin. Until then
+    /// the keys come to the shell, so that none reaches only a part of the job.
+    pub fn hand_over(&mut self, job: &Job) {
+        let gate = self.gate.take();
+        if let Some(group) = job.group.filter(|_| job.terminal) {
+            self.terminal.give_to(group);
             self.pass_keys(group);
         }
-        result.map_err(|error| self.cannot_fork(&error))
+        drop(gate);
     }
 
     /// Say why there is no other process.
@@ -181,9 +184,9 @@ impl Shell {
             // It fails if the job has ended.
             let _ = send(-group, SIGTSTP);
         }
-        let caught = self.interactive && self.traps.interrupting() == Some(SIGINT);
-        if caught && !self.traps.traps_interrupt() {
-            self.traps.forget_interrupt();
+        if self.interactive && self.traps.interrupting() == Some(SIGINT) {
+            // The shell has it no more, as if the job alone had been there for the key.
+            self.traps.pass_interrupt();
             let _ = send(-group, SIGINT);
         }
     }
@@ -507,6 +510,8 @@ impl Shell {
                 None => self.run_traps()?,
             }
         }
+        // A stop that came to the shell in the meantime, which `kill` sends, is not for the next job.
+        self.traps.take_stop();
         self.take_terminal(&mut job);
         if self.bash {
             self.report_job(&job);
@@ -701,7 +706,7 @@ impl Shell {
     /// process of a system also has those that others left. The news is for the user now with
     /// `set -b`, and at the next prompt without.
     pub fn collect(&mut self, notify: bool) -> Bytes {
-        if !self.interactive || !self.traps.child_changed() {
+        if !self.has_news(notify) {
             return Bytes::new();
         }
         if notify {
@@ -709,6 +714,13 @@ impl Shell {
         }
         self.poll_jobs();
         Bytes::new()
+    }
+
+    /// Whether `collect` has something to do. An action or a command of the user can have
+    /// looked at the jobs and told nobody.
+    pub fn has_news(&self, notify: bool) -> bool {
+        let untold = || self.jobs.list.iter().any(|job| job.changed);
+        self.interactive && (self.traps.child_changed() || notify && untold())
     }
 
     /// A session of bash hears of its jobs after each command that it waited

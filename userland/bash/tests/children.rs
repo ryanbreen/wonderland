@@ -116,18 +116,36 @@ fn a_stop_typed_at_once_reaches_the_job() {
         text = text.split_off(text.find(wanted).unwrap() + wanted.len());
     };
     until("ready> ");
+    let shell = child.id().to_string();
     for _ in 0..20 {
         keyboard.write_all(b"{ read x; } | read y\r").unwrap();
         until("\n");
         keyboard.write_all(b"\x1a").unwrap();
         until("Stopped");
         until("ready> ");
+        let list = Command::new("ps")
+            .args(["-A", "-o", "ppid=", "-o", "stat="])
+            .output()
+            .unwrap();
+        let list = String::from_utf8(list.stdout).unwrap();
+        let own = list.lines().filter_map(|line| {
+            let (parent, state) = line.trim().split_once(char::is_whitespace)?;
+            (parent == shell).then(|| state.trim())
+        });
+        let job: Vec<_> = own.collect();
+        let stopped = job.iter().all(|state| state.starts_with('T'));
+        assert!(job.len() == 2 && stopped, "{job:?}");
         keyboard
             .write_all(b"kill -9 %1; wait; jobs; echo $((6 * 7))\r")
             .unwrap();
         until("42\r\n");
         until("ready> ");
     }
+    // Without the editor, the news comes at once, also when an action has looked at the jobs.
+    keyboard
+        .write_all(b"set +o emacs -b; trap : CHLD; sleep 0.3 &\r")
+        .unwrap();
+    until("Done");
     keyboard.write_all(b"exit 0\r").unwrap();
     assert!(child.wait().unwrap().success());
 }

@@ -495,6 +495,18 @@ impl Traps {
         old != self.stops && self.states[SIGTSTP as usize].now == Some(Action::Notice)
     }
 
+    /// How often SIGTSTP was caught, for `drop_stop`.
+    pub fn stop_count(&self) -> u32 {
+        caught(SIGTSTP)
+    }
+
+    /// Ctrl-Z that came since then was for what the shell itself did, and not for its next job.
+    pub fn drop_stop(&mut self, before: u32) {
+        if caught(SIGTSTP) != before {
+            self.take_stop();
+        }
+    }
+
     /// Whether the shell caught a signal only to notice it.
     fn is_noticed(&self, number: i32) -> bool {
         self.keys.is_some()
@@ -621,8 +633,13 @@ impl Traps {
     /// Forget an interrupt that was for the command that just ended.
     pub fn forget_interrupt(&mut self) {
         if !self.actions.contains_key(&SIGINT) {
-            self.states[SIGINT as usize].seen = caught(SIGINT);
+            self.pass_interrupt();
         }
+    }
+
+    /// The same, when that command has yet to get it.
+    pub fn pass_interrupt(&mut self) {
+        self.states[SIGINT as usize].seen = caught(SIGINT);
     }
 
     /// Leave out the action for EXIT, as bash does after an `exec` that failed.
@@ -696,6 +713,15 @@ impl Traps {
 }
 
 impl Shell {
+    /// Do something that is no job but can take a while. Ctrl-Z does not stop it, and does not
+    /// wait for the next job either.
+    pub fn without_stop<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.traps.stop_count();
+        let result = run(self);
+        self.traps.drop_stop(before);
+        result
+    }
+
     /// Act on the signals that were caught. `$?` stays as it is.
     pub fn run_traps(&mut self) -> Flow {
         // One that does not fit on the stack waits for an outer command.
