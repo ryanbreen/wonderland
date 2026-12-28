@@ -890,7 +890,6 @@ impl Editor {
             self.passed.extend(old.map(|line| line.id));
         }
     }
-    /// Run the commands of :g on some lines. The kind can come with how G shows them.
     /// Runs a :g that is a command of another one, which sees only the line that the outer one is at.
     fn global_here(
         &mut self,
@@ -913,6 +912,7 @@ impl Editor {
         }
         self.run_list(&mut s, input, out)
     }
+    /// Run the commands of :g on some lines. The kind can come with how G shows them.
     fn over_lines(
         &mut self,
         ids: Vec<u64>,
