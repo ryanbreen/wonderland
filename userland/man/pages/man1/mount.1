@@ -141,7 +141,8 @@ Look only in fstab, only in mtab (what is mounted), or in neither (disable).
 .TP
 .B \-\-options\-source\-force
 Look in fstab even when both operands are given, and fail if it has no such
-entry.
+entry. The first line that fits both counts, also if only a symbolic link leads to its device and
+a later line has the names as given.
 .SS "Other options"
 .TP
 .B \-l, \-\-show\-labels

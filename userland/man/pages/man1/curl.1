@@ -1000,7 +1000,8 @@ mail, this is
 .BR \-\-crlf .
 At the end of an ftp:// URL, ;type=A does the same for that one, ;type=D gives the names as with
 .BR \-l ,
-and ;type= with another letter transfers the file as it is.
+and ;type= with another letter transfers the file as it is. A question mark in such a URL ends the
+path, and what comes after it does nothing. Write %3F for one in a name.
 .TP
 .B \-Q, \-\-quote COMMAND
 Send COMMAND before the transfer. After a dash, send it afterward. After a plus

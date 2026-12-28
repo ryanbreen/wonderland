@@ -4,7 +4,7 @@
 
 Transfer data to or from a URL.
 
-Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,075 test cases](../../userland/curl/suite).
+Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,076 test cases](../../userland/curl/suite).
 
 > [!NOTE]
 > **What's missing:** Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). [Limits](#limits-1) has more.
@@ -453,7 +453,7 @@ Transfers from one server with the same login and the same options about both sh
   Add an upload to the end of the file on the server.
 
 - **`-B`**, **`--use-ascii`**\
-  Transfer text, with the line ends of this machine. This works for TFTP too. For the web and for mail, this is `--crlf`. At the end of an ftp:// URL, `;type=A` does the same for that one, `;type=D` gives the names as with `-l`, and ;type= with another letter transfers the file as it is.
+  Transfer text, with the line ends of this machine. This works for TFTP too. For the web and for mail, this is `--crlf`. At the end of an ftp:// URL, `;type=A` does the same for that one, `;type=D` gives the names as with `-l`, and ;type= with another letter transfers the file as it is. A question mark in such a URL ends the path, and what comes after it does nothing. Write %3F for one in a name.
 
 - **`-Q`**, **`--quote COMMAND`**\
   Send COMMAND before the transfer. After a dash, send it afterward. After a plus sign, send it just before the file. A \* then lets the command fail.

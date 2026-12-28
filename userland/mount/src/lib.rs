@@ -11,12 +11,14 @@ use bu_probe::tags;
 use options::{Mode, Options, BIND, MOVE, REMOUNT};
 use request::{already_mounted, canonical, Failure, Manner, Request};
 use std::{
+    cell::LazyCell,
     collections::HashSet,
     ffi::{OsStr, OsString},
     io::{self, Write},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::ExitCode,
+    rc::Rc,
 };
 const OPTIONS: &[Spec] = &[
     Spec::new("all", Some('a'), Arg::Flag),
@@ -429,7 +431,8 @@ impl<'a> Plan<'a> {
     }
 
     /// The row that the operands name. A mount point counts before a source, and a name as it is
-    /// written before one that a link or a tag leads to.
+    /// written before one that a link or a tag leads to. With both, it is the first row that fits,
+    /// in whatever way.
     fn named<'r>(&self, rows: impl Iterator<Item = &'r Mount> + Clone) -> Option<&'r Mount> {
         let find = |tests: &[Test<'_>]| {
             tests
@@ -437,19 +440,22 @@ impl<'a> Plan<'a> {
                 .find_map(|test| rows.clone().find(|row| test(row)))
         };
         match (self.either, self.source.as_deref(), self.target.as_deref()) {
-            (Some(name), ..) => find(&self.targets(name)).or_else(|| find(&self.sources(name))),
+            (Some(name), ..) => {
+                find(&self.targets(name)).or_else(|| find(&self.sources(name, false)))
+            }
             (_, Some(from), Some(to)) => {
-                let (from, to) = (self.sources(from), self.targets(to));
+                let (from, to) = (self.sources(from, true), self.targets(to));
                 let both = |row: &Mount| from.iter().any(|t| t(row)) && to.iter().any(|t| t(row));
                 rows.clone().find(|row| both(row))
             }
-            (_, Some(name), None) => find(&self.sources(name)),
+            (_, Some(name), None) => find(&self.sources(name, false)),
             (_, None, Some(name)) => find(&self.targets(name)),
             _ => None,
         }
     }
 
-    /// The ways in which the mount point of a row is this one, the closest first.
+    /// The ways in which the mount point of a row is this one, the closest first. Looking where a
+    /// name leads can hang on a server that is away, so that waits until a test needs it.
     fn targets<'n>(&self, name: &'n OsStr) -> Vec<Test<'n>> {
         let literal = self.has("no-canonicalize");
         let own = std::path::absolute(name).unwrap_or_default();
@@ -458,29 +464,35 @@ impl<'a> Plan<'a> {
             Box::new(move |row| own == Path::new(&row.target)),
         ];
         if !literal {
-            let (full, own) = (canonical(name), canonical(name));
+            let full = Rc::new(LazyCell::new(move || canonical(name)));
+            let own = full.clone();
             tests.push(Box::new(move |row| {
-                Path::new(&own) == Path::new(&row.target)
+                Path::new(&**own) == Path::new(&row.target)
             }));
-            tests.push(Box::new(move |row| full == canonical(&row.target)));
+            tests.push(Box::new(move |row| **full == canonical(&row.target)));
         }
         tests
     }
 
-    /// The same for its source.
-    fn sources<'n>(&self, name: &'n OsStr) -> Vec<Test<'n>> {
+    /// The same for its source. A source such as none or tmpfs is no file, and next to a mount
+    /// point (`pair`) no name leads there either.
+    fn sources<'n>(&self, name: &'n OsStr, pair: bool) -> Vec<Test<'n>> {
         let mut tests: Vec<Test<'n>> = vec![Box::new(move |row| name == row.source)];
-        let real = |name: &OsStr| Path::new(name).canonicalize().ok();
-        let full = tags::device(name).or_else(|| real(name));
-        if let Some(full) = full.filter(|_| !self.has("no-canonicalize")) {
-            let (own, other) = (full.clone(), full.clone());
-            tests.push(Box::new(move |row| own.as_os_str() == row.source));
-            tests.push(Box::new(move |row| {
-                tags::device(&row.source).as_ref() == Some(&other)
+        if !self.has("no-canonicalize") {
+            let real = |name: &OsStr| Path::new(name).canonicalize().ok();
+            let full = Rc::new(LazyCell::new(move || {
+                tags::device(name).or_else(|| real(name))
             }));
-            // A source such as none or tmpfs is no file.
+            let (own, other) = (full.clone(), full.clone());
             tests.push(Box::new(move |row| {
-                image::has_device(&row.kind) && real(&row.source).as_ref() == Some(&full)
+                (!pair || image::has_device(&row.kind))
+                    && (**own).as_deref().map(Path::as_os_str) == Some(&row.source)
+            }));
+            tests.push(Box::new(move |row| {
+                other.is_some() && tags::device(&row.source) == **other
+            }));
+            tests.push(Box::new(move |row| {
+                image::has_device(&row.kind) && full.is_some() && real(&row.source) == **full
             }));
         }
         tests
@@ -760,6 +772,44 @@ mod tests {
     #[test]
     fn a_device_is_no_fstab() {
         assert!(tables_below(OsStr::new("/dev/null")).is_err());
+    }
+
+    /// As Debian's mount chose, with a helper that showed the options it got.
+    #[test]
+    fn two_operands_name_the_first_row_that_fits() {
+        let dir = std::env::temp_dir().join(format!("mount-rows-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("to")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        std::fs::write(dir.join("disk"), "").unwrap();
+        std::os::unix::fs::symlink("disk", dir.join("link")).unwrap();
+        let path = |name: &str| dir.join(name).into_os_string();
+        let chosen = |kind: &str, names: [&str; 2], args: &[&OsStr]| {
+            let rows = names.map(|name| Mount {
+                source: path(name),
+                target: path("to"),
+                kind: kind.into(),
+                ..Mount::default()
+            });
+            let args = Vec::from_iter(args.iter().map(|arg| arg.to_os_string()));
+            let p = bu_opt::getopt_native(OPTIONS, &args).ok().unwrap();
+            let plan = Plan::new(&p).unwrap();
+            let row = plan.named(rows.iter()).unwrap();
+            rows.iter().position(|other| std::ptr::eq(other, row))
+        };
+        let (disk, link, to) = (path("disk"), path("link"), path("to"));
+        let rows = ["link", "disk"];
+        assert_eq!(chosen("ext4", rows, &[&disk, &to]), Some(0));
+        assert_eq!(chosen("tmpfs", rows, &[&disk, &to]), Some(1));
+        assert_eq!(
+            chosen("ext4", rows, &[OsStr::new("-c"), &disk, &to]),
+            Some(1)
+        );
+        let source = OsStr::new("--source");
+        assert_eq!(chosen("ext4", rows, &[source, &disk]), Some(1));
+        let rows = ["disk", "link"];
+        assert_eq!(chosen("ext4", rows, &[&link, &to]), Some(0));
+        assert_eq!(chosen("tmpfs", rows, &[&link, &to]), Some(1));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

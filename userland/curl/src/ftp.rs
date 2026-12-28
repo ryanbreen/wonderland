@@ -925,12 +925,12 @@ fn quoted(line: &[u8]) -> Option<Vec<u8>> {
     }
 }
 /// The path of a URL up to a ";type=X", and that letter as a small one. Any other letter
-/// than a and d stands for the bytes as they are.
+/// than a and d stands for the bytes as they are. What comes after a question mark is no part
+/// of the path, as in the reference.
 fn kind(url: &Url) -> (Vec<u8>, Option<u8>) {
     const WORD: &[u8] = b";type=";
-    let path = url.target.strip_prefix(b"/").unwrap_or_default();
+    let path = url.path().strip_prefix(b"/").unwrap_or_default();
     let Some(at) = path.windows(WORD.len()).position(|part| part == WORD) else {
-        let path = url.path().strip_prefix(b"/").unwrap_or_default();
         return (decode(path), None);
     };
     let letter = path.get(at + WORD.len());
@@ -1025,7 +1025,7 @@ fn session(this: &mut Try, url: &Url, c: &mut Control, again: bool) -> Result<()
     let done = if this.put {
         upload(this, &file, offset, ascii, c)
     } else if opts.has("head") {
-        header(this, &file, c)
+        header(this, &file, ascii, c)
     } else if file.is_empty() || file.ends_with(b"/") || names {
         listing(this, &file, names, c)
     } else {
@@ -1213,7 +1213,7 @@ fn pret(opts: &Options, c: &mut Control, verb: &[u8], file: Option<&[u8]>) -> Re
     }
 }
 
-fn header(this: &mut Try, file: &[u8], c: &mut Control) -> Result<()> {
+fn header(this: &mut Try, file: &[u8], ascii: bool, c: &mut Control) -> Result<()> {
     let opts = this.opts;
     if file.is_empty() {
         c.remember();
@@ -1226,7 +1226,7 @@ fn header(this: &mut Try, file: &[u8], c: &mut Control) -> Result<()> {
             headers.extend(format!("Last-Modified: {date}\r\n").bytes());
         }
     }
-    c.binary(true)?;
+    c.binary(!ascii)?;
     c.quote(opts, Some(b'+'))?;
     let size = c.send(b"SIZE", Some(file))?;
     if size.starts_with(b"213 ") {

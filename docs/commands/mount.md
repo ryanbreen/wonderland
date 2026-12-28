@@ -149,7 +149,7 @@ On Breenix, an smb mount and the default automatic pass over `/etc/shares` run `
   Look only in fstab, only in mtab (what is mounted), or in neither (disable).
 
 - **`--options-source-force`**\
-  Look in fstab even when both operands are given, and fail if it has no such entry.
+  Look in fstab even when both operands are given, and fail if it has no such entry. The first line that fits both counts, also if only a symbolic link leads to its device and a later line has the names as given.
 
 ### Other options
 
