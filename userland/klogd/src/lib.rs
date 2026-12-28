@@ -102,6 +102,9 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     if state.is_some() && value("file").is_none_or(|f| f == "-") {
         return Err(bad("--state needs -f FILE"));
     }
+    if cfg!(target_os = "freebsd") && state.is_none() && value("input").is_none() {
+        return Err(bad("not supported on FreeBSD, whose syslogd reads the kernel log"));
+    }
     let level = value("console").and_then(console_level);
     #[cfg(target_os = "linux")]
     let running = match (state, value("input")) {

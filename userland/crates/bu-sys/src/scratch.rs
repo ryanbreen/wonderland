@@ -196,9 +196,12 @@ impl ScratchFile {
     /// Open `path` for writing as File::create does, whatever it holds. If it
     /// is a link, cleanup removes the link.
     pub fn overwrite(path: PathBuf) -> io::Result<(Self, File)> {
-        // To open a FIFO can wait for its reader, and a signal must end that.
-        let file = File::create(&path)?;
+        // To open a FIFO can wait for its reader, and a signal must end that. A plain file is
+        // made while a signal waits, so that none is left behind before it is on the list.
+        let waits = std::fs::metadata(&path).is_ok_and(|there| !there.is_file());
+        let early = waits.then(|| File::create(&path)).transpose()?;
         Self::register(path, |path| {
+            let file = early.map_or_else(|| File::create(path), Ok)?;
             let name = std::fs::symlink_metadata(path)?;
             let id = if name.is_symlink() {
                 (name.dev(), name.ino())

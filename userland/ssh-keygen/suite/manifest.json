@@ -511,6 +511,40 @@
       ],
       "source": "manual",
       "fixture": "signatures"
+    },
+    {
+      "id": "other-public",
+      "argv": [
+        "-t",
+        "ed25519",
+        "-N",
+        "",
+        "-f",
+        "ec"
+      ],
+      "source": "manual",
+      "fixture": "keys",
+      "tree": [
+        "ec",
+        "ec.pub"
+      ]
+    },
+    {
+      "id": "remove-link",
+      "argv": [
+        "-R",
+        "web",
+        "-f",
+        "link"
+      ],
+      "source": "manual",
+      "fixture": "keys",
+      "tree": [
+        "link",
+        "link.old",
+        "known",
+        "known.old"
+      ]
     }
   ]
 }

@@ -50,6 +50,8 @@ pub const WRITES: u32 = 2;
 pub const APPENDS: u32 = 4;
 pub const CREATES: u32 = 8;
 pub const EMPTIES: u32 = 16;
+/// With CREATES: fail if there is something with that name.
+pub const NEW: u32 = 32;
 
 /// The status that says that there is no more, and the one for a file that is
 /// not there (section 7).
@@ -112,6 +114,11 @@ pub const SPACES: [&str; 11] = [
 
 /// The most that a message can have.
 const MOST: usize = 1 << 20;
+
+/// The most bytes of an upload that are on their way at once, whatever `Pace` says. A server can refuse a
+/// write and take those behind it, so this is also how far in front of the end of a file the gap can
+/// be that a broken upload leaves. Who goes on with such a file compares that much of it.
+pub const UNSURE: u64 = 4 << 20;
 
 /// How much is on its way at once.
 #[derive(Clone, Copy, Debug)]
@@ -319,6 +326,8 @@ pub struct Sftp<C> {
     early: HashMap<u32, Answer>,
     /// The bytes of these.
     waiting: usize,
+    /// The requests whose answers nothing waits for.
+    left: Vec<u32>,
     /// Whether the server takes the names of a new link the other way round than the
     /// draft has them. Those of OpenSSH do: the bytes that Debian 13's sftp sent, and what
     /// its sftp-server made of them, show it (`sftp-server/src/serve.rs`).
@@ -356,6 +365,7 @@ impl<C: Carrier> Sftp<C> {
             last: 0,
             early: HashMap::new(),
             waiting: 0,
+            left: Vec::new(),
             swapped,
             version: 0,
             extras: Vec::new(),
@@ -448,6 +458,10 @@ impl<C: Carrier> Sftp<C> {
             if number == id {
                 return Ok(Answer(message));
             }
+            if let Some(at) = self.left.iter().position(|left| *left == number) {
+                self.left.swap_remove(at);
+                continue;
+            }
             // No more can be early than are on their way, and none comes twice.
             self.waiting += message.len();
             let most = 2 * self.pace.ahead.max(1);
@@ -518,6 +532,53 @@ impl<C: Carrier> Sftp<C> {
     }
     pub fn close(&mut self, handle: Handle) -> Result<()> {
         self.ask(CLOSE, |message| message.string(&handle.0))?.fine()
+    }
+    /// Close a file that was only read, without a wait for the answer, which nobody needs.
+    pub fn leave(&mut self, handle: Handle) -> Result<()> {
+        let id = self.send(CLOSE, |message| message.string(&handle.0))?;
+        self.left.push(id);
+        Ok(())
+    }
+    fn ask_read(&mut self, handle: &Handle, from: u64, size: usize) -> Result<u32> {
+        self.send(READ, |message| {
+            message.string(&handle.0);
+            message.long(from);
+            message.number(size as u32);
+        })
+    }
+    /// Read these places of an open file, each with its size, and all asked for at once. That is for no
+    /// more of them, and no larger ones, than `pace` says. What comes of one is shorter only where
+    /// the file ends.
+    pub fn read_places(
+        &mut self,
+        handle: &Handle,
+        places: &[(u64, usize)],
+    ) -> Result<Vec<Vec<u8>>> {
+        let mut asked = Vec::new();
+        for (from, size) in places {
+            asked.push(self.ask_read(handle, *from, *size)?);
+        }
+        // All of them, also when one is an error, so that none comes when something else is asked.
+        let answers = asked.into_iter().map(|id| self.answer(id));
+        let answers = answers.collect::<Result<Vec<_>>>()?;
+        let mut pieces = Vec::new();
+        for (mut answer, (from, size)) in answers.into_iter().zip(places) {
+            let mut piece = Vec::new();
+            while answer.status()? != Some(END) {
+                let there = answer.of(DATA)?.string()?;
+                if there.is_empty() || there.len() > size - piece.len() {
+                    return Err(WRONG.into());
+                }
+                piece.extend_from_slice(there);
+                if piece.len() == *size {
+                    break;
+                }
+                let id = self.ask_read(handle, from + piece.len() as u64, size - piece.len())?;
+                answer = self.answer(id)?;
+            }
+            pieces.push(piece);
+        }
+        Ok(pieces)
     }
     /// The next entries of a directory, or none at the end.
     pub fn entries(&mut self, handle: &Handle) -> Result<Vec<Entry>> {
@@ -696,7 +757,18 @@ impl<C: Carrier> Sftp<C> {
     pub fn look(&mut self, path: &[u8], from: u64) -> Result<(Download<'_, C>, Attributes)> {
         let handle = self.open(path, READS, None)?;
         let id = self.send(FSTAT, |message| message.string(&handle.0))?;
-        let mut file = Download {
+        let mut file = self.download(handle, from);
+        file.early = true;
+        let piece = file.sftp.pace.piece;
+        file.request(from, piece, false)?;
+        file.next += piece as u64;
+        let (known, guessed) = file.sftp.told(id, path)?;
+        file.guessed = guessed;
+        Ok((file, known))
+    }
+    /// Read an open file from here on.
+    pub fn download(&mut self, handle: Handle, from: u64) -> Download<'_, C> {
+        Download {
             sftp: self,
             handle,
             next: from,
@@ -704,14 +776,9 @@ impl<C: Carrier> Sftp<C> {
             asked: VecDeque::new(),
             ahead: 1,
             over: false,
+            early: false,
             guessed: false,
-        };
-        let piece = file.sftp.pace.piece;
-        file.request(from, piece, false)?;
-        file.next += piece as u64;
-        let (known, guessed) = file.sftp.told(id, path)?;
-        file.guessed = guessed;
-        Ok((file, known))
+        }
     }
     /// Write a file from here on.
     pub fn upload(&mut self, handle: Handle, from: u64) -> Upload<'_, C> {
@@ -721,9 +788,10 @@ impl<C: Carrier> Sftp<C> {
             next: from,
             sent: VecDeque::new(),
             arrived: from,
-            gap: false,
+            failed: None,
             trimmed: false,
             size: None,
+            began: None,
         }
     }
 }
@@ -757,23 +825,30 @@ pub struct Download<'a, C> {
     /// How many can be, which grows as the answers come.
     ahead: usize,
     over: bool,
+    /// Whether nothing came yet but the answer to the request of `look`.
+    early: bool,
     /// Whether the size that is known of the file is that of its path, where another
     /// one can be by now.
     pub guessed: bool,
 }
 impl<C: Carrier> Download<'_, C> {
     fn request(&mut self, from: u64, size: usize, first: bool) -> Result<()> {
-        let handle = &self.handle.0;
-        let id = self.sftp.send(READ, |message| {
-            message.string(handle);
-            message.long(from);
-            message.number(size as u32);
-        })?;
+        let id = self.sftp.ask_read(&self.handle, from, size)?;
         match first {
             true => self.asked.push_front((id, from, size)),
             false => self.asked.push_back((id, from, size)),
         }
         Ok(())
+    }
+    /// How long the server says the open file is now, if it says that.
+    pub fn size_now(&mut self) -> Result<Option<u64>> {
+        let handle = &self.handle.0;
+        let answer = self.sftp.ask(FSTAT, |message| message.string(handle))?;
+        match answer.of(ATTRS) {
+            Ok(mut fields) => Ok(Attributes::read(&mut fields)?.size),
+            Err(Error::Status(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
     /// Whether the open file ends here.
     pub fn ends(&mut self, place: u64) -> Result<bool> {
@@ -818,6 +893,7 @@ impl<C: Carrier> Download<'_, C> {
     }
     /// Wait for what is on its way, for which no one has a use.
     fn drain(&mut self) -> Result<()> {
+        self.early = false;
         while let Some((id, ..)) = self.asked.pop_front() {
             self.sftp.answer(id)?;
         }
@@ -833,7 +909,7 @@ impl<C: Carrier> Download<'_, C> {
     }
     /// The same as a part of `memory`, which holds the message then.
     pub fn next(&mut self, memory: &mut Vec<u8>) -> Result<Range<usize>> {
-        if !self.over {
+        while !self.over {
             while self.asked.len() < self.ahead && self.left != Some(0) {
                 let size = self.size(self.left);
                 self.request(self.next, size, false)?;
@@ -846,7 +922,14 @@ impl<C: Carrier> Download<'_, C> {
             };
             self.ahead = (self.ahead * 2).min(self.sftp.pace.ahead);
             let answer = self.sftp.answer_in(id, std::mem::take(memory))?;
+            let early = std::mem::take(&mut self.early);
             if answer.status()? == Some(END) {
+                if early {
+                    // That was the end before the caller looked at the target, which can be the same
+                    // file, and can have something by now.
+                    self.request(from, size, true)?;
+                    continue;
+                }
                 self.over = true;
                 return Ok(0..0);
             }
@@ -880,22 +963,26 @@ pub struct Upload<'a, C> {
     next: u64,
     /// The numbers of the requests on their way, and what each is for.
     sent: VecDeque<(u32, Job)>,
-    /// The end of what the server has without a gap, and whether it refused what comes there.
+    /// The end of what the server has without a gap, and of the first write that it refused.
     arrived: u64,
-    gap: bool,
+    failed: Option<u64>,
     trimmed: bool,
     size: Option<u64>,
+    /// How long the file was before anything was written, if the server told that.
+    began: Option<u64>,
 }
 enum Job {
     /// Write what ends here.
     Write(u64),
     Trim,
     Size,
+    Began,
     Other,
 }
 impl<C: Carrier> Upload<'_, C> {
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
         let Pace { piece, ahead } = self.sftp.pace;
+        let ahead = ahead.min(UNSURE as usize / piece).max(1);
         for piece in bytes.chunks(piece) {
             if self.sent.len() >= ahead {
                 // Half of them at once, so that few packets carry them.
@@ -930,24 +1017,55 @@ impl<C: Carrier> Upload<'_, C> {
             return Ok(());
         };
         let answer = self.sftp.answer(id)?;
-        if let Job::Size = job {
-            self.size = match answer.of(ATTRS) {
+        if let Job::Size | Job::Began = job {
+            let size = match answer.of(ATTRS) {
                 Ok(mut fields) => Attributes::read(&mut fields)?.size,
                 Err(Error::Status(_)) => None,
                 Err(error) => return Err(error),
             };
+            match job {
+                Job::Size => self.size = size,
+                _ => self.began = size,
+            }
             return Ok(());
         }
         let done = answer.fine();
         match (job, &done) {
-            (Job::Write(end), Ok(())) if !self.gap => self.arrived = end,
-            (Job::Write(_), Err(_)) => self.gap = true,
+            (Job::Write(end), Ok(())) if self.failed.is_none() => self.arrived = end,
+            (Job::Write(end), Err(_)) => self.failed = self.failed.or(Some(end)),
             (Job::Trim, Ok(())) => self.trimmed = true,
             // The caller asks for this.
             (Job::Trim, Err(Error::Status(_))) => return Ok(()),
             _ => {}
         }
         done
+    }
+    /// Ask how long the file is before anything is written. If the copy covers all of that, what is
+    /// behind the copy at its end came from another program, or the file is a device, and then
+    /// `trim` leaves it alone. That holds only for a copy whose source came to its end after the
+    /// answer, because the source can be the same file: see `measured`.
+    pub fn measure(&mut self) -> Result<()> {
+        self.ask_size(Job::Began)
+    }
+    /// Wait for the answer to `measure`. The answer here is whether there was one to wait for, and
+    /// then the source can have more by now.
+    pub fn measured(&mut self) -> Result<bool> {
+        let waits = |this: &Self| this.sent.iter().any(|(_, job)| matches!(job, Job::Began));
+        let waited = waits(self);
+        while waits(self) {
+            self.take()?;
+        }
+        Ok(waited)
+    }
+    fn ask_size(&mut self, job: Job) -> Result<()> {
+        let handle = &self.handle.0;
+        let id = self.sftp.send(FSTAT, |message| message.string(handle))?;
+        self.sent.push_back((id, job));
+        Ok(())
+    }
+    /// Whether nothing older than the copy can be behind its end.
+    fn covers(&self) -> bool {
+        self.began.is_some_and(|size| size <= self.arrived) && self.failed.is_none()
     }
     /// Set attributes of the file.
     pub fn set(&mut self, attributes: &Attributes) -> Result<()> {
@@ -960,9 +1078,13 @@ impl<C: Carrier> Upload<'_, C> {
         Ok(())
     }
     /// Have the file end here, when there was one that can have been longer. That waits until the
-    /// server has all that was written, and fails if it does not.
+    /// server has all that was written, and fails if it does not. It is only for a whole copy: what
+    /// is behind an unfinished one can be the only copy of the source, or come from another program.
     pub fn trim(&mut self) -> Result<()> {
         self.settle(0)?;
+        if self.covers() {
+            return Ok(());
+        }
         self.set(&Attributes {
             size: Some(self.next),
             ..Attributes::default()
@@ -971,44 +1093,22 @@ impl<C: Carrier> Upload<'_, C> {
             *job = Job::Trim;
         }
         // Only a server that refuses this has a use for the answer, but it costs no wait.
-        let handle = &self.handle.0;
-        let id = self.sftp.send(FSTAT, |message| message.string(handle))?;
-        self.sent.push_back((id, Job::Size));
-        Ok(())
-    }
-    /// Have the file end where the first gap is, or where the copy broke off, once all that is on
-    /// its way has an answer.
-    pub fn cut(&mut self) -> Result<()> {
-        while !self.sent.is_empty() {
-            if let Err(error @ Error::Ssh(_)) = self.take() {
-                return Err(error);
-            }
-        }
-        let end = Attributes {
-            size: Some(self.arrived),
-            ..Attributes::default()
-        };
-        match self.sftp.set_open(&self.handle, &end) {
-            Err(error @ Error::Ssh(_)) => Err(error),
-            done => {
-                self.trimmed = done.is_ok();
-                Ok(())
-            }
-        }
+        self.ask_size(Job::Size)
     }
     /// The end of what the server has without a gap.
     pub fn arrived(&self) -> u64 {
         self.arrived
     }
-    /// Whether the server has something behind a gap.
-    pub fn has_gap(&self) -> bool {
-        self.arrived < self.next
+    /// Where the first write ended that the server refused, if more came behind it, which can be in
+    /// the file. One that is no longer than this has no gap: a server can write a part and refuse the rest.
+    pub fn gap(&self) -> Option<u64> {
+        self.failed.filter(|end| *end < self.next)
     }
-    /// Whether the file was made to end where the copy does.
+    /// Whether nothing of an older file is behind the copy.
     pub fn trimmed(&self) -> bool {
-        self.trimmed
+        self.trimmed || self.covers()
     }
-    /// The size that the server told after `trim`.
+    /// The size that the server told in `trim`.
     pub fn size(&self) -> Option<u64> {
         self.size
     }

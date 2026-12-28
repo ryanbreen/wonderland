@@ -44,7 +44,7 @@ HEADERS = {
         sched.h pthread.h""",
     "macos": """util.h libproc.h crt_externs.h mach/mach.h mach/mach_time.h sys/sysctl.h sys/xattr.h
         sys/acl.h sys/disk.h sys/event.h sys/proc_info.h sys/clonefile.h sys/reboot.h net/if_dl.h
-        net/if_types.h net/route.h sys/ttycom.h membership.h""",
+        net/if_types.h net/route.h sys/ttycom.h sys/random.h membership.h""",
     "linux": """pty.h utmp.h mntent.h crypt.h sys/statfs.h sys/syscall.h sys/sysinfo.h sys/xattr.h
         sys/prctl.h sys/ptrace.h sys/epoll.h sys/inotify.h sys/reboot.h sys/klog.h sys/timex.h
         sys/personality.h sys/swap.h sys/auxv.h sys/fsuid.h sys/sendfile.h sys/random.h linux/fs.h

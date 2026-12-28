@@ -1,7 +1,7 @@
 //! What a client does once its user is logged in (RFC 4254): any number of channels, each with a
 //! program or a socket at this end, and one loop that waits for all of them.
 use crate::{
-    forward::{self, error_text, prohibited, Dial, Ear, No, Reached},
+    forward::{self, error_text, prohibited, Dial, Display, Ear, No, Reached, Steps},
     journal::{fault, note},
     patterns,
     session::{self, Asked, Setting, Visit},
@@ -63,6 +63,7 @@ struct Session {
     terminal: Option<Terminal>,
     /// Whether the program can use the client's agent.
     agent: bool,
+    display: Option<Display>,
     pid: Option<i32>,
     /// The program is not what the client asked for, and gets no signals from it.
     forced: bool,
@@ -236,6 +237,10 @@ pub struct Connection<'a> {
     ears: Vec<Ear<'a>>,
     /// Where programs find the client's agent.
     agent: Option<PathBuf>,
+    /// The files that say how the user logged in, by the channels of their sessions.
+    steps: BTreeMap<u32, Steps<'a>>,
+    /// The displays that had their only connection.
+    spent: Vec<u32>,
     pulse: Pulse,
     /// Whether the client gave up its right to further sessions.
     enough: bool,
@@ -262,6 +267,8 @@ impl<'a> Connection<'a> {
             channels: BTreeMap::new(),
             ears: Vec::new(),
             agent: None,
+            steps: BTreeMap::new(),
+            spent: Vec::new(),
             pulse: Pulse::new(
                 visit.number("clientaliveinterval"),
                 visit.number("clientalivecountmax"),
@@ -331,6 +338,7 @@ impl<'a> Connection<'a> {
                 return Ok(true);
             };
             self.message(&message)?;
+            self.line.done(message);
         }
         Ok(false)
     }
@@ -518,8 +526,8 @@ impl<'a> Connection<'a> {
     /// A request about a channel. The answer is whether it is done.
     fn ask(&mut self, own: u32, kind: &[u8], mut fields: Fields) -> Result<bool> {
         let visit = self.visit;
-        const OPENS: [&[u8]; 5] =
-            [b"pty-req", b"shell", b"exec", b"subsystem", b"auth-agent-req@openssh.com"];
+        const OPENS: [&[u8]; 6] =
+            [b"pty-req", b"shell", b"exec", b"subsystem", b"auth-agent-req@openssh.com", b"x11-req"];
         if let Err(e) = if OPENS.contains(&kind) { self.room() } else { Ok(()) } {
             let user = &visit.account.name;
             fault!("sshd: no session for '{user}': {}", error_text(&e));
@@ -604,6 +612,10 @@ impl<'a> Connection<'a> {
                 session.agent = self.agent.is_some();
                 return Ok(session.agent);
             }
+            b"x11-req" if !begun && session.display.is_none() => {
+                session.display = forward::display(visit, fields, &mut self.ears)?;
+                return Ok(session.display.is_some());
+            }
             b"shell" if !begun => Asked::Shell,
             b"exec" if !begun => Asked::Command(fields.string()?.to_vec()),
             b"subsystem" if !begun => Asked::Subsystem(fields.string()?.to_vec()),
@@ -611,10 +623,20 @@ impl<'a> Connection<'a> {
         };
         // The other programs must not keep what this one is given.
         let kind = asked.kind();
+        if visit.says_yes("exposeauthinfo") {
+            match Steps::new(visit) {
+                Ok(steps) => {
+                    self.steps.insert(own, steps);
+                }
+                Err(e) => fault!("sshd: no file for SSH_USER_AUTH: {}", error_text(&e)),
+            }
+        }
         let setting = Setting {
             variables: &session.variables,
             terminal: session.terminal.as_mut(),
             agent: self.agent.as_deref().filter(|_| session.agent),
+            display: session.display.as_ref(),
+            steps: self.steps.get(&own).map(|steps| &*steps.path),
             others,
         };
         match session::start(visit, asked, setting) {
@@ -720,6 +742,17 @@ impl<'a> Connection<'a> {
         for own in gone {
             self.channels.remove(&own);
         }
+        // What a session had to itself ends with it.
+        let session = |own: &u32| self.channels.get(own)?.session.as_ref();
+        self.steps.retain(|own, _| session(own).is_some());
+        if self.ears.iter().any(|ear| ear.display().is_some()) {
+            let sessions = self.channels.values().filter_map(|c| c.session.as_ref());
+            let shown = sessions.filter_map(|session| Some(session.display.as_ref()?.number));
+            let shown: Vec<u32> = shown.filter(|own| !self.spent.contains(own)).collect();
+            let stays = |ear: &Ear| ear.display().is_none_or(|own| shown.contains(&own));
+            self.ears.retain(stays);
+        }
+        self.spent.clear();
         match (self.channels.is_empty(), self.idle) {
             (true, None) => self.idle = Some(Instant::now()),
             (false, Some(_)) => self.idle = None,
@@ -892,6 +925,9 @@ impl<'a> Connection<'a> {
     /// Someone here connects to a socket that listens for the client.
     fn accept(&mut self, at: usize) -> Result<()> {
         let ear = &self.ears[at];
+        if ear.display().is_some_and(|own| self.spent.contains(&own)) {
+            return Ok(());
+        }
         let (socket, kind, more) = match self.room().and_then(|()| ear.next()) {
             Ok(next) => next,
             Err(e) => {
@@ -904,9 +940,10 @@ impl<'a> Connection<'a> {
             }
         };
         let name = match ear.kind {
-            forward::AGENT => forward::AGENT,
+            forward::AGENT | forward::DISPLAY => ear.kind,
             _ => kind,
         };
+        self.spent.extend(ear.display().filter(|_| ear.once));
         let mut channel = Channel::new(0, 0, 0, self.timeout(Some(name)));
         channel.state = State::Asked;
         if let Err(e) = channel.connect(socket) {

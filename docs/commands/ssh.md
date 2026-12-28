@@ -7,7 +7,7 @@ Log in on another computer, and run commands there.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [21 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
-> **What's missing:** Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
+> **What's missing:** Security keys, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
 
 > [!WARNING]
 > This client has had no outside audit. Do not rely on it to protect secrets.
@@ -32,6 +32,12 @@ Reach the database that only the server can see, at port 5432 of this computer, 
 
 ```sh
 ssh -N -L 5432:db.internal:5432 web.example.com
+```
+
+Run a program with a window there, and see the window here.
+
+```sh
+ssh -X web.example.com xclock
 ```
 
 Go by way of another host.
@@ -280,8 +286,15 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
 - **`-W HOST:PORT`**\
   Connect the standard input and output with HOST from the server, and run no command.
 
+- **`-X`**, **`-Y`**\
+  Let programs with windows, which run on the server, use your display (X11 forwarding). The server puts a display of its own into DISPLAY for them. It needs X11Forwarding yes in [sshd\_config(5)](sshd_config.5.md) and xauth(1) there, and here DISPLAY and xauth(1). When the server says no, ssh says so and goes on without.
+
+  `Someone with root on the server can use your display too` while you are connected, and so can read what you type into any window. For servers that you do not trust, use `-X` with ForwardX11Trusted no: the display then treats the programs as untrusted, and keeps them away from your other windows. That is not the default, as with Debian's ssh, because some programs end with an error then. With `-Y` programs are trusted, whatever ForwardX11Trusted says.
+
+  The key to your display, its cookie, never leaves this computer. The server gets one that is made up for the connection, and ssh puts the real one in its place.
+
 - **`-x`**\
-  Forward no windows of X. They are never forwarded.
+  Forward no windows of X.
 
 - **`-y`**\
   Send messages to the log of the system, which journalctl or `/var/log` shows, and not to the terminal. SyslogFacility in [ssh\_config(5)](ssh_config.5.md) says where in it they go. What ssh says about its options, and all questions, stay on the terminal. `-E` is an error with it.
@@ -316,6 +329,9 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 - **`PATH`**\
   The folders where ssh looks for bcrypt-pbkdf. See Keys with a passphrase.
 
+- **`DISPLAY`**, **`XAUTHORITY`**\
+  Your display, for `-X` and `-Y`, and the file where xauth(1) finds its cookie, which is `~/.Xauthority` otherwise.
+
 ## Files
 
 - **`~/.ssh/config`**, **`/etc/ssh/ssh_config`**\
@@ -332,7 +348,6 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 This is missing. Each of these options ends ssh with an error that says so.
 
 - `-O` proxy
-- `-X` and `-Y`, when DISPLAY has a value. Without a display they do nothing, as with the original.
 - Logins with Kerberos (`-K`), keys of a token or a smart card (`-I`), and tunnels (`-w`).
 
 These are missing too:
@@ -353,6 +368,8 @@ It differs from the original here:
 - A master that went on although the host had another key than the known one (StrictHostKeyChecking no) gives a session only to a command that says no too. Others make connections of their own, which check the host. The original gives a session to each.
 - With ControlPersist, and with `-f` and `-N`, ssh waits for the answers to `-R` before it goes to the background, so that you see which port the server picked, or that it refused. The original does that only with ExitOnForwardFailure yes.
 - `-v`, `-vv`, and `-vvv` show fewer lines than those of the original, though in its words where both do the same, and \~# fewer facts about each connection.
+- When a program on the server has closed its half of a connection to your display, ssh still hands on what the display answers. The original closes the connection at once, and that answer is lost. ssh in turn stays until the display closes the connection too.
+- With ForwardX11Trusted no, each session that shares a connection has all the time of ForwardX11Timeout for its programs. The original gives all of them the time of the first, and one that begins later opens no window. ForwardX11Timeout 0 is without an end, where with the original the first window has to come within a minute.
 - An ssh:// address can have an IPv6 address in brackets, which the original refuses.
 - When a host has several addresses, ssh tries the next one a quarter of a second after one that does not answer, and ConnectTimeout counts once for all of them. The original waits for the end of the first attempt, and its ConnectTimeout counts for each address.
 - When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it has, as if that were all, and the command on the server can take a part of a file for the whole.
@@ -372,6 +389,6 @@ Each ssh of Wonderland waits for the others before it changes the file, if the f
 
 ## Related
 
-[curl(1)](curl.md), [ftp(1)](ftp.md), [ssh-add(1)](ssh-add.md), [ssh-agent(1)](ssh-agent.md), [ssh-copy-id(1)](ssh-copy-id.md), [ssh-keygen(1)](ssh-keygen.md), [ssh-keyscan(1)](ssh-keyscan.md), [telnet(1)](telnet.md), [ssh\_config(5)](ssh_config.5.md), [sshd(8)](sshd.md)
+[curl(1)](curl.md), [ftp(1)](ftp.md), [ssh-add(1)](ssh-add.md), [ssh-agent(1)](ssh-agent.md), [ssh-copy-id(1)](ssh-copy-id.md), [ssh-keygen(1)](ssh-keygen.md), [ssh-keyscan(1)](ssh-keyscan.md), [telnet(1)](telnet.md), xauth(1), [ssh\_config(5)](ssh_config.5.md), [sshd(8)](sshd.md)
 
 [Manual page](../../userland/man/pages/man1/ssh.1) · [All commands](README.md)

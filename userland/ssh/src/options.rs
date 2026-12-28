@@ -11,10 +11,7 @@ use std::{
     ffi::OsString,
     fs::File,
     io,
-    os::{
-        fd::AsFd,
-        unix::ffi::{OsStrExt, OsStringExt},
-    },
+    os::{fd::AsFd, unix::ffi::OsStringExt},
     path::{Path, PathBuf},
 };
 
@@ -710,10 +707,6 @@ impl Plan {
                 "SecurityKeyProvider",
                 "use an agent for the keys of a token",
             );
-        }
-        let display = std::env::var_os("DISPLAY").is_some_and(|name| !name.as_bytes().is_empty());
-        if settings.yes("forwardx11") && display {
-            return no("ForwardX11", "programs of X cannot reach your display");
         }
         None
     }

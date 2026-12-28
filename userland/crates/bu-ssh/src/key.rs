@@ -472,8 +472,10 @@ pub fn entry(text: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     let same = Fields(&key).string().is_ok_and(|own| own == name);
     same.then_some((key, comment.trim_ascii_start()))
 }
-/// Whether a public key has all its parts, and nothing behind them. One of a kind that is not known
-/// here passes.
+/// Whether a public key has all its parts, and nothing behind them, in the one form that they have.
+/// A key in two forms would be two keys for a list that takes one away, so a zero that has no
+/// place in front of a number of RSA (RFC 4251 section 5) makes it none. One of a kind that is not
+/// known here passes.
 pub(crate) fn is_whole(key: &[u8]) -> bool {
     let fits = |kind: Kind| -> Result<bool> {
         let mut fields = Fields(key);
@@ -485,7 +487,13 @@ pub(crate) fn is_whole(key: &[u8]) -> bool {
                 sizes && name.ends_with(own) && point[0] == 4
             }
             None if kind == Kind::Ed25519 => fields.string()?.len() == 32,
-            None => !(fields.integer()?.is_empty() || fields.integer()?.is_empty()),
+            None => {
+                let mut number = || -> Result<bool> {
+                    let digits = fields.string()?;
+                    Ok(matches!(digits, [1..=127, ..] | [0, 128..=255, ..]))
+                };
+                number()? && number()?
+            }
         };
         Ok(fits && fields.0.is_empty())
     };

@@ -16,7 +16,7 @@ pub struct Reach {
     pub direct: Option<Vec<u8>>,
 }
 /// ssh is there for SFTP alone, whatever its configuration says.
-const ALWAYS: [&str; 6] = [
+pub const ALWAYS: [&str; 6] = [
     "-oForwardX11=no",
     "-oPermitLocalCommand=no",
     "-oClearAllForwardings=yes",

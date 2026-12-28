@@ -121,6 +121,9 @@ The original crashes on an empty list of sources. This program finds nothing the
 On macOS passwd and group come from the directory service, so they hold every account
 that id(1) knows, unless there is an /etc/nsswitch.conf with a line for them. With \-s files they come from /etc/passwd and /etc/group, which have
 only the system's own accounts.
+.PP
+In /etc/nsswitch.conf of FreeBSD, compat stands for the file alone in each database but those
+of accounts.
 .SH EXAMPLES
 Look for a host in the hosts file alone.
 .EX

@@ -192,6 +192,8 @@ pub struct Output<'a, W> {
     opts: &'a Options<'a>,
     clock: Clock,
     previous: Option<u64>,
+    /// The last time that the log has before the first record.
+    pub before: Option<u64>,
     started: bool,
     out: W,
 }
@@ -202,14 +204,20 @@ impl<'a, W: Write> Output<'a, W> {
             opts,
             clock,
             previous: None,
+            before: None,
             started: false,
             out,
         }
     }
 
-    pub fn record(&mut self, r: Record) -> io::Result<()> {
+    pub fn record(&mut self, mut r: Record) -> io::Result<()> {
         let o = self.opts;
-        let prev = self.previous.replace(r.us);
+        // A line without a time counts as written with the one before it.
+        let bare = o.timeless && !r.timed;
+        if bare {
+            r.us = self.previous.or(self.before).unwrap_or(0);
+        }
+        let prev = if bare { self.previous } else { self.previous.replace(r.us) };
         let wall = self.clock.boot + i128::from(r.us);
         if !o.selected(r.pri)
             || self.clock.since.is_some_and(|n| wall < n)
@@ -237,7 +245,9 @@ impl<'a, W: Write> Output<'a, W> {
             } else {
                 writeln!(line, "         \"pri\": {},", r.pri)?;
             }
-            writeln!(line, "         \"time\": {},", seconds(r.us))?;
+            if !bare {
+                writeln!(line, "         \"time\": {},", seconds(r.us))?;
+            }
             if let Some((caller, _)) = r.caller {
                 line.extend_from_slice(b"         \"caller\": \"");
                 escaped(&mut line, caller, true)?;
@@ -253,7 +263,7 @@ impl<'a, W: Write> Output<'a, W> {
             if o.raw {
                 write!(line, "<{}>", r.pri)?;
             }
-            let ts = self.clock.time(&o.formats, r.us, prev)?;
+            let ts = if bare { String::new() } else { self.clock.time(&o.formats, r.us, prev)? };
             let mut width = line.len() + ts.len();
             let colors: &[&str] = match o.color {
                 false => &[],

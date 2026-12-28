@@ -99,7 +99,7 @@ Those with an asterisk may be in a Match block.
   The signatures of the authorities that sshd takes, written like PubkeyAcceptedAlgorithms: ssh-ed25519, ecdsa-sha2-nistp256, ecdsa-sha2-nistp384, ecdsa-sha2-nistp521, rsa-sha2-512, and rsa-sha2-256, and ssh-rsa when LIST names it.
 
 - **`ChannelTimeout TYPE=TIME ... *`**\
-  Close a channel of this type when nothing came or went for this long (default none). TYPE can have \* and ?. The types are session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, and agent-connection. As in OpenSSH, session alone counts only before a program runs. global closes all channels once all of them have been silent for this long.
+  Close a channel of this type when nothing came or went for this long (default none). TYPE can have \* and ?. The types are session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, and x11-connection. As in OpenSSH, session alone counts only before a program runs. global closes all channels once all of them have been silent for this long.
 
 - **`ChrootDirectory DIRECTORY *`**\
   Make DIRECTORY the root directory of the sessions (default none). Each part of the path must belong to root and be writable by no one else, or the session does not start. A shell or command must be there with what it needs. SFTP needs nothing there. The paths of forwarded Unix sockets, and the socket of the client's agent, are in DIRECTORY too. The server must run as root.
@@ -112,6 +112,9 @@ Those with an asterisk may be in a Match block.
 
 - **`DisableForwarding yes|no *`**\
   With yes, sshd forwards nothing, whatever the other lines say.
+
+- **`ExposeAuthInfo yes|no *`**\
+  With yes, a session has in `SSH_USER_AUTH` the name of a file that says how its user logged in, with a line for each step (default no): publickey with the type and the key or certificate, password, or keyboard-interactive/pam. Only the user can read the file, and it goes away with the session.
 
 - **`ForceCommand COMMAND *`**\
   Run COMMAND in place of what the client asks for (default none). Its shell gets the client's command in `SSH_ORIGINAL_COMMAND`. internal-sftp allows SFTP and nothing else, with the options of [sftp-server(8)](sftp-server.md) that follow it.
@@ -237,7 +240,7 @@ Those with an asterisk may be in a Match block.
   Let the system find out that a client is gone (default yes).
 
 - **`TrustedUserCAKeys FILE *`**\
-  The authorities whose certificates log users in, one public key on each line (default none). As in OpenSSH, sshd stops at the first line that is no key. The certificate must be one for users, name the user or a principal of AuthorizedPrincipalsFile or AuthorizedPrincipalsCommand, be within its times, and have a good signature. Its limits force-command and source-address count. One with a limit that sshd does not know, or that is there twice, is refused, and an extension that it does not know changes nothing. It gives a terminal, forwarding, and the agent only when it has permit-pty, permit-port-forwarding, and permit-agent-forwarding. An authority of one account can instead stand in its `authorized_keys`, as [sshd(8)](sshd.md) says.
+  The authorities whose certificates log users in, one public key on each line (default none). As in OpenSSH, sshd stops at the first line that is no key. The certificate must be one for users, name the user or a principal of AuthorizedPrincipalsFile or AuthorizedPrincipalsCommand, be within its times, and have a good signature. Its limits force-command and source-address count. One with a limit that sshd does not know, or that is there twice, is refused, and an extension that it does not know changes nothing. It gives a terminal, forwarding, the agent, and the display only when it has permit-pty, permit-port-forwarding, permit-agent-forwarding, and permit-X11-forwarding. An authority of one account can instead stand in its `authorized_keys`, as [sshd(8)](sshd.md) says.
 
 - **`UnusedConnectionTimeout TIME *`**\
   End a connection that has had no session for this long (default none).
@@ -247,6 +250,18 @@ Those with an asterisk may be in a Match block.
 
 - **`VersionAddendum TEXT|none`**\
   Text after the version that sshd tells each client (default none).
+
+- **`X11Forwarding yes|no *`**\
+  Whether programs here can use the display of a client that offers it (default no). Debian's own `sshd_config` says yes. The display of the client is then open to everyone who is root here.
+
+- **`X11DisplayOffset N *`**\
+  The first number of a display to try (default 10). Display 10 is port 6010. The numbers end at 999.
+
+- **`X11UseLocalhost yes|no *`**\
+  With yes, only programs of this machine reach the display (default). With no, sshd listens at all addresses, and DISPLAY has the name of the machine.
+
+- **`XAuthLocation FILE`**\
+  Where xauth(1) is (default `/usr/bin/xauth`). Without it there, clients get no X11 forwarding.
 
 - **`Ciphers`**, **`MACs`**, **`KexAlgorithms`**, **`HostKeyAlgorithms LIST`**\
   What a client can choose from, written like PubkeyAcceptedAlgorithms. The defaults are the ciphers `chacha20-poly1305@openssh.com`, `aes128-gcm@openssh.com`, `aes256-gcm@openssh.com`, aes128-ctr, aes192-ctr, and aes256-ctr; the MACs `umac-64@openssh.com`, `umac-128@openssh.com`, hmac-sha2-256, hmac-sha2-512, and hmac-sha1, and the `-etm@openssh.com` form of each; the exchanges mlkem768x25519-sha256, sntrup761x25519-sha512, curve25519-sha256, ecdh-sha2-nistp256, ecdh-sha2-nistp384, and ecdh-sha2-nistp521; and the signatures of PubkeyAcceptedAlgorithms.
@@ -260,13 +275,8 @@ HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does,
 - **`UsePAM yes`**, **`PAMServiceName`**\
   There is no PAM. sshd makes its own checks of an account and its password, as [login(1)](login.md) does, and so has what `pam_unix`, `pam_limits`, `pam_env`, and `pam_nologin` do. All that UsePAM yes changes is that keyboard-interactive asks for the password, and `-T` prints usepam yes then.
 
-- **`X11Forwarding yes`**, **`X11DisplayOffset`**, **`X11UseLocalhost`**, **`XAuthLocation`**
-
 - **`PermitTunnel yes`**\
   sshd makes no tunnels.
-
-- **`ExposeAuthInfo yes`**\
-  Sessions are not told how the user logged in.
 
 - **`DebianBanner yes`**\
   The version of the server does not name Debian.

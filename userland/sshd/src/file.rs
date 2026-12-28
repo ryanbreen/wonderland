@@ -51,7 +51,7 @@ impl Connection {
     }
 }
 /// An address for the log and the session. A client that did not come over TCP has none.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
 pub fn address(ip: IpAddr) -> String {
     match ip.is_unspecified() {
         true => "UNKNOWN".into(),
@@ -667,7 +667,7 @@ impl Config {
 }
 
 /// What the server asks of the configuration while it runs.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
 impl Config {
     /// The value of a keyword that has one word.
     pub fn word(&self, name: &str, to: Option<&Connection>) -> &[u8] {

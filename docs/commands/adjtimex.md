@@ -6,10 +6,12 @@ Show, set, or estimate the rate of the system clock.
 
 Compared with **adjtimex 1.29**, the version in Debian 13, in 5 of its [8 test cases](../../userland/adjtimex/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Files](#files) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Files](#files) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -172,6 +174,10 @@ Debian's adjtimex 1.29 differs in these ways:
 - `--review` finds the rates with the least sum of squares over all the intervals of the log, each weighed by its error, as its manual page says. Debian's loses digits when intervals are hours or days long, and then weighs the later ones more, so that its rates can differ from these by more than a tenth. With one interval, or where only one of the clocks ran undisturbed, both print the same.
 
 The kernel decides which values it has. Breenix sets the tick, the frequency, and a gradual change, and refuses the rest. There `-p` shows 0 for the values that Breenix lacks, the time among them.
+
+## Where it works
+
+FreeBSD and macOS have no adjtimex(2), so the values cannot be read or set there.
 
 ## Related
 

@@ -29,10 +29,15 @@ struct Hosts {
 impl Hosts {
     fn open(options: &Options) -> Result<Self> {
         let usual = || options.who.folder().join("known_hosts");
-        let file = options.file.clone().unwrap_or_else(usual);
-        let name = file.display();
+        let mut file = options.file.clone().unwrap_or_else(usual);
+        let name = file.display().to_string();
         let stat = |error: io::Error| fatal(&format!("Cannot stat {name}: {}", why(&error)));
         let status = file.metadata().map_err(stat)?;
+        // A name that is a link stays one, and the old lines go beside the file that it leads to.
+        while let Ok(target) = fs::read_link(&file) {
+            file.pop();
+            file.push(target);
+        }
         let mut text = Vec::new();
         let lock = own::locked(&file, File::options().read(true)).and_then(|mut lock| {
             lock.read_to_end(&mut text)?;
@@ -72,10 +77,10 @@ impl Hosts {
     fn change(&self, lines: &[Vec<u8>]) -> Result<()> {
         let file = self.file.display();
         let old = beside(&self.file, ".old");
-        let text: Vec<u8> = lines
-            .iter()
-            .flat_map(|line| [line, &b"\n"[..]].concat())
-            .collect();
+        let mut text = lines.join(&b"\n"[..]);
+        if !lines.is_empty() {
+            text.push(b'\n');
+        }
         let done = own::replace(&self.file, &text, self.mode, || {
             // What others added in the meantime is in neither text.
             if fs::read(&self.file)? != self.text {

@@ -95,6 +95,9 @@ pub fn is_signed_by(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u
 /// Check the signature that a host or a user made with this public key.
 pub(crate) fn check(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u8]) -> Result<()> {
     let kind = kind(key).ok_or(Error::Wrong("a key of an unknown kind"))?;
+    if !super::key::is_whole(key) {
+        return Err(Error::Wrong("a key that is not in its one form"));
+    }
     let mut signature = Fields(signature);
     // The signature is of the algorithm that both sides agreed on, and of one that
     // the key can make.
