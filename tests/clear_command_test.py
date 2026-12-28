@@ -24,7 +24,7 @@ class ClearCommandTest(unittest.TestCase):
         # Cargo builds the package with its library and dependencies, warnings denied,
         # in a target directory of its own so the flags leave the shared build's cache alone.
         build = subprocess.run(
-            ['cargo', 'build', '-p', 'clear', '--bin', 'clear', '--offline', '--locked', '--quiet',
+            ['cargo', 'build', '-p', 'clear', '--bin', 'clear', '--locked', '--quiet',
              '-j', '8', '--message-format=json-render-diagnostics'],
             cwd=userland, capture_output=True, timeout=600,
             env={**os.environ, 'RUSTFLAGS': '-Dwarnings',

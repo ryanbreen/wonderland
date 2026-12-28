@@ -1,6 +1,6 @@
 """Compare independent zic and zdump pipelines on the entire pinned release.
 
-Run from the repository root with the debug binaries built, under nice -n 15.
+Run from the repository root with the debug binaries built.
 The generated suites and their ORACLE records stay under target.
 """
 import hashlib

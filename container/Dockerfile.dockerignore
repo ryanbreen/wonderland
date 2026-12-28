@@ -1,5 +1,6 @@
 # Only what the image is made from. The folders that cargo builds in are many gigabytes.
 *
+!.cargo
 !rust-toolchain.toml
 !LICENSE-MIT
 !LICENSE-APACHE
