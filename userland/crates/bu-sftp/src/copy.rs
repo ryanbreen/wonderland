@@ -16,7 +16,12 @@
 //! So what a broken copy leaves can be a mix of two files, and its size does not tell. A copy that is to go on
 //! compares it with the source first, and begins anew where they differ, or where that cannot be told. Each
 //! of the two is one open file from there to the end, and only what that says of its size counts: a name can
-//! lead to another file at any moment. The sizes are asked for once more before anything is written.
+//! lead to another file at any moment. The sizes are asked for once more before anything is written. A source
+//! can still end before its size, as the files of /sys do, so a target that differs is written only when the
+//! source has a byte where the last one of the target is.
+//!
+//! What another program writes to the source in the meantime, without a new size, can be in one part of the copy
+//! and not in another. That is so for any copy, also for one that begins at the start.
 use crate::{did, local, meter::Meter, paths, say, shown, stop, tells, why, Lost, Result, Server};
 use bu_diag::file_error;
 use bu_ssh::sftp::{
@@ -247,6 +252,26 @@ impl Copy<'_> {
         }
         Ok(Ok(true))
     }
+    /// Whether the source has a byte at this place, or why that cannot be told.
+    fn reaches(
+        server: &mut Server,
+        handle: &Handle,
+        own: &File,
+        at: u64,
+        puts: bool,
+    ) -> Result<Tried<bool>> {
+        if !puts {
+            return Ok(match server.read_places(handle, &[(at, 1)]) {
+                Ok(pieces) => Ok(pieces.iter().any(|piece| !piece.is_empty())),
+                Err(error) => Err(why(error)?.to_owned()),
+            });
+        }
+        Ok(match own.read_exact_at(&mut [0], at) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+            Err(error) => Err(file_error(&error).to_string()),
+        })
+    }
     /// Compare a target that is there with its source, in the open files of both, and say what comes next,
     /// but for the interrupt key and for a copy that goes on. `own` is the file of this computer.
     fn begin(
@@ -292,6 +317,11 @@ impl Copy<'_> {
             Can::Write(why) => Err(why.clone()),
             _ => self.compare(server, handle, own, size)?,
         };
+        // Where both are the same, the source was read up to there.
+        let reaches = match size.checked_sub(1) {
+            Some(last) if found != Ok(true) => Self::reaches(server, handle, own, last, puts)?,
+            _ => Ok(true),
+        };
         let (now, known) = sizes(server)?;
         if stop::interrupted() {
             return Ok(Next::Stay(false));
@@ -300,6 +330,17 @@ impl Copy<'_> {
             let what = if now.0 != before.0 { target } else { source };
             say(&format!("{what} {CHANGED}"));
             return Ok(Next::Stay(false));
+        }
+        match reaches {
+            Ok(true) => {}
+            Ok(false) => {
+                longer(to, puts);
+                return Ok(Next::Stay(false));
+            }
+            Err(why) => {
+                say(&format!("cannot read {source}: {why}"));
+                return Ok(Next::Stay(false));
+            }
         }
         if found == Ok(true) && size == whole && size > 0 {
             if puts {
@@ -415,10 +456,11 @@ impl Copy<'_> {
             did(file.close(), || "close remote".to_owned())?;
             return Ok(false);
         }
+        let least = if compared { before } else { 0 };
         self.meter
             .begin(paths::base(path), from, known.size.unwrap_or(0));
         let result = match self.fill(&mut file, &mut own, path, to) {
-            Ok(Some(size)) => whole(&mut file, path, from + size, known.size),
+            Ok(Some(size)) => whole(&mut file, path, from + size, known.size, least),
             result => result.map(|_| false),
         };
         self.meter.end();
@@ -646,7 +688,7 @@ impl Copy<'_> {
             return Ok(false);
         }
         let rights = Some(status.mode() & RIGHTS);
-        let mut from = 0;
+        let (mut from, mut least) = (0, 0);
         let opened = match self.how.resumes.then(|| server.stat(path, true)) {
             None => server.create(path, rights),
             // Without a file there, all of it is left to copy. Another program can make one in this moment.
@@ -670,7 +712,7 @@ impl Copy<'_> {
                     }
                 };
                 match self.begin(server, (path, &handle), (own, &file), &can, true)? {
-                    Next::From(at, _) => from = at,
+                    Next::From(at, there) => (from, least) = (at, there.size.unwrap_or(0)),
                     Next::Stay(fine) => {
                         server.leave(handle)?;
                         return Ok(fine);
@@ -708,7 +750,7 @@ impl Copy<'_> {
                     Ok(false) => {
                         let now = || Ok(file.metadata().ok().map(|now| now.len()));
                         let what = || format!("read local \"{}\"", local(own));
-                        fine = ended(end, Some(status.len()), now, what)?;
+                        fine = ended(end, Some(status.len()), least, now, what)?;
                         break Ok(());
                     }
                     Err(error) => break Err(error),
@@ -854,7 +896,7 @@ impl Copy<'_> {
         let sent = loop {
             match file.next(&mut memory) {
                 Ok(place) if place.is_empty() => {
-                    match whole(&mut file, path, end, known.size) {
+                    match whole(&mut file, path, end, known.size, 0) {
                         Ok(whole) => fine = whole,
                         Err(lost) => (fine, gone) = (false, Some(lost)),
                     }
@@ -1009,21 +1051,24 @@ fn whole(
     path: &[u8],
     end: u64,
     size: Option<u64>,
+    least: u64,
 ) -> Result<bool> {
     let now = || match file.size_now() {
         Ok(now) => Ok(now),
         Err(error) => why(error).map(|_| None),
     };
-    ended(end, size, now, || {
+    ended(end, size, least, now, || {
         format!("read remote \"{}\"", shown(path))
     })
 }
 /// Whether the source of a copy came to its end, and not only to an end before the size that it had at
 /// the start. If not, that is told. Another program made it shorter then, and it can be the target
-/// too, with something new in it by now.
+/// too, with something new in it by now. `least` is how long a target was that was compared: a copy that
+/// is shorter than that is not whole, whatever its source is.
 fn ended(
     end: u64,
     size: Option<u64>,
+    least: u64,
     now: impl FnOnce() -> Result<Option<u64>>,
     what: impl Fn() -> String,
 ) -> Result<bool> {
@@ -1033,7 +1078,7 @@ fn ended(
         return Ok(true);
     };
     // Those have less in them than that, always. Another file that lost its end has a new size.
-    if PAGES.contains(&size) && now()? == Some(size) {
+    if PAGES.contains(&size) && end >= least && now()? == Some(size) {
         return Ok(true);
     }
     say(&format!(

@@ -188,6 +188,9 @@ class Between:
             with open("sent", "a") as sent:
                 sent.write(f"{size}\n")
         self.seen += what == "page" and kind == 8
+        # What is in such a file changes once the copy is about to go on.
+        if self.kind == "page-less" and kind == 8 and self.seen == 2:
+            Path("there/page").write_text("less\n")
         if self.kind == "add-key" and kind == 6:
             with open("there/keys", "a") as keys:
                 keys.write("ssh-ed25519 other\n")
@@ -487,6 +490,46 @@ class Copies(unittest.TestCase):
             Path(path).write_bytes(new + b"more")
             self.assertEqual(self.sftp(command).returncode, 1)
             self.assertTrue(Path(path).read_bytes() == new + b"more")
+
+    def test_a_target_stays_that_is_longer_than_what_is_in_a_file_of_sys(self):
+        def run(command, target, before, after, says="", server=SERVER, rights=0o600):
+            with self.subTest(command=command, before=before, server=server):
+                Path(target).unlink(missing_ok=True)
+                Path(target).write_text(before)
+                Path(target).chmod(rights)
+                words = [binary / "sftp", "-b", "-", "-D", str(server)]
+                done = subprocess.run(words, input=command + "\n", capture_output=True, text=True, timeout=60)
+                Path(target).chmod(0o600)
+                self.assertEqual((done.returncode, Path(target).read_text()), (int(says != ""), after), done.stderr)
+                self.assertIn(says, done.stderr)
+
+        # The size that the server tells is 4096, and five bytes are there.
+        Path("there/page").write_text("data\n")
+        get, page = ("reget there/page page", "page"), self.bad("page")
+        for before in ("something\n", "data\nmore\n"):
+            run(*get, before, before, "larger than remote", page)
+        for before in ("", "da", "data\n", "old", "old!\n"):
+            run(*get, before, "data\n", "", page)
+        if os.getuid():
+            # Without the right to read the target, it cannot be compared, and it is longer all the same.
+            run(*get, "something\n", "something\n", "larger than remote", page, 0o200)
+            run(*get, "old", "data\n", "", page, 0o200)
+        run(*get, "old", "old", "cannot read", self.bad("page", "-P", "read"))
+        # What is in it gets shorter in the last moment. The target does not.
+        Path("there/page").write_text("0123456789")
+        run(*get, "something\n", "less\nhing\n", "can be a mix", self.bad("page-less"))
+        # A real one.
+        real = Path("/sys/devices/system/cpu/possible")
+        if not real.exists():
+            return
+        text = real.read_text()
+        self.assertLess(len(text), real.stat().st_size)
+        for command, target, says in ((f"reget {real} own", "own", "larger than remote"), (f"reput {real} there/own", "there/own", "same size or larger")):
+            for before in ("x" * 20, text + "more\n"):
+                run(command, target, before, before, says)
+            for before in (text[:2], "x", text):
+                run(command, target, before, text)
+        run(f"reput {real} there/own", "there/own", "x" * 20, "x" * 20, "same size or larger", f"{SERVER} -P read")
 
     def test_a_copy_that_goes_on_sends_only_the_rest(self):
         new = os.urandom(9_000_000)
