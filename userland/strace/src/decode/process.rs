@@ -177,8 +177,8 @@ pub fn clone3(show: &mut Show<'_>) -> bool {
 
 /// How a process ended or stopped, in the words of wait(2).
 fn wait_status(show: &mut Show<'_>, status: u32) {
-    let write = |show: &mut Show<'_>| {
-        let signal = u64::from(status >> 8 & 0xff);
+    let signal = u64::from(status >> 8 & 0xff);
+    show.with_names(|show| {
         if status & 0x7f == 0 {
             show.write(format_args!("{{WIFEXITED(s) && WEXITSTATUS(s) == {signal}}}"));
         } else if status == 0xffff {
@@ -198,6 +198,7 @@ fn wait_status(show: &mut Show<'_>, status: u32) {
             }
             show.put("}");
         }
+    });
         let event = status >> 16;
         if event != 0 && status != 0xffff {
             const EVENTS: Set = &[
@@ -211,14 +212,9 @@ fn wait_status(show: &mut Show<'_>, status: u32) {
                 ("PTRACE_EVENT_STOP", 128),
             ];
             show.put("|");
-            match EVENTS.iter().find(|known| known.1 == u64::from(event)) {
-                Some((name, _)) => show.put(name),
-                None => show.hex(u64::from(event)),
-            }
+            show.choice_plain(EVENTS, u64::from(event));
             show.put("<<16");
         }
-    };
-    show.named(|show| show.hex(u64::from(status)), write);
 }
 pub fn status(show: &mut Show<'_>, address: u64) {
     if show.failed() || show.result() == 0 {
@@ -278,9 +274,9 @@ pub fn child_resources(show: &mut Show<'_>, address: u64) {
 
 fn limit_value(show: &mut Show<'_>, value: u64) {
     if value == u64::MAX {
-        show.named(|show| show.hex(value), |show| show.put("RLIM64_INFINITY"));
+        show.named(|show| show.number(value), |show| show.put("RLIM64_INFINITY"));
     } else if value > 1024 && value.is_multiple_of(1024) {
-        show.write(format_args!("{}*1024", value / 1024));
+        show.named(|show| show.number(value), |show| show.write(format_args!("{}*1024", value / 1024)));
     } else {
         show.number(value);
     }
@@ -416,25 +412,34 @@ fn capability_set(show: &mut Show<'_>, set: u64) {
     if set == 0 {
         return show.put("0");
     }
-    show.kinds(set, |show, set| {
-        let mut rest = set;
-        for &(name, number) in CAP {
-            if rest >> number & 1 != 0 {
-                if rest != set {
+    // The call takes them in two words, of which each is a number of its own.
+    for (word, first) in [(set & 0xffff_ffff, 0), (set >> 32, 32)] {
+        if word == 0 {
+            continue;
+        }
+        if first != 0 && set & 0xffff_ffff != 0 {
+            show.put("|");
+        }
+        show.kinds(word, |show, word| {
+            let mut rest = word;
+            for &(name, number) in CAP.iter().filter(|known| (first..first + 32).contains(&known.1)) {
+                if rest >> (number - first) & 1 != 0 {
+                    if rest != word {
+                        show.put("|");
+                    }
+                    show.put("1<<");
+                    show.put(name);
+                    rest &= !(1 << (number - first));
+                }
+            }
+            if rest != 0 {
+                if rest != word {
                     show.put("|");
                 }
-                show.put("1<<");
-                show.put(name);
-                rest &= !(1 << number);
+                show.hex(rest);
             }
-        }
-        if rest != 0 {
-            if rest != set {
-                show.put("|");
-            }
-            show.hex(rest);
-        }
-    });
+        });
+    }
 }
 pub fn capabilities(show: &mut Show<'_>, address: u64) {
     if show.failed() && crate::names::name(show.number) == Some("capget") {
@@ -560,18 +565,17 @@ pub fn futex(show: &mut Show<'_>) -> bool {
 /// What FUTEX_WAKE_OP does to the second word, and what it compares.
 fn futex_change(show: &mut Show<'_>, value: u64) {
     let value = value & 0xffff_ffff;
-    show.kinds(value, |show, value| {
-        if value >> 31 & 1 != 0 {
-            show.put("FUTEX_OP_OPARG_SHIFT<<28|");
-        }
-        show.choice(FUTEX_OPS, value >> 28 & 7, "FUTEX_OP_???");
+    if value >> 31 & 1 != 0 {
+        show.choice(&[("FUTEX_OP_OPARG_SHIFT", 8)], 8, "");
         show.put("<<28|");
-        show.hex(value >> 12 & 0xfff);
-        show.put("<<12|");
-        show.choice(FUTEX_CMP, value >> 24 & 15, "FUTEX_OP_CMP_???");
-        show.put("<<24|");
-        show.hex(value & 0xfff);
-    });
+    }
+    show.choice(FUTEX_OPS, value >> 28 & 7, "FUTEX_OP_???");
+    show.put("<<28|");
+    show.hex(value >> 12 & 0xfff);
+    show.put("<<12|");
+    show.choice(FUTEX_CMP, value >> 24 & 15, "FUTEX_OP_CMP_???");
+    show.put("<<24|");
+    show.hex(value & 0xfff);
 }
 /// Flags of the newer calls, whose lowest two bits are the size of the word.
 pub fn futex_flags(show: &mut Show<'_>, value: u64) {
@@ -601,6 +605,14 @@ pub fn futex_waiters_of(show: &mut Show<'_>, address: u64, count: u64) {
     });
 }
 
+/// The flags that prctl(2) returned, by name unless -X raw wants none.
+fn result_flags(show: &mut Show<'_>, set: Set, value: u64) {
+    show.hex_result = true;
+    if show.names != crate::options::Names::Raw {
+        show.with_names(|show| show.noted_flags("", set, value));
+    }
+}
+
 /// personality(2), before and after.
 pub fn personality(show: &mut Show<'_>, value: u64) {
     let value = value & 0xffff_ffff;
@@ -610,17 +622,11 @@ pub fn personality(show: &mut Show<'_>, value: u64) {
     }
     let kind = value & 0xff;
     let flags = value & !0xff;
-    let kind = PER.iter().filter(|known| known.0 != "PER_CLEAR_ON_SETID").find(|known| known.1 == kind);
-    show.named(
-        |show| show.hex(value),
-        |show| {
-            match kind {
-                Some((name, _)) => show.put(name),
-                None => show.write(format_args!("{:#x} /* PER_??? */", value & 0xff)),
-            }
-            show.add_all_flags(PER_FLAGS, flags);
-        },
-    );
+    match PER.iter().filter(|known| known.0 != "PER_CLEAR_ON_SETID").find(|known| known.1 == kind) {
+        Some((name, _)) => show.named(|show| show.hex(kind), |show| show.put(name)),
+        None => show.unknown(kind, "PER_???"),
+    }
+    show.more_flags(PER_FLAGS, flags);
 }
 pub fn personality_result(show: &mut Show<'_>) -> bool {
     if show.outcome.is_none() {
@@ -811,7 +817,7 @@ pub fn control(show: &mut Show<'_>) -> bool {
                         show.noted_choice(SUID_DUMP, result);
                         show.hex_result = false;
                     }
-                    "PR_GET_SECUREBITS" if result != 0 => show.noted_flags("", SECBIT, result),
+                    "PR_GET_SECUREBITS" if result != 0 => result_flags(show, SECBIT, result),
                     _ => {}
                 }
             }
@@ -910,7 +916,7 @@ pub fn control(show: &mut Show<'_>) -> bool {
         "PR_SET_PTRACER" => {
             show.next();
             if second == u64::MAX {
-                show.named(|show| show.hex(second), |show| show.put("PR_SET_PTRACER_ANY"));
+                show.named(|show| show.put("-1"), |show| show.put("PR_SET_PTRACER_ANY"));
             } else {
                 show.pid(second as i32);
             }
@@ -941,7 +947,7 @@ pub fn control(show: &mut Show<'_>) -> bool {
                     show.say(" (PR_SPEC_NOT_AFFECTED)");
                     show.hex_result = true;
                 } else {
-                    show.noted_flags("", PR_SPEC_VALUE, result);
+                    result_flags(show, PR_SPEC_VALUE, result);
                 }
             }
         }

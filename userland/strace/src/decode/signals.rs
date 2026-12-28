@@ -88,7 +88,7 @@ pub fn signal_info(show: &mut Show<'_>, info: Record<'_>) {
     };
     let sets = [SI, own];
     match sets.iter().flat_map(|set| set.iter()).find(|known| known.1 as i32 == code) {
-        Some((name, _)) => show.named(|show| show.signed(i64::from(code)), |show| show.put(name)),
+        Some((name, _)) => show.named(|show| show.hex(u64::from(code as u32)), |show| show.put(name)),
         None => show.hex(u64::from(code as u32)),
     }
     if error != 0 {
@@ -162,7 +162,9 @@ pub fn signal_info(show: &mut Show<'_>, info: Record<'_>) {
                 show.field("si_syscall");
                 let call = info.u32(24);
                 match crate::names::name(call) {
-                    Some(name) if info.u32(28) == crate::filter::MACHINE => show.write(format_args!("__NR_{name}")),
+                    Some(name) if info.u32(28) == crate::filter::MACHINE => {
+                        show.named(|show| show.number(u64::from(call)), |show| show.write(format_args!("__NR_{name}")));
+                    }
                     _ => show.number(u64::from(call)),
                 }
                 show.field("si_arch");
@@ -217,7 +219,7 @@ pub fn signal_result(show: &mut Show<'_>) -> bool {
     }
     let result = show.result() as u64;
     if !show.failed() && result != 0 {
-        let note = show.aside(|show| show.signal(result));
+        let note = show.aside(|show| show.with_names(|show| show.signal(result)));
         show.say(" (");
         show.note.extend(note);
         show.say(")");
@@ -612,7 +614,7 @@ pub fn clock_change(show: &mut Show<'_>) -> bool {
         show.field("tai");
         show.signed(i64::from(clock.i32(160)));
     });
-    if !show.failed() {
+    if !show.failed() && show.follow {
         const STATES: [&str; 6] = ["TIME_OK", "TIME_INS", "TIME_DEL", "TIME_OOP", "TIME_WAIT", "TIME_ERROR"];
         if let Some(state) = STATES.get(show.result() as usize) {
             show.say(&format!(" ({state})"));

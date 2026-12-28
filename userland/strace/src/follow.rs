@@ -86,6 +86,8 @@ pub struct Tracer<'a> {
     /// The paths of -P, with those that they lead to.
     paths: Vec<Vec<u8>>,
     is_leaving: bool,
+    /// Whether it began with more than one process.
+    is_group: bool,
 }
 
 fn say(message: std::fmt::Arguments<'_>) {
@@ -121,6 +123,7 @@ impl<'a> Tracer<'a> {
             end: End::default(),
             paths,
             is_leaving: false,
+            is_group: false,
         }
     }
 
@@ -225,6 +228,7 @@ impl<'a> Tracer<'a> {
 
     /// Follow the threads until none is left.
     pub fn run(mut self) -> Result<End, Refusal> {
+        self.is_group = self.threads.len() > 1;
         let needs_times = self.config.summary.as_ref().is_some_and(|summary| !summary.wall);
         let mut times = Times::default();
         while !self.threads.is_empty() {
@@ -280,16 +284,20 @@ impl<'a> Tracer<'a> {
     /// Let go of all threads, each at its next stop.
     fn leave(&mut self) {
         self.is_leaving = true;
+        if self.config.kill && self.end.signal.is_some() {
+            // The kernel kills them all as soon as strace is gone.
+            return self.threads.clear();
+        }
         let ids: Vec<i32> = self.threads.keys().copied().collect();
         for id in ids {
             if let Some((_, signal)) = self.threads.get_mut(&id).and_then(|thread| thread.waits.take()) {
-                self.let_go(id, signal, "detached");
+                self.let_go(id, signal);
             } else if tracer::interrupt(id).is_err() {
                 // It has ended, and says so by itself.
             }
         }
     }
-    fn let_go(&mut self, id: i32, signal: i32, word: &str) {
+    fn let_go(&mut self, id: i32, signal: i32) {
         let is_shown = self.config.statuses & status::DETACHED != 0;
         let Some(thread) = self.threads.get_mut(&id) else {
             return;
@@ -298,15 +306,15 @@ impl<'a> Tracer<'a> {
             self.show.text.extend(held);
             self.put(id);
         }
-        if self.output(id).open == Some(id) {
-            self.show.put(&format!(" <{word} ...>\n"));
-            self.put(id);
-        }
         let _ = tracer::detach(id, signal);
-        self.threads.remove(&id);
         if self.config.quiet & quiet::ATTACH == 0 {
             say(format_args!("Process {id} detached"));
         }
+        if self.output(id).open == Some(id) {
+            self.show.put(" <detached ...>\n");
+            self.put(id);
+        }
+        self.threads.remove(&id);
     }
 
     fn go_on_delayed(&mut self) {
@@ -368,10 +376,12 @@ impl<'a> Tracer<'a> {
             }
             _ if self.is_leaving => {
                 let signal = if let Event::Signal(signal) = event { signal } else { 0 };
-                if event == Event::Call {
+                // The result of a call that was changed is still to be put in place. Any other goes on by itself.
+                let is_changed = |thread: &Thread| thread.call.as_ref().is_some_and(|call| call.injection.is_some());
+                if event == Event::Call && self.threads.get(&id).is_some_and(is_changed) {
                     self.call(id, times);
                 }
-                self.let_go(id, signal, "detached");
+                self.let_go(id, signal);
                 return Ok(());
             }
             Event::Call | Event::Filter => return Ok(self.call(id, times)),
@@ -388,9 +398,10 @@ impl<'a> Tracer<'a> {
                 self.go(id, Until::Call, 0);
             }
             Event::Program => {
+                let is_start = self.threads.get(&id).is_some_and(|thread| thread.is_starting);
                 self.program_changed(id);
-                if self.config.leave_at_exec {
-                    self.let_go(id, 0, "unfinished");
+                if self.config.leave_at_exec && !is_start {
+                    self.let_go(id, 0);
                 } else {
                     self.go(id, Until::Call, 0);
                 }
@@ -432,12 +443,17 @@ impl<'a> Tracer<'a> {
         let old = tracer::event_message(id).map_or(id, |old| old as i32);
         let speaks = self.config.quiet & quiet::THREAD == 0 && !self.is_only_counted();
         if old != id {
+            if let Some(call) = self.threads.get_mut(&id).and_then(|thread| thread.call.take()) {
+                if !self.is_only_counted() {
+                    self.never_ended(id, call);
+                }
+            }
             if let Some(mut thread) = self.threads.remove(&old) {
-                if self.shared.open == Some(old) && thread.own.is_none() {
-                    self.shared.add(old, format!(" <pid changed to {id} ...>\n").as_bytes());
+                let output = thread.own.as_mut().unwrap_or(&mut self.shared);
+                if output.open == Some(old) {
+                    output.add(old, format!(" <pid changed to {id} ...>\n").as_bytes());
                 }
                 if speaks {
-                    self.output(id).leave(id);
                     self.leader(id, false);
                     self.show.write(format_args!("+++ superseded by execve in pid {old} +++\n"));
                     self.put(id);
@@ -579,7 +595,7 @@ impl<'a> Tracer<'a> {
         if self.config.limit.is_some_and(|limit| self.calls >= limit) {
             say(format_args!("System call limit has been reached, detaching tracees"));
             self.leave();
-            return self.let_go(id, signal, "detached");
+            return self.let_go(id, signal);
         }
         self.go(id, self.until(), signal);
     }
@@ -619,16 +635,7 @@ impl<'a> Tracer<'a> {
                 say(format_args!("[ Process PID={id} runs in {bits} bit mode. ]"));
             }
         }
-        let mut injection = None;
-        for (index, given) in self.config.injections.iter().enumerate() {
-            if is_native && given.calls.has(number) {
-                let count = thread.invocations.entry((index, number)).or_insert(0);
-                *count += 1;
-                if given.is_due(*count) {
-                    injection = Some(index);
-                }
-            }
-        }
+        let is_starting = thread.is_starting;
         let previous = thread.previous.replace(number);
         let mut is_shown = self.config.traced.has(number);
         if is_shown && (self.config.descriptors.is_some() || !self.paths.is_empty()) {
@@ -636,7 +643,21 @@ impl<'a> Tracer<'a> {
             is_shown = signature.is_some_and(|signature| self.concerns(id, signature, &arguments));
         }
         if !is_shown {
-            return injection.map_or(0, |index| self.tamper_begin(id, index, &arguments, None));
+            return 0;
+        }
+        let mut injection = None;
+        let Some(thread) = self.threads.get_mut(&id) else {
+            return 0;
+        };
+        for (index, given) in self.config.injections.iter().enumerate() {
+            // The call with which the program starts is not one of its own.
+            if is_native && !is_starting && given.calls.has(number) {
+                let count = thread.invocations.entry((index, number)).or_insert(0);
+                *count += 1;
+                if given.is_due(*count) {
+                    injection = Some(index);
+                }
+            }
         }
         let mut call = Call {
             number,
@@ -688,7 +709,7 @@ impl<'a> Tracer<'a> {
         }
         if let Some(index) = injection {
             call.is_delayed = self.config.injections[index].delay_enter.is_some();
-            return self.tamper_begin(id, index, &arguments, Some(call));
+            return self.tamper_begin(id, index, &arguments, call);
         }
         if let Some(thread) = self.threads.get_mut(&id) {
             thread.call = Some(call);
@@ -697,7 +718,7 @@ impl<'a> Tracer<'a> {
     }
 
     /// Change what an injection changes where a call begins.
-    fn tamper_begin(&mut self, id: i32, index: usize, arguments: &[u64; 6], call: Option<Call>) -> i32 {
+    fn tamper_begin(&mut self, id: i32, index: usize, arguments: &[u64; 6], call: Call) -> i32 {
         let injection = &self.config.injections[index];
         if injection.answer.is_some() {
             let instead = injection.instead.map_or(-1, i64::from);
@@ -708,7 +729,7 @@ impl<'a> Tracer<'a> {
         poke(id, &injection.poke_enter, arguments);
         let signal = injection.signal.unwrap_or(0);
         if let Some(thread) = self.threads.get_mut(&id) {
-            thread.call = call;
+            thread.call = Some(call);
             if let Some(delay) = injection.delay_enter {
                 thread.waits = Some((Instant::now() + Duration::from_nanos(delay), signal));
             }
@@ -984,7 +1005,7 @@ impl<'a> Tracer<'a> {
         let show = &mut self.show;
         if config.separate {
             // The name of the file says it.
-        } else if config.show_pid || is_file && has_others {
+        } else if config.show_pid || is_file && self.is_group {
             if config.pids & crate::options::decode::COMMAND != 0 {
                 show.pid(id);
                 show.put(" ");

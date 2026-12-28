@@ -176,7 +176,6 @@ const PROTECTION: Arg = LongFlags(PROT, "PROT_???");
 const TIMER_FLAGS: Arg = Flags(TIMER, "TIMER_???");
 const TIMER_FD_FLAGS: Arg = Flags(TFD, "TFD_???");
 const PIPE_FLAGS: Arg = Flags(SPLICE, "SPLICE_F_???");
-const WRITE_FLAGS: Arg = Flags(RWF, "RWF_???");
 const WAIT_FLAGS: Arg = Flags(WAIT, "W???");
 const QUEUE_FLAGS: Arg = Flags(MSG_IPC, "MSG_???");
 const ADVICE: Arg = Choice(MADV, "MADV_???");
@@ -287,7 +286,7 @@ pub static TABLE: &[Signature] = &[
     call("accept", NETWORK, &[Fd, Rest(sockets::address_out)]).takes(3).gives(Descriptor),
     call("accept4", NETWORK, &[Fd, Rest(sockets::address_out)]).takes(4).gives(Descriptor),
     call("acct", FILE, &[Path]),
-    call("add_key", 0, &[Text, Text, Pointer, ULong, Do(system::serial)]),
+    call("add_key", 0, &[Text, Text, Data(3), ULong, Do(system::serial)]),
     call("adjtimex", CLOCKS, &[Rest(signals::clock_change)]),
     call("bind", NETWORK, &[Fd, Rest(sockets::address_in)]).takes(3),
     call("bpf", DESC, &[Choice(BPF, "BPF_???"), Pointer, UInt]),
@@ -376,7 +375,7 @@ pub static TABLE: &[Signature] = &[
     call("getpid", PURE, &[]).gives(Process),
     call("getppid", PURE, &[]).gives(Process),
     call("getpriority", 0, &[Choice(PRIO, "PRIO_???"), Int]),
-    call("getrandom", 0, &[Filled, ULong, Flags(GRND, "GRND_???")]),
+    call("getrandom", 0, &[End(system::random_bytes), ULong, Flags(GRND, "GRND_???")]),
     call("getresgid", CREDS, &[End(system::id_out), End(system::id_out), End(system::id_out)]),
     call("getresuid", CREDS, &[End(system::id_out), End(system::id_out), End(system::id_out)]),
     call("getrlimit", 0, &[LIMIT, End(process::limits_got)]),
@@ -423,8 +422,7 @@ pub static TABLE: &[Signature] = &[
         "landlock_create_ruleset",
         DESC,
         &[Do(files::rule_set), ULong, Flags(LANDLOCK_CREATE, "LANDLOCK_CREATE_RULESET_???")],
-    )
-    .gives(Descriptor),
+    ),
     call("landlock_restrict_self", DESC, &[Fd, Hex]),
     call("lgetxattr", FILE, &[Path, Text, End(files::attribute_out), ULong]),
     call("linkat", BOTH, &[Dir, Path, Dir, Path, AT_FLAGS]),
@@ -537,7 +535,7 @@ pub static TABLE: &[Signature] = &[
     call("prctl", CREDS, &[Rest(process::control)]).takes(5),
     call("pread64", DESC, &[Fd, Filled, ULong, Long]),
     call("preadv", DESC, &[Fd, End(files::pieces_in), ULong, Long]),
-    call("preadv2", DESC, &[Fd, End(files::pieces_in), ULong, Long, WRITE_FLAGS]),
+    call("preadv2", DESC, &[Fd, End(files::pieces_in), ULong, Long, Do(files::write_flags)]).takes(6),
     call("prlimit64", 0, &[Pid, LIMIT, Do(process::limits), End(process::limits_got)]),
     call("process_madvise", DESC, &[Fd, Do(files::pieces_plain), ULong, ADVICE, Hex]),
     call("process_mrelease", DESC, &[Fd, Hex]),
@@ -547,7 +545,7 @@ pub static TABLE: &[Signature] = &[
     call("ptrace", 0, &[Rest(process::trace)]).takes(4),
     call("pwrite64", DESC, &[Fd, Data(2), ULong, Long]),
     call("pwritev", DESC, &[Fd, Do(files::pieces_out), ULong, Long]),
-    call("pwritev2", DESC, &[Fd, Do(files::pieces_out), ULong, Long, WRITE_FLAGS]),
+    call("pwritev2", DESC, &[Fd, Do(files::pieces_out), ULong, Long, Do(files::write_flags)]).takes(6),
     call("quotactl", FILE, &[Rest(files::quota)]).takes(4),
     call("quotactl_fd", DESC, &[Rest(files::quota)]).takes(4),
     call("read", DESC, &[Fd, Filled, ULong]),

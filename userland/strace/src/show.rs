@@ -14,9 +14,9 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    /// Whether a signal came first. The kernel says so with numbers of its own where it may begin the call again.
+    /// Whether a signal came first, and the call may go on where it stopped: ERESTART_RESTARTBLOCK of the kernel.
     pub fn is_interrupted(&self) -> bool {
-        self.failed && matches!(-self.result, 4 | 512..=514 | 516)
+        self.failed && self.result == -516
     }
 }
 
@@ -243,10 +243,17 @@ impl<'a> Show<'a> {
             Names::Verbose => {
                 number(self);
                 self.put(" /* ");
-                name(self);
+                self.with_names(name);
                 self.put(" */");
             }
         }
+    }
+
+    /// Write something that has names in it whatever -X says.
+    pub fn with_names(&mut self, write: impl FnOnce(&mut Self)) {
+        let names = std::mem::replace(&mut self.names, Names::Abbreviated);
+        write(self);
+        self.names = names;
     }
 
     /// A number under -X that is not made of the flags of one set.
@@ -276,9 +283,9 @@ impl<'a> Show<'a> {
             self.hex(value);
         }
     }
-    fn unknown(&mut self, value: u64, unknown: &str) {
+    pub fn unknown(&mut self, value: u64, unknown: &str) {
         self.hex(value);
-        if self.names != Names::Raw {
+        if self.names != Names::Raw && !unknown.is_empty() {
             self.put(" /* ");
             self.put(unknown);
             self.put(" */");
@@ -350,7 +357,7 @@ impl<'a> Show<'a> {
     }
     /// Say after the result which of the values it is.
     pub fn noted_choice(&mut self, set: Set, value: u64) {
-        let note = self.aside(|show| show.choice(set, value, ""));
+        let note = self.aside(|show| show.with_names(|show| show.choice(set, value, "")));
         self.say(" (");
         self.note.extend(note);
         self.say(")");
@@ -596,26 +603,30 @@ impl<'a> Show<'a> {
         if address == 0 || self.read(address, &mut bytes) < bytes.len() {
             return self.pointer(address);
         }
-        self.quoted_in_hex(&bytes);
+        self.all_in_hex(&bytes);
         if length > bytes.len() as u64 {
             self.put("...");
         }
     }
-    /// Bytes in hexadecimal, cut as -s says.
-    pub fn quoted_in_hex(&mut self, bytes: &[u8]) {
-        let most = self.config.length;
+    /// All of the bytes in hexadecimal.
+    pub fn all_in_hex(&mut self, bytes: &[u8]) {
         self.put("\"");
-        for byte in bytes.iter().take(most) {
+        for byte in bytes {
             self.write(format_args!("\\x{byte:02x}"));
         }
         self.put("\"");
+    }
+    /// The same, cut as -s says.
+    pub fn quoted_in_hex(&mut self, bytes: &[u8]) {
+        let most = self.config.length.min(bytes.len());
+        self.all_in_hex(&bytes[..most]);
         if bytes.len() > most {
             self.put("...");
         }
     }
     /// A string that the call cuts at a length of its own.
     pub fn text_of(&mut self, address: u64, most: usize) {
-        self.terminated(address, most);
+        self.terminated(address, most.min(self.config.length));
     }
     /// An array of strings that ends with a null pointer.
     pub fn words(&mut self, address: u64) {
@@ -708,7 +719,7 @@ impl<'a> Show<'a> {
             }
             first = false;
             match signal_name(signal) {
-                Some(name) => self.put(&name[3..]),
+                Some(name) => self.named(|show| show.number(signal), |show| show.put(&name[3..])),
                 None => self.number(signal),
             }
         }
@@ -717,21 +728,22 @@ impl<'a> Show<'a> {
 
     /// The type and the permissions of a file.
     pub fn file_mode(&mut self, mode: u32) {
+        let kind = names::S_IF.iter().find(|kind| kind.1 as u32 == mode & 0o170_000);
+        // Without a type the permissions stand alone.
+        if kind.is_none() && mode & 0o170_000 != 0 {
+            return self.octal(mode);
+        }
         self.named(
             |show| show.write(format_args!("0{mode:o}")),
             |show| {
-                let kind = names::S_IF.iter().find(|kind| kind.1 as u32 == mode & 0o170_000);
-                match kind {
-                    Some((name, _)) => show.put(name),
-                    None => show.write(format_args!("0{:o}", mode & 0o170_000)),
+                if let Some((name, _)) = kind {
+                    show.write(format_args!("{name}|"));
                 }
-                for (bit, name) in [(0o4000, "S_ISUID"), (0o2000, "S_ISGID"), (0o1000, "S_ISVTX")] {
+                for (bit, name) in [(0o4000, "S_ISUID|"), (0o2000, "S_ISGID|"), (0o1000, "S_ISVTX|")] {
                     if mode & bit != 0 {
-                        show.put("|");
                         show.put(name);
                     }
                 }
-                show.put("|");
                 show.octal(mode & 0o777);
             },
         );
@@ -780,7 +792,7 @@ impl<'a> Show<'a> {
     /// A number of clock ticks, of which there are 100 in a second for programs.
     pub fn ticks(&mut self, value: u64) {
         self.number(value);
-        if value != 0 {
+        if value != 0 && self.names != Names::Raw {
             self.write(format_args!(" /* {}.{:02} s */", value / 100, value % 100));
         }
     }

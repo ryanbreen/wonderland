@@ -1,5 +1,4 @@
 //! Files, directories, descriptors, mounts, and memory maps.
-use crate::options::Names;
 use crate::show::{Record, Show};
 use bu_calls::*;
 
@@ -190,19 +189,22 @@ pub fn statx(show: &mut Show<'_>, address: u64) {
         }
         show.field("stx_attributes");
         show.flags(ATTRIBUTES, stat.u64(8), "STATX_ATTR_???");
-        if !short {
+        // The kernel says in the mask what else it filled in.
+        if !short && mask & 4 != 0 {
             show.field("stx_nlink");
             show.number(u64::from(stat.u32(16)));
-            show.field("stx_uid");
-            show.id(stat.u32(20));
-            show.field("stx_gid");
-            show.id(stat.u32(24));
+        }
+        for (name, bit, at) in [("stx_uid", 8, 20), ("stx_gid", 0x10, 24)] {
+            if !short && mask & bit != 0 {
+                show.field(name);
+                show.id(stat.u32(at));
+            }
         }
         if mask & MODE != 0 {
             show.field("stx_mode");
             show.file_mode(u32::from(stat.u16(28)));
         }
-        if !short {
+        if !short && mask & 0x100 != 0 {
             show.field("stx_ino");
             show.number(stat.u64(32));
         }
@@ -213,8 +215,10 @@ pub fn statx(show: &mut Show<'_>, address: u64) {
         if short {
             return show.rest();
         }
-        show.field("stx_blocks");
-        show.number(stat.u64(48));
+        if mask & 0x400 != 0 {
+            show.field("stx_blocks");
+            show.number(stat.u64(48));
+        }
         show.field("stx_attributes_mask");
         show.flags(ATTRIBUTES, stat.u64(56), "STATX_ATTR_???");
         let times = [("stx_atime", 0x20, 64), ("stx_btime", 0x800, 80), ("stx_ctime", 0x80, 96), ("stx_mtime", 0x40, 112)];
@@ -278,6 +282,11 @@ pub fn statfs(show: &mut Show<'_>, address: u64) {
     });
 }
 
+/// The flags of preadv2(2) and pwritev2(2), which come after the two halves of the offset.
+pub fn write_flags(show: &mut Show<'_>, _: u64) {
+    show.flags(RWF, show.arguments[5] & 0xffff_ffff, "RWF_???");
+}
+
 /// The entries of a directory: struct linux_dirent64.
 pub fn entries64(show: &mut Show<'_>, address: u64) {
     entries(show, address, true);
@@ -288,7 +297,7 @@ pub fn entries32(show: &mut Show<'_>, address: u64) {
     entries(show, address, false);
 }
 fn entries(show: &mut Show<'_>, address: u64, wide: bool) {
-    if show.failed() {
+    if show.failed() || !show.follow {
         return show.pointer(address);
     }
     // What the kernel wrote, which is no more than it was asked for.
@@ -451,14 +460,14 @@ pub fn control(show: &mut Show<'_>) -> bool {
             match name {
                 "F_GETFD" if result != 0 => show.noted_flags("flags ", FD_FLAGS, result),
                 "F_GETFL" => {
-                    let note = show.aside(|show| open_flags(show, result));
+                    let note = show.aside(|show| show.with_names(|show| open_flags(show, result)));
                     show.hex_result = true;
                     show.say(" (flags ");
                     show.note.extend(note);
                     show.say(")");
                 }
                 "F_GETSIG" if result != 0 => {
-                    let note = show.aside(|show| show.signal(result));
+                    let note = show.aside(|show| show.with_names(|show| show.signal(result)));
                     show.say(" (");
                     show.note.extend(note);
                     show.say(")");
@@ -528,13 +537,8 @@ pub fn mount_flags(show: &mut Show<'_>, value: u64) {
     if !mark {
         return show.flags(MS, flags, "MS_???");
     }
-    show.named(
-        |show| show.hex(value),
-        |show| {
-            show.put("MS_MGC_VAL");
-            show.add_all_flags(MS, flags);
-        },
-    );
+    show.choice(&[("MS_MGC_VAL", 0xc0ed_0000)], 0xc0ed_0000, "");
+    show.more_flags(MS, flags);
 }
 /// What is mounted, the place, the type, the flags, and the options.
 pub fn mount(show: &mut Show<'_>) -> bool {
@@ -657,7 +661,12 @@ fn handle(show: &mut Show<'_>, address: u64) {
         show.signed(i64::from(handle.i32(4)));
         show.field("f_handle");
         // MAX_HANDLE_SZ.
-        show.data_in_hex(address + 8, u64::from(handle.u32(0)).min(128));
+        let mut bytes = vec![0; handle.u32(0).min(128) as usize];
+        if show.read(address + 8, &mut bytes) == bytes.len() {
+            show.all_in_hex(&bytes);
+        } else {
+            show.pointer(address + 8);
+        }
     });
 }
 pub fn mount_id(show: &mut Show<'_>, address: u64) {
@@ -667,11 +676,17 @@ pub fn mount_id(show: &mut Show<'_>, address: u64) {
     show.pointed::<4>(address, |show, id| show.signed(i64::from(id.i32(0))));
 }
 
-/// The value of an extended attribute that a call sets or got.
+/// The value of an extended attribute. The zero after a text goes without saying, except where -x shows the bytes.
+fn attribute(show: &mut Show<'_>, address: u64, size: u64) {
+    let ends = size.checked_sub(1).filter(|_| address != 0).map(|last| address + last);
+    let has_zero = ends.and_then(|last| show.get::<1>(last)).is_some_and(|last| last == [0]);
+    show.data(address, size - u64::from(has_zero && !show.config.hex.is_for_strings()));
+}
+/// The value that a call sets or got.
 pub fn attribute_in(show: &mut Show<'_>) -> bool {
     show.next();
     let [_, _, value, size, flags, _] = show.arguments;
-    show.data(value, size);
+    attribute(show, value, size);
     show.next();
     show.number(size);
     show.next();
@@ -684,7 +699,7 @@ pub fn attribute_out(show: &mut Show<'_>, address: u64) {
         return show.pointer(address);
     }
     let length = show.result() as u64;
-    show.data(address, length);
+    attribute(show, address, length);
 }
 pub fn attribute_names(show: &mut Show<'_>, address: u64) {
     let names_at = if crate::names::name(show.number) == Some("listxattrat") { 4 } else { 2 };
@@ -702,7 +717,7 @@ pub fn attribute_arguments(show: &mut Show<'_>, address: u64) {
     show.record::<16>(address, |show, part| {
         show.field("value");
         let size = u64::from(part.u32(8));
-        show.data(part.u64(0), size);
+        attribute(show, part.u64(0), size);
         show.field("size");
         show.number(size);
         show.field("flags");
@@ -805,20 +820,13 @@ pub fn whence(show: &mut Show<'_>, value: u64) {
 pub fn swap_flags(show: &mut Show<'_>, value: u64) {
     let value = value & 0xffff_ffff;
     // The lowest 15 bits are the priority.
-    show.kinds(value, |show, value| {
-        let start = show.text.len();
-        let rest = show.add_flags(SWAP, value & !0x7fff, true);
-        if rest != 0 {
-            show.put("|");
-            show.hex(rest);
-        }
-        if show.text.len() == start {
-            return show.number(value & 0x7fff);
-        }
-        if value & 0x8000 != 0 {
-            show.write(format_args!("|{}", value & 0x7fff));
-        }
-    });
+    if value & !0x7fff == 0 {
+        return show.number(value);
+    }
+    show.flags(SWAP, value & !0x7fff, "SWAP_FLAG_???");
+    if value & 0x8000 != 0 {
+        show.write(format_args!("|{}", value & 0x7fff));
+    }
 }
 /// What fanotify_init(2) takes first: a class, which is one value, and flags.
 pub fn notify_flags(show: &mut Show<'_>, value: u64) {
@@ -874,6 +882,8 @@ pub fn mount_list(show: &mut Show<'_>, address: u64) {
 /// What landlock_create_ruleset(2) handles.
 pub fn rule_set(show: &mut Show<'_>, address: u64) {
     let size = show.arguments[1];
+    // With LANDLOCK_CREATE_RULESET_VERSION the call only tells a number.
+    show.is_descriptor = show.arguments[2] == 0;
     if size < 8 {
         return show.pointer(address);
     }
@@ -937,14 +947,16 @@ fn quota_command(show: &mut Show<'_>, value: u64) {
         ("Q_XGETNEXTQUOTA", 0x5809),
     ];
     const KINDS: Set = &[("USRQUOTA", 0), ("GRPQUOTA", 1), ("PRJQUOTA", 2)];
-    if show.names == Names::Raw {
-        return show.hex(value & 0xffff_ffff);
-    }
-    show.put("QCMD(");
-    show.choice(COMMANDS, value >> 8 & 0xff_ffff, "Q_???");
-    show.put(", ");
-    show.choice(KINDS, value & 0xff, "???QUOTA");
-    show.put(")");
+    show.named(
+        |show| show.number(value & 0xffff_ffff),
+        |show| {
+            show.put("QCMD(");
+            show.choice(COMMANDS, value >> 8 & 0xff_ffff, "Q_???");
+            show.put(", ");
+            show.choice(KINDS, value & 0xff, "???QUOTA");
+            show.put(")");
+        },
+    );
 }
 pub fn quota(show: &mut Show<'_>) -> bool {
     let is_open = crate::names::name(show.number) == Some("quotactl_fd");

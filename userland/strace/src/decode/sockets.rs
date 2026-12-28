@@ -29,9 +29,11 @@ pub fn protocol(show: &mut Show<'_>, value: u64) {
 }
 /// A protocol of an Ethernet frame, which stands in the order of the network.
 fn frame(show: &mut Show<'_>, value: u16) {
-    show.put("htons(");
-    show.choice(ETH_P, u64::from(u16::from_be(value)), "ETH_P_???");
-    show.put(")");
+    in_order(show, &value.to_ne_bytes(), |show| {
+        show.put("htons(");
+        show.choice(ETH_P, u64::from(u16::from_be(value)), "ETH_P_???");
+        show.put(")");
+    });
 }
 pub fn message_flags(show: &mut Show<'_>, value: u64) {
     show.flags(MSG_FLAGS, value & 0xffff_ffff, "MSG_???");
@@ -39,36 +41,53 @@ pub fn message_flags(show: &mut Show<'_>, value: u64) {
 
 // Addresses.
 
+/// Bytes in the order of the network, which are the number that -X raw shows.
+fn in_order(show: &mut Show<'_>, bytes: &[u8], name: impl FnOnce(&mut Show<'_>)) {
+    show.named(|show| show.all_in_hex(bytes), |show| show.with_names(name));
+}
 fn four(show: &mut Show<'_>, address: Record<'_>, at: usize) {
     let bytes: [u8; 4] = address.u32(at).to_ne_bytes();
-    show.write(format_args!("inet_addr(\"{}\")", Ipv4Addr::from(bytes)));
+    in_order(show, &bytes, |show| show.write(format_args!("inet_addr(\"{}\")", Ipv4Addr::from(bytes))));
 }
 fn sixteen(show: &mut Show<'_>, address: Record<'_>, at: usize, name: &str) -> Ipv6Addr {
     let mut bytes = [0; 16];
     bytes.copy_from_slice(&[address.u64(at).to_ne_bytes(), address.u64(at + 8).to_ne_bytes()].concat());
     let address = Ipv6Addr::from(bytes);
-    show.write(format_args!("inet_pton(AF_INET6, \"{address}\", &{name})"));
+    match show.names {
+        crate::options::Names::Abbreviated => show.write(format_args!("inet_pton(AF_INET6, \"{address}\", &{name})")),
+        _ => {
+            show.put(name);
+            show.put("=");
+            in_order(show, &bytes, |show| show.write(format_args!("inet_pton(AF_INET6, \"{address}\")")));
+        }
+    }
     address
 }
 fn port(show: &mut Show<'_>, address: Record<'_>, at: usize) {
-    show.write(format_args!("htons({})", u16::from_be(address.u16(at))));
+    let port = address.u16(at);
+    in_order(show, &port.to_ne_bytes(), |show| show.write(format_args!("htons({})", u16::from_be(port))));
 }
 /// The name of a network interface by its number.
 pub fn interface(show: &mut Show<'_>, index: u32) {
     match bu_sys::icmp6::interface_name(index).filter(|_| index != 0) {
-        Some(name) => {
-            show.put("if_nametoindex(");
-            show.quoted(&name);
-            show.put(")");
-        }
+        Some(name) => show.named(
+            |show| show.number(u64::from(index)),
+            |show| {
+                show.put("if_nametoindex(");
+                show.quoted(&name);
+                show.put(")");
+            },
+        ),
         None => show.number(u64::from(index)),
     }
 }
 /// The six bytes of a hardware address.
 fn hardware(show: &mut Show<'_>, bytes: &[u8]) {
-    for (index, byte) in bytes.iter().enumerate() {
-        show.write(format_args!("{}{byte:02x}", if index == 0 { "" } else { ":" }));
-    }
+    in_order(show, bytes, |show| {
+        for (index, byte) in bytes.iter().enumerate() {
+            show.write(format_args!("{}{byte:02x}", if index == 0 { "" } else { ":" }));
+        }
+    });
 }
 
 /// struct sockaddr of a length that is known, or its address where it can't be read.
@@ -115,7 +134,8 @@ pub fn address_of(show: &mut Show<'_>, bytes: &[u8]) {
             show.field("sin6_port");
             port(show, address, 2);
             show.field("sin6_flowinfo");
-            show.write(format_args!("htonl({})", u32::from_be(address.u32(4))));
+            let flow = address.u32(4);
+            in_order(show, &flow.to_ne_bytes(), |show| show.write(format_args!("htonl({})", u32::from_be(flow))));
             show.next();
             let host = sixteen(show, address, 8, "sin6_addr");
             if length >= 28 {
@@ -220,7 +240,7 @@ fn address_and_length(show: &mut Show<'_>, place: u64, length: u64) {
     let given = show.given as u32;
     let new = show.get_u32(length);
     match new {
-        Some(new) if !show.failed() && length != 0 => {
+        Some(new) if !show.failed() && show.follow => {
             address(show, place, u64::from(new.min(given)));
             show.next();
             show.put("[");
@@ -232,7 +252,7 @@ fn address_and_length(show: &mut Show<'_>, place: u64, length: u64) {
         _ => {
             show.pointer(place);
             show.next();
-            if length == 0 || new.is_none() {
+            if !show.follow || new.is_none() {
                 show.pointer(length);
             } else {
                 show.write(format_args!("[{given}]"));
@@ -396,7 +416,7 @@ fn control_data(show: &mut Show<'_>, level: u64, kind: u64, bytes: &[u8]) {
             four(show, data, 8);
             show.put("}");
         }
-        _ => show.quoted_in_hex(bytes),
+        _ => show.all_in_hex(bytes),
     }
 }
 /// struct ucred, or as much of it as there is room for.
@@ -760,7 +780,7 @@ pub fn option_got(show: &mut Show<'_>) -> bool {
     let given = show.given as u32;
     let new = show.get_u32(length);
     match new {
-        Some(new) if !show.failed() && length != 0 => {
+        Some(new) if !show.failed() && show.follow => {
             value(show, place, u64::from(new), false);
             show.next();
             show.put("[");
@@ -769,7 +789,7 @@ pub fn option_got(show: &mut Show<'_>) -> bool {
             }
             show.write(format_args!("{new}]"));
         }
-        Some(_) if length != 0 => {
+        Some(_) if show.follow => {
             show.pointer(place);
             show.write(format_args!(", [{given}]"));
         }

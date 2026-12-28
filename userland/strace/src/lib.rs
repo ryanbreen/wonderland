@@ -65,7 +65,7 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
 fn trace(config: &Config, operands: &[&OsStr]) -> Result<ExitCode, Refusal> {
     for injection in &config.injections {
         if let Some((error, value)) = injection.looks_like_error() {
-            warn(&format!("Inadvertent injection of error {error} is possible for retval={value:#x}"));
+            warn(&format!("Inadvertent injection of error {error} is possible for retval={value}"));
         }
     }
     let output = output::Output::shared(config)?;
@@ -114,7 +114,11 @@ fn catch_signals(config: &Config) {
         set(signal, &Sigaction::ignore());
     }
     for signal in [1, 2, 3, 13, 15] {
-        set(signal, &if config.interruptible > 2 { Sigaction::ignore() } else { Sigaction::counted() });
+        match config.interruptible {
+            1 => {}
+            2 => set(signal, &Sigaction::counted()),
+            _ => set(signal, &Sigaction::ignore()),
+        }
     }
     if config.interruptible == 4 {
         set(20, &Sigaction::ignore());

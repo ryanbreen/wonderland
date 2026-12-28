@@ -117,7 +117,11 @@ fn form(name: &str) -> Option<Form> {
     use Value::*;
     Some(match name {
         "FIOCLEX" | "FIONCLEX" | "TIOCEXCL" | "TIOCNXCL" | "TIOCNOTTY" | "TIOCSBRK" | "TIOCCBRK" | "TIOCVHANGUP" | "TIOCCONS"
-        | "BLKFLSBUF" | "BLKRRPART" | "LOOP_CLR_FD" | "LOOP_CTL_GET_FREE" | "FITHAW" | "FIFREEZE" | "NS_GET_PARENT"
+        | "BLKTRACESTART" | "BLKTRACESTOP" | "BLKTRACETEARDOWN" | "KDENABIO" | "KDDISABIO" | "KDMAPDISP" | "KDUNMAPDISP"
+        | "PIO_FONTRESET" | "LOOP_SET_CAPACITY" | "RNDZAPENTCNT" | "RNDCLEARPOOL" | "RNDRESEEDCRNG" | "RTC_AIE_ON"
+        | "RTC_AIE_OFF" | "RTC_UIE_ON" | "RTC_UIE_OFF" | "RTC_PIE_ON" | "RTC_PIE_OFF" | "RTC_WIE_ON" | "RTC_WIE_OFF"
+        | "RTC_VL_CLR" | "BTRFS_IOC_SYNC" | "BTRFS_IOC_SCRUB_CANCEL" | "BTRFS_IOC_QUOTA_RESCAN_WAIT" | "NBD_DO_IT"
+        | "NBD_CLEAR_SOCK" | "NBD_CLEAR_QUE" | "NBD_PRINT_DEBUG" | "NBD_DISCONNECT" | "WDIOC_KEEPALIVE" | "BLKFLSBUF" | "BLKRRPART" | "LOOP_CLR_FD" | "LOOP_CTL_GET_FREE" | "FITHAW" | "FIFREEZE" | "NS_GET_PARENT"
         | "NS_GET_USERNS" | "NS_GET_NSTYPE" => Nothing,
         "TCSBRK" | "TCSBRKP" | "TIOCSCTTY" | "LOOP_CTL_ADD" | "LOOP_CTL_REMOVE" | "KVM_CREATE_VM"
         | "KVM_CREATE_VCPU" => Number,
@@ -185,21 +189,11 @@ fn interface_form(name: &str) -> Option<Form> {
 
 /// The name of a command, with those that share its number.
 fn command(show: &mut Show<'_>, number: u64) -> Option<Form> {
-    let known = IOCTL.iter().filter(|known| known.1 == number);
-    let form = known.clone().find_map(|known| form(known.0));
-    if known.clone().next().is_some() {
-        show.named(
-            |show| show.hex(number),
-            |show| {
-                for (index, (name, _)) in known.enumerate() {
-                    if index != 0 {
-                        show.put(" or ");
-                    }
-                    show.put(name);
-                }
-            },
-        );
-        return form;
+    let mut names: Vec<&str> = IOCTL.iter().filter(|known| known.1 == number).map(|known| known.0).collect();
+    if !names.is_empty() {
+        names.sort_unstable();
+        show.named(|show| show.hex(number), |show| show.put(&names.join(" or ")));
+        return names.into_iter().find_map(form);
     }
     if show.names == Names::Raw {
         show.hex(number);
@@ -334,20 +328,38 @@ fn pointed(show: &mut Show<'_>, address: u64, value: Value) {
             }
             show.field("lo_number");
             show.number(u64::from(state.u32(40)));
+            if !short {
+                show.field("lo_encrypt_type");
+                show.choice(&[("LO_CRYPT_NONE", 0)], u64::from(state.u32(44)), "LO_CRYPT_???");
+                show.field("lo_encrypt_key_size");
+                show.number(u64::from(state.u32(48)));
+            }
             show.field("lo_flags");
             show.flags(FLAGS, u64::from(state.u32(52)), "LO_FLAGS_???");
             show.field("lo_file_name");
             show.held(&state.bytes(56, 64));
             if short {
-                show.rest();
+                return show.rest();
             }
+            show.field("lo_crypt_name");
+            show.held(&state.bytes(120, 64));
+            show.field("lo_encrypt_key");
+            show.quoted(&state.bytes(184, state.u32(48).min(32) as usize));
+            show.field("lo_init");
+            show.write(format_args!("[{:#x}, {:#x}]", state.u64(216), state.u64(224)));
         }),
         Value::Date => show.record::<36>(address, |show, date| {
             for (index, name) in ["sec", "min", "hour", "mday", "mon", "year"].iter().enumerate() {
                 show.field(&format!("tm_{name}"));
                 show.signed(i64::from(date.i32(index * 4)));
             }
-            show.rest();
+            if show.short {
+                return show.rest();
+            }
+            for (name, at) in [("tm_wday", 24), ("tm_yday", 28), ("tm_isdst", 32)] {
+                show.field(name);
+                show.signed(i64::from(date.i32(at)));
+            }
         }),
     }
 }
@@ -405,20 +417,16 @@ fn terminal(show: &mut Show<'_>, flags: [u64; 4], line: u8, characters: &[u8], s
     const LINES: Set = &[("N_TTY", 0), ("N_SLIP", 1), ("N_MOUSE", 2), ("N_PPP", 3), ("N_HDLC", 13), ("N_GSM0710", 21)];
     show.choice(LINES, u64::from(line), "N_???");
     show.field("c_cc");
-    if characters.len() == 8 {
-        show.quoted_in_hex(characters);
-    } else {
-        show.put("[");
-        for (index, &character) in characters.iter().enumerate() {
-            show.next();
-            match CC.iter().find(|known| known.1 == index as u64) {
-                Some((name, _)) => show.write(format_args!("[{name}]=")),
-                None => show.write(format_args!("[{index}]=")),
-            }
-            show.hex(u64::from(character));
+    show.put("[");
+    for (index, &character) in characters.iter().enumerate() {
+        show.next();
+        match CC.iter().find(|known| known.1 == index as u64) {
+            Some((name, _)) => show.write(format_args!("[{name}]=")),
+            None => show.write(format_args!("[{index}]=")),
         }
-        show.put("]");
+        show.hex(u64::from(character));
     }
+    show.put("]");
     if let Some((input, output)) = speeds {
         show.write(format_args!(", c_ispeed={input}, c_ospeed={output}"));
     }
@@ -540,8 +548,7 @@ fn extents(show: &mut Show<'_>, address: u64) -> bool {
             ("FIEMAP_EXTENT_SHARED", 0x2000),
         ];
         show.field("fm_extents");
-        let there = count.min(u64::from(map.u32(24)));
-        show.array::<56>(address + 32, there, |show, extent, _| {
+        show.array::<56>(address + 32, count, |show, extent, _| {
             show.put("{");
             for (name, at) in [("fe_logical", 0), ("fe_physical", 8), ("fe_length", 16)] {
                 show.field(name);

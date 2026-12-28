@@ -24,8 +24,22 @@ MACHINES = {"x86_64": "x86_64-linux-gnu", "aarch64": "aarch64-linux-gnu"}
 LATER = {"setxattrat": 463, "getxattrat": 464, "listxattrat": 465, "removexattrat": 466}
 
 
-# The kernel's headers include these two of the C library, for a structure and a function that no value needs.
-LIBRARY = {"sys/socket.h": "struct sockaddr { char bytes[16]; };\n", "unistd.h": ""}
+# What the kernel's headers take from those of the C library: types whose size a value needs, and names that none does.
+LIBRARY = {
+    "sys/types.h": "#pragma once\ntypedef long time_t, off_t;\ntypedef unsigned long size_t, uintptr_t;\n",
+    "sys/time.h": "#pragma once\n#include <sys/types.h>\nstruct timeval { long tv_sec, tv_usec; };\n"
+                  "struct timespec { long tv_sec, tv_nsec; };\n",
+    "sys/socket.h": "#pragma once\ntypedef unsigned short sa_family_t;\nstruct sockaddr { char bytes[16]; };\n",
+    "stdint.h": "#pragma once\n#include <linux/types.h>\n" + "".join(
+        f"typedef __{letter}{size} {name}{size}_t;\n"
+        for letter, name in (("u", "uint"), ("s", "int")) for size in (8, 16, 32, 64)),
+    "stddef.h": "#pragma once\n#include <sys/types.h>\n#define offsetof __builtin_offsetof\n",
+    "string.h": "#pragma once\n#include <sys/types.h>\nvoid *memset(void *, int, size_t);\n"
+                "void *memcpy(void *, const void *, size_t);\n",
+    "limits.h": "#pragma once\n#define INT_MAX 0x7fffffff\n",
+    "time.h": "#include <sys/time.h>\n",
+    "sys/ioctl.h": "", "endian.h": "", "unistd.h": "", "stdlib.h": "", "errno.h": "",
+}
 
 
 def clang(headers, machine, source, *options):
@@ -46,7 +60,7 @@ for name, text in LIBRARY.items():
 
 
 def includes(files):
-    return "".join(f"#include <{file}>\n" for file in files)
+    return "".join(f"#include <{file}>\n" for file in ["sys/types.h", "linux/types.h", "linux/ioctl.h", *files])
 
 
 def defined(headers, machine, files, before=""):
@@ -126,6 +140,8 @@ def main():
     for name, value in sorted(errors.items(), key=lambda item: (item[1], item[0] in second)):
         out.append(f'    ("{name}", {value}),\n')
     out.append("];\n")
+    tables = {}
+    # A set can have several parts, because not all headers go together.
     for name, files, before, members in read_sets():
         # NAME=VALUE is for what only the C library's headers have, and NAME=x86/arm for what differs.
         given = {m.split("=")[0]: m.split("=")[1] for m in members if "=" in m}
@@ -140,9 +156,10 @@ def main():
             for member, value in given.items():
                 parts = value.split("/")
                 found.setdefault(member, {})[machine] = int(parts[-1 if machine == "aarch64" else 0], 0)
-        out.append(f"\npub const {name}: Set = &[\n")
-        out.extend(row(member.split("@")[0], found[member.split("@")[0]]) for member in names)
-        out.append("];\n")
+        rows = tables.setdefault(name, {})
+        rows |= {member.split("@")[0]: row(member.split("@")[0], found[member.split("@")[0]]) for member in names}
+    for name, rows in tables.items():
+        out.append(f"\npub const {name}: Set = &[\n{''.join(rows.values())}];\n")
     (HERE / "src/tables.rs").write_text("".join(out))
 
 

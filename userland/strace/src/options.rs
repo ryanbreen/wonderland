@@ -99,6 +99,12 @@ pub enum Hex {
     Strings,
     All,
 }
+impl Hex {
+    /// Whether one character is enough for all of a string.
+    pub fn is_for_strings(self) -> bool {
+        matches!(self, Hex::Strings | Hex::All)
+    }
+}
 
 /// The number of digits after the point of a second.
 pub type Precision = usize;
@@ -375,7 +381,7 @@ impl Reading {
             "inject" | "fault" => config.injections.push(Injection::parse(qualifier, text)?),
             "kvm" => {
                 if text != b"vcpu" {
-                    return misused(about("invalid -e kvm= argument: '", text, "'"));
+                    return refuse(about("invalid -e kvm= argument: '", text, "'"));
                 }
                 return refuse("the reasons why a virtual processor stopped (-e kvm=vcpu) are not supported");
             }

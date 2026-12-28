@@ -1,6 +1,5 @@
 //! What tells of the system and its users, queues and memory that programs share, keys, and the memory of several nodes.
 use super::files::open_flags;
-use crate::options::Names;
 use crate::show::{Record, Show};
 use bu_calls::*;
 
@@ -294,8 +293,10 @@ pub fn open_queue(show: &mut Show<'_>) -> bool {
 pub fn policy(show: &mut Show<'_>, value: u64) {
     let kind = value & 0x1fff;
     if value & !0xffff == 0 && MPOL.iter().any(|known| known.1 == kind) {
-        show.choice(MPOL, kind, "MPOL_???");
-        show.more_flags(MBIND_MODE, value & !0x1fff);
+        show.kinds(value, |show, value| {
+            show.choice(MPOL, kind, "");
+            show.more_flags(MBIND_MODE, value & !0x1fff);
+        });
     } else {
         show.flags(MBIND_MODE, value, "MPOL_???");
     }
@@ -350,10 +351,7 @@ pub fn page_states(show: &mut Show<'_>, address: u64) {
     show.array::<4>(address, count, |show, state, _| {
         let state = i64::from(state.i32(0));
         match error_name(state.unsigned_abs()).filter(|_| state < 0) {
-            Some(name) if show.names != Names::Raw => {
-                show.put("-");
-                show.put(name);
-            }
+            Some(name) => show.named(|show| show.signed(state), |show| show.write(format_args!("-{name}"))),
             _ => show.signed(state),
         }
     });
@@ -371,10 +369,8 @@ pub fn log(show: &mut Show<'_>) -> bool {
     let reads = matches!(action, 2..=4);
     if show.outcome.is_none() {
         show.signed(i64::from(action));
-        if show.names != Names::Raw {
-            let name = usize::try_from(action).ok().and_then(|action| ACTIONS.get(action)).unwrap_or(&"???");
-            show.write(format_args!(" /* SYSLOG_ACTION_{name} */"));
-        }
+        let name = usize::try_from(action).ok().and_then(|action| ACTIONS.get(action)).unwrap_or(&"???");
+        show.write(format_args!(" /* SYSLOG_ACTION_{name} */"));
         if matches!(action, 0 | 1 | 5..=7 | 9 | 10) {
             return true;
         }
@@ -470,10 +466,9 @@ pub const SECURITY: Set = &[
 /// The number of a key, or one that stands for a keyring of the process.
 pub fn serial(show: &mut Show<'_>, value: u64) {
     let number = value as i32;
-    if number < 0 && KEY_SPEC.iter().any(|known| known.1 as i32 == number) {
-        show.choice32(KEY_SPEC, value, "KEY_SPEC_???");
-    } else {
-        show.signed(i64::from(number));
+    match KEY_SPEC.iter().find(|known| number < 0 && known.1 as i32 == number) {
+        Some((name, _)) => show.named(|show| show.signed(i64::from(number)), |show| show.put(name)),
+        None => show.signed(i64::from(number)),
     }
 }
 /// The operation of keyctl(2), and what each one takes.
@@ -590,6 +585,15 @@ fn permissions(show: &mut Show<'_>, value: u64) {
         ("KEY_OTH_SETATTR", 0x20),
     ];
     show.flags(RIGHTS, value & 0xffff_ffff, "KEY_???");
+}
+
+/// What getrandom(2) gave, always in hexadecimal.
+pub fn random_bytes(show: &mut Show<'_>, address: u64) {
+    if show.failed() {
+        show.pointer(address);
+    } else {
+        show.data_in_hex(address, show.result() as u64);
+    }
 }
 
 /// The command and flags of io_uring_register(2).

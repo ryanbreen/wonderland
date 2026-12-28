@@ -90,14 +90,6 @@ impl Output {
         self.send(&line);
         self.line = line;
     }
-    /// End the line of a thread that says something else first.
-    pub fn leave(&mut self, thread: i32) {
-        if self.open == Some(thread) {
-            self.send(b" <unfinished ...>\n");
-            self.open = None;
-            self.column = 0;
-        }
-    }
     /// End the line that another thread left open.
     fn cut(&mut self, thread: i32) {
         if self.open.is_some_and(|open| open != thread) {
