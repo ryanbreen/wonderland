@@ -76,7 +76,7 @@ pub fn read(words: &[Vec<u8>]) -> Result<Plan, u8> {
             },
             b'S' => reach.program = Some(bu_sys::os_str(value).to_owned()),
             b's' => reach.server = Some(value.to_vec()),
-            b'D' => reach.direct = Some(value.to_vec()),
+            b'D' => reach.direct = Some(bu_ssh::config::words(value).unwrap_or_default()),
             _ => return Err(usage()),
         }
     }

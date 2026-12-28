@@ -213,10 +213,10 @@ fn nothing_shows_through_a_chain() {
 #[test]
 fn changed_on_the_way() {
     let site = Arc::new(site());
-    let run = |at| {
+    let run = |at: Option<usize>| {
         let (stream, server) = reach(&site);
-        // A size that grew makes this side wait for what does not come.
-        let soon = std::time::Duration::from_millis(300);
+        // A size that grew makes this side wait for what does not come. Without a change it does come.
+        let soon = std::time::Duration::from_millis(if at.is_none() { 30_000 } else { 300 });
         stream.set_read_timeout(Some(soon)).unwrap();
         let stream = Meddler {
             stream,

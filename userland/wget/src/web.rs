@@ -1207,14 +1207,20 @@ impl<'a> Fetch<'_, '_, 'a> {
                 let speed = speed(wire, spent, opt.progress.bits);
                 let at = start + wire;
                 let end = whole.map(|n| format!("/{n}")).unwrap_or_default();
-                let what = match error.kind() {
-                    io::ErrorKind::UnexpectedEof => format!("Connection closed at byte {at}."),
-                    _ => format!("Read error at byte {at}{end} ({}).", reason(&error)),
+                // The end can come in the line between two chunks as well.
+                let cut = error.kind() == io::ErrorKind::UnexpectedEof || bu_http::Cut::is(&error);
+                let what = match cut {
+                    true => format!("Connection closed at byte {at}."),
+                    false => format!("Read error at byte {at}{end} ({}).", reason(&error)),
                 };
                 opt.say(format_args!("{} ({speed}) - {what} ", clock()));
-                if error.kind() == io::ErrorKind::InvalidData && !packed {
+                let broken = error.kind() == io::ErrorKind::InvalidData && !cut && !packed;
+                // The server did what these two ask for, and would do it once more
+                // (RFC 9110 section 9.2.2, and RFC 5789). An error can come after that as well.
+                let acts = matches!(&self.verb[..], b"POST" | b"PATCH");
+                if broken || acts {
                     opt.say(format_args!("Giving up.\n\n"));
-                    return Err(told(7));
+                    return Err(told(if broken { 7 } else { 4 }));
                 }
                 return Err(retry(4));
             }

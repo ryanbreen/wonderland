@@ -18,11 +18,15 @@ fn same(a: &Metadata, b: &Metadata) -> bool {
     (a.dev(), a.ino()) == (b.dev(), b.ino())
 }
 
-pub(crate) fn save_recovery(dir: &Path, current: &Path, bytes: &[u8]) -> io::Result<()> {
-    let target = dir.join("ed.hup");
+pub(crate) fn save_recovery(
+    dir: &Path,
+    target: &Path,
+    current: &Path,
+    bytes: &[u8],
+) -> io::Result<()> {
     // POSIX ed, Asynchronous Events. Reject a destination that names
     // the remembered file, even if the editor opened it through a symlink.
-    match fs::symlink_metadata(&target) {
+    match fs::symlink_metadata(target) {
         Ok(old) if old.is_file() && !fs::metadata(current).is_ok_and(|m| same(&m, &old)) => {}
         Ok(_) => return Err(io::Error::other("Recovery path in use")),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}

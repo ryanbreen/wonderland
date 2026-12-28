@@ -44,45 +44,88 @@ impl Pending {
     }
 }
 /// All that is typed ahead of a command: the rest of a binding, the commands behind `+`, and what
-/// the terminal sent meanwhile. Nothing else knows whether there is more to read.
+/// the terminal sent while a command waited.
 pub struct Ahead<'a> {
-    /// The commands of `+`, and behind them the bytes of the terminal.
     pub decoder: &'a mut Decoder,
     pub pending: Pending,
-    /// Whether bytes of the terminal are among those that wait.
-    typed: bool,
+    /// The commands of `+`, which come before what is typed.
+    commands: Decoder,
+    /// What the last key that waits leaves open.
+    open: Open,
 }
-impl<'a> Ahead<'a> {
-    pub fn new(decoder: &'a mut Decoder, commands: &[u8]) -> Self {
-        let typed = decoder.is_waiting();
-        // What was typed before the text was there comes after them.
-        decoder.push_front(commands);
-        Self {
-            decoder,
-            pending: Pending::default(),
-            typed,
+/// What the next key is for, while it only waits in line.
+#[derive(Clone, Copy, PartialEq)]
+enum Open {
+    Command,
+    /// The rest of the command that began with this key.
+    Key(u8),
+    /// A line, up to Return.
+    Line,
+}
+impl Open {
+    fn after(self, key: u8) -> Self {
+        match (self, key) {
+            (Self::Line, b'\r' | b'\n') => Self::Command,
+            (Self::Line, _) => Self::Line,
+            // A name or a value of an option, a file, and the keys that send several bytes.
+            (Self::Key(b'-'), b'-' | b'+' | b'!') => Self::Line,
+            (Self::Key(b'-'), key) if b"bhjkoOpPtTxyzD\"#".contains(&key) => Self::Line,
+            (Self::Key(b':'), b'e') | (Self::Key(24), 22) => Self::Line,
+            (Self::Key(b'|'), _) => Self::Line,
+            (Self::Key(27), b'[' | b'O') => Self::Key(b'['),
+            (Self::Key(b'['), b'0'..=b'9' | b';') => self,
+            (Self::Key(_), _) => Self::Command,
+            (_, b'/' | b'?' | b'&' | b'!' | b'#' | b'+' | b's' | b'E') => Self::Line,
+            (_, b'-' | b'_') => Self::Key(b'-'),
+            (_, b':' | b'|' | b'm' | b'M' | b'\'' | b'Z' | 15 | 24 | 27) => Self::Key(key),
+            _ => Self::Command,
         }
     }
-    /// Whether there is another key without waiting for one.
-    pub fn more(&self) -> bool {
-        !self.pending.queue.is_empty() || self.decoder.is_waiting() || self.decoder.in_paste()
+}
+impl<'a> Ahead<'a> {
+    pub fn new(decoder: &'a mut Decoder, first: &[u8]) -> Self {
+        let mut commands = Decoder::whole();
+        commands.push(first);
+        Self {
+            open: Open::Command,
+            decoder,
+            pending: Pending::default(),
+            commands,
+        }
     }
-    /// Whether someone at the terminal has typed another key. The rest of a binding, and what
-    /// follows in `+`, belong to the command that runs.
-    pub fn typed(&self) -> bool {
-        self.decoder.in_paste() || self.typed && self.decoder.is_waiting()
+    /// Whether there are more commands of `+`.
+    pub fn commands(&self) -> bool {
+        self.commands.is_waiting()
     }
-    /// Keep a byte of the terminal for later.
-    pub fn push(&mut self, byte: u8) {
-        self.typed = true;
+    /// Keep a key that the terminal sent while a command waits. A q that is a command says true.
+    pub fn push(&mut self, byte: u8) -> bool {
+        if !self.decoder.is_waiting() {
+            self.open = match self.pending.place {
+                (false, false) if !self.decoder.in_paste() => Open::Command,
+                _ => Open::Line,
+            };
+        }
+        let leaves = self.open == Open::Command && matches!(byte, b'q' | b'Q');
+        self.open = self.open.after(byte);
         self.decoder.push(&[byte]);
+        leaves
+    }
+    /// Forget all of it.
+    pub fn clear(&mut self) {
+        *self.decoder = Decoder::whole();
+        self.commands = Decoder::whole();
+        self.pending.queue.clear();
+        self.pending.partial.clear();
     }
     /// The next key, and whether it is what a binding stands for.
     pub fn read(&mut self, tty: &mut Terminal, timeout: Duration) -> io::Result<(Input, bool)> {
-        Ok(match self.pending.queue.pop_front() {
-            Some(key) => (Input::Key(key), true),
-            None => (self.decoder.read(tty, timeout)?, false),
-        })
+        if let Some(key) = self.pending.queue.pop_front() {
+            return Ok((Input::Key(key), true));
+        }
+        if let Some(key) = self.commands.take(true) {
+            return Ok((Input::Key(key), false));
+        }
+        Ok((self.decoder.read(tty, timeout)?, false))
     }
 }
 pub(super) fn byte(c: u8) -> Key {

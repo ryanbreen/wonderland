@@ -144,7 +144,7 @@ after building the command and runner at the release commit, use
 
 ```sh
 set -o pipefail
-nice -n 15 tools/breplay/target/release/breplay userland/target/release/echo userland/echo/suite ./echo-work |
+tools/breplay/target/release/breplay userland/target/release/echo userland/echo/suite ./echo-work |
   python3 scripts/release_records.py --commit "$(git rev-parse HEAD)"
 ```
 
@@ -159,7 +159,7 @@ converts it in its own tree, with a module that imports `release_records.py`.
 To produce a five-column case table for the manifest, run this in Breenix:
 
 ```sh
-nice -n 15 python3 scripts/release_records_guest.py --btest PATH/TO/summary.json > PATH/TO/cases.tsv
+python3 scripts/release_records_guest.py --btest PATH/TO/summary.json > PATH/TO/cases.tsv
 ```
 
 Add `--arch aarch64` or `--arch x86_64` to also save per-command JSON with

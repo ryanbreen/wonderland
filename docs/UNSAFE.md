@@ -77,7 +77,7 @@ again.
 - `cargo test -p bu-sys --test guard`, in `userland`, makes the calls themselves. Each buffer has
   guard bytes after it, or ends where a closed page begins, and the edge sizes and refused calls
   are among them.
-- `cargo kani -p bu-sys --harness NAME`, in `userland`, runs a proof of `src/hoard/proofs.rs` in
+- `cargo kani -p bu-sys --harness NAME` runs a proof of `src/hoard/proofs.rs` in
   less than a minute. The two names are `a_size_covers_what_was_asked` and
   `a_block_is_cut_from_a_piece`. [Kani](https://model-checking.github.io/kani/) is a tool of its
   own, which `cargo install --locked kani-verifier` and then `cargo kani setup` install.
@@ -85,6 +85,10 @@ again.
   `MIRIFLAGS=-Zmiri-ignore-leaks`, runs the allocators' tests in Miri in four minutes. One of the
   two allocators gives nothing back, on purpose. `--test vectors` does it for the vector code, with
   `RUSTFLAGS="-Ctarget-feature=+aes,+pclmulqdq,+ssse3,+sha,+sse4.1"` for x86-64.
+
+Kani and Miri bring standard libraries of their own, and `.cargo/config.toml` has Cargo build one
+too. So start them in a folder outside the checkout, with `--manifest-path` and the path of
+`userland/Cargo.toml`.
 
 ## Axioms
 

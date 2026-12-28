@@ -100,13 +100,7 @@ impl Text {
     fn encrypt(&mut self, data: &mut [u8]) {
         match self {
             Self::Counter(aes, counter) => aes.count(counter, data),
-            Self::Chain(aes, last) => {
-                for block in data.as_chunks_mut().0 {
-                    mix(block, last);
-                    aes.encrypt_block(block);
-                    *last = *block;
-                }
-            }
+            Self::Chain(aes, last) => aes.chain(last, data.as_chunks_mut().0),
             Self::Triple(des, last) => {
                 for block in data.as_chunks_mut().0 {
                     mix(block, last);

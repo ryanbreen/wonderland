@@ -5,10 +5,15 @@ use crate::keywords::INTERNAL_SFTP;
 pub enum Program {
     Shell,
     Command(Vec<u8>),
-    /// The built-in SFTP server, by this command of the configuration.
+    /// An SFTP server, by this command of the configuration.
     Sftp(Vec<u8>),
     /// Only SFTP is allowed, and the client asked for something else.
     SftpOnly,
+}
+/// Whether a command is the SFTP server that is built in.
+pub fn is_internal(command: &[u8]) -> bool {
+    let words = bu_ssh::config::words(command).unwrap_or_default();
+    words.first().is_some_and(|word| word == INTERNAL_SFTP)
 }
 /// What to run when a client asks for ASKED, and the value of
 /// SSH_ORIGINAL_COMMAND when ForceCommand puts its command in the place.
@@ -16,8 +21,7 @@ pub fn program(forced: Option<&[u8]>, asked: Program) -> (Program, Option<Vec<u8
     let Some(forced) = forced else {
         return (asked, None);
     };
-    let words = bu_ssh::config::words(forced).unwrap_or_default();
-    if words.first().is_some_and(|word| word == INTERNAL_SFTP) {
+    if is_internal(forced) {
         let program = match asked {
             Program::Sftp(_) => Program::Sftp(forced.to_vec()),
             _ => Program::SftpOnly,

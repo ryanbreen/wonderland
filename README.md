@@ -486,7 +486,7 @@ linker that comes with Rust:
 target=$(uname -m)-unknown-linux-musl
 rustup target add $target
 cargo build --manifest-path userland/Cargo.toml --release --locked -p grep \
-  --target $target --config "target.$target.linker='rust-lld'"
+  --target $target --config .cargo/static.toml
 cp userland/target/$target/release/grep DIR
 DIR/grep --version
 ```
