@@ -1368,7 +1368,7 @@ impl Shell {
                     self.expand_fields(word, &mut values)?;
                 }
             }
-            None => values.clone_from(&self.parameters),
+            None => values.extend_from_slice(&self.parameters),
         }
         if !self.check_name("", name) {
             if self.lenient() {
@@ -2462,7 +2462,7 @@ impl Shell {
             .traps
             .pseudo
             .then(|| self.set_aside_pseudo(function.trace));
-        let parameters = std::mem::replace(&mut self.parameters, words);
+        let parameters = std::mem::replace(&mut self.parameters, words.into());
         let replaced = self.replaced;
         let loops = self.loops;
         if !self.acts_as(43) {
