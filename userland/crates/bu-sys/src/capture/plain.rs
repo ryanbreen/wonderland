@@ -10,8 +10,7 @@ use std::{
 const ETH_P_ALL: u16 = 3;
 
 pub struct Capture {
-    socket: Option<PacketSocket>,
-    whole: bool,
+    socket: PacketSocket,
     index: i32,
     snap: usize,
     buffer: Vec<u8>,
@@ -19,11 +18,14 @@ pub struct Capture {
 }
 impl Capture {
     pub fn open(wish: &Wish<'_>) -> io::Result<Self> {
-        // The kernel has to refuse now, and not when all is ready.
-        drop(PacketSocket::capture(wish.whole, 0)?);
+        // Opened while the program still has the right to. It takes nothing before `start` names
+        // a protocol.
+        let socket = PacketSocket::capture(wish.whole, 0)?;
+        // SOL_SOCKET and SO_RCVBUF. The kernel may give less.
+        let room = i32::try_from(wish.buffer).unwrap_or(i32::MAX);
+        crate::socket::set_bytes(socket.as_fd(), 1, 8, &room.to_ne_bytes())?;
         Ok(Self {
-            socket: None,
-            whole: wish.whole,
+            socket,
             index: wish.index,
             snap: wish.snap,
             // A packet may be longer than the wire allows, when an interface cuts it up itself.
@@ -32,19 +34,15 @@ impl Capture {
         })
     }
     pub fn start(&mut self, _: &[Instruction]) -> io::Result<bool> {
-        let socket = PacketSocket::capture(self.whole, 0)?;
-        socket.bind(&LinkAddress {
+        self.socket.bind(&LinkAddress {
             ifindex: self.index,
             protocol: ETH_P_ALL,
             ..LinkAddress::default()
         })?;
-        self.socket = Some(socket);
         Ok(false)
     }
     pub fn read(&mut self, wait: Duration, each: &mut Each<'_>) -> io::Result<()> {
-        let Some(socket) = &self.socket else {
-            return Err(io::ErrorKind::NotConnected.into());
-        };
+        let socket = &self.socket;
         // Enough to keep up, and still to hear a signal.
         for turn in 0..1024 {
             let (length, from) = match socket.receive_whole(&mut self.buffer[ROOM..]) {

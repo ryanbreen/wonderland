@@ -20,6 +20,9 @@ impl Device {
     pub fn is_up(&self) -> bool {
         self.flags & UP != 0
     }
+    pub fn is_loopback(&self) -> bool {
+        self.flags & LOOPBACK != 0
+    }
     /// The words after the name in the list of `-D`.
     pub fn words(&self) -> String {
         let mut words = Vec::new();

@@ -166,6 +166,11 @@ fn open(s: &Settings, device: Device) -> Run<Open> {
              (Promiscuous mode not supported on the \"any\" device)"
         ));
     }
+    if cfg!(target_os = "breenix") && device.is_loopback() {
+        tell(format_args!(
+            "{NAME}: WARNING: {name}: Breenix does not show the packets of the loopback interface"
+        ));
+    }
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     {
         let own = capture.links().map_err(|e| refused(&name, &e))?;
