@@ -172,7 +172,8 @@ impl System<'_> {
             device == Some(lock.device)
         };
         let target = mounts.iter().rev().find(on).map(|mount| mount.target.as_bytes());
-        [target.unwrap_or_default(), b"..."].concat()
+        // Of one that is mounted nowhere here, there is nothing to say.
+        target.map_or_else(Vec::new, |target| [target, b"..."].concat())
     }
 
     fn command(&self, pid: i64) -> Vec<u8> {

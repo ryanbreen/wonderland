@@ -135,6 +135,7 @@ struct Lister<'a> {
     logins: HashMap<Option<u32>, Vec<u8>>,
     /// The mapped files by their names, which many processes share.
     mapped: HashMap<PathBuf, Option<Metadata>>,
+    locks: HashMap<output::Lock, char>,
 }
 impl Lister<'_> {
     fn login(&mut self, id: Option<u32>) -> Vec<u8> {
@@ -325,7 +326,9 @@ impl Lister<'_> {
             true => o.files.spared.mark(&mut file),
             false => Vec::new(),
         };
+        let held = file.id.map(|file| (id, file.device, file.inode));
         Item {
+            held: held.and_then(|held| self.locks.get(&held)).copied(),
             socket: row,
             fallback,
             file,
@@ -367,6 +370,7 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
         found: std::mem::take(found),
         logins: HashMap::new(),
         mapped: HashMap::new(),
+        locks: output::locks(&p.read("locks").unwrap_or_default()),
     };
     o.files.spared.patience.look(p, &mounts);
     o.files.spared.mounts = mounts;

@@ -60,6 +60,8 @@ struct Forest<'a> {
     nodes: BTreeMap<u32, Node>,
     children: BTreeMap<u32, Vec<u32>>,
     highlight: BTreeSet<u32>,
+    /// Whose processes the first one of a tree is taken for.
+    user: u32,
 }
 
 /// The effective ID, which owns the directory of the process in /proc.
@@ -133,6 +135,7 @@ impl<'a> Forest<'a> {
             nodes,
             children: BTreeMap::new(),
             highlight: BTreeSet::new(),
+            user: 0,
         };
         forest.relate();
         Ok(forest)
@@ -195,11 +198,12 @@ impl<'a> Forest<'a> {
         if opt.pgids && !node.hidden {
             attrs.push(node.group.to_string().into_bytes())
         }
-        if opt.uid && node.uid != parent.map_or(0, |parent| parent.uid) {
+        if opt.uid && node.uid != parent.map_or(self.user, |parent| parent.uid) {
             let name = self.proc.user(node.uid);
             attrs.push(name.unwrap_or_else(|_| node.uid.to_string().into_bytes()))
         }
-        // The user of the first process is told from root, and its namespaces from its parent.
+        // The user of the first process is told from root, or from the one whose processes were
+        // asked for, and its namespaces from its parent.
         let parent = parent.or_else(|| {
             let whole = opt.by_namespace.is_none();
             self.nodes.get(&node.parent).filter(|_| whole)
@@ -520,6 +524,7 @@ fn execute(
     let mut line = Vec::new();
     if let Some(uid) = user {
         roots = forest.owned(uid);
+        forest.user = uid;
         if roots.is_empty() {
             return Err(plain("No processes found."));
         }

@@ -5,7 +5,10 @@ use crate::{
     options::{Amount, Options},
 };
 use bu_holds::File;
-use std::io::{self, Write};
+use std::{
+    collections::HashMap,
+    io::{self, Write},
+};
 
 /// The fields that -F writes when it names none.
 pub const EVERY_FIELD: &[u8] = b"pgRKMcuLfaltGDdsoiPknT";
@@ -55,6 +58,8 @@ pub struct Item {
     pub fallback: Option<Vec<u8>>,
     /// The end that the descriptor holds, where -E asks for the others.
     pub end: Option<End>,
+    /// The lock that the process holds on the file, by the system's table: see `locks`.
+    pub held: Option<char>,
     /// Whether it is here only in case it belongs to a file that was asked for.
     pub extra: bool,
     /// What the name gains: the other ends, or the option that spares the file.
@@ -138,6 +143,34 @@ fn human(size: u64) -> String {
         _ => format!("{value:.1}{unit}"),
     }
 }
+/// The letter for a line of proc_locks(5): a capital one means the whole file.
+fn lock_letter(line: &[u8]) -> char {
+    let write = line.windows(7).any(|w| w == b" WRITE ");
+    match (write, line.trim_ascii_end().ends_with(b" 0 EOF")) {
+        (true, true) => 'W',
+        (true, false) => 'w',
+        (false, true) => 'R',
+        (false, false) => 'r',
+    }
+}
+/// A process, a device, and an inode.
+pub type Lock = (u32, (u64, u64), u64);
+/// The locks of proc_locks(5), "1: POSIX ADVISORY WRITE 5 00:49:403327 0 EOF". The last line
+/// for a file counts, as in the original.
+pub fn locks(table: &[u8]) -> HashMap<Lock, char> {
+    let lines = table.split(|&b| b == b'\n').filter_map(|line| {
+        let text = std::str::from_utf8(line).ok()?;
+        let mut words = text.split_whitespace();
+        // Someone who waits for a lock has an arrow before its kind.
+        let pid = words.nth(4)?.parse().ok()?;
+        let mut file = words.next()?.split(':');
+        let mut hexadecimal = || u64::from_str_radix(file.next()?, 16).ok();
+        let device = (hexadecimal()?, hexadecimal()?);
+        let inode = file.next()?.parse().ok()?;
+        Some(((pid, device, inode), lock_letter(line)))
+    });
+    lines.collect()
+}
 impl Item {
     /// The descriptor without its access mode: a number, or a name such as cwd.
     pub fn descriptor(&self) -> &str {
@@ -150,28 +183,12 @@ impl Item {
         let access = &self.file.fd[self.descriptor().len()..];
         access.chars().next().unwrap_or(' ')
     }
-    /// proc_pid_fdinfo(5) lists the locks taken through the descriptor. A capital letter
-    /// means the whole file.
+    /// The lock on the file. The table has those that the process took, by any descriptor.
+    /// proc_pid_fdinfo(5) also has those that came with the descriptor.
     fn lock(&self) -> char {
-        let mut result = ' ';
-        for line in self.file.info.split(|&b| b == b'\n') {
-            let Some(lock) = line.strip_prefix(b"lock:") else {
-                continue;
-            };
-            let words: Vec<&[u8]> = lock
-                .split(u8::is_ascii_whitespace)
-                .filter(|w| !w.is_empty())
-                .collect();
-            let write = words.contains(&b"WRITE".as_slice());
-            let whole = words.ends_with(&[b"0", b"EOF"]);
-            result = match (write, whole) {
-                (true, true) => 'W',
-                (true, false) => 'w',
-                (false, true) => 'R',
-                (false, false) => 'r',
-            };
-        }
-        result
+        let own = self.file.info.split(|&b| b == b'\n');
+        let own = own.filter_map(|line| line.strip_prefix(b"lock:")).last();
+        self.held.or(own.map(lock_letter)).unwrap_or(' ')
     }
     /// A number that proc_pid_fdinfo(5) gives after `key`.
     fn detail(&self, key: &str) -> impl Iterator<Item = String> + '_ {
@@ -454,7 +471,11 @@ impl<'a> Table<'a> {
                 item.node().into_bytes(),
             ],
             descriptor: item.descriptor().to_owned(),
-            marks: [item.mode(), item.lock()],
+            // Between a name such as mem and a lock, a dash stands for the mode.
+            marks: match [item.mode(), item.lock()] {
+                [' ', lock @ ('r' | 'w' | 'R' | 'W')] => ['-', lock],
+                marks => marks,
+            },
             name,
         });
     }

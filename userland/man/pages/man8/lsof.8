@@ -144,7 +144,8 @@ Leave out warnings, or show them, as is the default.
 Do not read the tables of Internet sockets.
 .SH COLUMNS
 After its number a descriptor has r, w, or u for reading, writing, or both, and
-then a lock: R or W for a whole file, and r or w for a part. DEVICE of an
+then a lock: R or W for a whole file, and r or w for a part. A lock counts for each
+row that the process has for the file, so a mapped one can be mem\-W. DEVICE of an
 Internet socket is its inode, and of a UNIX domain socket the kernel's address.
 .SH EXIT STATUS
 0 if everything asked for was found, and 1 if not or after an error. A process,
