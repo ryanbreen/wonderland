@@ -208,7 +208,8 @@ impl Ledger<'_> {
         Ok(())
     }
 
-    fn record(&mut self, r: &Record) -> Result<(), Stop> {
+    /// KEY is what the start of a session and its end have in common.
+    fn record(&mut self, r: &Record, key: &[u8]) -> Result<(), Stop> {
         let time = r.seconds;
         // A clock change is two records: the old time and the new.
         if r.kind == NEW_TIME || r.line == b"{" {
@@ -260,7 +261,7 @@ impl Ledger<'_> {
             return Ok(());
         }
         let logout = r.kind == DEAD || r.user.is_empty();
-        if r.line.is_empty() {
+        if key.is_empty() {
             if !logout && r.kind == USER {
                 self.complain("trying to hash rec with ut_line == NULL")?;
             }
@@ -268,15 +269,15 @@ impl Ledger<'_> {
         }
         let line = String::from_utf8_lossy(&r.line);
         if logout {
-            match self.sessions.remove(&r.line) {
+            match self.sessions.remove(key) {
                 Some(s) => self.credit(&s.user, s.since, time, "logout")?,
                 None => self.complain(format_args!("missing login record for `{line}'"))?,
             }
             return Ok(());
         }
         let session = Session { user: r.user.clone(), since: time };
-        let Some(open) = self.sessions.get_mut(&r.line) else {
-            self.sessions.insert(&r.line, session);
+        let Some(open) = self.sessions.get_mut(key) else {
+            self.sessions.insert(key, session);
             return Ok(());
         };
         let last = std::mem::replace(open, session);
@@ -309,21 +310,27 @@ impl Ledger<'_> {
 /// reported and passed over; a directory, or a partial record at a file's
 /// end, holds no records.
 fn total(files: &[&OsStr], ledger: &mut Ledger<'_>, now: i64, err: &mut dyn Write) -> Result<(), Stop> {
+    let mut terminals = bu_utmp::Terminals::new();
     for file in files {
         let mut data = Vec::new();
-        match bu_utmp::log(file).and_then(|mut log| log.read_to_end(&mut data)) {
-            Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::IsADirectory => {}
+        let opened = bu_utmp::log(file, &mut terminals);
+        let log = match opened.and_then(|mut log| log.file.read_to_end(&mut data).map(|_| log)) {
+            Ok(log) => log,
+            Err(e) if e.kind() == io::ErrorKind::IsADirectory => {
+                ledger.file = file.as_bytes().to_vec();
+                continue;
+            }
             Err(e) => {
                 let _ = writeln!(err, "{}", bu_acct::open_message(file, &e));
                 continue;
             }
-        }
+        };
         let layout = Layout::guess(&data);
         ledger.file = file.as_bytes().to_vec();
         for (n, raw) in data.chunks_exact(layout.size()).enumerate() {
             ledger.number = n as u64 + 1;
-            ledger.record(&Record::decode(raw, layout))?;
+            let record = Record::decode(raw, layout);
+            ledger.record(&record, &log.key(&record))?;
         }
     }
     ledger.finish(now)

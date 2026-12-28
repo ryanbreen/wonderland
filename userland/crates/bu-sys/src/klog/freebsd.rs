@@ -47,6 +47,37 @@ fn invalid() -> Error {
     Error::from_raw_os_error(22)
 }
 
+/// The lines of kern.msgbuf as syslog(2) of Linux has them, with a priority and a time that has
+/// a fraction. FreeBSD writes no fraction where kern.msgbuf_show_timestamp is 1.
+fn linux_text(log: &[u8]) -> Vec<u8> {
+    let mut text = Vec::with_capacity(log.len() * 2);
+    for line in log.split_inclusive(|&b| b == b'\n').filter(|line| *line != b"\n") {
+        let priority = match line.iter().position(|&b| b == b'>') {
+            Some(end) if line.starts_with(b"<") => end + 1,
+            _ => 0,
+        };
+        let (priority, line) = line.split_at(priority);
+        text.extend_from_slice(if priority.is_empty() { b"<6>" } else { priority });
+        let digits = line.iter().skip(1).take_while(|b| b.is_ascii_digit()).count();
+        match line.split_at_checked(digits + 1) {
+            Some((time, rest)) if digits > 0 && time[0] == b'[' && rest.starts_with(b"] ") => {
+                text.extend_from_slice(time);
+                text.extend_from_slice(b".000000");
+                text.extend_from_slice(rest);
+            }
+            _ => text.extend_from_slice(line),
+        }
+    }
+    text
+}
+
+#[test]
+fn lines_get_a_priority_and_a_whole_time() {
+    let log = b"plain\n[12] second\n<118>[3.000450] user\n\n<5>[x] text\n[12]none\n";
+    let text = b"<6>plain\n<6>[12.000000] second\n<118>[3.000450] user\n<5>[x] text\n<6>[12]none\n";
+    assert_eq!(linux_text(log), text);
+}
+
 /// syslog(2) of Linux: 10 is the size of the log, and 3 reads its last lines. A line of
 /// kern.msgbuf that a program wrote starts with its priority, as in `<118>`. The kernel's own
 /// have none, and get the 6 of an information.
@@ -55,14 +86,7 @@ pub fn syslog(action: i32, buffer: &mut [u8], _: usize) -> Result<usize> {
         return Err(ErrorKind::Unsupported.into());
     }
     let log = crate::sysctl::read(&crate::sysctl::mib(c"kern.msgbuf")?)?;
-    let log = log.strip_suffix(&[0]).unwrap_or(&log);
-    let mut text = Vec::with_capacity(log.len() * 2);
-    for line in log.split_inclusive(|&b| b == b'\n').filter(|line| *line != b"\n") {
-        if !line.starts_with(b"<") {
-            text.extend_from_slice(b"<6>");
-        }
-        text.extend_from_slice(line);
-    }
+    let text = linux_text(log.strip_suffix(&[0]).unwrap_or(&log));
     if action == 10 {
         // Room for what comes until the log is read.
         return Ok(text.len() + 4096);

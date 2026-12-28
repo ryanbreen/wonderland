@@ -119,6 +119,50 @@ pub fn reserve(file: &std::fs::File, start: u64, len: u64) -> std::io::Result<()
     }
 }
 
+/// Free the space of a range, which then reads as zeros, with fspacectl(2). The file keeps its
+/// length, also where the range goes past its end. A file system that `makes_holes` says no
+/// for writes the zeros, and frees nothing.
+pub fn punch(file: &std::fs::File, start: u64, len: u64) -> std::io::Result<()> {
+    #[repr(C)]
+    struct Range {
+        start: i64,
+        len: i64,
+    }
+    // SAFETY: the signature follows fspacectl(2).
+    unsafe extern "C" {
+        fn fspacectl(fd: i32, command: i32, range: *const Range, flags: i32, left: *mut Range) -> i32;
+    }
+    const DEALLOC: i32 = 1;
+    let range = i64::try_from(start).ok().zip(i64::try_from(len).ok());
+    let Some((start, len)) = range else {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    };
+    let mut range = Range { start, len };
+    while range.len > 0 {
+        let fd = std::os::fd::AsRawFd::as_raw_fd(file);
+        let range: *mut Range = &mut range;
+        // SAFETY: both pointers lead to the private range, as the manual page allows. The call
+        // leaves in it what is still to do.
+        if unsafe { fspacectl(fd, DEALLOC, range, 0, range) } < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether the file system can free the space of a range: _PC_DEALLOC_PRESENT of pathconf(2).
+/// Shared memory can, and has no answer. UFS says no.
+pub fn makes_holes(file: &std::fs::File) -> bool {
+    // SAFETY: the signature follows fpathconf(2).
+    unsafe extern "C" {
+        safe fn fpathconf(fd: i32, name: i32) -> i64;
+    }
+    fpathconf(std::os::fd::AsRawFd::as_raw_fd(file), 65) != 0
+}
+
 // mknod(2) and umask(2), checked by node_mode and device_numbers.
 pub(crate) type Mode = u16;
 pub(crate) type Device = u64;

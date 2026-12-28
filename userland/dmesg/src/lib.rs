@@ -146,7 +146,19 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
             });
     }
     if cfg!(target_os = "freebsd") && o.file.is_none() {
-        o.without_times()?;
+        // The kernel does not say that there is a new line, and says when it wrote one only
+        // where kern.msgbuf_show_timestamp is set, as FreeBSD's dmesg(8) describes.
+        if o.follow != Follow::Off {
+            return Err("cannot follow the log of FreeBSD's kernel".into());
+        }
+        if o.times {
+            let log = klog::snapshot(false, None).map_err(read_error)?;
+            if !record::classic(&log).any(|r| r.timed) {
+                return Err("the log of FreeBSD's kernel has no times \
+                            (sysctl kern.msgbuf_show_timestamp=1 adds them to new lines)".into());
+            }
+        }
+        o.timeless = true;
     }
     // Without a device, or without one that this user may read, the log comes
     // from syslog(2), as in a container.

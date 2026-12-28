@@ -41,7 +41,9 @@ Success returns 0. Errors return 1.
 
 ## Where it works
 
-FreeBSD has posix\_fallocate(2), so `-l` and `-x` work there where the file system can reserve space, as UFS can. The other operations are not supported there, and on macOS only `-x` works, by writing zeros.
+FreeBSD has posix\_fallocate(2), so `-l` and `-x` work there where the file system can reserve space, as UFS can. `-p` uses fspacectl(2): on a file system that cannot make holes, such as UFS, the range then holds zeros and keeps its space, and `-v` says so. `-d` is refused there, because it could free nothing. `-n` works for a range within the file, because FreeBSD can reserve nothing behind its end. `-c`, `-i`, and `-z` are not supported there.
+
+On macOS only `-x` works, by writing zeros.
 
 ## Related
 

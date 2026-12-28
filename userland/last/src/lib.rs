@@ -270,10 +270,10 @@ fn report(
     let wide = has("fullnames");
     let hostlast = has("hostlast");
     let limit = limit(p)?;
-    let mut file = db::log(path).map_err(|e| db::cli::cannot_open(path, &e))?;
-    let layout = db::Layout::of_log(&mut file)?;
+    let mut log = db::log(path, &mut db::Terminals::new()).map_err(|e| db::cli::cannot_open(path, &e))?;
+    let layout = db::Layout::of_log(&mut log.file)?;
     // A crash can cut the last entry short. The whole ones before it still count.
-    let len = file.metadata()?.len();
+    let len = log.file.metadata()?.len();
     let mut remaining = len - len % layout.size() as u64;
     let mut block = [0; db::Layout::BLOCK];
     let mut ends = HashMap::<Vec<u8>, i64>::new();
@@ -288,8 +288,8 @@ fn report(
     'history: while remaining > 0 {
         let len = remaining.min(block.len() as u64) as usize;
         remaining -= len as u64;
-        file.seek(SeekFrom::Start(remaining))?;
-        file.read_exact(&mut block[..len])?;
+        log.file.seek(SeekFrom::Start(remaining))?;
+        log.file.read_exact(&mut block[..len])?;
         for bytes in block[..len].rchunks_exact(layout.size()) {
             let r = Record::decode(bytes, layout);
             let start = r.seconds;
@@ -343,10 +343,10 @@ fn report(
                 tty = [&b"(to lvl "[..], &[r.pid as u8, b')']].concat().into();
                 until
             } else if r.kind == db::DEAD || r.kind == db::USER && r.user.is_empty() {
-                ends.insert(r.line.clone(), start);
+                ends.insert(log.key(&r), start);
                 continue;
             } else if r.active() {
-                let next = ends.insert(r.line.clone(), start);
+                let next = ends.insert(log.key(&r), start);
                 if next.is_none() {
                     if let Some((time, reason)) = boundary {
                         state = reason;
@@ -450,10 +450,10 @@ fn report(
     }
     let first = if len < layout.size() as u64 {
         use std::os::unix::fs::MetadataExt;
-        file.metadata()?.ctime()
+        log.file.metadata()?.ctime()
     } else {
-        file.rewind()?;
-        file.read_exact(&mut block[..layout.size()])?;
+        log.file.rewind()?;
+        log.file.read_exact(&mut block[..layout.size()])?;
         Record::decode(&block[..layout.size()], layout).seconds
     };
     writeln!(out)?;

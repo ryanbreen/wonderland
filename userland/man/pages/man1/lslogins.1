@@ -126,4 +126,5 @@ On macOS the accounts are not in /etc/passwd, so lslogins refuses there with sta
 unless \-R names another tree.
 Apple's tools for accounts are dscl(1) and sysadminctl(8).
 .PP
-On FreeBSD the last logins come from /var/log/utx.log. There is no log of failed ones.
+On FreeBSD the last logins come from /var/log/utx.log, and those of a tree without that file from
+its /var/log/wtmp. FreeBSD has no log of failed ones.

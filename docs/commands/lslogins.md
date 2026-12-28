@@ -133,6 +133,6 @@ The original leaves out an account whose primary group does not exist, leaves GR
 
 On macOS the accounts are not in `/etc/passwd`, so lslogins refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
-On FreeBSD the last logins come from `/var/log/utx.log`. There is no log of failed ones.
+On FreeBSD the last logins come from `/var/log/utx.log`, and those of a tree without that file from its `/var/log/wtmp`. FreeBSD has no log of failed ones.
 
 [Manual page](../../userland/man/pages/man1/lslogins.1) · [All commands](README.md)

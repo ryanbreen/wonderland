@@ -97,7 +97,7 @@ mod types;
 #[cfg(target_os = "macos")]
 pub use os::abi::disable_atime_updates;
 #[cfg(target_os = "freebsd")]
-pub use os::abi::reserve;
+pub use os::abi::{makes_holes, punch, reserve};
 pub use tcp::connect_bound;
 pub mod udp;
 #[cfg(not(target_os = "breenix"))]

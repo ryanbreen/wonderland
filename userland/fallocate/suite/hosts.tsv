@@ -5,7 +5,6 @@ keep	macos-unsupported	host lacks the facility
 mixed	unsupported	host lacks the facility
 zero	unsupported	host lacks the facility
 allocate	create	2
-punch	freebsd-unsupported	host lacks the facility
 dig	freebsd-unsupported	host lacks the facility
 keep	freebsd-unsupported	host lacks the facility
 dig-verbose	macos-unsupported	host lacks the facility

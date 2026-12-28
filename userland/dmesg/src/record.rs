@@ -4,6 +4,8 @@ use std::borrow::Cow;
 pub struct Record<'a> {
     pub pri: usize,
     pub us: u64,
+    /// Whether the log says when, which `us` leaves open where it does not.
+    pub timed: bool,
     /// The thread or processor that wrote the record, where the log says so, and how
     /// wide a report has it.
     pub caller: Option<(&'a [u8], usize)>,
@@ -72,12 +74,14 @@ pub fn classic(mut data: &[u8]) -> impl Iterator<Item = Record<'_>> {
         data = tail;
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         let (pri, line) = priority(line).unwrap_or((0, line));
-        let (us, text) = timestamp(line).unwrap_or((0, line));
+        let stamp = timestamp(line);
+        let (us, text) = stamp.unwrap_or((0, line));
         let (caller, text) =
             caller(text).map_or((None, text), |(name, text)| (Some((name, 6)), text));
         Some(Record {
             pri,
             us,
+            timed: stamp.is_some(),
             caller,
             text: Cow::Borrowed(text),
         })
@@ -121,6 +125,7 @@ pub fn device(data: &[u8]) -> Option<Record<'_>> {
     Some(Record {
         pri,
         us,
+        timed: true,
         caller,
         text,
     })

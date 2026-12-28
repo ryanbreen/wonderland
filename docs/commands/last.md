@@ -97,7 +97,7 @@ still running stands for a boot or a run level that nothing in the log ended. A 
 
 ## Where it works
 
-FreeBSD keeps its log in `/var/log/utx.log`, in a form of its own that getutxent(3) reads, and last reads that, or with `-f` an older one whose name begins with utx.log.
+FreeBSD keeps its log in `/var/log/utx.log`, in a form of its own that getutxent(3) reads, and last reads that, or with `-f` an older one whose name begins with utx.log. It holds the name or the address of a host, not both, so `-i` shows 0.0.0.0 for one that it names.
 
 ## Related
 

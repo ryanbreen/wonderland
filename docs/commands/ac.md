@@ -95,7 +95,7 @@ Days begin at midnight in the zone that TZ names.
 
 ## Where it works
 
-FreeBSD keeps its log in `/var/log/utx.log`, and ac reads that.
+FreeBSD keeps its log in `/var/log/utx.log`, and ac reads that. Name the older logs first, as in `-f` `/var/log/utx.log.0` `-f` `/var/log/utx.log`, to count a session that began in one and ended in the next. A session without a terminal counts too.
 
 ## Related
 

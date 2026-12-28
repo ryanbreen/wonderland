@@ -12,6 +12,7 @@ use std::{
 
 const KEEP: u32 = 1;
 const PUNCH: u32 = 2;
+const PUNCH_KEEP: u32 = PUNCH | KEEP;
 const COLLAPSE: u32 = 8;
 const ZERO: u32 = 16;
 const INSERT: u32 = 32;
@@ -35,8 +36,12 @@ fn allocate(file: &File, mode: u32, start: u64, len: u64) -> io::Result<()> {
         bu_sys::fallocate(file, mode, start, len)
     }
     #[cfg(target_os = "freebsd")]
-    if mode == 0 {
-        return bu_sys::reserve(file, start, len);
+    match mode {
+        0 => return bu_sys::reserve(file, start, len),
+        // It keeps the size of a file that has the whole range.
+        KEEP if start + len <= file.metadata()?.len() => return bu_sys::reserve(file, start, len),
+        PUNCH_KEEP => return bu_sys::punch(file, start, len),
+        _ => {}
     }
     #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
     {
@@ -72,10 +77,10 @@ fn fill(file: &File, start: u64, end: u64, block: u64) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(any(target_os = "breenix", target_os = "linux"))]
+#[cfg(any(target_os = "breenix", target_os = "freebsd", target_os = "linux"))]
 use bu_sys::seek_extent;
 
-#[cfg(not(any(target_os = "breenix", target_os = "linux")))]
+#[cfg(not(any(target_os = "breenix", target_os = "freebsd", target_os = "linux")))]
 fn seek_extent(_: &File, _: u64, _: bool) -> io::Result<Option<u64>> {
     Err(io::ErrorKind::Unsupported.into())
 }
@@ -186,7 +191,7 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
         Some("collapse-range") => COLLAPSE,
         Some("insert-range") => INSERT,
         Some("zero-range") => ZERO,
-        Some("dig-holes" | "punch-hole") => PUNCH | KEEP,
+        Some("dig-holes" | "punch-hole") => PUNCH_KEEP,
         _ => 0,
     } | u32::from(keep);
     let end = match length {
@@ -215,6 +220,11 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
             return Ok(ExitCode::FAILURE);
         }
     };
+    // Elsewhere the call fails where the file system cannot. FreeBSD's writes zeros then.
+    #[cfg(target_os = "freebsd")]
+    let holes = bu_sys::makes_holes(&file);
+    #[cfg(not(target_os = "freebsd"))]
+    let holes = true;
     let done = Cell::new(0);
     let apply = |at, n| {
         let mut result = allocate(&file, mode, at, n);
@@ -242,6 +252,9 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
             block,
             |at, hole| seek_extent(&file, at, hole),
             |at, n| {
+                if !holes {
+                    return Err(bad("fallocate failed: the file system cannot make holes"));
+                }
                 done.set(done.get() + n);
                 // Nothing follows the end of the file, so its last block goes
                 // as a whole, unless the file has grown meanwhile.
@@ -257,7 +270,8 @@ fn run(parsed: Parsed) -> io::Result<ExitCode> {
         let bytes = done.get();
         let what = match action {
             Some("dig-holes") => "converted to sparse holes",
-            Some("punch-hole") => "hole created",
+            Some("punch-hole") if holes => "hole created",
+            Some("punch-hole") => "zeroed",
             Some("collapse-range") => "removed",
             Some("insert-range") => "inserted",
             Some("zero-range") => "zeroed",

@@ -15,6 +15,7 @@ use bu_sys::{
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
+    io::Read,
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
         unix::{
@@ -494,6 +495,10 @@ pub(super) fn open(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
     );
     // From here on a signal has to stop the program too.
     ctx.guard()?;
+    // The program waits until socat has closed the program's end of the terminal. FreeBSD and
+    // macOS throw away what nobody has read yet when the leader of a session ends while another
+    // process still has its terminal open, and a short program can end at once.
+    let gate = with_terminal.then(std::io::pipe).transpose()?;
     let mask = hold_signals()?;
     let forked = shell::fork();
     if !matches!(forked, Ok(Fork::Child)) {
@@ -504,12 +509,16 @@ pub(super) fn open(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
             // The parent's ends would keep the program from seeing an end.
             drop(end);
             ctx.in_child();
+            if let Some((mut closed, socats)) = gate {
+                drop(socats);
+                // It ends without a byte when socat closes the other end, or ends itself.
+                closed.read_to_end(&mut Vec::new())?;
+            }
             Err(become_program(ctx, a, theirs, with_terminal, mask))
         }
         Fork::Parent(id) => {
-            // Before anything else: FreeBSD and macOS throw away the last output on a terminal
-            // that is open here when its program ends.
             drop(theirs);
+            drop(gate);
             ctx.log
                 .say(Notice, format!("forked off child process {id}"));
             ctx.programs.running.push((id, false));
