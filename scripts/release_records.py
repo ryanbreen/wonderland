@@ -94,10 +94,9 @@ def workspace_commands():
     core = {line for line in (root / "core.tsv").read_text().splitlines()
             if line and not line.startswith("#") and "/" not in line}
     members = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["members"]
-    # Top-level members are commands, and those in crates/ are libraries. The
-    # dispatcher adds names that no package can have, such as mkfs.vfat.
-    table = (root / "crates/bu/src/table.rs").read_text()
-    names = re.findall(r'^    \("([^"]+)", ', table, re.M)
+    # Top-level members are commands, and those in crates/ are libraries. A link
+    # can have a name that no package can have, such as mkfs.vfat.
+    names = re.findall(r"^link\t(\S+)", (root / "names.tsv").read_text(), re.M)
     return core, {name for name in members if "/" not in name} | set(names)
 
 
@@ -129,7 +128,7 @@ def coverage(command, cases, by_case):
 def directory(commit, host, arch, form):
     if not re.fullmatch(COMMIT, commit) or host not in ("macos", "linux", "freebsd", "breenix"):
         raise ValueError("invalid commit or host")
-    if arch not in ("aarch64", "x86_64") or form not in ("bu", "individual"):
+    if arch not in ("aarch64", "x86_64") or form != "individual":
         raise ValueError("invalid architecture or form")
     return CACHE / commit / f"{host}-{arch}-{form}"
 
@@ -159,7 +158,7 @@ def build_matcher():
                     "--manifest-path", manifest, "-p", "breplay"], check=True, cwd=ROOT)
     target = subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip()
     build = subprocess.check_output([
-        "cargo", "build", "--target", target, "--locked", "-j", "8",
+        "cargo", "build", "--target", target, "--locked",
         "--message-format=json-render-diagnostics", "--manifest-path", manifest], cwd=ROOT)
     runner, = [item["executable"] for item in map(json.loads, build.splitlines())
                if item.get("executable") and item["target"]["name"] == "breplay"]

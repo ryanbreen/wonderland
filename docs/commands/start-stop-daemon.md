@@ -68,8 +68,6 @@ At least one of these is needed, and a process has to satisfy each one given. `s
 - **`-x`**, **`--exec PROGRAM`**\
   Processes that run this file. A script's processes run its interpreter. After an upgrade has replaced the file, processes of the old one still match. A process in another mount namespace, such as a container's, matches only if it runs the same file, and not a file of the same name.
 
-  Where one file holds many of Wonderland's commands, only processes of the command that *PROGRAM* names match. They are told by the name that started them. A script does not match its own name, but that of its interpreter.
-
 - **`-n`**, **`--name NAME`**\
   Processes of this name, which Linux and Breenix cut to 15 characters.
 
@@ -175,7 +173,7 @@ A process that has ended counts as gone, though its parent has not asked how it 
 
 When a process cannot be signaled, the status is 2, and the PID file stays. The original says that no process was found, exits with 1, or with 0 after `--oknodo`, and removes the file.
 
-The original follows a PID file or a file of `--output` that is a link of the service's own user, who can point it at any process or file. It takes a container's process for one of the host when both programs have the same path, and any command of a file that holds many for the one of `--exec`. It looks up the groups of `--chuid` below the directory of `--chroot`, where the service may write them, and leaves the socket of `--notify-await` outside, where the program cannot reach it.
+The original follows a PID file or a file of `--output` that is a link of the service's own user, who can point it at any process or file. It takes a container's process for one of the host when both programs have the same path. It looks up the groups of `--chuid` below the directory of `--chroot`, where the service may write them, and leaves the socket of `--notify-await` outside, where the program cannot reach it.
 
 ## Related
 

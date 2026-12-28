@@ -20,10 +20,6 @@ for example `ip`, `netstat`, `route`, `ss`, `setfont`, `ps`, `chsh`, `chfn`,
 `--version` works for them as well. The version goes up only when the command
 changes, so it tells you whether a host runs the bytes you expect.
 
-`bu`, a tool of the tests, is the exception. `bu --version` prints the release, from
-`userland/CORE-RELEASE`, and `bu COMMAND --version` prints the command's version.
-The two numbers do not follow each other: release 0.1.0 can hold a command at 0.1.5.
-
 ## The command that does not print a version
 
 `test` returns 0 without output for `--version`. The word is an operand, and a
@@ -35,14 +31,13 @@ manifest at the commit it was built from:
 git show COMMIT:userland/test/Cargo.toml
 ```
 
-The release page's artifact list has the SHA-256 of `bu` and of each core command.
+The release page's artifact list has the SHA-256 of each core command.
 
-## The version table
+## Check the versions
 
-`crates/bu-versions` runs `NAME --version` for the installed Wonderland names
-in its table and compares the first line with the name's manifest. Run
-`python3 crates/bu-versions/generate.py` in `userland/` after adding, removing, or
-renaming a command.
+`python3 tools/breplay/versions.py BINARIES` runs `NAME --version` for each program
+in a folder that `scripts/install.sh` made, and compares the first line with the
+command's manifest.
 
 ## Raise the versions
 
@@ -54,8 +49,7 @@ the patch version by one for each command with a changed file in one of these:
 - a package it is built from, at any depth, for any target
 
 Development dependencies do not count, because they are not in the program.
-`bu` counts as a command. The other `bu-*` crates and libbreenix keep their
-versions.
+The `bu-*` crates and libbreenix keep their versions.
 
 A changed row in `[workspace.dependencies]` of `userland/Cargo.toml` counts as a
 change to each package that inherits it. Other changes to that file, such as a

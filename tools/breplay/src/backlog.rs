@@ -365,7 +365,7 @@ fn mount_read_is_local_to_df() {
     let dir = env::temp_dir().join(format!("breplay-mounts-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let exe = dir.join("probe");
-    stage("probe", &env::current_exe().unwrap(), &exe).unwrap();
+    stage("probe", &env::current_exe().unwrap(), &exe, false).unwrap();
     let work = dir.join("case");
     fs::create_dir(&work).unwrap();
     for program in ["df", "cat"] {

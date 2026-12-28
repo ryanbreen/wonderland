@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-26. The original's own version decides, so the revision of
-Debian's package can differ. The 622 installed names stand like this:
+Debian's package can differ. The 623 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 594 | Debian stable's version, in every recorded case |
+| 595 | Debian stable's version, in every recorded case |
 | 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 15 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,8 +21,8 @@ Debian's package can differ. The 622 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 622 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 613 of them have such records,
+expected output, or that read ours back, and its version. 623 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 614 of them have such records,
 from 91 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
@@ -69,7 +69,7 @@ the one that these cases were run from.
 | [GNU cpio](https://ftp.gnu.org/gnu/cpio/) | 2.15 | same | cpio 2.15+dfsg-2 | 138 | `cpio` |
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
-| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 284 | `bash` |
+| [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 284 | `bash rbash` |
 | [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 181 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 122 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
@@ -212,10 +212,9 @@ original does. Some cases of `dnsdomainname`, `groups`, `hostname`, `logname`, a
 | `getfacl` | FreeBSD | 1 | unknown | The original's output with the system's own group names. |
 | `getfacl` | macOS | 1 | unknown | The original's output with the system's own group names. |
 | `groups` | FreeBSD | 1 | FreeBSD 15.2 | The system's own accounts. |
-| `groups` | macOS | 1 | unknown | The system's own accounts. |
 | `setarch` | x86-64 | 7 | util-linux 2.41.5-0+deb13u1 | The original on an x86-64 kernel, with records of its own. |
 | `id` | FreeBSD | 2 | FreeBSD 15.2 | The system's own accounts. |
-| `id` | macOS | 2 | unknown | The system's own accounts. |
+| `id` | macOS | 1 | unknown | The system's own accounts. |
 | `info` | FreeBSD | 12 | unknown | GNU's output with the system's own value for a disabled terminal character. |
 | `info` | macOS | 12 | unknown | GNU's output with the system's own value for a disabled terminal character. |
 | `install` | FreeBSD | 2 | unknown | No record says. |
@@ -330,7 +329,7 @@ version. Their cases were written by hand.
 
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
-version for 55 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
+version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
 own manuals' options, and `psh` has no original manual. For the other 562 names the
 version is unknown.
 
@@ -342,7 +341,7 @@ version is unknown.
 | Zstandard | 1.5.7 | `zstd` |
 | Zip | 3.0 | `zip` |
 | UnZip | 6.0 | `unzip` |
-| GNU Bash | 5.2.37 | `bash` |
+| GNU Bash | 5.2.37 | `bash rbash` |
 | GNU less | 668 | `less` |
 | man-db | 2.13.1 | `accessdb apropos catman lexgrog man-recode manconv mandb manpath whatis zsoelim` |
 | GNU groff | 1.23.0 | `nroff` |

@@ -1,7 +1,6 @@
 //! psmisc killall(1).
 use super::*;
-use bu_proc::Program;
-use std::{collections::BTreeMap, io::BufRead, path::Path};
+use std::{collections::BTreeMap, io::BufRead, os::unix::fs::MetadataExt};
 
 pub fn options() -> Vec<Spec> {
     vec![
@@ -36,7 +35,7 @@ that nothing tells in full is always skipped, with a message.
 
 enum Target<'a> {
     Pattern(Regex),
-    File(Program<'a>),
+    File(fs::Metadata),
     Name(&'a [u8]),
 }
 
@@ -45,9 +44,10 @@ impl Target<'_> {
     /// name, and nothing tells the rest of this one.
     fn accepts(&self, proc: &Proc, row: &Stat, icase: bool) -> io::Result<Option<bool>> {
         if let Self::File(program) = self {
-            return Ok(Some(
-                program.runs_file(proc, row) && program.is_meant(proc, row),
-            ));
+            let running = proc.metadata(format!("{}/exe", row.pid));
+            return Ok(Some(running.is_ok_and(|running| {
+                (running.dev(), running.ino()) == (program.dev(), program.ino())
+            })));
         }
         let equal = |a: &[u8], b: &[u8]| {
             if icase {
@@ -241,7 +241,7 @@ pub fn run(
             })?)
         } else if name.contains(&b'/') {
             match fs::metadata(arg) {
-                Ok(file) => Target::File(Program::new(Path::new(arg), file)),
+                Ok(file) => Target::File(file),
                 Err(e) => {
                     let name = arg.to_string_lossy();
                     bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));
@@ -326,12 +326,6 @@ pub fn run(
         let name = whole_name(proc, &row);
         if !still_selected(proc, row.pid, &row) {
             continue;
-        }
-        // It can have started another command of the same file since, under the same name.
-        if let Some(target @ Target::File(..)) = matched.map(|i| &targets[i]) {
-            if target.accepts(proc, &row, icase)? != Some(true) {
-                continue;
-            }
         }
         if by_group {
             groups.insert(-target, true);

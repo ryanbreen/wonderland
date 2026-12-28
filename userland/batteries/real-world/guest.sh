@@ -25,7 +25,7 @@ if [ "$mode" = trace ]; then
     if [ -d /work/.from ]; then mv /work/.from /box/from; mode=timed; fi
 fi
 for name; do
-    if [ "$side" = wonderland ]; then program=$lib/bu; else program=$(type -P -- "$name") || continue; fi
+    if [ "$side" = wonderland ]; then program=$lib/programs/$name; else program=$(type -P -- "$name") || continue; fi
     ln -s "$program" "/box/target/$name"
     if [ "$mode" = plain ]; then ln -s "/box/target/$name" "/box/first/$name"; else ln -s $lib/timed "/box/first/$name"; fi
 done

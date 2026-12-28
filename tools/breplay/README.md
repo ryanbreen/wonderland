@@ -1,8 +1,8 @@
 # Replay a userland suite on a host
 
-`breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]` runs the cases in
+`breplay [--nice VALUE] [--installed] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]` runs the cases in
 `SUITE/manifest.json` as the invoking account.
-`breplay [--nice VALUE] [--package NAME] --all BINARIES SUITES NEW_WORK_ROOT` does that for
+`breplay [--nice VALUE] --all BINARIES SUITES NEW_WORK_ROOT` does that for
 [every suite](#every-suite). Use an unprivileged account
 except for chroot on Linux and FreeBSD as described below. It requires
 a trusted, prebuilt command for the host and a trusted suite. It does no
@@ -18,27 +18,14 @@ that system's own accounts and processes, so it is in the Breenix repository,
 under `userspace/commands/btest`. Only edges gated to Breenix targets reach a
 Breenix package.
 
-`bu` is a tool of the tests: one program with the code of every command, which runs the one
-that a link to it is named after. For such a link, pass `--package bu` to verify the Cargo
-artifact behind it. Keep the suite manifest unchanged. Its program selects
-the helpers, shell access, and host variants. The runner hard-links the
-verified executable under the required helper names in its private PATH.
-For example, after building the release binary and checking its native
-dependency tree, run
-
-```sh
-userland/target/release/bu --install ./links
-tools/breplay/target/release/breplay --package bu ./links/find userland/find/suite ./find-work
-```
-
 `--nice VALUE` raises the runner to that nice value, counted from 0. nice(1) adds to the
 caller's own value instead. A runner that already has a higher value keeps it.
 
 From the repository root, with a compatible build of clear:
 
 ```sh
-cargo build -j 8 --locked --release --manifest-path tools/breplay/Cargo.toml
-cargo build -j 8 --locked --release --manifest-path userland/Cargo.toml -p clear
+cargo build --locked --release --manifest-path tools/breplay/Cargo.toml
+cargo build --locked --release --manifest-path userland/Cargo.toml -p clear
 tools/breplay/target/release/breplay userland/target/release/clear userland/clear/suite ./clear-work
 ```
 
@@ -61,12 +48,16 @@ prints a line for each suite, then the totals, the reasons of the unsupported ca
 the programs that BINARIES lacks. Each failed case follows with its difference, and each
 suite that could not run with what breplay said. If breplay cannot look for a suite or a
 program, such as in a directory it may not search, it runs nothing and exits 2. For all the
-commands, install `bu`'s links and replay those:
+commands, install them in a new folder and replay that. The suites run the very files in it, and
+the guard above does not look at them. `--installed` says the same of one program of such a folder.
 
 ```sh
-userland/target/release/bu --install "$PWD/userland/target/links" --symlink --privileged --object-tools
-tools/breplay/target/release/breplay --package bu --all userland/target/links userland userland/target/work
+sh scripts/install.sh --privileged --object-tools userland/target/programs
+tools/breplay/target/release/breplay --all userland/target/programs userland userland/target/work
 ```
+
+Then `python3 tools/breplay/versions.py userland/target/programs` compares what each program says
+to `--version` with its `Cargo.toml`.
 
 Exit 0 means that some suite ran and that nothing failed. Unsupported cases do not change
 it, unlike in a run of one suite: read their count. On Linux, the five suites that
@@ -441,4 +432,4 @@ On both hosts, a child stopped with SIGSTOP reported a stop with waitpid
 option 2 (WUNTRACED) and exited normally after SIGCONT.
 
 Run the dedicated integration probe with
-`cargo test -j 8 --locked --manifest-path tools/breplay/Cargo.toml --test replay -- --test-threads 8`.
+`cargo test --locked --manifest-path tools/breplay/Cargo.toml --test replay -- --test-threads 8`.

@@ -453,7 +453,7 @@ pub fn command(
         // run from the private executable volume, outside the writable case.
         let supervisor = dir.with_file_name(".pty-job");
         if !supervisor.try_exists()? {
-            crate::stage("breplay", Path::new(cmd.get_program()), &supervisor)
+            crate::stage("breplay", Path::new(cmd.get_program()), &supervisor, true)
                 .map_err(|e| io::Error::other(e.to_string()))?;
         }
         let mut staged = Command::new(supervisor);

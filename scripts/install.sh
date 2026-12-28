@@ -33,12 +33,12 @@ dir=$(cd "$dir" && pwd)
 [ -z "$(ls -A "$dir")" ] || fail "$dir is not empty, and nothing in it is replaced: give a new folder"
 cd "$(dirname "$0")/.."
 
-# The list of the commands, and the two lists in bu, a tool of the tests, that say what to leave out.
 names=$(grep -v -e '^#' -e / userland/core.tsv)
-listed() { sed -n "/^const $1:/,/^];/p" userland/crates/bu/src/bin/bu.rs | grep -o '"[^"]*"' | tr -d '"'; }
+tab=$(printf '\t')
+listed() { grep "^$1$tab" userland/names.tsv | cut -f 2-; }
 left=
-[ -n "$privileged" ] || left=$(listed PRIVILEGED)
-[ -n "$tools" ] || left="$left $(listed OBJECT_TOOLS)"
+[ -n "$privileged" ] || left=$(listed privileged)
+[ -n "$tools" ] || left="$left $(listed object-tool)"
 for name in $left; do names=$(echo "$names" | grep -vxF -e "$name"); done
 
 set -- --manifest-path userland/Cargo.toml --release --locked
@@ -56,21 +56,8 @@ case $target in *-linux-musl)
 esac
 cargo build "$@" $(printf ' -p %s' $names)
 
-for name in $names; do
-    cp "userland/target/${target:+$target/}release/$name" "$dir/"
-    case $name in
-        bash) more=rbash ;;
-        bracket) more='[' ;;
-        cxxfilt) more=c++filt ;;
-        dos2unix) more=mac2unix ;;
-        unix2dos) more=unix2mac ;;
-        fsck-* | mkfs-*) more=${name%%-*}.${name#*-} ;;
-        mklost-found) more=mklost+found ;;
-        setarch) more='i386 linux32 linux64 uname26 x86_64' ;;
-        teapot) more=${originals:+nginx} ;;
-        waxseal) more=${originals:+certbot} ;;
-        *) more= ;;
-    esac
-    for link in $more; do ln -s "$name" "$dir/$link"; done
+(cd "userland/target/${target:+$target/}release" && cp $names "$dir/")
+{ listed link; [ -z "$originals" ] || listed original; } | while read -r link name; do
+    ln -s "$name" "$dir/$link"
 done
 [ -z "$left" ] || echo "Left out:" $left

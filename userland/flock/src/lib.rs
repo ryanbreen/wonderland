@@ -164,13 +164,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<i32> {
         c.arg("-c").arg(words[1]);
         c
     } else {
-        let mut child = command("flock", words);
-        // A symlink install resolves /proc/self/exe to bu, losing the applet name.
-        if child.get_program() == "/proc/self/exe" {
-            use std::os::unix::process::CommandExt;
-            child.arg0("flock");
-        }
-        child
+        command("flock", words)
     };
     launch::inherit(fd, close)?;
     if replace {
