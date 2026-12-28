@@ -39,6 +39,11 @@ pub struct Command {
     /// Whether the file of the program is gone, or has been replaced.
     pub deleted: bool,
 }
+/// Whether an argument begins with this program, and not with another whose name goes on.
+fn program_is(argument: &[u8], exe: &[u8]) -> bool {
+    let rest = argument.strip_prefix(exe);
+    rest.is_some_and(|rest| rest.first().is_none_or(|b| matches!(b, b' ' | b':')))
+}
 impl Command {
     fn new(raw: &[u8], comm: &str, link: Option<String>) -> Self {
         let deleted = link.as_ref().is_some_and(|l| l.ends_with(" (deleted)"));
@@ -69,7 +74,7 @@ impl Command {
         // The name ends with its argument. Many programs write a title in place of their
         // arguments: a name, and a colon or a space after it.
         let program = match &exe {
-            Some(exe) if first.starts_with(exe.as_bytes()) => exe.len(),
+            Some(exe) if program_is(first, exe.as_bytes()) => exe.len(),
             _ => first
                 .iter()
                 .enumerate()
@@ -347,16 +352,16 @@ impl Table {
             .get_mut(&pid)
             .filter(|t| t.tgid == tgid && t.number(22) == start && t.gone.is_none());
         let kernel = numbers[9 - FIRST] & KERNEL_THREAD != 0;
+        let share = |ran: i64| match how.ticks > 0. {
+            true => (ran.max(0) as f64 * 100. / how.ticks).min(how.limit.into()) as f32,
+            false => f32::NAN,
+        };
         let task = match known {
             Some(task) => {
                 let before = task.ticks();
                 task.numbers = numbers;
                 let ran = task.ticks().wrapping_sub(before) as i64;
-                task.cpu = if how.ticks > 0. {
-                    (ran.max(0) as f64 * 100. / how.ticks).min(how.limit.into()) as f32
-                } else {
-                    f32::NAN
-                };
+                task.cpu = share(ran);
                 if task.comm != comm || how.names {
                     task.comm = comm;
                     task.command = command(proc, place, &task.comm, kernel);
@@ -369,7 +374,7 @@ impl Table {
                     Some(process) if pid != tgid => process.command.clone(),
                     _ => command(proc, place, &comm, kernel),
                 };
-                let new = Task {
+                let mut new = Task {
                     pid,
                     tgid,
                     kernel,
@@ -380,7 +385,7 @@ impl Table {
                     numbers,
                     size: 0,
                     resident: 0,
-                    cpu: if self.scan == 1 { f32::NAN } else { 0. },
+                    cpu: f32::NAN,
                     command,
                     extra: Extra::default(),
                     seen: 0,
@@ -393,6 +398,10 @@ impl Table {
                     gone: None,
                     tagged: false,
                 };
+                // A process that began since the last look used all its time since then.
+                if self.scan > 1 {
+                    new.cpu = share(new.ticks() as i64);
+                }
                 self.tasks.insert(pid, new);
                 self.tasks.get_mut(&pid)?
             }

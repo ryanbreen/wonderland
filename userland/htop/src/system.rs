@@ -46,12 +46,14 @@ pub struct Arc {
     pub compressed: Option<(u64, u64)>,
 }
 
-/// Bytes read and written in a second, and the share of the time that the busiest was busy.
+/// Bytes read and written in a second, and how many percent of it each of the disks was busy,
+/// added up.
 #[derive(Clone, Copy, Debug)]
 pub struct Disks {
     pub read: f64,
     pub written: f64,
     pub busy: f64,
+    pub count: usize,
 }
 /// Bytes and packets, received and sent in a second.
 pub type Network = [f64; 4];
@@ -396,6 +398,7 @@ impl System {
         let mut totals = [0; 3];
         let text = String::from_utf8_lossy(&raw);
         let mut whole = "";
+        let mut count = 0;
         for line in text.lines() {
             // proc_diskstats(5): numbers, name, and the counters, sectors being 512 bytes.
             let words: Vec<&str> = line.split_whitespace().collect();
@@ -413,6 +416,7 @@ impl System {
                 continue;
             }
             whole = name;
+            count += 1;
             for (total, n) in totals.iter_mut().zip([5, 9, 12]) {
                 *total += words
                     .get(n)
@@ -429,7 +433,8 @@ impl System {
                 read: d(0) * 512.,
                 written: d(1) * 512.,
                 // Milliseconds in a second.
-                busy: (d(2) / 10.).min(100.),
+                busy: d(2) / 10.,
+                count,
             });
         }
         self.disk_totals = Some((totals, now));

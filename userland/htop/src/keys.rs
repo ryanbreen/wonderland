@@ -141,6 +141,10 @@ impl App {
             self.type_key(&key);
             return Ok(());
         }
+        // What was looked for is followed until the next key.
+        if marked {
+            self.following = None;
+        }
         if let Key::Byte(digit @ b'0'..=b'9') = key {
             self.jump(u32::from(digit - b'0'));
             return Ok(());
@@ -168,10 +172,15 @@ impl App {
         let rows = self.list_rect(0).rows.saturating_sub(1);
         if matches!(key, Key::Byte(b'$' | 0x05)) {
             self.place.left = self.line_end();
+            self.mark(marked);
             return Ok(());
         }
+        let left = self.place.left;
         if self.place.key(&key, self.rows.len(), rows) {
-            self.following = None;
+            // To the side, the bar stays on its process.
+            let same = self.place.left != left || matches!(key, Key::Left);
+            self.following = self.following.filter(|_| same);
+            self.mark(marked && same);
             return Ok(());
         }
         let Some(key) = command(&key) else {
@@ -190,12 +199,21 @@ impl App {
                 self.finder.start(Typing::Search);
                 self.finder.found = marked;
             }
-            b'\\' => self.finder.start(Typing::Filter),
+            b'\\' => {
+                self.finder.start(Typing::Filter);
+                self.finder.found = marked;
+            }
             b't' => {
                 let screen = self.settings.screen_mut();
                 screen.tree ^= true;
                 self.selection.turned.clear();
+                // The one that was looked for stays in view.
+                let follow = self.following;
+                if marked {
+                    self.following = self.selected().map(|t| t.pid);
+                }
                 self.arrange();
+                self.following = follow;
             }
             b'>' => return self.sort_menu(),
             b'N' => self.sort_by(fields::PID),
@@ -210,6 +228,7 @@ impl App {
             b'*' => self.turn_all(),
             b' ' => {
                 self.tag(self.place.selected);
+                self.following = None;
                 let last = self.rows.len().saturating_sub(1);
                 self.place.selected = (self.place.selected + 1).min(last);
             }
@@ -268,15 +287,33 @@ impl App {
                     task.is_some_and(|t| list::matches(&t.command.text, filter))
                 };
                 let first = self.rows.iter().find(has).map(|r| r.pid);
+                let place = self.selected().map(|t| t.pid);
+                let above = self.place.selected.saturating_sub(self.place.top);
                 let typing = self.finder.typing.is_some();
                 self.finder.found = typing;
                 self.arrange();
-                let row = self.rows.iter().position(|r| Some(r.pid) == first);
-                if let Some(row) = row.filter(|_| typing) {
+                // Without a filter again, it stays on its process, at the same height.
+                let place = if typing { first } else { place };
+                let row = self.rows.iter().position(|r| Some(r.pid) == place);
+                if let Some(row) = row {
                     self.place.selected = row;
+                    self.place.top = row.saturating_sub(above);
                 }
+                self.marked = !typing && place.is_some();
             }
             Change::Done => self.marked = self.finder.found,
+        }
+        // What was found is followed also while text is typed.
+        if self.marked || self.finder.found {
+            self.following = self.selected().map(|t| t.pid);
+        }
+    }
+
+    /// Follow the process under the bar until the next key.
+    fn mark(&mut self, on: bool) {
+        self.marked = on;
+        if on {
+            self.following = self.selected().map(|t| t.pid);
         }
     }
 
@@ -288,6 +325,7 @@ impl App {
         self.number = self.number * 10 + digit;
         if let Some(row) = self.rows.iter().position(|r| r.pid == self.number) {
             self.place.selected = row;
+            self.following = None;
         }
     }
 

@@ -354,7 +354,11 @@ impl App {
         self.rows = rows;
         if let Some(pid) = self.following {
             match self.rows.iter().position(|r| r.pid == pid) {
-                Some(n) => self.place.selected = n,
+                // It stays at the same height on the screen.
+                Some(n) => {
+                    let above = self.place.selected.saturating_sub(self.place.top);
+                    (self.place.selected, self.place.top) = (n, n.saturating_sub(above));
+                }
                 None => self.following = None,
             }
         }

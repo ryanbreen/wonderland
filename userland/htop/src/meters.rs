@@ -379,7 +379,15 @@ impl Header<'_> {
                 looks.extend(std::iter::repeat_n((sign, *style), room));
             }
         }
-        let text: Vec<char> = reading.text.chars().take(inner).collect();
+        // Of a text that is too long, the words at its end are left out.
+        let mut text: Vec<char> = reading.text.chars().collect();
+        if text.len() > inner {
+            let word = text[..=inner].iter().rposition(|&c| c == ' ');
+            text.truncate(word.unwrap_or(inner));
+            while text.last() == Some(&' ') {
+                text.pop();
+            }
+        }
         let first = inner - text.len();
         for n in 0..inner {
             let (mut ch, style) = match looks.get(n) {
@@ -885,7 +893,11 @@ impl Header<'_> {
         let busy = format!("{:.1}%", disks.busy);
         Reading {
             caption,
-            parts: vec![(disks.busy, self.style(El::AverageOne))],
+            // The text is the sum of all disks, and the bar their mean.
+            parts: vec![(
+                disks.busy / disks.count.max(1) as f64,
+                self.style(El::AverageOne),
+            )],
             total: 100.,
             text: format!("r:{read} w:{written} {busy}"),
             line: self.line(&[
@@ -918,7 +930,7 @@ impl Header<'_> {
                 (sent, self.style(El::Buffers)),
             ],
             total: (received + sent).max(1.),
-            text: format!("rx:{rx}|tx:{tx}|{packets}pkts/s"),
+            text: format!("rx:{rx} tx:{tx} {packets}pkts/s"),
             line: self.line(&[
                 (El::Caption, "Network: rx: "),
                 (El::CpuUser, &rx),

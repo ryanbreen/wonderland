@@ -115,7 +115,6 @@ impl<F: Fn(u32, bool) -> bool> Tree<F> {
             let closed = (self.closed)(pid, place.is_none());
             let mark = if closed { "+" } else { line };
             let (guide, next) = match place {
-                None if closed => ("+  ".to_string(), String::new()),
                 None => (String::new(), String::new()),
                 Some(true) => (format!("{before}{last}{mark} "), format!("{before}   ")),
                 Some(false) => (
