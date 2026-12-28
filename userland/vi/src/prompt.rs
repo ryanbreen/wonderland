@@ -222,6 +222,8 @@ impl Prompt {
         let count = history.len();
         let (at, typed) = match self.recalled.take() {
             Some((at, typed)) => (at, typed),
+            // Nothing is later than the line that is typed.
+            None if !earlier => return,
             None => (count, self.line.clone()),
         };
         let fits = |at: &usize| !alike || history[*at].starts_with(&typed);
@@ -432,6 +434,12 @@ impl Visual {
             };
         }
         self.prompt.forget(self.editor.num("history"));
+        let key = match key {
+            Key::Modified(base, _) if matches!(*base, Key::Home | Key::End) => *base,
+            Key::Modified(base, _) if matches!(*base, Key::Up | Key::PageUp) => Key::PageUp,
+            Key::Modified(base, _) if matches!(*base, Key::Down | Key::PageDown) => Key::PageDown,
+            key => key,
+        };
         let shift_tab = Key::Modified(Box::new(Key::Byte(b'\t')), 1);
         let completes = kind == b':' && self.completes(&key);
         if let Some(row) = self.prompt.choice.as_ref().map(|choice| choice.row) {

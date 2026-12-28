@@ -1120,7 +1120,7 @@ impl Visual {
             return Ok(true);
         }
         let (op, lines) = match keys {
-            (0, b'd' | b'x' | 8) => (b'd', false),
+            (0, b'd' | b'x') => (b'd', false),
             (b'z', b'y' | b'p' | b'P') => (k, false),
             (0, b'X' | b'D') => (b'd', true),
             (0, b'y') => (b'y', false),

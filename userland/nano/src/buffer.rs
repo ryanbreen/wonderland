@@ -285,12 +285,14 @@ impl Buffer {
             if o.no_read {
                 b.greeting = Some(vec![]);
             } else {
+                files::is_device(&path)?;
                 match fs::File::open(&path) {
                     Ok(mut f) => {
                         let meta = f.metadata()?;
                         if meta.is_dir() {
                             return Err(files::directory(&path));
                         }
+                        b.greeting = files::read_only(&path, &meta).filter(|_| !o.view);
                         b.disk = Some(meta);
                         f.read_to_end(&mut b.data)?;
                     }
@@ -300,7 +302,12 @@ impl Buffer {
                             Err(e) => files::read_failure(&e),
                         });
                     }
-                    Err(e) => return Err(files::reading(&path, &e)),
+                    Err(e) => {
+                        if e.kind() == io::ErrorKind::NotADirectory {
+                            files::has_directory(&path)?
+                        }
+                        return Err(files::reading(&path, &e));
+                    }
                 }
             }
             b.path = path;
@@ -360,31 +367,63 @@ impl Buffer {
         }
         bytes
     }
-    pub fn recover(&self, o: &Config) -> io::Result<()> {
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut base = self.path.as_os_str().to_owned();
-        if base.is_empty() {
-            base.push("nano")
+    /// Keep the text in a new file beside the buffer's own, or in `temporary` when that is
+    /// refused, and say where. A restricted editor writes no file that the user did not open.
+    pub fn recover(&self, o: &Config, temporary: &Path) -> Vec<u8> {
+        if o.restricted {
+            return vec![];
         }
-        base.push(".save");
-        for i in 0..1000 {
-            let mut path = base.clone();
-            if i > 0 {
-                path.push(format!(".{i}"))
+        let mut path = self.path.clone().into_os_string();
+        if path.is_empty() {
+            path.push(format!("nano.{}", std::process::id()))
+        }
+        path.push(".save");
+        let path = PathBuf::from(path);
+        let elsewhere = temporary.join(path.file_name().unwrap_or_default());
+        let mut said = vec![];
+        for path in [path, elsewhere] {
+            match self.keep(&path, o) {
+                Ok(name) => {
+                    let name = view::visible(name.as_bytes());
+                    said.extend([b"\nBuffer written to ", &name[..], b"\n"].concat());
+                    break;
+                }
+                Err(e) => {
+                    let line = view::visible(&editor::save_failure(&path, &e));
+                    said.extend([b"\n", &line[..], b"\n"].concat())
+                }
             }
-            match fs::File::options()
+        }
+        said
+    }
+    /// Write the text to a new file with this name, or with a number after it. It stays shut to
+    /// all others, because the name can lead to a directory that is open to them.
+    fn keep(&self, path: &Path, o: &Config) -> io::Result<OsString> {
+        use std::os::unix::fs::OpenOptionsExt;
+        for i in 0..1000 {
+            let mut name = path.as_os_str().to_owned();
+            if i > 0 {
+                name.push(format!(".{i}"))
+            }
+            let mut file = match fs::File::options()
                 .write(true)
                 .create_new(true)
                 .mode(0o600)
-                .open(path)
+                .open(&name)
             {
-                Ok(mut file) => {
-                    file.write_all(&self.encoded(&self.data, o))?;
-                    return file.sync_all();
-                }
+                Ok(file) => file,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
+            };
+            let written = file
+                .write_all(&self.encoded(&self.data, o))
+                .and_then(|()| file.sync_all());
+            if let Err(e) = written {
+                // A part of the text would pass for all of it.
+                let _ = fs::remove_file(name);
+                return Err(e);
             }
+            return Ok(name);
         }
         Err(io::ErrorKind::AlreadyExists.into())
     }
@@ -483,6 +522,12 @@ impl Buffer {
         self.saved = Some(self.undo.len());
         Ok(method)
     }
+    /// Drop a mark that was set by moving with Shift.
+    pub fn unshift(&mut self) {
+        if std::mem::take(&mut self.soft) {
+            self.mark = None
+        }
+    }
     /// Keep the mark and the anchors on their characters.
     fn shift(&mut self, range: &Range<usize>, added: usize) {
         let moved = |at: usize| {
@@ -567,7 +612,8 @@ impl Buffer {
         }
     }
     pub fn insert(&mut self, text: &[u8]) {
-        self.change(self.pos..self.pos, text, Kind::Paste, false)
+        self.change(self.pos..self.pos, text, Kind::Paste, false);
+        self.aim = Aim::Reveal
     }
     /// Undo or redo one step; what it was.
     pub fn undo(&mut self, redo: bool) -> Option<Kind> {
@@ -580,7 +626,11 @@ impl Buffer {
         let range = c.start..c.start + old.len();
         self.data.splice(range.clone(), new.iter().copied());
         self.shift(&range, new.len());
-        self.pos = if redo { c.then } else { c.cursor };
+        self.pos = match (redo, c.kind) {
+            (true, Kind::Replacement) => c.start,
+            (true, _) => c.then,
+            (false, _) => c.cursor,
+        };
         self.mark = None;
         let kind = c.kind;
         if redo { &mut self.undo } else { &mut self.redo }.push(c);

@@ -126,6 +126,8 @@ impl Display {
     pub fn new(opt: &Options) -> io::Result<Self> {
         let mut attrs = bu_sys::terminal_attributes(io::stdout().as_fd())?;
         let tty = Terminal::open_in(InputMode::Prompt)?;
+        // ^\ does nothing here, and still ends a command that less runs.
+        sigaction(SIGQUIT, Some(&Sigaction::counted()), None)?;
         attrs.c_lflag &= !(screen::ICANON | screen::ECHO | screen::ECHONL);
         attrs.c_cc[screen::VMIN] = 1;
         attrs.c_cc[screen::VTIME] = 0;
@@ -227,7 +229,7 @@ impl Display {
     /// Take an interrupt that was not for less. Any other signal still is.
     pub fn interrupted(&self) -> io::Result<bool> {
         let signal = self.tty.take_signal();
-        let interrupted = matches!(signal, Some(SIGINT | SIGQUIT));
+        let interrupted = signal == Some(SIGINT);
         if let Some(signal) = signal.filter(|_| !interrupted) {
             bu_sys::process::kill(std::process::id() as i32, signal)?
         }
