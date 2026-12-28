@@ -86,11 +86,12 @@ impl Wanted {
         set(Opt::HighlightDelay, self.highlight.flatten());
         set(Opt::ColorScheme, self.no_color.then_some(1));
         set(Opt::EnableMouse, self.no_mouse.then_some(0));
-        if self.tree {
-            settings.screen_mut().tree = true;
-        }
+        let screen = settings.screen_mut();
+        screen.tree |= self.tree;
         if let Some(column) = self.sort {
-            settings.screen_mut().sort_by(column);
+            // An order asked for is that of the list, unless the tree is asked for too.
+            screen.tree = self.tree;
+            screen.sort_by(column);
         }
         settings.changed = changed;
     }

@@ -146,7 +146,7 @@ pub const FIELDS: [Field; 71] = [
     field(ELAPSED, "ELAPSED", "ELAPSED  ", false, "How long it has been there"),
     field(SCHEDULERPOLICY, "SCHEDULERPOLICY", "SCHED ", false, "How the kernel schedules it"),
     field(CTID, "CTID", " CTID    ", false, "OpenVZ container"),
-    field(VPID, "VPID", "#VPID ", false, "Process ID inside its OpenVZ container"),
+    field(VPID, "VPID", "#VPID ", false, "Process ID inside its container"),
     field(VXID, "VXID", " VXID ", false, "VServer context"),
     field(RCHAR, "RCHAR", "RCHAR ", true, "Bytes it asked to read"),
     field(WCHAR, "WCHAR", "WCHAR ", true, "Bytes it asked to write"),
@@ -488,10 +488,7 @@ impl View<'_> {
             EXE => match task.command.exe.as_deref().filter(|_| !task.is_thread()) {
                 None => padded(line, "N/A", 15, c.zero),
                 Some(exe) => {
-                    let el = match task.command.deleted {
-                        true if self.settings.on(Opt::HighlightDeletedExe) => El::Large,
-                        _ => El::BaseName,
-                    };
+                    let el = self.replaced(task).unwrap_or(El::BaseName);
                     let name = exe.rsplit('/').next().unwrap_or(exe);
                     padded(line, name, 15, self.part(el));
                 }
@@ -500,8 +497,8 @@ impl View<'_> {
                 None => padded(line, "N/A", 25, c.zero),
                 Some(cwd) => padded(line, cwd, 25, c.plain),
             },
-            GPU_TIME => line.push("     0ns ", c.zero),
-            GPU_PERCENT => number::percent(line, Some(0.), 5, c),
+            GPU_TIME => number::nanoseconds(line, extra.graphics.as_ref().map(|g| g.time), c),
+            GPU_PERCENT => number::percent(line, extra.graphics.as_ref().map(|g| g.share), 5, c),
             ISCONTAINER => match extra.in_container {
                 None => line.push("N/A  ", c.zero),
                 Some(true) => line.push("YES  ", c.plain),
@@ -561,6 +558,17 @@ impl View<'_> {
         }
     }
 
+    /// The mark of a process whose program or one of whose libraries has been replaced.
+    fn replaced(&self, task: &Task) -> Option<El> {
+        if !self.settings.on(Opt::HighlightDeletedExe) || task.is_thread() {
+            None
+        } else if task.command.deleted {
+            Some(El::Large)
+        } else {
+            (task.outdated == Some(true)).then_some(El::Outdated)
+        }
+    }
+
     /// The command line, with the program and the short name that the kernel keeps where the
     /// settings ask for them.
     fn command(&self, line: &mut Line, task: &Task) {
@@ -576,8 +584,7 @@ impl View<'_> {
             (_, true) => Some(self.part(El::ThreadBase)),
             (_, false) => (!task.kernel).then(|| self.part(El::BaseName)),
         };
-        let deleted = command.deleted && on(Opt::HighlightDeletedExe) && !task.is_thread();
-        let deleted = deleted.then(|| self.part(El::Large));
+        let deleted = self.replaced(task).map(|el| self.part(el));
         let separator = self.part(El::Separator);
         let bar = if self.ascii { "|" } else { "\u{2502}" };
         let paths = on(Opt::ShowProgramPath);
@@ -703,6 +710,11 @@ impl View<'_> {
             M_PSSWP => by(|e| e.shares.map(|s| s[2])),
             CTXT => by(|e| e.switches.map(|s| s.1)),
             OOM => by(|e| e.oom),
+            GPU_TIME => by(|e| e.graphics.as_ref().map(|g| g.time)),
+            GPU_PERCENT => {
+                let share = |t: &Task| t.extra.graphics.as_ref().map_or(-1., |g| g.share);
+                share(a).total_cmp(&share(b))
+            }
             VPID => by(|e| e.vpid.map(u64::from)),
             ISCONTAINER => by(|e| e.in_container.map(u64::from)),
             ST_UID => a.uid.cmp(&b.uid),

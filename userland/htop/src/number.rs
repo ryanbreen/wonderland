@@ -171,6 +171,53 @@ pub fn time(line: &mut Line, hundredths: u64, c: &Colors) {
     }
 }
 
+/// Nanoseconds in eight columns and a space, as exactly as they fit.
+pub fn nanoseconds(line: &mut Line, value: Option<u64>, c: &Colors) {
+    let Some(ns) = value else {
+        return line.push(&format!("{:>8} ", "N/A"), c.zero);
+    };
+    let (seconds, minutes) = (ns / 1_000_000_000, ns / 60_000_000_000);
+    let part = |digits: u32| ns % 1_000_000_000 / 10u64.pow(9 - digits);
+    let text = match (seconds, minutes) {
+        _ if ns < 1_000_000 => format!("{ns}ns"),
+        (0, _) => format!(".{:06}s", part(6)),
+        (..10, _) => format!("{seconds}.{:05}s", part(5)),
+        (..60, _) => format!("{seconds}.{:04}s", part(4)),
+        (_, ..10) => format!("{minutes}:{:02}.{:03}", seconds % 60, part(3)),
+        (_, ..60) => format!("{minutes}:{:02}.{:02}", seconds % 60, part(2)),
+        _ => return time(line, ns / 10_000_000, c),
+    };
+    line.push(
+        &format!("{text:>8} "),
+        if ns == 0 { c.zero } else { c.plain },
+    );
+}
+
+/// Nanoseconds in three digits and the largest unit that has some.
+pub fn short(ns: u64) -> String {
+    const UNITS: [(u64, &str); 7] = [
+        (1, "ns"),
+        (1_000, "us"),
+        (1_000_000, "ms"),
+        (1_000_000_000, "s"),
+        (600_000_000_000, "m"),
+        (36_000_000_000_000, "h"),
+        (864_000_000_000_000, "d"),
+    ];
+    let (from, unit) = *UNITS.iter().rfind(|u| ns >= u.0).unwrap_or(&UNITS[0]);
+    let one = match unit {
+        "m" => 60_000_000_000,
+        "h" => 3_600_000_000_000,
+        "d" => 86_400_000_000_000,
+        _ => from,
+    };
+    let text = match ns / one {
+        whole @ ..10 if one > 1 => format!("{whole}.{}{unit}", ns % one / (one / 10)),
+        whole => format!("{whole}{unit}"),
+    };
+    format!("{text:>width$}", width = 3 + unit.len())
+}
+
 /// Bytes in a second, in eleven columns and a space.
 pub fn rate(line: &mut Line, bytes: Option<f64>, c: &Colors) {
     let Some(mut value) = bytes else {
@@ -243,7 +290,30 @@ mod tests {
         line.text()
     }
 
-    // From captures of Debian's htop for the same values.
+    // From captures of Debian's htop for the same values, as those below.
+    #[test]
+    fn nanoseconds_are_as_exact_as_they_fit() {
+        const S: u64 = 1_000_000_000;
+        let c = colors();
+        for (ns, wide, narrow) in [
+            (0, "     0ns ", "  0ns"),
+            (999, "   999ns ", "999ns"),
+            (9999, "  9999ns ", "9.9us"),
+            (999_999, "999999ns ", "999us"),
+            (12_345_678, ".012345s ", " 12ms"),
+            (1_234_567_890, "1.23456s ", "1.2s"),
+            (12_345_678_901, "12.3456s ", " 12s"),
+            (61_234_567_890, "1:01.234 ", " 61s"),
+            (600 * S, "10:00.00 ", " 10m"),
+            (3_661_234_567_890, " 1h01:01 ", " 61m"),
+            (90_061 * S, "1d01h01m ", " 25h"),
+            (8_640_000 * S, " 100d00h ", "100d"),
+        ] {
+            assert_eq!(shown(|l| nanoseconds(l, Some(ns), &c)), wide);
+            assert_eq!(short(ns), narrow);
+        }
+    }
+
     #[test]
     fn sizes_keep_their_width() {
         let c = colors();

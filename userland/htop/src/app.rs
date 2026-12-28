@@ -323,12 +323,18 @@ impl App {
             linger: on(Opt::HighlightChanges)
                 .then(|| self.settings.get(Opt::HighlightDelay).into()),
             names: on(Opt::UpdateProcessNames),
+            libraries: on(Opt::HighlightDeletedExe),
         }
     }
     fn needs(&self) -> Needs {
         Needs::of(
             &self.settings.screen().columns,
             self.settings.on(Opt::HideInContainer),
+            self.settings
+                .header
+                .iter()
+                .flatten()
+                .any(|m| m.name == "GPU"),
         )
     }
     /// After the columns have changed, or what is hidden.
@@ -480,6 +486,8 @@ impl App {
             settings: &self.settings,
             theme: &self.theme,
             counts: self.table.counts,
+            engines: &self.table.engines,
+            span: self.table.span,
             zone: &self.zone,
             now: since.as_secs() as i64,
             host: &self.host,

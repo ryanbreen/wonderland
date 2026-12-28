@@ -17,7 +17,8 @@ processors, and `words` has UTF-8, bytes that are no UTF-8, and wide characters.
 | Cases | What they hold |
 | --- | --- |
 | `start`, `wide`, `names`, `numbers`, `processors`, `small`, `resize`, `words`, `bytes`, `no-color` | The first screen, cell by cell, in sizes from 20x5 to 160x40, in UTF-8 and the C locale |
-| `file-*`, `columns` | An htoprc that the reference wrote, one of an old version, one with other meters, and every column |
+| `upgraded` | Programs and libraries that were replaced while they run |
+| `file-*`, `columns`, `graphics` | An htoprc that the reference wrote, one of an old version, one with other meters, and columns that Main does not have |
 | `moves`, `sideways`, `digits`, `follow`, `tabs` | The keys that move the bar, and the tabs of screens |
 | `search`, `filter`, `tree`, `sort-*`, `tag`, `user-menu`, `threads`, `paths`, `pause`, `no-meters` | The keys that choose and arrange processes |
 | `kill-menu`, `environment`, `command`, `trace` | The signals, and the screens about one process |

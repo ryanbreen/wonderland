@@ -724,6 +724,70 @@
       ]
     },
     {
+      "id": "graphics",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "rc/graphics"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "upgraded",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "upgraded",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "moves",
       "argv": [
         "-d",
@@ -3611,6 +3675,40 @@
         "HTOP_ROOT": ".",
         "TERM": "linux",
         "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "option-sort-tree",
+      "argv": [
+        "-d",
+        "100",
+        "-s",
+        "PERCENT_MEM"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "rc/tree"
       },
       "steps": [
         {

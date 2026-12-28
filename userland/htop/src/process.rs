@@ -118,6 +118,53 @@ pub struct Extra {
     pub label: Option<String>,
     pub cwd: Option<String>,
     pub autogroup: Option<(i64, i64)>,
+    pub graphics: Option<Graphics>,
+}
+/// Time on graphics processors.
+#[derive(Clone, Default, Debug)]
+pub struct Graphics {
+    /// Nanoseconds in all, by engine, and percent of one engine since the last refresh.
+    pub time: u64,
+    engines: Vec<(String, u64)>,
+    pub share: f32,
+}
+impl Graphics {
+    /// drm-usage-stats of the kernel's documentation: a driver tells in fdinfo what each of
+    /// its clients used. Several files of a process can be of one client.
+    fn read(proc: &Proc, pid: u32) -> Option<Self> {
+        let mut seen = Vec::new();
+        let mut found = Self::default();
+        for file in proc.entries(format!("{pid}/fdinfo")).ok()? {
+            let name = format!("{pid}/fdinfo/{}", file.to_string_lossy());
+            let raw = proc.record(name).unwrap_or_default();
+            let text = String::from_utf8_lossy(&raw);
+            let value = |key| text.lines().find_map(|l| l.strip_prefix(key));
+            let Some(client) = value("drm-client-id:") else {
+                continue;
+            };
+            let client = [client, value("drm-pdev:").unwrap_or_default()].map(String::from);
+            if seen.contains(&client) {
+                continue;
+            }
+            seen.push(client);
+            let engines = text.lines().filter_map(|l| l.strip_prefix("drm-engine-"));
+            for (engine, time) in engines.filter_map(|l| l.split_once(':')) {
+                // How many there are of an engine is no time.
+                let Some(time) = time.trim().strip_suffix(" ns") else {
+                    continue;
+                };
+                add(&mut found.engines, engine, time.parse().unwrap_or(0));
+            }
+        }
+        found.time = found.engines.iter().map(|e| e.1).sum();
+        Some(found)
+    }
+}
+fn add(engines: &mut Vec<(String, u64)>, name: &str, time: u64) {
+    match engines.iter_mut().find(|e| e.0 == name) {
+        Some(engine) => engine.1 += time,
+        None => engines.push((name.into(), time)),
+    }
 }
 
 pub struct Task {
@@ -137,6 +184,8 @@ pub struct Task {
     /// Percent of one processor since the last refresh. NAN before there is one.
     pub cpu: f32,
     pub command: Rc<Command>,
+    /// Whether a library that it runs is gone, or has been replaced, once that was looked up.
+    pub outdated: Option<bool>,
     pub extra: Extra,
     /// The last scan that saw it, and the one that saw it first.
     seen: u32,
@@ -201,9 +250,12 @@ impl Needs {
     const LABEL: u16 = 256;
     const FOLDER: u16 = 512;
     const AUTOGROUP: u16 = 1024;
+    const GRAPHICS: u16 = 2048;
 
-    pub fn of(columns: &[u16], containers: bool) -> Self {
-        let start = if containers { Self::STATUS } else { 0 };
+    /// The need of these columns, of hiding containers, and of the meter for graphics.
+    pub fn of(columns: &[u16], containers: bool, graphics: bool) -> Self {
+        let start =
+            if containers { Self::STATUS } else { 0 } | if graphics { Self::GRAPHICS } else { 0 };
         Self(columns.iter().fold(start, |needs, &column| {
             needs
                 | match column {
@@ -219,6 +271,7 @@ impl Needs {
                     f::SECATTR => Self::LABEL,
                     f::CWD => Self::FOLDER,
                     f::AUTOGROUP_ID | f::AUTOGROUP_NICE => Self::AUTOGROUP,
+                    f::GPU_TIME | f::GPU_PERCENT => Self::GRAPHICS,
                     _ => 0,
                 }
         }))
@@ -244,6 +297,8 @@ pub struct Scan {
     pub linger: Option<f64>,
     /// Read the command lines again, for programs that write their state there.
     pub names: bool,
+    /// Look for programs whose libraries have been replaced.
+    pub libraries: bool,
 }
 
 #[derive(Default)]
@@ -254,6 +309,10 @@ pub struct Table {
     page: u64,
     /// Processes, threads of processes, kernel threads, and those that run.
     pub counts: [usize; 4],
+    /// What each engine for graphics worked for all processes since the last scan, in
+    /// nanoseconds, and that time in seconds.
+    pub engines: Vec<(String, u64)>,
+    pub span: f64,
 }
 
 impl Table {
@@ -265,6 +324,8 @@ impl Table {
         self.counts = [0; 4];
         let elapsed = how.now - self.last;
         self.last = how.now;
+        self.span = elapsed;
+        self.engines.iter_mut().for_each(|e| e.1 = 0);
         for pid in proc.pids().unwrap_or_default() {
             self.read_process(proc, pid, how, elapsed);
         }
@@ -366,6 +427,7 @@ impl Table {
                     task.comm = comm;
                     task.command = command(proc, place, &task.comm, kernel);
                     task.uid = u32::MAX;
+                    task.outdated = None;
                 }
                 task
             }
@@ -387,6 +449,7 @@ impl Table {
                     resident: 0,
                     cpu: f32::NAN,
                     command,
+                    outdated: None,
                     extra: Extra::default(),
                     seen: 0,
                     // Those of the first scan are not new.
@@ -410,22 +473,53 @@ impl Table {
             // It is another user's now, or runs another program.
             task.privileged = uid != 0 && !kernel && privileged(proc, pid);
         }
+        if pid == tgid && !kernel && how.libraries {
+            // An upgrade is no hurry, and the list of what a large program maps is long.
+            if task.outdated.is_none() || self.scan.wrapping_add(pid) % 16 == 0 {
+                task.outdated = Some(outdated(proc, pid));
+            }
+        } else {
+            task.outdated = None;
+        }
         (task.state, task.uid, task.seen) = (stat.state, uid, self.scan);
         let page = self.page;
         task.size = task.counter(23) / 1024;
         task.resident = task.number(24).max(0) as u64 * page;
         if pid == tgid {
             task.fill(proc, place, how.needs, Some(elapsed), page);
+            if how.needs.has(Needs::GRAPHICS) {
+                let mut now = Graphics::read(proc, pid);
+                let before = std::mem::take(&mut task.extra.graphics);
+                if let Some(now) = &mut now {
+                    let mut worked = 0;
+                    for (name, time) in &now.engines {
+                        let old = before.as_ref().map(|b| &b.engines);
+                        let old = old.map(|b| b.iter().find(|e| e.0 == *name).map_or(0, |e| e.1));
+                        let more = time.saturating_sub(old.unwrap_or(*time));
+                        worked += more;
+                        add(&mut self.engines, name, more);
+                    }
+                    now.share = (worked as f64 / 1e7 / elapsed) as f32;
+                }
+                task.extra.graphics = now;
+            }
             return usize::try_from(task.number(20)).ok();
         }
         // A thread shares the program and the memory of its process.
         let process = self.tasks.get(&tgid)?;
         let (command, privileged) = (process.command.clone(), process.privileged);
         let (size, resident, memory) = (process.size, process.resident, process.extra.memory);
+        // The files are those of the process, so its threads cannot be told apart.
+        let time = process.extra.graphics.as_ref().map(|g| g.time);
+        let graphics = time.map(|time| Graphics {
+            time,
+            ..Graphics::default()
+        });
         let task = self.tasks.get_mut(&pid)?;
         (task.command, task.privileged) = (command, privileged);
         (task.size, task.resident) = (size, resident);
         task.extra.memory = [0, memory[1], memory[2]];
+        task.extra.graphics = graphics;
         task.fill(proc, place, how.needs, Some(elapsed), page);
         None
     }
@@ -450,6 +544,26 @@ fn command(proc: &Proc, place: &str, comm: &str, kernel: bool) -> Rc<Command> {
     let raw = proc.text(format!("{place}/cmdline")).unwrap_or_default();
     let exe = proc.read_link(format!("{place}/exe")).ok();
     Command::new(&raw, comm, exe.map(|p| p.to_string_lossy().into_owned())).into()
+}
+
+/// Whether code of a file that is gone still runs in a process, other than what never had a
+/// name: proc_pid_maps(5).
+fn outdated(proc: &Proc, pid: u32) -> bool {
+    if proc.native() {
+        return false;
+    }
+    let raw = proc.read(format!("{pid}/maps")).unwrap_or_default();
+    raw.split(|&b| b == b'\n').any(|line| {
+        let Some(line) = line.strip_suffix(b" (deleted)") else {
+            return false;
+        };
+        let mut fields = line.split(|&b| b == b' ').filter(|f| !f.is_empty());
+        let code = fields.nth(1).and_then(|f| f.get(2)) == Some(&b'x');
+        let file = fields.nth(2).is_some_and(|inode| inode != b"0");
+        let path = fields.next().unwrap_or_default();
+        let nameless = [&b"/memfd:"[..], b"/dev/zero", b"/SYSV"];
+        code && file && path.starts_with(b"/") && !nameless.iter().any(|n| path.starts_with(n))
+    })
 }
 
 /// The user whose rights a process has, where its folder does not tell.

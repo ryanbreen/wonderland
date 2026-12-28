@@ -189,6 +189,9 @@ pub struct Header<'a> {
     pub theme: &'a Theme,
     /// Processes, threads, kernel threads, and those that run.
     pub counts: [usize; 4],
+    /// Of graphics processors: what each engine worked in nanoseconds, in this many seconds.
+    pub engines: &'a [(String, u64)],
+    pub span: f64,
     pub zone: &'a Zone,
     pub now: i64,
     pub host: &'a str,
@@ -941,6 +944,42 @@ impl Header<'_> {
         }
     }
 
+    /// The first engines have a color each.
+    fn graphics(&self) -> Reading {
+        const COLORS: [El; 4] = [
+            El::GraphicsOne,
+            El::GraphicsTwo,
+            El::GraphicsThree,
+            El::GraphicsFour,
+        ];
+        let share = |time: u64| time as f64 / 1e7 / self.span.max(1e-3);
+        let all: u64 = self.engines.iter().map(|e| e.1).sum();
+        let first = || self.engines.iter().take(COLORS.len());
+        let shown: u64 = first().map(|e| e.1).sum();
+        let mut parts: Vec<_> = first()
+            .zip(COLORS)
+            .map(|(e, el)| (share(e.1), self.style(el)))
+            .collect();
+        parts.push((share(all - shown), self.style(El::GraphicsRest)));
+        let mut line = Line::default();
+        let total = [("GPU", all)].into_iter();
+        for (n, (name, time)) in total.chain(first().map(|e| (&*e.0, e.1))).enumerate() {
+            let gap = if n > 0 { " " } else { "" };
+            line.push(&format!("{gap}{name}:"), self.style(El::Caption));
+            line.push(&format!("{:4.1}", share(time)), self.style(El::Value));
+            line.push("%(", self.style(El::Caption));
+            line.push(&crate::number::short(time), self.style(El::Value));
+            line.push(")", self.style(El::Caption));
+        }
+        Reading {
+            caption: "GPU".into(),
+            parts,
+            total: 100.,
+            text: format!("{:.1}%", share(all)),
+            line,
+        }
+    }
+
     fn units(&self, user: bool) -> Line {
         let units: &Units = &self.system.units[usize::from(user)];
         let count = |n: Option<u32>, el: El| match n {
@@ -995,21 +1034,7 @@ impl Header<'_> {
             _ if name.starts_with("Pressure") => return self.pressure(name),
             "CPU" => return self.cpu(0),
             _ if processor(name).is_some() => return self.cpu(processor(name).unwrap_or(0)),
-            "GPU" => {
-                return Reading {
-                    caption: "GPU".into(),
-                    text: "0.0%".into(),
-                    total: 100.,
-                    line: self.line(&[
-                        (El::Caption, "GPU: "),
-                        (El::Value, "0.0"),
-                        (El::Caption, "%(  "),
-                        (El::Value, "0ns"),
-                        (El::Caption, ")"),
-                    ]),
-                    ..Default::default()
-                }
-            }
+            "GPU" => return self.graphics(),
             "FileDescriptors" => {
                 let (open, most, full) = self.system.files.unwrap_or_default();
                 // The kernel has a number even where it sets no limit.

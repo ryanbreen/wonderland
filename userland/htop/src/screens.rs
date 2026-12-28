@@ -897,14 +897,18 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 const LOCKS: &str = "   FD TYPE       EXCLUSION  READ/WRITE DEVICE       NODE               START                 END  FILENAME";
 /// The locks of proc_pid_fdinfo(5): "lock: 1: FLOCK ADVISORY WRITE 359 00:13:11691 0 EOF".
 fn locks(proc: &Proc, pid: u32) -> Vec<String> {
+    const UNKNOWN: &str = "Could not determine file locks.";
     let Ok(files) = proc.fd(pid) else {
-        return vec!["Could not determine file locks.".into()];
+        return vec![UNKNOWN.into()];
     };
     let mut lines = Vec::new();
+    // macOS and FreeBSD do not tell, nor does a kernel without these records.
+    let mut told = files.is_empty() && !proc.native();
     for (fd, name) in files {
-        let info = proc
-            .record(format!("{pid}/fdinfo/{fd}"))
-            .unwrap_or_default();
+        let Ok(info) = proc.record(format!("{pid}/fdinfo/{fd}")) else {
+            continue;
+        };
+        told = !proc.native();
         let info = String::from_utf8_lossy(&info);
         for lock in info.lines().filter_map(|l| l.strip_prefix("lock:")) {
             let words: Vec<&str> = lock.split_whitespace().collect();
@@ -927,7 +931,9 @@ fn locks(proc: &Proc, pid: u32) -> Vec<String> {
             lines.push(line);
         }
     }
-    if lines.is_empty() {
+    if !told {
+        lines.push(UNKNOWN.into());
+    } else if lines.is_empty() {
         lines.push("No locks have been found for the selected process.".into());
     }
     lines
