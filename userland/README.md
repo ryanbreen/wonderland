@@ -6,8 +6,8 @@ This directory is the Cargo workspace of Wonderland's commands.
   `userland/ls` is `ls`. A few names differ from the command's: `bracket` is `[`, and
   `mkfs-ext2` is `mkfs.ext2`.
 - `crates/` holds the libraries that the commands share, all named `bu-*`. Only `bu-sys`
-  talks to the operating system, and only it has unsafe code. `crates/bu` is `bu`, one
-  program that holds every command in `core.tsv`.
+  talks to the operating system, and only it has unsafe code. `crates/bu` is `bu`, a
+  tool of the tests, which holds every command in `core.tsv`.
 - `COMMAND/suite/` holds a command's test cases and their expected output, and often a
   README about them. `man/pages/` holds the manual pages.
 - `batteries/` holds long shell scripts that use many commands together, and
