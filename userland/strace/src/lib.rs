@@ -34,30 +34,32 @@ fn warn(message: &str) {
 }
 
 /// Say why strace can't go on. A refusal without words has been explained already.
-fn refused(refusal: &Refusal) -> ExitCode {
+fn refused(refusal: &Refusal, name: &OsStr) -> ExitCode {
     let message = &refusal.message;
     if !message.is_empty() {
-        let hint = if refusal.hint { "\nTry 'strace -h' for more information." } else { "" };
-        let line = [NAME.as_bytes(), b": ", message.as_bytes(), hint.as_bytes(), b"\n"].concat();
+        let hint = [b"\nTry '", name.as_bytes(), b" -h' for more information."].concat();
+        let hint = if refusal.hint { &hint[..] } else { b"" };
+        let line = [NAME.as_bytes(), b": ", message.as_bytes(), hint, b"\n"].concat();
         // There is nowhere to say that this failed.
         let _ = std::io::Write::write_all(&mut std::io::stderr(), &line);
     }
     ExitCode::FAILURE
 }
 
-pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
+pub fn main(mut args: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    let args: Vec<OsString> = args.skip(1).collect();
+    let name = args.next().unwrap_or_else(|| NAME.into());
+    let args: Vec<OsString> = args.collect();
     let (request, operands) = match options::read(&args, warn) {
         Ok(read) => read,
-        Err(refusal) => return refused(&refusal),
+        Err(refusal) => return refused(&refusal, &name),
     };
     match request {
         Request::Help => Diagnostics(NAME).help(HELP, 0),
         Request::Version => Diagnostics(NAME).version(env!("CARGO_PKG_VERSION"), 0),
         Request::Trace(config) => match trace(&config, &operands) {
             Ok(status) => status,
-            Err(refusal) => refused(&refusal),
+            Err(refusal) => refused(&refusal, &name),
         },
     }
 }

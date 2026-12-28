@@ -160,6 +160,46 @@ pub fn transfer(text: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Replace the IDs of processes and users, and the times, in what strace shows. The number after `[pid` and that of
+/// -r have spaces before them that align it, which the field of a speed accepts.
+pub fn trace(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in text.split_inclusive(|b| *b == b'\n') {
+        let mut at = 0;
+        while at < line.len() {
+            let (before, rest) = line.split_at(at);
+            let blanks = rest.iter().take_while(|b| **b == b' ').count();
+            let digits = rest[blanks..].iter().take_while(|b| b.is_ascii_digit()).count();
+            let is_id = [&b": Process "[..], b"si_pid=", b"si_uid="].iter().any(|lead| before.ends_with(lead));
+            let since = before.is_empty() && blanks > 0 && follows(&rest[blanks + digits..], b".000000 ");
+            if before.is_empty() && follows(rest, b"0000000000.000000 ") {
+                out.extend(b"{time}");
+                at += 17;
+            } else if before.is_empty() && follows(rest, b"00:00:00 ") {
+                out.extend(b"{time}:{time}:{time}");
+                at += 8;
+            } else if digits > 0 && before.ends_with(b"[pid") {
+                out.extend(b"{rate}");
+                at += blanks + digits;
+            } else if digits > 0 && since {
+                // The field takes the space after the number too.
+                out.extend(b"{rate}");
+                at += blanks + digits + 8;
+            } else if digits > 0 && before.ends_with(b" <") && follows(&rest[digits..], b".000000>") {
+                out.extend(b"{time}");
+                at += digits + 7;
+            } else if digits > 0 && blanks == 0 && is_id {
+                out.extend(b"{time}");
+                at += digits;
+            } else {
+                out.push(line[at]);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
 /// Replace the time and the speed after each transfer of ftp.
 pub fn speeds(text: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -277,7 +317,7 @@ fn digits(text: &[u8]) -> Vec<std::ops::Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{log, replace, transfer};
+    use super::{log, replace, trace, transfer};
 
     #[test]
     fn transfers_lose_only_what_changes() {
@@ -309,6 +349,19 @@ mod tests {
         let raw = b"5 in 1 seconds (2 bytes/s)\n5 bytes sent in 0.01 seconds (2.5 kbytes/s)\n";
         let golden = b"5 in 1 seconds (2 bytes/s)\n5 bytes sent in {time} seconds ({rate})\n";
         assert_eq!(super::speeds(raw), golden);
+    }
+
+    #[test]
+    fn traces_lose_only_ids_and_times() {
+        for (raw, golden) in [
+            ("[pid    17] read(3) = 17 <0.000120>\n", "[pid{rate}] read(3) = 17 <{time}>\n"),
+            ("{prog}: Process 17 attached\n", "{prog}: Process {time} attached\n"),
+            ("{si_pid=17, si_uid=0, si_status=17}\n", "{si_pid={time}, si_uid={time}, si_status=17}\n"),
+            ("     0.000034 read(3) = 0.5\n", "{rate}read(3) = 0.5\n"),
+            ("1798499108.284892 read()\n01:02:03 read()\n", "{time} read()\n{time}:{time}:{time} read()\n"),
+        ] {
+            assert_eq!(String::from_utf8(trace(raw.as_bytes())).unwrap(), golden);
+        }
     }
 
     #[test]

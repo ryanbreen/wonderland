@@ -567,6 +567,11 @@ impl Oracle {
         {
             cell.nobody = true;
         }
+        if self.name() == "strace" && case.is_some() {
+            let calls = std::env::var_os("BCAPTURE_CALLS")
+                .ok_or("set BCAPTURE_CALLS to the program that makes the calls (see README)")?;
+            cell.mount(container, Path::new(&calls), "/usr/bin/calls", "ro")?;
+        }
         let peer = case.filter(|c| c.env.contains_key("LOOPBACK_PEER"));
         if peer.is_some() {
             let driver = std::env::var_os("BCAPTURE_PEER")
@@ -1299,6 +1304,10 @@ fn run() -> Result<()> {
         let mut stderr = result.err;
         if fields {
             stdout = tokens::replace(&suite.binary, id, stdout)?
+        }
+        if suite.binary == "strace" {
+            stdout = tokens::trace(&stdout);
+            stderr = tokens::trace(&stderr);
         }
         if suite.binary == "ftp" && case.env.contains_key("BTEST_TIME") {
             stdout = tokens::speeds(&stdout);

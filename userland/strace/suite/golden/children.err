@@ -1,0 +1,6 @@
+write(1, "a\n", 2)                      = 2
+{prog}: Process {time} attached
+[pid{rate}] write(1, "b\n", 2)          = 2
+[pid{rate}] +++ exited with 0 +++
+write(1, "c\n", 2)                      = 2
++++ exited with 0 +++

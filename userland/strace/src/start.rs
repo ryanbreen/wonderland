@@ -27,7 +27,7 @@ struct User {
 
 fn user(name: &OsStr) -> Result<User, Refusal> {
     if privilege::ids(false).is_ok_and(|ids| ids[1] != 0) {
-        return refuse("You must be root to use the -u option");
+        return refuse("You must be root to use the -u/--username option");
     }
     let bytes = name.as_bytes();
     if let Some(at) = bytes.iter().position(|&byte| byte == b':') {

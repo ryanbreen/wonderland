@@ -1,0 +1,5 @@
+madvise(0x10000000, 4096, MADV_DONTNEED) = 0
+madvise(NULL, 4096, 0x3e7 /* MADV_??? */) = -1 EINVAL (Invalid argument)
+mlock(0x10000000, 4096)                 = 0
+msync(0x10000000, 4096, MS_SYNC|MS_ASYNC) = -1 EINVAL (Invalid argument)
++++ exited with 0 +++

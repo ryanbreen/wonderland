@@ -1,0 +1,71 @@
+Usage: strace [OPTION]... PROG [ARG]...
+       strace [OPTION]... -p PID
+Show the system calls that a program makes, and the signals that it gets.
+
+What to trace:
+  -e trace=SET, --trace=SET   only these calls: names, numbers, classes such as
+                              %file, %network, and %process, or /REGEX; a !
+                              before the set means all others
+  -e signal=SET               only these signals
+  -e status=SET, -z, -Z       only calls that end so: successful, failed,
+                              unfinished, unavailable, or detached
+  -P PATH, --trace-path=PATH  only calls that have to do with PATH
+  -e fd=SET, --trace-fds=SET  only calls on these descriptors
+  --seccomp-bpf               let the kernel pass the other calls (needs -f)
+  --syscall-limit=NUMBER      detach after this many calls
+
+Programs:
+  -f, --follow-forks          trace children and threads too
+  -ff                         the same, with a file for each under -o
+  -p PID, --attach=PID        trace a process that runs already
+  -b execve                   detach where a program runs another one
+  -D, -DD, -DDD               trace from a grandchild, in its own process
+                              group, or in its own session
+  -E VAR[=VALUE], --env=...   set or remove a variable of the program
+  -u USER, --user=USER        run the program as USER, or as UID:GID
+  --argv0=NAME                the name that the program gets for itself
+  -I N, --interruptible=N     1, 2: signals end strace; 3, 4: they don't
+  --kill-on-exit              end the programs together with strace
+
+How it looks:
+  -o FILE, --output=FILE      write to FILE, or to a command after |
+  -A                          append to FILE
+  -a COLUMN, --columns=COLUMN where the results begin (40)
+  -s SIZE, --string-limit=SIZE
+                              the longest string that is shown (32)
+  -v, --no-abbrev             show all of large structures
+  -e abbrev=SET, -e verbose=SET, -e raw=SET
+                              shorten, follow, or show as numbers what these
+                              calls take
+  -x, -xx, --strings-in-hex[=WHICH]
+                              strings in hexadecimal
+  -X FORMAT                   constants: raw, abbrev, or verbose
+  -y, -yy, -e decode-fds=SET  tell what descriptors are
+  -Y, --decode-pids=comm      tell the names of processes
+  -e read=SET, -e write=SET   show all data of these descriptors
+  -t, -tt, -ttt               the time of day, with microseconds, or since 1970
+  -r, --relative-timestamps   the time since the line before
+  -T, --syscall-times         the time that each call took
+  -i, --instruction-pointer   where in the program each call is
+  -n, --syscall-number        the number of each call
+  --always-show-pid           the process ID, even of a single process
+  -q, -qq, -qqq, -e quiet=SET leave messages out
+
+Counting:
+  -c, --summary-only          only a table of the calls and their times
+  -C, --summary               the table after the trace
+  -w                          wall clock time instead of processor time
+  -S COLUMN, -U COLUMN,...    how to sort the table, and its columns
+  -O TIME                     what tracing adds to each call
+
+Changing calls:
+  -e inject=SET[:error=ERROR|:retval=VALUE][:signal=SIGNAL][:syscall=CALL]
+     [:delay_enter=TIME][:delay_exit=TIME][:poke_enter=@argN=HEX,...]
+     [:poke_exit=@argN=HEX,...][:when=FIRST[..LAST][+STEP]]
+  -e fault=SET[:error=ERROR][:when=...]
+
+  -d, --debug                 say what strace itself hears from the kernel
+  -h, --help                  show this help and exit
+  -V, --version               show the version and exit
+
+Sets are lists with commas, and all and none are sets too.

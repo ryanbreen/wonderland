@@ -1,0 +1,2 @@
+close(99)                               = -1 EBADF (Bad file descriptor) <{time}>
++++ exited with 0 +++

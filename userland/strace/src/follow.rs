@@ -595,7 +595,9 @@ impl<'a> Tracer<'a> {
             return;
         }
         if self.config.limit.is_some_and(|limit| self.calls >= limit) {
-            say(format_args!("System call limit has been reached, detaching tracees"));
+            if self.config.quiet & quiet::ATTACH == 0 {
+                say(format_args!("System call limit has been reached, detaching tracees"));
+            }
             self.leave();
             return self.let_go(id, signal);
         }
@@ -673,7 +675,8 @@ impl<'a> Tracer<'a> {
             given: 0,
             kept: Vec::new(),
             is_delayed: false,
-            is_poked: false,
+            // The arguments are shown as the program's call will find them.
+            is_poked: injection.is_some_and(|index| poke(id, &self.config.injections[index].poke_enter, &arguments)),
         };
         if !self.is_only_counted() {
             let show = &mut self.show;
@@ -712,7 +715,7 @@ impl<'a> Tracer<'a> {
         }
         if let Some(index) = injection {
             call.is_delayed = self.config.injections[index].delay_enter.is_some();
-            return self.tamper_begin(id, index, &arguments, call);
+            return self.tamper_begin(id, index, call);
         }
         if let Some(thread) = self.threads.get_mut(&id) {
             thread.call = Some(call);
@@ -721,7 +724,7 @@ impl<'a> Tracer<'a> {
     }
 
     /// Change what an injection changes where a call begins.
-    fn tamper_begin(&mut self, id: i32, index: usize, arguments: &[u64; 6], mut call: Call) -> i32 {
+    fn tamper_begin(&mut self, id: i32, index: usize, call: Call) -> i32 {
         let injection = &self.config.injections[index];
         if injection.answer.is_some() {
             let instead = injection.instead.map_or(-1, i64::from);
@@ -729,7 +732,6 @@ impl<'a> Tracer<'a> {
                 say(format_args!("Failed to change the call of process {id}: {}", bu_diag::file_error(&error)));
             }
         }
-        call.is_poked = poke(id, &injection.poke_enter, arguments);
         let signal = injection.signal.unwrap_or(0);
         if let Some(thread) = self.threads.get_mut(&id) {
             thread.call = Some(call);

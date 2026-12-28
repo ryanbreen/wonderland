@@ -145,3 +145,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends certbot=4.0.0-2
 RUN apt-get update && apt-get install -y --no-install-recommends htop \
     && dpkg-query -W -f='${Package}\t${Version}\n' htop >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# strace. bcapture mounts the program that makes the calls of its cases over the empty file.
+RUN apt-get update && apt-get install -y --no-install-recommends strace \
+    && dpkg-query -W -f='${Package}\t${Version}\n' strace >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/* && touch /usr/bin/calls

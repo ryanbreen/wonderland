@@ -1,0 +1,2 @@
+read(3, "The owl and the pussy-cat went to sea\nin a beautiful pea-green b", 64) = 64
++++ exited with 0 +++

@@ -1,0 +1,1125 @@
+{
+  "format": 1,
+  "program": "strace",
+  "binary": "strace",
+  "cases": [
+    {
+      "id": "reads",
+      "argv": [
+        "-e",
+        "trace=openat,read,close",
+        "calls",
+        "openat -100 \"poem\" 0",
+        "read $0 *64 64",
+        "read $0 *64 64",
+        "close $0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "string-limit",
+      "argv": [
+        "-s",
+        "5",
+        "-e",
+        "trace=openat,read",
+        "calls",
+        "openat -100 \"poem\" 0",
+        "read $0 *64 64"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "string-whole",
+      "argv": [
+        "-s",
+        "100",
+        "-e",
+        "trace=read",
+        "calls",
+        "openat -100 \"poem\" 0",
+        "read $0 *64 64"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "escapes",
+      "argv": [
+        "-e",
+        "trace=write",
+        "calls",
+        "write 1 \"tab\\there\\x01\\x011 \\\"quoted\\\" back\\\\slash\\n\" 30",
+        "write 1 \"\\xc3\\xa9\\n\" 3"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "hex-odd",
+      "argv": [
+        "-x",
+        "-e",
+        "trace=openat,write",
+        "calls",
+        "openat -100 \"poem\" 0",
+        "write 1 \"plain\\n\" 6",
+        "write 1 \"\\xc3\\xa9\\n\" 3"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "hex-all",
+      "argv": [
+        "-xx",
+        "-e",
+        "trace=openat,write",
+        "calls",
+        "openat -100 \"poem\" 0",
+        "write 1 \"ab\\n\" 3"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "errors",
+      "argv": [
+        "-e",
+        "trace=openat,read,mkdirat,close",
+        "calls",
+        "openat -100 \"nosuch\" 0",
+        "read 99 *8 8",
+        "mkdirat -100 \"directory\" 0x1ed",
+        "close 99"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "open-flags",
+      "argv": [
+        "-e",
+        "trace=openat",
+        "calls",
+        "openat -100 \"new\" 0xc1 0x1a0",
+        "openat -100 \"new\" 0xc1 0x1a0",
+        "openat -100 \"directory\" 0x80000 0",
+        "openat 5 \"x\" 0x100000000 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "file-status",
+      "argv": [
+        "-e",
+        "trace=newfstatat",
+        "calls",
+        "newfstatat -100 \"poem\" *256 0",
+        "newfstatat -100 \"nosuch\" *256 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "directory-calls",
+      "argv": [
+        "-e",
+        "trace=mkdirat,renameat2,linkat,symlinkat,unlinkat,readlinkat,faccessat",
+        "calls",
+        "mkdirat -100 \"d\" 0x1c0",
+        "renameat2 -100 \"d\" -100 \"e\" 1",
+        "linkat -100 \"poem\" -100 \"copy\" 0",
+        "symlinkat \"poem\" -100 \"link\"",
+        "readlinkat -100 \"link\" *32 32",
+        "unlinkat -100 \"e\" 0x200",
+        "faccessat -100 \"poem\" 4"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "times",
+      "argv": [
+        "-e",
+        "trace=clock_gettime,nanosleep,utimensat",
+        "calls",
+        "nanosleep {8:0 8:1000} 0",
+        "utimensat -100 \"poem\" {8:0 8:0x3fffffff 8:0 8:0x3ffffffe} 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "memory",
+      "argv": [
+        "-e",
+        "trace=madvise,mlock,msync",
+        "calls",
+        "madvise 0x10000000 4096 4",
+        "madvise 0 4096 999",
+        "mlock 0x10000000 4096",
+        "msync 0x10000000 4096 5"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "limits",
+      "argv": [
+        "-e",
+        "trace=prlimit64",
+        "calls",
+        "prlimit64 0 7 {8:64 8:64} 0",
+        "prlimit64 0 7 0 *16",
+        "prlimit64 0 4 {8:0 8:-1} 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "signals-masked",
+      "argv": [
+        "-e",
+        "trace=rt_sigprocmask",
+        "calls",
+        "rt_sigprocmask 0 {8:0x4203} 0 8",
+        "rt_sigprocmask 2 {8:0} *8 8",
+        "rt_sigprocmask 0 {8:-1} 0 8",
+        "rt_sigprocmask 9 {8:1} 0 8"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "select",
+      "argv": [
+        "-e",
+        "trace=pipe2,pselect6",
+        "calls",
+        "pipe2 *8 0",
+        "pselect6 5 {8:8} {8:16} 0 0 0",
+        "pselect6 5 {8:8} 0 0 {8:0 8:1000} 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "epoll",
+      "argv": [
+        "-e",
+        "trace=epoll_create1,pipe2,epoll_ctl,epoll_pwait",
+        "calls",
+        "epoll_create1 0x80000",
+        "pipe2 *8 0x800",
+        "epoll_ctl $0 1 5 {4:4 4:7 4:0 4:0}",
+        "epoll_ctl $0 2 5 0",
+        "epoll_ctl $0 1 99 {4:1 4:0 4:0 4:0}",
+        "epoll_pwait $0 *64 4 0 0 8"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "descriptors",
+      "argv": [
+        "-e",
+        "trace=dup,dup3,fcntl,lseek,ftruncate",
+        "calls",
+        "dup 1",
+        "dup3 1 9 0x80000",
+        "fcntl 9 1",
+        "fcntl 9 3",
+        "fcntl 9 1030 10",
+        "fcntl 9 99 1",
+        "lseek 99 5 2"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "vectors",
+      "argv": [
+        "-e",
+        "trace=writev,preadv",
+        "calls",
+        "writev 1 {8:\"one \" 8:4 8:\"two\\n\" 8:4} 2",
+        "openat -100 \"poem\" 0",
+        "preadv $1 {8:*4 8:4 8:*40 8:40} 2 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "ioctls",
+      "argv": [
+        "-e",
+        "trace=ioctl",
+        "calls",
+        "ioctl 1 0x5413 *8",
+        "ioctl 1 0x5401 *64",
+        "ioctl 1 0x541b *8",
+        "ioctl 1 0x5421 {4:1}",
+        "ioctl 1 0x12345678 5"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "addresses",
+      "argv": [
+        "-e",
+        "inject=connect,bind,sendto,setsockopt,getsockopt,accept4:retval=0",
+        "-e",
+        "trace=connect,bind",
+        "calls",
+        "connect 3 {2:2 1:0 1:80 4:0x0100007f 8:0} 16",
+        "bind 3 {2:10 2:0x5000 4:0 8:0 4:0 4:0x01000000 4:0} 28",
+        "connect 3 {2:1 0:\"/run/socket\" 1:0} 14",
+        "connect 3 {2:1 1:0 0:\"abstract\"} 11",
+        "bind 3 {2:16 2:0 4:0 4:1} 12"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "socket-options",
+      "argv": [
+        "-e",
+        "inject=connect,bind,sendto,setsockopt,getsockopt,accept4:retval=0",
+        "-e",
+        "trace=setsockopt,getsockopt,accept4",
+        "calls",
+        "setsockopt 3 1 2 {4:1} 4",
+        "setsockopt 3 6 1 {4:1} 4",
+        "setsockopt 3 1 13 {4:1 4:30} 8",
+        "setsockopt 3 1 20 {8:5 8:0} 16",
+        "getsockopt 3 1 4 {4:0} {4:4}",
+        "setsockopt 3 41 26 {4:1} 4",
+        "accept4 3 0 0 0x80800"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "sockets",
+      "argv": [
+        "-e",
+        "trace=socket,socketpair,sendmsg,recvfrom,shutdown,getsockname",
+        "calls",
+        "socketpair 1 0x80001 0 *8",
+        "sendmsg 3 {8:0 8:0 8:{8:\"hello\" 8:5} 8:1 8:0 8:0 8:0} 0x4000",
+        "recvfrom 4 *16 16 0x40 0 0",
+        "shutdown 3 1",
+        "recvfrom 4 *16 16 0 0 0",
+        "getsockname 3 *16 {4:16}",
+        "socket 2 0x80801 6",
+        "socket 1 99 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "netlink",
+      "argv": [
+        "-e",
+        "trace=bind,sendto,recvfrom",
+        "calls",
+        "socket 16 3 0",
+        "bind $0 {2:16 2:0 4:0 4:0} 12",
+        "sendto $0 {4:20 2:18 2:0x301 4:7 4:0 4:0} 20 0 {2:16 2:0 4:0 4:0} 12"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "exec-fails",
+      "argv": [
+        "-Z",
+        "-e",
+        "trace=execve",
+        "calls",
+        "execve \"nosuch\" {8:\"nosuch\" 8:\"-l\" 8:0} {8:\"A=1\" 8:0}"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "exec-verbose",
+      "argv": [
+        "-Z",
+        "-v",
+        "-e",
+        "trace=execve",
+        "calls",
+        "execve \"nosuch\" {8:\"nosuch\" 8:\"-l\" 8:0} {8:\"A=1\" 8:\"B=2\" 8:0}"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "raw",
+      "argv": [
+        "-e",
+        "raw=openat",
+        "-e",
+        "trace=openat",
+        "calls",
+        "openat -100 \"poem\" 0x80000"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "constants-verbose",
+      "argv": [
+        "-X",
+        "verbose",
+        "-e",
+        "trace=openat,close",
+        "calls",
+        "openat -100 \"poem\" 0x80000",
+        "close 99"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "structures-off",
+      "argv": [
+        "-e",
+        "verbose=none",
+        "-e",
+        "trace=pipe2,nanosleep",
+        "calls",
+        "pipe2 *8 0",
+        "nanosleep {8:0 8:1000} 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "column",
+      "argv": [
+        "-a",
+        "20",
+        "-e",
+        "trace=close",
+        "calls",
+        "close 99"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "paths",
+      "argv": [
+        "-y",
+        "-e",
+        "trace=dup,close",
+        "calls",
+        "openat -100 \"/dev/null\" 1",
+        "dup $0",
+        "close 99",
+        "close $1"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "devices",
+      "argv": [
+        "-yy",
+        "-e",
+        "trace=dup",
+        "calls",
+        "openat -100 \"/dev/null\" 1",
+        "dup $0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "dumps",
+      "argv": [
+        "-e",
+        "read=3",
+        "-e",
+        "write=1",
+        "-e",
+        "trace=read,write",
+        "calls",
+        "openat -100 \"poem\" 0",
+        "read $0 *64 40",
+        "write 1 \"seventeen bytes.\\n\" 17"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "times-spent",
+      "argv": [
+        "-T",
+        "-e",
+        "trace=close",
+        "calls",
+        "close 99"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "times-since",
+      "argv": [
+        "-r",
+        "-e",
+        "trace=close",
+        "calls",
+        "close 99"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "times-absolute",
+      "argv": [
+        "-ttt",
+        "-e",
+        "trace=close",
+        "calls",
+        "close 99"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "class-file",
+      "argv": [
+        "-Z",
+        "-e",
+        "trace=%file,close",
+        "calls",
+        "openat -100 \"nosuch\" 0",
+        "close 99",
+        "read 99 *8 8",
+        "mkdirat -100 \"directory\" 0x1c0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "expression",
+      "argv": [
+        "-e",
+        "trace=/^(mk|unlink)",
+        "calls",
+        "mkdirat -100 \"d\" 0x1c0",
+        "openat -100 \"poem\" 0",
+        "unlinkat -100 \"d\" 0x200"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "old-names",
+      "argv": [
+        "-e",
+        "trace=open,openat,?nosuch",
+        "calls",
+        "openat -100 \"poem\" 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "path-only",
+      "argv": [
+        "-P",
+        "/dev/null",
+        "-e",
+        "trace=openat,read,close",
+        "calls",
+        "openat -100 \"poem\" 0",
+        "read $0 *64 5",
+        "openat -100 \"/dev/null\" 0",
+        "read $2 *64 5",
+        "close $2",
+        "close $0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "only-good",
+      "argv": [
+        "-z",
+        "-e",
+        "trace=openat",
+        "calls",
+        "openat -100 \"nosuch\" 0",
+        "openat -100 \"poem\" 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "only-failed",
+      "argv": [
+        "-Z",
+        "-e",
+        "trace=openat",
+        "calls",
+        "openat -100 \"nosuch\" 0",
+        "openat -100 \"poem\" 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "call-limit",
+      "argv": [
+        "--syscall-limit=2",
+        "-e",
+        "trace=close",
+        "-qqq",
+        "calls",
+        "close 99",
+        "close 98",
+        "close 97"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "exit-status",
+      "argv": [
+        "-e",
+        "trace=exit_group",
+        "calls",
+        "exit_group 3"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "quiet-exit",
+      "argv": [
+        "-qq",
+        "-e",
+        "trace=close",
+        "calls",
+        "close 99"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "fault",
+      "argv": [
+        "-e",
+        "inject=openat:error=EMFILE:when=2",
+        "-e",
+        "trace=openat",
+        "calls",
+        "openat -100 \"poem\" 0",
+        "openat -100 \"poem\" 0",
+        "openat -100 \"poem\" 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "made-up-result",
+      "argv": [
+        "-e",
+        "inject=close:retval=7",
+        "-e",
+        "trace=close",
+        "calls",
+        "close 99"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "fault-every-other",
+      "argv": [
+        "-e",
+        "fault=close:when=1+2",
+        "-e",
+        "trace=close",
+        "calls",
+        "close 99",
+        "close 98",
+        "close 97"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "poke",
+      "argv": [
+        "-e",
+        "inject=openat:poke_enter=@arg2=6e6f7375636800",
+        "-e",
+        "trace=openat",
+        "calls",
+        "openat -100 \"poem\" 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "signal",
+      "argv": [
+        "-e",
+        "trace=nanosleep,restart_syscall",
+        "calls",
+        "rt_sigaction 14 {8:1 8:0 8:0 8:0} 0 8",
+        "setitimer 0 {8:0 8:0 8:0 8:20000} 0",
+        "nanosleep {8:0 8:80000000} 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "signal-hidden",
+      "argv": [
+        "-e",
+        "trace=nanosleep",
+        "-e",
+        "signal=!alrm",
+        "calls",
+        "rt_sigaction 14 {8:1 8:0 8:0 8:0} 0 8",
+        "setitimer 0 {8:0 8:0 8:0 8:20000} 0",
+        "nanosleep {8:0 8:80000000} 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "signal-given",
+      "argv": [
+        "-e",
+        "trace=close",
+        "-e",
+        "inject=close:signal=USR1",
+        "calls",
+        "rt_sigaction 10 {8:1 8:0 8:0 8:0} 0 8",
+        "close 99"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "children",
+      "argv": [
+        "-f",
+        "-e",
+        "trace=write",
+        "-e",
+        "signal=none",
+        "calls",
+        "write 1 \"a\\n\" 2",
+        "fork [",
+        "write 1 \"b\\n\" 2",
+        "]",
+        "wait4 -1 0 0 0",
+        "write 1 \"c\\n\" 2"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "children-left",
+      "argv": [
+        "-e",
+        "trace=write",
+        "-e",
+        "signal=none",
+        "calls",
+        "fork [",
+        "write 1 \"b\\n\" 2",
+        "]",
+        "wait4 -1 0 0 0",
+        "write 1 \"c\\n\" 2"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "child-ends",
+      "argv": [
+        "-e",
+        "trace=write",
+        "calls",
+        "fork [",
+        "exit_group 5",
+        "]",
+        "wait4 -1 0 0 0",
+        "write 1 \"c\\n\" 2"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "threads",
+      "argv": [
+        "-f",
+        "-e",
+        "trace=close",
+        "calls",
+        "thread [",
+        "close 98",
+        "]",
+        "join",
+        "close 99"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "unfinished",
+      "argv": [
+        "-qq",
+        "-f",
+        "-e",
+        "trace=read,close",
+        "calls",
+        "pipe2 *8 0",
+        "thread [",
+        "spin 60",
+        "close 99",
+        "spin 30",
+        "write 4 \"x\" 1",
+        "spin 60",
+        "]",
+        "spin 20",
+        "read 3 *4 4",
+        "join"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "filter",
+      "argv": [
+        "-f",
+        "--seccomp-bpf",
+        "-e",
+        "trace=openat,close",
+        "-e",
+        "signal=none",
+        "calls",
+        "close 99",
+        "openat -100 \"poem\" 0",
+        "fork [",
+        "openat -100 \"nosuch\" 0",
+        "]",
+        "wait4 -1 0 0 0"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "env": {
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "counts",
+      "argv": [
+        "-c",
+        "-U",
+        "name,calls,errors",
+        "-S",
+        "name",
+        "-e",
+        "trace=openat,close,read",
+        "calls",
+        "openat -100 \"nosuch\" 0",
+        "openat -100 \"poem\" 0",
+        "close $1",
+        "close 99",
+        "close 98"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "counts-too",
+      "argv": [
+        "-C",
+        "-U",
+        "calls,errors",
+        "-S",
+        "calls",
+        "-e",
+        "trace=openat,close",
+        "calls",
+        "openat -100 \"nosuch\" 0",
+        "openat -100 \"poem\" 0",
+        "close $1",
+        "close 99",
+        "close 98"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "counts-names",
+      "argv": [
+        "-c",
+        "--summary-columns=name",
+        "--summary-sort-by=count",
+        "-e",
+        "trace=openat,close",
+        "calls",
+        "openat -100 \"nosuch\" 0",
+        "openat -100 \"poem\" 0",
+        "close $1",
+        "close 99",
+        "close 98"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "counts-failed",
+      "argv": [
+        "-c",
+        "-Z",
+        "-U",
+        "calls,errors,name",
+        "-S",
+        "errors",
+        "-e",
+        "trace=openat,close",
+        "calls",
+        "openat -100 \"nosuch\" 0",
+        "openat -100 \"poem\" 0",
+        "close $1",
+        "close 99",
+        "close 98"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "output-file",
+      "argv": [
+        "-o",
+        "out",
+        "-e",
+        "trace=openat,close",
+        "calls",
+        "openat -100 \"poem\" 0",
+        "close $0"
+      ],
+      "source": "gnu",
+      "fixture": "files",
+      "tree": [
+        "out"
+      ]
+    },
+    {
+      "id": "output-appended",
+      "argv": [
+        "-A",
+        "-o",
+        "out",
+        "-e",
+        "trace=openat",
+        "calls",
+        "openat -100 \"poem\" 0"
+      ],
+      "source": "gnu",
+      "fixture": "old-output",
+      "tree": [
+        "out"
+      ]
+    },
+    {
+      "id": "output-nowhere",
+      "argv": [
+        "-o",
+        "nosuch/out",
+        "calls",
+        "openat -100 \"poem\" 0"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "nothing-to-do",
+      "argv": [],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "no-program",
+      "argv": [
+        "-e",
+        "trace=none",
+        "nosuchprogram"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "no-program-path",
+      "argv": [
+        "./nosuch"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "no-process",
+      "argv": [
+        "-p",
+        "999999999"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-call",
+      "argv": [
+        "-e",
+        "trace=nosuch",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-class",
+      "argv": [
+        "-e",
+        "trace=%nosuch",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-signal",
+      "argv": [
+        "-e",
+        "signal=nosuch",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-qualifier",
+      "argv": [
+        "-e",
+        "inject=close:when=0",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-option",
+      "argv": [
+        "--nosuch",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-length",
+      "argv": [
+        "-s",
+        "x",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "bad-column",
+      "argv": [
+        "-c",
+        "-U",
+        "nosuch",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "both-tables",
+      "argv": [
+        "-c",
+        "-C",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "separate-without-file",
+      "argv": [
+        "-ff",
+        "-e",
+        "trace=none",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "no-stack",
+      "argv": [
+        "-k",
+        "calls"
+      ],
+      "source": "gnu",
+      "fixture": "files"
+    },
+    {
+      "id": "help",
+      "argv": [
+        "-h"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "-V"
+      ],
+      "source": "manual",
+      "fixture": "files"
+    }
+  ]
+}

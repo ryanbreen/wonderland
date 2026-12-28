@@ -12,7 +12,11 @@ pub fn kind(show: &mut Show<'_>, value: u64) {
     let kind = value & 15;
     if kind != 0 {
         show.choice(SOCK, kind, "SOCK_???");
-        show.more_flags(SOCK_FLAGS, value & !15);
+        let flags = value & !15;
+        if flags != 0 {
+            show.put("|");
+            show.flags(SOCK_FLAGS, flags, "SOCK_???");
+        }
     } else {
         show.flags(SOCK_FLAGS, value, "SOCK_???");
     }

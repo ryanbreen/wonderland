@@ -1,0 +1,1 @@
+{prog}: attach: ptrace(PTRACE_SEIZE, 999999999): No such process

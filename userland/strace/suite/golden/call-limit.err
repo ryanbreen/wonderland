@@ -1,0 +1,2 @@
+close(99)                               = -1 EBADF (Bad file descriptor)
+close(98)                               = -1 EBADF (Bad file descriptor)

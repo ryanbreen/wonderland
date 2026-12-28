@@ -1,0 +1,34 @@
+# strace cases
+
+The reference is strace 6.13 of Debian 13, whose output `tools/bcapture` recorded in its
+Linux container on ARM64.
+
+What is traced is `calls`, an example of `bu-sys`: it makes the system calls that its
+arguments name, and no other ones that a case shows. So a trace holds the same
+calls on every machine, and a case says itself what it traces:
+
+```
+strace -e trace=openat,read,close calls 'openat -100 "poem" 0' 'read $0 *64 64' 'close $0'
+```
+
+`$0` is the result of the first call, `*64` an address with room for 64 bytes, and
+`{4:1 8:"x"}` a structure with a number of 4 bytes and a pointer to a string. The start
+of [calls.rs](../../crates/bu-sys/examples/calls.rs) has the rest. Process IDs, user IDs,
+and times are tokens in the goldens.
+
+| Cases | What they hold |
+| --- | --- |
+| `reads`, `string-*`, `escapes`, `hex-*`, `errors` | Strings, where they are cut, and the errors |
+| `open-flags`, `file-status`, `directory-calls`, `descriptors`, `vectors`, `ioctls` | Files |
+| `times`, `memory`, `limits`, `signals-masked`, `select`, `epoll` | Structures and sets |
+| `addresses`, `socket-options`, `sockets`, `netlink` | Sockets. Results are injected, so that no case needs a network |
+| `exec-*`, `raw`, `constants-verbose`, `structures-off`, `column`, `paths`, `devices`, `dumps`, `times-*` | The options for how a value or a line looks |
+| `class-file`, `expression`, `old-names`, `path-only`, `only-*`, `call-limit`, `quiet-exit` | The options for what is shown |
+| `fault*`, `made-up-result`, `poke`, `signal*` | Changed calls, and signals |
+| `children*`, `child-ends`, `threads`, `unfinished`, `filter` | Children, threads, calls that end later, and `--seccomp-bpf` |
+| `counts*`, `output-*` | The tables, and where the trace goes |
+| `exit-status`, `nothing-to-do`, `no-*`, `bad-*`, `both-tables`, `separate-without-file` | The exit status, and what is refused |
+| `help`, `version` | Our own words, written by hand |
+
+macOS and FreeBSD have no ptrace(2) of this form. Only the cases about the command line
+itself run there.

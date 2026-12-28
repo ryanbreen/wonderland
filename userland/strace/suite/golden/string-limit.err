@@ -1,0 +1,3 @@
+openat(AT_FDCWD, "poem", O_RDONLY)      = 3
+read(3, "The o"..., 64)                 = 64
++++ exited with 0 +++

@@ -138,6 +138,14 @@ fn needs_echo(program: &str, case: &Case) -> bool {
         ) && case.argv.iter().any(|arg| arg == "echo")
 }
 
+/// Where the build put a helper: beside the command, and an example in the folder for those.
+fn beside(binary: &Path, helper: &str) -> PathBuf {
+    match helper {
+        "calls" => binary.with_file_name("examples").join(helper),
+        _ => binary.with_file_name(helper),
+    }
+}
+
 // Only fixed sibling names can reach stage(). Some commands are implicit
 // in editor input, pager configuration, or a shell script.
 fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
@@ -158,6 +166,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         // The programs of enosys show which call failed.
         "enosys" => &["false", "uname"],
         "stdbuf" => &["printenv"],
+        // An example of bu-sys that makes the system calls of its arguments. It is only for Linux.
+        "strace" if cfg!(target_os = "linux") => &["calls"],
         _ => &[],
     };
     if matches!(program, "bash" | "psh") {
@@ -1092,12 +1102,15 @@ fn replay(
     }
     // Elsewhere the host safety guard builds them, but not for a folder that was installed.
     if installed || cfg!(any(target_os = "linux", cross_freebsd)) {
-        let missing: Vec<_> = siblings.iter().filter(|name| !binary.with_file_name(name).exists()).collect();
+        let missing: Vec<_> = siblings.iter().filter(|name| !beside(binary, name).exists()).collect();
         if !missing.is_empty() {
             return Err(format!(
                 "{} lacks programs that the suite runs. Build them for the same target and profile:{}",
                 binary.parent().unwrap().display(),
-                missing.iter().map(|name| format!(" -p {name}")).collect::<String>()
+                missing.iter().map(|name| match **name {
+                    "calls" => " -p bu-sys --example calls".to_string(),
+                    _ => format!(" -p {name}"),
+                }).collect::<String>()
             )
             .into());
         }
@@ -1107,7 +1120,7 @@ fn replay(
     let exe = bin.join(&suite.binary);
     stage(&suite.program, binary, &exe, installed)?;
     for name in siblings {
-        stage(name, &binary.with_file_name(name), &bin.join(name), installed)?;
+        stage(name, &beside(binary, name), &bin.join(name), installed)?;
     }
     if sh {
         symlink("/bin/sh", bin.join("sh")).op("link shell")?;

@@ -1,0 +1,3 @@
+openat(AT_FDCWD, "\x70\x6f\x65\x6d", O_RDONLY) = 3
+write(1, "\x61\x62\x0a", 3)             = 3
++++ exited with 0 +++
