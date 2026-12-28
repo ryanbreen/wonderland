@@ -33,6 +33,10 @@ incremental = false
 # another number. The programs are small first. One unit for each crate, and the
 # optimizer over all crates of a program, make them smaller and quicker. The packages
 # below, whose loops do the work of their programs, are built for speed.
+# The names of the symbols are about a quarter of a program, and only debuggers, profilers, and
+# backtraces read them: RUSTFLAGS=-Cstrip=none keeps them. A panic names its file and line
+# without them. Cargo forgets strip for a package with settings of its own, so each program
+# below says it again (scripts/check.py looks).
 [profile.release]
 opt-level = "s"
 lto = true
@@ -40,6 +44,7 @@ codegen-units = 1
 panic = "abort"
 overflow-checks = true
 incremental = false
+strip = "symbols"
 
 # The unit tests of the account commands make passwords at the usual cost, which
 # takes many seconds each without the optimizer.
@@ -53,21 +58,27 @@ opt-level = 3
 # use vectors. bu holds all commands, and this goes for theirs in it too.
 [profile.release.package.bu]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.base32]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.base64]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bc]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.basenc]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-fmt]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-glob]
 opt-level = 3
@@ -77,9 +88,11 @@ opt-level = 3
 
 [profile.release.package.bu-num]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-pcre]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-prompt]
 opt-level = 3
@@ -89,93 +102,122 @@ opt-level = 3
 
 [profile.release.package.cat]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.cmp]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.comm]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.cut]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.egrep]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.expand]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.fgrep]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.fmt]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.fold]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.head]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.join]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.ls]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.m4]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.teapot]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.od]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.printf]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.pr]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.rev]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.sort]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.tail]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.tr]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.unexpand]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.uniq]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.wc]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.xargs]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-bzip2]
 opt-level = 3
 
 [profile.release.package.bu-collate]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-diff]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-hash]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-crypt]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-zstd]
 opt-level = 3
@@ -185,6 +227,7 @@ opt-level = 3
 
 [profile.release.package.bu-crc]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-lz4]
 opt-level = 3
@@ -197,18 +240,22 @@ opt-level = 3
 
 [profile.release.package.gawk]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.sed]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.grep]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bu-flate]
 opt-level = 3
 
 [profile.release.package.bu-regex]
 opt-level = 3
+strip = "symbols"
 
 # Breenix's has the ciphers, MACs, and hashes.
 [profile.release.package.libbreenix]
@@ -228,45 +275,60 @@ opt-level = 3
 
 [profile.release.package.lzop]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.zstd]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.gzip]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.bzip2]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.cksum]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.md5sum]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.sha1sum]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.sha224sum]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.sha256sum]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.sha384sum]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.sha512sum]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.b2sum]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.paste]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.split]
 opt-level = 3
+strip = "symbols"
 
 [profile.release.package.sum]
 opt-level = 3
+strip = "symbols"

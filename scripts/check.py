@@ -28,7 +28,9 @@ The policy checks:
   has a source, and the counts in README.md and CLEAN-ROOM.md between their `goldens`
   markers are the counts the manifests and rows give now. `goldens --write` rewrites
   the text between the markers;
-- manual pages: userland/man/install.py stages every page and the whatis index.
+- manual pages: userland/man/install.py stages every page and the whatis index;
+- stripped: each program with release settings of its own in userland/Cargo.toml asks for
+  strip there too, because Cargo does not take that from [profile.release] for it.
 
 The Python tests are tests/*_test.py and userland/batteries/*_test.py.
 """
@@ -348,10 +350,20 @@ def check_manual_pages(problems):
         problems.append(f"userland/man/install.py: {last}")
 
 
+def check_stripped(problems):
+    release = tomllib.loads((ROOT / "userland/Cargo.toml").read_text(encoding="utf-8"))["profile"]["release"]
+    programs = {data["package"]["name"] for relative, data in manifests()
+                if "bin" in data or (ROOT / relative).with_name("src").joinpath("main.rs").exists()}
+    for name, settings in {"": release, **release["package"]}.items():
+        if (not name or name in programs) and settings.get("strip") != "symbols":
+            section = f"profile.release.package.{name}" if name else "profile.release"
+            problems.append(f"userland/Cargo.toml: [{section}] lacks strip = \"symbols\"")
+
+
 def policy():
     problems = []
     for check in (check_licenses, check_crates, check_libbreenix, check_unsafe,
-                  check_private_paths, check_goldens, check_manual_pages):
+                  check_private_paths, check_goldens, check_manual_pages, check_stripped):
         before = len(problems)
         check(problems)
         print(f"check: {check.__name__.removeprefix('check_')}: "
