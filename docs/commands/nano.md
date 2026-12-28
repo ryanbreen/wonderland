@@ -26,7 +26,7 @@ nano [options] [[+line[,column]] file ...]
 nano [options] [[+[crCR](/|?)text] file ...]
 ```
 
-The arrow keys, Ctrl+P, and Ctrl+N move the cursor. Ctrl+A and Ctrl+E go to the ends of a line. Ctrl+Left and Ctrl+Right move by words, and Ctrl+Up and Ctrl+Down by blocks of lines. Ctrl+/ jumps to a line and column, both counted from one. Ctrl+F searches forward, Ctrl+B searches backward, and Ctrl+backslash replaces. At the search prompt, Alt+C matches case and Alt+R takes a regular expression. Ctrl+K cuts a line, Ctrl+U pastes, and Alt+U and Alt+E undo and redo. Ctrl+^ or Alt+A sets the mark, and Alt+6 copies the marked text. Shift with a key that moves the cursor marks the text that it passes, until text is typed or the cursor moves without Shift.
+The arrow keys, Ctrl+P, and Ctrl+N move the cursor. Ctrl+A and Ctrl+E go to the ends of a line. Ctrl+Left and Ctrl+Right move by words, and Ctrl+Up and Ctrl+Down by blocks of lines. Ctrl+/ jumps to a line and column, both counted from one. Ctrl+F searches forward, Ctrl+B searches backward, and Ctrl+backslash replaces. At the search prompt, Alt+C matches case and Alt+R takes a regular expression. Ctrl+K cuts a line, Ctrl+U pastes, and Alt+U and Alt+E undo and redo. Text that the terminal pastes shows when all of it is there. If its end is lost on the way, Ctrl+C with a second of quiet before and after it ends the paste, and what came goes in. Ctrl+^ or Alt+A sets the mark, and Alt+6 copies the marked text. Shift with a key that moves the cursor marks the text that it passes, until text is typed or the cursor moves without Shift.
 
 Ctrl+O writes a file under a name you can change, and Ctrl+S saves the file. With marked text, Ctrl+O writes only that, and asks before it replaces a file, also the one that is open. Ctrl+R inserts another file. Ctrl+T runs a command and inserts its output, and Alt+backslash at its prompt sends the command the marked text, or all of the text. Ctrl+J justifies a paragraph. Ctrl+X closes a buffer and asks about unsaved changes. Ctrl+C cancels a prompt, and shows the position of the cursor elsewhere. At a prompt for a file, a name may start with \~/ or \~USER/, and Tab completes it. Ctrl+G shows the keys of the place where it is pressed.
 
@@ -230,7 +230,7 @@ nano reads `/etc/nanorc`, and then the first of `~/.nanorc`, `$XDG_CONFIG_HOME/n
   The lock file of `-G` for the file NAME.
 
 - **`NAME.save`**\
-  The text of a changed buffer when a signal or the loss of the terminal ends nano, with the mode and the owner of the file NAME where the account may set them. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. When the directory refuses the file, it goes to TMPDIR, or `/tmp`. There, and where NAME is a symbolic link, only the account that runs nano can read it.
+  The text of a changed buffer when a signal or the loss of the terminal ends nano, with the mode and the owner of the file NAME where the account may set them. Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to nano.PID.save. The directory is the one that held NAME when it was opened or saved, wherever its path leads by then. When that directory was moved, or refuses the file, it goes to TMPDIR, or `/tmp`. There, and where NAME is a symbolic link or another file by then, only the account that runs nano can read it.
 
 ## Saving
 

@@ -718,15 +718,19 @@ impl Editor {
                 b.change(range.clone(), &text, Kind::Replacement, false);
                 sweep.count += 1;
                 sweep.all = answer == b'a';
-                // The places after the match move by the change in length.
+                // The places after the match move by the change in length. The cursor and the
+                // mark stay in front of what takes the place of an empty match.
                 let moved = |at: usize| (at + text.len()).saturating_sub(range.len());
-                if sweep.from >= range.end && sweep.from > range.start {
-                    sweep.from = moved(sweep.from)
-                }
+                let kept = |at: usize| {
+                    if at >= range.end && at > range.start {
+                        moved(at)
+                    } else {
+                        at
+                    }
+                };
+                sweep.from = kept(sweep.from);
                 sweep.end = sweep.end.map(moved);
-                sweep.mark = sweep
-                    .mark
-                    .map(|at| if at >= range.end { moved(at) } else { at });
+                sweep.mark = sweep.mark.map(kept);
                 if let (true, Some(first)) = (sweep.wrapped, &mut sweep.first) {
                     *first = moved(*first)
                 }

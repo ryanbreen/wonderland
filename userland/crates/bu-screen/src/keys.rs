@@ -39,12 +39,13 @@ pub enum Input {
 
 // XTerm Control Sequences: DECCKM (CSI/SS3), editing keypad, DECSET 2004.
 const START: &[u8] = b"\x1b[200~";
-const END: &[u8] = b"\x1b[201~";
-/// Ctrl-C, and the pause before it that tells a typed one from one in the text of a paste. A
-/// terminal sends a paste without a pause, and a paste that a slow line cuts seldom goes on with
-/// this byte.
+pub const PASTE_END: &[u8] = b"\x1b[201~";
+/// The end of a paste can be lost on the way. Then Ctrl-C ends it, if nothing else comes for this
+/// long before it and after it. A paste can have the same byte in its text, and a slow line can
+/// stop next to it, but the bytes around it do not both stay away: what follows the byte shows
+/// that it is text.
 const INTERRUPT: u8 = 3;
-const PAUSE: Duration = Duration::from_millis(50);
+const PAUSE: Duration = Duration::from_secs(1);
 /// A paste that is longer than this comes in parts.
 const MOST_PASTE: usize = 1 << 16;
 const KEYS: &[(&[u8], Key)] = &[
@@ -211,8 +212,8 @@ pub struct Decoder {
     last: Option<Instant>,
     /// Whether the start of a paste was taken, and not yet its end.
     pasting: bool,
-    /// Whether Ctrl-C was typed in a paste, and is the last byte that waits.
-    cut: bool,
+    /// How many of the last bytes that wait are Ctrl-C, typed in a paste after a pause.
+    interrupts: usize,
     whole: bool,
     /// Whether Escape, O, and a letter of no key are one sequence too.
     keypad: bool,
@@ -246,10 +247,14 @@ impl Decoder {
         if bytes.is_empty() {
             return;
         }
-        // The end of a paste can be lost on the way. Then Ctrl-C ends it.
         let last = self.last.replace(now);
         let paused = last.is_some_and(|last| now.duration_since(last) >= PAUSE);
-        self.cut |= bytes == [INTERRUPT] && paused && self.in_paste();
+        let typed = self.in_paste() && bytes.iter().all(|&b| b == INTERRUPT);
+        if typed && (paused || self.interrupts > 0) {
+            self.interrupts += bytes.len();
+        } else {
+            self.interrupts = 0;
+        }
         self.pending.extend_from_slice(bytes);
         // With no byte waiting, the clock starts at the next one.
         self.since.get_or_insert(now);
@@ -257,7 +262,31 @@ impl Decoder {
     /// The same, but these come before the bytes that wait.
     pub fn push_front(&mut self, bytes: &[u8]) {
         let typed = std::mem::replace(&mut self.pending, bytes.to_vec());
+        self.interrupts = 0;
         self.push(&typed);
+    }
+    /// How many bytes at the end may be a Ctrl-C that ends a paste, and no text of it. What comes
+    /// next says so.
+    pub fn interrupts(&self) -> usize {
+        self.interrupts
+    }
+    /// How long to wait for the next byte until `end_paste`, if that can happen.
+    pub fn quiet(&self) -> Duration {
+        self.quiet_at(Instant::now())
+    }
+    fn quiet_at(&self, now: Instant) -> Duration {
+        match self.last.filter(|_| self.interrupts > 0) {
+            Some(last) => PAUSE.saturating_sub(now.duration_since(last)),
+            None => Duration::MAX,
+        }
+    }
+    /// The terminal had nothing for as long as `quiet` said. The paste ends in front of Ctrl-C,
+    /// which has done its work and is no key: a command that it gave up could lose the text.
+    pub fn end_paste(&mut self) -> Option<Key> {
+        let len = self.pending.len() - std::mem::take(&mut self.interrupts);
+        self.pending.truncate(len);
+        self.pending.extend_from_slice(PASTE_END);
+        self.take_distinct_lf(false)
     }
     /// Whether bytes wait for the rest of a key, which may not come. The text
     /// of a paste does not count.
@@ -271,14 +300,13 @@ impl Decoder {
     /// The text of a paste up to its end, or a part of it if that is long and may come in parts.
     fn paste(&mut self) -> Option<Key> {
         let rest = &self.pending[self.scanned..];
-        let end = rest.windows(END.len()).position(|s| s == END);
+        let end = rest.windows(PASTE_END.len()).position(|s| s == PASTE_END);
         let (len, marker) = match end {
-            Some(at) => (self.scanned + at, END.len()),
-            // The Ctrl-C stays, and is the next key.
-            None if self.cut => (self.pending.len() - 1, 0),
+            Some(at) => (self.scanned + at, PASTE_END.len()),
+            None if self.interrupts > 0 => return None,
             None => {
                 // The last bytes can be the start of the end marker.
-                self.scanned = self.pending.len().saturating_sub(END.len() - 1);
+                self.scanned = self.pending.len().saturating_sub(PASTE_END.len() - 1);
                 if self.joins || self.scanned < MOST_PASTE {
                     return None;
                 }
@@ -288,8 +316,7 @@ impl Decoder {
                 (near.unwrap_or(self.scanned), 0)
             }
         };
-        self.pasting = end.is_none() && !self.cut;
-        self.cut = false;
+        self.pasting = end.is_none();
         self.scanned = 0;
         self.since = None;
         let text = self.pending.drain(..len + marker).take(len).collect();
@@ -368,8 +395,14 @@ impl Decoder {
                 return Ok(Input::Key(key));
             }
             let remaining = timeout.saturating_sub(start.elapsed());
-            match tty.wait(remaining.min(escape))? {
+            let quiet = self.quiet();
+            match tty.wait(remaining.min(escape).min(quiet))? {
                 Event::Key(b) => self.push(&[b]),
+                Event::Timeout if quiet <= remaining => {
+                    if let Some(key) = self.end_paste() {
+                        return Ok(Input::Key(key));
+                    }
+                }
                 Event::Timeout if escape <= remaining => continue,
                 Event::Timeout => return Ok(Input::Timeout),
                 Event::Resize => return Ok(Input::Resize),
@@ -412,29 +445,47 @@ mod tests {
         ] {
             let mut now = Instant::now();
             keys.push_at(START, now);
-            // One in the text comes with the bytes around it.
-            for _ in 0..3 {
+            // One in the text has bytes on one side at least, however slow the line is.
+            for pause in [Duration::ZERO, PAUSE] {
                 keys.push_at(b"a\n", now);
+                assert_eq!(keys.quiet_at(now), Duration::MAX);
+                now += pause;
                 keys.push_at(&[INTERRUPT], now);
+                let waits = if pause == PAUSE { PAUSE } else { Duration::MAX };
+                assert_eq!(keys.quiet_at(now), waits);
+                now += PAUSE / 2;
+                let waits = if pause == PAUSE { PAUSE / 2 } else { waits };
+                assert_eq!(keys.quiet_at(now), waits);
+                assert_eq!(keys.take(true), None);
             }
+            keys.push_at(b"dd\x1b", now);
+            assert_eq!(keys.quiet_at(now + PAUSE), Duration::MAX);
             assert_eq!(keys.take(true), None);
             now += PAUSE;
-            keys.push_at(b"typed\x1b", now);
-            assert_eq!(keys.take(true), None);
-            now += PAUSE;
+            // More than one is as good as one, and none of them is a key.
             keys.push_at(&[INTERRUPT], now);
-            let text = b"a\n\x03a\n\x03a\n\x03typed\x1b".to_vec();
-            assert_eq!(keys.take(false), Some(Key::Paste(text)));
+            now += PAUSE / 2;
+            keys.push_at(&[INTERRUPT; 9], now);
+            assert_eq!(keys.interrupts(), 10);
+            assert_eq!(keys.take(true), None);
+            assert_eq!(keys.quiet_at(now + PAUSE), Duration::ZERO);
+            let text = b"a\n\x03a\n\x03dd\x1b".to_vec();
+            assert_eq!(keys.end_paste(), Some(Key::Paste(text)));
+            assert_eq!(keys.take(true), None);
+            keys.push_at(&[INTERRUPT], now + PAUSE);
             assert_eq!(keys.take(false), Some(Key::Byte(INTERRUPT)));
-            keys.push_at(b"x", now);
-            assert_eq!(keys.take(false), Some(Key::Byte(b'x')));
             // The same behind a part that was taken already.
             keys.push_at(START, now);
             keys.push_at(&[b'a'; MOST_PASTE + 10], now);
             assert_eq!(keys.take(false).is_some(), most == MOST_PASTE);
-            keys.push_at(&[INTERRUPT], now + PAUSE);
-            assert!(matches!(keys.take(false), Some(Key::Paste(_))));
-            assert_eq!(keys.take(false), Some(Key::Byte(INTERRUPT)));
+            keys.push_at(&[INTERRUPT; 9], now + PAUSE);
+            assert_eq!(keys.take(false), None);
+            let left = if most == MOST_PASTE {
+                PASTE_END.len() - 1
+            } else {
+                MOST_PASTE + 10
+            };
+            assert_eq!(keys.end_paste(), Some(Key::Paste(vec![b'a'; left])));
             assert!(!keys.in_paste());
         }
     }

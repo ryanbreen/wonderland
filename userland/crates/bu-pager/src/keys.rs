@@ -29,7 +29,18 @@ struct Binding {
 pub struct Pending {
     pub queue: VecDeque<Key>,
     partial: Vec<Key>,
+    /// Whether the keys are for a line, and whether they are for the rest of a command.
+    place: (bool, bool),
     pub status: u8,
+}
+impl Pending {
+    /// Say what the next key is for. A binding of a report can open or leave a prompt between two
+    /// keys, and the first one was for what was there before.
+    pub fn go_to(&mut self, place: (bool, bool)) {
+        if std::mem::replace(&mut self.place, place) != place {
+            self.partial.clear();
+        }
+    }
 }
 pub(super) fn byte(c: u8) -> Key {
     match c {
@@ -385,6 +396,28 @@ impl Bindings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_of_a_binding_goes_with_its_prompt() {
+        let mut keys = Bindings::default();
+        let source = b"#line-edit\nqq abort\n\\e[O abort\n";
+        keys.load(lesskey::parse(source).unwrap_or_default());
+        let mut p = Pending::default();
+        let q = Key::Byte(b'q');
+        for next in [(false, false), (false, true), (true, false)] {
+            p.go_to((true, false));
+            assert_eq!(keys.translate(true, &mut p, q.clone()), None);
+            p.go_to((true, false));
+            let report = Key::Unknown(b"\x1b[O".to_vec());
+            assert_eq!(keys.translate(true, &mut p, report), Some(Key::Byte(7)));
+            // The binding gives up the search, and may open another one.
+            p.go_to((false, false));
+            p.go_to(next);
+            let j = Key::Byte(b'j');
+            assert_eq!(keys.translate(next.0, &mut p, j.clone()), Some(j));
+            assert!(p.queue.is_empty());
+        }
+    }
 
     #[test]
     fn a_report_leaves_the_start_of_a_binding() {

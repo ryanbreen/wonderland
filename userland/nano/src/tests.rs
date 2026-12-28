@@ -99,6 +99,23 @@ fn keys(b: &mut Buffer, o: &Config, input: &[u8]) -> bool {
     closed
 }
 #[test]
+fn the_marked_text_has_what_replaces_an_empty_match_at_its_start() {
+    // As in the original, from both ends: Alt+A, a replacement of ^ in lines 2 and 3, and a cut.
+    for select in [
+        "\x1b[B\x1ba\x1b[B\x1b[B",
+        "\x1b[B\x1b[B\x1b[B\x1ba\x1b[A\x1b[A",
+    ] {
+        let mut b = Buffer {
+            data: b"one\ntwo\nthree\nfour\n".to_vec(),
+            ..Default::default()
+        };
+        let input = [select, "\x1c\x1br^\r# \ra\x0b"].concat();
+        keys(&mut b, &Config::default(), input.as_bytes());
+        let text = String::from_utf8(b.data).unwrap();
+        assert_eq!(text, "one\n# four\n", "{select:?}");
+    }
+}
+#[test]
 fn only_what_moves_lets_go_of_the_text_marked_with_shift() {
     // Cut line 2 up to its third character, after a key that goes nowhere, and one that moves.
     let cut = |keys_between: &[u8]| {
@@ -274,6 +291,12 @@ fn a_rescued_text_is_no_more_open_than_its_file() {
     set("work/doc", 0o644);
     rescue("work/doc");
     assert_eq!(mode("work/doc.save"), 0o644);
+    // Nor than the file is by now.
+    let mut b = Buffer::open(s.0.join("work/doc"), &o).unwrap();
+    b.insert(b"new");
+    set("work/doc", 0o600);
+    b.recover(&o, &s.0.join("copies"));
+    assert_eq!(mode("work/doc.save.1"), 0o600);
     // The folder of the file can be what protects it, and another folder does not.
     std::os::unix::fs::symlink("work/doc", s.0.join("link")).unwrap();
     rescue("link");
@@ -285,6 +308,52 @@ fn a_rescued_text_is_no_more_open_than_its_file() {
         assert_eq!(mode("copies/doc.save"), 0o600);
         set("work", 0o700);
     }
+}
+#[test]
+fn a_rescued_text_stays_where_its_file_was_opened() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let s = Scratch::new("moved");
+    let (link, doc) = (s.0.join("link"), s.0.join("work/doc"));
+    fs::set_permissions(&doc, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::set_permissions(s.0.join("work"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::create_dir(s.0.join("shared")).unwrap();
+    fs::write(s.0.join("shared/doc"), "of others\n").unwrap();
+    let count = |dir: &str| fs::read_dir(s.0.join(dir)).unwrap().count();
+    for restricted in [true, false] {
+        let o = Config {
+            restricted,
+            ..Config::default()
+        };
+        symlink("work", &link).unwrap();
+        let mut b = Buffer::open(link.join("doc"), &o).unwrap();
+        b.insert(b"new ");
+        // The name leads to a directory that everybody can read now.
+        fs::remove_file(&link).unwrap();
+        symlink("shared", &link).unwrap();
+        let said = String::from_utf8(b.recover(&o, &s.0.join("copies"))).unwrap();
+        assert!(said.ends_with("/work/doc.save\n"), "{said:?}");
+        let kept = s.0.join("work/doc.save");
+        assert_eq!(fs::read(&kept).unwrap(), b"new old\n");
+        fs::remove_file(kept).unwrap();
+        // The first one has another name now, too.
+        fs::rename(s.0.join("work"), s.0.join("away")).unwrap();
+        let said = String::from_utf8(b.recover(&o, &s.0.join("copies"))).unwrap();
+        assert!(said.contains(": The directory was moved\n"), "{said:?}");
+        fs::rename(s.0.join("away"), s.0.join("work")).unwrap();
+        assert_eq!((count("shared"), count("work")), (1, 1));
+        assert_eq!(count("copies"), usize::from(!restricted));
+        fs::remove_file(&link).unwrap();
+    }
+    let mode = |path: &str| fs::metadata(s.0.join(path)).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode("copies/doc.save"), 0o600);
+    // Another file has the name of the one that was opened, whose mode says nothing here.
+    let o = Config::default();
+    let mut b = Buffer::open(doc.clone(), &o).unwrap();
+    b.insert(b"new ");
+    fs::remove_file(&doc).unwrap();
+    symlink("../shared/doc", &doc).unwrap();
+    b.recover(&o, &s.0.join("copies"));
+    assert_eq!(mode("work/doc.save"), 0o600);
 }
 #[test]
 fn a_name_below_home_may_have_more_slashes() {

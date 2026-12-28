@@ -34,6 +34,7 @@ The limits of nano(1) apply.
 .PP
 When a signal or the loss of the terminal ends rnano, the text of a changed file is kept in NAME.save
 beside the file, or in NAME.save.1 and so on, where GNU rnano writes nothing.
-It goes to no other directory, and text without a name is lost.
+It goes to no other directory than the one that held the file when it was opened or saved, wherever the
+path leads by then. When that directory was moved, the text is lost, and so is text without a name.
 .SH SEE ALSO
 nano(1)

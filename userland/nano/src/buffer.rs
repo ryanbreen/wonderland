@@ -1,4 +1,5 @@
 use super::*;
+use bu_sys::Entry;
 use std::ops::Range;
 
 /// What an undo step did, which the status line names.
@@ -197,9 +198,49 @@ pub(super) fn write_in_place(
         Err(error) => Err(io::Error::new(error.kind(), Kept { error, copy })),
     }
 }
+/// Hold a directory for what is made in it, and say which one it is.
+fn directory(path: &Path) -> io::Result<(fs::File, (u64, u64))> {
+    let dir = Entry {
+        parent: None,
+        name: path,
+    }
+    .pin_directory()?;
+    let status = Entry {
+        parent: Some(&dir),
+        name: Path::new("."),
+    }
+    .status()?;
+    Ok((dir, (status.st_dev, status.st_ino)))
+}
+/// What has the last part of a path in a directory.
+fn entry<'a>(dir: &'a fs::File, path: &'a Path) -> Entry<'a> {
+    Entry {
+        parent: Some(dir),
+        name: Path::new(path.file_name().unwrap_or_default()),
+    }
+}
+fn parent(path: &Path) -> &Path {
+    path.parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+/// The directory that a file was in when it was opened or saved: its path without symbolic
+/// links, its device, and its inode.
+pub(super) struct Home {
+    path: PathBuf,
+    id: (u64, u64),
+}
+impl Home {
+    fn of(file: &Path) -> Option<Self> {
+        let path = fs::canonicalize(parent(file)).ok()?;
+        let (_, id) = directory(&path).ok()?;
+        Some(Self { path, id })
+    }
+}
 #[derive(Default)]
 pub(super) struct Buffer {
     pub disk: Option<fs::Metadata>,
+    pub home: Option<Home>,
     pub data: Vec<u8>,
     pub pos: usize,
     pub path: PathBuf,
@@ -310,6 +351,7 @@ impl Buffer {
                     }
                 }
             }
+            b.home = Home::of(&path);
             b.path = path;
         }
         b.take_in(o);
@@ -373,20 +415,26 @@ impl Buffer {
         if o.restricted && self.path.as_os_str().is_empty() {
             return vec![];
         }
-        let mut name = self.path.as_os_str().to_owned();
-        if name.is_empty() {
-            name.push(format!("nano.{}", std::process::id()))
+        let mut path = self.path.clone();
+        if path.as_os_str().is_empty() {
+            path.push(format!("nano.{}", std::process::id()))
         }
-        name.push(".save");
-        let beside = PathBuf::from(name);
-        let elsewhere = temporary.join(beside.file_name().unwrap_or_default());
-        // A copy in another folder than the file's stays private: that folder can be open to
-        // everybody, and the file's own one may be what protects it.
-        let linked = fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_symlink());
+        let elsewhere = temporary.join(path.file_name().unwrap_or_default());
         let mut said = vec![];
-        let places = [(beside, !linked), (elsewhere, false)];
-        for (path, alike) in places.into_iter().take(if o.restricted { 1 } else { 2 }) {
-            match self.keep(&path, o, alike) {
+        for (place, beside) in [(path, true), (elsewhere, false)] {
+            if o.restricted && !beside {
+                break;
+            }
+            let (path, dir) = if beside {
+                self.beside(place)
+            } else {
+                let dir = directory(parent(&place)).map(|(dir, _)| dir);
+                (place, dir)
+            };
+            let mut name = path.into_os_string();
+            name.push(".save");
+            let path = PathBuf::from(name);
+            match dir.and_then(|dir| self.keep(&dir, &path, o, beside)) {
                 Ok(name) => {
                     let name = view::visible(name.as_bytes());
                     said.extend([b"\nBuffer written to ", &name[..], b"\n"].concat());
@@ -400,21 +448,45 @@ impl Buffer {
         }
         said
     }
-    /// Write the text to a new file with this name, or with a number after it. Only this account
-    /// can read it, or, if it is to be `alike`, those who can read the file.
-    fn keep(&self, path: &Path, o: &Config, alike: bool) -> io::Result<OsString> {
-        use std::os::unix::fs::{fchown, MetadataExt, OpenOptionsExt};
+    /// The directory of the file, and a path of the file that leads there. Its name can lead to
+    /// another directory by now, which can be open to others, and then the text is not for that.
+    fn beside(&self, path: PathBuf) -> (PathBuf, io::Result<fs::File>) {
+        let Some(home) = &self.home else {
+            // There was no such directory, or this text has no file.
+            let dir = directory(parent(&path));
+            return (path, dir.map(|(dir, _)| dir));
+        };
+        let first = home.path.join(path.file_name().unwrap_or_default());
+        for path in [&path, &first] {
+            if let Ok((dir, id)) = directory(parent(path)) {
+                if id == home.id {
+                    return (path.clone(), Ok(dir));
+                }
+            }
+        }
+        (path, Err(io::Error::other("The directory was moved")))
+    }
+    /// Write the text to a new file with this name, or with a number after it, in the directory
+    /// that is held. Only this account can read it. Those who can read the file can read it too
+    /// if it is `beside` the file: another directory can be open to everybody, and the file's
+    /// own one may be what protects it.
+    fn keep(&self, dir: &fs::File, path: &Path, o: &Config, beside: bool) -> io::Result<OsString> {
+        use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
+        // The file as it is now: another account may have shut it. A symbolic link has another
+        // number than the file that it leads to.
+        let now = entry(dir, &self.path).status().ok();
+        let is_old = |now: &bu_sys::Status| {
+            let id = self.disk.as_ref().map(|old| (old.dev(), old.ino()));
+            beside && self.home.is_some() && id == Some((now.st_dev, now.st_ino))
+        };
+        let old = now.filter(is_old);
         for i in 0..1000 {
             let mut name = path.as_os_str().to_owned();
             if i > 0 {
                 name.push(format!(".{i}"))
             }
-            let mut file = match fs::File::options()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&name)
-            {
+            let place = entry(dir, Path::new(&name));
+            let mut file = match place.create_new(0o600) {
                 Ok(file) => file,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
@@ -424,15 +496,16 @@ impl Buffer {
                 .and_then(|()| file.sync_all());
             if let Err(e) = written {
                 // A part of the text would pass for all of it.
-                let _ = fs::remove_file(&name);
+                let _ = place.remove(false);
                 return Err(e);
             }
             // The owner, the group, and the mode of the file, as far as this account may.
-            if let Some(old) = self.disk.as_ref().filter(|_| alike) {
-                let _ = fchown(&file, Some(old.uid()), Some(old.gid()));
+            if let Some(old) = &old {
+                let _ = fchown(&file, Some(old.st_uid), Some(old.st_gid));
                 let new = file.metadata()?;
-                if (new.uid(), new.gid()) == (old.uid(), old.gid()) {
-                    let _ = file.set_permissions(old.permissions());
+                if (new.uid(), new.gid()) == (old.st_uid, old.st_gid) {
+                    let mode = fs::Permissions::from_mode(old.st_mode & 0o7777);
+                    let _ = file.set_permissions(mode);
                 }
             }
             return Ok(name);
@@ -530,6 +603,7 @@ impl Buffer {
         let bytes = self.encoded(&self.data, o);
         let (meta, method) = store(path, &bytes, o, euid, copies, overwrite)?;
         self.disk = Some(meta);
+        self.home = Home::of(path);
         self.path = path.to_owned();
         self.saved = Some(self.undo.len());
         Ok(method)

@@ -13,6 +13,9 @@ Ctrl+/ jumps to a line and column, both counted from one.
 Ctrl+F searches forward, Ctrl+B searches backward, and Ctrl+backslash replaces.
 At the search prompt, Alt+C matches case and Alt+R takes a regular expression.
 Ctrl+K cuts a line, Ctrl+U pastes, and Alt+U and Alt+E undo and redo.
+Text that the terminal pastes shows when all of it is there.
+If its end is lost on the way, Ctrl+C with a second of quiet before and after it ends the paste, and
+what came goes in.
 Ctrl+^ or Alt+A sets the mark, and Alt+6 copies the marked text.
 Shift with a key that moves the cursor marks the text that it passes, until text is typed
 or the cursor moves without Shift.
@@ -244,8 +247,9 @@ The text of a changed buffer when a signal or the loss of the terminal ends nano
 mode and the owner of the file NAME where the account may set them.
 Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to
 nano.PID.save.
-When the directory refuses the file, it goes to TMPDIR, or /tmp. There, and where NAME is a symbolic
-link, only the account that runs nano can read it.
+The directory is the one that held NAME when it was opened or saved, wherever its path leads by then.
+When that directory was moved, or refuses the file, it goes to TMPDIR, or /tmp. There, and where NAME is
+a symbolic link or another file by then, only the account that runs nano can read it.
 .SH SAVING
 nano saves a file by writing the new text to a temporary file beside it,
 syncing that file, and renaming it over the original, which keeps the

@@ -68,12 +68,18 @@ fn listen(
         } else {
             timeout
         };
-        match tty.wait(wait)? {
+        let quiet = decoder.quiet();
+        match tty.wait(wait.min(quiet))? {
             // The console's own name for Control+H, CSI 104;5u.
             Event::Key(8) if modern && !waiting => decoder.push(b"\x1b[104;5u"),
             Event::Key(b) => decoder.push(&[b]),
             Event::Timeout if waiting => {
                 if let Some(key) = decoder.take_distinct_lf(true) {
+                    return Ok(Heard::Key(key));
+                }
+            }
+            Event::Timeout if quiet <= wait => {
+                if let Some(key) = decoder.end_paste() {
                     return Ok(Heard::Key(key));
                 }
             }

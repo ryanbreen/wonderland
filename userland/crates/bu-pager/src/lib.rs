@@ -849,6 +849,7 @@ fn view(
         } else {
             Duration::MAX
         };
+        pending_keys.go_to((editing.is_some(), waiting.is_some()));
         let mapped = pending_input.is_none() && !pending_keys.queue.is_empty();
         let input = if let Some(input) = pending_input.take() {
             input
