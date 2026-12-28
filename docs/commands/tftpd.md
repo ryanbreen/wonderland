@@ -18,9 +18,9 @@ tftpd [OPTIONS] DIRECTORY ...
 tftpd [OPTIONS] -s DIRECTORY
 ```
 
-By default, accept up to eight concurrent requests from the UDP socket on standard input and exit after the transfers finish and the listener has been idle for at least the time of `-t`. Use a datagram wait entry in inetd.conf.
+By default, accept up to 64 concurrent requests from the UDP socket on standard input and exit after the transfers finish and the listener has been idle for at least the time of `-t`. Use a datagram wait entry in inetd.conf.
 
-Both modes allow seven transfers per source address. At either limit, a new request can replace the oldest request still waiting for its first valid reply, from the same address when that address reached its limit. If no such request exists, leave the new request unanswered so the client can retry. The service has no automatic startup and provides no authentication. Choose a directory containing only files intended for public transfer.
+Both modes allow 48 transfers per source address. Where the limit of open files leaves room for fewer than 64, a fourth of them stays free for other addresses too. At either limit, a new request can replace the oldest request still waiting for its first valid reply, or else a transfer whose client left two packets without an answer, from the same address when that address reached its limit. If there is neither, leave the new request unanswered so the client can retry. The service has no automatic startup and provides no authentication. Choose a directory containing only files intended for public transfer.
 
 Relative paths are resolved under the export directories in order. Absolute paths must begin with an export directory. Without `-s`, a request may not name a parent directory. Symbolic links are followed, to a depth of 40, as long as they stay in the export directories. A link that leads out of them is answered with "Forbidden directory". With `-s`, the directory is the root of the file system, so that a link to `/boot/kernel` names boot/kernel in it, and a parent directory never leads out.
 
@@ -29,7 +29,7 @@ Downloads require a publicly readable regular file. Uploads require a publicly w
 ## Options
 
 - **`-l`**, **`--listen`**\
-  Bind UDP port 69 and detach. Serve at most eight transfers concurrently.
+  Bind UDP port 69 and detach.
 
 - **`-L`**, **`--foreground`**\
   Run the standalone listener in the foreground.
@@ -91,7 +91,7 @@ The original also serves these, and this one does not:
 
 - A link that leads out of the export directories without `-s`.
 - The whole file system, when the command line names no directory. This server refuses to start.
-- A timeout above 5 seconds, because it would hold one of the eight places.
+- A timeout above 5 seconds, because it would hold a place for minutes.
 
 The original takes relative names only with `-s`, waits 15 minutes for the next request from inetd without `-t`, sends from any free port of the range of `-R`, listens on IPv6 as well without `-a`, and removes the file of `-P` when it ends. With `gg` and a group in the replacement, the original takes the group from the wrong place after the first match.
 

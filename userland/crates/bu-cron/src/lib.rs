@@ -84,7 +84,13 @@ const LIMITS: [(u8, u8); 5] = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)];
 fn pick(s: &[u8], field: usize) -> Option<u64> {
     let (min, max) = LIMITS[field];
     let i = s.iter().position(|&c| c == b'~')?;
-    let end = |s: &[u8], none| if s.is_empty() { Some(none) } else { value(s, field) };
+    let end = |s: &[u8], none| {
+        if s.is_empty() {
+            Some(none)
+        } else {
+            value(s, field)
+        }
+    };
     let (start, end) = (end(&s[..i], min)?, end(&s[i + 1..], max)?);
     if start < min || end > max || start > end {
         return None;

@@ -107,7 +107,7 @@ The other forms ignore `--msgid`, `--sd-id`, and `--sd-param`, as the original d
 
 ## Errors
 
-When the log goes away between two messages, logger opens it again. A message that it cannot send then is named on standard error, the next ones are tried, and the exit status is 1 at the end. The original loses one message each time, and ends with 0. With `--socket-errors=on` the first such error ends the program.
+When the log goes away between two messages, logger opens it again. A message that it cannot send then is named on standard error, the next ones are tried, and the exit status is 1 at the end. The original loses one message each time, and ends with 0. With `--socket-errors=on` the first such error ends the program. A server gives no answer to a message, so one that is on its way when a server on TCP stops can be lost.
 
 Without a journal, `--journald` is an error. The original ends with 0 and drops the entry.
 

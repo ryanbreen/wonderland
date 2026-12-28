@@ -142,7 +142,84 @@ impl Clocks for Machine {
         }
     }
     fn store(&mut self, path: &Path, data: &[u8]) -> Result<(), (&'static str, io::Error)> {
+        if replace(path, data).map_err(|e| ("update", e))? {
+            return Ok(());
+        }
         let mut file = File::create(path).map_err(|e| ("open", e))?;
         file.write_all(data).map_err(|e| ("update", e))
     }
+}
+
+/// Put a new file in the place of a plain one, so that a full disk or a crash leaves the old
+/// drift. The answer is false where only the file itself can be written: a device, one that is
+/// mounted by itself, or one in a folder that takes no new files.
+fn replace(path: &Path, data: &[u8]) -> io::Result<bool> {
+    use std::os::unix::fs::{fchown, MetadataExt, OpenOptionsExt};
+    // A link stays, and leads to the new file.
+    let path = match std::fs::canonicalize(path) {
+        Ok(path) => path,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => path.to_path_buf(),
+        Err(_) => return Ok(false),
+    };
+    let known = std::fs::symlink_metadata(&path).ok();
+    if known
+        .as_ref()
+        .is_some_and(|m| !m.is_file() || m.nlink() != 1)
+    {
+        return Ok(false);
+    }
+    let Some(name) = path.file_name() else {
+        return Ok(false);
+    };
+    let mut new = name.to_owned();
+    new.push(format!(".{}", std::process::id()));
+    let new = path.with_file_name(new);
+    let mode = known.as_ref().map_or(0o666, |m| m.mode() & 0o777);
+    let made = File::options()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(&new);
+    let Ok(mut file) = made else {
+        return Ok(false);
+    };
+    let done = file.write_all(data).and_then(|()| file.sync_all());
+    let kept = done.and_then(|()| {
+        if let Some(known) = &known {
+            let own = file.metadata()?;
+            if (own.uid(), own.gid()) != (known.uid(), known.gid()) {
+                fchown(&file, Some(known.uid()), Some(known.gid()))?;
+            }
+            file.set_permissions(known.permissions())?;
+        }
+        Ok(())
+    });
+    let moved = kept.map(|()| std::fs::rename(&new, &path).is_ok());
+    if !matches!(moved, Ok(true)) {
+        let _ = std::fs::remove_file(&new);
+    }
+    moved
+}
+
+#[test]
+fn a_file_that_cannot_be_written_whole_stays() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let folder = std::env::temp_dir().join(format!("hwclock-store-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let (file, link) = (folder.join("adjtime"), folder.join("link"));
+    std::fs::write(&file, "old").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();
+    symlink("adjtime", &link).unwrap();
+    // Whoever has the old file open still has all of it.
+    let mut open = File::open(&file).unwrap();
+    assert!(replace(&link, b"new").unwrap());
+    let mut text = String::new();
+    io::Read::read_to_string(&mut open, &mut text).unwrap();
+    assert_eq!(text, "old");
+    assert_eq!(std::fs::read(&link).unwrap(), b"new");
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o640);
+    assert!(!replace(Path::new("/dev/null"), b"new").unwrap());
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+    std::fs::remove_dir_all(folder).unwrap();
 }

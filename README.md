@@ -273,7 +273,8 @@ their own right:
   the limits you set, checks answers with shared keys, and tells Debian's `ntpq` how it is
   doing.
 - **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
-  follows aliases, and queues what a relay does not take.
+  follows aliases and `.forward` files, and queues what a relay does not take. It signs in to
+  the relay over TLS.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
   can serve many clients at once.
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
@@ -391,12 +392,11 @@ either, it isn't here.
 | [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, X11 forwarding, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`teapot`](docs/commands/teapot.md), our nginx | HTTP/3, gRPC, SCGI, uwsgi, WebDAV, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
-| [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
+| [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
 | [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
 | [`nc`](docs/commands/nc.md) | A user name for the proxy (`-P`), handing on the connected socket (`-F`), TCP MD5 signatures (`-S`), and DCCP (`-Z`). |
-| [`ftp`](docs/commands/ftp.md) | Line editing, history, and completion at the prompt. |
 | [`traceroute`](docs/commands/traceroute.md) | The names of the hops, and options for the first hop, the port, and the type of service. |
 | **Accounts** | |
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](#passwords-and-static-binaries). |
@@ -671,12 +671,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,751 cases. bcapture records the 14,483 marked
+The suites' manifests hold 15,752 cases. bcapture records the 14,484 marked
 `"source":"gnu"`, and the 1,268 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,110 rows, for 592 commands: 14,968 name a pinned reference
+ORACLE files hold 15,111 rows, for 592 commands: 14,969 name a pinned reference
 program (540 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 679 of 15,751
+no reference (`none`): Breenix-only cases with no reference golden. 679 of 15,752
 cases have no ORACLE row (679 of the 1,268 marked `manual`).
 <!-- goldens: end -->
 

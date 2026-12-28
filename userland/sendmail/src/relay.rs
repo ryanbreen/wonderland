@@ -1,7 +1,11 @@
-//! The client's side of an SMTP session (RFC 5321, sections 3, 4.1, and 4.5).
+//! The client's side of an SMTP session (RFC 5321, sections 3, 4.1, and 4.5), over TLS if the
+//! relay has it (RFC 3207), and the login there (RFC 4954).
+use crate::settings::{Login, Settings};
+use bu_dns::text::{base64, unbase64};
+use bu_tls::{Client, Trust};
 use std::{
     io::{self, BufRead, BufReader, BufWriter, Read, Write},
-    net::{Ipv4Addr, TcpStream},
+    net::Ipv4Addr,
     os::unix::ffi::OsStrExt,
     time::Duration,
 };
@@ -65,22 +69,34 @@ impl std::fmt::Display for Reply {
     }
 }
 
-/// The relay's host and port.
+/// The relay's host and port, and what the configuration says about TLS and logins.
 #[derive(Clone)]
 pub struct Route {
     host: Vec<u8>,
     port: u16,
+    settings: Settings,
 }
 impl Route {
-    /// SMTPHOST and SMTPPORT, or port 25 of this host.
-    pub fn new(environment: bool) -> io::Result<Self> {
-        let get = |name| std::env::var_os(name).filter(|_| environment);
-        let host = get("SMTPHOST").unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string().into());
-        let port = get("SMTPPORT").map_or(Ok(25), |s| bu_inet::service(s.as_bytes(), b"tcp"))?;
+    /// SMTPHOST and SMTPPORT, the relay of the configuration, or port 25 of this host.
+    pub fn new(environment: bool, settings: Settings) -> io::Result<Self> {
+        let get = |name| {
+            let value = std::env::var_os(name).filter(|_| environment)?;
+            Some(value.as_bytes().to_vec())
+        };
+        let (host, port) = match get("SMTPHOST") {
+            Some(host) => (Some(host), None),
+            None => (settings.relay.clone(), settings.port.clone()),
+        };
+        let port = get("SMTPPORT").or(port);
         Ok(Self {
-            host: host.as_bytes().to_vec(),
-            port,
+            host: host.unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string().into()),
+            port: port.map_or(Ok(25), |name| bu_inet::service(&name, b"tcp"))?,
+            settings,
         })
+    }
+    /// The host without the period that can end a full name.
+    fn name(&self) -> &[u8] {
+        self.host.strip_suffix(b".").unwrap_or(&self.host)
     }
     /// Whether the relay is this host's own mail server, which then knows best what to do
     /// with the mail for this host.
@@ -113,9 +129,12 @@ pub struct Extras<'a> {
     pub id: &'a [u8],
 }
 
+trait Link: Read + Write {}
+impl<T: Read + Write> Link for T {}
+
 pub struct Relay {
-    link: BufReader<TcpStream>,
-    /// The first words of the lines that answered EHLO.
+    link: BufReader<Box<dyn Link>>,
+    /// The lines that answered EHLO.
     offers: Vec<Vec<u8>>,
     /// Show the conversation on standard output. An error there changes nothing about
     /// the message, which the relay can have by then.
@@ -139,8 +158,15 @@ impl Relay {
             std::net::IpAddr::V4(ip) => format!("[{ip}]"),
             std::net::IpAddr::V6(ip) => format!("[IPv6:{ip}]"),
         };
+        let peer = stream.peer_addr().map_err(trouble)?.ip();
+        // What goes to this host itself does not pass anybody else.
+        let near = route.here();
+        let address = peer.to_string();
+        let login = route
+            .settings
+            .login([route.name(), address.as_bytes()], near)?;
         let mut relay = Relay {
-            link: BufReader::new(stream),
+            link: BufReader::new(Box::new(stream)),
             offers: Vec::new(),
             talk,
         };
@@ -148,26 +174,141 @@ impl Relay {
         if ready.code != 220 {
             return Err(ready);
         }
-        let mut offers = Vec::new();
-        let mut hello = relay
-            .command(&[b"EHLO ", identity.as_bytes()])
-            .and_then(|()| relay.read(&mut offers))
-            .map_err(trouble)?;
-        if hello.code == 250 {
-            relay.offers = offers;
-        } else if matches!(hello.code, 500 | 502 | 504) {
-            hello = relay
-                .ask(&[b"HELO ", identity.as_bytes()])
-                .map_err(trouble)?;
+        relay.hello(&identity).map_err(trouble)??;
+        let mut secure = false;
+        if relay.offer(b"STARTTLS").is_some()
+            && relay.ask(&[b"STARTTLS"]).map_err(trouble)?.code == 220
+        {
+            relay = relay.secure(route, login.is_some() && !near)?;
+            relay.hello(&identity).map_err(trouble)??;
+            secure = true;
         }
+        if let Some(login) = &login {
+            // Whoever is between here and the relay can take the offer of TLS out.
+            if !secure && !near {
+                let text = format!("{route} has no TLS, and there is a password for it");
+                return Err(Reply::trouble(&text));
+            }
+            relay.sign_in(route, login)?;
+        }
+        Ok(relay)
+    }
+    /// Greet the relay, and hear what it offers.
+    fn hello(&mut self, identity: &str) -> io::Result<Result<(), Reply>> {
+        let mut offers = Vec::new();
+        self.command(&[b"EHLO ", identity.as_bytes()])?;
+        let mut hello = self.read(&mut offers)?;
         if hello.code == 250 {
-            Ok(relay)
+            self.offers = offers;
+        } else if matches!(hello.code, 500 | 502 | 504) {
+            hello = self.ask(&[b"HELO ", identity.as_bytes()])?;
+        }
+        Ok(if hello.code == 250 {
+            Ok(())
         } else {
             Err(hello)
+        })
+    }
+    /// Go on over TLS. With `check` somebody whom the settings trust has to vouch for the
+    /// relay. Without, whoever can change what passes could just as well take TLS away.
+    fn secure(self, route: &Route, check: bool) -> Result<Self, Reply> {
+        let trouble =
+            |e: io::Error| Reply::trouble(&format!("{route}: TLS: {}", bu_diag::file_error(&e)));
+        // This would count as said over TLS.
+        if !self.link.buffer().is_empty() {
+            return Err(trouble(io::Error::other("text ahead of the handshake")));
+        }
+        let own = match check {
+            true => route.settings.authorities()?,
+            false => None,
+        };
+        let identity = route.settings.identity()?;
+        let settings = bu_tls::Settings {
+            trust: match &own {
+                _ if !check => Trust::Anyone,
+                Some(own) => Trust::Only(own),
+                None => Trust::System,
+            },
+            identity: identity.as_ref(),
+            ..bu_tls::Settings::default()
+        };
+        let client =
+            Client::connect(self.link.into_inner(), route.name(), &settings).map_err(trouble)?;
+        Ok(Self {
+            link: BufReader::new(Box::new(client)),
+            offers: Vec::new(),
+            talk: self.talk,
+        })
+    }
+    /// Sign in. A relay that has no logins says later whether it takes the mail without. A
+    /// wrong password can be put right, so the message waits then.
+    fn sign_in(&mut self, route: &Route, login: &Login) -> Result<(), Reply> {
+        let Some(offer) = self.offer(b"AUTH") else {
+            return Ok(());
+        };
+        let offered: Vec<_> = offer
+            .split(|b| matches!(b, b' ' | b'='))
+            .map(<[u8]>::to_ascii_uppercase)
+            .collect();
+        let way = ["PLAIN", "LOGIN", "CRAM-MD5"].into_iter().find(|way| {
+            let is = |other: &Vec<u8>| other == way.as_bytes();
+            offered.iter().any(is) && (login.ways.is_empty() || login.ways.iter().any(is))
+        });
+        let failed = |why: &str| Reply::trouble(&format!("{route}: login: {why}"));
+        let way = way.ok_or_else(|| failed("no mechanism that both sides have"))?;
+        let done = self.prove(way, login).map_err(|e| failed(&e.to_string()))?;
+        match done.code {
+            235 => Ok(()),
+            _ => Err(failed(&done.to_string())),
         }
     }
+    /// The conversation of one mechanism, up to the last reply.
+    fn prove(&mut self, way: &str, login: &Login) -> io::Result<Reply> {
+        if self.talk {
+            let _ = writeln!(bu_sys::stdout(), ">>> AUTH dialogue");
+        }
+        let Login {
+            user,
+            name,
+            password,
+            ..
+        } = login;
+        if way == "PLAIN" {
+            let text = base64(&[&user[..], b"\0", name, b"\0", password].concat());
+            self.send(format!("AUTH PLAIN {text}").as_bytes())?;
+            return self.reply();
+        }
+        self.send(format!("AUTH {way}").as_bytes())?;
+        let mut reply = self.reply()?;
+        if way == "LOGIN" {
+            for text in [name, password] {
+                if reply.code != 334 {
+                    break;
+                }
+                self.send(base64(text).as_bytes())?;
+                reply = self.reply()?;
+            }
+        } else if reply.code == 334 {
+            // RFC 2195: the challenge under the password as the key.
+            let asked = unbase64(&reply.text)
+                .ok_or_else(|| io::Error::other("a challenge that is not Base64"))?;
+            let proof = bu_mac::hex(&bu_mac::hmac("md5", password, &[&asked]));
+            let answer = [&name[..], b" ", proof.as_bytes()].concat();
+            self.send(base64(&answer).as_bytes())?;
+            reply = self.reply()?;
+        }
+        Ok(reply)
+    }
+    /// The line about an extension, if the relay has it.
+    fn offer(&self, name: &[u8]) -> Option<&[u8]> {
+        let word = |line: &[u8]| {
+            let end = line.iter().position(|b| matches!(b, b' ' | b'='));
+            line[..end.unwrap_or(line.len())].eq_ignore_ascii_case(name)
+        };
+        self.offers.iter().map(Vec::as_slice).find(|o| word(o))
+    }
     fn offers(&self, name: &[u8]) -> bool {
-        self.offers.iter().any(|o| o.eq_ignore_ascii_case(name))
+        self.offer(name).is_some()
     }
     /// Whether the relay itself tells the sender what became of the message.
     pub fn tells(&self) -> bool {
@@ -176,8 +317,8 @@ impl Relay {
     fn reply(&mut self) -> io::Result<Reply> {
         self.read(&mut Vec::new())
     }
-    /// Read a reply, and add the first word of each of its lines to `words`.
-    fn read(&mut self, words: &mut Vec<Vec<u8>>) -> io::Result<Reply> {
+    /// Read a reply, and add the text of each of its lines to `lines`.
+    fn read(&mut self, lines: &mut Vec<Vec<u8>>) -> io::Result<Reply> {
         let mut first = None;
         for _ in 0..128 {
             let mut line = Vec::new();
@@ -210,9 +351,7 @@ impl Relay {
             if self.talk {
                 let _ = writeln!(bu_sys::stdout(), "{code}{text}");
             }
-            let word = line[4.min(line.len())..].trim_ascii();
-            let word = word.split(|&b| b == b' ' || b == b'=').next();
-            words.push(word.unwrap_or_default().to_vec());
+            lines.push(line[4..].trim_ascii().to_vec());
             if line.len() == 5 || line[3] == b' ' {
                 return Ok(Reply {
                     code,
@@ -231,9 +370,11 @@ impl Relay {
             let text = parts.concat();
             let _ = writeln!(bu_sys::stdout(), ">>> {}", text.escape_ascii());
         }
-        self.link
-            .get_mut()
-            .write_all(&[&parts.concat()[..], b"\r\n"].concat())
+        self.send(&parts.concat())
+    }
+    /// Send a line without showing it.
+    fn send(&mut self, line: &[u8]) -> io::Result<()> {
+        self.link.get_mut().write_all(&[line, b"\r\n"].concat())
     }
     fn ask(&mut self, parts: &[&[u8]]) -> io::Result<Reply> {
         self.command(parts)?;

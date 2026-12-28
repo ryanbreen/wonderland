@@ -11,6 +11,7 @@ bu-sys = { path = "../crates/bu-sys" }
 bu-inet = { path = "../crates/bu-inet" }
 bu-ftp = { path = "../crates/bu-ftp" }
 bu-opt = { path = "../crates/bu-opt" }
+bu-prompt = { path = "../crates/bu-prompt" }
 bu-walk = { path = "../crates/bu-walk" }
 
 [target.'cfg(target_os = "breenix")'.dependencies]

@@ -19,7 +19,7 @@ use std::{
     path::{Path, PathBuf},
     process::{ExitCode, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU8, Ordering},
         Arc, Mutex,
     },
     thread::JoinHandle,
@@ -260,26 +260,81 @@ fn inherited() -> io::Result<UdpSocket> {
         .map(UdpSocket::from)
 }
 
+/// The most transfers at once, the descriptors that each of them has, and those that the server
+/// itself needs, with some to spare.
+const PLACES: usize = 64;
+const EACH: usize = 4;
+const OWN: usize = 24;
+
+/// How many transfers there can be. The limit of open files is raised for them if it may be.
+fn places() -> usize {
+    use bu_sys::shell::{limit, set_limit, Limit};
+    let wanted = (PLACES * EACH + OWN) as u64;
+    let Ok([mut soft, hard]) = limit(Limit::Files) else {
+        return PLACES;
+    };
+    if soft.is_some_and(|soft| soft < wanted) {
+        let more = Some(hard.map_or(wanted, |hard| hard.min(wanted)));
+        if set_limit(Limit::Files, [more, hard]).is_ok() {
+            soft = more;
+        }
+    }
+    let most = soft.map_or(PLACES, |n| {
+        (n.min(wanted) as usize).saturating_sub(OWN) / EACH
+    });
+    most.clamp(1, PLACES)
+}
+
 // RFC 1350 §4. The peer confirms receipt of our chosen TID with
 // its first valid response. That response competes with eviction.
 struct Worker {
     peer: std::net::IpAddr,
-    claimed: Arc<AtomicBool>,
+    state: Arc<AtomicU8>,
     wake: io::PipeWriter,
     thread: JoinHandle<()>,
 }
 
-fn admit(workers: &mut Vec<Worker>, peer: SocketAddr) -> bool {
+/// Start a transfer.
+fn begin(
+    service: &Arc<Service>,
+    local: SocketAddr,
+    peer: SocketAddr,
+    packet: Vec<u8>,
+) -> io::Result<Worker> {
+    let service = Arc::clone(service);
+    let (cancel, wake) = io::pipe()?;
+    let state = Arc::new(AtomicU8::new(wire::OPEN));
+    let own = state.clone();
+    let thread = std::thread::Builder::new().spawn(move || {
+        if let Err(e) = wire::serve(&service, local, peer, &packet, cancel, &own) {
+            service.log.write(ERROR, bu_diag::file_error(&e).as_bytes());
+        }
+    })?;
+    Ok(Worker {
+        peer: peer.ip(),
+        state,
+        wake,
+        thread,
+    })
+}
+
+fn admit(workers: &mut Vec<Worker>, peer: SocketAddr, places: usize) -> bool {
     workers.retain(|w| !w.thread.is_finished());
-    // Leave room for another address even if this one completes handshakes.
-    let same = workers.iter().filter(|w| w.peer == peer.ip()).count() >= 7;
-    if workers.len() < 8 && !same {
+    // Leave a fourth of the places to other addresses, even if this one completes handshakes.
+    let most = (places * 3 / 4).max(1);
+    let same = workers.iter().filter(|w| w.peer == peer.ip()).count() >= most;
+    if workers.len() < places && !same {
         return true;
     }
-    let Some(index) = workers
-        .iter()
-        .position(|w| (!same || w.peer == peer.ip()) && !w.claimed.swap(true, Ordering::AcqRel))
-    else {
+    let take = |from| {
+        workers.iter().position(|w| {
+            (!same || w.peer == peer.ip())
+                && w.state
+                    .compare_exchange(from, wire::TAKEN, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+        })
+    };
+    let Some(index) = take(wire::OPEN).or_else(|| take(wire::QUIET)) else {
         return false;
     };
     let old = workers.remove(index);
@@ -472,11 +527,12 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         }
     }
     let local = listener.local_addr()?;
-    let directories = open_exports(&parsed.operands, value("user"), secure)?;
+    let directories = open_exports(&parsed.operands, value("user"), secure);
     // A message can change the working directory, from which a folder can have its name.
     if let Some(text) = unwritten {
         log.write(ERROR, text.as_bytes());
     }
+    let directories = directories?;
     let (create, permissive) = (has("create"), has("permissive"));
     // New files are for everybody, unless the options say otherwise.
     if let Some(mask) = umask.or((create && !permissive).then_some(0)) {
@@ -499,27 +555,18 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         log,
     });
     let mut workers = Vec::new();
+    let places = places();
     loop {
         let mut packet = [0; 513];
         let (n, peer) = listener.recv_from(&mut packet)?;
         // RFC 1350 §2. Leave excess requests unanswered so the peer
         // can retry when a worker finishes. ERROR ends the transfer.
-        if wire::asks(&packet[..n]) && admit(&mut workers, peer) {
-            let service = Arc::clone(&service);
-            let (cancel, wake) = io::pipe()?;
-            let claimed = Arc::new(AtomicBool::new(false));
-            let claim = claimed.clone();
-            let thread = std::thread::Builder::new().spawn(move || {
-                if let Err(e) = wire::serve(&service, local, peer, &packet[..n], cancel, &claim) {
-                    service.log.write(ERROR, bu_diag::file_error(&e).as_bytes());
-                }
-            })?;
-            workers.push(Worker {
-                peer: peer.ip(),
-                claimed,
-                wake,
-                thread,
-            });
+        if wire::asks(&packet[..n]) && admit(&mut workers, peer, places) {
+            match begin(&service, local, peer, packet[..n].to_vec()) {
+                Ok(worker) => workers.push(worker),
+                // The client asks again. This must not end the other transfers.
+                Err(e) => service.log.write(ERROR, bu_diag::file_error(&e).as_bytes()),
+            }
         }
         if !standalone {
             let mut idle = i32::try_from(idle * 1000).unwrap_or(i32::MAX);

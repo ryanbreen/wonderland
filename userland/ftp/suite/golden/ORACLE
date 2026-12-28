@@ -19,3 +19,4 @@ options	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 
 second	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 ftp	inetutils-ftp 2:2.6-3+deb13u3
 six	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 ftp	inetutils-ftp 2:2.6-3+deb13u3
 typed	sha256:e7ece404d3e0b9517d03da00fe27d495cf1c4a6ec9ccf2454f1f114786facf02 ftp	inetutils-ftp 2:2.6-3+deb13u3
+edit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ftp	inetutils-ftp 2:2.6-3+deb13u3

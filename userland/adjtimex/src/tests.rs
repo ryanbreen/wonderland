@@ -490,3 +490,103 @@ new tick = 10000  freq = 5860679
     let call = "modes 0x4002 offset 0 frequency 5860679 status 0 tick 10000";
     assert_eq!(fake.calls, [call]);
 }
+
+#[test]
+fn a_line_that_was_cut_short_costs_only_itself() {
+    let path = std::env::temp_dir().join(format!("adjtimex-log-{}", std::process::id()));
+    std::fs::write(&path, "whole\ncut sh").unwrap();
+    let mut machine = Machine::default();
+    for line in ["", "one\n", "two\n"] {
+        Host::append(&mut machine, &path, line).unwrap();
+    }
+    // Another one is about to take its own entry back, because the disk is full.
+    use std::os::fd::AsFd;
+    let other = std::fs::File::options().append(true).open(&path).unwrap();
+    bu_sys::lock_exclusive(other.as_fd()).unwrap();
+    let end = other.metadata().unwrap().len();
+    std::thread::scope(|scope| {
+        let done = scope.spawn(|| Host::append(&mut Machine::default(), &path, "three\n"));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        other.set_len(end).unwrap();
+        drop(other);
+        done.join().unwrap().unwrap();
+    });
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(text, "whole\ncut sh\none\ntwo\nthree\n");
+}
+
+/// Another one has the lock while a rotation of the logs gives the name to a new file.
+#[test]
+fn a_log_that_was_replaced_gets_the_entry() {
+    use std::{fs, os::fd::AsFd};
+    let path = std::env::temp_dir().join(format!("adjtimex-new-{}", std::process::id()));
+    let new = path.with_extension("new");
+    fs::write(&path, "old\n").unwrap();
+    fs::write(&new, "cut sh").unwrap();
+    let old = fs::File::open(&path).unwrap();
+    bu_sys::lock_exclusive(old.as_fd()).unwrap();
+    std::thread::scope(|scope| {
+        let done = scope.spawn(|| Host::append(&mut Machine::default(), &path, "entry\n"));
+        std::thread::sleep(Duration::from_millis(300));
+        fs::rename(&new, &path).unwrap();
+        drop(old);
+        done.join().unwrap().unwrap();
+    });
+    let text = fs::read_to_string(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    assert_eq!(text, "cut sh\nentry\n");
+}
+
+/// A rotation of the logs has taken the log away and not made the new one yet, in a folder
+/// where this user can make none. A link leads to the folder of each step, so that each
+/// comes at once.
+#[test]
+fn a_log_that_is_away_during_a_rotation_gets_the_entry() {
+    use std::{
+        fs,
+        os::{
+            fd::AsFd,
+            unix::fs::{symlink, PermissionsExt},
+        },
+    };
+    if bu_sys::user_ids().1 == 0 {
+        // Root can make a file in every folder.
+        return;
+    }
+    let top = std::env::temp_dir().join(format!("adjtimex-away-{}", std::process::id()));
+    for (folder, log) in [("a", Some("old\n")), ("b", None), ("c", Some("new\n"))] {
+        let folder = top.join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        if let Some(text) = log {
+            fs::write(folder.join("log"), text).unwrap();
+        }
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+    }
+    let lead = |to: &str| {
+        symlink(to, top.join("next")).unwrap();
+        fs::rename(top.join("next"), top.join("now")).unwrap();
+    };
+    lead("a");
+    let path = top.join("now/log");
+    let old = fs::File::open(&path).unwrap();
+    bu_sys::lock_exclusive(old.as_fd()).unwrap();
+    let (waited, done) = std::thread::scope(|scope| {
+        let done = scope.spawn(|| Host::append(&mut Machine::default(), &path, "entry\n"));
+        std::thread::sleep(Duration::from_millis(300));
+        lead("b");
+        drop(old);
+        std::thread::sleep(Duration::from_millis(300));
+        let waited = !done.is_finished();
+        lead("c");
+        (waited, done.join().unwrap())
+    });
+    let texts = ["a/log", "c/log"].map(|name| fs::read_to_string(top.join(name)).unwrap());
+    for folder in ["a", "b", "c"] {
+        fs::set_permissions(top.join(folder), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    fs::remove_dir_all(&top).unwrap();
+    done.unwrap();
+    assert!(waited);
+    assert_eq!(texts, ["old\n", "new\nentry\n"]);
+}
