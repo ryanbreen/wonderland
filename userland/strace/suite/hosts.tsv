@@ -132,3 +132,5 @@ no-program-path	macos-unsupported	host lacks the facility
 no-program-path	freebsd-unsupported	host lacks the facility
 no-process	macos-unsupported	host lacks the facility
 no-process	freebsd-unsupported	host lacks the facility
+separate-without-file	macos-unsupported	host lacks the facility
+separate-without-file	freebsd-unsupported	host lacks the facility
