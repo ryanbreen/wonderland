@@ -91,7 +91,8 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
                     let id = i32::try_from(number(arg.as_encoded_bytes())?).ok()?;
                     u32::try_from(id).ok()
                 };
-                // One that a directory has without telling its ID is not known.
+                // One that a directory has without telling its ID is not known, and the reason says so.
+                let why = named.as_ref().err().map(|why| format!(": {why}")).unwrap_or_default();
                 let id = named.map_or(None, |id| id.or_else(number));
                 let kind = match scope {
                     Scope::Process => "process ID",
@@ -104,7 +105,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
                         _ => format!("bad {kind} value: "),
                     };
                     let line =
-                        [b"renice: ", what.as_bytes(), arg.as_encoded_bytes(), b"\n"].concat();
+                        [b"renice: ", what.as_bytes(), arg.as_encoded_bytes(), why.as_bytes(), b"\n"].concat();
                     let _ = std::io::stderr().lock().write_all(&line);
                     failed = true;
                     continue;

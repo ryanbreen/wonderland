@@ -30,7 +30,7 @@ COPY --from=compiled /programs/ /
 # it has a repository of its own.
 FROM --platform=$BUILDPLATFORM ${RUST} AS yescrypt
 ARG TARGETARCH
-ADD https://github.com/ryanbreen/yescrypt-hash.git#0a1f5132990103744335b0a0a557eab286d77e49 /src
+ADD https://github.com/ryanbreen/yescrypt-hash.git#b766d3b79f2ae0a829f425970acc12fb804af84b /src
 WORKDIR /src
 RUN set -eu; \
     case $TARGETARCH in arm64) target=aarch64-unknown-linux-musl ;; amd64) target=x86_64-unknown-linux-musl ;; esac; \

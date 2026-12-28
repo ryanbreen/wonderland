@@ -89,6 +89,12 @@ programs and only root can change it. Then all sources of the line are asked by 
 order. So are the lines with a plus. Without such a program, and on other systems, these sources count as unavailable,
 and the search goes on with the next one. Those that were never set up, which id(1) tells about, count so too.
 .PP
+The other programs look up a host in the same way. If the line hosts has a source other than files and dns that the search
+can come to, the getent of the system has the last word about every name, found or not. If it says nothing for 20 seconds, it is ended.
+It does not say why it finds nothing. So these programs call the failure a temporary one if it took more than 2
+seconds, or if no name server answers a question about the root of all names. They do not say when a host only
+lacks an address of the kind that was wanted.
+.PP
 A line that makes no sense leaves all databases without entries, as in the original.
 .SH OPTIONS
 .TP

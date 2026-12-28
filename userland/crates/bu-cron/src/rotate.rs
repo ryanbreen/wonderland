@@ -82,13 +82,15 @@ impl Reporter {
         Err(Failed)
     }
 }
-/// The ID of an account or a group, by its name or by a number that one has.
-fn account(table: Table, name: &[u8]) -> Option<u32> {
+/// The ID of an account or a group, by its name or by a number that one has. The error is what a
+/// message has after the name.
+fn account(table: Table, name: &[u8]) -> std::result::Result<u32, String> {
     let number = || std::str::from_utf8(name).ok()?.parse::<u32>().ok();
     table
         .named_id(name)
-        .ok()?
+        .map_err(|why| format!(": {why}"))?
         .or_else(|| number().filter(|id| table.name_of(*id).is_some()))
+        .ok_or_else(String::new)
 }
 fn safe() -> OpenOptions {
     let mut o = OpenOptions::new();

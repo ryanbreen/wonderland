@@ -39,7 +39,7 @@ With no account, report the process credentials. Give names or numeric IDs to lo
 
 Wonderland refuses `-Z` and `--context` because it has no SELinux label to print.
 
-A directory that does not list its accounts can have one with a name of digits that nothing here shows: one in no group but its own, or a group, if sssd has its configuration in another place or the user may not read it. It counts as missing. A plus sign before a number always means the ID.
+A directory that does not list its accounts and groups can have one with a name of digits that nothing here shows: an account in no group but its own, or any group, if sssd has its configuration in another place or the user may not read it. It counts as missing, and then [chown(1)](chown.md), [chgrp(1)](chgrp.md), and the others take the name for an ID, because a number has to go on working where there is a directory. A plus sign before a number always means the ID.
 
 A source in `/etc/nsswitch.conf` whose library is not installed counts as one that does not have the account, so `[UNAVAIL=return]` after it does not end the search.
 
@@ -57,7 +57,11 @@ The words in brackets in those lines count, as [getent(1)](getent.md) explains t
 
 A directory can take a name with other capitals, as sssd does with `case_sensitive` = false. The account then has the name that the directory gives.
 
-The getent of the system takes a name of digits for an ID. So for such a name, sss is asked for it in every domain of `/etc/sssd/sssd.conf`, which only root can read, and any other source for its whole list. If neither has it and the source still knows groups of that name's account, it is an error, and [chown(1)](chown.md) and the others that would take the name for an ID refuse it too.
+The getent of the system takes a name of digits for an ID. So for such a name, sss is asked for it in every domain of `/etc/sssd/sssd.conf` and `/etc/sssd/conf.d`, which only root can read, and any other source for its whole list. If several domains have the name, the first one of `domain_resolution_order` counts, and then of domains in the part \[sssd].
+
+It is an error if a source has the name and its ID is not known: the source still knows groups of that name's account, or several domains have the name, with different IDs, and those files do not give their order. That counts for more than a source that cannot be asked, whichever comes first. [chown(1)](chown.md) and the others that would take the name for an ID refuse it too, and say that a plus sign before it means the number.
+
+If the getent of the system or a service says nothing for 20 seconds after a question, the source counts as one that cannot be asked, and id ends that getent. A name of digits can take several questions.
 
 Where the source is compat and `/etc/passwd` or `/etc/group` has a line that starts with +, getent is asked about the names that the file lacks. `passwd_compat` and `group_compat` say what the line stands for, and it is nis without them.
 

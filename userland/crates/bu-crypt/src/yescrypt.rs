@@ -52,7 +52,7 @@ pub(crate) fn hash(password: &[u8], setting: &[u8]) -> Result<Secret, Refusal> {
     request.0.extend(password);
     request.0.extend(setting);
     let program = helper::find(PROGRAM).map_err(|_| Refusal::Program)?;
-    let said = helper::ask(&program, &[], &[], &request.0, MOST).map_err(|_| Refusal::Program)?;
+    let said = helper::ask(&program, &[], &[], &request.0, MOST, None).map_err(|_| Refusal::Program)?;
     match said.status {
         // Without a status, what came is a hash or it is not.
         Some(0) | None if whole(&said.output.0) => Ok(said.output),

@@ -134,8 +134,8 @@ for one without an owner if the accounts cannot be read, so that \-nouser
 .PP
 On Linux, an owner can also have its name from another source of /etc/nsswitch.conf, such as a
 directory. If such a source cannot be asked and no other has the number, \-nouser and \-nogroup are
-that kind of error too, so that nothing is removed because of it. If the command line has \-delete, \-exec,
-\-execdir, \-ok, or \-okdir, a number without a name is such an error wherever the line in that file names a
+that kind of error too, so that nothing is removed because of it. If the action \-delete, \-exec,
+\-execdir, \-ok, or \-okdir comes later in the expression, a number without a name is such an error wherever the line in that file names a
 directory, such as ldap or sss: the system says the same of an account that is not there and of a directory that is
 down. The original goes on, and hands the files of everyone in the directory to the command. \-print and
 the other actions that only show a file have it here too, so do not remove what they name without a look. To act on the files

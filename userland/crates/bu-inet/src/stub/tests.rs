@@ -20,9 +20,14 @@ struct Peer {
 }
 impl Peer {
     fn new(rule: impl Fn(&str, u16, bool) -> Option<Said> + Send + Clone + 'static) -> Self {
-        let datagrams = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let address = datagrams.local_addr().unwrap();
-        let streams = TcpListener::bind(address).unwrap();
+        // A connection of another test can have the same number for TCP.
+        let (datagrams, address, streams) = (0..99)
+            .find_map(|_| {
+                let datagrams = UdpSocket::bind("127.0.0.1:0").unwrap();
+                let address = datagrams.local_addr().unwrap();
+                Some((datagrams, address, TcpListener::bind(address).ok()?))
+            })
+            .unwrap();
         let asked = Arc::new(Mutex::new(Vec::new()));
         let answer = {
             let asked = asked.clone();
@@ -588,39 +593,70 @@ fn addresses_stand_in_the_order_to_try() {
     file.set("precedence 2001:db8::/32 101\nprecedence ::ffff:0:0/96 100\nlabel x 1\n");
     assert_eq!(order(&[four, six], &own), format!("{six} {four}"));
 }
-/// Which names the sources beside the hosts file and name servers are asked for.
+fn sources(line: &str) -> Sources {
+    Sources(switch::services(format!("hosts: {line}").as_bytes(), b"hosts", &[]))
+}
+/// Who answers, with a getent of the system and without one.
 #[test]
 fn sources_of_hosts() {
-    let others = |sources: &str, name: &str, has_getent| {
-        Sources(switch::services(format!("hosts: {sources}").as_bytes(), b"hosts", &[])).others(name.as_bytes(), has_getent)
+    use Who::{Nobody, Servers, System};
+    for (line, with, without) in [
+        ("files dns", Servers, Servers),
+        ("files", Nobody, Nobody),
+        ("files mdns4_minimal [NOTFOUND=return] dns", System, Servers),
+        ("files dns myhostname", System, Servers),
+        ("files myhostname", System, Nobody),
+        ("resolve [!UNAVAIL=return] files dns", System, Servers),
+        ("resolve [UNAVAIL=return] dns", System, Nobody),
+        // The search ends before another source has its turn.
+        ("files [NOTFOUND=return] dns", Nobody, Nobody),
+        ("files [NOTFOUND=return] resolve", Nobody, Nobody),
+        ("files [!UNAVAIL=return] dns", Nobody, Nobody),
+        ("files [UNAVAIL=return] dns [NOTFOUND=return]", Servers, Servers),
+    ] {
+        assert_eq!((sources(line).who(true), sources(line).who(false)), (with, without), "{line}");
+    }
+}
+/// What the getent of the system says is the last word, and no name goes to a name server after it.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_system_has_the_last_word() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let folder = std::env::temp_dir().join(format!("bu-hosts-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("getent");
+    let peer = Peer::new(usual);
+    let down = Peer::new(|_, _, _| Some((2, vec![])));
+    let ask = |line: &str, name: &str, peer: &Peer| {
+        let getent = |options: &[&[u8]], question: &[&[u8]]| bu_sys::helper::getent_at(&program, options, question, 1 << 20);
+        let told = sources(line).ask(name.as_bytes(), Family::Any, || rules(&[peer.address], "options timeout:1\n"), getent);
+        let text = match told {
+            Ok((_, found)) => found[0].ip().to_string(),
+            Err(why) => why.to_string().rsplit(": ").next().unwrap().into(),
+        };
+        let asked = peer.asked().into_iter().map(|text| text.split(' ').next().unwrap().to_owned());
+        let named: Vec<_> = asked.filter(|asked| !asked.is_empty()).collect();
+        (text, named.join(" "))
     };
-    for (sources, name, wanted) in [
-        ("files dns", "a.local", Others::None),
-        ("files", "a.test", Others::Nobody),
-        ("files mdns4_minimal dns myhostname", "a.test", Others::None),
-        ("files mdns4_minimal dns", "A.Local.", Others::Ask),
-        ("files dns myhostname", "x.localhost", Others::Ask),
-        ("files myhostname", "_gateway", Others::Ask),
-        ("files myhostname", "a.test", Others::Nobody),
-        ("resolve files dns", "a.test", Others::Ask),
-        ("files [NOTFOUND=return] dns", "a.test", Others::Nobody),
-        ("files [NOTFOUND=return] resolve", "a.test", Others::Nobody),
-        ("files [!UNAVAIL=return] dns", "a.test", Others::Nobody),
-        ("files [UNAVAIL=return] dns [NOTFOUND=return]", "a.test", Others::None),
-        ("files mdns4_minimal [NOTFOUND=return] dns", "a.test", Others::None),
-        ("files mdns4_minimal [NOTFOUND=return] dns", "a.local", Others::Ask),
-        ("files myhostname [NOTFOUND=return] dns", "a.test", Others::Nobody),
+    const NONE: &str = "Name or service not known";
+    const STOPS: &str = "files mdns4_minimal [NOTFOUND=return] dns";
+    fs::write(&program, "#!/bin/sh\ncase $* in *here.local) echo '192.0.2.7 STREAM here.local';; *odd.local) exit 1;; *) exit 2;; esac\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    for (line, name, wanted) in [
+        (STOPS, "here.local", "192.0.2.7"),
+        // This name server would have an address for it.
+        (STOPS, "four.local", NONE),
+        ("files dns myhostname", "four.test", NONE),
+        // It fails, which says nothing about the name.
+        (STOPS, "odd.local", AGAIN),
     ] {
-        assert_eq!(others(sources, name, true), wanted, "{sources}: {name}");
+        assert_eq!(ask(line, name, &peer), (wanted.into(), String::new()), "{line}: {name}");
     }
-    // Without a getent of the system.
-    for (sources, wanted) in [
-        ("resolve [!UNAVAIL=return] files dns", Others::None),
-        ("resolve [UNAVAIL=return] dns", Others::Nobody),
-        ("resolve files", Others::Nobody),
-    ] {
-        assert_eq!(others(sources, "a.test", false), wanted, "{sources}");
-    }
+    assert_eq!(ask("files mdns4_minimal dns", "none.test", &down), (AGAIN.into(), String::new()));
+    // Sources that are all ours, and no getent.
+    assert_eq!(ask("files dns", "four.test", &peer).0, "192.0.2.1");
+    fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(ask(STOPS, "four.test", &peer).0, "192.0.2.1");
 }
 /// Lines of Debian 13's getent ahosts and ahostsv6.
 #[test]

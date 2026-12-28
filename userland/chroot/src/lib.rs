@@ -22,7 +22,11 @@ fn id(s: &[u8]) -> Option<u32> {
         .filter(|&n| n != u32::MAX)
 }
 fn resolve(spec: &[u8], list: Option<&[u8]>) -> Result<Identity, String> {
-    let gid_for = |s: &[u8]| accounts::Table::Groups.named_id(s).ok()?.or_else(|| id(s));
+    // The error is what a message has after the name.
+    let gid_for = |s: &[u8]| {
+        let named = accounts::Table::Groups.named_id(s).map_err(|why| format!(": {why}"))?;
+        named.or_else(|| id(s)).ok_or_else(String::new)
+    };
     let mut parts = spec.splitn(2, |&c| c == b':');
     let user = parts.next().unwrap();
     let group_name = parts.next().unwrap_or_default();
@@ -40,7 +44,7 @@ fn resolve(spec: &[u8], list: Option<&[u8]>) -> Result<Identity, String> {
         )
     };
     let gid = if !group_name.is_empty() {
-        Some(gid_for(group_name).ok_or("invalid group")?)
+        Some(gid_for(group_name).map_err(|why| format!("invalid group{why}"))?)
     } else if uid.is_some() {
         Some(
             entry
@@ -58,9 +62,9 @@ fn resolve(spec: &[u8], list: Option<&[u8]>) -> Result<Identity, String> {
             let (mut groups, mut wrong) = (Vec::new(), Vec::new());
             for name in names {
                 match gid_for(name) {
-                    Some(gid) => groups.push(gid),
-                    None => wrong.push(format!(
-                        "invalid group {}",
+                    Ok(gid) => groups.push(gid),
+                    Err(why) => wrong.push(format!(
+                        "invalid group {}{why}",
                         bu_quote::locale(OsStr::from_bytes(name))
                     )),
                 }

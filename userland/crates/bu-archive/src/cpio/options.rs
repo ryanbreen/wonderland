@@ -237,7 +237,7 @@ impl Options {
         let fail = |why: &str| misuse(format!("{}: {why}", String::from_utf8_lossy(spec)));
         let name = std::ffi::OsStr::from_bytes;
         let mut at = spec.iter().position(|&c| c == b':');
-        if at.is_none() && chown::user(name(spec)).is_none() {
+        if at.is_none() && chown::user(name(spec)).is_err() {
             at = spec.iter().position(|&c| c == b'.');
         }
         let user = &spec[..at.unwrap_or(spec.len())];
@@ -246,7 +246,7 @@ impl Options {
             return Err(fail("can not omit both user and group"));
         }
         if !user.is_empty() {
-            let (uid, login) = chown::user(name(user)).ok_or_else(|| fail("invalid user"))?;
+            let (uid, login) = chown::user(name(user)).map_err(|why| fail(&format!("invalid user{why}")))?;
             self.uid = Some(uid);
             if group.is_some_and(<[u8]>::is_empty) {
                 let named = !user[0].is_ascii_digit() && user[0] != b'+';
@@ -257,7 +257,7 @@ impl Options {
             }
         }
         if let Some(group) = group.filter(|g| !g.is_empty()) {
-            self.gid = Some(chown::group(name(group)).ok_or_else(|| fail("invalid group"))?);
+            self.gid = Some(chown::group(name(group)).map_err(|why| fail(&format!("invalid group{why}")))?);
         }
         Ok(())
     }

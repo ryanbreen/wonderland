@@ -3,9 +3,6 @@ use bu_sys::accounts::{is_untold, Table};
 use std::ffi::OsString;
 use Expr::*;
 
-/// The actions that remove a file, or can. A file goes to them only if it is sure that nobody has it.
-const ACTING: [&str; 5] = ["-delete", "-exec", "-execdir", "-ok", "-okdir"];
-
 fn number(s: &str) -> Result<Number> {
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
     // Blanks and one more plus may stand between the comparison and the digits.
@@ -387,10 +384,7 @@ impl<'a> Parser<'a> {
                     Number('=', id.into()),
                 ));
             }
-            "-nouser" | "-nogroup" => {
-                let acts = |word: &OsString| word.to_str().is_some_and(|word| ACTING.contains(&word));
-                return Ok(Unknown(op == "-nouser", self.args.iter().any(acts)));
-            }
+            "-nouser" | "-nogroup" => return Ok(Unknown(op == "-nouser", self.plan.acts)),
             "-uid" | "-gid" | "-links" | "-inum" => return Ok(Count(op.into(), self.number(op)?)),
             "-readable" => return Ok(Access(bu_sys::Access::READ)),
             "-writable" => return Ok(Access(bu_sys::Access::WRITE)),
@@ -478,12 +472,14 @@ impl<'a> Parser<'a> {
             }
             "-delete" => {
                 self.delete = true;
+                self.plan.acts += 1;
                 self.plan.depth = true;
                 self.plan.implicit = false;
                 return Ok(Delete);
             }
             "-exec" | "-execdir" | "-ok" | "-okdir" => {
                 self.plan.implicit = false;
+                self.plan.acts += 1;
                 let ask = op.starts_with("-ok");
                 self.prompt |= ask;
                 let mut words: Vec<OsString> = vec![];
@@ -670,6 +666,7 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         files: None,
         debug: HashSet::new(),
         implicit: true,
+        acts: 0,
         outputs: Vec::new(),
     };
     while let Some(a) = args.first() {
@@ -781,6 +778,31 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         bu_sys::eprintln!("tree: {}", describe(&expr));
     }
     Ok(Ok((p.plan, expr)))
+}
+
+/// Which searches hand a file without an owner to something that can remove it.
+#[test]
+fn what_acts_after_nouser() {
+    for (args, wanted) in [
+        ("-nouser -delete", true),
+        ("-nouser -name -exec -print", false),
+        ("-nouser -printf -delete", false),
+        ("-nouser -fprintf /dev/null -ok", false),
+        ("-nouser -name -exec -execdir echo {} +", true),
+        ("-nouser ( -name a -o -ok echo ; )", true),
+        ("-exec echo ; -nouser -print", false),
+    ] {
+        let words: Vec<_> = args.split_whitespace().map(OsString::from).collect();
+        let (plan, expr) = parse(&words).unwrap().unwrap();
+        fn before(expr: &Expr) -> Option<usize> {
+            match expr {
+                Unknown(_, before) => Some(*before),
+                And(terms) => terms.iter().find_map(before),
+                _ => None,
+            }
+        }
+        assert_eq!(plan.acts > before(&expr).unwrap(), wanted, "{args}");
+    }
 }
 
 #[test]

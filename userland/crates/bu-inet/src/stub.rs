@@ -1,7 +1,7 @@
 //! The addresses of a name, asked for by the rules of resolv.conf(5), for every
 //! program on Linux and on Breenix, whatever C library it is built with. Where
 //! nsswitch.conf(5) names other sources of hosts than the file and name servers,
-//! the system's own getent(1) asks them.
+//! the system's own getent(1) asks all of them, and has the last word.
 //!
 //! The messages are RFC 1035's, TCP is RFC 7766's, and the order of the
 //! addresses is RFC 6724's, with the tables of gai.conf(5). What the files leave open goes as Debian 13's
@@ -124,26 +124,8 @@ pub fn lookup(name: &[u8], family: Family) -> io::Result<Named> {
             };
         }
     }
-    let ask = || find(name, &resolver(), family).map(|host| (host.name, plain(order(host.addresses))));
-    let sources = Sources::here();
-    match sources.others(name, true) {
-        Others::None => ask(),
-        Others::Nobody => Err(unknown()),
-        Others::Ask => {
-            let start = Instant::now();
-            // Whether name servers are asked if the sources that are not ours are left out.
-            let has_dns = sources.others(name, false) == Others::None;
-            match system(name, family) {
-                Ok(Some(found)) => Ok(found),
-                // It does not say why. Name servers do, unless they are what it waited for.
-                Ok(None) if start.elapsed() > Duration::from_secs(2) => Err(again()),
-                Ok(None) if has_dns => Err(ask().map_or_else(|why| why, |_| unknown())),
-                // Without a getent of the system, only the sources of this program are there.
-                Err(_) if has_dns => ask(),
-                _ => Err(unknown()),
-            }
-        }
-    }
+    let getent = |options: &[&[u8]], question: &[&[u8]]| bu_sys::helper::getent(options, question, 1 << 20);
+    Sources::here().ask(name, family, resolver, getent)
 }
 /// The canonical name of a host, and its addresses.
 pub type Named = (Vec<u8>, Vec<SocketAddr>);
@@ -151,14 +133,14 @@ pub type Named = (Vec<u8>, Vec<SocketAddr>);
 /// The sources of hosts, in the words of nsswitch.conf(5).
 #[cfg(any(test, target_os = "breenix", target_os = "linux"))]
 struct Sources(Vec<Service>);
-/// What the sources beside the hosts file and name servers have to do with a name.
+/// Who answers for a name that the hosts file lacks.
 #[cfg(any(test, target_os = "breenix", target_os = "linux"))]
 #[derive(Debug, PartialEq)]
-enum Others {
-    None,
-    /// One of them can know it.
-    Ask,
-    /// Name servers are not among the sources, and nobody else can know it.
+enum Who {
+    /// Name servers, asked from here.
+    Servers,
+    /// The system's own getent(1), for the whole line, because one of its sources is not ours.
+    System,
     Nobody,
 }
 #[cfg(any(test, target_os = "breenix", target_os = "linux"))]
@@ -170,57 +152,82 @@ impl Sources {
         };
         Self(switch::services(&config, b"hosts", &["files", "dns"]))
     }
-    /// `has_getent` is whether the system's own getent(1) is there for the sources that are not ours.
-    fn others(&self, name: &[u8], has_getent: bool) -> Others {
-        let name = name.strip_suffix(b".").unwrap_or(name).to_ascii_lowercase();
-        let ends = |end: &str| name.ends_with(end.as_bytes());
-        let knows = |source: &str| match source {
-            "files" | "dns" => false,
-            // The names of its manual page.
-            "myhostname" => {
-                let own = bu_sys::system_fields().is_ok_and(|own| own[1].as_encoded_bytes().eq_ignore_ascii_case(&name));
-                let fixed = ["localhost", "localhost.localdomain", "_gateway", "_outbound"];
-                let local = [".localhost", ".localhost.localdomain"].into_iter().any(ends);
-                own || local || fixed.iter().any(|own| own.as_bytes() == name)
-            }
-            // Only mdns.allow lets these have other names than those of the local network.
-            source if source.starts_with("mdns") => ends(".local") || std::path::Path::new("/etc/mdns.allow").exists(),
-            _ => true,
-        };
-        let mut others = Others::Nobody;
+    /// `has_getent` is whether the system's own getent(1) is there. Without it, a source that is
+    /// not ours is unavailable.
+    fn who(&self, has_getent: bool) -> Who {
+        let mut who = Who::Nobody;
         for source in &self.0 {
             let status = match &source.name[..] {
                 "dns" => {
-                    others = Others::None;
+                    who = Who::Servers;
                     continue;
                 }
                 "files" if std::path::Path::new("/etc/hosts").exists() => Status::NotFound,
-                other if knows(other) && has_getent => return Others::Ask,
-                "myhostname" if has_getent => Status::NotFound,
-                // As nss-mdns(8) says it about a name of other networks.
+                "files" => Status::Unavailable,
+                _ if has_getent => return Who::System,
                 _ => Status::Unavailable,
             };
             if source.ends(status) {
                 break;
             }
         }
-        others
+        who
     }
+    /// `getent` takes options and a question.
+    fn ask(
+        &self,
+        name: &[u8],
+        family: Family,
+        rules: impl Fn() -> Resolver,
+        getent: impl Fn(&[&[u8]], &[&[u8]]) -> io::Result<Option<Vec<u8>>>,
+    ) -> io::Result<Named> {
+        let start = Instant::now();
+        let mut who = self.who(true);
+        if who == Who::System {
+            let has_dns = self.0.iter().any(|source| source.name == "dns");
+            match system(name, family, getent) {
+                Ok(Some(found)) => return Ok(found),
+                // It does not say whether nobody could tell. It took its time then, or no name server is up.
+                Ok(None) if start.elapsed() > Duration::from_secs(2) || has_dns && !is_up(&rules()) => return Err(again()),
+                Ok(None) => return Err(unknown()),
+                Err(why) if why.kind() == io::ErrorKind::NotFound => who = self.who(false),
+                // A zero is in no host's name, and in no argument of a program.
+                Err(why) if why.kind() == io::ErrorKind::InvalidInput => return Err(unknown()),
+                Err(_) => return Err(again()),
+            }
+        }
+        match who {
+            Who::Servers => {
+                let host = find(name, &rules(), family)?;
+                Ok((host.name, order(host.addresses).into_iter().map(|ip| (ip, 0).into()).collect()))
+            }
+            _ => Err(unknown()),
+        }
+    }
+}
+/// Whether a name server answers at all. The question is about the root, so no name goes there.
+#[cfg(any(test, target_os = "breenix", target_os = "linux"))]
+fn is_up(rules: &Resolver) -> bool {
+    !matches!(ask(b".", &vec![0], rules, Family::V4), Answer::Failed | Answer::Silent | Answer::Nowhere)
 }
 /// What the system's own getent(1) says about a host, in its own order. It is an error if there
 /// is none. The question goes to all sources at once, because it does not tell a source that has
 /// nothing to do with a name from one that says there is none, and nsswitch.conf(5) can.
 #[cfg(any(test, target_os = "breenix", target_os = "linux"))]
-fn system(name: &[u8], family: Family) -> io::Result<Option<Named>> {
+fn system(
+    name: &[u8],
+    family: Family,
+    getent: impl Fn(&[&[u8]], &[&[u8]]) -> io::Result<Option<Vec<u8>>>,
+) -> io::Result<Option<Named>> {
     let table: &[u8] = match family {
         Family::V4 => b"ahostsv4",
         Family::V6 => b"ahostsv6",
         _ => b"ahosts",
     };
-    let ask = |options: &[&[u8]]| bu_sys::helper::getent(options, &[table, name], 1 << 20);
+    let ask = |options: &[&[u8]]| getent(options, &[table, name]);
     // Addresses of both kinds, whatever this system has itself. An older one has no such option.
     let text = ask(&[b"-A"]).or_else(|why| match why.kind() {
-        io::ErrorKind::NotFound => Err(why),
+        io::ErrorKind::NotFound | io::ErrorKind::TimedOut => Err(why),
         _ => ask(&[]),
     })?;
     Ok(named(&text.unwrap_or_default(), name, family))
