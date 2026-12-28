@@ -82,7 +82,7 @@ impl Exchange {
     }
     /// A group of the last pattern that matched.
     pub fn group(&self, number: usize) -> Option<&[u8]> {
-        let (text, groups) = self.groups.as_ref()?;
+        let (text, groups) = self.groups.as_deref()?;
         text.get(groups.get(number)?.clone()?)
     }
 
@@ -429,7 +429,7 @@ impl Exchange {
                 .map_or(&b""[..], |span| &text[span]);
             self.set_own(*number, value.into());
         }
-        self.groups = Some((text, groups));
+        self.groups = Some(Box::new((text, groups)));
     }
 
     /// Write the line of a log.

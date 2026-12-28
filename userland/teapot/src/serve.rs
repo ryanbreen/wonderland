@@ -10,10 +10,12 @@ use crate::{
     inner::Beside,
     limits::{Hold, Verdict},
     listen::Address,
-    log::{failure, report, shown, Clock},
+    log::{failure, report, shown, Clock, LogFile},
+    opened::{self, Facts},
     pages,
     proxied::Origin,
     proxy::Theirs,
+    reads::{Ahead, Crews, Reader},
     relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
     slice::{Slice, Slices},
@@ -26,6 +28,7 @@ use crate::{
 };
 use bu_tls::server::Agreed;
 use std::{
+    borrow::Cow,
     cell::{Cell, OnceCell},
     collections::VecDeque,
     fs::File,
@@ -33,6 +36,7 @@ use std::{
     net::SocketAddr,
     path::Path,
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -55,8 +59,20 @@ pub struct Link {
     pub origin: OnceCell<Box<Origin>>,
     /// What came of the handshake, with TLS.
     pub agreed: OnceCell<Agreed>,
+    /// What its events have, and the threads that read files for it.
+    pub token: Cell<u64>,
+    pub crews: Rc<Crews>,
+    /// Whether debug_connection names the client.
+    pub is_debugged: bool,
 }
 impl Link {
+    /// The logs for messages about this connection.
+    pub fn logs<'a>(&self, logs: &'a [(LogFile, Level)]) -> Cow<'a, [(LogFile, Level)]> {
+        match self.is_debugged {
+            true => logs.iter().map(|(file, _)| (*file, Level::Debug)).collect(),
+            false => logs.into(),
+        }
+    }
     pub fn has_tls(&self) -> bool {
         self.agreed.get().is_some()
     }
@@ -83,8 +99,13 @@ pub enum Piece {
 }
 #[derive(Default)]
 pub struct Body {
-    pub file: Option<File>,
+    pub file: Option<Arc<File>>,
+    /// The size of its blocks, where it is read past the memory of the system.
+    pub align: usize,
     pub pieces: VecDeque<Piece>,
+    /// The threads that read it, and what they have.
+    pub reader: Option<Reader>,
+    pub ahead: Option<Ahead>,
     /// Where the body begins in the file.
     pub base: u64,
     /// Whether more of it comes from another server.
@@ -184,7 +205,7 @@ pub struct Exchange {
     pub number: usize,
     /// The client, if a server that is trusted names another one than itself.
     pub real: Option<client::Real>,
-    pub request: Request,
+    pub request: Rc<Request>,
     pub server: usize,
     pub node: usize,
     pub method: Vec<u8>,
@@ -192,7 +213,7 @@ pub struct Exchange {
     pub path: Vec<u8>,
     pub args: Option<Vec<u8>>,
     pub own: Vec<Option<Vec<u8>>>,
-    pub groups: Option<(Vec<u8>, bu_pcre::Captures)>,
+    pub groups: Option<Box<(Vec<u8>, bu_pcre::Captures)>>,
     pub started: Instant,
     pub status: u16,
     /// The code that an error page has in place of its own.
@@ -225,6 +246,8 @@ pub struct Exchange {
     pub location: Option<Location>,
     /// The realm to ask a password for.
     pub realm: Option<Vec<u8>>,
+    /// The code that it gets once the time of auth_delay is over.
+    late: Option<u16>,
     /// limit_rate as set has it.
     pub rate: Option<u64>,
     pub id: Option<u128>,
@@ -258,7 +281,7 @@ pub struct Exchange {
     pub upstream: Option<Box<Relay>>,
     pub attempts: Vec<Attempt>,
     /// The slice of the answer that is under way.
-    pub slice: Option<Slice>,
+    pub slice: Option<Box<Slice>>,
     /// What came of the cache, and the right to get a new answer for it.
     pub kept: Option<Kept>,
     /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it
@@ -275,7 +298,7 @@ pub struct Exchange {
     pub proxy_port: Option<Vec<u8>>,
     /// The body of the request, how much of it came, whether that is all, and whether another
     /// server has any use for it.
-    pub upload: Spool,
+    pub upload: Box<Spool>,
     pub uploaded: u64,
     pub is_uploaded: bool,
     pub has_upload: bool,
@@ -297,6 +320,9 @@ pub struct Exchange {
     pub link_end: Option<Vec<u8>>,
 }
 
+/// The allocator has blocks up to this size at hand, and asks the system for larger ones.
+const _: () = assert!(size_of::<Exchange>() <= 1024);
+
 /// How many times a request may go to another URI.
 const TURNS: usize = 10;
 
@@ -305,7 +331,7 @@ impl Exchange {
         config: Rc<Config>,
         clock: Rc<Clock>,
         link: Rc<Link>,
-        request: Request,
+        request: Rc<Request>,
         server: usize,
     ) -> Self {
         let node = config.servers[server].node;
@@ -341,6 +367,7 @@ impl Exchange {
             turns: TURNS,
             location: None,
             realm: None,
+            late: None,
             rate: None,
             ids: Ids::default(),
             id: None,
@@ -368,7 +395,7 @@ impl Exchange {
             toward: Vec::new(),
             proxy_host: None,
             proxy_port: None,
-            upload: Spool::default(),
+            upload: Box::default(),
             uploaded: 0,
             is_uploaded: false,
             has_upload: false,
@@ -401,6 +428,7 @@ impl Exchange {
     /// Write a message about this request.
     pub fn log(&self, level: Level, text: &str) {
         let logs = &self.config.nodes[self.node].settings.error_log;
+        let logs = &self.link.logs(logs)[..];
         if !logs.iter().any(|(_, least)| level <= *least) {
             return;
         }
@@ -453,8 +481,11 @@ impl Exchange {
     /// Go on as if the request had no body. Nobody gets what is here of it, or what still comes.
     pub fn drop_body(&mut self) {
         self.is_lost |= !matches!(self.request.body, Length::Nothing | Length::Bytes(0));
-        (self.request.body, self.is_uploaded) = (Length::Nothing, true);
-        (self.upload, self.uploaded, self.is_spent) = (Spool::default(), 0, false);
+        if self.request.body != Length::Nothing {
+            Rc::make_mut(&mut self.request).body = Length::Nothing;
+        }
+        self.is_uploaded = true;
+        (self.upload, self.uploaded, self.is_spent) = (Box::default(), 0, false);
     }
     /// Be a request of this server.
     pub fn begin_inner(&mut self) {
@@ -462,8 +493,8 @@ impl Exchange {
     }
     /// Have a body that is here already.
     pub fn have_upload(&mut self, body: Length, upload: Spool, size: u64) {
-        self.request.body = body;
-        (self.upload, self.uploaded, self.is_uploaded) = (upload, size, true);
+        Rc::make_mut(&mut self.request).body = body;
+        (self.upload, self.uploaded, self.is_uploaded) = (Box::new(upload), size, true);
     }
     /// Whether the head names a body above client_max_body_size.
     fn is_too_large(&self) -> bool {
@@ -499,8 +530,20 @@ impl Exchange {
     }
     /// The answer to one that has waited.
     pub fn go_on(&mut self) -> Result<Reply, Pending> {
-        let outcome = self.behind_limits();
+        let outcome = match self.late.take() {
+            Some(code) => Outcome::Status(code),
+            None => self.behind_limits(),
+        };
         self.finish(outcome)
+    }
+    /// Refuse a request. One without a right password waits for the time of auth_delay first.
+    pub fn close(&mut self, code: u16) -> Outcome {
+        let delay = self.settings().auth_delay;
+        if code != 401 || delay.is_zero() {
+            return Outcome::Status(code);
+        }
+        self.late = Some(code);
+        Outcome::Wait(delay)
     }
     /// The answer to one that has its location from another, which could go on there.
     pub fn go_again(&mut self) -> Result<Reply, Pending> {
@@ -713,7 +756,7 @@ impl Exchange {
         match self.admit() {
             Entry::Open => self.behind_access(),
             Entry::Ask(path, denied) => self.ask_leave(&path, denied),
-            Entry::Closed(code) => Outcome::Status(code),
+            Entry::Closed(code) => self.close(code),
         }
     }
     /// What is left for a request that may have an answer.
@@ -816,12 +859,11 @@ impl Exchange {
             }
             Condition::File(test, path, is_not) => {
                 let path = self.expand(path);
-                let found = std::fs::metadata(as_path(&path));
-                let is_so = found.is_ok_and(|found| match test {
-                    Test::File => found.is_file(),
-                    Test::Directory => found.is_dir(),
+                let is_so = self.facts(&path).is_some_and(|found| match test {
+                    Test::File => found.is_file,
+                    Test::Directory => found.is_folder,
                     Test::Exists => true,
-                    Test::Executable => std::os::unix::fs::MetadataExt::mode(&found) & 0o111 != 0,
+                    Test::Executable => found.is_program,
                 });
                 is_so != *is_not
             }
@@ -1020,8 +1062,8 @@ impl Exchange {
             if self.is_outside(&file, &path) {
                 continue;
             }
-            let found = std::fs::metadata(as_path(&file));
-            if found.is_ok_and(|found| found.is_dir() == wants_directory) {
+            let found = self.facts(&file);
+            if found.is_some_and(|found| found.is_folder == wants_directory) {
                 self.path = path;
                 return None;
             }
@@ -1030,6 +1072,31 @@ impl Exchange {
             Fallback::Code(code) => Outcome::Status(*code),
             Fallback::To(value) => self.go(value),
         })
+    }
+    /// What there is to know of a file that is only looked for.
+    fn facts(&mut self, file: &[u8]) -> Option<Facts> {
+        let missing = match opened::find(self, file, false) {
+            Ok(found) => return Some(found.facts),
+            Err(missing) => missing,
+        };
+        // One that is not there is what the question was about.
+        let is_absent = |number| matches!(number, 2 | 13 | 20 | 36 | 63);
+        if missing
+            .error
+            .raw_os_error()
+            .is_some_and(|own| !is_absent(own))
+        {
+            self.log(Level::Crit, &failure(missing.call, file, &missing.error));
+        }
+        None
+    }
+    /// Look whether the folder is there that the files of the request are in. The error has it.
+    pub fn look_at_root(&mut self) -> Result<(), (Vec<u8>, io::Error)> {
+        let root = self.root();
+        match std::fs::metadata(as_path(&root)) {
+            Ok(_) => Ok(()),
+            Err(error) => Err((root, error)),
+        }
     }
     /// Go to a named location, or to a URI with its arguments.
     fn go(&mut self, value: &Value) -> Outcome {
@@ -1170,7 +1237,10 @@ impl Exchange {
 
     /// What error_page says of a code, or its page.
     fn fail(&mut self, code: u16) -> Outcome {
-        self.status = code;
+        self.status = match code {
+            494..=497 => 400,
+            code => code,
+        };
         // Nobody waits for the answer to a request that was never whole.
         if matches!(code, 408 | 444 | 499) {
             return Outcome::Reply(Reply {
@@ -1190,7 +1260,7 @@ impl Exchange {
             if let Some(page) = page {
                 self.has_failed = !settings.recursive_error_pages;
                 self.over = match page.answer {
-                    Answer::Same => Some(code),
+                    Answer::Same => Some(self.status),
                     Answer::Own => None,
                     Answer::Code(code) => Some(code),
                 };
@@ -1207,11 +1277,23 @@ impl Exchange {
                 };
                 (self.over, self.status) = (None, status);
                 self.location = Some(Location { to, is_here: false });
-                return Outcome::Reply(pages::standard(self, status));
+                return Outcome::Reply(self.page(status));
             }
         }
         self.over = None;
-        Outcome::Reply(pages::standard(self, code))
+        Outcome::Reply(self.page(code))
+    }
+    /// The page of a code. For Internet Explorer, msie_refresh has one that goes on by itself in
+    /// place of a redirect.
+    fn page(&mut self, code: u16) -> Reply {
+        let agent = self.request.field("user-agent").unwrap_or_default();
+        let is_msie = agent.windows(5).any(|part| part == b"MSIE ");
+        if !matches!(code, 301 | 302) || !is_msie || !self.settings().msie_refresh {
+            return pages::standard(self, code);
+        }
+        let to = self.location.take().map(|location| location.to);
+        let to: Vec<u8> = to.into_iter().flatten().collect();
+        pages::refresh(&to)
     }
 }
 

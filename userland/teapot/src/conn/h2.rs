@@ -318,7 +318,10 @@ impl Stream {
         }
         match output.look(x) {
             Ok(Turn::Wait) => {
-                (self.until, self.is_paused) = (None, false);
+                // Where no server has a time, a thread is reading a file.
+                let is_alone = x.wake().is_none();
+                self.until = is_alone.then(|| now + settings.send_timeout);
+                self.is_paused = false;
                 return false;
             }
             Ok(Turn::Broken) => {
@@ -668,7 +671,7 @@ impl Connection {
         }
         let is_short = has_ended && matches!(x.request.body, Length::Bytes(1..));
         if !has_ended && x.request.body == Length::Nothing {
-            x.request.body = Length::Chunked;
+            Rc::make_mut(&mut x.request).body = Length::Chunked;
         }
         let reading = "while reading client request headers";
         let reply = match next {
@@ -689,10 +692,13 @@ impl Connection {
                 x.log(Level::Info, &format!("{text} {reading}"));
                 x.refuse(421)
             }
-            _ => {
-                x.is_uploaded = has_ended;
-                x.answer()
-            }
+            _ => match self.admit(&mut x) {
+                Err(reply) => reply,
+                Ok(()) => {
+                    x.is_uploaded = has_ended;
+                    x.answer()
+                }
+            },
         };
         let mut stream = Stream {
             id,

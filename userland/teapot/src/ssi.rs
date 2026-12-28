@@ -3,9 +3,11 @@ use crate::{
     conf::{Level, Settings},
     log::{shown, since_epoch},
     relay::Pulled,
+    reply::leave_room,
     request::{decode, encode, Escaped},
     serve::Exchange,
 };
+use bu_bytes::find_byte;
 use bu_pcre::{Captures, Options, Regex};
 use std::{collections::VecDeque, io, mem::take, rc::Rc};
 
@@ -94,7 +96,7 @@ fn read(text: &[u8], most: usize) -> Read<'_> {
         .take_while(|byte| !is_space(**byte) && **byte != b'-')
         .count();
     let word = &text[start..at];
-    let said = shown(word);
+    let said = || shown(word);
     if word.len() > NAME {
         let word = shown(&word[..=NAME]);
         let text = format!("the \"{word}...\" SSI command is too long");
@@ -115,7 +117,7 @@ fn read(text: &[u8], most: usize) -> Read<'_> {
                     Some(byte) => {
                         let byte = shown(&[*byte]);
                         let text =
-                            format!("unexpected \"{byte}\" symbol in \"{said}\" SSI command");
+                            format!("unexpected \"{byte}\" symbol in \"{}\" SSI command", said());
                         return Read::Wrong(text, at);
                     }
                 }
@@ -124,26 +126,27 @@ fn read(text: &[u8], most: usize) -> Read<'_> {
             return Read::Whole(Command { name, parameters }, at + 1);
         }
         if parameters.len() == PARAMETERS {
-            let text = format!("too many SSI command parameters: \"{said}\"");
+            let text = format!("too many SSI command parameters: \"{}\"", said());
             return Read::Wrong(text, at);
         }
         let end = name(at);
         let key = &text[at..end];
         if key.len() > NAME {
             let key = shown(&key[..=NAME]);
-            let text = format!("too long \"{key}...\" parameter in \"{said}\" SSI command");
+            let text = format!(
+                "too long \"{key}...\" parameter in \"{}\" SSI command",
+                said()
+            );
             return Read::Wrong(text, at + NAME);
         }
         at = skip(end);
-        let key_said = shown(key);
+        let of = || format!("\"{}\" parameter in \"{}\" SSI command", shown(key), said());
         match text.get(at) {
             None => return Read::Part,
             Some(b'=') => at = skip(at + 1),
             Some(byte) => {
                 let byte = shown(&[*byte]);
-                let text = format!(
-                    "unexpected \"{byte}\" symbol after \"{key_said}\" parameter in \"{said}\" SSI command"
-                );
+                let text = format!("unexpected \"{byte}\" symbol after {}", of());
                 return Read::Wrong(text, at);
             }
         }
@@ -152,9 +155,7 @@ fn read(text: &[u8], most: usize) -> Read<'_> {
             Some(byte @ (b'"' | b'\'')) => *byte,
             Some(byte) => {
                 let byte = shown(&[*byte]);
-                let text = format!(
-                    "unexpected \"{byte}\" symbol before value of \"{key_said}\" parameter in \"{said}\" SSI command"
-                );
+                let text = format!("unexpected \"{byte}\" symbol before value of {}", of());
                 return Read::Wrong(text, at);
             }
         };
@@ -163,9 +164,7 @@ fn read(text: &[u8], most: usize) -> Read<'_> {
         loop {
             if at - from > most {
                 let value = shown(&text[from..at]);
-                let text = format!(
-                    "too long \"{value}...\" value of \"{key_said}\" parameter in \"{said}\" SSI command"
-                );
+                let text = format!("too long \"{value}...\" value of {}", of());
                 return Read::Wrong(text, at);
             }
             match text.get(at) {
@@ -183,7 +182,8 @@ fn read(text: &[u8], most: usize) -> Read<'_> {
             Some(byte) => {
                 let (byte, value) = (shown(&[*byte]), shown(value));
                 let text = format!(
-                    "unexpected \"{byte}\" symbol after \"{value}\" value of \"{key_said}\" parameter in \"{said}\" SSI command"
+                    "unexpected \"{byte}\" symbol after \"{value}\" value of {}",
+                    of()
                 );
                 return Read::Wrong(text, at);
             }
@@ -192,61 +192,72 @@ fn read(text: &[u8], most: usize) -> Read<'_> {
     }
 }
 
-/// One byte of a value, and whether it has a backslash ahead of it, which takes from quotes, from
-/// a backslash, and from a dollar what they mean. One at the very end, as in the pattern /a\/, is
-/// nothing.
-fn bytes(raw: &[u8]) -> impl Iterator<Item = (u8, bool)> + '_ {
-    let mut at = 0;
-    std::iter::from_fn(move || {
-        let byte = *raw.get(at)?;
-        at += 1;
-        if byte == b'\\' {
-            if let Some(next @ (b'"' | b'\'' | b'\\' | b'$')) = raw.get(at) {
-                at += 1;
-                return Some((*next, true));
+/// Append a value up to its first variable, and give what is behind the dollar of that. A
+/// backslash takes from quotes, from a backslash, and from a dollar what they mean. One at the
+/// very end, as in the pattern /a\/, is nothing.
+fn part<'a>(raw: &'a [u8], has_variables: bool, out: &mut Vec<u8>) -> Option<&'a [u8]> {
+    let mut rest = raw;
+    loop {
+        let is_own = |byte: &u8| *byte == b'\\' || has_variables && *byte == b'$';
+        let end = rest.iter().position(is_own).unwrap_or(rest.len());
+        out.extend(&rest[..end]);
+        rest = match &rest[end..] {
+            [] | [b'\\'] => return None,
+            [b'$', rest @ ..] => return Some(rest),
+            [_, next @ (b'"' | b'\'' | b'\\' | b'$'), rest @ ..] => {
+                out.push(*next);
+                rest
             }
-            raw.get(at)?;
-        }
-        Some((byte, false))
-    })
+            [slash, rest @ ..] => {
+                out.push(*slash);
+                rest
+            }
+        };
+    }
 }
 /// A value without variables.
 fn plain(raw: &[u8]) -> Vec<u8> {
-    bytes(raw).map(|(byte, _)| byte).collect()
+    let mut out = Vec::with_capacity(raw.len());
+    part(raw, false, &mut out);
+    out
+}
+/// The name of a variable, whose letters are small ones.
+fn named(raw: &[u8]) -> Vec<u8> {
+    let mut name = plain(raw);
+    name.make_ascii_lowercase();
+    name
 }
 /// A value with its variables filled in. The error is for one that is none.
 fn fill(raw: &[u8], mut get: impl FnMut(&[u8]) -> Option<Vec<u8>>) -> Result<Vec<u8>, String> {
-    let text: Vec<(u8, bool)> = bytes(raw).collect();
-    let wrong = || format!("invalid variable name in \"{}\"", shown(&plain(raw)));
-    let (mut out, mut at) = (Vec::new(), 0);
-    while let Some((byte, is_plain)) = text.get(at) {
-        at += 1;
-        if *byte != b'$' || *is_plain {
-            out.push(*byte);
-            continue;
-        }
-        let has_bracket = matches!(text.get(at), Some((b'{', _)));
-        at += usize::from(has_bracket);
-        let rest = text[at..].iter().map(|(byte, _)| *byte);
-        let is_name = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
-        let mut name: Vec<u8> = rest.take_while(is_name).collect();
-        if !has_bracket && name.first().is_some_and(u8::is_ascii_digit) {
-            name.truncate(1);
-        }
-        at += name.len();
+    let (mut out, mut rest) = (Vec::with_capacity(raw.len()), raw);
+    while let Some(behind) = part(rest, true, &mut out) {
+        let inside = behind.strip_prefix(b"{");
+        let text = inside.unwrap_or(behind);
+        let is_name = |byte: &&u8| byte.is_ascii_alphanumeric() || **byte == b'_';
+        let end = match text {
+            [b'0'..=b'9', ..] if inside.is_none() => 1,
+            text => text.iter().take_while(is_name).count(),
+        };
+        let name = &text[..end];
+        rest = &text[end..];
         if name.is_empty() {
-            return Err(wrong());
+            let raw = shown(&plain(raw));
+            return Err(format!("invalid variable name in \"{raw}\""));
         }
-        if has_bracket {
-            if !matches!(text.get(at), Some((b'}', _))) {
-                let name = shown(&name);
+        if inside.is_some() {
+            let [b'}', behind @ ..] = rest else {
+                let name = shown(name);
                 return Err(format!(
                     "the closing bracket in \"{name}\" variable is missing"
                 ));
-            }
-            at += 1;
+            };
+            rest = behind;
         }
-        out.extend(get(&name.to_ascii_lowercase()).unwrap_or_default());
+        let value = get(&name.to_ascii_lowercase()).unwrap_or_default();
+        match out.is_empty() {
+            true => out = value,
+            false => out.extend(value),
+        }
     }
     Ok(out)
 }
@@ -468,29 +479,25 @@ impl Page {
             b"else" | b"endif" | b"endblock" => (&[], &[]),
             name => return Err(format!("invalid SSI command: \"{}\"", shown(name))),
         };
-        let name = shown(command.name);
+        let name = || shown(command.name);
         for (number, (key, _)) in command.parameters.iter().enumerate() {
-            let said = shown(key);
-            if !known.contains(key) {
-                return Err(format!(
-                    "invalid parameter name: \"{said}\" in \"{name}\" SSI command"
-                ));
+            let mut before = command.parameters[..number].iter();
+            let is_known = known.contains(key);
+            if is_known && !before.any(|(own, _)| own == key) {
+                continue;
             }
-            if command.parameters[..number]
-                .iter()
-                .any(|(own, _)| own == key)
-            {
-                return Err(format!(
-                    "duplicate \"{said}\" parameter in \"{name}\" SSI command"
-                ));
-            }
+            let (key, name) = (shown(key), name());
+            return Err(match is_known {
+                true => format!("duplicate \"{key}\" parameter in \"{name}\" SSI command"),
+                false => format!("invalid parameter name: \"{key}\" in \"{name}\" SSI command"),
+            });
         }
         let get = |key: &[u8]| {
             let mut all = command.parameters.iter();
             all.find(|(known, _)| *known == key).map(|(_, raw)| *raw)
         };
         if let Some(key) = needed.iter().find(|key| get(key).is_none()) {
-            let key = shown(key);
+            let (key, name) = (shown(key), name());
             return Err(format!(
                 "mandatory \"{key}\" parameter is absent in \"{name}\" SSI command"
             ));
@@ -507,7 +514,7 @@ impl Page {
                     let text = format!("unknown encoding \"{encoding}\" in the \"echo\" command");
                     log(x, &text);
                 }
-                let name = plain(given(b"var")).to_ascii_lowercase();
+                let name = named(given(b"var"));
                 let value = self.value(x, &name).unwrap_or_else(|| {
                     let default = get(b"default").map(plain);
                     default.unwrap_or_else(|| b"(none)".into())
@@ -529,7 +536,7 @@ impl Page {
             }
             b"set" => {
                 let value = self.fill(x, given(b"value"))?;
-                let name = plain(given(b"var")).to_ascii_lowercase();
+                let name = named(given(b"var"));
                 x.pages().set(&name, value);
             }
             b"if" => {
@@ -553,7 +560,7 @@ impl Page {
             }
             _ => match (command.name, self.stage) {
                 (_, If::Out) | (b"else" | b"elif", If::Else) => {
-                    return Err(format!("invalid context of SSI command: \"{name}\""));
+                    return Err(format!("invalid context of SSI command: \"{}\"", name()));
                 }
                 (b"endif", _) => (self.stage, self.shows) = (If::Out, true),
                 (b"else", stage) => (self.stage, self.shows) = (If::Else, stage == If::Not),
@@ -715,6 +722,10 @@ impl Page {
 
     /// Append at most so many bytes of what is here for the client.
     pub fn give(&mut self, x: &mut Exchange, out: &mut Vec<u8>, most: usize) -> io::Result<Pulled> {
+        // What is ahead of an answer goes out together with it, if that is a file or the like.
+        if x.has_new() {
+            return Ok(Pulled::Dry);
+        }
         let start = out.len();
         while out.len() - start < most {
             let room = most - (out.len() - start);
@@ -735,7 +746,9 @@ impl Page {
                             true => std::mem::swap(out, bytes),
                             false => out.append(bytes),
                         }
-                        self.out.pop_front();
+                        if let Some(Item::Bytes(bytes)) = self.out.pop_front() {
+                            leave_room(bytes);
+                        }
                     } else {
                         out.extend(bytes.drain(..room));
                     }
@@ -781,17 +794,20 @@ fn log(x: &Exchange, text: &str) {
     x.log(Level::Error, &text);
 }
 /// Where a command begins, or can begin in the last bytes, and whether all of its beginning is here.
+///
+/// The second byte tells, since few pages have it anywhere else, and all have many of the first.
 fn beginning(text: &[u8]) -> (usize, bool) {
-    let mut from = 0;
-    while let Some(next) = text[from..].iter().position(|byte| *byte == b'<') {
-        let start = from + next;
+    let mut from = 1;
+    while let Some(next) = text.get(from..).and_then(|rest| find_byte(rest, OPEN[1])) {
+        let start = from + next - 1;
         let part = &text[start..text.len().min(start + OPEN.len())];
         if OPEN.starts_with(part) {
             return (start, part.len() == OPEN.len());
         }
-        from = start + 1;
+        from += next + 1;
     }
-    (text.len(), false)
+    let is_cut = text.last() == Some(&OPEN[0]);
+    (text.len() - usize::from(is_cut), false)
 }
 /// A byte as it is in an address.
 fn in_address(byte: u8) -> Vec<u8> {

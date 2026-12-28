@@ -1,6 +1,14 @@
 use super::*;
 use crate::Authorities;
 
+/// The rules for the chain of a server.
+pub(super) fn usual(now: i64) -> Rules {
+    Rules {
+        now,
+        signs: true,
+        ..Rules::default()
+    }
+}
 fn bytes(hex: &str) -> Vec<u8> {
     (0..hex.len())
         .step_by(2)
@@ -159,7 +167,7 @@ fn issuer_key_and_name_and_validity_are_required() {
     let roots = [certificate(&ca, true, &sig)];
     let now = 1_700_000_000;
     let judge = |chain: &[Vec<u8>], roots: &[Vec<u8>], now| {
-        path::judge(chain, roots, None, now, false, false, true).map(|path| path.len())
+        path::judge(chain, roots, None, &usual(now)).map(|path| path.len())
     };
     assert_eq!(judge(&chain, &roots, now), Ok(2));
     assert_eq!(judge(&chain, &roots, leaf.end + 1), Err(10));
@@ -424,7 +432,7 @@ fn lists_that_revoke() {
         let text: String = names.iter().map(|at| lists[*at]).collect();
         let lists = Revocations::read(text.as_bytes()).unwrap();
         let now = 1_800_000_000;
-        path::judge(&chain, root, Some(&lists), now, false, false, true).map(|_| ())
+        path::judge(&chain, root, Some(&lists), &usual(now)).map(|_| ())
     };
     for (names, verdict) in [
         (&[0, 1][..], Ok(())),
@@ -481,7 +489,11 @@ fn lists_that_revoke() {
         let text: String = names.iter().map(|at| lists[*at]).collect();
         let lists = Revocations::read(text.as_bytes()).unwrap();
         let root = std::slice::from_ref(root);
-        let found = path::judge(&chain, root, Some(&lists), 1_800_000_000, false, true, true);
+        let rules = Rules {
+            strict: true,
+            ..usual(1_800_000_000)
+        };
+        let found = path::judge(&chain, root, Some(&lists), &rules);
         assert_eq!(found.map(|_| ()), verdict, "{names:?}");
     }
 }
@@ -506,7 +518,7 @@ fn crossed_authorities() {
         let chain = [server, middle].map(Vec::clone);
         let trusted = trusted.map(Vec::clone);
         let now = 1_800_000_000;
-        let found = path::judge(&chain, &trusted, lists, now, false, false, true);
+        let found = path::judge(&chain, &trusted, lists, &usual(now));
         assert_eq!(found.map(|_| ()), verdict);
     }
 }

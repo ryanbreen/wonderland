@@ -1,0 +1,2 @@
+{prog}: [emerg] no ssl_client_certificate for ssl_verify_client
+{prog}: configuration file ./clients-of-nobody test failed
