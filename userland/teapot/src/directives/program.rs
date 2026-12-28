@@ -1,26 +1,29 @@
-//! The directives of ngx_http_fastcgi_module that no other kind of server has.
+//! The directives that name a server which speaks another protocol than HTTP/1.1, and those that
+//! say what an application hears.
 use super::*;
 use crate::{
-    fastcgi::Param,
+    cgi::Param,
     proxy::{has_variables, Pass, To, Url},
 };
 
-pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
-    if proxy::is_double(&reader.nodes[reader.at], Protocol::FastCgi) {
-        return Err(duplicate("fastcgi_pass").into());
+/// fastcgi_pass, uwsgi_pass, scgi_pass, and grpc_pass.
+pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
+    if proxy::is_double(&reader.nodes[reader.at], of.protocol) {
+        return Err(duplicate(of.name).into());
     }
     let word = &words[0];
     let value = Value::parse(word, &mut reader.names)?;
+    let (address, is_safe) = of.protocol.without_scheme(word);
     let to = match has_variables(&value) {
         true => To::Open(value),
-        false => proxy::want(reader, source, Url::of_program(word)?, Protocol::FastCgi),
+        false => proxy::want(reader, source, Url::of_program(address)?, of.protocol),
     };
     let node = &mut reader.nodes[reader.at];
     node.maker = None;
     node.pass = Some(Rc::new(Pass {
         to,
-        protocol: Protocol::FastCgi,
-        is_safe: false,
+        protocol: of.protocol,
+        is_safe,
         url: word.clone(),
         uri: None,
         prefix: 0,
@@ -28,7 +31,7 @@ pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
     }));
     Ok(())
 }
-pub fn param(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+pub fn param(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
     let needs_value = match words.get(2) {
         None => false,
         Some(word) if word == b"if_not_empty" => true,
@@ -39,7 +42,12 @@ pub fn param(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
         value: Value::parse(&words[1], &mut reader.names)?,
         needs_value,
     };
-    proxy::push(&mut reader.said().fastcgi_param, param)
+    proxy::push(&mut of.said(reader).param, param)
+}
+/// uwsgi_modifier1 and uwsgi_modifier2.
+pub fn modifier(name: &str, words: Words<'_>) -> Result<u8, String> {
+    let number = proxy::number(name, &words[0])?;
+    u8::try_from(number).map_err(|_| "value must be between 0 and 255".into())
 }
 /// The last one of a block counts. Names that it gives to its groups are not variables.
 pub fn split_path_info(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {

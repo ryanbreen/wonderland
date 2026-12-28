@@ -1,16 +1,7 @@
 //! What goes to a FastCGI application and what comes back: the records of the FastCGI
 //! Specification, version 1.0 (<https://fastcgi-archives.github.io/FastCGI_Specification.html>),
 //! whose sections are named here. Each connection has one request at a time, with the number 1.
-use crate::{
-    caching::{is_ours, Caching},
-    conf::Settings,
-    log::shown,
-    proxy::{Head, Wrong},
-    serve::Exchange,
-    units,
-    value::{Pattern, Value},
-};
-use std::collections::HashMap;
+use crate::{caching::Caching, conf::Settings, serve::Exchange};
 
 /// The types of records: section 8.
 const BEGIN_REQUEST: u8 = 1;
@@ -26,33 +17,6 @@ const HEADER: usize = 8;
 /// The largest content of a record that is written here. It is a multiple of 8 bytes, as section
 /// 3.3 recommends, so that only the last one of a stream needs padding.
 const LARGEST: usize = 0x8000;
-
-/// A line of fastcgi_param.
-pub struct Param {
-    pub name: Vec<u8>,
-    pub value: Value,
-    /// Whether an empty value goes without the whole parameter.
-    pub needs_value: bool,
-}
-/// What a name in fastcgi_split_path_info and fastcgi_index makes of a path.
-pub struct Script<'a> {
-    pub index: Option<&'a [u8]>,
-    pub split: Option<&'a Pattern>,
-}
-impl Script<'_> {
-    /// The values of $fastcgi_script_name and $fastcgi_path_info.
-    pub fn of(&self, path: &[u8]) -> (Vec<u8>, Vec<u8>) {
-        if let Some(groups) = self.split.and_then(|split| split.captures(path)) {
-            let group = |number: usize| {
-                let place = groups.get(number).cloned().flatten();
-                place.map(|place| path[place].to_vec()).unwrap_or_default()
-            };
-            return (group(1), group(2));
-        }
-        let index = self.index.filter(|_| path.ends_with(b"/"));
-        ([path, index.unwrap_or_default()].concat(), Vec::new())
-    }
-}
 
 fn record(out: &mut Vec<u8>, kind: u8, content: &[u8]) {
     let padding = content.len().wrapping_neg() % 8;
@@ -204,117 +168,13 @@ impl Records {
     }
 }
 
-impl Head {
-    /// Read the head of an answer as a program of CGI writes it (RFC 3875 section 6), if all of
-    /// it is there, and say how many bytes it has.
-    pub fn of_cgi(input: &[u8]) -> Result<Option<(Self, usize)>, Wrong> {
-        let mut head = Self {
-            is_of_program: true,
-            ..Self::default()
-        };
-        let mut at = 0;
-        loop {
-            let Some(size) = input[at..].iter().position(|byte| *byte == b'\n') else {
-                return Ok(None);
-            };
-            let line = &input[at..at + size];
-            let line = line.strip_suffix(b"\r").unwrap_or(line);
-            // Some programs begin as if they were servers.
-            let is_status_line = at == 0 && line.starts_with(b"HTTP/");
-            at += size + 1;
-            if line.is_empty() {
-                break;
-            }
-            if !is_status_line {
-                head.line(line)?;
-            }
-        }
-        // The body has a frame of its own.
-        head.is_chunked = false;
-        let status = head.field("status").map(<[u8]>::to_vec);
-        (head.status, head.reason) = match status {
-            None if head.field("location").is_some() => (302, Vec::new()),
-            None => (200, Vec::new()),
-            Some(text) => {
-                let code = text.split_at_checked(3).and_then(|(code, reason)| {
-                    let code = units::number(code)?;
-                    let is_right = matches!(reason.first(), None | Some(b' '));
-                    // An interim answer cannot come this way, since only one head does.
-                    (is_right && code >= 200).then(|| (code as u16, reason.trim_ascii()))
-                });
-                let (code, reason) = code
-                    .ok_or_else(|| format!("upstream sent invalid status \"{}\"", shown(&text)))?;
-                (code, reason.into())
-            }
-        };
-        if head.reason.is_empty() {
-            head.reason = crate::pages::reason(head.status).into();
-        }
-        Ok(Some((head, at)))
-    }
-}
-
-/// The name of the parameter for a field of a request: RFC 3875 section 4.1.18.
-fn param_of(lower: &[u8]) -> Vec<u8> {
-    let plain = |byte: &u8| match byte {
-        b'-' => b'_',
-        byte => byte.to_ascii_uppercase(),
-    };
-    b"HTTP_"
-        .iter()
-        .copied()
-        .chain(lower.iter().map(plain))
-        .collect()
-}
-
 impl Exchange {
     /// All that goes to an application before the body of the request: the beginning, and the
     /// parameters.
     pub fn fastcgi_head(&mut self, settings: &Settings, cache: Option<&Caching>) -> Vec<u8> {
-        let mut params: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-        for param in settings.fastcgi_param.iter() {
-            let value = self.expand(&param.value);
-            if !(param.needs_value && value.is_empty()) {
-                params.push((param.name.clone(), value));
-            }
-        }
-        let own: Vec<&[u8]> = settings
-            .fastcgi_param
-            .iter()
-            .map(|own| &own.name[..])
-            .collect();
-        // Fields of one name make one parameter. A request can have thousands of them.
-        let mut places: HashMap<Vec<u8>, usize> = HashMap::new();
-        for (name, value) in cache.map(|own| own.questions(self)).unwrap_or_default() {
-            let name = param_of(name);
-            if !own.contains(&&name[..]) {
-                params.push((name, value.into()));
-            }
-        }
-        if settings.fastcgi.pass_request_headers {
-            for (name, value) in self.request.fields() {
-                // HTTP_PROXY is how many programs learn of a proxy for their own requests, and no
-                // client has a say in that.
-                if name == b"proxy" || cache.is_some() && is_ours(name) {
-                    continue;
-                }
-                let by: &[u8] = if name == b"cookie" { b"; " } else { b", " };
-                let name = param_of(name);
-                if own.contains(&&name[..]) {
-                    continue;
-                }
-                match places.get(&name) {
-                    Some(place) => params[*place].1.extend([by, value].concat()),
-                    None => {
-                        places.insert(name.clone(), params.len());
-                        params.push((name, value.into()));
-                    }
-                }
-            }
-        }
         let mut content = Vec::with_capacity(1024);
-        for (name, value) in &params {
-            pair(&mut content, name, value);
+        for (name, value) in self.params(&settings.fastcgi, cache) {
+            pair(&mut content, &name, &value);
         }
         let mut out = Vec::with_capacity(content.len() + 64);
         let flags = if settings.fastcgi_keep_conn {
@@ -358,7 +218,7 @@ fn records_of_an_answer() {
             )
         );
         assert!(records.is_free() && records.fault().is_none());
-        let (head, size) = Head::of_cgi(&out).unwrap().unwrap();
+        let (head, size) = crate::proxy::Head::of_cgi(&out, false).unwrap().unwrap();
         assert_eq!((head.status, size), (404, 13));
         assert_eq!(head.reason, b"Not Found");
     }
@@ -374,37 +234,6 @@ fn records_of_an_answer() {
         records.end().extend(other);
         records.take(&mut out);
         assert!(records.fault().is_some() && out.is_empty() && !records.has_all());
-    }
-}
-#[test]
-fn heads_of_programs() {
-    let read = |text: &str| Head::of_cgi(text.as_bytes());
-    let status = |text: &str| {
-        let (head, _) = read(text).unwrap().unwrap();
-        (head.status, String::from_utf8(head.reason).unwrap())
-    };
-    assert_eq!(status("\r\n"), (200, "OK".into()));
-    assert_eq!(
-        status("Location: /a\n\n"),
-        (302, "Moved Temporarily".into())
-    );
-    assert_eq!(
-        status("Location: /a\nStatus: 201 New one\n\n"),
-        (201, "New one".into())
-    );
-    assert_eq!(
-        status("HTTP/1.1 500 X\nTransfer-Encoding: chunked\n\n"),
-        (200, "OK".into())
-    );
-    assert_eq!(read("Status: 200\n"), Ok(None));
-    for bad in [
-        "Status: 99\n\n",
-        "Status: 101 a\n\n",
-        "Status: 2000\n\n",
-        "Status:\n\n",
-        "text\n\n",
-    ] {
-        assert!(read(bad).is_err(), "{bad:?}");
     }
 }
 #[test]

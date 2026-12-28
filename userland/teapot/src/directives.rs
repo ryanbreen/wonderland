@@ -2,7 +2,7 @@
 mod answers;
 mod cache;
 mod client;
-mod fastcgi;
+mod program;
 pub mod proxy;
 mod userid;
 
@@ -400,7 +400,6 @@ table! {
     "keepalive_time" UPSTREAM, 1..1, Simple(proxy::keepalive_time);
     "keepalive_timeout" UPSTREAM, 1..1, Simple(proxy::keepalive_timeout);
     "proxy_pass" LOCATION | IF | LIMIT, 1..1, Simple(proxy::pass);
-    "proxy_set_header" ALL_PLACES, 2..2, Simple(proxy::set_header);
     "proxy_http_version" ALL_PLACES, 1..1, Simple(|r, _, w| {
         let version = choice(&w[0], &[("1.0", 10), ("1.1", 11)])?;
         put(&mut r.said().proxy_http_version, "proxy_http_version", version)
@@ -421,64 +420,32 @@ table! {
         proxy::cookie(r, "proxy_cookie_path", w, |s| &mut s.proxy_cookie_path)
     });
     "proxy_cookie_flags" ALL_PLACES, 1..4, Simple(proxy::cookie_flags);
-    "proxy_ssl_protocols" ALL_PLACES, 1..ANY, Simple(|r, _, w| {
-        let name = "proxy_ssl_protocols";
-        put(&mut r.said().proxy_ssl_protocols, name, protocols(name, w)?)
-    });
-    "proxy_ssl_ciphers" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        put(&mut r.said().proxy_ssl_ciphers, "proxy_ssl_ciphers", Rc::new(w[0].clone()))
-    });
-    "proxy_ssl_name" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let name = Value::parse(&w[0], &mut r.names)?;
-        put(&mut r.said().proxy_ssl_name, "proxy_ssl_name", Some(name))
-    });
-    "proxy_ssl_server_name" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ssl_server_name);
-    "proxy_ssl_session_reuse" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ssl_session_reuse);
-    "proxy_ssl_verify" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_ssl_verify);
-    "proxy_ssl_verify_depth" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let name = "proxy_ssl_verify_depth";
-        put(&mut r.said().proxy_ssl_verify_depth, name, proxy::number(name, &w[0])?)
-    });
-    "proxy_ssl_trusted_certificate" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        file(r, "proxy_ssl_trusted_certificate", w, |s| &mut s.proxy_ssl_trusted_certificate)
-    });
-    "proxy_ssl_crl" ALL_PLACES, 1..1, Simple(|r, _, w| file(r, "proxy_ssl_crl", w, |s| &mut s.proxy_ssl_crl));
-    "proxy_ssl_certificate" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        proxy::secret(r, "proxy_ssl_certificate", w, |s| &mut s.proxy_ssl_certificate)
-    });
-    "proxy_ssl_certificate_key" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        proxy::secret(r, "proxy_ssl_certificate_key", w, |s| &mut s.proxy_ssl_certificate_key)
-    });
-    "proxy_ssl_password_file" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        passwords(r, "proxy_ssl_password_file", w, |s| &mut s.proxy_ssl_password_file)
-    });
     "proxy_headers_hash_max_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_max_size", w));
     "proxy_headers_hash_bucket_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("proxy_headers_hash_bucket_size", w));
     "proxy_cache_convert_head" ALL_PLACES, 1..1, Flag(|s| &mut s.proxy_cache_convert_head);
-    "fastcgi_pass" LOCATION | IF, 1..1, Simple(fastcgi::pass);
-    "fastcgi_param" ALL_PLACES, 2..3, Simple(fastcgi::param);
     "fastcgi_index" ALL_PLACES, 1..1, Simple(|r, _, w| {
         put(&mut r.said().fastcgi_index, "fastcgi_index", Some(w[0].clone()))
     });
-    "fastcgi_split_path_info" ALL_PLACES, 1..1, Simple(fastcgi::split_path_info);
+    "fastcgi_split_path_info" ALL_PLACES, 1..1, Simple(program::split_path_info);
     "fastcgi_keep_conn" ALL_PLACES, 1..1, Flag(|s| &mut s.fastcgi_keep_conn);
     "fastcgi_catch_stderr" ALL_PLACES, 1..1, Simple(|r, _, w| {
         proxy::push(&mut r.said().fastcgi_catch_stderr, w[0].clone())
     });
-    "scgi_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
-        let folder = proxy::folder(r, "scgi_temp_path", w)?;
-        put(&mut r.said().scgi_temp_path, "scgi_temp_path", Some(folder))
+    "uwsgi_modifier1" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let number = program::modifier("uwsgi_modifier1", w)?;
+        put(&mut r.said().uwsgi_modifier1, "uwsgi_modifier1", number)
     });
-    "uwsgi_temp_path" ALL_PLACES, 1..4, Simple(|r, _, w| {
-        let folder = proxy::folder(r, "uwsgi_temp_path", w)?;
-        put(&mut r.said().uwsgi_temp_path, "uwsgi_temp_path", Some(folder))
+    "uwsgi_modifier2" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let number = program::modifier("uwsgi_modifier2", w)?;
+        put(&mut r.said().uwsgi_modifier2, "uwsgi_modifier2", number)
     });
 
     // TLS.
     "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
     "ssl_certificate_key" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate_key", w, |s| &mut s.ssl_certificate_key));
     "ssl_password_file" TOP, 1..1, Simple(|r, _, w| {
-        passwords(r, "ssl_password_file", w, |s| &mut s.ssl_password_file)
+        let path = passwords(r, w)?;
+        put(&mut r.said().ssl_password_file, "ssl_password_file", Some(path))
     });
     "ssl_protocols" TOP, 1..ANY, Simple(|r, _, w| {
         put(&mut r.said().ssl_protocols, "ssl_protocols", protocols("ssl_protocols", w)?)
@@ -528,6 +495,45 @@ table! {
 // What each kind of other server has, behind a prefix of its own.
 table! {
     ONWARD
+    "pass" LOCATION | IF, 1..1, Shared(program::pass);
+    "param" ALL_PLACES, 2..3, Shared(program::param);
+    "set_header" ALL_PLACES, 2..2, Shared(proxy::set_header);
+    "ssl_protocols" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| {
+        put(&mut of.said(r).ssl_protocols, of.name, protocols(of.name, w)?)
+    });
+    "ssl_ciphers" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        put(&mut of.said(r).ssl_ciphers, of.name, Rc::new(w[0].clone()))
+    });
+    "ssl_name" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let name = Value::parse(&w[0], &mut r.names)?;
+        put(&mut of.said(r).ssl_name, of.name, Some(name))
+    });
+    "ssl_server_name" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_server_name));
+    "ssl_session_reuse" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_session_reuse));
+    "ssl_verify" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.ssl_verify));
+    "ssl_verify_depth" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        put(&mut of.said(r).ssl_verify_depth, of.name, proxy::number(of.name, &w[0])?)
+    });
+    "ssl_trusted_certificate" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let path = r.path(&w[0], true);
+        put(&mut of.said(r).ssl_trusted_certificate, of.name, Some(path))
+    });
+    "ssl_crl" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let path = r.path(&w[0], true);
+        put(&mut of.said(r).ssl_crl, of.name, Some(path))
+    });
+    "ssl_certificate" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let named = proxy::secret(r, of.name, w)?;
+        put(&mut of.said(r).ssl_certificate, of.name, named)
+    });
+    "ssl_certificate_key" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let named = proxy::secret(r, of.name, w)?;
+        put(&mut of.said(r).ssl_certificate_key, of.name, named)
+    });
+    "ssl_password_file" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
+        let path = passwords(r, w)?;
+        put(&mut of.said(r).ssl_password_file, of.name, Some(path))
+    });
     "pass_request_headers" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.pass_request_headers));
     "pass_request_body" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.flag(r, w, |s| &mut s.pass_request_body));
     "hide_header" ALL_PLACES, 1..1, Shared(|r, _, w, of| proxy::push(&mut of.said(r).hide_header, w[0].clone()));
@@ -625,15 +631,46 @@ impl Of<'_> {
         units::size(&words[0]).ok_or_else(|| invalid(self.name))
     }
 }
+/// Whether servers of this kind have this one of the directives that others have, too.
+fn is_for(protocol: Protocol, name: &str) -> bool {
+    let is_about_tls = name.starts_with("ssl_");
+    match protocol {
+        // This one has a rule of its own for the address.
+        Protocol::Http => !matches!(name, "pass" | "param"),
+        Protocol::FastCgi => !is_about_tls && name != "set_header",
+        Protocol::Uwsgi => !matches!(name, "set_header" | "send_lowat"),
+        Protocol::Scgi => !is_about_tls && !matches!(name, "set_header" | "send_lowat"),
+        Protocol::Grpc => {
+            is_about_tls
+                || matches!(
+                    name,
+                    "pass"
+                        | "set_header"
+                        | "hide_header"
+                        | "pass_header"
+                        | "ignore_headers"
+                        | "connect_timeout"
+                        | "send_timeout"
+                        | "read_timeout"
+                        | "buffer_size"
+                        | "intercept_errors"
+                        | "bind"
+                        | "socket_keepalive"
+                        | "next_upstream"
+                        | "next_upstream_tries"
+                        | "next_upstream_timeout"
+                )
+        }
+    }
+}
 /// The directives of a name, which can mean different things in different places, and the kind
 /// of other server that they are about.
 pub fn named(name: &str) -> impl Iterator<Item = (&'static Directive, Protocol)> + use<'_> {
     let own = ALL.iter().filter(move |known| known.name == name);
-    let prefixes = [("proxy_", Protocol::Http), ("fastcgi_", Protocol::FastCgi)];
-    let shared = prefixes.into_iter().filter_map(move |(prefix, protocol)| {
-        let rest = name.strip_prefix(prefix)?;
+    let shared = Protocol::ALL.into_iter().filter_map(move |protocol| {
+        let rest = name.strip_prefix(protocol.prefix())?.strip_prefix('_')?;
         let known = ONWARD.iter().find(|known| known.name == rest)?;
-        Some((known, protocol))
+        is_for(protocol, rest).then_some((known, protocol))
     });
     own.map(|known| (known, Protocol::Http)).chain(shared)
 }
@@ -734,17 +771,12 @@ fn file(
     put(slot(reader.said()), name, Some(path))
 }
 /// A file with passwords, which has to be there even if no key needs one.
-fn passwords(
-    reader: &mut Reader<'_>,
-    name: &str,
-    words: Words<'_>,
-    slot: Slot<Option<Vec<u8>>>,
-) -> Outcome {
+fn passwords(reader: &Reader<'_>, words: Words<'_>) -> Result<Vec<u8>, Fault> {
     let path = reader.path(&words[0], true);
-    if let Err(error) = std::fs::File::open(OsStr::from_bytes(&path)) {
-        return Err(failure("open()", &path, &error).into());
+    match std::fs::File::open(OsStr::from_bytes(&path)) {
+        Ok(_) => Ok(path),
+        Err(error) => Err(failure("open()", &path, &error).into()),
     }
-    file(reader, name, words, slot)
 }
 /// Refuse what is no path, but something else with a certificate or a key.
 fn is_file(name: &str, word: &[u8]) -> Result<(), String> {

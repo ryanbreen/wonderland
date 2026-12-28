@@ -8,6 +8,7 @@
 //! would add a line to a request. And clients that leave while a server answers, or that ask for
 //! something else while a copy of their request is on its way. And variables that need themselves,
 //! and a cache whose body the client has in another coding. And an application that speaks FastCGI.
+//! And a gRPC server that talks while the client does.
 //! And clients that write files, and files that change while they go out in slices.
 use bu_tls::{
     server::{self, Site, Sites},
@@ -1616,6 +1617,233 @@ fn an_application_gets_requests_in_records() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// Something in place of a gRPC server: it sends each part of a body back as it comes, and takes no
+/// more than five bytes before it has done that. Its trailer names the connection. On /leave it
+/// takes a second request of a connection for one too many, on /sized the head has the size of the
+/// answer, and on /late and /never a body comes back only as its size: /late has room for it after a
+/// moment, and /never has none.
+fn echo_in_frames() -> u16 {
+    use bu_http::h2::{self, hpack, Frame};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let answer = |mut stream: TcpStream, number: usize| {
+        let mut out = Vec::new();
+        h2::frame(&mut out, h2::SETTINGS, 0, 0, b"\0\x04\0\0\0\x05");
+        stream.write_all(&out).unwrap();
+        stream.read_exact(&mut [0; h2::PREFACE.len()]).unwrap();
+        let block = |fields: &[(&str, &str)]| {
+            let mut out = Vec::new();
+            for (name, value) in fields {
+                hpack::encode(&mut out, name.as_bytes(), value.as_bytes());
+            }
+            out
+        };
+        let mut decoder = hpack::Decoder::default();
+        // The size of a body that does not come back.
+        let mut whole = None;
+        while let Ok(frame) = Frame::read(&mut stream) {
+            let (id, mut out) = (frame.stream, Vec::new());
+            if frame.kind == h2::HEADERS {
+                let fields = decoder.decode(&frame.payload).unwrap();
+                let is_for = |path: &[u8]| fields.contains(&(b":path".to_vec(), path.to_vec()));
+                let head = [(":status", "200"), ("content-length", "10")];
+                if id > 1 && is_for(b"/leave") {
+                    h2::frame(&mut out, h2::GOAWAY, 0, 0, &[0, 0, 0, 1, 0, 0, 0, 0]);
+                } else {
+                    let count = 1 + usize::from(is_for(b"/sized"));
+                    h2::headers(&mut out, id, &block(&head[..count]), false);
+                }
+                whole = (is_for(b"/late") || is_for(b"/never")).then_some(0);
+                if is_for(b"/late") {
+                    stream.write_all(&out).unwrap();
+                    out.clear();
+                    std::thread::sleep(Duration::from_millis(300));
+                    for id in [0, id] {
+                        h2::frame(&mut out, h2::WINDOW_UPDATE, 0, id, &[0x40, 0, 0, 0]);
+                    }
+                }
+            }
+            if let Some(size) = whole.as_mut().filter(|_| frame.kind == h2::DATA) {
+                *size += frame.payload.len();
+                if frame.flags & h2::END != 0 {
+                    h2::headers(&mut out, id, &block(&[("x-size", &size.to_string())]), true);
+                }
+            } else if frame.kind == h2::DATA {
+                h2::frame(&mut out, h2::DATA, 0, id, &frame.payload);
+                let size = u32::try_from(frame.payload.len()).unwrap().to_be_bytes();
+                if size != [0; 4] {
+                    h2::frame(&mut out, h2::WINDOW_UPDATE, 0, id, &size);
+                }
+                if frame.flags & h2::END != 0 {
+                    let number = number.to_string();
+                    let last = [("grpc-status", "0"), ("x-connection", &number)];
+                    h2::headers(&mut out, id, &block(&last), true);
+                }
+            }
+            if stream.write_all(&out).is_err() {
+                break;
+            }
+        }
+    };
+    std::thread::spawn(move || {
+        for (number, stream) in listener.incoming().flatten().enumerate() {
+            std::thread::spawn(move || answer(stream, number));
+        }
+    });
+    port
+}
+/// Both sides of a stream talk at the same time, a part of a body waits until the server has room
+/// for it, and what is behind the answer gets to a client of HTTP/1.1. A server that takes no more
+/// requests on a connection gets the next one on another, although nobody may repeat a POST that
+/// the server could have seen.
+#[test]
+fn a_stream_goes_both_ways() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-streams-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], other) = (ports(), echo_in_frames());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path body; upstream echo {{ server 127.0.0.1:{other}; keepalive 1; }}
+        server {{ listen 127.0.0.1:{port};
+        location /up {{ return 200 up; }} location / {{ grpc_pass grpc://echo; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/up", "").is_some());
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    for (path, connection) in [("/a", 0), ("/sized", 0), ("/leave", 1)] {
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+        )
+        .unwrap();
+        // The next part goes out once all of the last one is back.
+        let (mut got, mut buffer) = (String::new(), [0; 4096]);
+        for (sent, back) in [
+            ("8\r\nabcdefgh\r\n", "fgh\r\n"),
+            ("2\r\nij\r\n", "2\r\nij\r\n"),
+            ("0\r\n\r\n", "\r\n\r\n"),
+        ] {
+            stream.write_all(sent.as_bytes()).unwrap();
+            let start = got.len();
+            while !got[start..].contains(back) {
+                let count = stream.read(&mut buffer).unwrap_or(0);
+                assert!(count > 0, "{got}");
+                got.push_str(std::str::from_utf8(&buffer[..count]).unwrap());
+            }
+        }
+        assert!(got.starts_with("HTTP/1.1 200 OK\r\n"), "{got}");
+        assert!(!got.contains("Content-Length"), "{got}");
+        let end = format!("0\r\ngrpc-status: 0\r\nx-connection: {connection}\r\n\r\n");
+        assert!(got.ends_with(&end), "{got}");
+    }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A server whose answer began takes the rest of a body once it has room for that, and the client,
+/// which had to wait, hears that it can send on. A server that never has room holds up nobody for
+/// longer than grpc_send_timeout.
+#[test]
+fn a_body_goes_on_behind_the_head_of_the_answer() {
+    use bu_http::h2::{self, hpack, Frame};
+    const SIZE: usize = 1 << 20;
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-late-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], other) = (ports(), echo_in_frames());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; http2 on;
+        client_body_temp_path body; server {{ listen 127.0.0.1:{port};
+        location /up {{ return 200 up; }}
+        location / {{ grpc_pass 127.0.0.1:{other}; grpc_send_timeout 1s; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/up", "").is_some());
+    let connect = || {
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let limit = Some(Duration::from_secs(10));
+        stream.set_read_timeout(limit).unwrap();
+        stream.set_write_timeout(limit).unwrap();
+        stream
+    };
+    let is_timeout = |error: &std::io::Error| {
+        use std::io::ErrorKind::{TimedOut, WouldBlock};
+        matches!(error.kind(), TimedOut | WouldBlock)
+    };
+    for path in ["/late", "/never"] {
+        let mut stream = connect();
+        let head = "Host: x\r\nConnection: close\r\nTransfer-Encoding: chunked";
+        write!(stream, "POST {path} HTTP/1.1\r\n{head}\r\n\r\n{SIZE:x}\r\n").unwrap();
+        let body = [&vec![b'x'; SIZE][..], b"\r\n0\r\n\r\n"].concat();
+        let sent = stream.write_all(&body);
+        assert!(!sent.is_err_and(|error| is_timeout(&error)), "{path}");
+        let mut answer = Vec::new();
+        let got = stream.read_to_end(&mut answer);
+        assert!(!got.is_err_and(|error| is_timeout(&error)), "{path}");
+        let end = format!("0\r\nx-size: {SIZE}\r\n\r\n");
+        assert_eq!(answer.ends_with(end.as_bytes()), path == "/late");
+
+        // The same over HTTP/2.
+        let mut stream = connect();
+        let (mut out, mut block) = (h2::PREFACE.to_vec(), Vec::new());
+        h2::frame(&mut out, h2::SETTINGS, 0, 0, b"");
+        let head = [(":method", "POST"), (":scheme", "http"), (":path", path)];
+        for (name, value) in head.into_iter().chain([(":authority", "x")]) {
+            hpack::encode(&mut block, name.as_bytes(), value.as_bytes());
+        }
+        h2::headers(&mut out, 1, &block, false);
+        // What there is room for: on the connection, and on the stream.
+        let (mut left, mut room) = (SIZE, [65535, 65535]);
+        let mut decoder = hpack::Decoder::default();
+        let last = loop {
+            let count = left.min(room[0]).min(room[1]).min(h2::FRAME);
+            if count > 0 {
+                left -= count;
+                room = room.map(|room| room - count);
+                let flags = if left == 0 { h2::END } else { 0 };
+                h2::frame(&mut out, h2::DATA, flags, 1, &vec![b'x'; count]);
+                continue;
+            }
+            stream.write_all(&std::mem::take(&mut out)).unwrap();
+            let frame = Frame::read(&mut stream).expect("a frame in time");
+            match frame.kind {
+                h2::SETTINGS if frame.flags & h2::END == 0 => {
+                    let first = frame.payload.chunks(6).find(|own| own[..2] == [0, 4]);
+                    if let Some(own) = first {
+                        let first = u32::from_be_bytes(own[2..].try_into().unwrap());
+                        room[1] = room[1] + first as usize - 65535;
+                    }
+                }
+                h2::WINDOW_UPDATE => {
+                    let more = u32::from_be_bytes(frame.payload[..].try_into().unwrap());
+                    room[usize::from(frame.stream != 0)] += more as usize;
+                }
+                h2::HEADERS => {
+                    let fields = decoder.decode(&frame.payload).unwrap();
+                    if frame.flags & h2::END != 0 {
+                        break Some(fields);
+                    }
+                }
+                h2::RST_STREAM => break None,
+                _ => (),
+            }
+        };
+        let size = (b"x-size".to_vec(), SIZE.to_string().into_bytes());
+        assert_eq!(last, (path == "/late").then(|| vec![size]));
+    }
+    let log = fs::read_to_string(folder.join("error.log")).unwrap();
+    let count = log.matches(" while sending request to upstream").count();
+    assert_eq!(count, 2, "{log}");
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
 /// An application says itself when a request is over, whatever size its answer has: only then is
 /// its connection free, and its answer good for a cache. What it warns of behind the head is too
 /// late for another answer. An answer without a body does not wait for that end, so its connection
@@ -1978,6 +2206,148 @@ fn a_client_that_waits_holds_up_no_other() {
     let mut rest = Vec::new();
     idle.read_to_end(&mut rest).unwrap();
     assert!(rest.ends_with(&vec![b's'; SIZE]));
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// The only worker still has time for others while servers send interim heads without an end, over
+/// HTTP and as an application.
+#[test]
+fn heads_without_an_end_hold_up_no_other() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-interim-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let endless = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = endless.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut stream in endless.incoming().flatten() {
+            std::thread::spawn(move || {
+                let heads = b"HTTP/1.1 100 Continue\r\n\r\n".repeat(20_000);
+                while stream.write_all(&heads).is_ok() {}
+            });
+        }
+    });
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers; uwsgi_temp_path answers;
+        scgi_temp_path answers; server {{ listen 127.0.0.1:{port};
+        location / {{ return 200 here; }}
+        location /http {{ proxy_pass http://{to}; }}
+        location /uwsgi {{ uwsgi_pass {to}; }}
+        location /scgi {{ scgi_pass {to}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask(port).is_some());
+    for path in ["/http", "/uwsgi", "/scgi"] {
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(client, "GET {path} HTTP/1.0\r\n\r\n").unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        for _ in 0..3 {
+            assert_eq!(ask(port).unwrap(), "here", "{path}");
+        }
+    }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// An application of uwsgi that has to show who it is can still be cut short by someone in between,
+/// since it ends TLS without a word. No cache keeps an answer that could be such a part. And the
+/// application hears of no body that stays here, for which it would wait.
+#[test]
+fn an_answer_that_may_be_cut_is_not_kept() {
+    struct One(Rc<Site>);
+    impl Sites for One {
+        fn site(&self, _: Option<&[u8]>) -> Option<Rc<Site>> {
+            Some(Rc::clone(&self.0))
+        }
+    }
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-uwsgi-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let input = concat!(env!("CARGO_MANIFEST_DIR"), "/../batteries/web-server/input");
+    fs::copy(Path::new(input).join("one.pem"), folder.join("one.pem")).unwrap();
+    let behind = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = behind.local_addr().unwrap();
+    // The answer to each request is the CONTENT_LENGTH that came. Its path says how it ends.
+    std::thread::spawn(move || {
+        let certificate = include_bytes!("../../batteries/web-server/input/one.pem");
+        let key = include_bytes!("../../batteries/web-server/input/one.key");
+        let own = Rc::new(Identity::read(certificate, key).unwrap());
+        let site = One(Rc::new(Site::new(vec![(own, None)])));
+        for mut stream in behind.incoming().flatten() {
+            let (mut tls, mut room) = (server::Server::default(), [0; 4096]);
+            // The block of parameters, once all of it is here.
+            let block = |got: &[u8]| {
+                let size = u16::from_le_bytes([*got.get(1)?, *got.get(2)?]);
+                Some(got.get(4..4 + usize::from(size))?.to_vec())
+            };
+            while block(&tls.plain).is_none() {
+                let count = stream.read(&mut room).unwrap_or(0);
+                if count == 0 || tls.take(&room[..count], &site).is_err() {
+                    break;
+                }
+                stream.write_all(&tls.out).unwrap();
+                tls.out.clear();
+            }
+            let mut words = Vec::new();
+            let block = block(&tls.plain).unwrap_or_default();
+            let mut rest = &block[..];
+            while let Some((size, more)) = rest.split_at_checked(2) {
+                let size = u16::from_le_bytes([size[0], size[1]]);
+                let (word, more) = more.split_at(size.into());
+                words.push(String::from_utf8(word.into()).unwrap());
+                rest = more;
+            }
+            let value = |name: &str| {
+                let place = words.iter().step_by(2).position(|word| word == name);
+                place.map_or("none", |place| &words[2 * place + 1])
+            };
+            let (path, length) = (value("PATH"), value("CONTENT_LENGTH"));
+            let sized = match path {
+                "/sized" => format!("Content-Length: {}\r\n", length.len()),
+                _ => String::new(),
+            };
+            let answer = format!("HTTP/1.1 200 OK\r\n{sized}\r\n{length}");
+            if tls.send(answer.as_bytes(), answer.len()).is_ok() && path == "/ended" {
+                tls.close();
+            }
+            let _ = stream.write_all(&tls.out);
+        }
+    });
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; uwsgi_temp_path answers;
+        uwsgi_cache_path cache keys_zone=c:1m; uwsgi_cache_key $uri; uwsgi_cache_valid 1h;
+        uwsgi_ssl_verify on; uwsgi_ssl_name one.test; uwsgi_ssl_trusted_certificate one.pem;
+        uwsgi_param PATH $uri; uwsgi_param CONTENT_LENGTH $content_length;
+        add_header X-Cache $upstream_cache_status;
+        server {{ listen 127.0.0.1:{port}; location /up {{ return 200 up; }}
+        location / {{ uwsgi_cache c; uwsgi_pass suwsgi://{to}; }}
+        location /body {{ uwsgi_pass suwsgi://{to}; }}
+        location /none {{ uwsgi_pass_request_body off; uwsgi_pass suwsgi://{to}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/up", "").is_some());
+    for (path, second) in [("/cut", "MISS"), ("/ended", "HIT"), ("/sized", "HIT")] {
+        for cache in ["MISS", second] {
+            let answer = ask_for(port, path, "").unwrap();
+            let is_right = answer.starts_with("HTTP/1.1 200 ")
+                && answer.contains(&format!("X-Cache: {cache}\r\n"))
+                && answer.ends_with("\r\n\r\n");
+            assert!(is_right, "{path} {cache}: {answer}");
+        }
+    }
+    for (path, length) in [("/body", "5"), ("/none", "")] {
+        let answer = ask_for(port, path, "Content-Length: 5\r\n\r\nhello").unwrap();
+        assert!(
+            answer.ends_with(&format!("\r\n\r\n{length}")),
+            "{path}: {answer}"
+        );
+    }
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

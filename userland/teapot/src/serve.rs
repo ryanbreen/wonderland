@@ -117,6 +117,8 @@ pub struct Reply {
     /// Whether the connection ends without any answer.
     pub is_silent: bool,
     pub body: Body,
+    /// Whether another server can send fields behind the body.
+    pub may_have_trailer: bool,
     /// The words and the fields of the server that it came from.
     pub theirs: Option<Theirs>,
 }
@@ -260,6 +262,8 @@ pub struct Exchange {
     pub update: Option<Claim>,
     /// The fields of the last answer of one.
     pub upstream_fields: Vec<(Vec<u8>, Vec<u8>)>,
+    /// Those behind the body, from a server whose client gets them, too.
+    pub upstream_trailer: Vec<(Vec<u8>, Vec<u8>)>,
     /// The address there, for messages.
     pub toward: Vec<u8>,
     pub proxy_host: Option<Vec<u8>>,
@@ -353,6 +357,7 @@ impl Exchange {
             known: [None, None],
             update: None,
             upstream_fields: Vec::new(),
+            upstream_trailer: Vec::new(),
             toward: Vec::new(),
             proxy_host: None,
             proxy_port: None,
