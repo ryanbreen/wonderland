@@ -311,7 +311,7 @@ impl<'a> Job<'a> {
         origin.login = None;
         let mut auth = auth::Auth::new(origin, self.opt.login(url, own)?);
         if self.opt.eager && own {
-            auth.start_basic()?;
+            auth.send_basic();
         }
         self.accounts.push(Account { auth, own });
         Ok(())
@@ -708,7 +708,8 @@ impl<'a> Job<'a> {
                 Ok(file) => self.output = file,
                 Err(e) => {
                     let name = name.to_string_lossy();
-                    opt.note(format_args!("{name}: {}\n", bu_inet::reason(&e)));
+                    // The original says so with -q too.
+                    opt.always(format_args!("{name}: {}\n", bu_inet::reason(&e)));
                     self.status = 1;
                     return Ok(());
                 }
@@ -766,7 +767,15 @@ impl<'a> Job<'a> {
             )
             .into_bytes();
             text.extend(opt.cookies.jar().lines(opt.keep_session, now()));
-            std::fs::write(name, text)?;
+            // The files that came count, so this is a message alone.
+            let _ = std::fs::write(name, text).inspect_err(|e| {
+                let what = match e.kind() {
+                    io::ErrorKind::StorageFull => "Error closing",
+                    _ => "Cannot open cookies file",
+                };
+                let (name, why) = (bu_quote::locale(name), bu_inet::reason(e));
+                opt.note(format_args!("{what} {name}: {why}\n"));
+            });
         }
         opt.save_hsts();
         if opt.converts() {

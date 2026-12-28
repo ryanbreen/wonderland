@@ -26,8 +26,10 @@ kind for a filesystem such as tmpfs that has no device. Without a type, a SOURCE
 not exist is on an NFS server if it has a colon, as in HOST:DIR, and an SMB share if it
 looks like //HOST/SHARE, for which the type is cifs. A missing name in /dev is neither.
 .PP
-With one operand, look for the rest in /etc/fstab. For a remount, look at what
-is mounted too. An automatic pass skips noauto and swap entries, and names each line of
+With one operand, look for the rest in /etc/fstab, first for a line with that mount point and then for
+one with that source. A name as it stands there counts before one that a link or a tag leads to. A type after \-t then
+takes the place of that in the line, but a list of types or one with no in front does not count. For a remount,
+look at what is mounted too. An automatic pass skips noauto and swap entries, and names each line of
 the file that does not parse.
 .PP
 A bind mount keeps the nosuid, nodev, noexec, and ro of the mount that it shows,
@@ -139,7 +141,9 @@ Look only in fstab, only in mtab (what is mounted), or in neither (disable).
 .TP
 .B \-\-options\-source\-force
 Look in fstab even when both operands are given, and fail if it has no such
-entry.
+entry. The first line that fits both counts, also if only a symbolic link leads to its device and
+a later line has the names as given. No link counts for a type such as tmpfs, overlay, nfs, cifs, fuse, or
+fuse.sshfs, but one does for most others after fuse, such as fuse.bindfs.
 .SS "Other options"
 .TP
 .B \-l, \-\-show\-labels
@@ -335,6 +339,9 @@ The original can follow one to a directory of the host, and mounts that. A list 
 with a quotation mark that is not closed is refused, where the original takes it as it is. A kernel
 without open_tree(2) and its companions, or a value of more than 255 bytes, means mount(2), which
 cannot do subdir, idmap, or recursive, so those are refused then.
+.PP
+A source in fstab that ends in a slash and names no folder here, such as HOST:/DIR/ of an NFS server, is found only with that slash,
+and one without it only without. The original finds both either way.
 .PP
 With several types, only those are tried. The original mounts what an image file holds even if the
 list does not name it.
