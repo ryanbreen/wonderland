@@ -17,14 +17,14 @@ const BRIGHT_RED: Color = Color::rgb(255, 151, 151);
 #[test]
 fn current_sequences_are_independent_of_chunking() {
     let rows = [
-        Row { name: "cr lf bs", input: b"abc\rZ\n12\x08X", lines: ["Zbc     ", "1X      "], cursor: (2, 1), attributes: &[] },
+        Row { name: "cr lf bs", input: b"abc\rZ\r\n12\x08X", lines: ["Zbc     ", "1X      "], cursor: (2, 1), attributes: &[] },
         Row { name: "tab", input: b"a\tb", lines: ["a      b", "        "], cursor: (7, 0), attributes: &[] },
         Row { name: "cup and movement", input: b"\x1b[2;4HX\x1b[A\x1b[2D!\x1b[B\x1b[C?", lines: ["  !     ", "   X?   "], cursor: (5, 1), attributes: &[] },
         Row { name: "cha vpa", input: b"\x1b[2d\x1b[3Gz", lines: ["        ", "  z     "], cursor: (3, 1), attributes: &[] },
         Row { name: "erase line", input: b"abcdef\x1b[3G\x1b[K", lines: ["ab      ", "        "], cursor: (2, 0), attributes: &[] },
-        Row { name: "erase display", input: b"abc\nxyz\x1b[1;2H\x1b[J", lines: ["a       ", "        "], cursor: (1, 0), attributes: &[] },
-        Row { name: "erase preceding", input: b"abc\nxyz\x1b[2;2H\x1b[1K\x1b[1J", lines: ["        ", "  z     "], cursor: (1, 1), attributes: &[] },
-        Row { name: "erase all", input: b"abc\x1b[2J", lines: ["        ", "        "], cursor: (0, 0), attributes: &[] },
+        Row { name: "erase display", input: b"abc\r\nxyz\x1b[1;2H\x1b[J", lines: ["a       ", "        "], cursor: (1, 0), attributes: &[] },
+        Row { name: "erase preceding", input: b"abc\r\nxyz\x1b[2;2H\x1b[1K\x1b[1J", lines: ["        ", "  z     "], cursor: (1, 1), attributes: &[] },
+        Row { name: "erase all", input: b"abc\x1b[2J", lines: ["        ", "        "], cursor: (3, 0), attributes: &[] },
         Row { name: "sgr", input: b"\x1b[1;31;44mA\x1b[22;91;49mB\x1b[0mC", lines: ["ABC     ", "        "], cursor: (3, 0), attributes: &[(0, 0, RED, BLUE, true), (1, 0, BRIGHT_RED, BG, false)] },
         Row { name: "sgr 30", input: b"\x1b[30mX", lines: ["X       ", "        "], cursor: (1, 0), attributes: &[(0, 0, const { Color::rgb(0, 0, 0) }, BG, false)] },
         Row { name: "sgr 90", input: b"\x1b[90mX", lines: ["X       ", "        "], cursor: (1, 0), attributes: &[(0, 0, const { Color::rgb(60, 60, 60) }, BG, false)] },
@@ -79,7 +79,7 @@ fn characters_and_parser_bounds_are_independent_of_chunking() {
     let rows: Vec<(&str, Vec<u8>, &str, bool)> = vec![
         ("utf8_split", "Aé界B".as_bytes().to_vec(), "Aé界B", false),
         ("utf8_invalid", b"A\xe2\x82B\xffC".to_vec(), "A�B�C", false),
-        ("combining", "a\u{301}界b".as_bytes().to_vec(), "a界b", false),
+        ("combining", "a\u{301}界b".as_bytes().to_vec(), "á界b", false),
         ("16 parameters", b"\x1b[0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;31mX".to_vec(), "X", true),
         ("excess parameters", b"\x1b[0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;31mX".to_vec(), "X", false),
         ("long csi", csi, "X", true),
@@ -137,7 +137,7 @@ fn screen_editing_and_modes_are_independent_of_chunking() {
         screen("1049 repeated set preserves saved main", b"M\x1b[?1049hA\x1b[?1049h\x1b[?1049l!", &["M!      ", "        "], (2, 0)),
         screen("IND bottom margin", b"A\r\nB\r\nC\r\nD\x1b[2;3r\x1b[3;2H\x1bDX", &["A       ", "C       ", " X      ", "D       "], (2, 2)),
         screen("RI top margin", b"A\r\nB\r\nC\r\nD\x1b[2;3r\x1b[2;2H\x1bMX", &["A       ", " X      ", "B       ", "D       "], (2, 1)),
-        screen("LF bottom margin", b"A\r\nB\r\nC\r\nD\x1b[2;3r\x1b[3;2H\nX", &["A       ", "C       ", "X       ", "D       "], (1, 2)),
+        screen("LF bottom margin", b"A\r\nB\r\nC\r\nD\x1b[2;3r\x1b[3;2H\nX", &["A       ", "C       ", " X      ", "D       "], (2, 2)),
         screen("index outside region", b"A\r\nB\r\nC\r\nD\x1b[2;3r\x1b[4;2H\x1bDX", &["A       ", "B       ", "C       ", "DX      "], (2, 3)),
         screen("region reset", b"A\r\nB\r\nC\r\nD\x1b[2;3r\x1b[r\x1b[4;1H\x1bD", &["B       ", "C       ", "D       ", "        "], (0, 3)),
         screen("invalid region ignored", b"\x1b[2;3H\x1b[3;2rX", &["        ", "  X     ", "        ", "        "], (3, 1)),
@@ -409,7 +409,7 @@ fn whole_screen_erasures_count_and_others_do_not() {
     let mut vt = TermEmu::new(4, 2);
     for (input, counts) in [
         (b"\x1b[2J".as_slice(), true),
-        (b"\x1b[3J", true),
+        (b"\x1b[3J", false),
         (b"\x1b[J", true),
         (b"\x1b[1;2H\x1b[J", false),
         (b"\x1b[1J", false),
@@ -473,18 +473,115 @@ fn sizes_are_answered_only_when_asked_alone() {
 #[test]
 fn colors_that_are_no_colors_change_nothing() {
     for (input, bold) in [
-        (b"\x1b[38;5;256;1mX".as_slice(), true),
+        (b"\x1b[38:5;1mX".as_slice(), true),
+        (b"\x1b[38;5;256;1mX", true),
         (b"\x1b[38;2;1;2;256;1mX", true),
         (b"\x1b[38;5mX", false),
         (b"\x1b[48;2;1;1mX", false),
         (b"\x1b[38;1mX", false),
         (b"\x1b[1;48;3;22;22;22mX", true),
         (b"\x1b[31;1;999;39mX", true),
-        (b"\x1b[38:5:1;1mX", false),
     ] {
         let mut vt = TermEmu::new(8, 1);
         vt.feed(input);
         let cell = vt.cell(0, 0);
         assert_eq!((cell.ch, cell.fg, cell.bg, cell.bold), ('X', FG, BG, bold), "{input:?}");
     }
+}
+
+fn show(input: &str, cols: usize, rows: usize) -> TermEmu {
+    let mut whole = TermEmu::new_wide(cols, rows);
+    whole.feed(input.as_bytes());
+    let mut bytes = TermEmu::new_wide(cols, rows);
+    for byte in input.bytes() { bytes.feed(&[byte]); }
+    for y in 0..rows { assert_eq!(row(&whole, y), row(&bytes, y), "{input:?} by the byte"); }
+    assert_eq!((whole.cursor(), &whole.replies), (bytes.cursor(), &bytes.replies), "{input:?} by the byte");
+    whole
+}
+
+/// Each sequence does its work or nothing, and none of its bytes is text.
+#[test]
+fn sequences_leave_no_stray_text() {
+    for (input, expected) in [
+        // Character sets: a VT100 draws lines with G1 behind SO, or with G0 designated anew.
+        ("\x1b(Ba\x1b)0\x0elqk\x0fb", "a┌─┐b"),
+        ("\x1b(0lqk\x1b(Bq", "┌─┐q"),
+        ("\x1b(0q\x1b7\x1b(Bq\x1b8q", "──"),
+        ("\x1b%Ga\x1b#3b\x1b F.", "ab."),
+        // Strings end at ST, and in a string BEL ends only an OSC.
+        ("a\x1bP1$r0m\x1b\\b\x1b_x\x07y\x1b\\c\x1b^z\x1b\\d", "abcd"),
+        ("a\x1b]8;;http://example.com/\x1b\\b\x1b]8;;\x07c", "abc"),
+        // An ESC that begins no ST ends the string and begins a sequence.
+        ("\x1b]2;title\x1b[2Ca", "  a"),
+        // A control inside a sequence is executed at once.
+        ("ab\x1b[\x08Dc", "cb"),
+        ("\x1b[1;31\x1b[Ca", " a"),
+        ("\x1b[4:3;58:2::1:2:3ma\x1b[>4;2m\x1b[?4m\x1b[<u\x1b[=1;1ub\x1b[2 qc\x1b[!pd", "abcd"),
+        ("ab\x1b[3bc", "abbbbc"),
+        ("abc\r\x1b[4hx\x1b[4ly", "xybc"),
+        ("a\u{85}b", "ab"),
+    ] {
+        assert_eq!(row(&show(input, 12, 2), 0).trim_end(), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn letters_with_marks_keep_their_place() {
+    for (input, expected, column) in [
+        ("Mu\u{308}ller \u{141}o\u{301}dz\u{301}", "Müller Łódź", 11),
+        ("e\u{323}\u{302}.", "\u{1ec7}.", 2),
+        ("\u{1112}\u{1161}\u{11ab}.", "한 .", 3),
+        ("x\u{301}.", "x.", 2),
+        ("\u{301}.", ".", 1),
+        // The mark of the last letter of a row stays with it.
+        ("123456789ABe\u{301}F", "123456789ABé", 1),
+    ] {
+        let vt = show(input, 12, 2);
+        assert_eq!((row(&vt, 0).trim_end(), vt.cursor().0), (expected, column), "{input:?}");
+    }
+    // Half of a wide letter is no letter.
+    assert_eq!(row(&show("a界\x1b[3Gx", 5, 1), 0), "a x  ");
+    assert_eq!(row(&show("a界b\x1b[2Gx", 5, 1), 0), "ax b ");
+}
+
+#[test]
+fn erasing_keeps_the_background_of_the_pen() {
+    for input in ["\x1b[7;44mab\x1b[K", "\x1b[44mab\x1b[J", "\x1b[44m\x1b[2J", "\x1b[44mab\x1b[1;1H\x1b[9P", "\x1b[44m\x1b[L", "\x1b[44m\x1b[9X"] {
+        let vt = show(input, 8, 1);
+        let cell = vt.cell(5, 0);
+        assert_eq!((cell.ch, cell.bg, cell.inverse, cell.underline), (' ', BLUE, false, false), "{input:?}");
+    }
+    // A match that ends in the last column, as grep marks it.
+    let vt = show("\x1b[31mabcd\x1b[K\x1b[m\x1b[Ke", 4, 2);
+    assert_eq!((row(&vt, 0), row(&vt, 1)), ("abcd".into(), "e   ".into()));
+}
+
+#[test]
+fn erasing_the_history_leaves_the_screen() {
+    let mut vt = show("one\r\ntwo\r\nthree", 8, 2);
+    assert_eq!(vt.scrollback.lines.len(), 1);
+    vt.feed(b"\x1b[3J");
+    assert_eq!((vt.scrollback.lines.len(), row(&vt, 0), row(&vt, 1), vt.cursor()), (0, "two     ".into(), "three   ".into(), (5, 1)));
+}
+
+#[test]
+fn questions_get_answers() {
+    for (input, reply) in [
+        ("\x1b[c\x1bZ\x1b[0c", "\x1b[?1;2c\x1b[?1;2c\x1b[?1;2c"),
+        ("\x1b[>c\x1b[>0c", "\x1b[>0;0;0c\x1b[>0;0;0c"),
+        ("\x1b[>q", "\x1bP>|libvt\x1b\\"),
+        ("\x1b[?2004$p\x1b[?2004h\x1b[?2004$p\x1b[?2026$p", "\x1b[?2004;2$y\x1b[?2004;1$y\x1b[?2026;0$y"),
+        ("\x1b]10;?\x07\x1b]11;?\x1b\\", "\x1b]10;rgb:cccc/cccc/cccc\x07\x1b]11;rgb:1e1e/1e1e/2828\x1b\\"),
+        ("\x1bP+q544e\x1b\\", "\x1bP0+r\x1b\\"),
+        ("\x1b[=c\x1b[>7u\x1b]52;c;?\x07", ""),
+    ] {
+        let replies: Vec<u8> = show(input, 8, 2).replies.into_iter().collect();
+        assert_eq!(String::from_utf8(replies).unwrap(), reply, "{input:?}");
+    }
+}
+
+#[test]
+fn a_title_comes_back_from_the_stack() {
+    let vt = show("\x1b]2;shell\x07\x1b[22;0;0t\x1b]2;editor\x07\x1b[23;0;0t", 8, 2);
+    assert_eq!(vt.title(), "shell");
 }

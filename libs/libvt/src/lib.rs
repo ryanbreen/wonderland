@@ -3,6 +3,8 @@
 extern crate alloc;
 use alloc::{format, string::String, vec, vec::Vec, collections::VecDeque};
 
+mod composed;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Color { pub r: u8, pub g: u8, pub b: u8 }
 impl Color {
@@ -41,372 +43,6 @@ const ANSI_COLORS: [Color; 8] = [
     Color::rgb(180, 180, 180), // 7: white    7.97:1
 ];
 
-// Unicode Mn and Me ranges from userland/data/unicode/UnicodeData.txt.
-const COMBINING: &[(u32, u32)] = &[
-    (0x300, 0x36f),
-    (0x483, 0x489),
-    (0x591, 0x5bd),
-    (0x5bf, 0x5bf),
-    (0x5c1, 0x5c2),
-    (0x5c4, 0x5c5),
-    (0x5c7, 0x5c7),
-    (0x610, 0x61a),
-    (0x64b, 0x65f),
-    (0x670, 0x670),
-    (0x6d6, 0x6dc),
-    (0x6df, 0x6e4),
-    (0x6e7, 0x6e8),
-    (0x6ea, 0x6ed),
-    (0x711, 0x711),
-    (0x730, 0x74a),
-    (0x7a6, 0x7b0),
-    (0x7eb, 0x7f3),
-    (0x7fd, 0x7fd),
-    (0x816, 0x819),
-    (0x81b, 0x823),
-    (0x825, 0x827),
-    (0x829, 0x82d),
-    (0x859, 0x85b),
-    (0x897, 0x89f),
-    (0x8ca, 0x8e1),
-    (0x8e3, 0x902),
-    (0x93a, 0x93a),
-    (0x93c, 0x93c),
-    (0x941, 0x948),
-    (0x94d, 0x94d),
-    (0x951, 0x957),
-    (0x962, 0x963),
-    (0x981, 0x981),
-    (0x9bc, 0x9bc),
-    (0x9c1, 0x9c4),
-    (0x9cd, 0x9cd),
-    (0x9e2, 0x9e3),
-    (0x9fe, 0x9fe),
-    (0xa01, 0xa02),
-    (0xa3c, 0xa3c),
-    (0xa41, 0xa42),
-    (0xa47, 0xa48),
-    (0xa4b, 0xa4d),
-    (0xa51, 0xa51),
-    (0xa70, 0xa71),
-    (0xa75, 0xa75),
-    (0xa81, 0xa82),
-    (0xabc, 0xabc),
-    (0xac1, 0xac5),
-    (0xac7, 0xac8),
-    (0xacd, 0xacd),
-    (0xae2, 0xae3),
-    (0xafa, 0xaff),
-    (0xb01, 0xb01),
-    (0xb3c, 0xb3c),
-    (0xb3f, 0xb3f),
-    (0xb41, 0xb44),
-    (0xb4d, 0xb4d),
-    (0xb55, 0xb56),
-    (0xb62, 0xb63),
-    (0xb82, 0xb82),
-    (0xbc0, 0xbc0),
-    (0xbcd, 0xbcd),
-    (0xc00, 0xc00),
-    (0xc04, 0xc04),
-    (0xc3c, 0xc3c),
-    (0xc3e, 0xc40),
-    (0xc46, 0xc48),
-    (0xc4a, 0xc4d),
-    (0xc55, 0xc56),
-    (0xc62, 0xc63),
-    (0xc81, 0xc81),
-    (0xcbc, 0xcbc),
-    (0xcbf, 0xcbf),
-    (0xcc6, 0xcc6),
-    (0xccc, 0xccd),
-    (0xce2, 0xce3),
-    (0xd00, 0xd01),
-    (0xd3b, 0xd3c),
-    (0xd41, 0xd44),
-    (0xd4d, 0xd4d),
-    (0xd62, 0xd63),
-    (0xd81, 0xd81),
-    (0xdca, 0xdca),
-    (0xdd2, 0xdd4),
-    (0xdd6, 0xdd6),
-    (0xe31, 0xe31),
-    (0xe34, 0xe3a),
-    (0xe47, 0xe4e),
-    (0xeb1, 0xeb1),
-    (0xeb4, 0xebc),
-    (0xec8, 0xece),
-    (0xf18, 0xf19),
-    (0xf35, 0xf35),
-    (0xf37, 0xf37),
-    (0xf39, 0xf39),
-    (0xf71, 0xf7e),
-    (0xf80, 0xf84),
-    (0xf86, 0xf87),
-    (0xf8d, 0xf97),
-    (0xf99, 0xfbc),
-    (0xfc6, 0xfc6),
-    (0x102d, 0x1030),
-    (0x1032, 0x1037),
-    (0x1039, 0x103a),
-    (0x103d, 0x103e),
-    (0x1058, 0x1059),
-    (0x105e, 0x1060),
-    (0x1071, 0x1074),
-    (0x1082, 0x1082),
-    (0x1085, 0x1086),
-    (0x108d, 0x108d),
-    (0x109d, 0x109d),
-    (0x135d, 0x135f),
-    (0x1712, 0x1714),
-    (0x1732, 0x1733),
-    (0x1752, 0x1753),
-    (0x1772, 0x1773),
-    (0x17b4, 0x17b5),
-    (0x17b7, 0x17bd),
-    (0x17c6, 0x17c6),
-    (0x17c9, 0x17d3),
-    (0x17dd, 0x17dd),
-    (0x180b, 0x180d),
-    (0x180f, 0x180f),
-    (0x1885, 0x1886),
-    (0x18a9, 0x18a9),
-    (0x1920, 0x1922),
-    (0x1927, 0x1928),
-    (0x1932, 0x1932),
-    (0x1939, 0x193b),
-    (0x1a17, 0x1a18),
-    (0x1a1b, 0x1a1b),
-    (0x1a56, 0x1a56),
-    (0x1a58, 0x1a5e),
-    (0x1a60, 0x1a60),
-    (0x1a62, 0x1a62),
-    (0x1a65, 0x1a6c),
-    (0x1a73, 0x1a7c),
-    (0x1a7f, 0x1a7f),
-    (0x1ab0, 0x1add),
-    (0x1ae0, 0x1aeb),
-    (0x1b00, 0x1b03),
-    (0x1b34, 0x1b34),
-    (0x1b36, 0x1b3a),
-    (0x1b3c, 0x1b3c),
-    (0x1b42, 0x1b42),
-    (0x1b6b, 0x1b73),
-    (0x1b80, 0x1b81),
-    (0x1ba2, 0x1ba5),
-    (0x1ba8, 0x1ba9),
-    (0x1bab, 0x1bad),
-    (0x1be6, 0x1be6),
-    (0x1be8, 0x1be9),
-    (0x1bed, 0x1bed),
-    (0x1bef, 0x1bf1),
-    (0x1c2c, 0x1c33),
-    (0x1c36, 0x1c37),
-    (0x1cd0, 0x1cd2),
-    (0x1cd4, 0x1ce0),
-    (0x1ce2, 0x1ce8),
-    (0x1ced, 0x1ced),
-    (0x1cf4, 0x1cf4),
-    (0x1cf8, 0x1cf9),
-    (0x1dc0, 0x1dff),
-    (0x20d0, 0x20f0),
-    (0x2cef, 0x2cf1),
-    (0x2d7f, 0x2d7f),
-    (0x2de0, 0x2dff),
-    (0x302a, 0x302d),
-    (0x3099, 0x309a),
-    (0xa66f, 0xa672),
-    (0xa674, 0xa67d),
-    (0xa69e, 0xa69f),
-    (0xa6f0, 0xa6f1),
-    (0xa802, 0xa802),
-    (0xa806, 0xa806),
-    (0xa80b, 0xa80b),
-    (0xa825, 0xa826),
-    (0xa82c, 0xa82c),
-    (0xa8c4, 0xa8c5),
-    (0xa8e0, 0xa8f1),
-    (0xa8ff, 0xa8ff),
-    (0xa926, 0xa92d),
-    (0xa947, 0xa951),
-    (0xa980, 0xa982),
-    (0xa9b3, 0xa9b3),
-    (0xa9b6, 0xa9b9),
-    (0xa9bc, 0xa9bd),
-    (0xa9e5, 0xa9e5),
-    (0xaa29, 0xaa2e),
-    (0xaa31, 0xaa32),
-    (0xaa35, 0xaa36),
-    (0xaa43, 0xaa43),
-    (0xaa4c, 0xaa4c),
-    (0xaa7c, 0xaa7c),
-    (0xaab0, 0xaab0),
-    (0xaab2, 0xaab4),
-    (0xaab7, 0xaab8),
-    (0xaabe, 0xaabf),
-    (0xaac1, 0xaac1),
-    (0xaaec, 0xaaed),
-    (0xaaf6, 0xaaf6),
-    (0xabe5, 0xabe5),
-    (0xabe8, 0xabe8),
-    (0xabed, 0xabed),
-    (0xfb1e, 0xfb1e),
-    (0xfe00, 0xfe0f),
-    (0xfe20, 0xfe2f),
-    (0x101fd, 0x101fd),
-    (0x102e0, 0x102e0),
-    (0x10376, 0x1037a),
-    (0x10a01, 0x10a03),
-    (0x10a05, 0x10a06),
-    (0x10a0c, 0x10a0f),
-    (0x10a38, 0x10a3a),
-    (0x10a3f, 0x10a3f),
-    (0x10ae5, 0x10ae6),
-    (0x10d24, 0x10d27),
-    (0x10d69, 0x10d6d),
-    (0x10eab, 0x10eac),
-    (0x10efa, 0x10eff),
-    (0x10f46, 0x10f50),
-    (0x10f82, 0x10f85),
-    (0x11001, 0x11001),
-    (0x11038, 0x11046),
-    (0x11070, 0x11070),
-    (0x11073, 0x11074),
-    (0x1107f, 0x11081),
-    (0x110b3, 0x110b6),
-    (0x110b9, 0x110ba),
-    (0x110c2, 0x110c2),
-    (0x11100, 0x11102),
-    (0x11127, 0x1112b),
-    (0x1112d, 0x11134),
-    (0x11173, 0x11173),
-    (0x11180, 0x11181),
-    (0x111b6, 0x111be),
-    (0x111c9, 0x111cc),
-    (0x111cf, 0x111cf),
-    (0x1122f, 0x11231),
-    (0x11234, 0x11234),
-    (0x11236, 0x11237),
-    (0x1123e, 0x1123e),
-    (0x11241, 0x11241),
-    (0x112df, 0x112df),
-    (0x112e3, 0x112ea),
-    (0x11300, 0x11301),
-    (0x1133b, 0x1133c),
-    (0x11340, 0x11340),
-    (0x11366, 0x1136c),
-    (0x11370, 0x11374),
-    (0x113bb, 0x113c0),
-    (0x113ce, 0x113ce),
-    (0x113d0, 0x113d0),
-    (0x113d2, 0x113d2),
-    (0x113e1, 0x113e2),
-    (0x11438, 0x1143f),
-    (0x11442, 0x11444),
-    (0x11446, 0x11446),
-    (0x1145e, 0x1145e),
-    (0x114b3, 0x114b8),
-    (0x114ba, 0x114ba),
-    (0x114bf, 0x114c0),
-    (0x114c2, 0x114c3),
-    (0x115b2, 0x115b5),
-    (0x115bc, 0x115bd),
-    (0x115bf, 0x115c0),
-    (0x115dc, 0x115dd),
-    (0x11633, 0x1163a),
-    (0x1163d, 0x1163d),
-    (0x1163f, 0x11640),
-    (0x116ab, 0x116ab),
-    (0x116ad, 0x116ad),
-    (0x116b0, 0x116b5),
-    (0x116b7, 0x116b7),
-    (0x1171d, 0x1171d),
-    (0x1171f, 0x1171f),
-    (0x11722, 0x11725),
-    (0x11727, 0x1172b),
-    (0x1182f, 0x11837),
-    (0x11839, 0x1183a),
-    (0x1193b, 0x1193c),
-    (0x1193e, 0x1193e),
-    (0x11943, 0x11943),
-    (0x119d4, 0x119d7),
-    (0x119da, 0x119db),
-    (0x119e0, 0x119e0),
-    (0x11a01, 0x11a0a),
-    (0x11a33, 0x11a38),
-    (0x11a3b, 0x11a3e),
-    (0x11a47, 0x11a47),
-    (0x11a51, 0x11a56),
-    (0x11a59, 0x11a5b),
-    (0x11a8a, 0x11a96),
-    (0x11a98, 0x11a99),
-    (0x11b60, 0x11b60),
-    (0x11b62, 0x11b64),
-    (0x11b66, 0x11b66),
-    (0x11c30, 0x11c36),
-    (0x11c38, 0x11c3d),
-    (0x11c3f, 0x11c3f),
-    (0x11c92, 0x11ca7),
-    (0x11caa, 0x11cb0),
-    (0x11cb2, 0x11cb3),
-    (0x11cb5, 0x11cb6),
-    (0x11d31, 0x11d36),
-    (0x11d3a, 0x11d3a),
-    (0x11d3c, 0x11d3d),
-    (0x11d3f, 0x11d45),
-    (0x11d47, 0x11d47),
-    (0x11d90, 0x11d91),
-    (0x11d95, 0x11d95),
-    (0x11d97, 0x11d97),
-    (0x11ef3, 0x11ef4),
-    (0x11f00, 0x11f01),
-    (0x11f36, 0x11f3a),
-    (0x11f40, 0x11f40),
-    (0x11f42, 0x11f42),
-    (0x11f5a, 0x11f5a),
-    (0x13440, 0x13440),
-    (0x13447, 0x13455),
-    (0x1611e, 0x16129),
-    (0x1612d, 0x1612f),
-    (0x16af0, 0x16af4),
-    (0x16b30, 0x16b36),
-    (0x16f4f, 0x16f4f),
-    (0x16f8f, 0x16f92),
-    (0x16fe4, 0x16fe4),
-    (0x1bc9d, 0x1bc9e),
-    (0x1cf00, 0x1cf2d),
-    (0x1cf30, 0x1cf46),
-    (0x1d167, 0x1d169),
-    (0x1d17b, 0x1d182),
-    (0x1d185, 0x1d18b),
-    (0x1d1aa, 0x1d1ad),
-    (0x1d242, 0x1d244),
-    (0x1da00, 0x1da36),
-    (0x1da3b, 0x1da6c),
-    (0x1da75, 0x1da75),
-    (0x1da84, 0x1da84),
-    (0x1da9b, 0x1da9f),
-    (0x1daa1, 0x1daaf),
-    (0x1e000, 0x1e006),
-    (0x1e008, 0x1e018),
-    (0x1e01b, 0x1e021),
-    (0x1e023, 0x1e024),
-    (0x1e026, 0x1e02a),
-    (0x1e08f, 0x1e08f),
-    (0x1e130, 0x1e136),
-    (0x1e2ae, 0x1e2ae),
-    (0x1e2ec, 0x1e2ef),
-    (0x1e4ec, 0x1e4ef),
-    (0x1e5ee, 0x1e5ef),
-    (0x1e6e3, 0x1e6e3),
-    (0x1e6e6, 0x1e6e6),
-    (0x1e6ee, 0x1e6ef),
-    (0x1e6f5, 0x1e6f5),
-    (0x1e8d0, 0x1e8d6),
-    (0x1e944, 0x1e94a),
-    (0xe0100, 0xe01ef)
-];
-
 #[derive(Clone, Copy)]
 pub struct Cell {
     pub ch: char,
@@ -431,23 +67,73 @@ impl Cell {
     }
 }
 
+/// How the next graphics look (SGR).
+#[derive(Clone, Copy)]
+struct Pen {
+    fg: Color,
+    bg: Color,
+    bold: bool,
+    faint: bool,
+    underline: bool,
+    inverse: bool,
+    hidden: bool,
+}
+
+impl Pen {
+    const PLAIN: Self =
+        Self { fg: FG_COLOR, bg: BG_COLOR, bold: false, faint: false, underline: false, inverse: false, hidden: false };
+
+    /// A space in this look. A cell has no faint or hidden text, only the colors that make it so.
+    fn space(&self) -> Cell {
+        let half = |a: u8, b: u8| ((u16::from(a) * 5 + u16::from(b) * 3) / 8) as u8;
+        let fg = match self {
+            Self { hidden: true, .. } => self.bg,
+            Self { faint: true, fg, bg, .. } => Color::rgb(half(fg.r, bg.r), half(fg.g, bg.g), half(fg.b, bg.b)),
+            _ => self.fg,
+        };
+        Cell { ch: ' ', raw_byte: None, fg, bg: self.bg, bold: self.bold, underline: self.underline, inverse: self.inverse }
+    }
+
+    /// What an erased place shows: the background, and nothing else of the look.
+    fn erased(&self) -> Cell { Cell { bg: self.bg, ..Cell::blank() } }
+}
+
+/// Which of the sets G0 and G1 have DEC's special graphics, and whether G1 is in use.
+///
+/// G1 has them from the start: the entry `bterm` of terminfo turns to them with SO alone.
+#[derive(Clone, Copy)]
+struct Charsets {
+    graphics: [bool; 2],
+    shifted: bool,
+}
+
+impl Charsets {
+    const START: Self = Self { graphics: [false, true], shifted: false };
+
+    fn draws(&self) -> bool { self.graphics[usize::from(self.shifted)] }
+}
+
+/// The special graphics from `_` to `~` (VT100 User Guide, table 3-9).
+const SPECIAL_GRAPHICS: [char; 32] = [
+    ' ', '\u{25c6}', '\u{2592}', '\u{2409}', '\u{240c}', '\u{240d}', '\u{240a}', '\u{b0}', '\u{b1}', '\u{2424}', '\u{240b}',
+    '\u{2518}', '\u{2510}', '\u{250c}', '\u{2514}', '\u{253c}', '\u{23ba}', '\u{23bb}', '\u{2500}', '\u{23bc}', '\u{23bd}',
+    '\u{251c}', '\u{2524}', '\u{2534}', '\u{252c}', '\u{2502}', '\u{2264}', '\u{2265}', '\u{3c0}', '\u{2260}', '\u{a3}', '\u{b7}',
+];
+
+/// What DECSC saves.
 #[derive(Clone, Copy)]
 struct SavedCursor {
     x: usize,
     y: usize,
-    fg: Color,
-    bg: Color,
-    bold: bool,
-    underline: bool,
-    inverse: bool,
+    pen: Pen,
+    charsets: Charsets,
     autowrap: bool,
     pending_wrap: bool,
 }
 
 impl Default for SavedCursor {
     fn default() -> Self {
-        Self { x: 0, y: 0, fg: FG_COLOR, bg: BG_COLOR, bold: false, underline: false, inverse: false,
-            autowrap: true, pending_wrap: false }
+        Self { x: 0, y: 0, pen: Pen::PLAIN, charsets: Charsets::START, autowrap: true, pending_wrap: false }
     }
 }
 
@@ -464,10 +150,15 @@ const BEL: u8 = 0x07;
 const BS: u8 = 0x08;
 const HT: u8 = 0x09;
 const LF: u8 = 0x0a;
+const VT: u8 = 0x0b;
+const FF: u8 = 0x0c;
 const CR: u8 = 0x0d;
+const SO: u8 = 0x0e;
+const SI: u8 = 0x0f;
 const CAN: u8 = 0x18;
 const SUB: u8 = 0x1a;
 const ESC: u8 = 0x1b;
+const DEL: u8 = 0x7f;
 
 /// Parameters that a control sequence can have, the greatest value of one, and the bytes
 /// that it can have after `ESC [`. ECMA-48 sets no limits: these are ours.
@@ -475,37 +166,55 @@ const CSI_PARAMETERS: usize = 16;
 const CSI_GREATEST: u16 = 9999;
 const CSI_BYTES: usize = 255;
 
+/// The bytes that are kept of a control string, and the titles that a program can put aside.
+const STRING_BYTES: usize = 512;
+const TITLES: usize = 10;
+
 /// A control sequence (ECMA-48, section 5.4) as far as it has been read.
 #[derive(Clone, Copy)]
 struct ControlSequence {
     parameters: [u16; CSI_PARAMETERS],
     /// The parameter that digits go to.
     last: usize,
+    /// One bit for each parameter that came after a `:`, as a part of the one before it.
+    parts: u16,
     bytes: usize,
-    /// It began with `?`, so it is one of DEC's own.
-    private: bool,
+    /// The first byte if it is one of `<`, `=`, `>`, and `?`, which begin private sequences.
+    private: u8,
+    /// The byte before the final one if it is no parameter.
+    intermediate: u8,
     /// It has something that is not understood, so it is only read to its end.
     ignored: bool,
 }
 
 impl ControlSequence {
-    const EMPTY: Self = Self { parameters: [0; CSI_PARAMETERS], last: 0, bytes: 0, private: false, ignored: false };
+    const EMPTY: Self =
+        Self { parameters: [0; CSI_PARAMETERS], last: 0, parts: 0, bytes: 0, private: 0, intermediate: 0, ignored: false };
 
     /// Take a byte before the final one.
     fn push(&mut self, byte: u8) {
         match byte {
-            b'0'..=b'9' => {
+            b'0'..=b'9' if self.intermediate == 0 => {
                 let value = &mut self.parameters[self.last];
                 *value = value.saturating_mul(10).saturating_add(u16::from(byte - b'0')).min(CSI_GREATEST);
             }
-            b';' if self.last + 1 < CSI_PARAMETERS => self.last += 1,
-            b'?' if self.bytes == 0 => self.private = true,
+            b';' | b':' if self.last + 1 < CSI_PARAMETERS && self.intermediate == 0 => {
+                self.last += 1;
+                self.parts |= u16::from(byte == b':') << self.last;
+            }
+            b'<'..=b'?' if self.bytes == 0 => self.private = byte,
+            b' '..=b'/' if self.intermediate == 0 => self.intermediate = byte,
             _ => self.ignored = true,
         }
         self.bytes = self.bytes.saturating_add(1);
     }
 
     fn parameters(&self) -> &[u16] { &self.parameters[..=self.last] }
+
+    /// How many parameters belong to the one at `index`, which counts too.
+    fn parts(&self, index: usize) -> usize {
+        1 + (index + 1..=self.last).take_while(|i| self.parts >> i & 1 != 0).count()
+    }
 
     /// A count or a position, for which nothing and 0 both mean 1.
     fn count(&self, index: usize) -> usize { usize::from(self.parameters[index]).max(1) }
@@ -516,16 +225,18 @@ impl ControlSequence {
 enum Parser {
     Text,
     Escape,
+    /// An escape sequence with an intermediate byte, the first of which this is.
+    Intermediate(u8),
     Control(ControlSequence),
-    /// An operating system command: xterm's `ESC ]`.
-    Command,
+    /// A control string, which this byte began after an ESC (ECMA-48, section 5.6).
+    String(u8),
     /// The same, right after an ESC that may end it.
-    CommandEscape,
+    StringEscape(u8),
 }
 
 /// A terminal: a grid of cells, and the parser of the bytes that change it.
 ///
-/// It follows ECMA-48, DEC's VT100 User Guide, and the page XTerm Control Sequences.
+/// It follows ECMA-48, DEC's manuals, and the page XTerm Control Sequences.
 pub struct TermEmu {
     cols: usize,
     rows: usize,
@@ -535,11 +246,10 @@ pub struct TermEmu {
     cursor_y: usize,
     /// The last column is filled, and the next graphic begins a new row.
     pending_wrap: bool,
-    fg: Color,
-    bg: Color,
-    bold: bool,
-    underline: bool,
-    inverse: bool,
+    pen: Pen,
+    charsets: Charsets,
+    /// The last graphic, which REP repeats.
+    last_graphic: char,
     /// The first and the last row that scroll.
     scroll_top: usize,
     scroll_bottom: usize,
@@ -550,6 +260,10 @@ pub struct TermEmu {
     main_screen: Option<MainScreen>,
     alternate: bool,
     autowrap: bool,
+    /// New graphics move the ones after them (IRM).
+    insert: bool,
+    /// LF returns to the first column too (LNM).
+    newline: bool,
     cursor_visible: bool,
     application_cursor_keys: bool,
     bracketed_paste: bool,
@@ -558,9 +272,11 @@ pub struct TermEmu {
     /// An unfinished UTF-8 character.
     utf8: [u8; 4],
     utf8_len: usize,
-    osc: Vec<u8>,
-    osc_too_long: bool,
+    /// What a control string has, and whether some of it did not fit.
+    string: Vec<u8>,
+    string_too_long: bool,
     title: String,
+    titles: Vec<String>,
     view_offset: usize,
     scroll_generation: u64,
     screen_generation: u64,
@@ -568,6 +284,9 @@ pub struct TermEmu {
     /// Answers to the program's questions, for the owner to send.
     pub replies: VecDeque<u8>,
 }
+
+/// DA: a VT100 with the advanced video option.
+const ATTRIBUTES: &str = "\x1b[?1;2c";
 
 /// Every eighth column has a tab stop at the start, but not the first (VT100 User Guide).
 fn usual_tab_stop(column: usize) -> bool { column != 0 && column % 8 == 0 }
@@ -605,11 +324,19 @@ fn utf8_continues(before: &[u8], byte: u8) -> bool {
     }
 }
 
-fn is_combining(ch: char) -> bool {
-    let code = u32::from(ch);
-    if code < COMBINING[0].0 { return false; }
-    let after = COMBINING.partition_point(|&(first, _)| first <= code);
-    COMBINING[after - 1].1 >= code
+/// The letter that a letter and a mark make, if Unicode has one.
+fn compose(letter: char, mark: char) -> Option<char> {
+    let (l, m) = (u32::from(letter), u32::from(mark));
+    // The syllables of Korean are counted, not listed (Unicode, section 3.12).
+    if (0x1100..0x1113).contains(&l) && (0x1161..0x1176).contains(&m) {
+        return char::from_u32(0xac00 + ((l - 0x1100) * 21 + m - 0x1161) * 28);
+    }
+    if (0xac00..0xd7a4).contains(&l) && (l - 0xac00) % 28 == 0 && (0x11a8..0x11c3).contains(&m) {
+        return char::from_u32(l + m - 0x11a7);
+    }
+    let pair = (u16::try_from(l).ok()?, u16::try_from(m).ok()?);
+    let at = composed::COMPOSED.binary_search_by_key(&pair, |&(letter, mark, _)| (letter, mark)).ok()?;
+    char::from_u32(composed::COMPOSED[at].2.into())
 }
 
 impl TermEmu {
@@ -624,11 +351,9 @@ impl TermEmu {
             cursor_x: start.x,
             cursor_y: start.y,
             pending_wrap: start.pending_wrap,
-            fg: start.fg,
-            bg: start.bg,
-            bold: start.bold,
-            underline: start.underline,
-            inverse: start.inverse,
+            pen: start.pen,
+            charsets: start.charsets,
+            last_graphic: ' ',
             scroll_top: 0,
             scroll_bottom: rows - 1,
             tab_stops: (0..cols).map(usual_tab_stop).collect(),
@@ -636,6 +361,8 @@ impl TermEmu {
             main_screen: None,
             alternate: false,
             autowrap: start.autowrap,
+            insert: false,
+            newline: false,
             cursor_visible: true,
             application_cursor_keys: false,
             bracketed_paste: false,
@@ -643,9 +370,10 @@ impl TermEmu {
             parser: Parser::Text,
             utf8: [0; 4],
             utf8_len: 0,
-            osc: Vec::new(),
-            osc_too_long: false,
+            string: Vec::new(),
+            string_too_long: false,
             title: String::from("Terminal"),
+            titles: Vec::new(),
             view_offset: 0,
             scroll_generation: 0,
             screen_generation: 0,
@@ -742,39 +470,49 @@ impl TermEmu {
     fn feed_byte(&mut self, byte: u8) {
         match &mut self.parser {
             Parser::Text => self.text_byte(byte),
+            Parser::Control(sequence) if (b' '..=b'?').contains(&byte) => sequence.push(byte),
             _ if matches!(byte, CAN | SUB) => self.parser = Parser::Text,
+            Parser::String(first) => match byte {
+                BEL if *first == b']' => self.end_string(b']', "\x07"),
+                ESC => self.parser = Parser::StringEscape(*first),
+                _ => self.string_byte(byte),
+            },
+            Parser::StringEscape(first) => match byte {
+                b'\\' => {
+                    let first = *first;
+                    self.end_string(first, "\x1b\\");
+                }
+                // An ESC gives up what is not complete, and begins another sequence (VT100 User
+                // Guide, chapter 3, "Control Characters"). This one may be the end after all.
+                ESC => {}
+                _ => self.escape(byte),
+            },
+            // A control in a sequence does what it does outside of it, and the sequence goes on
+            // (the same chapter). An ESC begins another.
+            _ if byte < b' ' => self.text_byte(byte),
+            _ if byte == DEL => {}
             Parser::Escape => self.escape(byte),
-            Parser::Control(sequence) => match byte {
-                ESC => self.parser = Parser::Escape,
-                0x40..=0x7e => {
-                    let sequence = *sequence;
-                    self.parser = Parser::Text;
-                    if !sequence.ignored && sequence.bytes < CSI_BYTES { self.control(byte, &sequence); }
-                }
-                _ => sequence.push(byte),
-            },
-            Parser::Command => match byte {
-                BEL => self.end_command(),
-                ESC => self.parser = Parser::CommandEscape,
-                _ => self.osc_byte(byte),
-            },
-            Parser::CommandEscape => match byte {
-                b'\\' | BEL => self.end_command(),
-                b'c' => self.reset(),
-                // This ESC may be the one that ends it.
-                ESC => self.osc_byte(ESC),
-                _ => {
-                    self.osc_byte(ESC);
-                    self.osc_byte(byte);
-                    self.parser = Parser::Command;
-                }
-            },
+            Parser::Intermediate(first) => {
+                let first = *first;
+                if byte >= b'0' { self.designate(first, byte); }
+            }
+            Parser::Control(sequence) if byte.is_ascii() => {
+                let sequence = *sequence;
+                self.parser = Parser::Text;
+                if !sequence.ignored && sequence.bytes < CSI_BYTES { self.control(byte, &sequence); }
+            }
+            Parser::Control(sequence) => sequence.push(byte),
         }
     }
 
-    fn end_command(&mut self) {
-        self.finish_osc();
+    /// Select a character set (ECMA-35). Other sequences with an intermediate byte do nothing.
+    fn designate(&mut self, first: u8, set: u8) {
         self.parser = Parser::Text;
+        match first {
+            b'(' => self.charsets.graphics[0] = set == b'0',
+            b')' => self.charsets.graphics[1] = set == b'0',
+            _ => {}
+        }
     }
 
     /// A byte outside of any sequence: a control, or a part of a character.
@@ -795,9 +533,9 @@ impl TermEmu {
         }
         match byte {
             b' '..=b'~' => self.put_ascii(&[byte]),
-            LF => {
+            LF | VT | FF => {
                 self.index(false);
-                self.cursor_x = 0;
+                if self.newline { self.cursor_x = 0; }
             }
             CR => self.move_to(0, self.cursor_y),
             BS => self.move_to(self.cursor_x.saturating_sub(1), self.cursor_y),
@@ -805,8 +543,9 @@ impl TermEmu {
                 let stop = (self.cursor_x + 1..self.cols).find(|&x| self.tab_stops[x]);
                 self.move_to(stop.unwrap_or(self.cols - 1), self.cursor_y);
             }
+            SO | SI => self.charsets.shifted = byte == SO,
             ESC => self.parser = Parser::Escape,
-            0..=0x1f | 0x7f => {}
+            0..=0x1f | DEL => {}
             _ if utf8_length(byte).is_some() => {
                 self.utf8[0] = byte;
                 self.utf8_len = 1;
@@ -821,19 +560,25 @@ impl TermEmu {
         self.parser = Parser::Text;
         match byte {
             b'[' => self.parser = Parser::Control(ControlSequence::EMPTY),
-            b']' => {
-                self.osc.clear();
-                self.osc_too_long = false;
-                self.parser = Parser::Command;
+            // DCS, SOS, OSC, PM, and APC.
+            b'P' | b'X' | b']' | b'^' | b'_' => {
+                self.string.clear();
+                self.string_too_long = false;
+                self.parser = Parser::String(byte);
             }
+            b' '..=b'/' => self.parser = Parser::Intermediate(byte),
+            // IND, NEL, RI, HTS, and DECID.
             b'D' => self.index(false),
+            b'E' => {
+                self.index(false);
+                self.cursor_x = 0;
+            }
             b'M' => self.index(true),
             b'H' => self.tab_stops[self.cursor_x] = true,
             b'7' => self.saved_cursor = self.cursor_state(),
             b'8' => self.restore_cursor(self.saved_cursor),
+            b'Z' => self.reply(ATTRIBUTES),
             b'c' => self.reset(),
-            // No sequence has an ESC in it, so another begins here.
-            ESC => self.parser = Parser::Escape,
             _ => {}
         }
     }
@@ -841,33 +586,68 @@ impl TermEmu {
     /// Carry out a control sequence. The names are ECMA-48's, DEC's, and xterm's.
     fn control(&mut self, last: u8, sequence: &ControlSequence) {
         let first = sequence.parameters[0];
-        if sequence.private {
-            if matches!(last, b'h' | b'l') {
+        match (sequence.private, sequence.intermediate, last) {
+            (0, 0, b'm') => return self.select_rendition(sequence),
+            // Only SGR has parameters in parts.
+            _ if sequence.parts != 0 => return,
+            (0, 0, _) => {}
+            (b'?', 0, b'h' | b'l') => {
                 for &mode in sequence.parameters() { self.private_mode(mode, last == b'h'); }
+                return;
             }
-            return;
+            // Secondary DA: a VT100 without a version. XTVERSION. DECSTR. DECRQM.
+            (b'>', 0, b'c') if first == 0 => return self.reply("\x1b[>0;0;0c"),
+            (b'>', 0, b'q') if first == 0 => return self.reply("\x1bP>|libvt\x1b\\"),
+            (0, b'!', b'p') => return self.soft_reset(),
+            (0 | b'?', b'$', b'p') => {
+                let private = sequence.private == b'?';
+                let state = match if private { self.has_private_mode(first) } else { self.has_mode(first) } {
+                    None => 0,
+                    Some(true) => 1,
+                    Some(false) => 2,
+                };
+                return self.reply(&format!("\x1b[{}{first};{state}$y", if private { "?" } else { "" }));
+            }
+            _ => return,
         }
         let (x, y, n) = (self.cursor_x, self.cursor_y, sequence.count(0));
         match last {
-            // CUP and HVP, CUU, CUD, CUF, CUB, CHA, and VPA.
+            // CUP and HVP, CUU, CUD and VPR, CUF and HPR, CUB, CNL, CPL, CHA and HPA, and VPA.
             b'H' | b'f' => self.move_to(sequence.count(1) - 1, n - 1),
-            b'A' => self.move_to(x, y.saturating_sub(n)),
-            b'B' => self.move_to(x, y + n),
-            b'C' => self.move_to(x + n, y),
+            b'A' => self.move_to(x, self.row_above(n)),
+            b'B' | b'e' => self.move_to(x, self.row_below(n)),
+            b'C' | b'a' => self.move_to(x + n, y),
             b'D' => self.move_to(x.saturating_sub(n), y),
-            b'G' => self.move_to(n - 1, y),
+            b'E' => self.move_to(0, self.row_below(n)),
+            b'F' => self.move_to(0, self.row_above(n)),
+            b'G' | b'`' => self.move_to(n - 1, y),
             b'd' => self.move_to(x, n - 1),
+            // CHT and CBT.
+            b'I' => {
+                for _ in 0..n.min(self.cols) { self.text_byte(HT); }
+            }
+            b'Z' => {
+                let stop = (1..x).rev().filter(|&x| self.tab_stops[x]).nth(n - 1);
+                self.move_to(stop.unwrap_or(0), y);
+            }
+            // REP.
+            b'b' => {
+                for _ in 0..n.min(self.cols * self.rows) { self.put_graphic(self.last_graphic, None); }
+            }
             // ED and EL.
             b'J' => self.erase_display(first),
             b'K' => {
                 let row = y * self.cols;
-                self.pending_wrap = false;
-                match first {
-                    0 => self.cells[row + x..row + self.cols].fill(Cell::blank()),
-                    1 => self.cells[row..=row + x].fill(Cell::blank()),
-                    2 => self.cells[row..row + self.cols].fill(Cell::blank()),
-                    _ => {}
-                }
+                let from = self.erased_from();
+                self.pending_wrap &= first == 0;
+                let erased = match first {
+                    0 => row + from..row + self.cols,
+                    1 => row..row + x + 1,
+                    2 => row..row + self.cols,
+                    _ => return,
+                };
+                self.cut_wide(erased.start);
+                self.cells[erased].fill(self.pen.erased());
             }
             // IL and DL.
             b'L' | b'M' => {
@@ -877,6 +657,9 @@ impl TermEmu {
                     self.cursor_x = 0;
                 }
             }
+            // SU and SD. With more parameters SD is another function of xterm.
+            b'S' => self.scroll_up(n),
+            b'T' if sequence.last == 0 => self.scroll_region(self.scroll_top, self.scroll_bottom, n, true),
             // ICH, DCH, and ECH.
             b'@' | b'P' | b'X' => {
                 self.pending_wrap = false;
@@ -902,15 +685,32 @@ impl TermEmu {
                 6 => self.reply(&format!("\x1b[{};{}R", y + 1, x + 1)),
                 _ => {}
             },
-            // DA: a VT100 with the advanced video option.
-            b'c' if first == 0 => self.reply("\x1b[?1;2c"),
+            // DA.
+            b'c' if first == 0 => self.reply(ATTRIBUTES),
+            // SM and RM.
+            b'h' | b'l' => {
+                for mode in sequence.parameters() {
+                    match mode {
+                        4 => self.insert = last == b'h',
+                        20 => self.newline = last == b'h',
+                        _ => {}
+                    }
+                }
+            }
+            // SCOSC and SCORC.
+            b's' if sequence.bytes == 0 => self.saved_cursor = self.cursor_state(),
+            b'u' if sequence.bytes == 0 => self.restore_cursor(self.saved_cursor),
             // XTWINOPS. The size in pixels is not known here.
             b't' => match sequence.parameters() {
                 [14] => self.reply("\x1b[4;0;0t"),
                 [18, ..] => self.reply(&format!("\x1b[8;{};{}t", self.rows, self.cols)),
+                // Put the title of the window aside, and take it back.
+                [22] | [22, 0 | 2, ..] if self.titles.len() < TITLES => self.titles.push(self.title.clone()),
+                [23] | [23, 0 | 2, ..] => {
+                    if let Some(title) = self.titles.pop() { self.title = title; }
+                }
                 _ => {}
             },
-            b'm' => self.select_rendition(sequence.parameters()),
             _ => {}
         }
     }
@@ -924,6 +724,35 @@ impl TermEmu {
         self.pending_wrap = false;
     }
 
+    /// The row that CUU reaches: the first one that scrolls stops it (VT510 Video Terminal
+    /// Programmer Information).
+    fn row_above(&self, n: usize) -> usize {
+        self.cursor_y.saturating_sub(n).max(if self.cursor_y >= self.scroll_top { self.scroll_top } else { 0 })
+    }
+
+    fn row_below(&self, n: usize) -> usize {
+        (self.cursor_y + n).min(if self.cursor_y <= self.scroll_bottom { self.scroll_bottom } else { self.rows - 1 })
+    }
+
+    fn has_mode(&self, mode: u16) -> Option<bool> {
+        match mode {
+            4 => Some(self.insert),
+            20 => Some(self.newline),
+            _ => None,
+        }
+    }
+
+    fn has_private_mode(&self, mode: u16) -> Option<bool> {
+        match mode {
+            1 => Some(self.application_cursor_keys),
+            7 => Some(self.autowrap),
+            25 => Some(self.cursor_visible),
+            47 | 1047 | 1049 => Some(self.alternate),
+            2004 => Some(self.bracketed_paste),
+            _ => None,
+        }
+    }
+
     fn private_mode(&mut self, mode: u16, on: bool) {
         match mode {
             1 => self.application_cursor_keys = on,
@@ -932,58 +761,93 @@ impl TermEmu {
                 self.pending_wrap = false;
             }
             25 => self.cursor_visible = on,
+            // Only 1049 saves the cursor, and puts it back.
+            47 | 1047 => {
+                let here = self.cursor_state();
+                self.alternate_screen_mode(on);
+                self.restore_cursor(here);
+            }
+            1048 if on => self.saved_cursor = self.cursor_state(),
+            1048 => self.restore_cursor(self.saved_cursor),
             1049 => self.alternate_screen_mode(on),
             2004 => self.bracketed_paste = on,
             _ => {}
         }
     }
 
+    /// The column from which the rest of a row is erased. When the row is full, its last graphic
+    /// stays, and the next one still begins a new row: `grep --color` erases the rest of the row
+    /// after each match, and a match can end in the last column.
+    fn erased_from(&self) -> usize { self.cursor_x + usize::from(self.pending_wrap) }
+
     fn erase_display(&mut self, part: u16) {
-        self.pending_wrap = false;
         let cursor = self.cursor_y * self.cols + self.cursor_x;
+        let from = self.cursor_y * self.cols + self.erased_from();
+        self.pending_wrap &= part == 0;
         let erased = match part {
-            0 => cursor..self.cells.len(),
+            0 => from..self.cells.len(),
             1 => 0..cursor + 1,
-            2 | 3 => {
-                self.move_to(0, 0);
-                0..self.cells.len()
-            }
+            2 => 0..self.cells.len(),
+            // The history, which is xterm's own. The screen stays.
+            3 => return self.scrollback.lines.clear(),
             _ => return,
         };
         if erased.len() == self.cells.len() { self.screen_generation = self.screen_generation.wrapping_add(1); }
-        self.cells[erased].fill(Cell::blank());
+        self.cut_wide(erased.start);
+        self.cells[erased].fill(self.pen.erased());
     }
 
     /// SGR.
-    fn select_rendition(&mut self, parameters: &[u16]) {
-        let mut rest = parameters;
-        while let Some((&code, after)) = rest.split_first() {
-            rest = after;
+    fn select_rendition(&mut self, sequence: &ControlSequence) {
+        let parameters = sequence.parameters();
+        let mut at = 0;
+        while at < parameters.len() {
+            let code = parameters[at];
+            let parts = sequence.parts(at);
+            let after = &parameters[at + 1..];
+            at += parts;
             match code {
-                0 => {
-                    (self.fg, self.bg) = (FG_COLOR, BG_COLOR);
-                    (self.bold, self.underline, self.inverse) = (false, false, false);
-                }
-                1 | 22 => self.bold = code == 1,
-                4 | 24 => self.underline = code == 4,
-                7 | 27 => self.inverse = code == 7,
-                39 => self.fg = FG_COLOR,
-                49 => self.bg = BG_COLOR,
-                38 | 48 => {
-                    let color;
-                    (color, rest) = match *after {
-                        [5, index, ref after @ ..] => (Self::indexed_color(index), after),
-                        [2, r, g, b, ref after @ ..] => (Self::direct_color(r, g, b), after),
+                0 => self.pen = Pen::PLAIN,
+                1 => self.pen.bold = true,
+                2 => self.pen.faint = true,
+                22 => (self.pen.bold, self.pen.faint) = (false, false),
+                // `4:0` is none, and the other kinds of lines are drawn as this one.
+                4 => self.pen.underline = parts == 1 || after[0] != 0,
+                21 => self.pen.underline = true,
+                24 => self.pen.underline = false,
+                7 | 27 => self.pen.inverse = code == 7,
+                8 | 28 => self.pen.hidden = code == 8,
+                39 => self.pen.fg = FG_COLOR,
+                49 => self.pen.bg = BG_COLOR,
+                38 | 48 | 58 => {
+                    // In parts (ISO 8613-6), a color can have the number of its space before it.
+                    let color = match (parts, after) {
+                        (1, &[5, index, ..]) => {
+                            at += 2;
+                            Self::indexed_color(index)
+                        }
+                        (1, &[2, r, g, b, ..]) => {
+                            at += 4;
+                            Self::direct_color(r, g, b)
+                        }
                         // The rest is the beginning of a color, or one of a kind that is
                         // not known, so nobody can say where it ends.
-                        _ => (None, &[][..]),
+                        (1, _) => return,
+                        (3, &[5, index, ..]) => Self::indexed_color(index),
+                        (5, &[2, r, g, b, ..]) | (6.., &[2, _, r, g, b, ..]) => Self::direct_color(r, g, b),
+                        _ => None,
                     };
-                    if let Some(color) = color { *(if code == 38 { &mut self.fg } else { &mut self.bg }) = color; }
+                    match (code, color) {
+                        (38, Some(color)) => self.pen.fg = color,
+                        (48, Some(color)) => self.pen.bg = color,
+                        // 58 is the color of the underline, which has the text's here.
+                        _ => {}
+                    }
                 }
-                30..=37 => self.fg = Self::indexed_color(code - 30).unwrap_or(self.fg),
-                40..=47 => self.bg = Self::indexed_color(code - 40).unwrap_or(self.bg),
-                90..=97 => self.fg = Self::indexed_color(code - 90 + 8).unwrap_or(self.fg),
-                100..=107 => self.bg = Self::indexed_color(code - 100 + 8).unwrap_or(self.bg),
+                30..=37 => self.pen.fg = Self::indexed_color(code - 30).unwrap_or(self.pen.fg),
+                40..=47 => self.pen.bg = Self::indexed_color(code - 40).unwrap_or(self.pen.bg),
+                90..=97 => self.pen.fg = Self::indexed_color(code - 90 + 8).unwrap_or(self.pen.fg),
+                100..=107 => self.pen.bg = Self::indexed_color(code - 100 + 8).unwrap_or(self.pen.bg),
                 _ => {}
             }
         }
@@ -1007,25 +871,60 @@ impl TermEmu {
         self.pending_wrap = x >= self.cols && self.autowrap;
     }
 
+    /// If a wide character's second half is at this index, take the character away: what
+    /// changes the half would leave the other one.
+    fn cut_wide(&mut self, at: usize) {
+        if at % self.cols != 0 && self.wide_cells && !self.cells[at - 1].ch.is_ascii()
+            && self.cells[at - 1].raw_byte.is_none() && bu_locale::wcwidth(self.cells[at - 1].ch) == 2 {
+            self.cells[at - 1].ch = ' ';
+        }
+    }
+
     /// Put graphics of ASCII on the screen, as many at once as the row takes.
     fn put_ascii(&mut self, text: &[u8]) {
-        let style = self.erase_cell();
+        let style = self.pen.space();
+        let draws = self.charsets.draws();
+        let graphic = |byte: u8| match byte {
+            b'_'..=b'~' if draws => SPECIAL_GRAPHICS[usize::from(byte - b'_')],
+            _ => char::from(byte),
+        };
         let mut rest = text;
         while !rest.is_empty() {
             self.wrap();
             let (now, later) = rest.split_at(rest.len().min(self.cols - self.cursor_x));
+            if self.insert { self.edit_characters(b'@', now.len()); }
             let start = self.cursor_y * self.cols + self.cursor_x;
+            self.cut_wide(start);
             for (cell, &byte) in self.cells[start..start + now.len()].iter_mut().zip(now) {
-                *cell = Cell { ch: char::from(byte), ..style };
+                *cell = Cell { ch: graphic(byte), ..style };
             }
             self.advance_to(self.cursor_x + now.len());
             rest = later;
         }
+        self.last_graphic = text.last().map_or(' ', |&byte| graphic(byte));
     }
 
-    /// Put a character on the screen, unless it only adds to the one before it.
+    /// Put a character on the screen, or add it to the one before it.
     fn put_char(&mut self, ch: char) {
-        if !is_combining(ch) { self.put_graphic(ch, None); }
+        match bu_locale::wcwidth(ch) {
+            0 => self.add_mark(ch),
+            // The controls of ISO 6429's second set, which UTF-8 text has no use for.
+            _ if matches!(ch, '\u{80}'..='\u{9f}') => {}
+            _ => self.put_graphic(ch, None),
+        }
+    }
+
+    /// Turn the letter before the cursor into the one that it is with this mark. A cell has one
+    /// character, so a mark that no letter of Unicode has is lost.
+    fn add_mark(&mut self, mark: char) {
+        let row = self.cursor_y * self.cols;
+        let Some(mut at) = (self.cursor_x + usize::from(self.pending_wrap)).checked_sub(1) else { return };
+        if at > 0 && self.wide_cells && bu_locale::wcwidth(self.cells[row + at - 1].ch) == 2 { at -= 1; }
+        let cell = &mut self.cells[row + at];
+        if let Some(letter) = compose(cell.ch, mark).filter(|_| cell.raw_byte.is_none()) {
+            cell.ch = letter;
+            self.last_graphic = letter;
+        }
     }
 
     /// Fill the next cell, or the next two with a wide character. An undecodable byte comes as `raw_byte`.
@@ -1041,26 +940,26 @@ impl TermEmu {
                 self.cursor_x -= 1;
             }
         }
-        let style = self.erase_cell();
+        if self.insert { self.edit_characters(b'@', 1 + usize::from(wide)); }
+        let style = self.pen.space();
         let at = self.cursor_y * self.cols + self.cursor_x;
+        self.cut_wide(at);
         self.cells[at] = Cell { ch, raw_byte, ..style };
         if wide { self.cells[at + 1] = style; }
         self.advance_to(self.cursor_x + 1 + usize::from(wide));
+        if raw_byte.is_none() { self.last_graphic = ch; }
     }
 
     fn cursor_state(&self) -> SavedCursor {
-        SavedCursor { x: self.cursor_x, y: self.cursor_y, fg: self.fg, bg: self.bg,
-            bold: self.bold, underline: self.underline, inverse: self.inverse, autowrap: self.autowrap, pending_wrap: self.pending_wrap }
+        SavedCursor { x: self.cursor_x, y: self.cursor_y, pen: self.pen, charsets: self.charsets,
+            autowrap: self.autowrap, pending_wrap: self.pending_wrap }
     }
 
     fn restore_cursor(&mut self, saved: SavedCursor) {
         self.cursor_x = saved.x.min(self.cols - 1);
         self.cursor_y = saved.y.min(self.rows - 1);
-        self.fg = saved.fg;
-        self.bg = saved.bg;
-        self.bold = saved.bold;
-        self.underline = saved.underline;
-        self.inverse = saved.inverse;
+        self.pen = saved.pen;
+        self.charsets = saved.charsets;
         self.autowrap = saved.autowrap;
         self.pending_wrap = saved.pending_wrap && self.cursor_x == self.cols - 1;
     }
@@ -1089,17 +988,13 @@ impl TermEmu {
         self.alternate = enabled;
     }
 
-    fn erase_cell(&self) -> Cell {
-        Cell { ch: ' ', raw_byte: None, fg: self.fg, bg: self.bg, bold: self.bold, underline: self.underline, inverse: self.inverse }
-    }
-
     fn scroll_region(&mut self, top: usize, bottom: usize, count: usize, down: bool) {
         let n = count.min(bottom - top + 1);
         if n != 0 { self.scroll_generation = self.scroll_generation.wrapping_add(1); }
         let start = top * self.cols;
         let end = (bottom + 1) * self.cols;
         let shift = n * self.cols;
-        let blank = self.erase_cell();
+        let blank = self.pen.erased();
         if down {
             self.cells.copy_within(start..end - shift, start + shift);
             self.cells[start..start + shift].fill(blank);
@@ -1116,19 +1011,27 @@ impl TermEmu {
                 self.scroll_region(self.scroll_top, self.scroll_bottom, 1, true);
             } else { self.cursor_y = self.cursor_y.saturating_sub(1); }
         } else if self.cursor_y == self.scroll_bottom {
-            if !self.alternate && self.scroll_top == 0 && self.scroll_bottom == self.rows - 1 {
-                if self.scrollback.lines.len() == 1000 { self.scrollback.lines.pop_front(); }
-                self.scrollback.lines.push_back(self.cells[..self.cols].to_vec());
-            }
-            self.scroll_region(self.scroll_top, self.scroll_bottom, 1, false);
+            self.scroll_up(1);
         } else { self.cursor_y = (self.cursor_y + 1).min(self.rows - 1); }
+    }
+
+    /// Scroll toward the top. What leaves the main screen there goes to the history.
+    fn scroll_up(&mut self, count: usize) {
+        if !self.alternate && self.scroll_top == 0 && self.scroll_bottom == self.rows - 1 {
+            for row in self.cells.chunks_exact(self.cols).take(count) {
+                if self.scrollback.lines.len() == 1000 { self.scrollback.lines.pop_front(); }
+                self.scrollback.lines.push_back(row.to_vec());
+            }
+        }
+        self.scroll_region(self.scroll_top, self.scroll_bottom, count, false);
     }
 
     fn edit_characters(&mut self, cmd: u8, count: usize) {
         let start = self.cursor_y * self.cols + self.cursor_x;
+        self.cut_wide(start);
         let end = (self.cursor_y + 1) * self.cols;
         let n = count.min(self.cols - self.cursor_x);
-        let blank = self.erase_cell();
+        let blank = self.pen.erased();
         match cmd {
             b'@' => {
                 self.cells.copy_within(start..end - n, start + n);
@@ -1169,13 +1072,36 @@ impl TermEmu {
         };
     }
 
-    fn osc_byte(&mut self, byte: u8) {
-        if self.osc.len() < 512 { self.osc.push(byte); } else { self.osc_too_long = true; }
+    /// DECSTR (VT510 Video Terminal Programmer Information, table 5-9), which leaves the screen as it is. Autowrap
+    /// stays on, for the programs that reset a terminal with this and expect lines to wrap.
+    fn soft_reset(&mut self) {
+        self.saved_cursor = SavedCursor::default();
+        (self.pen, self.charsets) = (Pen::PLAIN, Charsets::START);
+        (self.scroll_top, self.scroll_bottom) = (0, self.rows - 1);
+        (self.insert, self.autowrap, self.cursor_visible) = (false, true, true);
+        self.application_cursor_keys = false;
     }
 
-    fn finish_osc(&mut self) {
-        if !self.osc_too_long && (self.osc.starts_with(b"0;") || self.osc.starts_with(b"2;")) {
-            self.title = String::from_utf8_lossy(&self.osc[2..]).into_owned();
+    fn string_byte(&mut self, byte: u8) {
+        if self.string.len() < STRING_BYTES { self.string.push(byte); } else { self.string_too_long = true; }
+    }
+
+    /// Carry out a control string. An answer to a command of xterm's ends as the command did.
+    fn end_string(&mut self, first: u8, end: &str) {
+        self.parser = Parser::Text;
+        if self.string_too_long { return; }
+        match (first, self.string.as_slice()) {
+            (b']', [b'0' | b'2', b';', title @ ..]) => self.title = String::from_utf8_lossy(title).into_owned(),
+            (b']', [b'1', which @ (b'0' | b'1'), b';', b'?']) => {
+                let (Color { r, g, b }, which) = (if *which == b'0' { FG_COLOR } else { BG_COLOR }, char::from(*which));
+                self.reply(&format!("\x1b]1{which};rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}{end}"));
+            }
+            // DECRQSS and XTGETTCAP: no setting and no capability is known.
+            (b'P', [kind @ (b'$' | b'+'), b'q', ..]) => {
+                let answer = if *kind == b'$' { "\x1bP0$r\x1b\\" } else { "\x1bP0+r\x1b\\" };
+                self.reply(answer);
+            }
+            _ => {}
         }
     }
 

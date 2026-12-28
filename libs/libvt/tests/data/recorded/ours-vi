@@ -1,0 +1,97 @@
+> 
+< \e[?1049h\e[22;0;0t\e[?2004h\e[1;24r\e(B\e[m\e[4l\e[?7h\e[H\e[2J#include <stdio.h>\e[3;1H/* A comment. */\e[4;1Hint main(int argc, char **argv)\e[5;1H{\e[6;1H        if (argc > 1) printf("line 1 of %d\\n", argc);\e[7;1H        if (argc > 2) printf("line 2 of %d\\n", argc);\e[8;1H        if (argc > 3) printf("line 3 of %d\\n", argc);\e[9;1H        if (argc > 4) printf("line 4 of %d\\n", argc);\e[10;1H        if (argc > 5) printf("line 5 of %d\\n", argc);\e[11;1H        if (argc > 6) printf("line 6 of %d\\n", argc);\e[12;1H        if (argc > 7) printf("line 7 of %d\\n", argc);\e[13;1H        if (argc > 8) printf("line 8 of %d\\n", argc);\e[14;1H        if (argc > 9) printf("line 9 of %d\\n", argc);\e[15;1H        if (argc > 10) printf("line 10 of %d\\n", argc);\e[16;1H        if (argc > 11) printf("line 11 of %d\\n", argc);\e[17;1H        if (argc > 12) printf("line 12 of %d\\n", argc);\e[18;1H        if (argc > 13) printf("line 13 of %d\\n", argc);\e[19;1H        if (argc > 14) printf("line 14 of %d\\n", argc);\e[20;1H        if (argc > 15) printf("line 15 of %d\\n", argc);\e[21;1H        if (argc > 16) printf("line 16 of %d\\n", argc);\e[22;1H        if (argc > 17) printf("line 17 of %d\\n", argc);\e[23;1H        if (argc > 18) printf("line 18 of %d\\n", argc);\e[24;1H"code.c" 47L, 2026B                                           1,1           Top\e[1;1H
+= 0 0
+0 #include <stdio.h>
+2 /* A comment. */
+3 int main(int argc, char **argv)
+4 {
+5         if (argc > 1) printf("line 1 of %d\\n", argc);
+6         if (argc > 2) printf("line 2 of %d\\n", argc);
+7         if (argc > 3) printf("line 3 of %d\\n", argc);
+8         if (argc > 4) printf("line 4 of %d\\n", argc);
+9         if (argc > 5) printf("line 5 of %d\\n", argc);
+10         if (argc > 6) printf("line 6 of %d\\n", argc);
+11         if (argc > 7) printf("line 7 of %d\\n", argc);
+12         if (argc > 8) printf("line 8 of %d\\n", argc);
+13         if (argc > 9) printf("line 9 of %d\\n", argc);
+14         if (argc > 10) printf("line 10 of %d\\n", argc);
+15         if (argc > 11) printf("line 11 of %d\\n", argc);
+16         if (argc > 12) printf("line 12 of %d\\n", argc);
+17         if (argc > 13) printf("line 13 of %d\\n", argc);
+18         if (argc > 14) printf("line 14 of %d\\n", argc);
+19         if (argc > 15) printf("line 15 of %d\\n", argc);
+20         if (argc > 16) printf("line 16 of %d\\n", argc);
+21         if (argc > 17) printf("line 17 of %d\\n", argc);
+22         if (argc > 18) printf("line 18 of %d\\n", argc);
+23 "code.c" 47L, 2026B                                           1,1           Top
+> itext éà\e
+< \e[24;1H-- INSERT --                                                  1,1           Top\e[1;1H\e[Ht#include <stdio.h>\e[24;1H-- INSERT --                                                  1,2           Top\e[1;2H\e[Hte#include <stdio.h>\e[24;1H-- INSERT --                                                  1,3           Top\e[1;3H\e[Htex#include <stdio.h>\e[24;1H-- INSERT --                                                  1,4           Top\e[1;4H\e[Htext#include <stdio.h>\e[24;1H-- INSERT --                                                  1,5           Top\e[1;5H\e[Htext #include <stdio.h>\e[24;1H-- INSERT --                                                  1,6           Top\e[1;6H\e[1;6H\e[Htext é#include <stdio.h>\e[24;1H-- INSERT --                                                  1,8-7         Top\e[1;7H\e[1;7H\e[Htext éà#include <stdio.h>\e[24;1H-- INSERT --                                                  1,10-8        Top\e[1;8H\e[24;1H                                                              1,8-7         Top\e[1;7H
+= 6 0
+0 text éà#include <stdio.h>
+23                                                               1,8-7         Top
+> jjddp
+< \e[24;1H                                                              2,0-1         Top\e[2;1H\e[24;1H                                                              3,7           Top\e[3;7H\e[24;1H                                                    d         3,7           Top\e[3;7H\e[3;1Hint main(int argc, char **argv)\e[4;1H{\e[K\e[5;1H        if (argc > 1) printf("line 1 of %d\\n", argc);\e[6;1H        if (argc > 2) printf("line 2 of %d\\n", argc);\e[7;1H        if (argc > 3) printf("line 3 of %d\\n", argc);\e[8;1H        if (argc > 4) printf("line 4 of %d\\n", argc);\e[9;1H        if (argc > 5) printf("line 5 of %d\\n", argc);\e[10;1H        if (argc > 6) printf("line 6 of %d\\n", argc);\e[11;1H        if (argc > 7) printf("line 7 of %d\\n", argc);\e[12;1H        if (argc > 8) printf("line 8 of %d\\n", argc);\e[13;1H        if (argc > 9) printf("line 9 of %d\\n", argc);\e[14;1H        if (argc > 10) printf("line 10 of %d\\n", argc);\e[15;1H        if (argc > 11) printf("line 11 of %d\\n", argc);\e[16;1H        if (argc > 12) printf("line 12 of %d\\n", argc);\e[17;1H        if (argc > 13) printf("line 13 of %d\\n", argc);\e[18;1H        if (argc > 14) printf("line 14 of %d\\n", argc);\e[19;1H        if (argc > 15) printf("line 15 of %d\\n", argc);\e[20;1H        if (argc > 16) printf("line 16 of %d\\n", argc);\e[21;1H        if (argc > 17) printf("line 17 of %d\\n", argc);\e[22;1H        if (argc > 18) printf("line 18 of %d\\n", argc);\e[23;1H        if (argc > 19) printf("line 19 of %d\\n", argc);\e[24;1H                                                              3,1           Top\e[3;1H\e[4;1H/* A comment. */\e[5;1H{\e[K\e[6;1H        if (argc > 1) printf("line 1 of %d\\n", argc);\e[7;1H        if (argc > 2) printf("line 2 of %d\\n", argc);\e[8;1H        if (argc > 3) printf("line 3 of %d\\n", argc);\e[9;1H        if (argc > 4) printf("line 4 of %d\\n", argc);\e[10;1H        if (argc > 5) printf("line 5 of %d\\n", argc);\e[11;1H        if (argc > 6) printf("line 6 of %d\\n", argc);\e[12;1H        if (argc > 7) printf("line 7 of %d\\n", argc);\e[13;1H        if (argc > 8) printf("line 8 of %d\\n", argc);\e[14;1H        if (argc > 9) printf("line 9 of %d\\n", argc);\e[K\e[15;1H        if (argc > 10) printf("line 10 of %d\\n", argc);\e[16;1H        if (argc > 11) printf("line 11 of %d\\n", argc);\e[17;1H        if (argc > 12) printf("line 12 of %d\\n", argc);\e[18;1H        if (argc > 13) printf("line 13 of %d\\n", argc);\e[19;1H        if (argc > 14) printf("line 14 of %d\\n", argc);\e[20;1H        if (argc > 15) printf("line 15 of %d\\n", argc);\e[21;1H        if (argc > 16) printf("line 16 of %d\\n", argc);\e[22;1H        if (argc > 17) printf("line 17 of %d\\n", argc);\e[23;1H        if (argc > 18) printf("line 18 of %d\\n", argc);\e[24;1H                                                              4,1           Top\e[4;1H
+= 0 3
+2 int main(int argc, char **argv)
+3 /* A comment. */
+23                                                               4,1           Top
+> /line 3\x0d
+< \e[24;1H/\e[K\e[24;2H\e[6;1H        if (argc > 1) printf("\e[7ml\e[27mine 1 of %d\\n", argc);\e[24;1H/l\e[24;3H\e[6;1H        if (argc > 1) printf("\e[7mli\e[27mne 1 of %d\\n", argc);\e[24;1H/li\e[24;4H\e[6;1H        if (argc > 1) printf("\e[7mlin\e[27me 1 of %d\\n", argc);\e[24;1H/lin\e[24;5H\e[6;1H        if (argc > 1) printf("\e[7mline\e[27m 1 of %d\\n", argc);\e[24;1H/line\e[24;6H\e[6;1H        if (argc > 1) printf("\e[7mline \e[27m1 of %d\\n", argc);\e[24;1H/line \e[24;7H\e[6;1H        if (argc > 1) printf("line 1 of %d\\n", argc);\e[8;1H        if (argc > 3) printf("\e[7mline 3\e[27m of %d\\n", argc);\e[24;1H/line 3\e[24;8H\e[8;1H        if (argc > 3) printf("line 3 of %d\\n", argc);\e[24;1H/line 3                                                       8,24-31       Top\e[8;31H
+= 30 7
+23 /line 3                                                       8,24-31       Top
+> gg
+< \e[24;1H/line 3                                             g         8,24-31       Top\e[8;31H\e[24;1H/line 3                                                       1,1           Top\e[1;1H
+= 0 0
+23 /line 3                                                       1,1           Top
+> yy3p
+< \e[24;1H/line 3                                             y         1,1           Top\e[1;1H\e[24;1H/line 3                                                       1,1           Top\e[1;1H\e[24;1H/line 3                                             3         1,1           Top\e[1;1H\e[2;1Htext éà#include <stdio.h>\e[3;1Htext éà#include <stdio.h>\e[K\e[4;1Htext éà#include <stdio.h>\e[5;1H\e[K\e[6;1Hint main(int argc, char **argv)\e[K\e[7;1H/* A comment. */\e[K\e[8;1H{\e[K\e[9;1H        if (argc > 1) printf("line 1 of %d\\n", argc);\e[10;1H        if (argc > 2) printf("line 2 of %d\\n", argc);\e[11;1H        if (argc > 3) printf("line 3 of %d\\n", argc);\e[12;1H        if (argc > 4) printf("line 4 of %d\\n", argc);\e[13;1H        if (argc > 5) printf("line 5 of %d\\n", argc);\e[14;1H        if (argc > 6) printf("line 6 of %d\\n", argc);\e[15;1H        if (argc > 7) printf("line 7 of %d\\n", argc);\e[K\e[16;1H        if (argc > 8) printf("line 8 of %d\\n", argc);\e[K\e[17;1H        if (argc > 9) printf("line 9 of %d\\n", argc);\e[K\e[18;1H        if (argc > 10) printf("line 10 of %d\\n", argc);\e[19;1H        if (argc > 11) printf("line 11 of %d\\n", argc);\e[20;1H        if (argc > 12) printf("line 12 of %d\\n", argc);\e[21;1H        if (argc > 13) printf("line 13 of %d\\n", argc);\e[22;1H        if (argc > 14) printf("line 14 of %d\\n", argc);\e[23;1H        if (argc > 15) printf("line 15 of %d\\n", argc);\e[24;1H3 more lines                                                  2,1           Top\e[2;1H
+= 0 1
+1 text éà#include <stdio.h>
+2 text éà#include <stdio.h>
+3 text éà#include <stdio.h>
+4 
+5 int main(int argc, char **argv)
+6 /* A comment. */
+7 {
+8         if (argc > 1) printf("line 1 of %d\\n", argc);
+9         if (argc > 2) printf("line 2 of %d\\n", argc);
+10         if (argc > 3) printf("line 3 of %d\\n", argc);
+11         if (argc > 4) printf("line 4 of %d\\n", argc);
+12         if (argc > 5) printf("line 5 of %d\\n", argc);
+13         if (argc > 6) printf("line 6 of %d\\n", argc);
+14         if (argc > 7) printf("line 7 of %d\\n", argc);
+15         if (argc > 8) printf("line 8 of %d\\n", argc);
+16         if (argc > 9) printf("line 9 of %d\\n", argc);
+17         if (argc > 10) printf("line 10 of %d\\n", argc);
+18         if (argc > 11) printf("line 11 of %d\\n", argc);
+19         if (argc > 12) printf("line 12 of %d\\n", argc);
+20         if (argc > 13) printf("line 13 of %d\\n", argc);
+21         if (argc > 14) printf("line 14 of %d\\n", argc);
+22         if (argc > 15) printf("line 15 of %d\\n", argc);
+23 3 more lines                                                  2,1           Top
+> :q!\x0d
+< \e[24;1H:\e[K\e[24;2H\e[24;1H:q\e[24;3H\e[24;1H:q!\e[24;4H\e[?2004l\e[24;1H\e[?1049l\e[23;0;0t\x0d\e[?1l\e>
+= 0 0
+0 
+1 
+2 
+3 
+5 
+6 
+7 
+8 
+9 
+10 
+11 
+12 
+13 
+14 
+15 
+16 
+17 
+18 
+19 
+20 
+21 
+22 
+23 
