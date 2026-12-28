@@ -296,17 +296,11 @@ impl Bindings {
         out
     }
 
-    /// What a key stands for, or None if a longer binding can start with it. A sequence that no
-    /// key of the terminal sends stands for something in a binding alone, and else for nothing.
-    pub fn translate(&self, edit: bool, p: &mut Pending, key: Key) -> Option<Key> {
-        let unknown = |key: &Key| matches!(key, Key::Unknown(_));
-        if self.bindings.is_empty() && !self.stop[edit as usize] {
-            return Some(key).filter(|key| !unknown(key));
-        }
-        p.partial.push(key);
-        // A binding names such a sequence by its bytes.
+    /// The binding of these keys, if there is one, and else whether a longer one starts with them.
+    fn find(&self, edit: bool, keys: &[Key]) -> (Option<&Binding>, bool) {
+        // A binding names a sequence of no key by its bytes.
         let mut typed = Vec::new();
-        for key in &p.partial {
+        for key in keys {
             match key {
                 Key::Unknown(bytes) => typed.extend(bytes.iter().map(|&b| byte(b))),
                 key => typed.push(key.clone()),
@@ -327,13 +321,42 @@ impl Bindings {
                 longer = true;
                 continue;
             }
-            p.partial.clear();
-            p.queue.extend(b.expansion.iter().cloned());
-            p.status = b.status.unwrap_or(0);
-            return p.queue.pop_front();
+            return (Some(b), false);
         }
-        if longer {
-            return None;
+        (None, longer)
+    }
+
+    /// What a key stands for, or None if a longer binding can start with it. A sequence that no
+    /// key of the terminal sends stands for something in a binding alone, and else for nothing.
+    pub fn translate(&self, edit: bool, p: &mut Pending, key: Key) -> Option<Key> {
+        let unknown = |key: &Key| matches!(key, Key::Unknown(_));
+        if self.bindings.is_empty() && !self.stop[edit as usize] {
+            return Some(key).filter(|key| !unknown(key));
+        }
+        p.partial.push(key);
+        let mut found = self.find(edit, &p.partial);
+        // A report of the terminal, such as one of the focus, can come between two typed keys. It
+        // stands for itself, and the start of a binding waits for the next key.
+        let mut started = Vec::new();
+        if matches!(found, (None, false)) && p.partial.len() > 1 {
+            if let Some(report) = p.partial.pop_if(|key| unknown(key)) {
+                started = std::mem::replace(&mut p.partial, vec![report]);
+                found = self.find(edit, &p.partial);
+                if found.0.is_none() {
+                    p.partial = started;
+                    return None;
+                }
+            }
+        }
+        match found {
+            (Some(b), _) => {
+                p.partial = started;
+                p.queue.extend(b.expansion.iter().cloned());
+                p.status = b.status.unwrap_or(0);
+                return p.queue.pop_front();
+            }
+            (None, true) => return None,
+            (None, false) => (),
         }
         p.partial.retain(|key| !unknown(key));
         if p.partial.is_empty() {
@@ -356,5 +379,35 @@ impl Bindings {
             p.queue.push_back(key);
         }
         p.queue.pop_front()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_leaves_the_start_of_a_binding() {
+        let mut keys = Bindings::default();
+        let source = b"#command\nqq quit\nqx help\n\\e[25~q status\n\\e[I repaint\n";
+        keys.load(lesskey::parse(source).unwrap_or_default());
+        let mut p = Pending::default();
+        let mut type_in = |key| keys.translate(false, &mut p, key);
+        let report = |text: &[u8]| Key::Unknown(text.to_vec());
+        let q = Key::Byte(b'q');
+        // One that nothing binds, one that is bound, and a longer one that does not fit here.
+        assert_eq!(type_in(q.clone()), None);
+        assert_eq!(type_in(report(b"\x1b[O")), None);
+        assert_eq!(type_in(report(b"\x1b[I")), Some(Key::Byte(12)));
+        assert_eq!(type_in(report(b"\x1b[25~")), None);
+        assert_eq!(type_in(Key::Byte(b'x')), Some(Key::Byte(b'h')));
+        // A sequence in a binding, with a report before the key that ends it.
+        assert_eq!(type_in(report(b"\x1b[25~")), None);
+        assert_eq!(type_in(report(b"\x1b[O")), None);
+        assert_eq!(type_in(q.clone()), Some(Key::Byte(b'=')));
+        // Keys that no binding has are what they are without one.
+        assert_eq!(type_in(q.clone()), None);
+        assert_eq!(type_in(Key::Byte(b'j')), Some(q));
+        assert_eq!(p.queue, [Key::Byte(b'j')]);
     }
 }

@@ -10,7 +10,7 @@ use std::{
     fs::File,
     io::{self, Write},
     process::ExitCode,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub(crate) type Display = Screen<io::BufWriter<io::StdoutLock<'static>>>;
@@ -148,7 +148,20 @@ impl Console {
 
     /// The next key, or what else comes, for as long as `limit` says. An Escape waits for
     /// `escape`, because it can be the start of the bytes of another key.
+    /// While a paste goes on, a second without its end counts as a timeout.
     pub fn input(&self, parts: &mut Parts, limit: Duration, escape: Duration) -> io::Result<Input> {
+        const SECOND: Duration = Duration::from_secs(1);
+        let start = Instant::now();
+        loop {
+            let left = limit.saturating_sub(start.elapsed());
+            let input = self.wait(parts, left.min(SECOND), escape)?;
+            if input != Input::Timeout || left <= SECOND || parts.decoder.in_paste() {
+                return Ok(input);
+            }
+        }
+    }
+
+    fn wait(&self, parts: &mut Parts, limit: Duration, escape: Duration) -> io::Result<Input> {
         if self.record.is_none() && escape == ESCAPE {
             return parts.decoder.read_distinct_lf(&mut parts.tty, limit);
         }

@@ -125,6 +125,43 @@ impl Cmd {
                 | Formatter
         )
     }
+    /// Whether the command goes elsewhere in the text, and lets go of what Shift marked.
+    pub fn travels(self) -> bool {
+        use Cmd::*;
+        matches!(
+            self,
+            Left | Right
+                | WordLeft
+                | WordRight
+                | Home
+                | End
+                | Up
+                | Down
+                | BlockUp
+                | BlockDown
+                | ParagraphStart
+                | ParagraphEnd
+                | PageUp
+                | PageDown
+                | FirstLine
+                | LastLine
+        )
+    }
+    /// The same for a command that can also stay where it is, and then lets go of nothing.
+    pub fn may_travel(self) -> bool {
+        use Cmd::*;
+        matches!(
+            self,
+            Next | Previous
+                | Bracket
+                | ScrollUp
+                | ScrollDown
+                | TopRow
+                | BottomRow
+                | PreviousAnchor
+                | NextAnchor
+        )
+    }
     pub fn restricted(self) -> bool {
         use Cmd::*;
         matches!(

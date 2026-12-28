@@ -74,8 +74,9 @@ pub(super) struct Sweep {
     count: usize,
     from: usize,
     all: bool,
-    /// The end of the marked text, when only that is swept.
+    /// The end of the marked text, when only that is swept, and its mark, which comes back.
     end: Option<usize>,
+    mark: Option<usize>,
 }
 pub(super) struct Status {
     pub text: Vec<u8>,
@@ -279,7 +280,9 @@ impl Editor {
             if text.is_empty() {
                 self.status = None
             } else {
-                let quiet = [&b"Read "[..], b"Welcome "].iter().any(|t| text.starts_with(t));
+                let quiet = [&b"Read "[..], b"Welcome "]
+                    .iter()
+                    .any(|t| text.starts_with(t));
                 // The rest is what went wrong with the file.
                 let alarm = !quiet && text != b"New File";
                 self.bell |= alarm;
@@ -418,11 +421,12 @@ impl Editor {
         match ask {
             Ask::Find { replace } => {
                 let mut text = format!(
-                    "Search{}{}{}{}",
+                    "Search{}{}{}{}{}",
                     on(self.case, " [Case Sensitive]"),
                     on(self.regex, " [Regexp]"),
                     on(self.backward, " [Backwards]"),
                     on(*replace, " (to replace)"),
+                    on(*replace && self.shown().mark.is_some(), " in selection"),
                 )
                 .into_bytes();
                 if !self.query.is_empty() {
@@ -652,6 +656,7 @@ impl Editor {
             Ok(found) => found,
             Err(text) => {
                 self.ask = None;
+                self.bufs[self.at].mark = sweep.mark;
                 self.alarm(text);
                 return;
             }
@@ -692,6 +697,7 @@ impl Editor {
                 self.spot = None;
                 let b = &mut self.bufs[self.at];
                 b.pos = sweep.from.min(b.data.len());
+                b.mark = sweep.mark;
                 b.aim = Aim::Reveal;
                 if sweep.count > 0 || sweep.first.is_some() || sweep.all {
                     self.say(format!("Replaced {}", plural(sweep.count, "occurrence")))
@@ -718,6 +724,9 @@ impl Editor {
                     sweep.from = moved(sweep.from)
                 }
                 sweep.end = sweep.end.map(moved);
+                sweep.mark = sweep
+                    .mark
+                    .map(|at| if at >= range.end { moved(at) } else { at });
                 if let (true, Some(first)) = (sweep.wrapped, &mut sweep.first) {
                     *first = moved(*first)
                 }
@@ -984,6 +993,7 @@ impl Editor {
                     self.spot = None;
                     let b = &mut self.bufs[self.at];
                     b.pos = sweep.from.min(b.data.len());
+                    b.mark = sweep.mark;
                     self.quiet("Cancelled")
                 } else {
                     self.answer_each(answer)
@@ -1127,16 +1137,24 @@ impl Editor {
             Key::Byte(20 | 31) if ask == (Ask::Find { replace: false }) => {
                 self.ask = Some(Ask::GoTo);
             }
+            // The first and the last line, from the prompts for a line and for a search.
+            Key::Byte(c @ (25 | 22)) if matches!(ask, Ask::GoTo | Ask::Find { replace: false }) => {
+                self.leave_prompt();
+                self.buf().unshift();
+                return self.run(match c {
+                    25 => Cmd::FirstLine,
+                    _ => Cmd::LastLine,
+                });
+            }
             Key::Byte(20) if ask == Ask::GoTo => {
                 self.ask = Some(Ask::Find { replace: false });
             }
-            Key::Byte(c @ (23 | 15 | 25 | 22)) if ask == Ask::GoTo => {
+            Key::Byte(c @ (23 | 15)) if ask == Ask::GoTo => {
                 self.leave_prompt();
+                self.buf().unshift();
                 return self.run(match c {
                     23 => Cmd::ParagraphStart,
-                    15 => Cmd::ParagraphEnd,
-                    25 => Cmd::FirstLine,
-                    _ => Cmd::LastLine,
+                    _ => Cmd::ParagraphEnd,
                 });
             }
             Key::Byte(24) if ask == Ask::Insert && !self.o.view => {
@@ -1278,7 +1296,7 @@ impl Editor {
                 } else if replace {
                     self.start_prompt(Ask::With, vec![])
                 } else {
-                    self.find(self.backward)
+                    self.travel(|e| e.find(e.backward))
                 }
             }
             Ask::With => {
@@ -1288,9 +1306,9 @@ impl Editor {
                 let sweep = Sweep {
                     from,
                     end: region.as_ref().map(|r| r.end),
+                    mark: self.bufs[self.at].mark.take(),
                     ..Sweep::default()
                 };
-                self.bufs[self.at].mark = None;
                 self.next_replacement(Some(region.map_or(from, |r| r.start)), sweep);
             }
             Ask::Write { .. } if text.is_empty() => self.quiet("Cancelled"),
@@ -1309,22 +1327,7 @@ impl Editor {
             Ask::Execute => self.execute(&text),
             Ask::GoTo if text.is_empty() => self.quiet("Cancelled"),
             Ask::GoTo => match std::str::from_utf8(&text).ok().and_then(options::location) {
-                Some((line, Some(col))) => {
-                    self.buf().go(line, col);
-                    self.goal = None
-                }
-                // A line alone keeps the column.
-                Some((line, None)) => {
-                    let o = self.o.clone();
-                    let goal = self.goal.take();
-                    let b = self.buf();
-                    let lay = view::Lay::new(&b.data, &o, 1);
-                    let goal = goal.unwrap_or_else(|| lay.col(lay.line_of(b.pos), b.pos));
-                    b.go(line, 1);
-                    let lay = view::Lay::new(&b.data, &o, usize::MAX / 2);
-                    b.pos = lay.place(lay.spot(b.pos), goal);
-                    self.goal = Some(goal)
-                }
+                Some((line, col)) => self.travel(|e| e.go(line, col)),
                 None => self.alarm("Invalid line or column number"),
             },
             Ask::GoToDirectory => self.enter_directory(files::real(&text)),
@@ -1334,6 +1337,33 @@ impl Editor {
         Outcome::Key
     }
 
+    fn go(&mut self, line: isize, col: Option<isize>) {
+        if let Some(col) = col {
+            self.buf().go(line, col);
+            self.goal = None;
+            return;
+        }
+        // A line alone keeps the column.
+        let o = self.o.clone();
+        let goal = self.goal.take();
+        let b = self.buf();
+        let lay = view::Lay::new(&b.data, &o, 1);
+        let goal = goal.unwrap_or_else(|| lay.col(lay.line_of(b.pos), b.pos));
+        b.go(line, 1);
+        let lay = view::Lay::new(&b.data, &o, usize::MAX / 2);
+        b.pos = lay.place(lay.spot(b.pos), goal);
+        self.goal = Some(goal)
+    }
+    /// Do something that can move the cursor, and lets go of what Shift marked if it did.
+    fn travel<T>(&mut self, go: impl FnOnce(&mut Self) -> T) -> T {
+        let from = self.buf().pos;
+        let done = go(self);
+        let b = self.buf();
+        if b.pos != from {
+            b.unshift()
+        }
+        done
+    }
     fn open_help(&mut self, menu: menus::Menu) {
         self.viewer = Some(Buffer {
             data: menus::help_text(&self.o, menu),
@@ -1594,12 +1624,15 @@ impl Editor {
             Some(cmd) => {
                 let shifted = matches!(&k, Key::Modified(base, bits)
                     if bits & 1 != 0 && **base != Key::Byte(9) && **base != Key::Delete);
-                let moves = !cmd.edits();
                 let b = self.buf();
-                if shifted && b.mark.is_none() {
-                    (b.mark, b.soft) = (Some(b.pos), true)
-                } else if !shifted && b.soft && moves && !matches!(cmd, Cmd::Copy | Cmd::Mark) {
-                    (b.mark, b.soft) = (None, false)
+                if shifted {
+                    if b.mark.is_none() {
+                        (b.mark, b.soft) = (Some(b.pos), true)
+                    }
+                } else if cmd.travels() {
+                    b.unshift()
+                } else if cmd.may_travel() {
+                    return self.travel(|e| e.run(cmd));
                 }
                 self.run(cmd)
             }
@@ -1760,6 +1793,7 @@ impl Editor {
         match text {
             Some(text) => {
                 let b = &mut self.bufs[self.at];
+                b.unshift();
                 b.change(b.pos..b.pos, &text, Kind::Addition, false);
                 self.typing = false
             }
@@ -1988,6 +2022,7 @@ impl Editor {
                     at
                 };
                 state.seen.push(word.clone());
+                b.unshift();
                 if !state.seen[1..].is_empty() {
                     b.undo(false);
                 }
@@ -2088,16 +2123,22 @@ impl Editor {
         let shape = para::Shape::new(&b.data, &o);
         let row = shape.line_of(b.pos);
         let mut out = vec![];
-        let region = b.region().filter(|_| !all);
+        let region = b.region();
         if region.as_ref().is_some_and(Range::is_empty) {
             self.alarm("Selection is empty");
             return;
         }
         if let Some(r) = region {
             let (range, text, to) = shape.region(&b.data, r, width);
+            // The justified text is marked as the text was. A mark that comes first stays before
+            // the line break that the text can now start with.
+            let start = range.start;
+            let from = start + usize::from(text.first() == Some(&10));
+            let ahead = b.mark > Some(b.pos);
             b.mark = None;
             b.change(range, &text, Kind::Justification, false);
-            b.rest_at(to);
+            b.mark = Some(if ahead { to } else { start });
+            b.rest_at(if ahead { from } else { to });
             self.say("Justified selection");
             return;
         }
@@ -2337,6 +2378,9 @@ impl Editor {
         if range.is_empty() {
             return;
         }
+        if kind != Kind::Delete {
+            b.unshift()
+        }
         if last && b.data[..range.start].last().is_some_and(|&c| c != 10) {
             b.pos = range.start;
             return;
@@ -2431,7 +2475,6 @@ impl Editor {
             }
             CutTillEnd => {
                 let b = &mut self.bufs[self.at];
-                b.mark = None;
                 self.paste = b.data[b.pos..].to_vec();
                 b.change(b.pos..b.data.len(), b"", Kind::Cut, false)
             }
@@ -2623,9 +2666,6 @@ impl Editor {
             }
             Backspace | Delete => {
                 self.last = last;
-                if cmd == Backspace {
-                    self.bufs[self.at].unshift()
-                }
                 let b = &self.bufs[self.at];
                 if (cmd == Backspace) != o.rebind {
                     self.erase(b.prev()..b.pos, Kind::Backspace)
@@ -2651,7 +2691,6 @@ impl Editor {
                 self.erase(from..b.pos, Kind::Cut)
             }
             ChopRight => {
-                self.bufs[self.at].unshift();
                 let b = &self.bufs[self.at];
                 let end = b.end();
                 let to = b.next_word(&o);

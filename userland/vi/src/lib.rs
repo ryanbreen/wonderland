@@ -554,6 +554,8 @@ pub fn run_with_args(
     vi.editor.exit.unwrap_or(0).into()
 }
 
+const PASTING: &str = "Pasting. Ctrl-C ends it";
+
 /// What Vim asks for after output that covers the text.
 const CONTINUE: &str = "Press ENTER or type command to continue";
 
@@ -638,6 +640,8 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             input = console.input(parts, patience - pause, vi.key_patience())?;
         }
         match input {
+            // Its end can be lost, and then all keys are text of it.
+            Input::Timeout if parts.decoder.in_paste() => vi.say(PASTING),
             // A report of the mouse or the focus, or a key without a meaning.
             Input::Key(Key::Unknown(_)) => continue,
             // A mapping that could have been longer runs without another key.
@@ -646,6 +650,9 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     Input::Key(key) => Some(key),
                     _ => None,
                 };
+                if vi.message == PASTING.as_bytes() {
+                    vi.unsay();
+                }
                 if key.is_none() && vi.matched {
                     // The cursor comes back from the match that it showed.
                     continue;

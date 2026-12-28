@@ -183,7 +183,11 @@ fn run_program(words: &[u8], text: &[u8]) -> io::Result<Option<Vec<u8>>> {
     let _ = fs::remove_file(&path);
     result
 }
-fn run(argv: impl Iterator<Item = OsString>, restricted: bool, version: &str) -> io::Result<ExitCode> {
+fn run(
+    argv: impl Iterator<Item = OsString>,
+    restricted: bool,
+    version: &str,
+) -> io::Result<ExitCode> {
     let args = argv.skip(1).collect::<Vec<_>>();
     let Some((o, buffers)) = config(&args, restricted, version)? else {
         return Ok(ExitCode::SUCCESS);
@@ -314,9 +318,16 @@ fn complain(err: &mut impl Write, e: &io::Error) -> io::Result<()> {
         .get_ref()
         .and_then(|e| e.downcast_ref::<options::Complaint>())
     {
-        // The reference names a bad value in its own bytes.
+        // The reference shows a bad value in its own bytes, which can change the terminal.
         Some(c) => err
-            .write_all(&[c.before.as_bytes(), &c.value, c.after.as_bytes()].concat())
+            .write_all(
+                &[
+                    c.before.as_bytes(),
+                    &view::visible(&c.value),
+                    c.after.as_bytes(),
+                ]
+                .concat(),
+            )
             .and_then(|_| writeln!(err)),
         None => writeln!(err, "nano: {}", bu_diag::file_error(e)),
     }

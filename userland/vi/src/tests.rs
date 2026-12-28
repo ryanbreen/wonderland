@@ -303,6 +303,24 @@ fn a_recorded_paste_and_a_recorded_character_are_not_keys() {
     assert_eq!(vi.editor.buffer.line(2), Some(&line[..]));
 }
 
+/// Measured in Vim: the text goes behind the blanks of the next line, and an empty line at the end
+/// takes it.
+#[test]
+fn a_paste_over_lines_goes_where_the_deletion_leaves_the_cursor() {
+    for (text, keys, pasted, left) in [
+        ("one\ntwo\n\tthree", "Vj", "w", "\twthree\n"),
+        ("one\ntwo\n\tthree", "Vj", "w\r", "\tw\nthree\n"),
+        ("one\ntwo\n   \nfour", "Vj", "w", "  w \nfour\n"),
+        ("zero\n\none\ntwo", "3GVj", "w", "zero\nw\n"),
+        ("zero\n\tyes\none\ntwo", "3GVj", "w", "zero\n\tyes\nw\n"),
+    ] {
+        let mut vi = edit(text.as_bytes(), keys.as_bytes());
+        vi.key(Key::Paste(pasted.into()), &mut Vec::new());
+        let bytes = vi.editor.buffer.bytes();
+        assert_eq!(String::from_utf8_lossy(&bytes), left, "{text:?}");
+    }
+}
+
 #[test]
 fn quit_warning_does_not_authorize_discard_on_edit() {
     let vi = edit(b"keep", b"A changes\x1b:q\r:e another\r");

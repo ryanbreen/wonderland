@@ -31,5 +31,9 @@ Print a summary of the options.
 Print the version.
 .SH LIMITS
 The limits of nano(1) apply.
+.PP
+When a signal or the loss of the terminal ends rnano, the text of a changed file is kept in NAME.save
+beside the file, or in NAME.save.1 and so on, where GNU rnano writes nothing.
+It goes to no other directory, and text without a name is lost.
 .SH SEE ALSO
 nano(1)

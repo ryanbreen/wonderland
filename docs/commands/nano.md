@@ -64,7 +64,7 @@ A file named `-` is read from standard input. That text counts as unsaved, so le
   Restrict the editor as [rnano(1)](rnano.md) does.
 
 - **`-t`**, **`--saveonexit`**\
-  Save changes on exit without a question.
+  Save changes on exit without a question, except for text without a name.
 
 - **`-u`**, **`--unix`**\
   Save files in Unix format, also those read from DOS or Mac format.
@@ -215,7 +215,7 @@ A file named `-` is read from standard input. That text counts as unsaved, so le
 
 ## Limits
 
-The settings bind and unbind are not supported, and a file with them is reported as having a mistake. The colors of the bars, such as titlecolor, are checked and not used. There is no built-in spelling checker, so Ctrl+T Ctrl+S needs `-s` or the speller setting. Linters are not run. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` (`--solosidescroll`) came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
+The settings bind and unbind are not supported, and a file with them is reported as having a mistake. The colors of the bars, such as titlecolor, are checked and not used. There is no built-in spelling checker, so Ctrl+T Ctrl+S needs `-s` or the speller setting. Linters are not run. The wheel of the mouse does nothing, where GNU nano scrolls, and a click counts when the button goes down, where GNU nano waits until it comes up. Syntaxes are chosen by name and by first line, not by libmagic, so -! and `--magic` are not options, as in the Debian build of nano 8.4 that the tests compare with. `-1` (`--solosidescroll`) came after nano 8.4, and is not an option either. Justifying marked text can leave leading blanks that differ from GNU nano's when the mark starts within an indented line.
 
 ## Settings
 

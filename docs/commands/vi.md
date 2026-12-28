@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 77 of its [85 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 81 of its [86 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. [Limits](#limits) has more.
@@ -269,7 +269,7 @@ A register's name comes before a command.
 
 ### Inserting
 
-`Ctrl-W` and `Ctrl-U` erase a word and the text typed on the line, and `Ctrl-T` and `Ctrl-D` shift the line. `Ctrl-R` inserts a register, `Ctrl-A` the last insertion, and `Ctrl-E` and `Ctrl-Y` the character below or above. `Ctrl-V` inserts the next key as it is, or a character by its number, as in `Ctrl-V u20ac`. `Ctrl-O` runs one command. `Ctrl-G u` starts another step of undo, `Ctrl-G j` and `Ctrl-G k` go on in the line below or above, in the column where the text started, and after `Ctrl-G U` an arrow to the left or right does not end the change, which `.` then repeats as a whole. Text that the terminal pastes goes in as it is, without indentation or mappings, and takes the place of a selection.
+`Ctrl-W` and `Ctrl-U` erase a word and the text typed on the line, and `Ctrl-T` and `Ctrl-D` shift the line. `Ctrl-R` inserts a register, `Ctrl-A` the last insertion, and `Ctrl-E` and `Ctrl-Y` the character below or above. `Ctrl-V` inserts the next key as it is, or a character by its number, as in `Ctrl-V u20ac`. `Ctrl-O` runs one command. `Ctrl-G u` starts another step of undo, `Ctrl-G j` and `Ctrl-G k` go on in the line below or above, in the column where the text started, and after `Ctrl-G U` an arrow to the left or right does not end the change, which `.` then repeats as a whole. Text that the terminal pastes goes in as it is, without indentation or mappings, and takes the place of a selection. It shows when all of it is there. If the terminal never sends its end, as when a connection drops a part, vi says so after a second, and `Ctrl-C` ends the paste and keeps what came. Vim shows such a text, and the keys after it, as they come, also until `Ctrl-C`.
 
 ### Files, declarations, and tags
 
@@ -679,6 +679,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - These commands of Vim are missing too, and a line fails at one: `:sandbox`, `:arglocal` and `:argglobal`, `:undojoin`, `:mkexrc` and `:mkvimrc`, `:balt`, `:behave`, `:fixdel`, `:horizontal`, `:iput`, `:intro`, `:language`, `:syncbind`, `:winpos` and `:winsize`, `:*`, maps for the modes that are not here, such as `:smap`, `:tmap`, and `:lmap`, and the l of `:sort`.
 - Of the options of Debian's vi, `-C`, `-d`, `-i` with a file, `-l`, `-T`, `-V`, `-y`, `--log`, and `--startuptime` are refused. What it refuses itself, such as `-q`, `-x`, `-g`, and `--remote`, is refused too.
 - Debian's vi is a small Vim, which refuses the script language, plug-ins, and syntax colors itself. What else it refuses is not here either: folds, the lists of errors of `:make`, `:grep`, and `:vimgrep`, which `:cdo` and `:ldo` use, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:goto`, `:terminal`, spelling, signs, and help with the names of tags. Debian has them in a larger package, vim.
+- A file that you may not read ends vi at the start with a message, and `:e` and `:n` then keep the text that is shown. Vim opens an empty text with the name of the file.
 - There is no mouse. The commands with z that fold are refused. So are the keys after `Ctrl-W` that are not named above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 - winminheight and winminwidth are 1. statusline, rulerformat, and tabline refuse `%{EXPRESSION}` and %!, which need the script language, and %#NAME# and %1\*, which are colors. %y, %h, %w, %q, and %k show nothing, because there are no file types, help files, previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.
 - Text can be selected, and is not typed over at once as in Vim's Select mode, which `gh`, `gH`, and `Ctrl-G` in a selection start there. `g@` is missing, because its option operatorfunc needs the script language, and so is `Ctrl-\` `Ctrl-O`.

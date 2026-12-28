@@ -1384,14 +1384,10 @@ fn view(
                                 marks = visit.marks_in(&here);
                             }
                         }
+                        // The same as '#, whatever a key file makes of these keys.
                         mouse::Event::Release(2, _) => {
-                            if let Some(&(at, _)) = marks.get(&b'#') {
-                                last = top;
-                                // The line goes back to its row.
-                                let to = Position::at(at);
-                                let row = clicked.unwrap_or(0);
-                                top = layout.back(src, to, row.saturating_sub(header_rows))?;
-                            }
+                            waiting = Some(Wait::Mark(b'\''));
+                            pending_keys.queue.push_front(Key::Byte(b'#'));
                         }
                         _ => (),
                     }

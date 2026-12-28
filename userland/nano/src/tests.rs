@@ -99,6 +99,45 @@ fn keys(b: &mut Buffer, o: &Config, input: &[u8]) -> bool {
     closed
 }
 #[test]
+fn only_what_moves_lets_go_of_the_text_marked_with_shift() {
+    // Cut line 2 up to its third character, after a key that goes nowhere, and one that moves.
+    let cut = |keys_between: &[u8]| {
+        let mut b = Buffer {
+            data: b"one\ntwo\nthree\n".to_vec(),
+            pos: 4,
+            ..Default::default()
+        };
+        let input = [b"\x1b[1;2C\x1b[1;2C", keys_between, b"\x0b"].concat();
+        keys(&mut b, &Config::default(), &input);
+        String::from_utf8(b.data).unwrap()
+    };
+    // Alt+D, Alt+X, Control+C, a search that is given up or finds nothing, and the line it is on.
+    for keys in [
+        &b""[..],
+        b"\x1bd",
+        b"\x1bx",
+        b"\x03\x03",
+        b"\x17\x03",
+        b"\x17zzz\r",
+        b"\x1f2\r",
+    ] {
+        assert_eq!(cut(keys), "one\no\nthree\n", "{keys:?}");
+    }
+    for keys in [&b"\x1b[D"[..], b"\x1f1\r\x1f2\r", b"\x17hree\r\x1f2\r"] {
+        assert_eq!(cut(keys), "one\nthree\n", "{keys:?}");
+    }
+}
+#[test]
+fn the_search_prompt_goes_to_the_first_and_the_last_line() {
+    let mut b = Buffer {
+        data: b"one\ntwo\nthree".to_vec(),
+        pos: 4,
+        ..Default::default()
+    };
+    keys(&mut b, &Config::default(), b"\x17\x19A\x17\x16Z");
+    assert_eq!(b.data.as_slice(), b"Aone\ntwo\nthreeZ");
+}
+#[test]
 fn review_replace() {
     let mut b = Buffer {
         data: b"cat cat cat".to_vec(),
@@ -185,6 +224,35 @@ fn every_changed_buffer_is_recovered_when_one_cannot_be() {
     assert_eq!(said.matches("\nBuffer written to ").count(), 4, "{said}");
     assert_eq!(fs::read(s.0.join("work/b.save")).unwrap(), b"work/b\n");
     assert_eq!(fs::read(s.0.join("work/d.save")).unwrap(), b"work/d\n");
+}
+#[test]
+fn a_restricted_editor_rescues_only_beside_a_file() {
+    let s = Scratch::new("restricted");
+    let o = Config {
+        restricted: true,
+        ..Config::default()
+    };
+    let kept = s.0.join("kept");
+    fs::create_dir(&kept).unwrap();
+    let rescue = |path: PathBuf| {
+        let mut b = Buffer {
+            path,
+            ..Buffer::empty()
+        };
+        b.insert(b"text");
+        String::from_utf8(b.recover(&o, &kept)).unwrap()
+    };
+    // The name goes to the terminal, which must not act on it, and neither on a value.
+    assert_eq!(
+        view::visible(b"\n\xff\x9b\xc3\xa9"),
+        b"^J\xff\xef\xbf\xbd\xc3\xa9"
+    );
+    let said = rescue(s.0.join("work/a\x1b[7m\u{9b}b"));
+    assert!(said.ends_with("/work/a^[[7m^[b.save\n"), "{said:?}");
+    assert!(s.0.join("work/a\x1b[7m\u{9b}b.save").exists());
+    assert!(rescue(s.0.join("missing/c")).contains("Error writing"));
+    assert_eq!(rescue(PathBuf::new()), "");
+    assert_eq!(fs::read_dir(&kept).unwrap().count(), 0);
 }
 #[test]
 fn a_rescued_text_is_no_more_open_than_its_file() {

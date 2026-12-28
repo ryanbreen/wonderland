@@ -4,7 +4,7 @@
 
 Page through text and follow growing files.
 
-Compared with **GNU less 668**, the version in Debian 13, in 161 of its [169 test cases](../../userland/less/suite).
+Compared with **GNU less 668**, the version in Debian 13, in 164 of its [170 test cases](../../userland/less/suite).
 
 > [!NOTE]
 > **What's missing:** The keys that open links. [Limits](#limits) has more.

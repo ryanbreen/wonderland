@@ -139,7 +139,7 @@ impl Config {
         })
     }
 }
-/// A bad value of an option, which the message shows in its own bytes.
+/// A bad value of an option, in its own bytes.
 #[derive(Debug)]
 pub(super) struct Complaint {
     pub before: &'static str,

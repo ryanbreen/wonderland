@@ -368,8 +368,11 @@ impl Buffer {
         bytes
     }
     /// Keep the text in a new file beside the buffer's own, or in `temporary` when that is
-    /// refused, and say where.
+    /// refused, and say where. A restricted editor writes nowhere but beside a file of its own.
     pub fn recover(&self, o: &Config, temporary: &Path) -> Vec<u8> {
+        if o.restricted && self.path.as_os_str().is_empty() {
+            return vec![];
+        }
         let mut name = self.path.as_os_str().to_owned();
         if name.is_empty() {
             name.push(format!("nano.{}", std::process::id()))
@@ -381,14 +384,16 @@ impl Buffer {
         // everybody, and the file's own one may be what protects it.
         let linked = fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_symlink());
         let mut said = vec![];
-        for (path, alike) in [(beside, !linked), (elsewhere, false)] {
+        let places = [(beside, !linked), (elsewhere, false)];
+        for (path, alike) in places.into_iter().take(if o.restricted { 1 } else { 2 }) {
             match self.keep(&path, o, alike) {
                 Ok(name) => {
-                    said.extend([b"\nBuffer written to ", name.as_bytes(), b"\n"].concat());
+                    let name = view::visible(name.as_bytes());
+                    said.extend([b"\nBuffer written to ", &name[..], b"\n"].concat());
                     break;
                 }
                 Err(e) => {
-                    let line = editor::save_failure(&path, &e);
+                    let line = view::visible(&editor::save_failure(&path, &e));
                     said.extend([b"\n", &line[..], b"\n"].concat())
                 }
             }

@@ -1420,8 +1420,9 @@ impl Visual {
     }
 
     /// Paste in place of the selection, which goes into a register as if it was deleted.
-    /// Measured: in place of lines, text without a newline at its end goes in front of the next
-    /// line.
+    /// Measured: in place of lines, it goes in at the place of the cursor after the deletion, which
+    /// is behind the blanks of the next line. At the end of the text it gets a line of its own,
+    /// or the empty line that is there.
     fn paste_over(&mut self, start: Pos, shape: Shape, data: &[u8], text: &[u8]) -> Result<()> {
         let left = match (shape, self.anchor) {
             (Shape::Block, Some((anchor, _))) => {
@@ -1435,7 +1436,7 @@ impl Visual {
         self.size = None;
         if self.editor.buffer.is_empty() {
             self.unsay();
-        } else if start.row > self.end() {
+        } else if start.row > self.end() && !self.line(self.end()).is_empty() {
             let end = self.end();
             self.editor
                 .buffer
@@ -1445,7 +1446,7 @@ impl Visual {
         let line = self.line(row);
         let col = match shape {
             Shape::Block => self.columns().reach(line, left).0,
-            Shape::Lines => 0,
+            Shape::Lines => self.pos.col,
             _ => start.col,
         };
         self.pos = Pos::new(row, col.min(line.len()));
