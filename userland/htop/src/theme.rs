@@ -92,6 +92,7 @@ elements! {
     Selected        "k/c -/-# k/c k/c k/w k/c k/c"
     Followed        "k/y -/-# k/y k/y k/y k/y k/y"
     Unfocused       "k/w -/-* b/w b/- y/b* k/w k/w"
+    Typed           "w/b -/-* w/b w/b w/b w/c w/b"
     TabOnBorder     "g/g -/-# g/g g/g c/c -/-* g/g"
     TabOn           "k/g -/-# k/g k/g k/c g/k* k/g"
     TabOffBorder    "b/b -/-~ k/w* b/- y/b* -/- b/b"

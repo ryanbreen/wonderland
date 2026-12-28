@@ -78,11 +78,19 @@ pub fn known(name: &str) -> bool {
 pub fn default_mode(name: &str) -> u8 {
     listed(name).map_or(BAR, |m| m.3)
 }
-pub fn title(name: &str) -> String {
+/// What the setup screen calls a meter. The file counts processors from 1.
+pub fn title(name: &str, from_one: bool) -> String {
     match (listed(name), processor(name)) {
         (Some(meter), _) => meter.1.into(),
-        (_, Some(n)) => format!("CPU {n}"),
+        (_, Some(n)) => format!("CPU {}", n.saturating_sub(usize::from(!from_one))),
         _ => name.into(),
+    }
+}
+/// What the list of all meters says of one.
+pub fn about(name: &str, from_one: bool) -> String {
+    match listed(name) {
+        Some(meter) if !meter.2.is_empty() => meter.2.into(),
+        _ => title(name, from_one),
     }
 }
 /// Whether it can only be text, or text and large digits.
@@ -321,7 +329,7 @@ impl Header<'_> {
 
             GRAPH if !text_only(name) => {
                 let past = history.past.entry(key).or_default();
-                if sample {
+                if sample || past.is_empty() {
                     let value: f64 = reading.parts.iter().map(|p| p.0).sum();
                     past.push_back((value / reading.total.max(f64::MIN_POSITIVE)).clamp(0., 1.));
                     if past.len() > KEPT {

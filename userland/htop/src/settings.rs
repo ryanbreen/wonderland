@@ -274,13 +274,13 @@ impl Settings {
         &mut self.screens[self.active]
     }
     /// Take another number of columns in the header. The meters of a column that goes are
-    /// added to the last one that stays.
+    /// added to the last one that stays, the lowest first, as Debian's does.
     pub fn set_layout(&mut self, layout: usize) {
         let columns = LAYOUTS[layout].1.len();
         while self.header.len() > columns {
             let last = self.header.pop().unwrap_or_default();
             if let Some(kept) = self.header.last_mut() {
-                kept.extend(last);
+                kept.extend(last.into_iter().rev());
             }
         }
         self.header.resize(columns, Vec::new());

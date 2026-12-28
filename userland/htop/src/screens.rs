@@ -93,22 +93,7 @@ impl App {
                     menu.place.left = 0;
                     typed.clear();
                 }
-                Key::Backspace => drop(typed.pop()),
-                Key::Byte(b @ b' '..=b'~') => {
-                    typed.push(b as char);
-                    let mut find = |typed: &str| {
-                        let wanted = typed.trim_start().to_lowercase();
-                        let found = menu.items.iter().position(|line| {
-                            line.text().trim_start().to_lowercase().starts_with(&wanted)
-                        });
-                        found.map(|n| menu.place.selected = n).is_some()
-                    };
-                    if !find(&typed) {
-                        typed.drain(..typed.len() - 1);
-                        find(&typed);
-                    }
-                }
-                _ => (),
+                _ => drop(menu.type_name(&mut typed, &key)),
             }
         };
         self.with_bar = false;

@@ -128,6 +128,29 @@ impl Panel {
     pub fn wheel(&mut self, up: bool, rect: Rect) {
         self.place.wheel(up, self.items.len(), Self::rows(rect));
     }
+    /// Go to the first item that starts with what is typed. False when the key is no text.
+    pub fn type_name(&mut self, typed: &mut String, key: &Key) -> bool {
+        match key {
+            Key::Backspace => drop(typed.pop()),
+            Key::Byte(b @ b' '..=b'~') => {
+                typed.push(*b as char);
+                if !self.find_name(typed) {
+                    typed.drain(..typed.len() - 1);
+                    self.find_name(typed);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+    fn find_name(&mut self, typed: &str) -> bool {
+        let wanted = typed.trim_start().to_lowercase();
+        let found = self.items.iter().position(|line| {
+            let text = line.text().trim_start().to_lowercase();
+            text.starts_with(&wanted)
+        });
+        found.map(|n| self.place.selected = n).is_some()
+    }
     /// The item in a row of the screen.
     pub fn at(&self, row: usize, rect: Rect) -> Option<usize> {
         let item = row.checked_sub(rect.row + 1)? + self.place.top;

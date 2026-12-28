@@ -452,15 +452,8 @@ mod tests {
         out.clear();
         grid.text(0, 0, 10, "a本b", NORMAL);
         painter.paint(&grid, &mut out);
-        assert_eq!(
-            out,
-            "\r\x1b[C本"
-                .as_bytes()
-                .to_vec()
-                .as_slice()
-                .strip_prefix(b"")
-                .unwrap()
-        );
+        // Writing the letter before it again is shorter than going over it.
+        assert_eq!(out, "\ra本".as_bytes());
         // One that has only half its room left is a blank.
         assert_eq!(grid.text(0, 9, 10, "日", NORMAL), 10);
         assert_eq!(grid.row(0)[9].ch, ' ');

@@ -2,7 +2,7 @@
 use crate::{
     cells::{Grid, Line, Painter, Terminal as Features},
     fields::{View, Widths},
-    keys::{Finder, Typing},
+    keys::Finder,
     list::{Row, Selection},
     meters::{self, Header, History},
     number::Colors,
@@ -16,7 +16,7 @@ use bu_proc::Proc;
 use bu_screen::{Decoder, Input, InputMode, Key, Terminal};
 use bu_time::Zone;
 use std::{
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -70,8 +70,6 @@ pub struct Asked {
     pub readonly: bool,
     pub iterations: Option<u64>,
     pub selection: Selection,
-    /// Seconds that new and old processes stand out for.
-    pub no_mouse: bool,
     pub no_unicode: bool,
     pub no_color: bool,
 }
@@ -116,7 +114,7 @@ pub struct App {
     pub no_meters: bool,
     /// Whether the last row has labels also where the settings hide them.
     pub with_bar: bool,
-    /// Whether Esc was the last key, which can hide the labels.
+    /// Whether Esc was the last key, which hides the bar on the list, and can hide the labels.
     pub bar_hidden: bool,
     /// The number that the digits typed so far make.
     pub number: u32,
@@ -124,7 +122,6 @@ pub struct App {
     pub signal: i32,
     /// Whether the graphs get another value.
     sample: bool,
-    scanned: bool,
 }
 
 fn whole(place: &str) -> Option<String> {
@@ -162,7 +159,7 @@ impl App {
         }
         let ascii =
             asked.no_unicode || !(bu_bytes::Charset::of_locale() == bu_bytes::Charset::Utf8);
-        let tty = Terminal::open_in(InputMode::Cbreak)?;
+        let tty = Terminal::open_in(InputMode::Stream)?;
         tty.end_on(&[
             bu_sys::signal::SIGTERM,
             bu_sys::signal::SIGINT,
@@ -170,7 +167,7 @@ impl App {
             bu_sys::signal::SIGHUP,
             bu_sys::signal::SIGPIPE,
         ]);
-        let (rows, cols) = tty.window();
+        let (rows, cols) = tty.size();
 
         let features = Features {
             colors,
@@ -184,7 +181,7 @@ impl App {
         let largest = proc.read("sys/kernel/pid_max").unwrap_or_default();
         let digits = largest.trim_ascii().len();
         let zone = Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| Zone::utc());
-        let mouse = settings.on(Opt::EnableMouse) && !asked.no_mouse;
+        let mouse = settings.on(Opt::EnableMouse);
         let now = Instant::now();
         let mut finder = Finder::default();
         finder.filter.clone_from(&asked.selection.filter);
@@ -226,7 +223,6 @@ impl App {
             number: 0,
             signal: bu_sys::signal::SIGTERM,
             sample: false,
-            scanned: false,
         };
         app.open(mouse)?;
         Ok(app)
@@ -247,6 +243,17 @@ impl App {
         }
         self.painter.forget();
         self.flush()
+    }
+    /// Take the clicks of the mouse, or leave them to the terminal.
+    pub fn set_mouse(&mut self, on: bool) {
+        self.out.extend_from_slice(match on {
+            true => b"\x1b[?1000h\x1b[?1006h",
+            false => b"\x1b[?1006l\x1b[?1000l",
+        });
+    }
+    /// Take the color scheme of the settings.
+    pub fn restyle(&mut self) {
+        self.theme = Theme::new(self.settings.get(Opt::ColorScheme) as usize, self.colors);
     }
     fn flush(&mut self) -> io::Result<()> {
         let mut out = io::stdout().lock();
@@ -359,6 +366,10 @@ impl App {
             .get(&self.rows.get(self.place.selected)?.pid)
     }
 
+    fn wait_again(&mut self) {
+        let delay = self.settings.get(Opt::Delay).max(1) as u64;
+        self.next = Instant::now() + Duration::from_millis(100 * delay);
+    }
     /// The next thing that happens. Between two of them the screen is kept up to date.
     pub fn event(&mut self) -> Result<Event, End> {
         loop {
@@ -367,19 +378,15 @@ impl App {
             match self.keys.read(&mut self.tty, wait)? {
                 Input::Timeout if self.still.is_some() => return Ok(Event::Redraw),
                 Input::Timeout => {
-                    let delay = self.settings.get(Opt::Delay).max(1) as u64;
-                    self.next = Instant::now() + Duration::from_millis(100 * delay);
-                    if self.scanned {
-                        if let Some(left) = &mut self.left {
-                            *left -= 1;
-                            if *left == 0 {
-                                return Err(End::Quit);
-                            }
+                    self.wait_again();
+                    if let Some(left) = &mut self.left {
+                        *left -= 1;
+                        if *left == 0 {
+                            return Err(End::Quit);
                         }
                     }
                     self.refresh();
                     self.sample = true;
-                    self.scanned = true;
                     return Ok(Event::Redraw);
                 }
                 Input::Resize => {
@@ -396,7 +403,11 @@ impl App {
                     return Ok(Event::Redraw);
                 }
                 Input::Signal(signal) => return Err(End::Signal(signal)),
-                Input::Eof => return Err(End::Signal(bu_sys::signal::SIGHUP)),
+                // The terminal is gone, or a pipe has no more keys.
+                Input::Eof if io::stdin().is_terminal() => {
+                    return Err(End::Signal(bu_sys::signal::SIGHUP))
+                }
+                Input::Eof => return Err(End::Quit),
                 Input::Key(Key::Unknown(bytes)) => {
                     if let Some(event) = mouse(&bytes) {
                         return Ok(event);
@@ -463,15 +474,17 @@ impl App {
             };
             let columns = &self.settings.header;
             let room = grid.cols.saturating_sub(2 * margin + columns.len() - 1);
-            let (mut col, mut lost) = (margin, 0.);
+            // What the columns lose by rounding goes to the one that makes it whole. Debian's
+            // has the same widths with numbers of this size.
+            let (mut col, mut lost) = (margin, 0f32);
             let header = self.header();
             // Text can go on over the columns beside it that have nothing in its row.
             let mut taken = vec![Vec::new(); columns.len()];
             let mut places = Vec::new();
             for (n, share) in LAYOUTS[self.settings.layout].1.iter().enumerate() {
-                let exact = room as f64 * f64::from(*share) / 100.;
-                let mut width = exact.floor() as usize;
-                lost += exact - exact.floor();
+                let exact = room as f32 * f32::from(*share) / 100.;
+                let mut width = exact as usize;
+                lost += exact.fract();
                 if lost >= 1. {
                     lost -= 1.;
                     width += 1;
@@ -644,7 +657,9 @@ impl App {
                 line.paint(0, whole, self.theme.get(look));
             }
             let bar = match look {
-                _ if n == self.place.selected => Some(self.theme.get(bar)),
+                _ if n == self.place.selected && !(self.bar_hidden && side == 0) => {
+                    Some(self.theme.get(bar))
+                }
                 Some(look @ (El::New | El::Gone)) => Some(self.theme.get(look)),
                 _ => None,
             };
@@ -738,7 +753,11 @@ impl App {
         let how = self.how();
         self.system.read(&self.proc, &[], 0.);
         self.table.read(&self.proc, &how);
-        self.next = Instant::now() + Duration::from_millis(75);
+        std::thread::sleep(Duration::from_millis(75));
+        self.refresh();
+        self.sample = true;
+        self.wait_again();
+        self.draw()?;
         loop {
             match self.event()? {
                 Event::Key(key) => self.key(key)?,
