@@ -1053,7 +1053,11 @@ shortens the file at once. A limit from a startup file holds right before the fi
 and only if
 .B HISTFILE
 still names the file that it named when the limit was set. A prompt also shortens the file that
-it reads then, and a shell the file that it saves to at the end.
+it reads then, and a shell the file that it saves to at the end. That and
+.B "history \-w"
+put a new file in its place, which only its owner can read. A file that the shell only adds
+to keeps its permissions, and so does one that it cannot replace, such as one with two hard
+links.
 .TP
 .B HISTCONTROL
 Words with colons between:
@@ -1408,9 +1412,7 @@ Ctrl\-Z that is typed in the moment when a job starts stops the job. The origina
 key, and the job runs on. On a very busy Mac, a stop can still be lost while exec replaces a
 program.
 .IP \(bu 2
-A job that stops again by itself after
-.B bg
-does not become the current one. After
+After
 .B "kill \-9"
 of stopped jobs, the lines about them keep + and \-, where the original can have others or none.
 .IP \(bu 2
@@ -1425,6 +1427,10 @@ entry to the history.
 Tab completes the names of commands after do, if, then, and ! too.
 .IP \(bu 2
 In vi mode, = also lists the names that begin with a period.
+After u, the cursor can be in another place than in the original.
+.IP \(bu 2
+What a count such as (arg: 5) leaves on the line when it goes can differ. If the window changes
+its size during a long list, \-\-More\-\- stays on the screen until the next key.
 .IP \(bu 2
 A completion keeps the quotes that were typed: '/srv/a becomes '/srv/a b'/. The original can
 write /srv/a\e b/ instead.
@@ -1443,6 +1449,16 @@ empties the default one. This shell deliberately shortens nothing until the star
 and leaves a file whole that
 .B HISTFILE
 no longer names, so that no old commands are lost.
+.IP \(bu 2
+When
+.B "history \-w"
+or a limit writes a history file that has two hard links, the text goes into the file itself, which
+keeps its links and its permissions. The original puts a new file in its place, which only its
+owner can read, and the other name keeps the old lines.
+.IP \(bu 2
+.B +D
+is an error. The original takes it as
+.BR \-D .
 .IP \(bu 2
 Ctrl\-Z does not stop $( ), as in the original. There, a command after
 .B exec

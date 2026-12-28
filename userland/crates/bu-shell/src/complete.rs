@@ -15,7 +15,6 @@ use crate::{
 use bu_jobs::path::program_names;
 pub use bu_prompt::words::{is_directory, unquoted, Place, BREAKS};
 use bu_prompt::{
-    around::Around,
     complete::{common, Kind, Matches},
     editor::{Expansion, Host},
     expansion::{self, after_braces},
@@ -486,8 +485,11 @@ impl Words<'_> {
         let line = &line[..point];
         let mut place = Place::find(line, breaks.as_deref().unwrap_or(BREAKS));
         // A backslash is there to avoid the aliases, and names no command.
-        place.command |= shell.bash && Around::starts_command(line, place.start);
-        place.command &= self.command && !line[place.start..].starts_with(b"\\");
+        place.command = self.command && !line[place.start..].starts_with(b"\\") && {
+            let above = shell.past.reading.text();
+            let above = if shell.typing.goes_on { above } else { b"" };
+            Parser::starts_command(&[above, &line[..place.start]].concat(), shell)
+        };
         let word = Known(Word::new(line, place, settings));
         let some = |found: Option<Matches>| found.filter(|found| !found.names.is_empty());
         match kind {
@@ -531,8 +533,7 @@ impl Words<'_> {
         }
         let magic = word.place.quote.is_none() && word.raw().iter().any(|b| b"*?[".contains(b));
         let found = if word.place.command {
-            let empty = line.iter().all(|b| matches!(b, b' ' | b'\t'));
-            if empty && shell.toggles.is(Toggle::NoEmptyCommands) {
+            if word.raw().is_empty() && shell.toggles.is(Toggle::NoEmptyCommands) {
                 return None;
             }
             word.commands(shell)

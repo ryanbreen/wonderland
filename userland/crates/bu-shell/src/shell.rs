@@ -1559,13 +1559,18 @@ impl Host for Shell {
 
     fn read_script(&mut self, starts: bool) -> io::Result<Option<Bytes>> {
         loop {
-            let Some(line) = self.script_line()? else {
+            let mut line = Vec::new();
+            if !self.script_line(&mut line)? {
                 return Ok(None);
-            };
+            }
             if let Some(line) = self.keep_line(starts, line) {
                 return Ok(Some(line));
             }
         }
+    }
+
+    fn add_script(&mut self, to: &mut Bytes) -> Option<io::Result<bool>> {
+        (!self.keeps_lines()).then(|| self.script_line(to))
     }
 
     fn text_line(&mut self, starts: bool, line: Bytes) -> Option<Bytes> {

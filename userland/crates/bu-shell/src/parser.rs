@@ -6,7 +6,7 @@ use crate::{
     condition::MATCHES,
     input::{Host, Input, Mark},
 };
-use bu_bytes::Charset;
+use bu_bytes::{find_byte, Charset};
 use std::{
     cell::{OnceCell, RefCell},
     ops::Range,
@@ -14,6 +14,7 @@ use std::{
 };
 
 mod ahead;
+mod typed;
 use ahead::Cause;
 
 #[derive(Debug)]
@@ -35,7 +36,8 @@ const AT_END: &[u8] = b"syntax error: unexpected end of file";
 const UNCLOSED: &[u8] = b"unexpected EOF while looking for";
 pub const UNEXPECTED: &[u8] = b"syntax error near unexpected token `";
 
-type Parsed<T> = Result<T, SyntaxError>;
+/// The error is in a box, because results move all the time and most are none.
+type Parsed<T> = Result<T, Box<SyntaxError>>;
 
 /// The reserved words, last those that only bash has. `time` is one only at
 /// the start of a pipeline.
@@ -97,15 +99,61 @@ pub fn is_name(name: &[u8]) -> bool {
 }
 
 pub fn name_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+    is(b, NAME)
 }
 
 /// A byte that ends a word when it is not quoted.
 fn ends_word(b: u8) -> bool {
-    matches!(
-        b,
-        b' ' | b'\t' | b'\n' | b';' | b'&' | b'|' | b'<' | b'>' | b'(' | b')'
-    )
+    is(b, ENDS)
+}
+
+/// What a byte can be, one bit for each.
+const ENDS: u8 = 1;
+/// What has a meaning also in double quotes.
+const QUOTES: u8 = 2;
+/// The single quote.
+const SINGLE: u8 = 4;
+const PLAIN: u8 = 8;
+/// What a reserved word can start with, all but `time`.
+const RESERVED: u8 = 16;
+/// What the operator of a redirection can start with, or the number before it.
+const REDIRECTS: u8 = 32;
+/// What an operator can start with.
+const OPERATORS: u8 = 64;
+/// What a name has.
+const NAME: u8 = 128;
+
+static KINDS: [u8; 256] = {
+    let mut kinds = [0; 256];
+    let mut i = 0;
+    while i < kinds.len() {
+        let b = i as u8;
+        let bits = match b {
+            b' ' | b'\t' | b'\n' => ENDS,
+            b';' | b'|' | b'(' | b')' => ENDS | OPERATORS,
+            b'&' | b'<' | b'>' => ENDS | OPERATORS | REDIRECTS,
+            b'"' | b'\\' | b'$' | b'`' => QUOTES,
+            b'\'' => SINGLE,
+            b'0'..=b'9' => PLAIN | REDIRECTS | NAME,
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => PLAIN | NAME,
+            b'-' | b'.' | b',' | b'%' | 128.. => PLAIN,
+            b'{' => REDIRECTS,
+            _ => 0,
+        };
+        let reserved = matches!(
+            b,
+            b'!' | b'[' | b']' | b'{' | b'}' | b'c'..=b'f' | b'i' | b's' | b't' | b'u' | b'w'
+        );
+        kinds[i] = if reserved { bits | RESERVED } else { bits };
+        i += 1;
+    }
+    kinds
+};
+
+/// Whether a byte is one of these kinds.
+#[inline]
+fn is(b: u8, kinds: u8) -> bool {
+    KINDS[usize::from(b)] & kinds != 0
 }
 
 fn is_special(b: u8) -> bool {
@@ -172,14 +220,12 @@ impl Mode {
 
 /// Whether a byte stands for itself wherever a word can have it.
 fn is_plain(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b',' | b'%') || !b.is_ascii()
+    is(b, PLAIN)
 }
 
-fn lighter(error: SyntaxError) -> SyntaxError {
-    SyntaxError {
-        light: true,
-        ..error
-    }
+fn lighter(mut error: Box<SyntaxError>) -> Box<SyntaxError> {
+    error.light = true;
+    error
 }
 
 /// What `[[` needs where it finds something else.
@@ -226,6 +272,8 @@ pub struct Parser<'a> {
     word_at: Option<((usize, usize), Option<&'static str>)>,
     /// The last place where no alias was found.
     alias_at: Option<(usize, usize)>,
+    /// Whether there can be aliases. At a prompt, they can come with the next line.
+    aliased: bool,
     /// Whether words are only their source.
     keeps: bool,
     /// The line of the last `((` that no parentheses end.
@@ -267,6 +315,8 @@ pub struct Parser<'a> {
     /// What `Varying` says about the string that is being read.
     hides: bool,
     replaces: bool,
+    /// Whether the word at the end can be the name of a command, if that is the question.
+    typed: Option<bool>,
 }
 
 /// What an empty `$''` is. It keeps a pattern from being none, but in
@@ -286,8 +336,10 @@ pub fn push(parts: &mut Vec<Part>, byte: u8) {
 /// Make room for one more where few have many, so a list of two has no room for
 /// four.
 fn make_room<T>(list: &mut Vec<T>) {
-    if list.len() == list.capacity() {
-        list.reserve_exact(list.len().max(1));
+    if list.capacity() == 0 {
+        *list = Vec::with_capacity(1);
+    } else if list.len() == list.capacity() {
+        list.reserve_exact(list.len());
     }
 }
 
@@ -308,6 +360,7 @@ impl<'a> Parser<'a> {
 
     /// A parser of a dialect that is not the one of the host.
     pub fn speaking(input: &'a mut Input, host: &'a mut dyn Host, dialect: Dialect) -> Self {
+        let aliased = input.is_stdin() || host.has_aliases();
         Self {
             input,
             host,
@@ -315,6 +368,7 @@ impl<'a> Parser<'a> {
             dialect,
             word_at: None,
             alias_at: None,
+            aliased,
             keeps: false,
             endless: None,
             header: 0,
@@ -336,6 +390,7 @@ impl<'a> Parser<'a> {
             cause: None,
             hides: false,
             replaces: false,
+            typed: None,
         }
     }
 
@@ -399,25 +454,25 @@ impl<'a> Parser<'a> {
     }
 
     fn fail<T>(&self, message: impl Into<Bytes>) -> Parsed<T> {
-        Err(SyntaxError {
+        Err(Box::new(SyntaxError {
             line: self.input.line,
             message: message.into(),
             reasons: Vec::new(),
             light: false,
             in_quotes: false,
             source: None,
-        })
+        }))
     }
 
     fn unclosed<T>(&self, line: usize, close: char) -> Parsed<T> {
-        Err(SyntaxError {
+        Err(Box::new(SyntaxError {
             line,
             message: [UNCLOSED, format!(" matching `{close}'").as_bytes()].concat(),
             reasons: Vec::new(),
             light: false,
             in_quotes: true,
             source: None,
-        })
+        }))
     }
 
     /// Report the token at the current position.
@@ -426,14 +481,14 @@ impl<'a> Parser<'a> {
         let line = self.input.line;
         let start = self.input.pos;
         let Some(first) = self.at(0) else {
-            return Err(SyntaxError {
+            return Err(Box::new(SyntaxError {
                 line,
                 message: AT_END.to_vec(),
                 reasons: Vec::new(),
                 light: false,
                 in_quotes: false,
                 source: None,
-            });
+            }));
         };
         let mut message = UNEXPECTED.to_vec();
         if first == b'\n' {
@@ -447,14 +502,14 @@ impl<'a> Parser<'a> {
             message.extend(self.input.slice(start));
         }
         message.push(b'\'');
-        Err(SyntaxError {
+        Err(Box::new(SyntaxError {
             line,
             message,
             reasons: Vec::new(),
             light: false,
             in_quotes: false,
             source: Some(self.input.line_around(start).to_vec()),
-        })
+        }))
     }
 
     fn nest(&self) -> Parsed<()> {
@@ -465,18 +520,17 @@ impl<'a> Parser<'a> {
     }
 
     /// Skip blanks and a comment.
-    #[inline]
+    #[inline(always)]
     fn skip_blank(&mut self) {
         if let None | Some(b' ' | b'\t' | b'\\' | b'#') = self.input.peek() {
             self.skip_blanks();
         }
     }
 
+    #[inline(never)]
     fn skip_blanks(&mut self) {
         let blanks = self.input.run(0, |b| matches!(b, b' ' | b'\t'));
-        if blanks > 0 {
-            self.skip(blanks);
-        }
+        self.input.pass(blanks);
         if self.input.peek().is_some_and(|b| b != b'\\' && b != b'#') {
             return;
         }
@@ -484,36 +538,62 @@ impl<'a> Parser<'a> {
             self.skip(1);
         }
         if self.at(0) == Some(b'#') && !self.dialect.no_comments {
-            while self.raw(0).is_some_and(|b| b != b'\n') {
-                self.skip(1);
-            }
+            self.input.pass_line(self.host);
         }
     }
 
-    /// The operator at the current position, the longest one first.
+    /// The operator at the current position.
+    #[inline(always)]
     fn operator(&mut self) -> Option<&'static str> {
-        static OPERATORS: [&str; 23] = [
-            "<<<", ";;&", "&>>", "&>", "|&", // Only bash has these five.
-            "<<-", "&&", "||", ";;", ";&", "<<", ">>", "<&", ">&", "<>", ">|", "&", "|", ";", "<",
-            ">", "(", ")",
-        ];
-        let first = self.at(0)?;
-        if !matches!(first, b';' | b'&' | b'|' | b'<' | b'>' | b'(' | b')') {
-            return None;
+        match self.at(0) {
+            Some(b) if is(b, OPERATORS) => self.longest(b),
+            _ => None,
         }
-        let skipped = if self.dialect.bash { 0 } else { 5 };
-        let operators = OPERATORS[skipped..].iter().copied();
-        operators
-            .filter(|op| op.as_bytes()[0] == first)
-            // A byte is examined only after the one before it matched.
-            .find(|op| (1..op.len()).all(|i| self.at(i) == Some(op.as_bytes()[i])))
     }
 
+    /// The longest operator that starts with this byte. A byte is examined only after the one
+    /// before it matched.
+    #[inline(never)]
+    fn longest(&mut self, first: u8) -> Option<&'static str> {
+        let alone = match first {
+            b';' => ";",
+            b'&' => "&",
+            b'|' => "|",
+            b'<' => "<",
+            b'>' => ">",
+            b'(' => return Some("("),
+            _ => return Some(")"),
+        };
+        let bash = self.dialect.bash;
+        Some(match (first, self.at(1)) {
+            (b';', Some(b';')) if bash && self.at(2) == Some(b'&') => ";;&",
+            (b';', Some(b';')) => ";;",
+            (b';', Some(b'&')) => ";&",
+            (b'&', Some(b'&')) => "&&",
+            (b'&', Some(b'>')) if bash && self.at(2) == Some(b'>') => "&>>",
+            (b'&', Some(b'>')) if bash => "&>",
+            (b'|', Some(b'|')) => "||",
+            (b'|', Some(b'&')) if bash => "|&",
+            (b'<', Some(b'<')) => match self.at(2) {
+                Some(b'<') if bash => "<<<",
+                Some(b'-') => "<<-",
+                _ => "<<",
+            },
+            (b'<', Some(b'&')) => "<&",
+            (b'<', Some(b'>')) => "<>",
+            (b'>', Some(b'>')) => ">>",
+            (b'>', Some(b'&')) => ">&",
+            (b'>', Some(b'|')) => ">|",
+            _ => alone,
+        })
+    }
+
+    #[inline(always)]
     fn take(&mut self, operator: &str) -> bool {
         self.skip_blank();
         let found = self.at(0) == operator.bytes().next() && self.operator() == Some(operator);
         if found {
-            self.skip(operator.len());
+            self.input.pass(operator.len());
         }
         found
     }
@@ -522,7 +602,9 @@ impl<'a> Parser<'a> {
     #[inline]
     fn keyword(&mut self) -> Option<&'static str> {
         self.skip_blank();
-        self.at(0)?;
+        if !is(self.at(0)?, RESERVED | QUOTES) {
+            return None;
+        }
         let spot = self.input.spot();
         match self.word_at {
             Some((at, word)) if at == spot => return word,
@@ -535,23 +617,41 @@ impl<'a> Parser<'a> {
     }
 
     fn find_keyword(&mut self) -> Option<&'static str> {
-        // The last of these is `time`, which `pipeline` looks for.
-        let own = if self.dialect.bash { 4 } else { 0 };
-        if let Some(b) = self.at(0).filter(|&b| b != b'\\') {
-            // No other one starts a reserved word.
-            if !b"![]{}cdefistuw".contains(&b) {
-                return None;
-            }
-        }
-        let mut words = KEYWORDS[..COMMON + own].iter().copied();
-        let len = self.input.run(0, |b| b != b'\\' && !ends_word(b));
-        if self.raw(len) == Some(b'\\') {
-            // The word can go on with the next line.
+        let len = self.input.run(0, |b| !is(b, ENDS | QUOTES | SINGLE));
+        if self.input.byte_at(len).is_none_or(|b| b == b'\\') {
+            // The word can go on with the next line. The last of these is `time`, which
+            // `pipeline` looks for.
+            let own = if self.dialect.bash { 4 } else { 0 };
+            let mut words = KEYWORDS[..COMMON + own].iter().copied();
             return words.find(|word| self.is_word(word));
         }
-        let text = self.input.text_at(0, len);
-        let first = text.first();
-        words.find(|word| word.as_bytes().first() == first && word.as_bytes() == text)
+        if self.input.byte_at(len).is_some_and(|b| is(b, QUOTES | SINGLE)) {
+            return None;
+        }
+        Some(match self.input.text_at(0, len) {
+            b"!" => "!",
+            b"{" => "{",
+            b"}" => "}",
+            b"if" => "if",
+            b"fi" => "fi",
+            b"do" => "do",
+            b"in" => "in",
+            b"for" => "for",
+            b"done" => "done",
+            b"then" => "then",
+            b"else" => "else",
+            b"elif" => "elif",
+            b"case" => "case",
+            b"esac" => "esac",
+            b"until" => "until",
+            b"while" => "while",
+            b"[[" => "[[",
+            b"]]" if self.dialect.bash => "]]",
+            b"coproc" if self.dialect.bash => "coproc",
+            b"select" if self.dialect.bash => "select",
+            b"function" if self.dialect.bash => "function",
+            _ => return None,
+        })
     }
 
     /// Whether this word is at the current position.
@@ -574,7 +674,9 @@ impl<'a> Parser<'a> {
             return Ok(false);
         }
         self.skip(1);
-        self.here_documents()?;
+        if !self.pending.is_empty() {
+            self.here_documents()?;
+        }
         Ok(true)
     }
 
@@ -720,8 +822,9 @@ impl<'a> Parser<'a> {
         let (mut bang, mut banged) = (false, false);
         let mut timed = None;
         loop {
-            if self.keyword() == Some("!") {
-                self.skip(1);
+            self.skip_blank();
+            if self.at(0) == Some(b'!') && self.keyword() == Some("!") {
+                self.input.pass(1);
                 bang = !bang;
                 banged = true;
             } else if self.dialect.bash && self.is_word("time") {
@@ -766,6 +869,10 @@ impl<'a> Parser<'a> {
             self.command()?
         }];
         loop {
+            self.skip_blank();
+            if self.at(0) != Some(b'|') {
+                break;
+            }
             if self.take("|&") {
                 if let Some(command) = commands.last_mut() {
                     let word = Word(if self.keeps {
@@ -800,11 +907,13 @@ impl<'a> Parser<'a> {
     }
 
     /// Replace aliases at a command name, and report whether there were any.
+    #[inline(always)]
     fn aliases(&mut self) -> bool {
-        if !self.host.has_aliases() {
-            self.skip_blank();
-            return false;
-        }
+        self.skip_blank();
+        self.aliased && self.host.has_aliases() && self.replace_aliases()
+    }
+
+    fn replace_aliases(&mut self) -> bool {
         let mut any = false;
         loop {
             self.skip_blank();
@@ -1082,7 +1191,10 @@ impl<'a> Parser<'a> {
             let near = if next == b'\n' { b')' } else { next };
             let source = Some(self.input.line_around(whole).to_vec());
             let failed = self.fail([&b"syntax error near `"[..], &[near], b"'"].concat());
-            return failed.map_err(|error| SyntaxError { source, ..error });
+            return failed.map_err(|mut error| {
+                error.source = source;
+                error
+            });
         }
         self.skip(2);
         let reason: &[u8] = if more {
@@ -1385,6 +1497,9 @@ impl<'a> Parser<'a> {
             {
                 self.aliases();
             }
+            if simple.words.is_empty() {
+                self.name_comes();
+            }
             if simple.words.is_empty() || declares {
                 if let Some(assignment) = self.assignment(declares)? {
                     if simple.words.is_empty() {
@@ -1471,8 +1586,18 @@ impl<'a> Parser<'a> {
 
     /// `NAME=value`, where nothing up to the equals sign is quoted. In an
     /// operand, a value with alternatives in braces makes ordinary words.
+    #[inline]
     fn assignment(&mut self, operand: bool) -> Parsed<Option<Assignment>> {
-        let mut len = 0;
+        let len = self.input.run(0, name_byte);
+        // Nearly always the next byte shows that this is a word.
+        match self.input.byte_at(len) {
+            Some(b'=' | b'+' | b'[' | b'\\') | None => self.assigned(operand, len),
+            _ => Ok(None),
+        }
+    }
+
+    /// The rest, after so many bytes of a name.
+    fn assigned(&mut self, operand: bool, mut len: usize) -> Parsed<Option<Assignment>> {
         while self.at(len).is_some_and(name_byte) {
             len += self.input.run(len, name_byte).max(1);
         }
@@ -1491,7 +1616,7 @@ impl<'a> Parser<'a> {
             None if operand && self.dialect.braces => Some(self.input.mark()),
             mark => mark,
         };
-        self.skip(len);
+        self.input.pass(len);
         let name = self.input.slice(start).to_vec();
         let subscript = if self.at(0) == Some(b'[') {
             self.subscript()
@@ -1611,7 +1736,10 @@ impl<'a> Parser<'a> {
         if !self.dialect.bash && name.iter().any(|b| b"'\"\\$`".contains(b)) {
             let message = [&b"`"[..], &name, b"': not a valid identifier"].concat();
             let failed = self.fail(message).map_err(lighter);
-            return failed.map_err(|error| SyntaxError { line, ..error });
+            return failed.map_err(|mut error| {
+                error.line = line;
+                error
+            });
         }
         let source = Rc::new(RefCell::new(Bytes::new()));
         if self.dialect.bash {
@@ -1708,8 +1836,17 @@ impl<'a> Parser<'a> {
         }))
     }
 
+    #[inline]
     fn redirect(&mut self) -> Parsed<Option<Redirect>> {
         self.skip_blank();
+        match self.at(0) {
+            Some(b) if is(b, REDIRECTS) => self.redirection(),
+            _ => Ok(None),
+        }
+    }
+
+    #[inline(never)]
+    fn redirection(&mut self) -> Parsed<Option<Redirect>> {
         if self.at(0) == Some(b'&') {
             return Ok(self.bash_redirect()?.map(|target| Redirect {
                 fd: None,
@@ -1867,6 +2004,7 @@ impl<'a> Parser<'a> {
             let mut continued = false;
             // A line that continues with a backslash, joined, and its start.
             let (mut joined, mut start) = (Vec::new(), 0);
+            let mut ended = true;
             loop {
                 let line = self.input.take_line(self.host);
                 let mut last = self.input.line;
@@ -1878,14 +2016,14 @@ impl<'a> Parser<'a> {
                         let mut message = b"here-document without its end `".to_vec();
                         message.extend(&pending.delimiter);
                         message.push(b'\'');
-                        return Err(SyntaxError {
+                        return Err(Box::new(SyntaxError {
                             line: pending.line,
                             message,
                             reasons: Vec::new(),
                             light: false,
                             in_quotes: false,
                             source: None,
-                        });
+                        }));
                     }
                     if line.is_some() || std::mem::take(&mut self.input.cut) {
                         let line = line.unwrap_or_default();
@@ -1905,7 +2043,8 @@ impl<'a> Parser<'a> {
                     // A key that interrupts gives the command up.
                     if self.input.failed.is_none() {
                         // Text that is read twice has its warning once.
-                        if !self.scanning && self.input.is_new_warning() {
+                        let silent = self.scanning || self.typed.is_some();
+                        if !silent && self.input.is_new_warning() {
                             self.host.warn(last.max(pending.line), &message);
                         }
                         self.input.reopen();
@@ -1914,18 +2053,20 @@ impl<'a> Parser<'a> {
                         // here-document does not count.
                         self.input.line -= 1;
                     }
+                    ended = false;
                     break;
                 };
                 let mut line = &line[..];
-                if pending.strip && !continued {
-                    let tabs = line.iter().take_while(|&&b| b == b'\t').count();
-                    line = &line[tabs..];
-                }
-                let body = line.strip_suffix(b"\n").unwrap_or(line);
                 if !continued {
                     joined.clear();
                     start = text.len();
                 }
+                // The tabs before the joined line go, also those after a lone backslash.
+                if pending.strip && joined.is_empty() {
+                    let tabs = line.iter().take_while(|&&b| b == b'\t').count();
+                    line = &line[tabs..];
+                }
+                let body = line.strip_suffix(b"\n").unwrap_or(line);
                 let slashes = body.iter().rev().take_while(|&&b| b == b'\\').count();
                 continued = !pending.quoted && slashes % 2 == 1;
                 joined.extend_from_slice(&body[..body.len() - usize::from(continued)]);
@@ -1946,7 +2087,11 @@ impl<'a> Parser<'a> {
             } else {
                 let mut input = Input::inner(text, first);
                 input.exact = true;
-                let word = Parser::new(&mut input, self.host).here_text()?;
+                let mut parser = Parser::new(&mut input, self.host);
+                parser.typed = self.typed.filter(|_| !ended);
+                let word = parser.here_text();
+                self.typed = parser.typed.or(self.typed);
+                let word = word?;
                 let _ = pending.body.set(word);
                 continue;
             };
@@ -2119,6 +2264,34 @@ impl<'a> Parser<'a> {
                     _ => self.unclosed(opened, '}'),
                 };
             };
+            let len = match mode {
+                Mode::Double | Mode::Inner | Mode::Here => {
+                    self.input.run(0, |b| !is(b, QUOTES))
+                }
+                Mode::Word => self.input.run(0, |b| !is(b, ENDS | QUOTES | SINGLE)),
+                _ => 0,
+            };
+            if len > 0 {
+                let start = self.input.pos;
+                self.skip(len);
+                push_all(parts, self.input.slice(start));
+                continue;
+            }
+            // These come most, and the text of an expansion is all that has others for them.
+            match (b, mode) {
+                (b'$', _) if quotes.is_empty() => {
+                    self.dollar(mode, parts)?;
+                    continue;
+                }
+                (b'"', Mode::Double | Mode::Inner) if !exact => {
+                    self.input.pass(1);
+                    return Ok(());
+                }
+                (b' ' | b'\t' | b'\n' | b';' | b')' | b'|', Mode::Word) if depth == 0 && !exact => {
+                    return Ok(());
+                }
+                _ => {}
+            }
             let left = self.input.left();
             let within = quotes.iter().any(|q| q.start < left && left < q.end);
             match (b, mode) {
@@ -2335,7 +2508,7 @@ impl<'a> Parser<'a> {
                         if self.raw(0).is_none() {
                             return self.unclosed(line, '\'');
                         }
-                        self.skip(1);
+                        self.skip(self.input.run(0, |b| b != b'\''));
                     }
                     make_room(parts);
                     parts.push(Part::Quoted(self.input.slice(start).to_vec()));
@@ -2368,11 +2541,8 @@ impl<'a> Parser<'a> {
                     parts.push(part);
                 }
                 _ => {
-                    // In double quotes a space is plain as well.
-                    let spaces = matches!(mode, Mode::Double | Mode::Inner | Mode::Here);
-                    let plain = |b| is_plain(b) || spaces && b == b' ';
                     let start = self.input.pos;
-                    self.skip(self.input.run(0, plain).max(1));
+                    self.skip(self.input.run(0, is_plain).max(1));
                     push_all(parts, self.input.slice(start));
                 }
             }
@@ -2495,11 +2665,11 @@ impl<'a> Parser<'a> {
                 simple(Name::Positional((b - b'0').into()))
             }
             Some(b) if is_special(b) => {
-                self.skip(2);
+                self.input.pass(2);
                 simple(Name::Special(b))
             }
             Some(b) if name_byte(b) => {
-                self.skip(1);
+                self.input.pass(1);
                 simple(Name::Var(self.name()))
             }
             _ => {
@@ -2516,7 +2686,7 @@ impl<'a> Parser<'a> {
     fn name(&mut self) -> Bytes {
         let start = self.input.pos;
         while self.at(0).is_some_and(name_byte) {
-            self.skip(self.input.run(0, name_byte));
+            self.input.pass(self.input.run(0, name_byte));
         }
         self.input.slice(start).to_vec()
     }
@@ -2575,14 +2745,13 @@ impl<'a> Parser<'a> {
         self.skip(2);
         let list = self.commands();
         // The end of the text is the end of this first.
-        let ends = |error: &SyntaxError| error.message == AT_END;
+        let ends = |error: &Box<SyntaxError>| error.message == AT_END;
         if self.at(0).is_none() && list.as_ref().err().is_none_or(ends) {
             let reasons = list.err().map_or(Vec::new(), |error| error.reasons);
             let failed = self.unclosed(self.input.line, ')');
-            return failed.map_err(|error| SyntaxError {
-                reasons,
-                in_quotes: false,
-                ..error
+            return failed.map_err(|mut error| {
+                (error.reasons, error.in_quotes) = (reasons, false);
+                error
             });
         }
         let list = list?;
@@ -2638,7 +2807,7 @@ impl<'a> Parser<'a> {
 
     /// The error of commands that begin with two parentheses, or that their
     /// text ends in an expression.
-    fn or_endless(&self, error: SyntaxError, endless: Option<usize>) -> SyntaxError {
+    fn or_endless(&self, error: Box<SyntaxError>, endless: Option<usize>) -> Box<SyntaxError> {
         let unclosed = |line| self.unclosed::<()>(line, ')').err();
         endless.and_then(unclosed).unwrap_or(error)
     }
@@ -3021,6 +3190,7 @@ impl<'a> Parser<'a> {
         let mut text = Vec::new();
         loop {
             let Some(b) = self.raw(0) else {
+                self.read_typed(&text);
                 let start = b"bad substitution: no closing \"`\" in ";
                 let text = [start, self.input.slice(begins)].concat();
                 self.cause = Some(Cause::Message(text));
@@ -3250,10 +3420,14 @@ fn mark_value_tilde(parts: &mut Vec<Part>) {
 }
 
 fn mark_tildes_at(parts: &mut Vec<Part>, mut start: bool, colons: bool) {
-    if !parts
-        .iter()
-        .any(|part| matches!(part, Part::Lit(text) if text.contains(&b'~')))
-    {
+    let found = |part: &Part| match part {
+        // Without colons only the first one can have a meaning.
+        Part::Lit(text) if !colons => text.first() == Some(&b'~'),
+        Part::Lit(text) => text.contains(&b'~'),
+        _ => false,
+    };
+    let looked = if colons { parts.len() } else { 1 };
+    if !parts.iter().take(looked).any(found) {
         return;
     }
     let mut seen_equals = start;
@@ -3291,7 +3465,7 @@ fn mark_tildes_at(parts: &mut Vec<Part>, mut start: bool, colons: bool) {
 /// The first line of a command's source, which names a job.
 fn first_line(source: &[u8]) -> Rc<[u8]> {
     let source = source.trim_ascii();
-    match source.iter().position(|&b| b == b'\n') {
+    match find_byte(source, b'\n') {
         Some(end) => [source[..end].trim_ascii_end(), b" ..."].concat().into(),
         None => source.into(),
     }

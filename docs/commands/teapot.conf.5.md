@@ -1387,6 +1387,12 @@ A firewall has to let UDP through to that port. Certificates and all other setti
 
 With reuseport, the system shares the clients out among the workers, and a server for many clients should have it on one listen line of each address. Without it, they do so themselves. Either way, a connection stays with its worker when the client gets another address. A reload lets the requests that have begun end, and the clients of a worker that was killed hear at once that their connections are gone.
 
+Anyone can write from a forged address. So allow, `limit_req`, the logs, and everything else that asks where a client is go by the address that it had before, until it has answered from the new one.
+
+Where several servers share an address, `http3_max_concurrent_streams`, `http3_stream_buffer_size`, and `quic_active_connection_id_limit` count as its default server has them, whatever name the client asks for, as in the original. So do `quic_retry`, `quic_gso`, and `quic_host_key`, and a client that says nothing stays no longer than `keepalive_timeout` of that server.
+
+A connection that is to end, as with `keepalive_timeout` 0, stays until the client has said that it has all of its answers, but no longer than `send_timeout`.
+
 - **`http3 on|off`**\
   Speak [Http/3](#http3) where a listen line says quic (default on). Where a server has it off, no connection for it comes about, and a request for it over that of another server gets 421. In http and server, as the others here.
 

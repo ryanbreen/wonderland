@@ -1,0 +1,24 @@
+a 	b
+c
+E	OF
+\
+e
+    1  cat <<-EOF
+	a 	b
+	c
+	EOF
+
+    2  cat <<-EOF
+	E	OF
+	EOF
+
+    3  cat <<EOF
+EOF
+
+    4  cat <<-'EOF'
+\
+	EOF
+
+    5  case a$(echo b)c\ "d" in   "abc d") echo e;; esac
+    6  history
+\
