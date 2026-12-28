@@ -4,7 +4,7 @@
 
 tar -cf all.tar --exclude __pycache__ -C /usr/lib python3.13
 head -c 10000000 all.tar > data.tar
-cat "$originals"/{bzip2,zstd,xz} "$everything" data.tar > /dev/null  # so that nobody waits for the disk
+cat {"$originals","$programs"}/{bzip2,zstd,xz} data.tar > /dev/null  # so that nobody waits for the disk
 bytes() { stat -c %s "$1"; }
 
 echo "The data is the first 10 MB of a tar file of this machine's Python library."
