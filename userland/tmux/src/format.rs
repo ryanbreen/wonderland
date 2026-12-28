@@ -18,6 +18,8 @@ pub struct Context {
     /// 1 for a session, 2 for a window, and 3 for a pane in a list of such.
     pub kind: u8,
     pub depth: u8,
+    /// The text of an option in it has times as well.
+    pub timed: bool,
     /// Shell commands in the format do not run.
     pub quiet: bool,
 }
@@ -203,8 +205,9 @@ fn compute(operator: &str, a: f64, b: f64, whole: bool) -> Option<Result<f64, bo
 impl Server {
     /// A format with the times of strftime(3) in it.
     pub fn expand_time(&self, context: &Context, text: &str) -> String {
-        if !text.contains('%') { return self.expand(context, text); }
-        self.expand(context, &self.time(now(), text))
+        let context = Context { timed: true, ..context.clone() };
+        if !text.contains('%') { return self.expand(&context, text); }
+        self.expand(&context, &self.time(now(), text))
     }
 
     pub fn time(&self, seconds: i64, format: &str) -> String {
@@ -347,7 +350,7 @@ impl Server {
                 _ => value,
             }
         };
-        if has("T") { value = self.expand_time(context, &value); } else if has("E") { value = expand(&value); }
+        if has("T") || has("E") && context.timed { value = self.expand_time(context, &value); } else if has("E") { value = expand(&value); }
         for modifier in all.iter().filter(|modifier| modifier.name == "s") {
             let arg = |at: usize| modifier.args.get(at).map(|arg| expand(arg)).unwrap_or_default();
             if modifier.args.len() >= 2 { value = substitute(&arg(0), &arg(1), &value, arg(2).contains('i')); }

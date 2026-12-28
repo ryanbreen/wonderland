@@ -40,8 +40,7 @@ impl Server {
             None => None,
         };
         let behind = command.has('b');
-        let mut state = state.clone();
-        if command.has('C') { state.current = target; }
+        let mut state = if command.has('C') && command.has('t') { state.at(target) } else { state.clone() };
         let text = command.arg(0).map(|text| if matches!(command.args[0], Arg::List(_)) { text } else { self.told_for(&state, target, &text) });
         if text.is_none() && delay.is_none() { return Ok(Flow::Next); }
         let shown = if given || behind { target.pane } else { None };
@@ -99,8 +98,7 @@ impl Server {
     pub fn if_shell(&mut self, command: &Command, state: &State) -> Outcome {
         let target = self.target_pane(command.value('t'), state).unwrap_or(state.current);
         let condition = self.told_for(state, target, &command.arg(0).unwrap_or_default());
-        let mut state = state.clone();
-        if command.has('t') { state.current = target; }
+        let state = if command.has('t') { state.at(target) } else { state.clone() };
         let choice = |at: usize| command.args.get(at).cloned();
         if command.has('F') {
             if let Some(chosen) = choice(if is_true(&condition) { 1 } else { 2 }) { let list = self.list_of(&chosen, &command.place)?; self.insert(&list, state); }

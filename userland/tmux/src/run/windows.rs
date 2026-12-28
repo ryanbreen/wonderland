@@ -29,7 +29,10 @@ impl Server {
         let window = self.new_window(session, self.size_for(session), name.as_deref(), &start).map_err(|message| message.replacen("create pane failed", "create window failed", 1))?;
         self.clear_slot(session, slot);
         let index = self.link(session, window, slot).map_err(|message| format!("create window failed: {message}"))?;
-        if !command.has('d') { self.select_window(session, index); }
+        if !command.has('d') {
+            self.select_window(session, index);
+            state.moved.set(Some(self.target_of(session)));
+        }
         let target = Target { session: Some(session), index: Some(index), window: Some(window), pane: self.windows.get(&window).map(|window| window.active) };
         self.print_place(command, state, target, "#{session_name}:#{window_index}.#{pane_index}");
         self.redraw_session(session);
@@ -129,7 +132,9 @@ impl Server {
     /// `last-window`, `next-window`, and `previous-window`.
     pub fn step_window(&mut self, command: &Command, state: &State, way: &str) -> Result<(), String> {
         let id = self.target_session(command.value('t'), state)?;
-        self.step(id, way, command.has('a'))
+        self.step(id, way, command.has('a'))?;
+        state.moved.set(Some(self.target_of(id)));
+        Ok(())
     }
 
     /// Go to another window of a session, or to one that had an alert.
@@ -153,9 +158,11 @@ impl Server {
         let way = [('l', "last-window"), ('n', "next-window"), ('p', "previous-window")].iter().find(|(flag, _)| command.has(*flag));
         let target = self.target_window(command.value('t'), state)?;
         let (Some(session), Some(index)) = (target.session, target.index) else { return Err("no current target".to_owned()) };
-        if let Some((_, way)) = way { return self.step(session, way, false); }
-        if command.has('T') && self.sessions.get(&session).is_some_and(|own| own.current == index) { return self.step(session, "last-window", false); }
-        self.select_window(session, index);
+        let before = self.target_of(session);
+        if let Some((_, way)) = way { self.step(session, way, false)?; }
+        else if command.has('T') && before.index == Some(index) { self.step(session, "last-window", false)?; }
+        else { self.select_window(session, index); }
+        if self.target_of(session) != before { state.moved.set(Some(self.target_of(session))); }
         Ok(())
     }
 
@@ -278,6 +285,7 @@ impl Server {
         let Some((&first, others)) = panes.split_first() else { return Ok(()) };
         for &pane in others { self.remove_pane(pane); }
         self.select_pane(first);
+        if let Some(index) = target.index { self.select_window(session, index); }
         self.respawn(&Target { pane: Some(first), ..target }, &start, true).map_err(|message| message.replacen("respawn pane", "respawn window", 1))
     }
 

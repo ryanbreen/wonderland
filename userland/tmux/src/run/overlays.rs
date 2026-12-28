@@ -31,8 +31,7 @@ impl Server {
             None => Kind::Command,
         };
         let target = self.target_of_client(id, state);
-        let mut state = state.clone();
-        state.current = target;
+        let state = state.at(target);
         let template = command.args.first().cloned();
         let template = match template { Some(Arg::Text(text)) if command.has('F') => Some(Arg::Text(self.told_for(&state, target, &text))), other => other };
         let asks: Vec<String> = match (command.value('p'), &template) {
@@ -74,8 +73,7 @@ impl Server {
             Some(ask) => format!("{} ", self.told_for(state, target, ask)),
             None => format!("Confirm '{}'? ({key}/n) ", list.0.iter().flatten().next().map_or("", |command| command.name())),
         };
-        let mut state = state.clone();
-        state.current = target;
+        let state = state.at(target);
         let token = self.token_for(command, &state);
         self.ask(id, Prompt::new(Kind::Command, Flags { one: true, ..Flags::default() }, For::Confirm(list, key, command.has('y'), state), token, vec![(ask, String::new())]));
         Ok(token.map_or(Flow::Next, Flow::Wait))
@@ -143,8 +141,7 @@ impl Server {
             None if by_mouse || command.value('C') == Some("-") => None,
             None => items.iter().position(|item| item.as_ref().is_some_and(|item| !item.off)),
         };
-        let mut state = state.clone();
-        state.current = target;
+        let state = state.at(target);
         let token = self.token_for(command, &state);
         let menu = Menu {
             frame: Frame { x, y, w, h, title, lines, look, border }, items, choice, selected, by_mouse, takes_mouse: by_mouse || command.has('M'), stays: command.has('O'), state, token,
@@ -190,7 +187,7 @@ impl Server {
         };
         let template = command.args.first().map_or_else(|| "select-pane -t \"%%%\"".to_owned(), Arg::text);
         let token = self.token_for(command, state);
-        self.show_numbers(id, template, State { current: self.target_of_client(id, state), ..state.clone() }, token, time as u64, command.has('N'));
+        self.show_numbers(id, template, state.at(self.target_of_client(id, state)), token, time as u64, command.has('N'));
         Ok(token.map_or(Flow::Next, Flow::Wait))
     }
 
@@ -203,8 +200,7 @@ impl Server {
             _ => (What::Tree, choose::TREE_FORMAT, "switch-client -Zt \"%%\""),
         };
         if what == What::Buffers && self.buffers.is_empty() { return Ok(()); }
-        let mut state = state.clone();
-        state.current = target;
+        let state = state.at(target);
         let template = match command.args.first() {
             Some(Arg::List(list)) => For::Template(list.clone(), None, state.clone()),
             Some(Arg::Text(text)) => For::Template(Rc::default(), Some(text.clone()), state.clone()),

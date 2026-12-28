@@ -67,6 +67,7 @@ impl Server {
             window.name = crate::text::clean(name.unwrap_or(&command));
             if name.is_some() { window.options.set("automatic-rename", Value::Number(0)); }
         }
+        if name.is_none() { self.after(Duration::from_millis(500), Timer::Rename(id)); }
         self.used_pane(pane);
         self.fit(id);
         self.tell_sizes();

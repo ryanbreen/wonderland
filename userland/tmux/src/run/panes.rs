@@ -43,7 +43,7 @@ impl Server {
         let id = self.split(beside, &start, session, &wish)?;
         if !command.has('d') {
             self.select_pane(id);
-            if let Some(index) = target.index { self.select_window(session, index); }
+            state.moved.set(Some(Target { pane: Some(id), ..target }));
         }
         if zooms { self.zoom(if command.has('d') { beside } else { id }); }
         self.redraw_window(window);
@@ -58,8 +58,8 @@ impl Server {
     }
 
     pub fn join_pane(&mut self, command: &Command, state: &State) -> Result<(), String> {
-        let to = self.target_pane(command.value('t'), state)?;
         let from = self.source(command, state)?;
+        let to = self.target_pane(command.value('t'), state)?;
         let (Some(beside), Some(id)) = (to.pane, from.pane) else { return Err("no current target".to_owned()) };
         if beside == id { return Err("source and target panes must be different".to_owned()); }
         let wish = self.split_of(command, state, &to)?;
@@ -82,7 +82,10 @@ impl Server {
         self.sizes_due = true;
         if !command.has('d') {
             self.select_pane(id);
-            if let (Some(session), Some(index)) = (to.session, to.window.and_then(|window| self.index_of(to.session.unwrap_or(0), window))) { self.select_window(session, index); }
+            if let (Some(session), Some(index)) = (to.session, to.window.and_then(|window| self.index_of(to.session.unwrap_or(0), window))) {
+                self.select_window(session, index);
+                state.moved.set(Some(self.target_of(session)));
+            }
         }
         Ok(())
     }
@@ -115,7 +118,10 @@ impl Server {
             let from_index = self.sessions.get(&from_session).and_then(|own| own.windows.iter().find(|(&at, link)| link.window == old && (from_session != session || at != index))).map(|(&at, _)| at);
             if let Some(from_index) = from_index { self.unlink(from_session, from_index); }
             if let Some(name) = name { self.keep_name(old, &name); }
-            if !command.has('d') { self.select_window(session, index); }
+            if !command.has('d') {
+                self.select_window(session, index);
+                state.moved.set(Some(self.target_of(session)));
+            }
             self.settle_session(from_session);
             return Ok(());
         }
@@ -125,7 +131,10 @@ impl Server {
         let window = self.window_with(id, size, &title);
         if let Some(name) = name { self.keep_name(window, &name); }
         let index = self.link(session, window, slot)?;
-        if !command.has('d') { self.select_window(session, index); }
+        if !command.has('d') {
+            self.select_window(session, index);
+            state.moved.set(Some(self.target_of(session)));
+        }
         self.sizes_due = true;
         self.print_place(command, state, Target { session: Some(session), index: Some(index), window: Some(window), pane: Some(id) }, PLACE);
         Ok(())
@@ -204,7 +213,7 @@ impl Server {
     }
 
     /// Make a pane the active one of its window, for a client or for all.
-    fn choose_pane(&mut self, state: &State, id: u32, keeps_zoom: bool) {
+    fn choose_pane(&mut self, state: &State, target: &Target, id: u32, keeps_zoom: bool) {
         let Some(window) = self.panes.get(&id).map(|pane| pane.window) else { return };
         if let Some(client) = self.clients.get_mut(&state.queue).filter(|client| client.own_pane && client.session.is_some()) {
             client.panes.insert(window, id);
@@ -215,12 +224,13 @@ impl Server {
         let zoomed = self.unzoom(window);
         self.select_pane(id);
         if zoomed && keeps_zoom { self.zoom(id); }
+        state.moved.set(Some(Target { pane: Some(id), ..*target }));
     }
 
     pub fn last_pane(&mut self, command: &Command, state: &State) -> Result<(), String> {
         let target = self.target_window(command.value('t'), state)?;
         let id = target.window.and_then(|id| self.windows.get(&id)).and_then(|window| window.last_pane()).ok_or("no last pane")?;
-        if command.has('e') || command.has('d') { self.set_input(id, command.has('d')); } else { self.choose_pane(state, id, command.has('Z')); }
+        if command.has('e') || command.has('d') { self.set_input(id, command.has('d')); } else { self.choose_pane(state, &target, id, command.has('Z')); }
         Ok(())
     }
 
@@ -249,7 +259,7 @@ impl Server {
         }
         let Some(id) = target.pane else { return Ok(()) };
         if command.has('e') || command.has('d') { self.set_input(id, command.has('d')); return Ok(()); }
-        self.choose_pane(state, id, command.has('Z'));
+        self.choose_pane(state, &target, id, command.has('Z'));
         Ok(())
     }
 

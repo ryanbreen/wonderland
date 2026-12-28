@@ -127,7 +127,9 @@ impl Server {
         let table = command.value('T');
         if let Some(table) = table.filter(|table| !self.tables.contains_key(*table)) { return Err(format!("table {table} doesn't exist")); }
         let notes = command.has('N');
-        let prefix = Server::key_option_at(self, state.current.into(), "prefix").map(|key| format!("{key} ")).unwrap_or_default();
+        let prefix = Server::key_option_at(self, state.current.into(), "prefix").map(|key| format!("{key} "));
+        let without = prefix.is_none();
+        let prefix = prefix.unwrap_or_default();
         let lead = |of: &str| match command.value('P') { Some(text) => text.to_owned(), 
             None if table.is_some() => String::new(),
             None if of == "prefix" => prefix.clone(),
@@ -136,6 +138,7 @@ impl Server {
         let mut found = Vec::new();
         let shown: Vec<&str> = match table {
             Some(table) => vec![table],
+            None if notes && without => vec!["root"],
             None if notes => vec!["prefix", "root"],
             None => self.tables.keys().map(String::as_str).collect(),
         };

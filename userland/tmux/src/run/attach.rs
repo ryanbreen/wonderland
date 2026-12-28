@@ -197,6 +197,7 @@ impl Server {
         if !detached {
             if let Some(flags) = command.value('f') { self.set_client_flags(id, flags); }
             self.give_session(id, session)?;
+            state.moved.set(Some(self.target_of(session)));
         }
         self.print_place(command, state, self.target_of(session), "#{session_name}:");
         Ok(())
@@ -253,7 +254,9 @@ impl Server {
                     name => self.target_of(self.target_session(name, state)?),
                 };
                 self.go_to(&target, command.has('Z'));
-                target.session.ok_or("no current session")?
+                let session = target.session.ok_or("no current session")?;
+                state.moved.set(Some(self.target_of(session)));
+                session
             };
         if !command.has('E') { self.update_session(id, session); }
         self.switch(id, session);

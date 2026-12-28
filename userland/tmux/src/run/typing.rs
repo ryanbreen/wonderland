@@ -80,7 +80,7 @@ impl Server {
     fn inject(&mut self, id: u32, key: Key, state: &State, target: Target) {
         let table = self.panes.get(&id).and_then(|pane| pane.mode()).and_then(|mode| mode.table(self, target.window));
         let Some(table) = table else { return self.pane_key(state.queue, id, key, None) };
-        if let Some(list) = self.binding(table, key).map(|binding| binding.list.clone()) { self.insert(&list, State { current: target, key: Some(key), mouse: None, ..state.clone() }); }
+        if let Some(list) = self.binding(table, key).map(|binding| binding.list.clone()) { self.insert(&list, State { key: Some(key), mouse: None, ..state.at(target) }); }
     }
 
     /// Give text to a pane as if it was typed.

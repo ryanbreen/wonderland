@@ -8,7 +8,7 @@ use crate::{
     mouse,
     wire::Kind,
 };
-use std::{collections::VecDeque, rc::Rc, time::{Duration, Instant}};
+use std::{cell::Cell, collections::VecDeque, rc::Rc, time::{Duration, Instant}};
 
 /// The queue that belongs to no client.
 pub const OWN: u32 = 0;
@@ -19,6 +19,10 @@ pub struct State {
     pub queue: u32,
     /// Where the commands are, without a target of their own.
     pub current: Target,
+    /// Whether that place is where the client is by now, and not the one where the commands began.
+    pub follows: bool,
+    /// The place that one of the commands went to, for those after it.
+    pub moved: Rc<Cell<Option<Target>>>,
     pub key: Option<Key>,
     pub mouse: Option<mouse::Event>,
     pub extra: Rc<Vec<(String, String)>>,
@@ -26,6 +30,11 @@ pub struct State {
     pub config: bool,
     /// They run for a hook, so no hook runs for them.
     pub hook: bool,
+}
+
+impl State {
+    /// The same for commands that have their own place.
+    pub fn at(&self, current: Target) -> Self { Self { current, follows: false, moved: Rc::default(), ..self.clone() } }
 }
 
 pub struct Item {
@@ -149,12 +158,9 @@ impl Server {
     fn run_item(&mut self, id: u32, item: Item) {
         let Item { command, state, group } = item;
         // The place where it runs may be gone.
-        let mut state = state;
-        if state.current.session.is_some_and(|session| !self.sessions.contains_key(&session)) || state.current.pane.is_some_and(|pane| !self.panes.contains_key(&pane)) {
-            let mut fresh = (*state).clone();
-            fresh.current = self.current_of(id);
-            state = Rc::new(fresh);
-        }
+        let known = state.moved.get().or(Some(state.current).filter(|_| !state.follows)).filter(|place| self.is_there(place));
+        let current = known.unwrap_or_else(|| self.current_of(id));
+        let state = if current == state.current { state } else { Rc::new(State { current, ..(*state).clone() }) };
         if !state.config { self.log_command(id, &command, state.key); }
         match self.run(&command, &state) {
             Ok(flow) => {
@@ -177,6 +183,12 @@ impl Server {
         }
     }
 
+    fn is_there(&self, place: &Target) -> bool {
+        let link = place.session.and_then(|id| self.sessions.get(&id)).and_then(|session| session.windows.get(&place.index?));
+        let pane = place.pane.and_then(|id| self.panes.get(&id));
+        link.is_some_and(|link| Some(link.window) == place.window) && pane.is_some_and(|pane| Some(pane.window) == place.window)
+    }
+
     fn log_command(&mut self, id: u32, command: &Command, key: Option<Key>) {
         let name = self.clients.get(&id).map(|client| client.name.clone()).filter(|name| !name.is_empty());
         let text = command.text();
@@ -185,7 +197,7 @@ impl Server {
 
     /// The place for the hook of a command.
     fn after_target(&self, command: &Command, state: &State) -> Target {
-        command.value('t').and_then(|name| self.target_pane(Some(name), state).ok()).unwrap_or(state.current)
+        command.value('t').and_then(|name| self.target_pane(Some(name), state).ok()).or(state.moved.get()).unwrap_or(state.current)
     }
 
     /// Run the commands of a hook next.
@@ -198,7 +210,7 @@ impl Server {
         if let Some(client) = self.clients.get(&state.queue) { extra.push(("hook_client".to_owned(), client.name.clone())); }
         for text in all.iter().rev() {
             match self.parse(text) {
-                Ok(list) => self.insert(&list, State { hook: true, current: *target, extra: Rc::new(extra.clone()), ..state.clone() }),
+                Ok(list) => self.insert(&list, State { hook: true, extra: Rc::new(extra.clone()), ..state.at(*target) }),
                 Err(message) => self.log(&message),
             }
         }
@@ -230,7 +242,12 @@ impl Server {
 
     /// What shows an event besides the hooks: the name of a window, and lists to choose from.
     fn follow(&mut self, name: &str, target: Target) {
-        if let (Some(window), "pane-mode-changed" | "window-pane-changed" | "window-resized") = (target.window, name) { self.check_name(window); }
+        match (target.window, name) {
+            (Some(window), "pane-mode-changed") => self.check_name(window),
+            // The command of a new pane may not have begun.
+            (Some(window), "window-pane-changed" | "window-resized") => self.after(Duration::from_millis(100), Timer::Rename(window)),
+            _ => {}
+        }
         if name.starts_with("client-") || name.starts_with("pane-") { return; }
         let choosing: Vec<u32> = self.panes.iter().filter(|(_, pane)| matches!(pane.mode(), Some(Mode::Choose(_)))).map(|(_, pane)| pane.window).collect();
         for window in choosing {

@@ -279,7 +279,7 @@ impl Server {
             return Some(());
         }
         let hold = self.config_hold();
-        let state = State { queue: id, current: self.current_of(id), ..State::default() };
+        let state = State { queue: id, follows: true, ..State::default() };
         match self.parse_words(&words) {
             Ok(list) => self.append(&list, state),
             Err(message) => {

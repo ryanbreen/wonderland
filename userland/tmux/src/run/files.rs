@@ -8,7 +8,7 @@ use crate::{
     text,
     wire::{Fields, Kind},
 };
-use std::{collections::VecDeque, fs, io::{self, Read, Write}, path::Path, rc::Rc};
+use std::{cell::Cell, collections::VecDeque, fs, io::{self, Read, Write}, path::Path, rc::Rc};
 
 /// What is done with a file that a client reads.
 pub enum Reads {
@@ -86,7 +86,7 @@ impl Server {
             let own = [home.as_ref().map(|home| format!("{home}/.tmux.conf")), settings.map(|folder| format!("{folder}/tmux/tmux.conf")), home.as_ref().map(|home| format!("{home}/.config/tmux/tmux.conf"))];
             files.extend(own.into_iter().flatten().find(|path| Path::new(path).exists()));
         }
-        let state = State { queue: OWN, config: true, ..State::default() };
+        let state = State { queue: OWN, config: true, follows: true, ..State::default() };
         for path in files {
             match read(&path) {
                 Ok(bytes) => match self.read_commands(&path, &bytes, false) {
@@ -142,7 +142,7 @@ impl Server {
             if found.is_empty() && !command.has('q') { self.tell_error(state, &format!("{word}: No such file or directory")); }
             paths.extend(found);
         }
-        let source = Source { paths, lists: Vec::new(), quiet: command.has('q'), only_reads: command.has('n'), tells: command.has('v'), state: State { current: if command.has('t') { target } else { state.current }, ..state.clone() } };
+        let source = Source { paths, lists: Vec::new(), quiet: command.has('q'), only_reads: command.has('n'), tells: command.has('v'), state: if command.has('t') { state.at(target) } else { State { moved: Rc::new(Cell::new(state.moved.get())), ..state.clone() } } };
         self.source_next(source)
     }
 
