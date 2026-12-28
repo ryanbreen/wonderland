@@ -51,6 +51,14 @@ fn records(
     clock: Clock,
     mut out: impl Write,
 ) -> io::Result<()> {
+    if o.file.is_none() && log.is_none() {
+        // A read can start in the middle of a record. Request one preceding byte
+        // so a full buffer also reveals the first complete record boundary. Where
+        // a line can lack a time, the one that it goes by can be anywhere before it.
+        let size = o.size.filter(|_| !o.timeless);
+        let bytes = klog::snapshot(o.clear, size.map(|n| n + 1))?;
+        return buffer(o, &bytes, clock, out);
+    }
     let mut output = Output::new(o, clock, &mut out);
     if let Some(path) = o.file {
         let data = fs::read(path)?;
@@ -79,23 +87,51 @@ fn records(
                 Err(e) => return Err(e),
             }
         }
-    } else {
-        // A read can start in the middle of a record. Request one preceding byte
-        // so a full buffer also reveals the first complete record boundary.
-        let bytes = klog::snapshot(o.clear, o.size.map(|n| n + 1))?;
-        let data = if o.size.is_some_and(|n| bytes.len() > n) {
-            record::split_first(&bytes).1
-        } else {
-            &bytes
-        };
-        if o.raw && !o.json {
-            return output::raw(&mut out, data, o.noescape);
-        }
-        for r in record::classic(data) {
-            output.record(r)?;
-        }
     }
     output.finish()
+}
+
+/// Show the end of the kernel's buffer that the options ask for.
+fn buffer(o: &Options, bytes: &[u8], clock: Clock, mut out: impl Write) -> io::Result<()> {
+    let size = o.size.unwrap_or(bytes.len());
+    let (before, data) = record::last_bytes(bytes, size);
+    if o.raw && !o.json {
+        return output::raw(&mut out, data, o.noescape);
+    }
+    let mut output = Output::new(o, clock, out);
+    output.before = record::classic(before).filter(|r| r.timed).last().map(|r| r.us);
+    for r in record::classic(data) {
+        output.record(r)?;
+    }
+    output.finish()
+}
+
+#[test]
+fn a_line_goes_by_a_time_before_the_bytes_shown() -> io::Result<()> {
+    // The log of FreeBSD's kernel: the last message has 201 lines, and the first alone has the time.
+    let first = "<6>[5.000000] old\n<6>[90.000000] report\n";
+    let rest: String = (0..200).map(|n| format!("<6>line {n} of the report\n")).collect();
+    let log = [first, &rest].concat();
+    let shown = |option: &str| -> io::Result<String> {
+        let args = ["-s4096", option].map(OsString::from);
+        let mut o = Options::parse(&args, false).map_err(|_| io::ErrorKind::InvalidInput)?.unwrap();
+        o.timeless = true;
+        let limit = Some(60_000_000);
+        let clock = Clock {
+            zone: bu_time::Zone::utc(),
+            boot: 0,
+            since: limit.filter(|_| o.since.is_some()),
+            until: limit.filter(|_| o.until.is_some()),
+        };
+        let mut out = Vec::new();
+        buffer(&o, log.as_bytes(), clock, &mut out)?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    };
+    let all = shown("-x")?.replace("kern  :info  : ", "");
+    assert!(all.starts_with("line ") && all.ends_with("line 199 of the report\n") && all.len() < 4096);
+    assert_eq!(shown("--since=@60")?, all);
+    assert_eq!(shown("--until=@60")?, "");
+    Ok(())
 }
 
 fn parse_device(data: &[u8]) -> io::Result<record::Record<'_>> {

@@ -340,7 +340,7 @@ impl Live {
     fn read() -> io::Result<Self> {
         #[cfg(any(target_os = "freebsd", target_os = "macos"))]
         return Ok(Self {
-            written: bu_sys::utmpx::sessions()
+            written: bu_sys::utmpx::sessions()?
                 .into_iter()
                 .map(|s| Record {
                     kind: s.kind,
@@ -582,11 +582,23 @@ mod tests {
         let none = NativeLogins::open(&root).map(|logins| logins.of(1, b"ann"));
         fs::write(&file, b"no record")?;
         let broken = NativeLogins::open(&root).map(|_| ());
-        fs::set_permissions(&file, fs::Permissions::from_mode(0))?;
+        // This device opens for everyone, and then every read(2) of it fails (devstat(3)).
+        fs::remove_file(&file)?;
+        std::os::unix::fs::symlink("/dev/devstat", &file)?;
+        let unread = NativeLogins::open(&root).map(|_| ());
+        fs::remove_file(&file)?;
+        fs::write(&file, b"")?;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000))?;
         let closed = NativeLogins::open(&root).map(|_| ());
         fs::remove_dir_all(&root)?;
         assert_eq!(none?, LastLogin::default());
-        assert!(broken.is_err() && closed.is_err());
+        assert!(broken.is_err() && unread.is_err() && closed.is_err());
+        // The other databases are read in the same way.
+        let log = root.join("utx.log");
+        fs::create_dir_all(&log)?;
+        let folder = super::log(&log, &mut Terminals::new()).map(|_| ());
+        fs::remove_dir_all(&root)?;
+        assert_eq!(folder.map_err(|e| e.kind()), Err(io::ErrorKind::IsADirectory));
         Ok(())
     }
 

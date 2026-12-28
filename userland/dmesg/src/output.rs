@@ -192,6 +192,8 @@ pub struct Output<'a, W> {
     opts: &'a Options<'a>,
     clock: Clock,
     previous: Option<u64>,
+    /// The last time that the log has before the first record.
+    pub before: Option<u64>,
     started: bool,
     out: W,
 }
@@ -202,6 +204,7 @@ impl<'a, W: Write> Output<'a, W> {
             opts,
             clock,
             previous: None,
+            before: None,
             started: false,
             out,
         }
@@ -212,7 +215,7 @@ impl<'a, W: Write> Output<'a, W> {
         // A line without a time counts as written with the one before it.
         let bare = o.timeless && !r.timed;
         if bare {
-            r.us = self.previous.unwrap_or(0);
+            r.us = self.previous.or(self.before).unwrap_or(0);
         }
         let prev = if bare { self.previous } else { self.previous.replace(r.us) };
         let wall = self.clock.boot + i128::from(r.us);

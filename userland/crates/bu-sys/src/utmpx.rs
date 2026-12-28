@@ -28,6 +28,7 @@ struct Entry {
 }
 
 extern "C" {
+    #[cfg(target_os = "macos")]
     fn setutxent();
     fn getutxent() -> *const Entry;
     fn endutxent();
@@ -84,7 +85,8 @@ fn kind(row: &Entry) -> Option<i16> {
     Some(row.kind)
 }
 
-/// Read the database that this opens.
+/// Read the database that this opens. getutxent(3) of FreeBSD returns null at the end and for
+/// an error. In a probe on 15.2, errno stayed 0 at the end alone.
 fn read(open: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<Vec<Session>> {
     static LOCK: Mutex<()> = Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -93,8 +95,10 @@ fn read(open: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<Vec<Sessi
     open()?;
     // SAFETY: Nothing else here uses the process-wide cursor. Hold the lock through
     // endutxent and copy each field before advancing it.
-    unsafe {
-        while let Some(row) = getutxent().as_ref() {
+    let end = unsafe {
+        loop {
+            crate::errno::clear();
+            let Some(row) = getutxent().as_ref() else { break std::io::Error::last_os_error() };
             let Some(kind) = kind(row) else { continue };
             result.push(Session {
                 kind,
@@ -106,27 +110,43 @@ fn read(open: impl FnOnce() -> std::io::Result<()>) -> std::io::Result<Vec<Sessi
                 host: field(&row.host),
             });
         }
-        endutxent();
+    };
+    // SAFETY: the call takes nothing, and the lock is held.
+    unsafe { endutxent() };
+    if cfg!(target_os = "freebsd") && end.raw_os_error() != Some(0) {
+        return Err(end);
     }
     Ok(result)
 }
 
-pub fn sessions() -> Vec<Session> {
-    let open = || {
+/// The records of the running system.
+#[cfg(target_os = "macos")]
+pub fn sessions() -> std::io::Result<Vec<Session>> {
+    read(|| {
         // SAFETY: the call takes nothing, and `read` holds the lock on its cursor.
         unsafe { setutxent() };
         Ok(())
-    };
-    let mut rows = read(open).unwrap_or_default();
-    // The active database of FreeBSD keeps the end of a session until another one begins.
-    rows.retain(|row| cfg!(target_os = "macos") || row.kind != 8);
-    rows
+    })
 }
 
-/// The databases of getutxent(3) that setutxdb(3) opens beside the active one.
+/// The records of the running system. A system without the file has none.
+#[cfg(target_os = "freebsd")]
+pub fn sessions() -> std::io::Result<Vec<Session>> {
+    let mut rows = match database(Database::Active, None) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        found => found?,
+    };
+    // The database keeps the end of a session until another one begins.
+    rows.retain(|row| row.kind != 8);
+    Ok(rows)
+}
+
+/// The databases of getutxent(3) that setutxdb(3) opens.
 #[cfg(target_os = "freebsd")]
 #[derive(Clone, Copy)]
 pub enum Database {
+    /// Who is logged in.
+    Active = 0,
     /// The last login of each user.
     LastLogin = 1,
     /// Every event, the oldest first.

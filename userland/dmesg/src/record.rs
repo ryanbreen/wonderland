@@ -65,6 +65,15 @@ pub fn split_first(data: &[u8]) -> (&[u8], &[u8]) {
     data.split_at(end)
 }
 
+/// The last bytes of a log, from the first record that begins in them, and all that is
+/// before those. The byte in front of them shows whether a record begins with the first.
+pub fn last_bytes(log: &[u8], size: usize) -> (&[u8], &[u8]) {
+    match log.len().checked_sub(size + 1) {
+        Some(start) => log.split_at(start + split_first(&log[start..]).0.len()),
+        None => (&[], log),
+    }
+}
+
 pub fn classic(mut data: &[u8]) -> impl Iterator<Item = Record<'_>> {
     std::iter::from_fn(move || {
         if data.is_empty() {
@@ -134,6 +143,8 @@ pub fn device(data: &[u8]) -> Option<Record<'_>> {
 #[test]
 fn short_snapshot_skips_only_the_incomplete_record() {
     for tail in [b"end\ncontinued\n<3>msg\n".as_slice(), b"\n<3>msg\n"] {
-        assert_eq!(split_first(tail).1, b"<3>msg\n");
+        assert_eq!(last_bytes(tail, tail.len() - 1).1, b"<3>msg\n");
     }
+    let whole = b"<3>msg\n";
+    assert_eq!(last_bytes(whole, whole.len()), (&b""[..], &whole[..]));
 }
