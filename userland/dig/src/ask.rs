@@ -148,6 +148,8 @@ pub enum Outcome {
     Reply(Box<Reply>),
     /// A reply came, and everything about it is on the screen.
     Told,
+    /// A part of a zone came, and the rest did not. That is on the screen too.
+    Torn,
     /// No server answered.
     Silent,
 }
@@ -287,10 +289,26 @@ impl Session {
         text: &str,
         servers: &[Server],
     ) -> Result<Outcome, Stop> {
+        let mut torn = false;
+        Ok(match self.attempt(lookup, name, text, servers, &mut torn)? {
+            // However the last try ended, the part of an earlier one is no zone.
+            Outcome::Told if torn => Outcome::Torn,
+            outcome => outcome,
+        })
+    }
+    /// `ask`. `torn` says whether a part of a zone was shown, by a try that broke off.
+    fn attempt(
+        &self,
+        lookup: &Lookup,
+        name: &[u8],
+        text: &str,
+        servers: &[Server],
+        torn: &mut bool,
+    ) -> Result<Outcome, Stop> {
         let mut l = lookup.clone();
         let mut cookie = None;
         let last = servers.len().saturating_sub(1);
-        let (mut tries, mut torn) = (l.tries, false);
+        let mut tries = l.tries;
         let none = || {
             if !lookup.quiet {
                 self.refuse("no servers could be reached");
@@ -436,9 +454,9 @@ impl Session {
                 // Over UDP, one message has the changes, or the SOA record that
                 // tells the client to ask over TCP (RFC 1995 section 2).
                 if let Some(s) = stream.filter(|_| l.transfer()) {
-                    match self.transfer(&l, reply, s, check, torn) {
+                    match self.transfer(&l, reply, s, check, *torn) {
                         Some(outcome) => return Ok(outcome),
-                        None => torn = true,
+                        None => *torn = true,
                     }
                     continue;
                 }
@@ -503,7 +521,7 @@ impl Session {
             }
             if !fine {
                 say("; Transfer failed.\n");
-                return Some(Outcome::Told);
+                return Some(if count > 1 { Outcome::Torn } else { Outcome::Told });
             }
             if whole {
                 reply.elapsed = start.elapsed();
@@ -525,7 +543,7 @@ impl Session {
             reply.size = bytes.len();
             if let Some(fault) = reply.message.broken {
                 self.unread(&bytes, fault.why);
-                return Some(Outcome::Told);
+                return Some(Outcome::Torn);
             }
             if let Err(why) = check
                 .as_mut()

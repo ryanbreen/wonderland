@@ -593,7 +593,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let worker = std::thread::spawn(move || {
-            for (at, stream) in listener.incoming().take(4).enumerate() {
+            for (at, stream) in listener.incoming().take(8).enumerate() {
                 let mut stream = talk::Stream(stream.unwrap());
                 let mut reply = stream.message().unwrap();
                 // The question, and one SOA record of the zone.
@@ -601,10 +601,22 @@ mod tests {
                 (reply[2], reply[7], reply[11]) = (0x84, 1, 0);
                 reply.extend([0xc0, 12, 0, 6, 0, 1, 0, 0, 0, 60, 0, 22, 0, 0]);
                 reply.extend([0; 20]);
+                if at == 5 {
+                    // The second try is refused.
+                    (reply[3], reply[7]) = (5, 0);
+                    reply.truncate(12 + 5 + 4);
+                }
                 stream.send(&reply).unwrap();
-                if at == 3 {
+                match at {
                     // The last record of a zone is the first one again.
-                    stream.send(&reply).unwrap();
+                    3 => stream.send(&reply).unwrap(),
+                    // An answer that breaks off with an error, and one that makes no sense.
+                    6 => {
+                        reply[3] = 5;
+                        stream.send(&reply).unwrap();
+                    }
+                    7 => stream.send(&reply[..20]).unwrap(),
+                    _ => {}
                 }
             }
         });
@@ -615,6 +627,9 @@ mod tests {
         let ask = || session.ask(&lookup, b"\x03one\0", "one", &[name.clone()]);
         assert!(matches!(ask(), Ok(Outcome::Silent)));
         assert!(matches!(ask(), Ok(Outcome::Reply(reply)) if reply.torn));
+        for _ in 0..3 {
+            assert!(matches!(ask(), Ok(Outcome::Torn)));
+        }
         worker.join().unwrap();
     }
     /// As in the original, whose replies to class ANY have the class of the zone.
