@@ -202,6 +202,14 @@ def test_login():
     put("/home/ua/.hushlogin", "")
     t = Terminal("/bin/login", "ua").password().send(b"exit\n")
     assert b"Last login" not in t.end(0)
+    # Debian has no rules for a login from another host, so it gets no message and no locale.
+    Path("/home/ua/.hushlogin").unlink()
+    put("/etc/default/locale", "LANG=C.UTF-8\n")
+    for host, told in (((), True), (("-h", "far.test"), False)):
+        t = Terminal("/bin/login", *host, "ua").password().expect(b"$ ").send(b"echo L=$LANG.\nexit\n")
+        seen = t.end(0)
+        assert (b"message of the day" in seen, b"L=C.UTF-8." in seen) == (told, told), (host, seen)
+    Path("/etc/default/locale").unlink()
 
 
 def test_login_refusals():
@@ -272,6 +280,16 @@ def test_aged_password():
     shadow("ua", 6, "1")
     seen = Terminal("/bin/login", "ua").password(NEW).end(1)
     assert b"New password" not in seen and CLOSED in seen, seen
+
+
+def test_a_warning_goes_to_standard_output():
+    """What su says of the days that are left, where Debian's says it."""
+    today = int(time.time()) // 86400
+    shadow("ua", 2, str(today - 5))
+    shadow("ua", 4, "10")
+    done = subprocess.run(["/bin/su", "ua", "-c", "echo ran"], capture_output=True)
+    want = b"Warning: your password will expire in 5 days.\nran\n"
+    assert (done.returncode, done.stdout, done.stderr) == (0, want, b""), done
 
 
 def test_signals_restore_the_echo():

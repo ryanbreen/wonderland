@@ -415,6 +415,13 @@ pub fn system_variables(user: &str) -> Vec<(String, String)> {
     let read = |path| variables(&fs::read_to_string(path).unwrap_or_default());
     let mut found = read("/etc/environment");
     found.extend(read("/etc/default/locale"));
+    with_own(found, user)
+}
+/// The same where the files do not count.
+pub fn own_variables(user: &str) -> Vec<(String, String)> {
+    with_own(BTreeMap::new(), user)
+}
+fn with_own(mut found: BTreeMap<String, String>, user: &str) -> Vec<(String, String)> {
     found.insert("MAIL".into(), format!("/var/mail/{user}"));
     if cfg!(target_os = "breenix") && !Path::new("/etc/localtime").exists() {
         let zone = fs::read_to_string("/etc/desktop-zone").unwrap_or_default();

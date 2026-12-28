@@ -92,6 +92,7 @@ pub fn main(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
         preserve: has(&parsed, "preserve"),
         shell: value(&parsed, "shell"),
         plain: has(&parsed, "no-host"),
+        apart: value(&parsed, "").is_some() && !root().join("etc/pam.d/remote").exists(),
     };
     let name = parsed.operands.first().map(|name| name.as_bytes().to_vec());
     match login.run(name, has(&parsed, "force")) {
@@ -121,6 +122,9 @@ struct Login<'a> {
     preserve: bool,
     shell: Option<&'a OsStr>,
     plain: bool,
+    /// The user comes from another host, and no file says that such a login gets the locale,
+    /// the environment, and the message of the day of one here.
+    apart: bool,
 }
 
 /// The answer to an attempt that starts no session.
@@ -357,7 +361,12 @@ impl Login<'_> {
         if let Some(home) = std::env::var_os("HOME").filter(|_| self.preserve) {
             env.insert("HOME".into(), home);
         }
-        launch::add_system_variables(&mut env, account);
+        if self.apart {
+            let own = session::own_variables(&account.name).into_iter();
+            env.extend(own.map(|(name, value)| (name.into(), value.into())));
+        } else {
+            launch::add_system_variables(&mut env, account);
+        }
         let before = bu_sys::replace_umask(0o077);
         bu_sys::replace_umask(before);
         let file = self
@@ -427,6 +436,7 @@ impl Login<'_> {
             .config
             .value("MOTD_FILE")
             .unwrap_or(b"/usr/share/misc/motd:/run/motd:/etc/motd");
+        let list = if self.apart { b"" } else { list };
         for path in list.split(|&b| b == b':').filter(|path| !path.is_empty()) {
             let path = root().join(OsStr::from_bytes(path));
             out.extend(files(&path, ".motd"));

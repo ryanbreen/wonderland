@@ -38,7 +38,7 @@ TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
   Do not ask for a password. An expired or inactive account is refused all the same, and so is each one but root's while `/etc/nologin` exists.
 
 - **`-h HOST`**\
-  Record HOST as where the user comes from.
+  Record HOST as where the user comes from. As with Debian's login, such a session gets nothing of `/etc/environment`, `/etc/default/locale`, and the message of the day, unless there is a file `/etc/pam.d/remote`. Of that file only its presence counts here.
 
 - **`-H`**\
   Leave the host name out of the login prompt.
