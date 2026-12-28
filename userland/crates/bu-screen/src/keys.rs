@@ -205,11 +205,22 @@ pub struct Decoder {
     /// Whether the start of a paste was taken, and not yet its end.
     pasting: bool,
     whole: bool,
+    /// Whether Escape, O, and a letter of no key are one sequence too.
+    keypad: bool,
 }
 impl Decoder {
     /// A decoder that gives a key that it does not know as `Key::Unknown`, and not as Escape
     /// and text. It is for programs where each character is a command or goes into a file.
     pub fn whole() -> Self {
+        Self {
+            whole: true,
+            keypad: true,
+            ..Self::default()
+        }
+    }
+    /// The same for CSI sequences alone, for an editor where Escape, O, and a text can come so
+    /// fast that they look like a key.
+    pub fn whole_csi() -> Self {
         Self {
             whole: true,
             ..Self::default()
@@ -272,7 +283,7 @@ impl Decoder {
             return self.paste();
         }
         let first = *self.pending.first()?;
-        let unknown = if self.whole {
+        let unknown = if self.whole && (self.keypad || !self.pending.starts_with(b"\x1bO")) {
             sequence(&self.pending)
         } else {
             Sequence::No

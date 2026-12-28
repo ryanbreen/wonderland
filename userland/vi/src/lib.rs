@@ -638,6 +638,8 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             input = console.input(parts, patience - pause, vi.key_patience())?;
         }
         match input {
+            // A report of the mouse or the focus, or a key without a meaning.
+            Input::Key(Key::Unknown(_)) => continue,
             // A mapping that could have been longer runs without another key.
             input @ (Input::Key(_) | Input::Timeout) => {
                 let key = match input {
@@ -704,6 +706,9 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     }
                     vi.look_around(&mut out);
                 }
+                if std::mem::take(&mut vi.editor.stopping) {
+                    stop(vi, console)?;
+                }
                 let mut own = console.parts()?;
                 let parts = &mut *own;
                 if worked && parts.screen.is_some() {
@@ -766,7 +771,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 // POSIX ex Asynchronous Events. Finish text input like Escape,
                 // otherwise alert and abandon the partially entered command.
                 parts.tty.raw()?;
-                parts.decoder = Decoder::default();
+                parts.decoder = Decoder::whole_csi();
                 if let Some(active) = &mut parts.screen {
                     active.invalidate();
                     // What it interrupted has said so.

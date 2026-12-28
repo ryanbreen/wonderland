@@ -11,6 +11,7 @@ use crate::pager::Pager;
 use crate::places::Where;
 use crate::prompt::Prompt;
 use crate::rows::Measured;
+use crate::typing::meaning;
 use crate::windows::{Aim, Windows};
 use bu_bytes::ByteSlice;
 use bu_lines::{Editor, CANNOT_OPEN, UNWRITABLE};
@@ -43,6 +44,8 @@ const OVER: u8 = b'r' | 0x80;
 /// g' and g`, as a prefix.
 const G_LINE: u8 = b'\'' | 0x80;
 const G_PLACE: u8 = b'`' | 0x80;
+/// Before a G: Ctrl-End, which goes to the end of the line too.
+pub(crate) const LAST: u8 = 1;
 /// Ctrl-\, whose Ctrl-N and Ctrl-G end every mode.
 pub(crate) const LEAVE: u8 = 28;
 /// The most that a command which goes to a line or a column in one step takes.
@@ -51,7 +54,7 @@ const FARTHEST: usize = 999_999_999;
 pub(crate) const EXPRESSION: u8 = b'=';
 /// A key that has no meaning here.
 pub(crate) const NOT_HERE: &str = "Not a command here";
-const NO_COMMAND: &str = "No such command";
+pub(crate) const NO_COMMAND: &str = "No such command";
 const TOO_LARGE: &str = "Count too large";
 /// What asks for the text of :append and its relatives.
 pub(crate) const TEXT: u8 = b'.';
@@ -610,6 +613,11 @@ impl Visual {
         self.prefix.is_none() && self.count == 0 && self.partial.is_empty() && !self.naming
     }
 
+    /// Whether an operator waits for its motion, or a key for the one after it.
+    pub(crate) fn is_mid_command(&self) -> bool {
+        self.op.is_some() || self.prefix.is_some()
+    }
+
     /// Whether an operator waits for its motion.
     pub(crate) fn is_operating(&self) -> bool {
         self.op.is_some()
@@ -668,11 +676,16 @@ impl Visual {
     }
 
     fn dispatch(&mut self, key: Key, character: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        let key = meaning(key);
         if self.line_window_key(&key, out)? {
             return Ok(());
         }
         if self.inserting && self.asking.is_none() {
-            return self.input_key(key, character);
+            // Shift-Tab is a Tab here.
+            return match key {
+                Key::Modified(base, 1) if *base == Key::Byte(b'\t') => self.input_key(*base, b"\t"),
+                key => self.input_key(key, character),
+            };
         }
         if self.asking.is_some() {
             return self.answer(key, character, out);
@@ -707,6 +720,7 @@ impl Visual {
             Key::Home => b'0',
             Key::End => b'$',
             Key::Delete => b'x',
+            Key::Insert if self.anchor.is_some() && self.prefix.is_none() => return Ok(()),
             Key::Insert => b'i',
             Key::PageUp => control(b'B'),
             Key::PageDown => control(b'F'),
@@ -717,10 +731,22 @@ impl Visual {
             Key::Modified(key, 4) if *key == Key::PageUp && self.prefix.is_none() => {
                 return self.command((b'g', b'T'), out);
             }
-            Key::Function(_) | Key::Modified(..) | Key::Unknown(_) if self.prefix.is_none() => {
-                return Ok(())
+            Key::Modified(key, bits) if self.prefix.is_none() => {
+                let word = if bits == 4 {
+                    [b'B', b'W']
+                } else {
+                    [b'b', b'w']
+                };
+                return match *key {
+                    Key::Left => self.command((0, word[0]), out),
+                    Key::Right => self.command((0, word[1]), out),
+                    Key::Home => self.command((b'g', b'g'), out),
+                    Key::End => self.command((LAST, b'G'), out),
+                    _ => Ok(()),
+                };
             }
-            Key::Function(_) | Key::Modified(..) | Key::Unknown(_) => return Err(NO_CHARACTER),
+            Key::Function(_) | Key::Unknown(_) if self.prefix.is_none() => return Ok(()),
+            Key::Function(_) | Key::Modified(..) | Key::Unknown(_) => return Err(NO_COMMAND),
             Key::Paste(data) => return self.paste(&data),
             Key::Escape => unreachable!(),
         };

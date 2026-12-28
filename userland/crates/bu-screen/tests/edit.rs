@@ -107,7 +107,10 @@ fn an_unknown_key_is_no_text() {
         assert_eq!(keys.take(false), Some(x.clone()));
     }
     assert_eq!(all(b"\x1b[25"), [unknown("\x1b[25")]);
-    assert_eq!(all(b"\x1b[25\rx"), [unknown("\x1b[25"), Key::Enter, x.clone()]);
+    assert_eq!(
+        all(b"\x1b[25\rx"),
+        [unknown("\x1b[25"), Key::Enter, x.clone()]
+    );
     assert_eq!(
         all(b"\x1b[1;5Cx"),
         [Key::Modified(Box::new(Key::Right), 4), x.clone()]

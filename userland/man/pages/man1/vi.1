@@ -102,7 +102,9 @@ Show a summary, or the version.
 .SH MOVING
 .TP
 .B h, j, k, l
-Left, down, up, and right. The arrow keys, Home, End, Page Up, and Page Down work too.
+Left, down, up, and right. The arrow keys, Home, End, Page Up, and Page Down work too. Ctrl or Shift with the left
+and right arrow goes a word back and on, also while text is inserted, Shift with up and down a page, and Ctrl-Home and Ctrl-End to the start and
+the end of the text. Other keys that a terminal sends, and its reports of the mouse, do nothing.
 .TP
 .B 0, ^, $, g_, |
 The start of the line, its first character that is not blank, its end, its last character
@@ -285,7 +287,7 @@ or above. Ctrl-V inserts the next key as it is, or a character by its number, as
 Ctrl-O runs one command. \fBCtrl-G u\fR starts another step of undo, \fBCtrl-G j\fR and \fBCtrl-G k\fR go on in the line below or
 above, in the column where the text started, and after \fBCtrl-G U\fR an arrow to the left or right does not end the
 change, which \fB.\fR then repeats as a whole. Text that the terminal pastes goes in as it is, without
-indentation or mappings.
+indentation or mappings, and takes the place of a selection.
 .SS Files, declarations, and tags
 .TP
 .B gf, gF, ]f, [f, Ctrl-W f, Ctrl-W F, Ctrl-W gf, Ctrl-W gF
@@ -419,7 +421,9 @@ Save, also over a read-only file, to another file, at the end of one that exists
 a new name, save if something changed, and save and leave. A command's input is not a saved file. Without ! a text
 replaces a file only if all of it was read from that file or saved there. So only :w! writes it after :f with a name
 that exists, and after :w >> or a part of the text went there. Where another program has changed the file, each of these
-asks first, also with !: y writes over what it did, and n saves nothing.
+asks first, also with !: y writes over what it did, and n saves nothing. A file that you may not write takes :w!. If it is yours, it keeps
+its mode. If it is another user's, a file of your own takes its place where you may write in its folder, except for a file with
+several names and a symbolic link.
 .TP
 .B :q, :q!, :qa, ZQ
 Leave, and leave without saving.
@@ -554,7 +558,7 @@ Run a command, or pass lines through one.
 Map keys in command mode or insert mode, and define abbreviations. :nmap, :vmap, :omap, :imap, and :cmap
 do so for one mode, :noremap and its relatives map to keys as they are without mappings, and :mapc
 forgets all. \fB<buffer>\fR in front of the keys makes a mapping for this file only, which goes before one for all files, \fB<unique>\fR
-refuses one that is there already, and \fB<silent>\fR shows nothing of its command line. Special keys have names such as \fB<CR>\fR, \fB<Esc>\fR, \fB<Space>\fR, \fB<C-W>\fR, \fB<F2>\fR, and \fB<Leader>\fR,
+refuses one that is there already, and \fB<silent>\fR shows nothing of its command line. Special keys have names such as \fB<CR>\fR, \fB<Esc>\fR, \fB<Space>\fR, \fB<C-W>\fR, \fB<C-Left>\fR, \fB<F2>\fR, and \fB<Leader>\fR,
 which \fB:let mapleader\fR sets.
 .TP
 .B :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
@@ -868,7 +872,8 @@ These commands of Vim are missing too, and a line fails at one: :sandbox, :arglo
 Of the options of Debian's vi, \-C, \-d, \-i with a file, \-l, \-T, \-V, \-y, \-\-log, and \-\-startuptime are refused. What it
 refuses itself, such as \-q, \-x, \-g, and \-\-remote, is refused too.
 .IP \(bu 2
-Debian's vi is a small Vim, and what that refuses is not here either: folds, the lists of errors of :make, :grep, and
+Debian's vi is a small Vim, which refuses the script language, plug-ins, and syntax colors itself. What else it
+refuses is not here either: folds, the lists of errors of :make, :grep, and
 :vimgrep, which :cdo and :ldo use, :diffthis and all others that compare texts, :mksession and :mkview, :goto, :terminal, spelling, signs, and help
 with the names of tags. Debian has them in a larger package, vim.
 .IP \(bu 2

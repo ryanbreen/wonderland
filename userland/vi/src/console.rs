@@ -113,7 +113,7 @@ impl Console {
         let own = match parts.take() {
             Some(own) => own,
             None => {
-                let mut decoder = Decoder::default();
+                let mut decoder = Decoder::whole_csi();
                 decoder.push(&self.keys.take());
                 let tty = Terminal::open_in(InputMode::Editor)?;
                 Parts {
