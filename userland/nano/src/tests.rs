@@ -680,3 +680,105 @@ fn save_keeps_hard_links_together() {
     assert_eq!(fs::read(&other).unwrap(), b"new old\n");
     assert_eq!(s.copies(), 0);
 }
+
+fn typed(rc: &[&str], text: &str) -> Editor {
+    let mut o = Config {
+        tab: 8,
+        fill: -8,
+        ..Config::default()
+    };
+    for line in rc {
+        let (command, rest) = line.split_once(' ').unwrap();
+        o.keys.change(command == "bind", rest.as_bytes()).unwrap();
+    }
+    let b = Buffer {
+        data: text.into(),
+        ..Buffer::default()
+    };
+    Editor::new(o, vec![b])
+}
+fn lines(e: &Editor, cols: usize) -> String {
+    let rows = menus::help_rows(e.menu(), &e.o, cols);
+    let text = rows.map(|r| {
+        String::from_utf8(r.render())
+            .unwrap()
+            .replace("\x1b[7m", "")
+    });
+    text.join("/").replace("\x1b[m", "")
+}
+/// Every key of the help lines is the first one of a function of its menu, with and without -/, so
+/// that the lines follow a nanorc file.
+#[test]
+fn the_help_lines_name_keys_of_functions() {
+    use menus::Menu::*;
+    let mut o = Config::default();
+    for modern in [false, true] {
+        o.modern = modern;
+        for menu in [
+            Main { several: false },
+            Search,
+            SearchToReplace,
+            ReplaceWith,
+            Write,
+            Insert,
+            Execute,
+            GoTo,
+            Viewer,
+            Browser,
+            GoToDirectory,
+            FindFile,
+        ] {
+            for (key, label) in menus::hints(menu, &o) {
+                let mut keys = keymap::Keymap::default();
+                assert_eq!(keys.now(menu.bit(), key, modern).as_deref(), Some(key));
+                // The arrows and their like cannot be bound.
+                if keys.change(false, format!("{key} all").as_bytes()).is_ok() {
+                    let now = keys.now(menu.bit(), key, modern);
+                    assert_ne!(now.as_deref(), Some(key), "{label}, {menu:?}, {modern}");
+                }
+            }
+        }
+    }
+}
+#[test]
+fn a_bound_key_does_the_function_of_its_menu() {
+    let mut e = typed(
+        &[
+            "bind ^A cut main",
+            "bind F5 \"{end}!{{}\" main",
+            "bind M-Q casesens search",
+            "unbind ^K main",
+        ],
+        "one\ntwo\n",
+    );
+    e.key(Key::Function(5));
+    assert_eq!(e.bufs[0].data, b"one!{\ntwo\n");
+    e.key(Key::Byte(1));
+    e.key(Key::Byte(11));
+    assert_eq!(e.bufs[0].data, b"two\n");
+    assert_eq!(e.status.as_ref().unwrap().text, b"Unbound key: ^K");
+    assert!(lines(&e, 80).contains("^A Cut"));
+    e.key(Key::Byte(23));
+    e.key(Key::Escape);
+    e.key(Key::Byte(b'q'));
+    assert!(e.case);
+    assert!(lines(&e, 80).contains("M-Q Case Sens"));
+}
+#[test]
+fn no_file_takes_away_the_last_way_out() {
+    let mut keys = keymap::Keymap::default();
+    for line in ["^X all", "^C search"] {
+        keys.change(false, line.as_bytes()).unwrap();
+    }
+    assert_eq!(keys.locked_in(false), None);
+    keys.change(false, b"F2 main").unwrap();
+    assert!(keys.locked_in(false).unwrap().contains("'Exit'"));
+    keys.change(true, b"^Q exit main").unwrap();
+    assert_eq!(keys.locked_in(false), None);
+    keys.change(true, b"^C exit all").unwrap();
+    assert!(keys.locked_in(false).unwrap().contains("'Cancel'"));
+    // A text that names itself ends.
+    let mut e = typed(&["bind ^A \"x\x01\" main"], "");
+    e.key(Key::Byte(1));
+    assert!(e.bufs[0].data.starts_with(b"xx"));
+}

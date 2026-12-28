@@ -73,16 +73,21 @@ fn title(e: &Editor, cols: usize) -> Row {
     let mut row = Row::default();
     row.paint(0..cols, o.bar_style());
     let bar = o.bar_style();
-    if let Some(b) = &e.browser {
+    if let Some(b) = e.browser.as_ref().filter(|_| e.viewer.is_none()) {
         let name = view::tail(b.dir.as_os_str().as_bytes(), cols.saturating_sub(7));
         let end = if name.ends_with(b"/") { &b""[..] } else { b"/" };
         let text = [b"DIR: ", &name[..], end].concat();
-        row.put(cols.saturating_sub(width(&text)) / 2, &text, cols, bar);
+        row.put(
+            cols.saturating_sub(width(&text)).div_ceil(2),
+            &text,
+            cols,
+            bar,
+        );
         return row;
     }
     if e.viewer.is_some() {
         let text = b"Main nano help text";
-        row.put(cols.saturating_sub(text.len()) / 2, text, cols, bar);
+        row.put(cols.saturating_sub(text.len()).div_ceil(2), text, cols, bar);
         return row;
     }
     let b = e.shown();
@@ -489,7 +494,7 @@ pub(super) fn draw(e: &mut Editor, size: (usize, usize)) -> (Vec<Vec<u8>>, (usiz
     if geo.title {
         screen[0] = title(e, cols);
     }
-    let mut cursor = match &e.browser {
+    let mut cursor = match e.browser.as_ref().filter(|_| e.viewer.is_none()) {
         Some(b) => browser(b, &geo, &mut screen, cols, &e.o),
         None => text(e, &geo, &mut screen, cols),
     };

@@ -128,7 +128,7 @@ impl<'a> Shape<'a> {
         for i in lines {
             let (quote, indent) = self.lead(i);
             let line = &self.lines[i][quote.len() + indent.len()..];
-            if !text.is_empty() {
+            if !matches!(text.last(), None | Some(b' ')) {
                 text.push(b' ')
             }
             text.extend(line);

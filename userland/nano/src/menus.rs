@@ -162,6 +162,25 @@ impl Cmd {
                 | NextAnchor
         )
     }
+    /// Whether the help text has the command.
+    pub fn pages(self) -> bool {
+        use Cmd::*;
+        matches!(
+            self,
+            Exit | Help
+                | Cycle
+                | Up
+                | Down
+                | PageUp
+                | PageDown
+                | FirstLine
+                | LastLine
+                | Where
+                | WhereWas
+                | Next
+                | Previous
+        )
+    }
     pub fn restricted(self) -> bool {
         use Cmd::*;
         matches!(
@@ -382,6 +401,48 @@ pub(super) enum Menu {
     YesNo { all: bool },
     Viewer,
     Browser,
+    GoToDirectory,
+    FindFile,
+}
+impl Menu {
+    /// The menu by the names of a nanorc file.
+    pub fn bit(self) -> keymap::Menus {
+        match self {
+            Self::Main { .. } => keymap::MAIN,
+            Self::Search => keymap::SEARCH,
+            Self::SearchToReplace => keymap::REPLACE,
+            Self::ReplaceWith => keymap::WITH,
+            Self::Write => keymap::WRITE,
+            Self::Insert => keymap::INSERT,
+            Self::Execute => keymap::EXECUTE,
+            Self::GoTo => keymap::GOTO,
+            Self::YesNo { .. } => keymap::YESNO,
+            Self::Viewer => keymap::HELP,
+            Self::Browser => keymap::BROWSER,
+            Self::GoToDirectory => keymap::GOTO_DIR,
+            Self::FindFile => keymap::FIND_FILE,
+        }
+    }
+}
+/// The key that gives now what a default key of the help lines gives, and what it does. A
+/// function without a key is not in the lines.
+type Shown = (String, &'static str);
+/// Those, and how many there would be if each function had a key: that sets their width.
+fn shown(menu: Menu, o: &Config) -> (Vec<Shown>, usize) {
+    let bit = menu.bit();
+    let hints = hints(menu, o);
+    let mut count = hints.len();
+    let mut all: Vec<Shown> = hints
+        .into_iter()
+        .filter_map(|(key, label)| Some((o.keys.now(bit, key, o.modern)?, label)))
+        .collect();
+    if menu == Menu::Write {
+        if let Some(key) = o.keys.extra(bit, "discardbuffer") {
+            all.push((key, "Discard buffer"));
+            count += 1
+        }
+    }
+    (all, count)
 }
 const MOVES: [Hint; 28] = [
     ("M-]", "To Bracket"),
@@ -582,6 +643,15 @@ pub(super) fn hints(menu: Menu, o: &Config) -> Vec<Hint> {
             ("^V", "Last Line"),
             ("^T", "Go To Text"),
         ],
+        Menu::GoToDirectory => vec![("^G", "Help"), ("^C", "Cancel")],
+        Menu::FindFile => vec![
+            ("^G", "Help"),
+            ("^C", "Cancel"),
+            ("^P", "Older"),
+            ("^N", "Newer"),
+            ("^Y", "First File"),
+            ("^V", "Last File"),
+        ],
         Menu::YesNo { all: true } => {
             vec![(" Y", "Yes"), (" N", "No"), (" A", "All"), ("^C", "Cancel")]
         }
@@ -635,21 +705,20 @@ fn cells(menu: Menu, entries: usize, cols: usize) -> (usize, usize) {
 }
 /// The keys that the entry at a place in the help lines names.
 pub(super) fn keys_at(menu: Menu, o: &Config, cols: usize, row: usize, col: usize) -> Vec<Key> {
-    let all = hints(menu, o);
-    let (across, cell) = cells(menu, all.len(), cols);
+    let (all, count) = shown(menu, o);
+    let (across, cell) = cells(menu, count, cols);
     let entry = all.get((col / cell).min(across - 1) * 2 + row);
-    match entry.map_or(&b""[..], |e| e.0.as_bytes()) {
-        [b'^', c] => vec![Key::Byte(c & 31)],
-        [b'M', b'-', c] => vec![Key::Escape, Key::Byte(*c)],
+    let name = entry.map_or("", |e| &e.0);
+    match name.as_bytes() {
         [b' ', c] => vec![Key::Byte(*c)],
-        _ => vec![],
+        _ => keymap::keys_of(name),
     }
 }
 /// The two help lines.
 pub(super) fn help_rows(menu: Menu, o: &Config, cols: usize) -> [view::Row; 2] {
     let mut rows = [view::Row::default(), view::Row::default()];
-    let all = hints(menu, o);
-    let (across, cell) = cells(menu, all.len(), cols);
+    let (all, count) = shown(menu, o);
+    let (across, cell) = cells(menu, count, cols);
     let key_style = o.key_style();
     for (i, (key, label)) in all.iter().take(across * 2).enumerate() {
         let start = i / 2 * cell;
@@ -690,21 +759,24 @@ pub(super) fn help_text(o: &Config, menu: Menu) -> Vec<u8> {
         text.push_str(label);
         text.push('\n');
     };
-    for (key, label) in hints(menu, o) {
+    for (key, label) in shown(menu, o).0 {
         if !label.is_empty() {
             add(key.trim_start(), label);
         }
     }
+    let now = |key| o.keys.now(menu.bit(), key, false);
     if matches!(menu, Menu::Main { .. }) {
         for (key, label) in [
             ("M-J", "Justify the whole text"),
             ("M-T", "Cut to the end of the text"),
             ("M-D", "Count lines, words, and characters"),
             ("M-V", "Insert the next key as it is, or a Unicode code"),
-            ("M-{ M-}", "Unindent or indent the line or region"),
+            ("M-{", "Unindent the line or region"),
+            ("M-}", "Indent the line or region"),
             ("M-3", "Comment or uncomment the line or region"),
             ("^]", "Complete the word before the cursor"),
-            ("M-: M-;", "Record keys, and run them again"),
+            ("M-:", "Start or stop the recording of keys"),
+            ("M-;", "Run the recorded keys"),
             ("M-Del", "Throw away the line or region"),
             ("M-Ins", "Set or remove an anchor on the line"),
             ("M-PgUp", "Go to the anchor before"),
@@ -712,7 +784,9 @@ pub(super) fn help_text(o: &Config, menu: Menu) -> Vec<u8> {
             ("^L", "Move the line to the center, top, and bottom"),
             ("^S", "Save without a question"),
         ] {
-            add(key, label)
+            if let Some(key) = now(key) {
+                add(&key, label)
+            }
         }
         add("", "");
         for (key, label) in [
@@ -730,7 +804,9 @@ pub(super) fn help_text(o: &Config, menu: Menu) -> Vec<u8> {
             ("M-O", "Spaces for typed tabs on or off"),
             ("M-M", "Mouse on or off"),
         ] {
-            add(key, label)
+            if let Some(key) = now(key) {
+                add(&key, label)
+            }
         }
     }
     text.into_bytes()

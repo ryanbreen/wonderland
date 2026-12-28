@@ -9,7 +9,7 @@ use view::Style;
 #[derive(Clone)]
 pub(super) struct Syntax {
     pub name: Vec<u8>,
-    files: Vec<Rc<Regex>>,
+    pub files: Vec<Rc<Regex>>,
     headers: Vec<Rc<Regex>>,
     pub comment: Option<Vec<u8>>,
     pub tab: Option<Vec<u8>>,
@@ -34,16 +34,29 @@ pub(super) fn regex(pattern: &[u8], icase: bool) -> Result<Regex, bu_regex::Erro
         },
     )
 }
+/// What is wrong with a line of a nanorc file.
+pub(super) type Told<T> = Result<T, Vec<u8>>;
+fn rule_regex(pattern: &[u8], icase: bool) -> Told<Rc<Regex>> {
+    regex(pattern, icase).map(Rc::new).map_err(|e| {
+        let why = format!("\": {e}");
+        [b"Bad regex \"", pattern, why.as_bytes()].concat()
+    })
+}
+fn quoted_regex(rest: &[u8], icase: bool) -> Told<(Rc<Regex>, &[u8])> {
+    let bad = "Regex strings must begin and end with a \" character";
+    let (text, more) = quoted(rest).ok_or(bad)?;
+    Ok((rule_regex(text, icase)?, more))
+}
 /// The regexes of a line, each in double quotes.
-pub(super) fn regexes(rest: &[u8], icase: bool) -> Option<Vec<Rc<Regex>>> {
+pub(super) fn regexes(rest: &[u8], icase: bool) -> Told<Vec<Rc<Regex>>> {
     let mut all = vec![];
     let mut rest = rest.trim_ascii();
     while !rest.is_empty() {
-        let (text, more) = quoted(rest)?;
-        all.push(Rc::new(regex(text, icase).ok()?));
+        let (regex, more) = quoted_regex(rest, icase)?;
+        all.push(regex);
         rest = more;
     }
-    Some(all)
+    Ok(all)
 }
 /// A quoted text ends at a quote with a blank, or nothing, after it.
 fn quoted(rest: &[u8]) -> Option<(&[u8], &[u8])> {
@@ -143,6 +156,15 @@ fn named(name: &str) -> Option<(Option<u8>, bool)> {
     // A terminal with few colors shows these in its default ones.
     Some((deep.then_some(index), false))
 }
+/// The same as `color`, or what is wrong with the text.
+pub(super) fn checked_color(text: &[u8]) -> Told<Style> {
+    color(text).ok_or_else(|| {
+        let bad = text
+            .split(|&c| c == b',')
+            .find(|w| std::str::from_utf8(w).map_or(true, |w| named(w).is_none()));
+        [b"Color \"", bad.unwrap_or(text), b"\" not understood"].concat()
+    })
+}
 /// `[bold,][italic,][color][,background]`
 pub(super) fn color(text: &[u8]) -> Option<Style> {
     let mut style = Style::PLAIN;
@@ -192,47 +214,64 @@ impl Syntax {
         }
     }
     /// Add a line of the nanorc file to this syntax.
-    pub fn rule(&mut self, line: &mut &[u8]) -> Option<()> {
+    pub fn rule(&mut self, line: &[u8]) -> Told<()> {
         let at = line
             .iter()
             .position(u8::is_ascii_whitespace)
             .unwrap_or(line.len());
         let (command, rest) = line.split_at(at);
         let rest = rest.trim_ascii();
+        let quote = |text: &str| {
+            let name = String::from_utf8_lossy(command);
+            text.replace("NAME", &name).into_bytes()
+        };
+        let missing = || quote("Missing argument after 'NAME'");
+        let no_regex = || quote("Missing regex string after 'NAME' command");
         match command {
             b"color" | b"icolor" => {
                 let icase = command == b"icolor";
-                let at = rest.iter().position(u8::is_ascii_whitespace)?;
-                let style = color(&rest[..at])?;
+                if rest.is_empty() {
+                    return Err("Missing color name".into());
+                }
+                let at = rest.iter().position(u8::is_ascii_whitespace);
+                let at = at.ok_or_else(no_regex)?;
+                let style = checked_color(&rest[..at])?;
                 let mut rest = rest[at..].trim_ascii_start();
                 while !rest.is_empty() {
                     if let Some(r) = rest.strip_prefix(b"start=") {
-                        let (start, more) = quoted(r)?;
-                        let (end, more) = quoted(more.strip_prefix(b"end=")?)?;
+                        let (start, more) = quoted_regex(r, icase)?;
+                        let end = more.strip_prefix(b"end=");
+                        let end = end.ok_or("\"start=\" requires a corresponding \"end=\"")?;
+                        let (end, more) = quoted_regex(end, icase)?;
                         self.rules.push(Rule {
                             style,
-                            start: Rc::new(regex(start, icase).ok()?),
-                            end: Some(Rc::new(regex(end, icase).ok()?)),
+                            start,
+                            end: Some(end),
                         });
                         rest = more;
                     } else {
-                        let (text, more) = quoted(rest)?;
+                        let (start, more) = quoted_regex(rest, icase)?;
                         self.rules.push(Rule {
                             style,
-                            start: Rc::new(regex(text, icase).ok()?),
+                            start,
                             end: None,
                         });
                         rest = more;
                     }
                 }
             }
+            b"header" | b"magic" if rest.is_empty() => return Err(no_regex()),
             b"header" => self.headers.extend(regexes(rest, false)?),
             // Without a database of file types, this never matches.
             b"magic" => {
                 regexes(rest, false)?;
             }
+            b"comment" | b"tabgives" | b"formatter" | b"linter" if rest.is_empty() => {
+                return Err(missing())
+            }
             b"comment" | b"tabgives" => {
-                let (text, _) = quoted(rest)?;
+                let bad = || quote("Argument of 'NAME' lacks closing \"");
+                let (text, _) = quoted(rest).ok_or_else(bad)?;
                 let text = Some(text.to_vec());
                 if command == b"comment" {
                     self.comment = text
@@ -242,9 +281,9 @@ impl Syntax {
             }
             b"formatter" => self.formatter = Some(rest.to_vec()),
             b"linter" => self.linter = Some(rest.to_vec()),
-            _ => return None,
+            _ => return Err([b"Command \"", command, b"\" not understood"].concat()),
         }
-        Some(())
+        Ok(())
     }
 }
 fn any(all: &[Rc<Regex>], text: &[u8]) -> bool {

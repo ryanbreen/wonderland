@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 use bu_bytes::ByteSlice;
 use bu_screen::{Decoder, Event, Key, Screen, Terminal};
+use bu_sys::signal::{kill, SIGSTOP};
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -16,6 +17,7 @@ mod buffer;
 mod draw;
 mod editor;
 mod files;
+mod keymap;
 mod menus;
 mod options;
 mod para;
@@ -50,11 +52,11 @@ enum Heard {
     Timeout,
     Gone,
 }
-/// Read a key, keeping apart Control+H and Backspace where they differ.
+/// Read a key; `distinct` keeps apart Control+H and Backspace where they differ.
 fn listen(
     decoder: &mut Decoder,
     tty: &mut Terminal,
-    modern: bool,
+    distinct: bool,
     timeout: Duration,
 ) -> io::Result<Heard> {
     loop {
@@ -71,7 +73,7 @@ fn listen(
         let quiet = decoder.quiet();
         match tty.wait(wait.min(quiet))? {
             // The console's own name for Control+H, CSI 104;5u.
-            Event::Key(8) if modern && !waiting => decoder.push(b"\x1b[104;5u"),
+            Event::Key(8) if distinct && !waiting => decoder.push(b"\x1b[104;5u"),
             Event::Key(b) => decoder.push(&[b]),
             Event::Timeout if waiting => {
                 if let Some(key) = decoder.take_distinct_lf(true) {
@@ -230,26 +232,32 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
     // Text that is not saved is kept when nobody reads the output any more.
     bu_sys::ignore_sigpipe()?;
     editor.take_locks();
+    let distinct = editor.o.modern || editor.o.keys.names(keymap::Code::Control(8));
     loop {
         let tty = held.insert(open_terminal(&editor.o)?);
         let mut decoder = Decoder::whole();
         let mut screen = Screen::new(bu_sys::stdout(), false)?;
         screen.bracketed_paste(true)?;
         let mut modes = Modes::default();
-        let program = loop {
+        // A program to run, or a stop.
+        let away = loop {
             // The terminal gets this mode before the text that says that a program or a search is
             // done: who waits for the text may look at the mode, or type, at once.
             let mut early = None;
             if std::mem::take(&mut editor.o.post) {
-                match listen(&mut decoder, tty, editor.o.modern, Duration::ZERO)? {
+                match listen(&mut decoder, tty, distinct, Duration::ZERO)? {
                     Heard::Timeout => post_process()?,
                     typed => early = Some(typed),
                 }
             }
             let (rows, cols) = tty.window();
+            if std::mem::take(&mut editor.redraw) {
+                screen.invalidate()
+            }
             if cols >= 4 {
                 let page = editor.viewer.is_some() || editor.browser.is_some();
-                let hidden = page && editor.ask.is_none() && !editor.o.show_cursor;
+                let hidden = editor.ask.is_none()
+                    && (page && !editor.o.show_cursor || editor.spot.is_some());
                 modes.set(editor.o.mouse && !editor.o.raw_keys, hidden)?;
                 let (lines, (row, col)) = draw::draw(editor, (rows, cols));
                 screen.draw_at(rows, cols, &lines, row + 1, col + 1)?;
@@ -263,7 +271,7 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
             let timeout = editor.fades().unwrap_or(Duration::from_secs(3600));
             let next = match early {
                 Some(typed) => typed,
-                None => listen(&mut decoder, tty, editor.o.modern, timeout)?,
+                None => listen(&mut decoder, tty, distinct, timeout)?,
             };
             let next = match next {
                 Heard::Key(k) => editor.key(k),
@@ -291,18 +299,24 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
                 Outcome::Suspend if editor.o.restricted => (),
                 Outcome::Suspend => {
                     modes.set(false, false)?;
-                    screen.suspend(tty, false)?
+                    break None;
                 }
                 Outcome::Program { words, spell } => {
                     modes.set(false, false)?;
-                    break (words, spell);
+                    break Some((words, spell));
                 }
             }
         };
         drop(screen);
         *held = None;
+        let Some((words, spell)) = away else {
+            let mut out = io::stdout();
+            writeln!(out, "\n\nUse \"fg\" to return to nano.").and_then(|()| out.flush())?;
+            kill(std::process::id() as i32, SIGSTOP)?;
+            editor.status = None;
+            continue;
+        };
         editor.o.post = true;
-        let (words, spell) = program;
         let result = run_program(&words, &editor.program_text());
         let name = words
             .split(u8::is_ascii_whitespace)

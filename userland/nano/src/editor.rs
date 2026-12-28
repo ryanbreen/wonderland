@@ -2,6 +2,7 @@
 use super::*;
 use buffer::{Format, Kind, Part};
 use files::History;
+use keymap::{Bound, Code};
 use menus::{Cmd, Toggle};
 use std::{ops::Range, time::Instant};
 
@@ -97,6 +98,8 @@ pub(super) struct Browser {
     back: Ask,
     answer: Vec<u8>,
 }
+/// A question that the help text covers, its answer so far, and the place in that.
+type Asked = (Ask, Vec<u8>, usize);
 pub(super) struct Entry {
     pub name: Vec<u8>,
     pub path: PathBuf,
@@ -153,6 +156,13 @@ pub(super) struct Editor {
     cycle: usize,
     completion: Option<Completion>,
     macros: Vec<Key>,
+    /// How many of the last keys are one command: Escape, and what follows it.
+    chord: usize,
+    /// How many bound texts are being typed, one in another.
+    depth: usize,
+    asked: Option<Asked>,
+    /// Draw the whole screen again, as something else may have written on it.
+    pub redraw: bool,
     clicked: Option<usize>,
     /// How many buffers at the front have been checked for a lock.
     checked: usize,
@@ -212,6 +222,10 @@ impl Editor {
             cycle: 0,
             completion: None,
             macros: vec![],
+            chord: 0,
+            depth: 0,
+            asked: None,
+            redraw: false,
             clicked: None,
             checked: 0,
             came_from: None,
@@ -231,7 +245,7 @@ impl Editor {
         e.o.multi |= e.o.view;
         e.greet();
         if let Some(path) = e.o.mistakes.clone() {
-            e.alarm([b"Mistakes in '", path.as_os_str().as_bytes(), b"'"].concat())
+            e.ring([b"Mistakes in '", path.as_os_str().as_bytes(), b"'"].concat())
         } else if let Some(name) = e.o.syntax.clone().filter(|_| e.o.plain) {
             e.alarm([b"Unknown syntax name: ", &name[..]].concat())
         }
@@ -269,6 +283,13 @@ impl Editor {
     }
     pub fn alarm(&mut self, text: impl Into<Vec<u8>>) {
         self.note(text, true, true)
+    }
+    /// An alarm about a key, which goes at the next one.
+    fn briefly(&mut self, text: impl Into<Vec<u8>>) {
+        self.alarm(text);
+        if let Some(s) = &mut self.status {
+            s.keys = 1
+        }
     }
     /// An alarm about a file or a program, which is heard too.
     fn ring(&mut self, text: impl Into<Vec<u8>>) {
@@ -481,7 +502,15 @@ impl Editor {
             Ask::Execute => b"Command to execute: ".to_vec(),
             Ask::GoTo => b"Enter line number, column number: ".to_vec(),
             Ask::GoToDirectory => b"Go To Directory: ".to_vec(),
-            Ask::FindName => b"Search: ".to_vec(),
+            Ask::FindName => {
+                let query = if self.query.is_empty() {
+                    vec![]
+                } else {
+                    [b" [", &self.query[..], b"]"].concat()
+                };
+                let start = format!("Search{}", on(self.backward, " [Backwards]"));
+                [start.as_bytes(), &query, b": "].concat()
+            }
             Ask::Save => b"Save modified buffer?".to_vec(),
             Ask::Exists { .. } => [b"File \"", &self.prompt[..], b"\" exists; OVERWRITE?"].concat(),
             Ask::Different { .. } => b"Save file under DIFFERENT NAME?".to_vec(),
@@ -494,14 +523,16 @@ impl Editor {
     pub fn menu(&self) -> menus::Menu {
         use menus::Menu;
         match &self.ask {
-            None if self.browser.is_some() => Menu::Browser,
             None if self.viewer.is_some() => Menu::Viewer,
+            None if self.browser.is_some() => Menu::Browser,
             None => Menu::Main {
                 several: self.bufs.len() > 1,
             },
             Some(Ask::Find { replace: false }) => Menu::Search,
             Some(Ask::Find { replace: true }) => Menu::SearchToReplace,
-            Some(Ask::With | Ask::GoToDirectory | Ask::FindName) => Menu::ReplaceWith,
+            Some(Ask::With) => Menu::ReplaceWith,
+            Some(Ask::GoToDirectory) => Menu::GoToDirectory,
+            Some(Ask::FindName) => Menu::FindFile,
             Some(Ask::Write { .. }) => Menu::Write,
             Some(Ask::Insert) => Menu::Insert,
             Some(Ask::Execute) => Menu::Execute,
@@ -885,7 +916,6 @@ impl Editor {
         let b = &mut self.bufs[self.at];
         b.mark = None;
         b.change(b.pos..b.pos, &data, kind, false);
-        b.aim = Aim::Reveal;
         self.say(format!("Read {note}"))
     }
     /// Run a shell command and read what it writes. A command after "|"
@@ -977,15 +1007,20 @@ impl Editor {
     }
     fn choice_key(&mut self, key: Key) -> Outcome {
         let answer = match key {
-            Key::Byte(3) => 3,
+            Key::Escape => return Outcome::Key,
+            Key::Byte(12) => {
+                self.redraw = true;
+                return Outcome::Key;
+            }
             Key::Byte(c) => c.to_ascii_lowercase(),
-            _ => return Outcome::Key,
+            _ => 0,
         };
         let Some(ask) = self.ask.clone() else {
             return Outcome::Key;
         };
         let all = matches!(ask, Ask::Each(..));
         if !(matches!(answer, 3 | b'y' | b'n') || all && answer == b'a') {
+            self.bell = true;
             return Outcome::Key;
         }
         let yes = answer == b'y';
@@ -998,12 +1033,16 @@ impl Editor {
                     let b = &mut self.bufs[self.at];
                     b.pos = sweep.from.min(b.data.len());
                     b.mark = sweep.mark;
-                    self.quiet("Cancelled")
+                    if sweep.count > 0 {
+                        self.say(format!("Replaced {}", plural(sweep.count, "occurrence")))
+                    } else {
+                        self.quiet("Cancelled")
+                    }
                 } else {
                     self.answer_each(answer)
                 }
             }
-            _ if answer == 3 => {
+            Ask::Save if answer == 3 => {
                 self.leave_prompt();
                 self.quiet("Cancelled")
             }
@@ -1023,13 +1062,11 @@ impl Editor {
             }
             Ask::Different { exit } if yes => return self.check_save(exit, true),
             Ask::Exists { exit } | Ask::Different { exit } => {
+                // Control+C goes back to the name too.
                 self.caret = self.prompt.len();
                 self.ask = Some(Ask::Write { exit })
             }
-            _ => {
-                self.leave_prompt();
-                self.quiet("Cancelled")
-            }
+            _ => self.leave_prompt(),
         }
         Outcome::Key
     }
@@ -1061,6 +1098,17 @@ impl Editor {
             return self.choice_key(key);
         }
         let meta = std::mem::take(&mut self.meta);
+        // Control+H, where the terminal tells it from Backspace.
+        let key = match key {
+            Key::Modified(base, 4) if *base == Key::Byte(b'h') => {
+                if self.o.modern {
+                    Key::Byte(7)
+                } else {
+                    Key::Backspace
+                }
+            }
+            key => key,
+        };
         let named = self.o.restricted
             && matches!(ask, Ask::Write { .. })
             && !self.bufs[self.at].path.as_os_str().is_empty();
@@ -1102,7 +1150,11 @@ impl Editor {
                         self.part = to
                     }
                 }
-                (b'b', Ask::Write { .. }) if !self.o.restricted => self.back_up ^= true,
+                // It stays as it is for later files.
+                (b'b', Ask::Write { .. }) if !self.o.restricted => {
+                    self.back_up ^= true;
+                    self.o.backup = self.back_up
+                }
                 (b'f', Ask::Insert | Ask::Execute) if !self.o.view => self.o.multi ^= true,
                 (b'n', Ask::Insert) => self.convert ^= true,
                 (b'6' | b'^', _) => {
@@ -1119,7 +1171,10 @@ impl Editor {
                         self.caret += 1
                     }
                 }
-                _ => (),
+                (b'x', _) => self.o.hide ^= true,
+                (b'\\', Ask::FindName) => return self.first_or_last(false),
+                (b'/', Ask::FindName) => return self.first_or_last(true),
+                _ => self.bell = true,
             },
             Key::Enter => return self.accept(ask),
             Key::Byte(3) => {
@@ -1127,10 +1182,17 @@ impl Editor {
                 self.quiet("Cancelled")
             }
             Key::Byte(7) | Key::Function(1) => {
+                if self.viewer.is_some() {
+                    self.bell = true;
+                    return Outcome::Key;
+                }
                 let menu = self.menu();
+                self.asked = Some((ask, self.prompt.clone(), self.caret));
                 self.leave_prompt();
                 self.open_help(menu)
             }
+            Key::Byte(12) => self.redraw = true,
+            Key::Byte(c @ (25 | 22)) if ask == Ask::FindName => return self.first_or_last(c == 22),
             Key::Byte(18) if matches!(ask, Ask::Find { .. }) => {
                 let replace = matches!(ask, Ask::Find { replace: false });
                 if replace && self.o.view {
@@ -1242,7 +1304,7 @@ impl Editor {
                 text.retain(|c| !matches!(c, 10 | 13));
                 self.type_answer(&text)
             }
-            _ => (),
+            _ => self.bell = true,
         }
         Outcome::Key
     }
@@ -1377,6 +1439,14 @@ impl Editor {
         self.goal = None;
         self.status = None;
     }
+    /// Choose the first or the last file of the browser, from the prompt for a name.
+    fn first_or_last(&mut self, last: bool) -> Outcome {
+        self.leave_prompt();
+        if let Some(b) = &mut self.browser {
+            b.at = if last { b.entries.len() - 1 } else { 0 }
+        }
+        Outcome::Key
+    }
     fn browse(&mut self, back: Ask) {
         let answer = self.prompt.clone();
         let typed = PathBuf::from(OsStr::from_bytes(&self.prompt));
@@ -1461,6 +1531,13 @@ impl Editor {
         if !text.is_empty() {
             self.query = text.to_vec()
         }
+        self.next_name(self.backward)
+    }
+    fn next_name(&mut self, backward: bool) {
+        if self.query.is_empty() {
+            self.alarm("No current search pattern");
+            return;
+        }
         let Some(b) = &mut self.browser else { return };
         let holds = |e: &Entry| {
             e.name
@@ -1469,9 +1546,10 @@ impl Editor {
         };
         let n = b.entries.len();
         match (1..=n)
-            .map(|i| (b.at + i) % n)
+            .map(|i| (b.at + if backward { n - i } else { i }) % n)
             .find(|&i| holds(&b.entries[i]))
         {
+            Some(i) if i == b.at => self.say("This is the only occurrence"),
             Some(i) => b.at = i,
             None => self.not_found(),
         }
@@ -1487,30 +1565,45 @@ impl Editor {
             .clamp(15, cols.max(15));
         (widest, ((cols + 2) / (widest + 2)).max(1))
     }
-    fn browser_key(&mut self, key: Key) -> Outcome {
+    fn browser_key(&mut self, key: Key, meta: bool, modern: bool) -> Outcome {
         let (rows, cols) = self.size;
         let Some(b) = &mut self.browser else {
             return Outcome::Key;
         };
         let across = Self::browser_columns(b, cols).1;
-        let page = across * rows.saturating_sub(4).max(1);
+        let height = rows.saturating_sub(4).max(1);
+        let page = across * height;
         let last = b.entries.len() - 1;
-        let to = match key {
-            Key::Left | Key::Byte(2) => b.at.saturating_sub(1),
-            Key::Right | Key::Byte(6) => b.at + 1,
-            Key::Up | Key::Byte(16) => b.at.checked_sub(across).unwrap_or(b.at),
-            Key::Down | Key::Byte(14) => {
-                if b.at + across <= last {
-                    b.at + across
+        let column = b.at % across;
+        let cmd = match (&key, meta) {
+            (Key::Byte(b's' | b'S'), false) => Some(Cmd::Enter),
+            (Key::Byte(b'g' | b'G'), false) => Some(Cmd::GoTo),
+            (Key::Byte(b'?'), false) => Some(Cmd::Help),
+            _ => page_command(&key, meta, modern),
+        };
+        let to = match cmd {
+            Some(Cmd::Left) => b.at.saturating_sub(1),
+            Some(Cmd::Right) => b.at + 1,
+            Some(Cmd::Up) => b.at.checked_sub(across).unwrap_or(b.at),
+            Some(Cmd::Down) if b.at + across <= last => b.at + across,
+            Some(Cmd::Down) => b.at,
+            Some(Cmd::PageUp) => b.at.checked_sub(page).unwrap_or(column),
+            Some(Cmd::PageDown) if b.at + page <= last => b.at + page,
+            Some(Cmd::PageDown) => last,
+            Some(Cmd::FirstLine) => 0,
+            Some(Cmd::LastLine) => last,
+            Some(Cmd::WordLeft) => b.at - column,
+            Some(Cmd::WordRight) => b.at - column + across - 1,
+            Some(Cmd::BlockUp) => b.at / page * page + column,
+            Some(Cmd::BlockDown) => {
+                let end = (b.at / page + 1) * page - across + column;
+                if end <= last {
+                    end
                 } else {
-                    b.at
+                    last - (last + across - column) % across
                 }
             }
-            Key::PageUp | Key::Byte(25) => b.at.saturating_sub(page),
-            Key::PageDown | Key::Byte(22) => b.at + page,
-            Key::Home => 0,
-            Key::End => last,
-            Key::Enter => {
+            Some(Cmd::Enter) => {
                 let path = b.entries[b.at].path.clone();
                 if path.is_dir() {
                     self.enter_directory(path);
@@ -1530,25 +1623,38 @@ impl Editor {
                 }
                 return Outcome::Key;
             }
-            Key::Byte(24 | 3) | Key::Function(2) => {
+            Some(Cmd::Exit | Cmd::Execute) => {
                 let (back, answer) = (b.back.clone(), std::mem::take(&mut b.answer));
                 self.browser = None;
                 self.start_prompt(back, answer);
                 return Outcome::Key;
             }
-            Key::Byte(31) => {
+            Some(Cmd::GoTo) => {
                 self.start_prompt(Ask::GoToDirectory, vec![]);
                 return Outcome::Key;
             }
-            Key::Byte(23) => {
+            Some(cmd @ (Cmd::Where | Cmd::WhereWas)) => {
+                self.backward = cmd == Cmd::WhereWas;
                 self.start_prompt(Ask::FindName, vec![]);
                 return Outcome::Key;
             }
-            Key::Byte(12) => {
+            Some(cmd @ (Cmd::Next | Cmd::Previous)) => {
+                self.next_name(cmd == Cmd::Previous);
+                return Outcome::Key;
+            }
+            Some(Cmd::Cycle) => {
+                self.redraw = true;
                 self.enter_directory(PathBuf::from("."));
                 return Outcome::Key;
             }
-            _ => return Outcome::Key,
+            Some(Cmd::Help) => {
+                self.open_help(self.menu());
+                return Outcome::Key;
+            }
+            _ => {
+                self.unbound(&key, meta);
+                return Outcome::Key;
+            }
         };
         b.at = to.min(last);
         Outcome::Key
@@ -1559,6 +1665,7 @@ impl Editor {
         if self.recording {
             self.macros.push(k.clone())
         }
+        self.chord = if self.meta { self.chord + 1 } else { 1 };
         self.act(k)
     }
     fn act(&mut self, k: Key) -> Outcome {
@@ -1590,6 +1697,128 @@ impl Editor {
             }
             return Outcome::Key;
         }
+        if k != Key::Escape && !(self.o.keys.is_empty()) {
+            if let Some(code) = Code::of(&k, self.meta, self.o.keys.shifted) {
+                let bound = self.o.keys.find(self.menu().bit(), code).cloned();
+                let capital = matches!(code, Code::ShiftMeta(_));
+                match bound {
+                    Some(Bound::Function(name)) => {
+                        self.meta = false;
+                        return self.function(name.as_bytes());
+                    }
+                    Some(Bound::Text(text)) => {
+                        self.meta = false;
+                        self.fade();
+                        return self.type_bound(&text);
+                    }
+                    Some(Bound::Nothing) => {
+                        self.meta = false;
+                        self.no_command(code);
+                        return Outcome::Key;
+                    }
+                    None if capital => {
+                        self.meta = false;
+                        self.no_command(code);
+                        return Outcome::Key;
+                    }
+                    None => (),
+                }
+            }
+        }
+        self.default_key(k, self.o.modern)
+    }
+    /// A key without a function in the menu.
+    fn no_command(&mut self, code: Code) {
+        if self.ask.is_some() {
+            self.bell = true
+        } else {
+            self.fade();
+            self.typing = false;
+            self.last = None;
+            self.briefly(code.unbound())
+        }
+    }
+    /// Do what a function of a nanorc file does in this menu: what its default key does there.
+    fn function(&mut self, name: &[u8]) -> Outcome {
+        let menu = self.menu().bit();
+        let main = menu == keymap::MAIN;
+        match name {
+            b"refresh" => self.redraw = true,
+            b"nohelp" if !main && menu != keymap::HELP => self.o.hide ^= true,
+            b"center" => self.buf().aim = Aim::Center,
+            b"suspend" if main && !self.o.restricted => return Outcome::Suspend,
+            b"suspend" if main => return self.run(Cmd::Suspend),
+            b"linter" if main => return self.run(Cmd::Linter),
+            b"formatter" if main => return self.run(Cmd::Formatter),
+            b"discardbuffer" if menu == keymap::WRITE => {
+                self.leave_prompt();
+                return self.close();
+            }
+            _ => {
+                let Some(function) = keymap::function(name, menu) else {
+                    self.bell |= self.ask.is_some();
+                    return Outcome::Key;
+                };
+                for key in function.typed() {
+                    let next = self.default_key(key, false);
+                    if next != Outcome::Key {
+                        return next;
+                    }
+                }
+            }
+        }
+        Outcome::Key
+    }
+    /// Type the text of a bound key, and do the functions that it names.
+    fn type_bound(&mut self, text: &[u8]) -> Outcome {
+        // A text can name its own key.
+        if self.depth == 20 {
+            return Outcome::Key;
+        }
+        self.depth += 1;
+        let next = self.type_parts(text);
+        self.depth -= 1;
+        next
+    }
+    fn type_parts(&mut self, mut text: &[u8]) -> Outcome {
+        while !text.is_empty() {
+            let next;
+            if let Some(rest) = text.strip_prefix(b"{{}") {
+                text = rest;
+                next = self.act(Key::Byte(b'{'))
+            } else if let Some(rest) = text.strip_prefix(b"{") {
+                let Some(end) = rest.iter().position(|&c| c == b'}') else {
+                    self.briefly("Missing }");
+                    break;
+                };
+                let name = &rest[..end];
+                text = &rest[end + 1..];
+                if !keymap::known(name) {
+                    self.briefly([b"Unknown function: ", name].concat());
+                    break;
+                }
+                next = self.function(name)
+            } else {
+                let end = text.iter().position(|&c| c == b'{').unwrap_or(text.len());
+                let mut keys = Decoder::whole();
+                keys.push(&text[..end]);
+                text = &text[end..];
+                let mut last = Outcome::Key;
+                while let Some(key) = keys.take_distinct_lf(true) {
+                    last = self.act(key);
+                    if last != Outcome::Key {
+                        break;
+                    }
+                }
+                next = last
+            }
+            if next != Outcome::Key {
+                return next;
+            }
+        }
+        Outcome::Key
+    }
+    fn default_key(&mut self, k: Key, modern: bool) -> Outcome {
         if self.ask.is_some() {
             self.typing = false;
             return self.prompt_key(k);
@@ -1600,9 +1829,23 @@ impl Editor {
             return Outcome::Key;
         }
         self.fade();
-        if self.browser.is_some() {
-            return self.browser_key(k);
+        if self.viewer.is_some() {
+            return match page_command(&k, meta, modern) {
+                Some(cmd) if cmd.pages() => self.run(cmd),
+                _ => {
+                    self.unbound(&k, meta);
+                    Outcome::Key
+                }
+            };
         }
+        if self.browser.is_some() {
+            return self.browser_key(k, meta, modern);
+        }
+        // Control+H, where the terminal tells it from Backspace.
+        let k = match k {
+            Key::Modified(base, 4) if *base == Key::Byte(b'h') && !modern => Key::Backspace,
+            k => k,
+        };
         match k {
             Key::Byte(c @ 32..=255) if !meta => {
                 self.type_byte(c);
@@ -1624,12 +1867,12 @@ impl Editor {
             }
             _ => (),
         }
-        match menus::command(&k, meta, self.o.modern) {
+        match menus::command(&k, meta, modern) {
             Some(cmd) => {
                 let shifted = matches!(&k, Key::Modified(base, bits)
                     if bits & 1 != 0 && **base != Key::Byte(9) && **base != Key::Delete);
                 let b = self.buf();
-                if shifted {
+                if shifted && (cmd.travels() || cmd.may_travel()) {
                     if b.mark.is_none() {
                         (b.mark, b.soft) = (Some(b.pos), true)
                     }
@@ -1643,19 +1886,18 @@ impl Editor {
             None => {
                 self.typing = false;
                 self.last = None;
-                let text = match k {
-                    Key::Byte(c @ 0..=31) => format!("Unbound key: ^{}", (c ^ 64) as char),
-                    Key::Byte(c) => format!("Unbound key: M-{}", (c as char).to_ascii_uppercase()),
-                    Key::Modified(base, 1) if matches!(*base, Key::Function(_)) => match *base {
-                        Key::Function(n) => format!("Unbound key: F{}", n + 12),
-                        _ => "Unbound key".into(),
-                    },
-                    _ => "Unbound key".into(),
-                };
-                self.alarm(text);
+                self.unbound(&k, meta);
                 Outcome::Key
             }
         }
+    }
+    fn unbound(&mut self, key: &Key, meta: bool) {
+        let text = match (key, Code::of(key, meta, false)) {
+            (_, Some(code)) => code.unbound(),
+            (Key::Byte(c @ 32..=126), _) => format!("Unbound key: {}", *c as char),
+            _ => "Unbound key".into(),
+        };
+        self.briefly(text)
     }
     /// A key ends the marking of a match, and counts against the message.
     fn fade(&mut self) {
@@ -2411,7 +2653,7 @@ impl Editor {
             self.cycle = 0
         }
         let last = self.last.replace(cmd);
-        if matches!(cmd, Cut | Copy | Paste | ZapLine | Complete)
+        if matches!(cmd, Cut | Copy | Paste | ZapLine | Complete | CutTillEnd)
             || matches!(cmd, Backspace | Delete if self.o.zap && self.shown().mark.is_some())
         {
             self.status = None
@@ -2420,7 +2662,7 @@ impl Editor {
             self.spill = false
         }
         if self.o.restricted && cmd.restricted() {
-            self.alarm("This function is disabled in restricted mode");
+            self.ring("This function is disabled in restricted mode");
             return Outcome::Key;
         }
         if self.refused(cmd.edits()) {
@@ -2428,13 +2670,20 @@ impl Editor {
         }
         if self.viewer.is_some() {
             match cmd {
+                _ if !cmd.pages() => return Outcome::Key,
                 Exit | Help => {
                     self.viewer = None;
+                    if let Some((ask, prompt, caret)) = self.asked.take() {
+                        self.start_prompt(ask, prompt);
+                        self.caret = caret
+                    }
                     return Outcome::Key;
                 }
-                Up | Down | PageUp | PageDown | FirstLine | LastLine | Where | WhereWas | Next
-                | Previous | Cycle | ScrollUp | ScrollDown | Home | End | Left | Right => (),
-                _ => return Outcome::Key,
+                Cycle => {
+                    self.redraw = true;
+                    return Outcome::Key;
+                }
+                _ => (),
             }
         }
         let o = self.o.clone();
@@ -2699,6 +2948,10 @@ impl Editor {
                 let end = b.end();
                 let to = b.next_word(&o);
                 let to = if end == b.pos { to } else { to.min(end) };
+                if to == b.pos {
+                    self.say("Nothing was cut");
+                    return Outcome::Key;
+                }
                 self.erase(b.pos..to, Kind::Cut)
             }
             Indent => {
@@ -2732,7 +2985,8 @@ impl Editor {
                     self.say("Recording a macro...")
                 } else {
                     // The keys that stop the recording are not in the macro.
-                    self.macros.truncate(self.macros.len().saturating_sub(2));
+                    let kept = self.macros.len().saturating_sub(self.chord);
+                    self.macros.truncate(kept);
                     self.say("Stopped recording")
                 }
             }
@@ -2761,6 +3015,7 @@ impl Editor {
             Cycle => {
                 let aim = [Aim::Center, Aim::Top, Aim::Bottom][self.cycle % 3];
                 self.cycle += 1;
+                self.redraw = true;
                 self.buf().aim = aim
             }
             Spell => {
@@ -2860,10 +3115,30 @@ impl Editor {
         )
     }
 }
-/// The size of a file in the browser: up to four digits and a unit.
+/// The command of a key in the help text and in the file browser, where plain keys are
+/// commands too.
+fn page_command(key: &Key, meta: bool, modern: bool) -> Option<Cmd> {
+    use Cmd::*;
+    let own = match key {
+        Key::Byte(b'q' | b'Q' | b'x' | b'X' | b'e' | b'E' | 3) => Exit,
+        Key::Byte(b' ') => PageDown,
+        Key::Byte(b'-' | b'b' | b'B') | Key::Backspace => PageUp,
+        Key::Byte(b'/') => Where,
+        Key::Byte(b'n' | b'N') => Next,
+        Key::Home => FirstLine,
+        Key::End => LastLine,
+        key => return menus::command(key, meta, modern),
+    };
+    if meta {
+        menus::command(key, true, modern)
+    } else {
+        Some(own)
+    }
+}
+/// The size of a file in the browser: up to four digits, and a unit.
 fn size(n: u64) -> String {
     let (mut n, mut unit) = (n, 0);
-    while n >= 1024 * 10 && unit < 3 || n >= 1024 && unit > 0 && unit < 3 {
+    while n >= 1024 && unit < 3 {
         n >>= 10;
         unit += 1
     }

@@ -1,6 +1,6 @@
 //! Command-line options, and the settings and syntaxes of a nanorc file.
 use super::*;
-use syntax::Syntax;
+use syntax::{Syntax, Told};
 use view::Style;
 
 #[derive(Clone, Default)]
@@ -69,8 +69,11 @@ pub(super) struct Config {
     pub plain: bool,
     pub show_blanks: bool,
     pub syntaxes: Vec<Syntax>,
+    pub keys: keymap::Keymap,
     /// The nanorc file with a mistake in it.
     pub mistakes: Option<PathBuf>,
+    /// What is wrong in those files, each with its place.
+    pub complaints: Vec<Vec<u8>>,
     pub version: String,
 }
 impl Config {
@@ -371,6 +374,14 @@ fn options(
             None => settings(&mut o),
         }
     }
+    for line in std::mem::take(&mut o.complaints) {
+        let _ = io::stderr().write_all(&[&view::visible(&line)[..], b"\n"].concat());
+    }
+    if let Some(quote) = &o.quote {
+        if let Err(e) = syntax::regex(quote, false) {
+            return Err(complain("Bad quoting regex \"", quote, format!("\": {e}")));
+        }
+    }
     for a in &p.options {
         let value = a.value.unwrap_or_default();
         let bytes = value.as_bytes();
@@ -428,6 +439,10 @@ fn options(
         o.history = false;
         o.positions = false;
         o.speller = None;
+    }
+    if let Some(gone) = o.keys.locked_in(o.modern) {
+        let advice = "\n\nIf needed, use nano with the -I option to adjust your nanorc settings.";
+        return Err(complain(gone, b"", advice));
     }
     if let Some(name) = &o.syntax {
         if name != b"none" && !o.syntaxes.is_empty() && !o.syntaxes.iter().any(|s| s.name == *name)
@@ -601,7 +616,7 @@ fn settings(o: &mut Config) {
     }
 }
 /// The next word of a line; the rest starts at the word after it.
-fn word<'a>(line: &mut &'a [u8]) -> &'a [u8] {
+pub(super) fn word<'a>(line: &mut &'a [u8]) -> &'a [u8] {
     let end = line
         .iter()
         .position(u8::is_ascii_whitespace)
@@ -611,126 +626,258 @@ fn word<'a>(line: &mut &'a [u8]) -> &'a [u8] {
     word
 }
 /// A value that may be in double quotes, up to the last one of the line.
-fn value(rest: &[u8]) -> Option<Vec<u8>> {
+fn value(rest: &[u8]) -> Told<Vec<u8>> {
     let rest = rest.trim_ascii();
     match rest.strip_prefix(b"\"") {
-        Some(body) => {
-            let end = body.iter().rposition(|&c| c == b'"')?;
-            Some(body[..end].to_vec())
-        }
-        None => (!rest.is_empty()).then(|| rest.to_vec()),
+        Some(body) => match body.iter().rposition(|&c| c == b'"') {
+            Some(end) => Ok(body[..end].to_vec()),
+            None => Err(told("Argument '", rest, "' has an unterminated \"")),
+        },
+        None => Ok(rest.to_vec()),
     }
 }
+fn told(before: &str, value: &[u8], after: &str) -> Vec<u8> {
+    [before.as_bytes(), value, after.as_bytes()].concat()
+}
 fn read_settings(o: &mut Config, path: &Path, outer: bool) {
-    let Ok(text) = fs::read(path) else {
-        o.mistakes = Some(path.into());
-        return;
+    let wrong = |o: &mut Config, line: usize, what: &[u8]| {
+        o.mistakes.get_or_insert_with(|| path.into());
+        let place = format!(" on line {line}: ");
+        o.complaints.push(
+            [
+                &told("Error in ", path.as_os_str().as_bytes(), &place)[..],
+                what,
+            ]
+            .concat(),
+        )
     };
+    let text = match fs::read(path) {
+        Ok(text) => text,
+        Err(e) => {
+            o.mistakes = Some(path.into());
+            let why = format!(": {}", files::plain(&e));
+            let line = told("Error reading ", path.as_os_str().as_bytes(), &why);
+            o.complaints.push(line);
+            return;
+        }
+    };
+    // The syntax that the lines are for, and the line that began it until it has a color.
     let mut current = None;
-    let first = o.syntaxes.len();
-    for line in text.split(|&c| c == 10) {
+    let mut bare = None;
+    let empty = |o: &mut Config, bare: &mut Option<usize>| {
+        if let (Some(line), Some(s)) = (bare.take(), o.syntaxes.last()) {
+            let what = told("Syntax \"", &s.name, "\" has no color commands");
+            wrong(o, line, &what)
+        }
+    };
+    for (i, line) in text.split(|&c| c == 10).enumerate() {
         let mut rest = line.trim_ascii();
         if rest.is_empty() || rest.starts_with(b"#") {
             continue;
         }
-        if setting(o, &mut rest, &mut current, outer).is_none() {
-            o.mistakes.get_or_insert_with(|| path.into());
+        let command = word(&mut rest);
+        if command == b"syntax" {
+            empty(o, &mut bare);
+            current = None
+        }
+        if let Err(what) = setting(o, command, rest, &mut current, outer) {
+            wrong(o, i + 1, &what)
+        }
+        match command {
+            b"syntax" if current.is_some() => bare = Some(i + 1),
+            b"color" | b"icolor" => bare = None,
+            _ => (),
         }
     }
-    // A syntax without a rule is a mistake too.
-    if o.syntaxes[first..]
-        .iter()
-        .any(|s| s.rules.is_empty() && s.name != b"default")
-    {
-        o.mistakes.get_or_insert_with(|| path.into());
-    }
+    empty(o, &mut bare)
 }
 fn setting(
     o: &mut Config,
-    rest: &mut &[u8],
+    command: &[u8],
+    mut rest: &[u8],
     current: &mut Option<usize>,
     outer: bool,
-) -> Option<()> {
-    let command = word(rest);
+) -> Told<()> {
+    let rest = &mut rest;
     match command {
+        b"set" | b"unset" | b"bind" | b"unbind" | b"include" if !outer => {
+            return Err(told(
+                "Command \"",
+                command,
+                "\" not allowed in included file",
+            ))
+        }
+        b"bind" | b"unbind" => return o.keys.change(command == b"bind", rest),
         b"set" | b"unset" => {
             let on = command == b"set";
             let name = word(rest);
+            if name.is_empty() {
+                return Err("Missing option".into());
+            }
             if name == b"nowrap" {
                 o.hard_wrap = !on;
-                return Some(());
+                return Ok(());
             }
             if name == b"magic" || name == b"allow_insecure_backup" {
-                return Some(());
+                return Ok(());
             }
             if let Some(flag) = o.flag(name) {
                 *flag = on;
-                return Some(());
+                return Ok(());
             }
-            if !on {
-                return None;
-            }
-            let given = value(rest)?;
-            match name {
-                b"tabsize" => o.tab = tab_size(&given)?,
-                b"fill" => o.fill = number(&given)?,
-                b"guidestripe" => o.guide = number(&given).filter(|&n| n > 0)?,
-                b"backupdir" => o.backup_dir = Some(OsString::from_vec(given).into()),
-                b"operatingdir" => o.confine = Some(OsString::from_vec(given).into()),
-                b"speller" => o.speller = Some(given),
-                b"wordchars" => o.word_chars = given,
-                b"punct" => o.punct = Some(given),
-                b"brackets" => o.brackets = Some(given),
-                b"matchbrackets" => o.pairs = Some(given),
-                b"quotestr" => {
-                    syntax::regex(&given, false).ok()?;
-                    o.quote = Some(given)
-                }
-                b"whitespace" => {
-                    let text = String::from_utf8(given).ok()?;
-                    let mut c = text.chars();
-                    let two = [c.next()?.to_string(), c.next()?.to_string()];
-                    if c.next().is_some() || two.iter().any(|s| view::width(s.as_bytes()) != 1) {
-                        return None;
-                    }
-                    o.whitespace = Some(two)
-                }
-                // The colors of the bars are checked, and not used.
-                b"titlecolor" | b"statuscolor" | b"promptcolor" | b"minicolor" | b"keycolor"
-                | b"functioncolor" | b"numbercolor" | b"selectedcolor" | b"spotlightcolor"
-                | b"stripecolor" | b"scrollercolor" | b"errorcolor" => {
-                    syntax::color(&given)?;
-                }
-                _ => return None,
-            }
+            return valued(o, name, on, rest);
         }
         b"syntax" => {
+            if rest.is_empty() || rest == b"\"\"" {
+                return Err("Missing syntax name".into());
+            }
             let name = value(word(rest))?;
+            if name == b"none" {
+                return Err("The \"none\" syntax is reserved".into());
+            }
             *current = Some(o.syntaxes.len());
+            o.syntaxes.push(Syntax::new(name, vec![]));
             let files = syntax::regexes(rest, false)?;
-            o.syntaxes.push(Syntax::new(name, files));
+            if let Some(s) = o.syntaxes.last_mut() {
+                s.files = files
+            }
         }
         b"extendsyntax" => {
             let name = value(word(rest))?;
-            let at = o.syntaxes.iter().position(|s| s.name == name)?;
-            let result = o.syntaxes[at].rule(rest);
-            return result;
+            let Some(at) = o.syntaxes.iter().position(|s| s.name == name) else {
+                return Err(told("Could not find syntax \"", &name, "\" to extend"));
+            };
+            return o.syntaxes[at].rule(rest);
         }
-        b"include" if outer => {
+        b"include" => {
             let pattern = value(rest)?;
             let found = files::expand(&pattern);
             if found.is_empty() {
-                return None;
+                if files::real(&pattern).is_dir() {
+                    return Err(told("\"", &pattern, "\" is a directory"));
+                }
+                let why = ": No such file or directory";
+                return Err(told("Error reading ", &pattern, why));
             }
             for path in found {
                 read_settings(o, &path, false)
             }
         }
-        b"bind" | b"unbind" => return None,
+        _ => match current {
+            Some(i) => return o.syntaxes[*i].rule(&[command, b" ", rest].concat()),
+            None => {
+                let rule = [
+                    &b"color"[..],
+                    b"icolor",
+                    b"header",
+                    b"magic",
+                    b"comment",
+                    b"tabgives",
+                    b"formatter",
+                    b"linter",
+                ];
+                return Err(if rule.contains(&command) {
+                    told(
+                        "A '",
+                        command,
+                        "' command requires a preceding 'syntax' command",
+                    )
+                } else {
+                    told("Command \"", command, "\" not understood")
+                });
+            }
+        },
+    }
+    Ok(())
+}
+/// An option that takes a value.
+fn valued(o: &mut Config, name: &[u8], on: bool, rest: &[u8]) -> Told<()> {
+    const COLORS: [&[u8]; 12] = [
+        b"titlecolor",
+        b"statuscolor",
+        b"promptcolor",
+        b"minicolor",
+        b"keycolor",
+        b"functioncolor",
+        b"numbercolor",
+        b"selectedcolor",
+        b"spotlightcolor",
+        b"stripecolor",
+        b"scrollercolor",
+        b"errorcolor",
+    ];
+    const VALUED: [&[u8]; 11] = [
+        b"tabsize",
+        b"fill",
+        b"guidestripe",
+        b"backupdir",
+        b"operatingdir",
+        b"speller",
+        b"wordchars",
+        b"punct",
+        b"brackets",
+        b"matchbrackets",
+        b"quotestr",
+    ];
+    let color = COLORS.contains(&name);
+    if !color && !VALUED.contains(&name) && name != b"whitespace" {
+        return Err(told("Unknown option: ", name, ""));
+    }
+    if !on {
+        return Err(told("Cannot unset option \"", name, "\""));
+    }
+    let given = value(rest)?;
+    if given.is_empty() {
+        return Err(told("Option \"", name, "\" requires an argument"));
+    }
+    let solid = |text: Vec<u8>| {
+        if text.iter().any(|c| matches!(c, b' ' | b'\t')) {
+            Err("Non-blank characters required")
+        } else {
+            Ok(text)
+        }
+    };
+    match name {
+        b"tabsize" => {
+            let bad = || told("Requested tab size \"", &given, "\" is invalid");
+            o.tab = tab_size(&given).ok_or_else(bad)?
+        }
+        b"fill" => {
+            let bad = || told("Requested fill size \"", &given, "\" is invalid");
+            o.fill = number(&given).ok_or_else(bad)?
+        }
+        b"guidestripe" => {
+            let bad = || told("Guide column \"", &given, "\" is invalid");
+            o.guide = number(&given).filter(|&n| n > 0).ok_or_else(bad)?
+        }
+        b"backupdir" => o.backup_dir = Some(OsString::from_vec(given).into()),
+        b"operatingdir" => o.confine = Some(OsString::from_vec(given).into()),
+        b"speller" => o.speller = Some(given),
+        b"wordchars" => o.word_chars = given,
+        b"punct" => o.punct = Some(solid(given)?),
+        b"brackets" => o.brackets = Some(solid(given)?),
+        b"matchbrackets" => {
+            let given = solid(given)?;
+            if String::from_utf8_lossy(&given).chars().count() % 2 > 0 {
+                return Err("Even number of characters required".into());
+            }
+            o.pairs = Some(given)
+        }
+        b"quotestr" => o.quote = Some(given),
+        b"whitespace" => {
+            let text = String::from_utf8_lossy(&given);
+            let two: Vec<String> = text.chars().map(String::from).collect();
+            match <[String; 2]>::try_from(two) {
+                Ok(two) if two.iter().all(|s| view::width(s.as_bytes()) == 1) => {
+                    o.whitespace = Some(two)
+                }
+                _ => return Err("Two single-column characters required".into()),
+            }
+        }
+        // The colors of the bars are checked, and not used.
         _ => {
-            let whole = [command, b" ", rest].concat();
-            return o.syntaxes[(*current)?].rule(&mut &whole[..]);
+            syntax::checked_color(&given)?;
         }
     }
-    Some(())
+    Ok(())
 }
