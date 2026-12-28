@@ -90,11 +90,27 @@ impl Host for Machine {
     fn append(&mut self, path: &Path, text: &str) -> io::Result<()> {
         use std::os::unix::fs::{FileExt, MetadataExt};
         let start = Instant::now();
+        let mut seen = false;
         let (mut file, end) = loop {
+            if seen {
+                std::thread::sleep(Duration::from_millis(20));
+            }
             // A pipe that is opened for reading too would not wait for its reader.
             let plain = std::fs::metadata(path).map_or(true, |named| named.is_file());
             let mut options = std::fs::File::options();
-            let mut file = options.read(plain).append(true).create(true).open(path)?;
+            let mut file = match options.read(plain).append(true).create(true).open(path) {
+                // A rotation takes the log away before it makes the new one, and only then lets
+                // others write to it. This user may have no right to make a file there.
+                Err(e)
+                    if seen
+                        && e.kind() == io::ErrorKind::PermissionDenied
+                        && start.elapsed() <= PATIENCE =>
+                {
+                    continue
+                }
+                opened => opened?,
+            };
+            seen = true;
             if text.is_empty() || !file.metadata()?.is_file() {
                 return file.write_all(text.as_bytes());
             }
@@ -115,7 +131,6 @@ impl Host for Machine {
                 let text = "another program has it locked";
                 return Err(io::Error::new(io::ErrorKind::WouldBlock, text));
             }
-            std::thread::sleep(Duration::from_millis(20));
         };
         // A line that a crash cut short would take this one with it.
         let mut last = [b'\n'];

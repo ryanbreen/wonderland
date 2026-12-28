@@ -100,21 +100,28 @@ fn announce(mut out: impl Write, path: &Path) -> io::Result<()> {
     out.write_all(b":\n")
 }
 /// Pass on what a script writes, a piece at a time. When both pipes have something, that of
-/// standard output comes first, and gets the script's name, as in the original.
-fn forward(mut pipes: [Option<fs::File>; 2], path: &Path) -> io::Result<()> {
+/// standard output comes first, and gets the script's name, as in the original. A script must
+/// not notice that a disk is full, so both pipes stay open until it closes them, and the first
+/// error comes at the end.
+fn forward(
+    mut pipes: [Option<fs::File>; 2],
+    mut to: [&mut dyn Write; 2],
+    path: &Path,
+) -> io::Result<()> {
     let mut seen = false;
+    let mut passed = Ok(());
     let mut buf = [0; 4096];
     loop {
         let open: Vec<_> = pipes.iter().flatten().map(AsFd::as_fd).collect();
         if open.is_empty() {
-            return Ok(());
+            return passed;
         }
         let mut ready = match bu_sys::terminal::poll_inputs(&open, -1) {
             // As after a stop and a fg of the shell.
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             ready => ready?.into_iter(),
         };
-        for (at, pipe) in pipes.iter_mut().enumerate() {
+        for (pipe, to) in pipes.iter_mut().zip(&mut to) {
             let Some(source) = pipe.as_mut().filter(|_| ready.next() == Some(true)) else {
                 continue;
             };
@@ -123,26 +130,27 @@ fn forward(mut pipes: [Option<fs::File>; 2], path: &Path) -> io::Result<()> {
                 *pipe = None;
                 continue;
             }
-            let mut to: Box<dyn Write> = match at {
-                0 => Box::new(bu_sys::stdout()),
-                _ => Box::new(bu_sys::messages()),
+            let named = match std::mem::replace(&mut seen, true) {
+                false => announce(&mut *to, path),
+                true => Ok(()),
             };
-            if !std::mem::replace(&mut seen, true) {
-                announce(&mut to, path)?;
-            }
-            to.write_all(&buf[..n])?;
-            to.flush()?;
+            let written = named.and_then(|()| to.write_all(&buf[..n]));
+            passed = passed.and(written.and_then(|()| to.flush()));
         }
     }
 }
-fn report(cmd: &mut Command, path: &Path) -> io::Result<std::process::ExitStatus> {
+/// Run a script, and say how it ended and whether all that it wrote was passed on.
+fn report(
+    cmd: &mut Command,
+    path: &Path,
+) -> io::Result<(std::process::ExitStatus, io::Result<()>)> {
     let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let out = child.stdout.take().map(OwnedFd::from);
     let err = child.stderr.take().map(OwnedFd::from);
-    let copy = forward([out, err].map(|pipe| pipe.map(fs::File::from)), path);
-    let status = child.wait()?;
-    copy?;
-    Ok(status)
+    let pipes = [out, err].map(|pipe| pipe.map(fs::File::from));
+    let to: [&mut dyn Write; 2] = [&mut bu_sys::stdout(), &mut bu_sys::messages()];
+    let passed = forward(pipes, to, path);
+    Ok((child.wait()?, passed))
 }
 /// Which names are taken, and what --debug says about each. The words are the original's.
 enum Names {
@@ -371,17 +379,29 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             }
             writeln!(err)?
         }
+        let mut lost = None;
         let result = if has("report") {
-            report(&mut cmd, &path)
+            report(&mut cmd, &path).map(|(status, passed)| {
+                lost = passed.err();
+                status
+            })
         } else {
             cmd.status()
         };
-        if !result.as_ref().is_ok_and(|s| s.success()) {
+        // The other scripts run even where these messages cannot be written.
+        if let Some(e) = &lost {
+            status = 1;
+            let (name, why) = (path.as_os_str().as_bytes(), bu_diag::write_error(e));
+            let line = [b"run-parts: ", name, b": ", why.as_bytes(), b"\n"].concat();
+            let _ = bu_sys::messages().write_all(&line);
+        }
+        let failed = !result.as_ref().is_ok_and(|s| s.success());
+        if failed {
             // The last script that failed gives the status, and 1 stands for one
             // that a signal ended or that could not be run.
             let code = result.as_ref().ok().and_then(|s| s.code()).unwrap_or(1);
             status = u8::try_from(code).unwrap_or(1);
-            let mut err = bu_sys::messages().lock();
+            let mut err = Vec::new();
             let name = path.as_os_str().as_bytes();
             let ended = match result {
                 Ok(s) => s.signal(),
@@ -399,9 +419,10 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
                 Some(n) => writeln!(err, " exited because of uncaught signal {n}")?,
                 None => writeln!(err, " exited with return code {code}")?,
             }
-            if has("exit-on-error") {
-                break;
-            }
+            let _ = bu_sys::messages().write_all(&err);
+        }
+        if (failed || lost.is_some()) && has("exit-on-error") {
+            break;
         }
     }
     Ok(status)
@@ -409,7 +430,54 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{lsb, regex_error};
+    use super::{forward, lsb, regex_error};
+    use std::{
+        io::{self, Write},
+        os::fd::OwnedFd,
+        path::Path,
+        sync::mpsc,
+    };
+
+    /// A file on a full disk, which tells when somebody writes to it.
+    struct Full(mpsc::Sender<()>);
+    impl Write for Full {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            let _ = self.0.send(());
+            Err(io::ErrorKind::StorageFull.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Standard output, and then standard error, goes to a full disk. The script writes to
+    /// both after that, and each write succeeds.
+    #[test]
+    fn a_full_disk_does_not_disturb_the_script() {
+        for full in [0, 1] {
+            let (tell, told) = mpsc::channel();
+            let (a, mut out) = io::pipe().unwrap();
+            let (b, mut err) = io::pipe().unwrap();
+            let script = std::thread::spawn(move || {
+                let pipes = [&mut out, &mut err];
+                pipes[full].write_all(b"lost\n")?;
+                let _ = told.recv();
+                // Pieces that no longer fit into a pipe show that somebody reads them.
+                pipes[full].write_all(&[b'x'; 200_000])?;
+                pipes[1 - full].write_all(&[b'y'; 200_000])
+            });
+            let (mut disk, mut kept) = (Full(tell), Vec::new());
+            let mut to: [&mut dyn Write; 2] = [&mut disk, &mut kept];
+            if full == 1 {
+                to.reverse();
+            }
+            let pipes = [OwnedFd::from(a), b.into()].map(|pipe| Some(pipe.into()));
+            let passed = forward(pipes, to, Path::new("job"));
+            assert_eq!(passed.unwrap_err().kind(), io::ErrorKind::StorageFull);
+            script.join().unwrap().unwrap();
+            assert!(kept == [b'y'; 200_000], "{}", kept.len());
+        }
+    }
 
     /// The answers of Debian 13's run-parts --debug, but for the last two names, which it
     /// runs because it does not look for the endings of dpkg behind a dot or a _.

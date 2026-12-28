@@ -537,3 +537,56 @@ fn a_log_that_was_replaced_gets_the_entry() {
     fs::remove_file(&path).unwrap();
     assert_eq!(text, "cut sh\nentry\n");
 }
+
+/// A rotation of the logs has taken the log away and not made the new one yet, in a folder
+/// where this user can make none. A link leads to the folder of each step, so that each
+/// comes at once.
+#[test]
+fn a_log_that_is_away_during_a_rotation_gets_the_entry() {
+    use std::{
+        fs,
+        os::{
+            fd::AsFd,
+            unix::fs::{symlink, PermissionsExt},
+        },
+    };
+    if bu_sys::user_ids().1 == 0 {
+        // Root can make a file in every folder.
+        return;
+    }
+    let top = std::env::temp_dir().join(format!("adjtimex-away-{}", std::process::id()));
+    for (folder, log) in [("a", Some("old\n")), ("b", None), ("c", Some("new\n"))] {
+        let folder = top.join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        if let Some(text) = log {
+            fs::write(folder.join("log"), text).unwrap();
+        }
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+    }
+    let lead = |to: &str| {
+        symlink(to, top.join("next")).unwrap();
+        fs::rename(top.join("next"), top.join("now")).unwrap();
+    };
+    lead("a");
+    let path = top.join("now/log");
+    let old = fs::File::open(&path).unwrap();
+    bu_sys::lock_exclusive(old.as_fd()).unwrap();
+    let (waited, done) = std::thread::scope(|scope| {
+        let done = scope.spawn(|| Host::append(&mut Machine::default(), &path, "entry\n"));
+        std::thread::sleep(Duration::from_millis(300));
+        lead("b");
+        drop(old);
+        std::thread::sleep(Duration::from_millis(300));
+        let waited = !done.is_finished();
+        lead("c");
+        (waited, done.join().unwrap())
+    });
+    let texts = ["a/log", "c/log"].map(|name| fs::read_to_string(top.join(name)).unwrap());
+    for folder in ["a", "b", "c"] {
+        fs::set_permissions(top.join(folder), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    fs::remove_dir_all(&top).unwrap();
+    done.unwrap();
+    assert!(waited);
+    assert_eq!(texts, ["old\n", "new\nentry\n"]);
+}

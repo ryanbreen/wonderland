@@ -71,7 +71,7 @@ The prompt shows only when the input is a terminal, and status leaves out tracin
 ## Commands
 
 - **`connect HOST [PORT]`**\
-  Use this server from now on.
+  Use this server from now on. A host can have several addresses. When no answer comes from the first one, get and put go on to the next, but the line of the command verbose names only the first.
 
 - **`get REMOTE [LOCAL]`**\
   Read a file from the server. Without LOCAL, it gets the last part of the remote name, in the current directory. The local file is made, or emptied, before the server answers.
