@@ -11,15 +11,13 @@ const MOST: usize = 2 * USUAL;
 pub(crate) struct Lines {
     /// None of them is empty.
     blocks: Vec<Vec<Line>>,
-    /// The row of the first line of each block, from 0. From one block on they lack how many
-    /// lines came in the edits so far, or have as many too many, so that an edit close to the
-    /// last one does not have to count all blocks after it.
-    starts: Vec<usize>,
-    late: usize,
-    lack: isize,
+    /// How many lines the blocks have, as a Fenwick tree: the entry of block n, counted from 1, is
+    /// for it and those before it, as many blocks as the lowest bit of n says. So the block of
+    /// a row is found, and an edit is counted, in a few steps, wherever the one before it was.
+    sizes: Vec<usize>,
     len: usize,
-    /// The block that was looked at last, where most looks go.
-    last: Cell<usize>,
+    /// The block that was looked at last, where most looks go, and its first row, from 0.
+    last: Cell<(usize, usize)>,
     /// What is another text than in the file, and than in the copy for -r.
     pub since_file: Hunks,
     pub since_copy: Hunks,
@@ -32,35 +30,38 @@ impl Lines {
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
-    fn start(&self, block: usize) -> Option<usize> {
-        let start = *self.starts.get(block)?;
-        Some(match block < self.late {
-            true => start,
-            false => start.wrapping_add_signed(self.lack),
-        })
-    }
     /// The block that has a row, and the row in it. The row after the last one is in the last
     /// block.
     fn find(&self, row: usize) -> (usize, usize) {
-        let has = |block: usize| {
-            let next = self.start(block + 1);
-            self.start(block).is_some_and(|start| start <= row) && next.is_none_or(|n| row < n)
-        };
-        let mut block = self.last.get();
-        if !has(block) {
-            block += 1;
-        }
-        if !has(block) {
-            let (right, late) = self.starts.split_at(self.late);
-            let late = late.partition_point(|&s| s.wrapping_add_signed(self.lack) <= row);
-            let before = match late {
-                0 => right.partition_point(|&start| start <= row),
-                late => right.len() + late,
+        let (mut block, mut start) = self.last.get();
+        for _ in 0..2 {
+            let Some(lines) = self.blocks.get(block) else {
+                break;
             };
-            block = before.saturating_sub(1);
+            let end = start + lines.len();
+            if row >= start && (row < end || block + 1 == self.blocks.len()) {
+                self.last.set((block, start));
+                return (block, row - start);
+            }
+            (block, start) = (block + 1, end);
         }
-        self.last.set(block);
-        (block, row - self.start(block).unwrap_or(0))
+        let count = self.blocks.len();
+        (block, start) = (0, 0);
+        let mut step = (count + 1).next_power_of_two() / 2;
+        while step > 0 {
+            if let Some(&lines) = self.sizes.get(block + step - 1) {
+                if start + lines <= row {
+                    (block, start) = (block + step, start + lines);
+                }
+            }
+            step /= 2;
+        }
+        if block > 0 && block == count {
+            block -= 1;
+            start -= self.blocks[block].len();
+        }
+        self.last.set((block, start));
+        (block, row - start)
     }
     pub fn get(&self, row: usize) -> Option<&Line> {
         if row >= self.len {
@@ -99,7 +100,7 @@ impl Lines {
             if at + gone <= block.len() && (1..=MOST).contains(&(left + new)) {
                 let old = block.splice(at..at + gone, insert).collect();
                 if gone != new {
-                    self.come(first, new as isize - gone as isize);
+                    self.resize(first, new as isize - gone as isize);
                     self.join(first);
                 }
                 return old;
@@ -140,44 +141,44 @@ impl Lines {
     fn put(&mut self, blocks: ops::Range<usize>, lines: Vec<Line>) {
         let count = (lines.len() / USUAL).max(usize::from(!lines.is_empty()));
         let size = lines.len().div_ceil(count.max(1));
-        self.part(blocks.end);
-        // The block after these starts where they end.
-        let start = self.start(blocks.start).unwrap_or(0);
-        let next = self.start(blocks.end).unwrap_or(start);
-        self.lack += (start + lines.len()) as isize - next as isize;
-        let starts = (0..count).map(|at| start + at * size);
-        self.starts.splice(blocks.clone(), starts);
-        self.late = blocks.start + count;
+        let first = blocks.start;
         let mut lines = lines.into_iter();
         let new = (0..count).map(|_| lines.by_ref().take(size).collect());
         self.blocks.splice(blocks, new);
+        self.count(first);
     }
     /// Make one block of two that have few lines.
     fn join(&mut self, at: usize) {
         for at in [at, at.saturating_sub(1)] {
             let sizes = [at, at + 1].map(|at| self.blocks.get(at).map_or(MOST, Vec::len));
             if sizes[0] + sizes[1] <= USUAL {
-                self.part(at + 1);
                 let next = self.blocks.remove(at + 1);
                 self.blocks[at].extend(next);
-                self.starts.remove(at + 1);
+                self.count(at);
             }
         }
     }
-    /// Lines came to a block, or went away.
-    fn come(&mut self, block: usize, lines: isize) {
-        self.part(block + 1);
-        self.lack += lines;
+    /// Lines came to a block, the one that was looked at last, or went away.
+    fn resize(&mut self, block: usize, lines: isize) {
+        let mut at = block + 1;
+        while let Some(size) = self.sizes.get_mut(at - 1) {
+            *size = size.wrapping_add_signed(lines);
+            at += at & at.wrapping_neg();
+        }
     }
-    /// Make the starts right up to a block, and those from it on the late ones.
-    fn part(&mut self, block: usize) {
-        for start in self.starts.iter_mut().take(block).skip(self.late) {
-            *start = start.wrapping_add_signed(self.lack);
+    /// Count the lines again from a block on, because blocks came or went.
+    fn count(&mut self, block: usize) {
+        self.last.set((0, 0));
+        self.sizes.truncate(block);
+        for at in block + 1..=self.blocks.len() {
+            let mut size = self.blocks[at - 1].len();
+            let (mut before, first) = (at - 1, at & (at - 1));
+            while before > first {
+                size += self.sizes[before - 1];
+                before &= before - 1;
+            }
+            self.sizes.push(size);
         }
-        for start in self.starts.iter_mut().take(self.late).skip(block) {
-            *start = start.wrapping_add_signed(-self.lack);
-        }
-        self.late = block;
     }
 }
 
@@ -189,9 +190,9 @@ impl FromIterator<Line> for Lines {
             let mut block = Vec::with_capacity(USUAL);
             block.extend(lines.by_ref().take(USUAL));
             if block.is_empty() {
+                all.count(0);
                 return all;
             }
-            all.starts.push(all.len);
             all.len += block.len();
             all.blocks.push(block);
         }

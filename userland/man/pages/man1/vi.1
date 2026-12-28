@@ -511,7 +511,8 @@ Replace the first match in each line, or all of them with \fBg\fR. \fBc\fR asks 
 \fBi\fR and \fBI\fR ignore or respect case, \fBn\fR only counts, and \fBe\fR does not mind when nothing matches. \fB&\fR and \fB:&\fR repeat it.
 .TP
 .B :g/PATTERN/COMMAND, :v/PATTERN/COMMAND
-Run COMMAND on each line that matches, or on each that does not.
+Run COMMAND on each line that matches, or on each that does not. A :g or :v in COMMAND looks at that line alone, so
+\fB:g/PATTERN/v/OTHER/d\fR deletes the lines that match PATTERN and not OTHER.
 .TP
 .B :norm KEYS, :RANGE norm KEYS
 Type KEYS as commands, once or on each line of the range. :norm! uses no mappings.

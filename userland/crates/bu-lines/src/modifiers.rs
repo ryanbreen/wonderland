@@ -242,13 +242,9 @@ impl Editor {
                 result
             }
             Modifier::KeepPatterns => {
-                let before = (
-                    self.last_pattern.clone(),
-                    self.compiled.take(),
-                    self.last_sub.clone(),
-                );
+                let before = (self.last_pattern.clone(), self.last_sub.clone());
                 let result = self.single_with(rest, next, input, out);
-                (self.last_pattern, self.compiled, self.last_sub) = before;
+                (self.last_pattern, self.last_sub) = before;
                 self.sought = None;
                 result
             }

@@ -329,7 +329,7 @@ impl Typist for Visual {
         mapped: bool,
         out: &mut dyn io::Write,
     ) {
-        std::mem::swap(&mut self.editor, editor);
+        self.editor.swap(editor);
         let row = self.editor.buffer.current().max(1);
         let col = if start { 0 } else { self.editor.cursor };
         if (row, col) != (self.pos.row, self.pos.col) {
@@ -347,7 +347,7 @@ impl Typist for Visual {
         self.waiting = waiting;
         self.editor.buffer.focus(self.pos.row);
         self.editor.cursor = self.pos.col;
-        std::mem::swap(&mut self.editor, editor);
+        self.editor.swap(editor);
     }
 
     fn window(

@@ -424,7 +424,7 @@ The up and down arrows go to earlier and later lines that start with what was ty
   Replace the first match in each line, or all of them with `g`. `c` asks before each: `y` replaces it, `n` does not, `a` replaces it and the rest, `l` replaces it and stops, and `q` stops. What comes after `|` runs when that is done. `i` and `I` ignore or respect case, `n` only counts, and `e` does not mind when nothing matches. `&` and `:&` repeat it.
 
 - **`:g/PATTERN/COMMAND`**, **`:v/PATTERN/COMMAND`**\
-  Run COMMAND on each line that matches, or on each that does not.
+  Run COMMAND on each line that matches, or on each that does not. A `:g` or `:v` in COMMAND looks at that line alone, so `:g/PATTERN/v/OTHER/d` deletes the lines that match PATTERN and not OTHER.
 
 - **`:norm KEYS`**, **`:RANGE norm KEYS`**\
   Type KEYS as commands, once or on each line of the range. `:norm!` uses no mappings.
