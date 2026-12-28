@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "conf", "kind": "file", "text": "set -g status-right \"\"\nset -g default-command cat\nset -g assume-paste-time 0\nset -wg automatic-rename off\n"},
+    {"path": "drawing", "kind": "file", "text": "\u001b(0lqqk\u001b(B\r\n\u001b(0x  x\u001b(B\r\n\u001b(0mqqj\u001b(B\r\n\u001b[41mred to the end\u001b[K\u001b[m\r\n12345678\u001b[4D\u001b[2P\u001b[1@_\r\n\u001b[6;8H\u001b[1L\u001b[7;3r\u001b[r\u001b[8;1Hdone\u001b[3;40H\u001b[1;3;4;9mmany\u001b[m"}
+  ]
+}

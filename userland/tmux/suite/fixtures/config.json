@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": "conf", "kind": "file", "text": "set -g status-right \"\"\nset -g default-command cat\nset -g assume-paste-time 0\nset -wg automatic-rename off\n# A comment, and a setting that goes on \\\nset -g @not here\nV=value\n%hidden HID=\"a b\"\nset -g @a \"$V-${V}\" # after\nset -g @b '$V'\n%if #{==:#{V},value}\nset -g @c yes\n%elif 1\nset -g @c elif\n%else\nset -g @c no\n%endif\nif-shell -F '#{==:1,1}' { set -g @d \"in braces\" } { set -g @d wrong }\nsource-file -q nothere\nsource-file more\nbind z {\n  display-message \"one\"\n  if -F 1 { display-message two }\n}\nset -g @long \"one \\\ntwo\"\n"},
+    {"path": "more", "kind": "file", "text": "set -g @e \"from more: \\u00e9 \\101 \\t.\"; set -ga @e x\n"}
+  ]
+}

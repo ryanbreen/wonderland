@@ -1,0 +1,4 @@
+@made after-new-window
+after-new-window[0] set-option -Fg @made "#{hook}"
+after-new-window[5] set-option -g @more 1
+after-new-window

@@ -1,0 +1,7 @@
+command list-windows: unknown flag -z
+unknown command: bogus
+ambiguous command: ne, could be: new-session, new-window, next-layout, next-window
+command bind-key: too few arguments (need at least 1)
+command set-option: too many arguments (need at most 2)
+command split-window: -l expects an argument
+command wait-for: too many arguments (need at most 1)

@@ -1,0 +1,9 @@
+@a value-value
+@b "\$V"
+@c yes
+@d "in braces"
+@e "from more: é A \t.x"
+V=value
+HID=a b
+bind-key -T prefix z display-message one \;\; if-shell -F 1 { display-message two }
+@long "one two"
