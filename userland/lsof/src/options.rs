@@ -264,7 +264,10 @@ impl Options {
             offset_digits: 8,
             fields: None,
             repeat: None,
-            display: network::Display::new(Names::read(p)),
+            display: {
+                let live = p.procfs() == Path::new("/proc");
+                network::Display::new(Names::read(p), live)
+            },
             skip_internet: false,
             ends: None,
         }
@@ -501,7 +504,7 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
                 (false, b'i') => {
                     let value = optional(&mut rest, &mut words, |_| true, |_| true);
                     let value = value.unwrap_or_default();
-                    match Filter::parse(value, &o.display.names) {
+                    match Filter::parse(value, &o.display) {
                         Ok(filter) => o.internet.push(filter),
                         Err(why) => return refuse(format!("{why} in: -i {}", text(value))),
                     }

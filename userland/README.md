@@ -19,6 +19,9 @@ cargo build --manifest-path userland/Cargo.toml --release --locked -p sort
 userland/target/release/sort --version
 ```
 
+On Linux, add the two options that [the README](../README.md#one-command) gives. The program is
+then in `userland/target/$target/release`.
+
 To replay its cases against that build, see [Run the tests](../README.md#run-the-tests).
 [CONTRIBUTING.md](../CONTRIBUTING.md) lists what a command needs before it is complete.
 
@@ -31,6 +34,8 @@ commands that they name first. From this directory:
 ```sh
 python3 -m unittest disk_images
 ```
+
+On Linux, set `BIN` to the whole path of `target/$target/debug`, where the programs are.
 
 | File | What it checks |
 |---|---|

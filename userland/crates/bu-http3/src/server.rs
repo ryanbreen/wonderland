@@ -4,6 +4,7 @@
 //! a body stay with it until somebody wants them.
 use crate::{code, control::Control, frame, frames::Frames, frames::Piece, Fault, DATA, HEADERS};
 pub use bu_http::h2::server::{Event, Failure, Limits};
+use bu_http::priority::Priority;
 use bu_quic::{Connection, Read as Part};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -40,6 +41,8 @@ pub struct Server {
     control: Option<Control>,
     is_plain: bool,
     streams: BTreeMap<u32, Stream>,
+    /// What came about requests that are not here yet.
+    ahead: BTreeMap<u32, Priority>,
     /// Those that can go on without news from the client.
     hungry: BTreeSet<u32>,
     /// Streams with a whole answer, on which the client still sends its request.
@@ -63,6 +66,7 @@ impl Server {
             control: None,
             is_plain: false,
             streams: BTreeMap::new(),
+            ahead: BTreeMap::new(),
             hungry: BTreeSet::new(),
             unread: Vec::new(),
             left: usize::MAX,
@@ -182,6 +186,12 @@ impl Server {
             // The table can have what a header waits for.
             let waits = |(id, stream): (&u32, &Stream)| stream.frames.waits().then_some(*id);
             ids.extend(self.streams.iter().filter_map(waits));
+            for (id, own) in std::mem::take(&mut control.ranks) {
+                self.spend(1).map_err(connection)?;
+                if let Some(own) = own {
+                    self.rank(id, own, events);
+                }
+            }
         }
         for id in ids {
             self.look_at(id, events)?;
@@ -225,6 +235,21 @@ impl Server {
         };
         self.streams.insert(id as u32, stream);
         Ok(())
+    }
+    /// Take the place that an answer is to have, which can come ahead of the request.
+    fn rank(&mut self, id: u64, own: Priority, events: &mut Vec<Event>) {
+        let Ok(place) = u32::try_from(id) else {
+            return;
+        };
+        let has_room = self.ahead.len() < self.limits.streams as usize;
+        match self.streams.get(&place) {
+            Some(stream) if stream.frames.headed => events.push(Event::Priority(place, own)),
+            None if id < self.next => (),
+            _ if has_room || self.ahead.contains_key(&place) => {
+                self.ahead.insert(place, own);
+            }
+            _ => (),
+        }
     }
     /// Count what brings no answer closer.
     fn spend(&mut self, cost: u32) -> Result<(), Fault> {
@@ -298,6 +323,8 @@ impl Server {
                             size: stream.frames.size,
                             has_ended: stream.has_ended,
                         });
+                        let own = self.ahead.remove(&id);
+                        events.extend(own.map(|own| Event::Priority(id, own)));
                         self.left = self.left.saturating_sub(1);
                     }
                     Piece::Data(data) => {
@@ -393,6 +420,7 @@ impl Server {
     /// End a stream before its answer does.
     pub fn reset(&mut self, id: u32, code: u64) {
         let stream = self.streams.remove(&id);
+        self.ahead.remove(&id);
         if let Some(control) = &mut self.control {
             if stream.is_some_and(|stream| stream.frames.waits()) {
                 control.qpack.cancel(id.into());

@@ -609,7 +609,7 @@ pub fn times() -> io::Result<[f64; 4]> {
         times: [Time; 2],
         rest: [i64; 14],
         /// What musl's header adds to the record.
-        #[cfg(target_env = "musl")]
+        #[cfg(target_os = "linux")]
         reserved: [i64; 16],
     }
     const RUSAGE_SELF: i32 = 0;

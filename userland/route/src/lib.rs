@@ -129,7 +129,7 @@ fn run(n: &mut Net, a: Args, w: &mut dyn Write) -> Result<()> {
         };
         return change::change(n, add, inet6, &words);
     }
-    let ask = |ip| bu_dns::name_of(ip, NAME_WAIT);
+    let ask = bu_dns::names::asker(NAME_WAIT);
     let names = if numeric {
         Names::numeric()
     } else {

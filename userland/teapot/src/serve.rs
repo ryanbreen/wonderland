@@ -41,6 +41,7 @@ use std::{
 };
 
 /// What a request needs to know of its connection.
+#[derive(Clone)]
 pub struct Link {
     pub number: u64,
     /// Over QUIC a client can move.
@@ -62,6 +63,8 @@ pub struct Link {
     pub is_plain: Cell<bool>,
     /// What came of the handshake, with TLS.
     pub agreed: OnceCell<Agreed>,
+    /// Whether requests of the client count already, though the handshake is not over.
+    pub is_early: Cell<bool>,
     /// What its events have, and the threads that read files for it.
     pub token: Cell<u64>,
     pub crews: Rc<Crews>,
@@ -69,6 +72,10 @@ pub struct Link {
     pub is_debugged: bool,
 }
 impl Link {
+    /// Who the client is, and where it came to, for a message without a request.
+    pub fn whom(&self) -> String {
+        format!(", client: {}, server: {}", self.client(), self.address)
+    }
     /// The logs for messages about this connection.
     pub fn logs<'a>(&self, logs: &'a [(LogFile, Level)]) -> Cow<'a, [(LogFile, Level)]> {
         match self.is_debugged {
@@ -100,6 +107,14 @@ pub enum Piece {
     /// A part of the file, from one offset to another.
     File(u64, u64),
 }
+impl Piece {
+    pub fn size(&self) -> u64 {
+        match self {
+            Self::Bytes(bytes) => bytes.len() as u64,
+            Self::File(start, end) => end - start,
+        }
+    }
+}
 #[derive(Default)]
 pub struct Body {
     pub file: Option<Arc<File>>,
@@ -109,8 +124,7 @@ pub struct Body {
     /// The threads that read it, and what they have.
     pub reader: Option<Reader>,
     pub ahead: Option<Ahead>,
-    /// Where the body begins in the file.
-    pub base: u64,
+
     /// Whether more of it comes from another server.
     pub is_open: bool,
     /// The only part of that which the client gets: how much is ahead of it, and its size.
@@ -779,6 +793,7 @@ impl Exchange {
         match (node.maker, node.pass.clone()) {
             (Some(Maker::Tally), _) => self.tally(),
             (Some(Maker::Pixel), _) => content::pixel(self),
+            (Some(Maker::Mp4 | Maker::Flv), _) => content::find(self),
             (None, Some(pass)) => self.proxy(&pass),
             (None, None) => dav::answer(self).unwrap_or_else(|| content::find(self)),
         }
@@ -823,7 +838,13 @@ impl Exchange {
         match var {
             Var::Own(number) => self.set_own(*number, value),
             Var::Args => self.args = Some(value),
-            _ => self.rate = crate::units::size(&value),
+            _ => {
+                self.rate = crate::units::size(&value);
+                if self.rate.is_none() {
+                    let text = format!("invalid $limit_rate \"{}\"", shown(&value));
+                    self.log(Level::Error, &text);
+                }
+            }
         }
     }
     fn give(&mut self, code: u16, value: Option<Vec<u8>>) -> Outcome {
@@ -1032,21 +1053,19 @@ impl Exchange {
         let name = shown(&user);
         let stored = access::stored(&bytes, &user);
         // The time of the answer must not tell whether the user exists.
-        let is_right = stored.is_some_and(|(stored, _)| access::is_right(stored, &password));
-        let Some((stored, _)) = stored.filter(|(_, is_own)| *is_own) else {
+        let is_right = stored.map(|(stored, _)| access::is_right(stored, &password));
+        if !stored.is_some_and(|(_, is_own)| is_own) {
             let path = shown(&path);
             self.log(
                 Level::Error,
                 &format!("user \"{name}\" was not found in \"{path}\""),
             );
             return ask(self);
-        };
-        if is_right {
-            return Some(Ok(()));
         }
-        let why = match access::is_known(stored) {
-            true => "password mismatch",
-            false => bu_crypt::UNCHECKED,
+        let why = match is_right {
+            Some(Ok(true)) => return Some(Ok(())),
+            Some(Err(why)) => why,
+            _ => "password mismatch",
         };
         self.log(Level::Error, &format!("user \"{name}\": {why}"));
         ask(self)

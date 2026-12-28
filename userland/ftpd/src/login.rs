@@ -269,9 +269,9 @@ fn admitted(status: &session::Status, defs: &LoginDefs) -> bool {
         && !denied(&[account.name.as_bytes()])
 }
 
-/// The error is the name for the log. That is only a name of the account files:
-/// what a client sends in its place may be a password.
-fn authenticate(name: &[u8], password: &Secret, defs: &LoginDefs) -> Result<Login, String> {
+/// A refusal has the name for the log and the reason. That is only a name of the account
+/// files: what a client sends in its place may be a password.
+fn authenticate(name: &[u8], password: &Secret, defs: &LoginDefs) -> Result<Login, (String, String)> {
     let name = std::str::from_utf8(name).unwrap_or_default();
     let found = session::inspect(Path::new("/"), name);
     let shown = found
@@ -285,9 +285,11 @@ fn authenticate(name: &[u8], password: &Secret, defs: &LoginDefs) -> Result<Logi
         let may = current && admitted(&status, defs) && bu_sys::user_ids() == (0, 0);
         may.then_some(status).ok_or_else(|| "not admitted".into())
     });
-    let Ok(status) = bu_login::su::check(found, password) else {
-        return Err(shown);
-    };
+    let status = bu_login::su::check(found, password).map_err(|why| {
+        // The administrator can do something about a hash that nobody checked.
+        let why = if bu_login::su::unchecked(&why).is_some() { why } else { "login".into() };
+        (shown, why)
+    })?;
     let account = status.entry.account;
     let confined = match bu_inet::config("/etc/ftpchroot") {
         Ok(file) => listed(&file, &[account.name.as_bytes()]),
@@ -300,7 +302,7 @@ fn authenticate(name: &[u8], password: &Secret, defs: &LoginDefs) -> Result<Logi
     })
 }
 
-fn audit(name: &str, success: bool) {
+fn audit(name: &str, refused: Option<&str>) {
     if !PASSWORDS {
         return;
     }
@@ -311,7 +313,7 @@ fn audit(name: &str, success: bool) {
             user: name,
             target: name,
             tty: "ftp",
-            refused: (!success).then_some("login"),
+            refused,
             cmd: "",
         },
     );
@@ -454,19 +456,19 @@ fn admit(session: &mut Session, defs: &LoginDefs, failures: &mut u32) -> io::Res
                 };
                 session.who = Who::Nobody;
                 let result = if anonymous(&user) {
-                    guest(&session.log).ok_or_else(|| GUEST.to_owned())
+                    guest(&session.log).ok_or_else(|| (GUEST.to_owned(), "login".to_owned()))
                 } else {
                     authenticate(&user, &password, defs)
                 };
-                let shown = match result {
+                let (shown, why) = match result {
                     Ok(login) => return Ok(Some(login)),
-                    Err(shown) => shown,
+                    Err(refusal) => refusal,
                 };
                 *failures += 1;
                 record(session, |origin, store| {
                     let _ = store.refused(origin, std::process::id(), shown.as_bytes());
                 });
-                audit(&shown, false);
+                audit(&shown, Some(&why));
                 if session.options.logging > 0 {
                     let from = &session.peer_name[..];
                     let line = [b"FTP LOGIN FAILED FROM ", from, b", ", shown.as_bytes()];
@@ -617,7 +619,7 @@ fn supervise(session: &mut Session, login: Login) -> io::Result<(u8, Option<Vec<
     drop(notify);
     let account = &login.account;
     let started = ready.read_exact(&mut [0]).is_ok();
-    audit(&account.name, started);
+    audit(&account.name, (!started).then_some("login"));
     record(session, |origin, store| {
         let _ = if started {
             let _ = store.last_login(origin, account.uid);

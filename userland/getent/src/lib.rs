@@ -4,6 +4,7 @@ mod lists;
 mod switch;
 use bu_inet::{stub, Family, Resolver};
 use bu_opt::{Arg::*, Spec};
+use bu_sys::helper::{ASKED, NOT_OURS};
 use lists::Alias;
 use switch::{Answer, Rule, Source};
 use std::{
@@ -439,6 +440,18 @@ struct Place {
     servers: OnceCell<Resolver>,
 }
 impl Place {
+    /// Whether the system's own getent has to answer: a source is none of ours, or lines of the
+    /// source compat add the accounts of a directory.
+    fn is_foreign(&self, _file: &str) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.rules.iter().any(|rule| rule.source == Source::Compat) {
+            let data = self.data.as_deref().unwrap_or_default();
+            if bu_sys::accounts::sources::has_more(_file.as_bytes(), data) {
+                return true;
+            }
+        }
+        self.rules.iter().any(|rule| rule.is_foreign)
+    }
     fn servers(&self) -> &Resolver {
         self.servers.get_or_init(stub::resolver)
     }
@@ -449,6 +462,28 @@ impl Place {
 /// Whether a line is there for the source compat.
 fn special(line: &[u8]) -> bool {
     line.starts_with(b"+") || line.starts_with(b"-")
+}
+
+/// The answers of the system's own getent, one key after the other. It asks all the sources, in
+/// their order, because it alone knows what each of them says. None if there is no such program.
+fn others(options: &[&[u8]], db: &str, keys: &[&[u8]], out: &mut impl Write) -> Option<io::Result<u8>> {
+    let mut status = 0;
+    // The keys of a netgroup belong together, and no key asks for all entries.
+    let whole = keys.is_empty() || db == "netgroup";
+    for keys in keys.chunks(if whole { usize::MAX } else { 1 }).chain(keys.is_empty().then_some(keys)) {
+        let question = [&[db.as_bytes()][..], keys].concat();
+        match bu_sys::helper::getent(options, &question, 1 << 28) {
+            Ok(Some(text)) => {
+                if let Err(e) = out.write_all(&text) {
+                    return Some(Err(e));
+                }
+            }
+            Ok(None) => status = 2,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
+            Err(e) => return Some(Err(e)),
+        }
+    }
+    Some(Ok(status))
 }
 
 /// The groups of each account but its own one.
@@ -695,6 +730,8 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
         }
     };
     let (mut services, mut idn, mut all) = (Vec::new(), true, false);
+    // The options for the system's own getent.
+    let mut same: Vec<&[u8]> = Vec::new();
     // The file of a database, by which -s knows it too.
     let file = |db: &str| match db {
         "ahosts" | "ahostsv4" | "ahostsv6" => String::from("hosts"),
@@ -716,6 +753,7 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
             }
             "service" => {
                 let value = o.value.unwrap().as_bytes();
+                same.extend([b"-s", value]);
                 let mut p = value.splitn(2, |b| *b == b':');
                 let name = p.next().unwrap();
                 let db = opts.operands.first().and_then(|d| d.to_str()).map(file);
@@ -729,8 +767,14 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
                     _ => {}
                 }
             }
-            "no-idn" => idn = false,
-            "no-addrconfig" => all = true,
+            "no-idn" => {
+                idn = false;
+                same.push(b"-i");
+            }
+            "no-addrconfig" => {
+                all = true;
+                same.push(b"-A");
+            }
             _ => {}
         }
     }
@@ -764,6 +808,16 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
         data: std::fs::read(etc.join(file)).ok(),
         servers: OnceCell::new(),
     };
+    // The system's own getent reads the configuration in /etc alone.
+    if etc == std::path::Path::new("/etc") && place.is_foreign(file) {
+        // Another program of ours took this one for the system's own.
+        if std::env::var_os(ASKED).is_some() {
+            return Ok(NOT_OURS);
+        }
+        if let Some(answer) = others(&same, db, &keys, out) {
+            return answer;
+        }
+    }
     if keys.is_empty() {
         return list(&place, db, out).map(|()| 0);
     }

@@ -453,6 +453,24 @@ impl Oracle {
                 cell.mount(container, &sys, dst, "X-mount.mkdir")?;
             }
         }
+        // htop has no option for another root either: a case with HTOP_ROOT gives
+        // the fixture's to ours, and here the same files are mounted. The original
+        // takes the owner of a process's directory for the process's user.
+        if self.name() == "htop" && case.is_some_and(|c| c.env.contains_key("HTOP_ROOT")) {
+            for name in ["proc", "sys/devices/system/cpu", "etc/passwd"] {
+                cell.mount_fixture(name, "ro");
+            }
+            for entry in fs::read_dir(scratch.join("proc"))? {
+                let entry = entry?;
+                let status = fs::read_to_string(entry.path().join("status")).unwrap_or_default();
+                let line = status.lines().find_map(|l| l.strip_prefix("Uid:"));
+                let Some(user) = line.and_then(|l| l.split_whitespace().nth(1)) else {
+                    continue;
+                };
+                let process = format!("proc/{}", entry.file_name().to_string_lossy());
+                cell.mount_fixture(&process, &format!("rw,X-mount.owner={user}"));
+            }
+        }
         let mut mount = |src: &Path, dst: &str| cell.mount(container, src, dst, "ro");
         // lastlog -R requires chroot. Keep the capability set empty
         // and supply the two databases at the container's root.

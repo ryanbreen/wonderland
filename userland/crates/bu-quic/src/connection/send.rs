@@ -1,7 +1,7 @@
 //! The datagrams that a connection sends.
 use super::*;
 use crate::packet::{Draft, TAG};
-use crate::wire::{acknowledge, put, size};
+use crate::wire::{acknowledge, size};
 
 impl Connection {
     /// Build the next datagram, if there is something to send now.
@@ -172,7 +172,8 @@ impl Connection {
         if self.spaces[level as usize].send.waits(u64::MAX) {
             return true;
         }
-        let mut streams = self.ready.iter().filter_map(|id| self.streams.get(id));
+        let ready = self.ready.iter();
+        let mut streams = ready.filter_map(|(_, id)| self.streams.get(id));
         level == Level::Application
             && (!self.controls.is_empty()
                 || streams.any(|stream| {
@@ -186,7 +187,7 @@ impl Connection {
         let most = if app { self.path.size } else { SMALLEST };
         let waits = self.waits(level);
         let space = &self.spaces[level as usize];
-        if space.keys.is_none() || app && !self.complete {
+        if space.keys.is_none() || app && !(self.complete || self.ahead.is_some()) {
             return;
         }
         let probe = space.probes > 0;
@@ -334,54 +335,69 @@ impl Connection {
         }
         true
     }
-    /// Append the data of streams. Those that go one way come first, as they
-    /// carry little and what the others need. The others take turns.
+    /// Append the data of streams, those of a lower rank first, until the packet is full.
     fn data(&mut self, out: &mut Vec<u8>, end: usize, items: &mut Vec<Item>) {
-        let next = self.served + 1;
-        for (one_way, mut ids) in [(2, 0..u64::MAX), (0, next..u64::MAX), (0, 0..next)] {
-            while let Some(&id) = self.ready.range(ids.clone()).next() {
-                ids.start = id + 1;
-                if id & 2 != one_way {
-                    continue;
-                }
-                let stream = self.streams.get_mut(&id);
-                let send = stream.and_then(|own| Some((own.send.as_mut()?, own.limit)));
-                let Some((send, own_limit)) = send else {
-                    self.ready.remove(&id);
-                    continue;
-                };
-                loop {
-                    let head = 1 + size(id) + size(send.sent()) + 4;
-                    let room = end.saturating_sub(out.len() + head);
-                    let before = send.sent();
-                    if !send.waits(own_limit) {
-                        // Nothing goes until there is more, or a higher limit.
-                        self.ready.remove(&id);
-                        break;
-                    }
-                    let limit = own_limit.min(before + (self.sent.1 - self.sent.0));
-                    if room == 0 || !send.waits(limit) {
-                        break;
-                    }
-                    let Some(part) = send.take(room, limit) else {
-                        break;
-                    };
-                    self.sent.0 += send.sent() - before;
-                    out.push(8 | 4 | 2 | u8::from(part.2));
-                    put(out, id);
-                    put(out, part.0);
-                    put(out, part.1 as u64);
-                    send.copy(part, out);
-                    items.push(Item::Stream(id, part));
-                    if one_way == 0 {
-                        self.served = id;
-                    }
-                }
-                if end < out.len() + 8 {
-                    return;
-                }
+        let mut from = 0;
+        while let Some(&(rank, _)) = self.ready.range((from, 0)..).next() {
+            from = rank + 1;
+            let has_turns = rank > 0 && rank % 2 == 0;
+            let next = if has_turns { self.served + 1 } else { 0 };
+            if !self.data_of(rank, next..u64::MAX, out, end, items)
+                || !self.data_of(rank, 0..next, out, end, items)
+            {
+                return;
             }
         }
+    }
+    /// The same for some streams of one rank. False means that the packet is full.
+    fn data_of(
+        &mut self,
+        rank: u8,
+        mut ids: std::ops::Range<u64>,
+        out: &mut Vec<u8>,
+        end: usize,
+        items: &mut Vec<Item>,
+    ) -> bool {
+        while let Some(&(_, id)) = self.ready.range((rank, ids.start)..(rank, ids.end)).next() {
+            ids.start = id + 1;
+            let stream = self.streams.get_mut(&id);
+            let send = stream.and_then(|own| Some((own.send.as_mut()?, own.limit)));
+            let Some((send, own_limit)) = send else {
+                self.ready.remove(&(rank, id));
+                continue;
+            };
+            loop {
+                let head = 1 + size(id) + size(send.sent()) + 4;
+                let room = end.saturating_sub(out.len() + head);
+                let before = send.sent();
+                if !send.waits(own_limit) {
+                    // Nothing goes until there is more, or a higher limit.
+                    self.ready.remove(&(rank, id));
+                    break;
+                }
+                let limit = own_limit.min(before + (self.sent.1 - self.sent.0));
+                if room == 0 || !send.waits(limit) {
+                    break;
+                }
+                let Some(part) = send.take(room, limit) else {
+                    break;
+                };
+                self.sent.0 += send.sent() - before;
+                out.push(8 | 4 | 2 | u8::from(part.2));
+                put(out, id);
+                put(out, part.0);
+                put(out, part.1 as u64);
+                send.copy(part, out);
+                items.push(Item::Stream(id, part));
+                if rank > 0 {
+                    self.served = id;
+                }
+            }
+            if end < out.len() + 8 {
+                return false;
+            }
+        }
+        true
     }
     /// Say that the connection is over (section 10.2), with every key that the
     /// other side may have.

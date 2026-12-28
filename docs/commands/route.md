@@ -30,7 +30,7 @@ route [-4] [-6] {add|del} [-net|-host] DEST [WORD]...
 
 Without add or del, list the routes of the main table. The flags are U for a route in use, ! for one that refuses, G for a gateway, H for a host, D and M for one that the kernel made or changed, and R for one to reinstate. [ip(8)](ip.md) shows more, and the other tables.
 
-Names of addresses come from `/etc/hosts`, then from a name server, and names of networks from `/etc/networks`. A name server has two seconds for each address, which `-n` saves.
+Names of addresses come from `/etc/hosts`, then from a name server, and names of networks from `/etc/networks`. A name server has two seconds for each address, which `-n` saves. After ten seconds of waiting in vain, the other addresses stay numbers for the rest of that minute. A name is kept for a minute.
 
 ## Options
 

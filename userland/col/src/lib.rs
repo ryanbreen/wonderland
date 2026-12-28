@@ -42,11 +42,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut page = Page::default();
     let mut fine = false;
     let mut pass = false;
-    let mut last = false;
     let mut limit = 256;
     for o in parsed.options {
         match o.name {
-            "no-backspaces" => last = true,
+            "no-backspaces" => page.last = true,
             "fine" => fine = true,
             "tabs" => page.spaces = false,
             "spaces" => page.spaces = true,
@@ -135,7 +134,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                                 }
                                 let row = if fine { y } else { y + (y & 1) };
                                 let width = bu_screen::columns(bytes);
-                                let line = page.rows.entry(row).or_default().cells();
+                                let last = page.last;
+                                let line = page.rows.entry(row).or_default().cells(last);
                                 if width == 0 {
                                     if let Some((_, prev)) = line.range_mut(..=x).next_back() {
                                         prev.bytes.extend_from_slice(bytes);
@@ -190,9 +190,9 @@ struct Row {
     cells: BTreeMap<usize, Cell>,
 }
 impl Row {
-    fn cells(&mut self) -> &mut BTreeMap<usize, Cell> {
+    fn cells(&mut self, last: bool) -> &mut BTreeMap<usize, Cell> {
         let text = std::mem::take(&mut self.text);
-        self.cells.extend(glyphs(&text).map(|(at, bytes, width)| {
+        self.cells.extend(glyphs(&text, last).map(|(at, bytes, width)| {
             let (bytes, alt) = (text[bytes].to_vec(), false);
             (at, Cell { bytes, width, alt })
         }));
@@ -200,28 +200,54 @@ impl Row {
     }
 }
 
-/// Whether the line is only blanks and characters that each take up room.
+/// Whether the line is only blanks and characters that each take up room. Between two of one
+/// column there can be a backspace, which puts the second on the first.
 fn is_plain(line: &[u8]) -> bool {
-    line.unit_indices().all(|(i, u)| match u.scalar() {
-        Some('\t' | ' '..='~') => true,
-        Some(c) => !c.is_control() && bu_screen::columns(&line[i..i + u.width()]) > 0,
-        None => false,
-    })
+    // The width of a character, or 0 where a backspace cannot stand.
+    let (mut before, mut struck) = (0, false);
+    let plain = line.unit_indices().all(|(i, u)| {
+        let width = match u.scalar() {
+            Some('\t' | ' ') => 0,
+            Some('!'..='~') => 1,
+            Some('\x08') if before == 1 && !struck => {
+                struck = true;
+                return true;
+            }
+            Some(c) if !c.is_control() => match bu_screen::columns(&line[i..i + u.width()]) {
+                0 => return false,
+                width => width,
+            },
+            _ => return false,
+        };
+        before = width;
+        !std::mem::take(&mut struck) || width == 1
+    });
+    plain && !struck
 }
 
-/// Where each character of a plain line is, on paper and in the line, and how wide it is.
-fn glyphs(line: &[u8]) -> impl Iterator<Item = (usize, Range<usize>, usize)> + '_ {
+/// Where each character of a plain line is, on paper and in the line, and how wide it is. Those
+/// that are struck over one another count as one, or with `last` only the last of them does.
+fn glyphs(line: &[u8], last: bool) -> impl Iterator<Item = (usize, Range<usize>, usize)> + '_ {
     let mut x = 0;
-    line.unit_indices().filter_map(move |(i, u)| {
-        let bytes = i..i + u.width();
+    let mut units = line.unit_indices();
+    std::iter::from_fn(move || loop {
+        let (i, u) = units.next()?;
+        let mut bytes = i..i + u.width();
         let width = match u.scalar() {
             Some('\t') => 8 - x % 8,
             Some(' '..='~') => 1,
             _ => bu_screen::columns(&line[bytes.clone()]),
         };
+        while line.get(bytes.end) == Some(&8) {
+            let struck = units.nth(1).map_or(0, |(_, u)| u.width());
+            let start = if last { bytes.end + 1 } else { bytes.start };
+            bytes = start..bytes.end + 1 + struck;
+        }
         let at = x;
         x += width;
-        (!matches!(line[i], b' ' | b'\t')).then_some((at, bytes, width))
+        if !matches!(line[i], b' ' | b'\t') {
+            return Some((at, bytes, width));
+        }
     })
 }
 
@@ -229,6 +255,8 @@ fn glyphs(line: &[u8]) -> impl Iterator<Item = (usize, Range<usize>, usize)> + '
 struct Page {
     rows: BTreeMap<i64, Row>,
     spaces: bool,
+    /// Whether each place keeps only what was struck last.
+    last: bool,
     y: Option<i64>,
 }
 impl Page {
@@ -263,8 +291,8 @@ impl Page {
             let (y, line) = self.rows.pop_first().unwrap();
             self.advance(out, y, true)?;
             let (mut column, mut word) = (0, 0..0);
-            for (at, bytes, width) in glyphs(&line.text) {
-                if at > column {
+            for (at, bytes, width) in glyphs(&line.text, self.last) {
+                if at > column || bytes.start != word.end {
                     out.write_all(&line.text[word])?;
                     self.fill(out, column, at)?;
                     word = bytes.start..bytes.start;

@@ -12,7 +12,7 @@ use crate::{
     upstream::{Group, Peer, Way, Ways},
     value::{Part, Pattern, Value},
 };
-use std::{ffi::OsStr, net::ToSocketAddrs, os::unix::ffi::OsStrExt, path::PathBuf, rc::Rc};
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf, rc::Rc};
 
 /// The words of proxy_next_upstream, and those of proxy_ignore_headers.
 pub mod next {
@@ -172,7 +172,8 @@ impl Url {
             return None;
         }
         let mut list: Vec<Address> = Vec::new();
-        for address in (host, port).to_socket_addrs().ok()?.map(Address::Net) {
+        let found = bu_inet::endpoints(host.as_bytes(), port).ok()?;
+        for address in found.into_iter().map(Address::Net) {
             if !list.contains(&address) {
                 list.push(address);
             }
@@ -577,7 +578,7 @@ impl Exchange {
         }
         let files = match &outward.own {
             Own::Named(values, _) => {
-                let files = [&values[0], &values[1]].map(|value| self.expand(value));
+                let files = [&values[0], &values[1]].map(|value| value.found(self));
                 Some(files).filter(|[certificate, _]| !certificate.is_empty())
             }
             _ => None,

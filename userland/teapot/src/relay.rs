@@ -828,7 +828,7 @@ impl Relay {
             false => Piece::File(entry.from, entry.to),
         };
         reply.body.pieces = [piece].into();
-        (reply.body.file, reply.body.base) = (Some(Arc::new(entry.file)), entry.from);
+        reply.body.file = Some(Arc::new(entry.file));
         match x.have_slices(reply) {
             Outcome::Reply(reply) => weigh(x, &settings, reply),
             outcome => outcome,

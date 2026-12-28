@@ -118,3 +118,31 @@ openssl x509 -req -sha256 -days 36500 -in chain-middle.csr -CA chain-other.pem -
     list chain-other '' 20210101000000Z ''
 } >crossed.pem
 mv crossed.pem "$here"
+
+# Make asked.pem for the questions_to_a_responder test in src/cert/tests.rs and for
+# teapot: a certificate that names its responder, its authority, and its key, then
+# the question about it, and the answers "good", which names its end, "good" without
+# an end, and "revoked".
+sign asked-root asked-root 'basicConstraints=critical,CA:TRUE\n' 1
+sign asked asked-root 'subjectAltName=DNS:localhost\nauthorityInfoAccess=OCSP;URI:http://127.0.0.1/ask\n' 3
+encoded() {
+    echo "-----BEGIN OCSP $1-----"
+    openssl base64 -in "$2"
+    echo "-----END OCSP $1-----"
+}
+say() { # a line of the index, and options
+    printf '%b\t3\tunknown\t/CN=asked\n' "$1" >index
+    shift
+    openssl ocsp -index index -CA asked-root.pem -rsigner asked-root.pem -rkey asked-root.key \
+        -reqin request -respout answer "$@" 2>>log
+    encoded RESPONSE answer
+}
+openssl ocsp -sha1 -no_nonce -issuer asked-root.pem -cert asked.pem -reqout request 2>>log
+{
+    cat asked.pem asked-root.pem asked.key
+    encoded REQUEST request
+    say 'V\t491231235959Z\t' -ndays 36500
+    say 'V\t491231235959Z\t'
+    say 'R\t491231235959Z\t260101000000Z' -ndays 36500
+} >asked.pem.new
+mv asked.pem.new "$here/asked.pem"

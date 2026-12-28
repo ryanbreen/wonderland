@@ -3005,6 +3005,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "htop"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-diag",
+ "bu-locale",
+ "bu-opt",
+ "bu-proc",
+ "bu-screen",
+ "bu-sys",
+ "bu-time",
+]
+
+[[package]]
 name = "hugetop"
 version = "0.1.0"
 dependencies = [
@@ -3159,6 +3173,7 @@ name = "ip"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-netcfg",
  "bu-sys",
@@ -3732,7 +3747,9 @@ name = "lsof"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-holds",
+ "bu-inet",
  "bu-mount",
  "bu-netcfg",
  "bu-proc",
@@ -4977,6 +4994,7 @@ dependencies = [
  "bu-inet",
  "bu-netcfg",
  "bu-opt",
+ "bu-sys",
  "libbreenix",
 ]
 
@@ -5521,6 +5539,7 @@ name = "ss"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-dns",
  "bu-inet",
  "bu-netcfg",
  "bu-opt",
@@ -5892,6 +5911,7 @@ dependencies = [
  "bu-hash",
  "bu-http",
  "bu-http3",
+ "bu-inet",
  "bu-nls",
  "bu-pcre",
  "bu-quic",
@@ -6597,6 +6617,7 @@ name = "watchdog"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-inet",
  "bu-initctl",
  "bu-mount",
  "bu-opt",

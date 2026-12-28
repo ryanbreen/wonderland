@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 pub mod ask;
 pub mod host;
+pub mod names;
 pub mod nslookup;
 pub mod talk;
 pub mod text;
@@ -13,7 +14,7 @@ pub use bu_inet::Resolver;
 use std::{
     io,
     net::{IpAddr, SocketAddr},
-    time::Duration,
+    time::{Duration, Instant},
 };
 type Result<T> = io::Result<T>;
 pub fn now() -> Duration {
@@ -156,15 +157,24 @@ impl Client {
         Err(io::Error::new(io::ErrorKind::TimedOut, last))
     }
     pub fn ask(&self, name: &[u8], ty: u16, rd: bool) -> Result<Message> {
+        self.ask_until(name, ty, rd, None)
+    }
+    /// The same, with an end for all of it, over UDP and TCP alike.
+    fn ask_until(&self, name: &[u8], ty: u16, rd: bool, until: Option<Instant>) -> Result<Message> {
         use std::hash::{BuildHasher, RandomState};
         let id = RandomState::new().hash_one((name, ty)) as u16;
         let mut q = query(id, name, ty, rd, self.edns)?;
         if self.signed {
             q[3] |= 0x20;
         }
-        let timeout = Some(self.timeout);
+        let limit = || match until.map(|end| end.saturating_duration_since(Instant::now())) {
+            Some(Duration::ZERO) => Err(io::Error::from(io::ErrorKind::TimedOut)),
+            left => Ok(Some(
+                left.map_or(self.timeout, |left| left.min(self.timeout)),
+            )),
+        };
         if !self.tcp {
-            let sock = bu_inet::udp_to(self.server, timeout)?;
+            let sock = bu_inet::udp_to(self.server, limit()?)?;
             sock.send(&q)?;
             let mut buf = vec![0; 65535];
             let n = sock.recv(&mut buf)?;
@@ -175,10 +185,41 @@ impl Client {
                 return decode(&buf[..n], id, name, ty);
             }
         }
-        let mut s = talk::Stream(bu_inet::connect(self.server, timeout)?);
+        let stream = bu_inet::connect(self.server, limit()?)?;
+        let clock = talk::Clock::default();
+        clock.start(limit()?);
+        let mut s = talk::Stream(talk::Timed(stream, clock));
         s.send(&q)?;
         decode(&s.message()?, id, name, ty)
     }
+}
+/// Whether a name has the letters of a host's name, and is no address. Whoever
+/// has the address chooses the name, and could make it say `10.0.0.1:22->*`.
+fn plain(name: &[u8]) -> bool {
+    let fits = |b: &u8| b.is_ascii_alphanumeric() || b"-_.".contains(b);
+    // This reads the short forms too: 127.1 is 127.0.0.1.
+    name.iter().all(fits) && bu_inet::inet_aton(name).is_none()
+}
+/// What the first of the servers that can tell says about an address.
+fn pointer(
+    servers: &[SocketAddr],
+    ip: IpAddr,
+    timeout: Duration,
+    until: Option<Instant>,
+) -> Option<Message> {
+    let question = reverse(ip);
+    servers.iter().find_map(|&server| {
+        let client = Client {
+            server,
+            timeout,
+            tcp: false,
+            edns: false,
+            signed: false,
+        };
+        // No error (0), or no such name (3).
+        let reply = client.ask_until(&question, 12, true, until).ok();
+        reply.filter(|reply| matches!(reply.flags & 15, 0 | 3))
+    })
 }
 /// The name of an address, if it has one that is known and printable.
 pub fn name_of(ip: IpAddr, timeout: Duration) -> Option<Vec<u8>> {
@@ -186,31 +227,75 @@ pub fn name_of(ip: IpAddr, timeout: Duration) -> Option<Vec<u8>> {
 }
 /// The name of an address: /etc/hosts's, or the one its PTR record gives. Each
 /// name server gets one question until one can tell. It is an error if none
-/// can. A name that is not printable is none.
+/// can. A name that is not printable is none, and neither is one from a name
+/// server that could pass for something else, see `plain`.
 pub fn find_name(ip: IpAddr, timeout: Duration) -> Result<Option<Vec<u8>>> {
+    find_name_until(ip, timeout, None)
+}
+fn find_name_until(
+    ip: IpAddr,
+    timeout: Duration,
+    until: Option<Instant>,
+) -> Result<Option<Vec<u8>>> {
     let name = match bu_inet::hosts_name(ip) {
         Some(name) => Some(name),
         None => {
-            let question = reverse(ip);
-            let mut servers = Resolver::load(53).servers.into_iter();
-            let answer = servers.find_map(|server| {
-                let client = Client {
-                    server,
-                    timeout,
-                    tcp: false,
-                    edns: false,
-                    signed: false,
-                };
-                // No error (0), or no such name (3).
-                let reply = client.ask(&question, 12, true).ok();
-                reply.filter(|reply| matches!(reply.flags & 15, 0 | 3))
-            });
+            let answer = pointer(&Resolver::load(53).servers, ip, timeout, until);
             let answer = answer.ok_or_else(|| io::Error::other("no name server can tell"))?;
             let mut records = answer.records.into_iter();
             records
                 .find(|record| record.section == 0 && record.ty == 12)
                 .map(|record| bare(&record.data).to_vec())
+                .filter(|name| plain(name))
         }
     };
     Ok(name.filter(|name| !name.is_empty() && name.iter().all(u8::is_ascii_graphic)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{TcpListener, UdpSocket};
+
+    #[test]
+    fn all_servers_and_tcp_share_one_deadline() {
+        let sockets = [(); 3].map(|()| UdpSocket::bind("127.0.0.1:0").unwrap());
+        let servers = sockets.each_ref().map(|s| s.local_addr().unwrap());
+        // The second cuts its reply short, and then says nothing over TCP. The
+        // others say nothing at all.
+        let _listener = TcpListener::bind(servers[1]).unwrap();
+        let second = sockets[1].try_clone().unwrap();
+        std::thread::spawn(move || {
+            let mut bytes = [0; 512];
+            let (size, from) = second.recv_from(&mut bytes).unwrap();
+            bytes[2] = 0x82;
+            second.send_to(&bytes[..size], from).unwrap();
+        });
+        let ip = "192.0.2.1".parse().unwrap();
+        let start = Instant::now();
+        let until = start + Duration::from_millis(900);
+        assert!(pointer(&servers, ip, Duration::from_millis(600), Some(until)).is_none());
+        // Without a deadline it takes 1.8 seconds.
+        let time = start.elapsed();
+        assert!((900..1500).contains(&time.as_millis()), "{time:?}");
+        // The time was over before the last one's turn.
+        sockets[2].set_nonblocking(true).unwrap();
+        assert!(sockets[2].recv(&mut [0; 512]).is_err());
+    }
+    #[test]
+    fn a_name_that_reads_as_an_address_is_not_plain() {
+        for name in [
+            "10.0.0.1",
+            "127.1",
+            "2130706433",
+            "0x7f.1",
+            "0177.0.0.1",
+            "a:22",
+        ] {
+            assert!(!plain(name.as_bytes()), "{name}");
+        }
+        for name in ["host-1.example", "1.example", "1.2.3.4.5", "face"] {
+            assert!(plain(name.as_bytes()), "{name}");
+        }
+    }
 }

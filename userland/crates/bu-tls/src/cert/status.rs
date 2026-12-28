@@ -1,6 +1,7 @@
 //! The status of a certificate, which its issuer signs and the server passes
-//! on (OCSP, RFC 6960, and RFC 6066 section 8).
+//! on (OCSP, RFC 6960, and RFC 6066 section 8), and the question about it.
 use super::{signature_algorithm, Certificate, Der};
+use bu_cipher::der::{sequence, value};
 
 /// What a server's answer about the status of its certificate comes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,22 +36,101 @@ fn sha1(text: &[u8]) -> Vec<u8> {
     hash.finish()
 }
 
+/// A certificate and that of its issuer, for a question to a responder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inquiry {
+    pair: [Vec<u8>; 2],
+}
+/// What a responder says, and until when that holds, in seconds since 1970, if it says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub status: Status,
+    pub until: Option<i64>,
+}
+impl Inquiry {
+    /// One about a certificate, if that of its issuer is among the others.
+    pub fn new(certificate: &[u8], others: &[Vec<u8>]) -> Option<Self> {
+        let own = Certificate::parse(certificate)?;
+        let issued = |raw: &&Vec<u8>| {
+            let other = Certificate::parse(raw);
+            other.is_some_and(|other| other.subject == own.issuer && own.signed_by(&other))
+        };
+        let issuer = others.iter().find(issued)?;
+        Some(Self {
+            pair: [certificate.to_vec(), issuer.clone()],
+        })
+    }
+    /// The questions about each certificate of a path but the last one, whose issuer is behind it.
+    pub(crate) fn along(path: &[Vec<u8>]) -> Vec<Self> {
+        let pairs = path.windows(2);
+        pairs
+            .map(|pair| Self {
+                pair: [pair[0].clone(), pair[1].clone()],
+            })
+            .collect()
+    }
+    /// What tells it from all others.
+    pub fn id(&self) -> Vec<u8> {
+        self.pair.concat()
+    }
+    /// The URL of the responder that the certificate names (RFC 5280 section 4.2.2.1).
+    pub fn responder(&self) -> Option<&[u8]> {
+        Certificate::parse(&self.pair[0])?.responder
+    }
+    /// CertID (section 4.1.1), which every responder knows with SHA-1.
+    fn name(&self) -> Option<Vec<u8>> {
+        let (own, issuer) = (
+            Certificate::parse(&self.pair[0])?,
+            Certificate::parse(&self.pair[1])?,
+        );
+        Some(sequence(&[
+            &sequence(&[&value(6, SHA1), &value(5, &[])]),
+            &value(4, &sha1(own.issuer)),
+            &value(4, &sha1(issuer.point)),
+            &value(2, own.serial),
+        ]))
+    }
+    /// OCSPRequest (section 4.1.1), without a nonce (RFC 8954): most responders sign their answers
+    /// ahead of the questions, and leave it out.
+    pub fn request(&self) -> Vec<u8> {
+        let name = self.name().unwrap_or_default();
+        sequence(&[&sequence(&[&sequence(&[&sequence(&[&name])])])])
+    }
+    /// Read an answer. Without IS_CHECKED, nobody looks at who signed it.
+    pub fn answer(&self, raw: &[u8], is_checked: bool) -> Answer {
+        let now = super::now().unwrap_or(0);
+        answer(raw, &self.pair, now, is_checked)
+    }
+}
+
 /// Read an answer about the first certificate of a chain that is trusted.
 /// `chain` is what the server sent.
 pub(crate) fn status(raw: &[u8], chain: &[Vec<u8>], now: i64) -> Status {
-    let mut seq = match Der::sequence(raw) {
-        Some(seq) => seq,
-        None => return Status::Broken,
+    answer(raw, chain, now, true).status
+}
+pub(super) fn answer(raw: &[u8], chain: &[Vec<u8>], now: i64, is_checked: bool) -> Answer {
+    let mut until = None;
+    let mut read = || {
+        let mut seq = Der::sequence(raw)?;
+        match seq.read(10)? {
+            [0] => read(seq, chain, now, is_checked, &mut until),
+            [why] => Some(Status::Refused(*why)),
+            _ => None,
+        }
     };
-    match seq.read(10) {
-        Some([0]) => {}
-        Some([why]) => return Status::Refused(*why),
-        _ => return Status::Broken,
+    Answer {
+        status: read().unwrap_or(Status::Broken),
+        until,
     }
-    read(seq, chain, now).unwrap_or(Status::Broken)
 }
 /// ResponseBytes (section 4.2.1), or None if it has another form.
-fn read(mut seq: Der, chain: &[Vec<u8>], now: i64) -> Option<Status> {
+fn read(
+    mut seq: Der,
+    chain: &[Vec<u8>],
+    now: i64,
+    is_checked: bool,
+    end: &mut Option<i64>,
+) -> Option<Status> {
     let mut bytes = Der::sequence(seq.read(0xa0)?)?;
     if bytes.oid()? != b"\x2b\x06\x01\x05\x05\x07\x30\x01\x01" {
         return None;
@@ -101,25 +181,29 @@ fn read(mut seq: Der, chain: &[Vec<u8>], now: i64) -> Option<Status> {
     let signer = parties
         .into_iter()
         .find(|c| algorithm.is_some_and(|alg| is(c) && c.key.verifies(alg, signed, signature)));
-    let Some(signer) = signer else {
-        return Some(Status::Unsigned);
+    let issuer = match (signer, issuer) {
+        (_, Some(issuer)) if !is_checked => issuer,
+        (None, _) => return Some(Status::Unsigned),
+        (Some(signer), issuer) => {
+            // Without the issuer, nothing tells whether the signer may do this. Its
+            // name alone decides which of the two answers fits.
+            let delegate = signer.responds && signer.issuer == leaf.issuer;
+            let current = signer.start <= now && now <= signer.end;
+            let Some(issuer) = issuer else {
+                let may = current && (signer.subject == leaf.issuer || delegate);
+                return Some(if may {
+                    Status::NoIssuer
+                } else {
+                    Status::Unsigned
+                });
+            };
+            let itself = signer.info == issuer.info;
+            if !current || !(itself || delegate && signer.signed_by(issuer)) {
+                return Some(Status::Unsigned);
+            }
+            issuer
+        }
     };
-    // Without the issuer, nothing tells whether the signer may do this. Its
-    // name alone decides which of the two answers fits.
-    let delegate = signer.responds && signer.issuer == leaf.issuer;
-    let current = signer.start <= now && now <= signer.end;
-    let Some(issuer) = issuer else {
-        let may = current && (signer.subject == leaf.issuer || delegate);
-        return Some(if may {
-            Status::NoIssuer
-        } else {
-            Status::Unsigned
-        });
-    };
-    let itself = signer.info == issuer.info;
-    if !current || !(itself || delegate && signer.signed_by(issuer)) {
-        return Some(Status::Unsigned);
-    }
 
     let (name, key) = (sha1(leaf.issuer), sha1(issuer.point));
     while answers.peek().is_some() {
@@ -151,6 +235,7 @@ fn read(mut seq: Der, chain: &[Vec<u8>], now: i64) -> Option<Status> {
             Some(0xa0) => Some(Der(answer.read(0xa0)?).time()?),
             _ => None,
         };
+        *end = until;
         let late = until.is_some_and(|until| until < now - SKEW || until < from);
         return Some(if from > now + SKEW || late {
             Status::Stale

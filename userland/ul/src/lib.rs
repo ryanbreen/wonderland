@@ -110,6 +110,61 @@ struct Cell {
     mode: u8,
     width: usize,
 }
+/// What a cell becomes when a character is struck over the one that it has.
+fn strike(cell: &mut (Unit, u8), glyph: Unit, own: u8) {
+    let line = Unit::Scalar('_');
+    cell.1 = match cell.0 {
+        _ if glyph == line => cell.1 | UNDERLINE | own,
+        was if was == line => cell.1 | UNDERLINE | own,
+        was if was == glyph => cell.1 | BOLD | own,
+        _ => own,
+    };
+    if cell.0 == line {
+        cell.0 = glyph;
+    }
+}
+/// The parts of a line that has only blanks, and characters of one or more columns that may
+/// be struck over in their place: where each is in the line, what shows, and its mode. None
+/// stands for a line that needs more.
+fn parts(line: &[u8]) -> Option<Vec<Part>> {
+    let mut parts: Vec<Part> = Vec::with_capacity(line.len());
+    // Whether a backspace has just gone over the last part.
+    let mut back = false;
+    for (i, u) in line.unit_indices() {
+        let c = u.scalar()?;
+        let width = match c {
+            '\n' | '\t' | ' '..='~' => 1,
+            '\x08' => {
+                let last = parts.last()?;
+                if back || last.width != 1 || matches!(line[last.at], b' ' | b'\t') {
+                    return None;
+                }
+                back = true;
+                continue;
+            }
+            _ if c.is_control() => return None,
+            _ => match bu_screen::columns(&line[i..i + u.width()]) {
+                0 => return None,
+                width => width,
+            },
+        };
+        if back {
+            if width != 1 || c.is_ascii_whitespace() {
+                return None;
+            }
+            back = false;
+            strike(&mut parts.last_mut()?.cell, u, 0);
+            continue;
+        }
+        parts.push(Part { at: i, cell: (u, 0), width });
+    }
+    (!back).then_some(parts)
+}
+struct Part {
+    at: usize,
+    cell: (Unit, u8),
+    width: usize,
+}
 /// Whether the line has only blanks and characters that each take up room, one after another.
 fn is_plain(line: &[u8]) -> bool {
     line.unit_indices().all(|(i, u)| match u.scalar() {
@@ -117,6 +172,14 @@ fn is_plain(line: &[u8]) -> bool {
         Some(c) => !c.is_control() && bu_screen::columns(&line[i..i + u.width()]) > 0,
         None => false,
     })
+}
+
+fn write_glyph(out: &mut impl Write, glyph: Unit) -> io::Result<()> {
+    match glyph {
+        Unit::Scalar(c) if c.is_ascii() => out.write_all(&[c as u8]),
+        Unit::Scalar(c) => out.write_all(c.encode_utf8(&mut [0; 4]).as_bytes()),
+        Unit::Invalid(b) => out.write_all(&[b]),
+    }
 }
 
 /// Write a plain line with blanks for its tabs.
@@ -177,8 +240,13 @@ impl Page {
     }
     /// Add one line of input, with its newline if it has one.
     fn read(&mut self, out: &mut impl Write, line: &[u8]) -> io::Result<()> {
-        if self.is_clear() && line.ends_with(b"\n") && is_plain(line) {
-            return print(out, line);
+        if self.is_clear() && line.ends_with(b"\n") {
+            if is_plain(line) {
+                return print(out, line);
+            }
+            if let Some(parts) = parts(line).filter(|_| !self.indicated) {
+                return self.emphasize(out, &parts);
+            }
         }
         let mut units = line.unit_indices();
         while let Some((i, u)) = units.next() {
@@ -206,6 +274,40 @@ impl Page {
         }
         Ok(())
     }
+    /// Write a line that was put together without moving over the paper.
+    fn emphasize(&self, out: &mut impl Write, parts: &[Part]) -> io::Result<()> {
+        // The changes that this line has needed so far.
+        let mut changes: Vec<(u8, u8, Vec<u8>)> = Vec::new();
+        let (mut column, mut mode) = (0, 0);
+        for &Part { cell: (glyph, next), width, .. } in parts {
+            if next != mode {
+                let known = changes.iter().position(|c| (c.0, c.1) == (mode, next));
+                let known = match known {
+                    Some(known) => known,
+                    None => {
+                        let mut text = Vec::new();
+                        self.change(&mut text, mode, next)?;
+                        changes.push((mode, next, text));
+                        changes.len() - 1
+                    }
+                };
+                out.write_all(&changes[known].2)?;
+                mode = next;
+            }
+            column += match glyph {
+                Unit::Scalar('\t') => {
+                    let blanks = 8 - column % 8;
+                    bu_io::pad(out, b' ', blanks)?;
+                    blanks
+                }
+                glyph => {
+                    write_glyph(out, glyph)?;
+                    width
+                }
+            };
+        }
+        Ok(())
+    }
     /// Whether a line would lie on clear paper.
     fn is_clear(&self) -> bool {
         let used = self.length + self.filled + self.column;
@@ -223,21 +325,21 @@ impl Page {
             return;
         }
         let cell = self.cells.entry(self.column).or_default();
-        let (line, underscore) = (Unit::Scalar('_'), bytes == b"_");
-        // An underscore that has marks is a character like others.
-        let was = cell.glyph.map(|was| (was, cell.marks.is_empty()));
-        match was {
+        let underscore = bytes == b"_";
+        let (glyph, mode) = match cell.glyph {
             // An underscore by itself is not raised, lowered, or alternate.
-            None if underscore => {}
-            None => cell.mode = self.mode,
-            Some(_) if underscore => cell.mode |= UNDERLINE | self.mode,
-            Some((was, true)) if was == line => cell.mode |= UNDERLINE | self.mode,
-            Some((was, true)) if was == glyph => cell.mode |= BOLD | self.mode,
-            Some(_) => cell.mode = self.mode,
-        }
-        if was.is_none() || was == Some((line, true)) {
-            cell.glyph = Some(glyph);
-        }
+            None if underscore => (glyph, cell.mode),
+            None => (glyph, self.mode),
+            Some(was) if cell.marks.is_empty() => {
+                let mut struck = (was, cell.mode);
+                strike(&mut struck, glyph, self.mode);
+                struck
+            }
+            // With marks, an underscore is a character like others.
+            Some(was) if underscore => (was, cell.mode | UNDERLINE | self.mode),
+            Some(was) => (was, self.mode),
+        };
+        (cell.glyph, cell.mode) = (Some(glyph), mode);
         cell.width = width;
         self.column += width;
         if !underscore {
@@ -344,12 +446,8 @@ impl Page {
                 marks.resize(x + cell.map_or(1, |c| c.width), mark);
             }
             if let Some(cell) = cell {
-                match cell.glyph {
-                    Some(Unit::Scalar(c)) => {
-                        out.write_all(c.encode_utf8(&mut [0; 4]).as_bytes())?;
-                    }
-                    Some(Unit::Invalid(b)) => out.write_all(&[b])?,
-                    None => {}
+                if let Some(glyph) = cell.glyph {
+                    write_glyph(out, glyph)?;
                 }
                 out.write_all(&cell.marks)?;
                 x += cell.width;

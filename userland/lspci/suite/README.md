@@ -16,6 +16,8 @@ functions, vendors, or devices. Nothing in them comes from the pci.ids project.
   capability list that loops, and one that breaks.
 * `more` has the HyperTransport capabilities, and a bridge with a gap in the
   buses behind it.
+* `express` has a root port and a card with every PCI Express capability that
+  `-vv` decodes.
 * `bad` is not a dump.
 
 Cases that use `-F` are captured as they stand. With `-k` or `-v`, the reference
@@ -39,7 +41,11 @@ single-address resource ranges at c000, fed000, and 100001000 hex.
 NUMA nodes, IOMMU groups, a slot number, and a label. Its expected output came
 from the reference with `-A linux-sysfs -O sysfs.path=DIR`, where DIR is the
 fixture's `sys/bus/pci` with each function's bytes as `config`, and with `-i`
-naming the fixture's list. The libkmod line is left out here too.
+naming the fixture's list. The libkmod line is left out here too. The last
+function has product data, and two modules can drive it. The reference reads the
+modules of the running kernel, so the cases ran where that kernel had an index
+with the same aliases as the fixture's `modules.alias`, and no hwdb, which would
+name the vendor of the board.
 
 The invalid option case checks the original byte in the diagnostic. The final
 blank line in verbose output belongs to the capture.

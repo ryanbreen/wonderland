@@ -5,7 +5,10 @@ use crate::{
     options::{Amount, Options},
 };
 use bu_holds::File;
-use std::io::{self, Write};
+use std::{
+    collections::HashMap,
+    io::{self, Write},
+};
 
 /// The fields that -F writes when it names none.
 pub const EVERY_FIELD: &[u8] = b"pgRKMcuLfaltGDdsoiPknT";
@@ -55,6 +58,8 @@ pub struct Item {
     pub fallback: Option<Vec<u8>>,
     /// The end that the descriptor holds, where -E asks for the others.
     pub end: Option<End>,
+    /// The lock that the process holds on the file, by the system's table: see `locks`.
+    pub held: Option<char>,
     /// Whether it is here only in case it belongs to a file that was asked for.
     pub extra: bool,
     /// What the name gains: the other ends, or the option that spares the file.
@@ -138,6 +143,34 @@ fn human(size: u64) -> String {
         _ => format!("{value:.1}{unit}"),
     }
 }
+/// The letter for a line of proc_locks(5): a capital one means the whole file.
+fn lock_letter(line: &[u8]) -> char {
+    let write = line.windows(7).any(|w| w == b" WRITE ");
+    match (write, line.trim_ascii_end().ends_with(b" 0 EOF")) {
+        (true, true) => 'W',
+        (true, false) => 'w',
+        (false, true) => 'R',
+        (false, false) => 'r',
+    }
+}
+/// A process, a device, and an inode.
+pub type Lock = (u32, (u64, u64), u64);
+/// The locks of proc_locks(5), "1: POSIX ADVISORY WRITE 5 00:49:403327 0 EOF". The last line
+/// for a file counts, as in the original.
+pub fn locks(table: &[u8]) -> HashMap<Lock, char> {
+    let lines = table.split(|&b| b == b'\n').filter_map(|line| {
+        let text = std::str::from_utf8(line).ok()?;
+        let mut words = text.split_whitespace();
+        // Someone who waits for a lock has an arrow before its kind.
+        let pid = words.nth(4)?.parse().ok()?;
+        let mut file = words.next()?.split(':');
+        let mut hexadecimal = || u64::from_str_radix(file.next()?, 16).ok();
+        let device = (hexadecimal()?, hexadecimal()?);
+        let inode = file.next()?.parse().ok()?;
+        Some(((pid, device, inode), lock_letter(line)))
+    });
+    lines.collect()
+}
 impl Item {
     /// The descriptor without its access mode: a number, or a name such as cwd.
     pub fn descriptor(&self) -> &str {
@@ -150,28 +183,12 @@ impl Item {
         let access = &self.file.fd[self.descriptor().len()..];
         access.chars().next().unwrap_or(' ')
     }
-    /// proc_pid_fdinfo(5) lists the locks taken through the descriptor. A capital letter
-    /// means the whole file.
+    /// The lock on the file. The table has those that the process took, by any descriptor.
+    /// proc_pid_fdinfo(5) also has those that came with the descriptor.
     fn lock(&self) -> char {
-        let mut result = ' ';
-        for line in self.file.info.split(|&b| b == b'\n') {
-            let Some(lock) = line.strip_prefix(b"lock:") else {
-                continue;
-            };
-            let words: Vec<&[u8]> = lock
-                .split(u8::is_ascii_whitespace)
-                .filter(|w| !w.is_empty())
-                .collect();
-            let write = words.contains(&b"WRITE".as_slice());
-            let whole = words.ends_with(&[b"0", b"EOF"]);
-            result = match (write, whole) {
-                (true, true) => 'W',
-                (true, false) => 'w',
-                (false, true) => 'R',
-                (false, false) => 'r',
-            };
-        }
-        result
+        let own = self.file.info.split(|&b| b == b'\n');
+        let own = own.filter_map(|line| line.strip_prefix(b"lock:")).last();
+        self.held.or(own.map(lock_letter)).unwrap_or(' ')
     }
     /// A number that proc_pid_fdinfo(5) gives after `key`.
     fn detail(&self, key: &str) -> impl Iterator<Item = String> + '_ {
@@ -374,26 +391,46 @@ pub fn fields(
 /// is flush right.
 pub struct Table<'a> {
     o: &'a Options,
-    rows: Vec<Line>,
+    /// The cells of all rows, one after another.
+    text: Vec<u8>,
+    /// Where each cell ends. A row has CELLS of them, and the last one is the name.
+    ends: Vec<usize>,
     tasks: bool,
 }
-struct Line {
-    cells: Vec<Vec<u8>>,
-    descriptor: String,
-    marks: [char; 2],
-    name: Vec<u8>,
-}
-/// The FD column, which holds the access mode and the lock beside the descriptor.
+const CELLS: usize = 15;
+/// The FD column, which holds the access mode and the lock behind the descriptor.
 const DESCRIPTOR: usize = 7;
 impl<'a> Table<'a> {
     pub fn new(o: &'a Options) -> Self {
         Self {
             o,
-            rows: Vec::new(),
+            text: Vec::new(),
+            ends: Vec::new(),
             tasks: false,
         }
     }
-    pub fn add(&mut self, holder: &Holder, item: &Item) {
+    fn cell(&mut self, text: &[u8]) {
+        self.text.extend_from_slice(text);
+        self.end()
+    }
+    fn end(&mut self) {
+        self.ends.push(self.text.len())
+    }
+    fn number(&mut self, number: impl std::fmt::Display) {
+        // Writing to memory does not fail.
+        let _ = write!(self.text, "{number}");
+        self.end()
+    }
+    fn rows(&self) -> impl Iterator<Item = [&[u8]; CELLS]> {
+        let mut start = 0;
+        self.ends.chunks_exact(CELLS).map(move |ends| {
+            ends.first_chunk::<CELLS>()
+                .map_or([&[][..]; CELLS], |ends| {
+                    ends.map(|end| &self.text[std::mem::replace(&mut start, end)..end])
+                })
+        })
+    }
+    pub fn add(&mut self, holder: &Holder, items: &[Item]) {
         let o = self.o;
         self.tasks |= holder.task.is_some();
         let mut command = printable(&holder.command, true);
@@ -401,65 +438,79 @@ impl<'a> Table<'a> {
             // The heading's width is the least.
             command.truncate(o.command_width.max("COMMAND".len()));
         }
-        let (tid, task) = match &holder.task {
-            Some((id, name)) => (id.to_string().into_bytes(), printable(name, true)),
-            None => Default::default(),
-        };
         let user = match holder.user {
             Some(id) if o.numeric_users => format!("{id:8}").into_bytes(),
             _ => printable(&holder.login, true),
         };
-        let flags = item.flags().map(|flags| match o.flags {
-            Some(b'g') => flag_names(flags),
-            _ => format!("0x{flags:x};0x0"),
-        });
-        let size = item.size().map(|n| match o.human {
-            true => human(n),
-            false => n.to_string(),
-        });
-        let offset = item.offset(o.offset_digits);
-        let amount = match o.amount {
-            Amount::Either => size.or(offset),
-            Amount::Size => size,
-            Amount::Offset => offset,
+        for item in items {
+            self.cell(&command);
+            self.number(holder.pid);
+            match &holder.task {
+                Some((id, name)) => {
+                    self.number(id);
+                    self.cell(&printable(name, true))
+                }
+                None => {
+                    self.end();
+                    self.end()
+                }
+            }
+            self.number(holder.parent);
+            self.number(holder.group);
+            self.cell(&user);
+            self.item(item)
+        }
+    }
+    /// The cells that are of the file.
+    fn item(&mut self, item: &Item) {
+        let o = self.o;
+        // Between a name such as mem and a lock, a dash stands for the mode.
+        let [mode, lock] = match [item.mode(), item.lock()] {
+            [' ', lock @ ('r' | 'w' | 'R' | 'W')] => ['-', lock],
+            marks => marks,
         };
-        let mut name = item.name();
+        self.number(format_args!("{}{mode}{lock}", item.descriptor()));
+        self.cell(item.kind().as_bytes());
+        match (item.flags(), o.flags) {
+            (Some(flags), Some(b'g')) => self.cell(flag_names(flags).as_bytes()),
+            (Some(flags), _) => self.number(format_args!("0x{flags:x};0x0")),
+            (None, _) => self.end(),
+        }
+        self.cell(item.device().as_bytes());
+        let size = || {
+            item.size().map(|n| match o.human {
+                true => human(n),
+                false => n.to_string(),
+            })
+        };
+        let offset = || item.offset(o.offset_digits);
+        let amount = match o.amount {
+            Amount::Either => size().or_else(offset),
+            Amount::Size => size(),
+            Amount::Offset => offset(),
+        };
+        self.cell(amount.unwrap_or_default().as_bytes());
+        match item.file.links.filter(|_| item.file.kind != "sock") {
+            Some(links) => self.number(links),
+            None => self.end(),
+        }
+        self.cell(item.node().as_bytes());
+        self.text.extend(item.name());
         if let Some(row) = &item.socket {
             let facts = o.display.facts(row);
             let unix = row.kind == "unix";
             if unix || facts.is_some() && row.queues.is_some() {
-                name.push(b' ');
+                self.text.push(b' ');
             }
             let facts = facts.unwrap_or_default();
             if !facts.is_empty() {
-                name.extend(format!("({})", facts.join(" ")).bytes());
+                self.text.extend(format!("({})", facts.join(" ")).bytes());
             }
         }
-        let links = item.file.links.filter(|_| item.file.kind != "sock");
-        self.rows.push(Line {
-            cells: vec![
-                command,
-                holder.pid.to_string().into_bytes(),
-                tid,
-                task,
-                holder.parent.to_string().into_bytes(),
-                holder.group.to_string().into_bytes(),
-                user,
-                Vec::new(),
-                item.kind().as_bytes().to_vec(),
-                flags.unwrap_or_default().into_bytes(),
-                item.device().into_bytes(),
-                amount.unwrap_or_default().into_bytes(),
-                links.map_or_else(Vec::new, |n| n.to_string().into_bytes()),
-                item.node().into_bytes(),
-            ],
-            descriptor: item.descriptor().to_owned(),
-            marks: [item.mode(), item.lock()],
-            name,
-        });
+        self.end()
     }
     pub fn print(&self, out: &mut dyn Write) -> io::Result<()> {
-        if self.rows.is_empty() {
+        if self.ends.is_empty() {
             return Ok(());
         }
         let o = self.o;
@@ -485,13 +536,12 @@ impl<'a> Table<'a> {
             ("NODE", true),
         ];
         let mut widths: Vec<usize> = headings.iter().map(|(name, _)| name.len()).collect();
-        let descriptor = self.rows.iter().map(|row| row.descriptor.len()).max();
-        let descriptor = descriptor.unwrap_or_default();
-        for row in &self.rows {
-            for (width, cell) in widths.iter_mut().zip(&row.cells) {
+        for row in self.rows() {
+            for (width, cell) in widths.iter_mut().zip(row) {
                 *width = (*width).max(cell.len());
             }
         }
+        let descriptor = widths[DESCRIPTOR] - 2;
         let mut line = Vec::new();
         for (index, (name, shown)) in headings.iter().enumerate() {
             let width = widths[index];
@@ -505,32 +555,25 @@ impl<'a> Table<'a> {
         }
         line.extend(b" NAME\n");
         out.write_all(&line)?;
-        for row in &self.rows {
+        for row in self.rows() {
             line.clear();
-            for (index, cell) in row.cells.iter().enumerate() {
+            let [cells @ .., name] = &row;
+            for (index, cell) in cells.iter().enumerate() {
                 if !headings[index].1 {
                     continue;
                 }
                 if index > 0 {
                     line.push(b' ');
                 }
-                if index == DESCRIPTOR {
-                    let [mode, lock] = row.marks;
-                    write!(line, "{:>descriptor$}{mode}{lock}", row.descriptor)?;
-                    continue;
-                }
-                let pad = vec![b' '; widths[index].saturating_sub(cell.len())];
+                let pad = widths[index].saturating_sub(cell.len());
                 // COMMAND and TASKCMD are flush left.
-                if matches!(index, 0 | 3) {
-                    line.extend(cell);
-                    line.extend(pad);
-                } else {
-                    line.extend(pad);
-                    line.extend(cell);
-                }
+                let left = matches!(index, 0 | 3);
+                line.resize(line.len() + if left { 0 } else { pad }, b' ');
+                line.extend_from_slice(cell);
+                line.resize(line.len() + if left { pad } else { 0 }, b' ');
             }
             line.push(b' ');
-            line.extend(&row.name);
+            line.extend_from_slice(name);
             line.push(b'\n');
             out.write_all(&line)?;
         }

@@ -1,7 +1,7 @@
 //! The frames of a request or of a reply (RFC 9114 section 4.1).
 use crate::{
     code, ensure, qpack, Buffer, Fault, CANCEL_PUSH, DATA, GOAWAY, HEADERS, MAX_PUSH_ID,
-    PUSH_PROMISE, SETTINGS,
+    PRIORITY_UPDATE, PUSH_PROMISE, SETTINGS,
 };
 use bu_http::fields::Field;
 
@@ -104,6 +104,9 @@ impl Frames {
             }
             PUSH_PROMISE => ensure(false, code::ID, "a pushed reply"),
             CANCEL_PUSH | SETTINGS | GOAWAY | MAX_PUSH_ID | 2 | 6 | 8 | 9 => {
+                ensure(false, code::FRAME_UNEXPECTED, "a frame in the wrong stream")
+            }
+            _ if PRIORITY_UPDATE.contains(&kind) => {
                 ensure(false, code::FRAME_UNEXPECTED, "a frame in the wrong stream")
             }
             // Section 9: unknown kinds mean nothing.

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import zlib
 
-BIN = Path(__file__).resolve().parent / "target/debug"
+BIN = Path(os.environ.get("BIN") or Path(__file__).resolve().parent / "target/debug")
 
 
 class DiskImages(unittest.TestCase):

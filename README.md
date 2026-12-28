@@ -389,7 +389,7 @@ either, it isn't here.
 | [`ssh`](docs/commands/ssh.md) | Security keys, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
-| [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes are checked only on Linux, with the system's libcrypt. A [static build](#passwords-and-static-binaries) refuses a login with such a password. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
+| [`sshd`](docs/commands/sshd.md) | Logins with security keys or through PAM, and tunnels. The yescrypt hashes that Debian's `passwd` makes need [another program](#passwords-of-debian). `sshd` warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Mail and streams. It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. A relay that takes only TLS from the start, as on port 465. Without a login, the certificate of the relay is not checked. |
@@ -399,10 +399,9 @@ either, it isn't here.
 | [`nc`](docs/commands/nc.md) | A user name for the proxy (`-P`), handing on the connected socket (`-F`), TCP MD5 signatures (`-S`), and DCCP (`-Z`). |
 | [`traceroute`](docs/commands/traceroute.md) | The names of the hops, and options for the first hop, the port, and the type of service. |
 | **Accounts** | |
-| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](#passwords-and-static-binaries). |
+| [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. The yescrypt hashes that Debian makes need [another program](#passwords-of-debian). |
 | [`last`](docs/commands/last.md), [`lslogins`](docs/commands/lslogins.md) | The newer login databases of Debian 13, `wtmpdb` and `lastlog2`. |
-| [`getent`](docs/commands/getent.md) | Accounts on a directory server. Of the sources in `/etc/nsswitch.conf` it asks `files`, `dns`, and `compat`, and passes over the others. |
-| [`useradd`](docs/commands/useradd.md), [`groupadd`](docs/commands/groupadd.md), [`adduser`](docs/commands/adduser.md), [`addgroup`](docs/commands/addgroup.md), [`newusers`](docs/commands/newusers.md) | New accounts and groups on Linux where `/etc/nsswitch.conf` names a directory, such as `ldap` or `sss`, and the directory is set up. A static build cannot tell for sure that the directory lacks a name or an ID, so it warns and can take one that is used there. |
+| [`getent`](docs/commands/getent.md) | The networks that name servers have. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
 | [`mke2fs`](docs/commands/mke2fs.md) | Clusters (`bigalloc`), inline data, and journals on another device. |
@@ -419,7 +418,7 @@ either, it isn't here.
 | [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`sadf`](docs/commands/sadf.md) | SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). |
-| [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
+| [`lspci`](docs/commands/lspci.md) | Asking for names over the network (`-q`), and the registers of PCI-X, HyperTransport, and AGP capabilities. |
 
 ### Where a command works
 
@@ -491,19 +490,23 @@ cp userland/target/$target/release/grep DIR
 DIR/grep --version
 ```
 
-DIR is any folder you have. The file needs no library, so you can copy it to any other Linux
+DIR is any folder you have. A program of ours for Linux is always static. It has musl, a small
+C library, inside, so no C library has to be installed, and you can copy it to any other Linux
 machine with the same kind of processor. To build it on a Mac, set `target` to
 `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` yourself.
 
-For the system you're on, leave out `--target` and `--config`:
+There is no other kind of build for Linux. So on Linux, give `--target` and `--config` to every
+`cargo build` and `cargo test` on this page, and look for the programs in
+`userland/target/$target`.
+
+For macOS or FreeBSD, on that system, leave the two out:
 
 ```sh
 cargo build --manifest-path userland/Cargo.toml --release --locked -p grep
 ```
 
-On macOS and FreeBSD, `userland/target/release/grep` is then a separate program too, but it
-uses the system's C library. The same line does that on Linux, where it also needs a C
-compiler, whose linker Rust uses: `apt install gcc` on Debian and Ubuntu.
+`userland/target/release/grep` is then a separate program too, but it uses the system's C
+library.
 
 ### All of them
 
@@ -545,12 +548,18 @@ left out too, unless you add `--object-tools`. They handle ELF files. Apple's li
 the archives they write, and they cannot read macOS object files, so with DIR first in PATH
 they would break builds of C code, including the C code in Rust crates.
 
-### Passwords and static binaries
+### Passwords of Debian
 
-A static binary cannot load the system's libcrypt. So `su`, `sudo`, `login`, `passwd`, and
-the other commands that ask for a password check most hashes of `crypt(5)` in it, and refuse
-the yescrypt ones that Debian makes. A build without `--target`, on a system with the GNU C
-library, checks those too. [`passwd(5)`](docs/commands/passwd.5.md) has the details.
+Debian hashes its passwords with yescrypt, and `su`, `sudo`, `login`, `passwd`, `sshd`, and the
+other commands that check or make one run a program for it that is no part of Wonderland. Build
+[yescrypt-hash](https://github.com/ryanbreen/yescrypt-hash) and install it as root:
+
+```sh
+install -D -m 755 target/release/yescrypt-hash /usr/libexec/yescrypt-hash
+```
+
+Without it, they refuse such a password, and new ones get a SHA-512 hash.
+[`passwd(5)`](docs/commands/passwd.5.md) has the details.
 
 ## Run the tests
 
@@ -596,7 +605,8 @@ suites of `chroot`, `hostname`, `dnsdomainname`, `losetup`, and `setarch` need o
 container options, which the guide gives, and some of their cases fail without them.
 
 The Rust tests of a command or a crate run with
-`cargo test --manifest-path userland/Cargo.toml --locked -p sort`.
+`cargo test --manifest-path userland/Cargo.toml --locked -p sort`. On Linux, add
+`--target $target --config .cargo/static.toml`, with `target` as it is [above](#one-command).
 
 ## What is where
 
@@ -668,13 +678,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,873 cases. bcapture records the 14,601 marked
-`"source":"gnu"`, and the 1,272 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 15,228 rows, for 592 commands: 15,086 name a pinned reference
-program (542 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 15,953 cases. bcapture records the 14,673 marked
+`"source":"gnu"`, and the 1,280 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 15,308 rows, for 593 commands: 15,166 name a pinned reference
+program (550 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,873
-cases have no ORACLE row (681 of the 1,272 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 681 of 15,953
+cases have no ORACLE row (681 of the 1,280 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

@@ -9,7 +9,7 @@ use std::{
     cell::{Cell, RefCell},
     ffi::OsStr,
     fmt, fs, io,
-    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket},
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket},
     os::{
         fd::{AsFd, BorrowedFd, OwnedFd},
         unix::{
@@ -347,10 +347,10 @@ fn addresses(word: &[u8]) -> Result<Vec<Address>, String> {
     match host {
         "" => fail("no host"),
         "*" => Ok(vec![Address::Net((Ipv4Addr::UNSPECIFIED, port).into())]),
-        host => match (host, port).to_socket_addrs() {
+        host => match bu_inet::endpoints(host.as_bytes(), port) {
             Ok(found) => {
                 let mut list: Vec<Address> = Vec::new();
-                for address in found.map(Address::Net) {
+                for address in found.into_iter().map(Address::Net) {
                     if !list.contains(&address) {
                         list.push(address);
                     }

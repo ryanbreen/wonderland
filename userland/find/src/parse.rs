@@ -1,5 +1,5 @@
 use super::*;
-use bu_sys::accounts::Table;
+use bu_sys::accounts::{is_untold, Table};
 use std::ffi::OsString;
 use Expr::*;
 
@@ -365,7 +365,12 @@ impl<'a> Parser<'a> {
                     let number = number.strip_prefix(b"+").unwrap_or(number);
                     bu_sys::identity::parse::id(number)
                 };
-                let id = named.as_ref().ok().copied().flatten().or_else(number).ok_or_else(|| {
+                let id = match &named {
+                    Ok(Some(id)) => Some(*id),
+                    Err(why) if is_untold(why) => None,
+                    _ => number(),
+                };
+                let id = id.ok_or_else(|| {
                     let id = if user { "UID" } else { "GID" };
                     let given = locale(OsStr::from_bytes(name));
                     let text = format!("invalid {} name or {id} argument to {op}: {given}", &op[1..]);
@@ -379,7 +384,7 @@ impl<'a> Parser<'a> {
                     Number('=', id.into()),
                 ));
             }
-            "-nouser" | "-nogroup" => return Ok(Unknown(op == "-nouser")),
+            "-nouser" | "-nogroup" => return Ok(Unknown(op == "-nouser", self.plan.acts)),
             "-uid" | "-gid" | "-links" | "-inum" => return Ok(Count(op.into(), self.number(op)?)),
             "-readable" => return Ok(Access(bu_sys::Access::READ)),
             "-writable" => return Ok(Access(bu_sys::Access::WRITE)),
@@ -467,12 +472,14 @@ impl<'a> Parser<'a> {
             }
             "-delete" => {
                 self.delete = true;
+                self.plan.acts += 1;
                 self.plan.depth = true;
                 self.plan.implicit = false;
                 return Ok(Delete);
             }
             "-exec" | "-execdir" | "-ok" | "-okdir" => {
                 self.plan.implicit = false;
+                self.plan.acts += 1;
                 let ask = op.starts_with("-ok");
                 self.prompt |= ask;
                 let mut words: Vec<OsString> = vec![];
@@ -615,7 +622,7 @@ fn cost(x: &Expr, level: u8) -> Option<u8> {
         Size(..) | Count(..) | Perm(..) | Newer(..) | Age(..) | Same(..) | Type(false, _) => {
             Some(3)
         }
-        Unknown(_) | Access(_) | Filesystem(_) | Type(true, _) if level == 3 => Some(4),
+        Unknown(..) | Access(_) | Filesystem(_) | Type(true, _) if level == 3 => Some(4),
         _ => None,
     }
 }
@@ -659,6 +666,7 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         files: None,
         debug: HashSet::new(),
         implicit: true,
+        acts: 0,
         outputs: Vec::new(),
     };
     while let Some(a) = args.first() {
@@ -770,6 +778,31 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         bu_sys::eprintln!("tree: {}", describe(&expr));
     }
     Ok(Ok((p.plan, expr)))
+}
+
+/// Which searches hand a file without an owner to something that can remove it.
+#[test]
+fn what_acts_after_nouser() {
+    for (args, wanted) in [
+        ("-nouser -delete", true),
+        ("-nouser -name -exec -print", false),
+        ("-nouser -printf -delete", false),
+        ("-nouser -fprintf /dev/null -ok", false),
+        ("-nouser -name -exec -execdir echo {} +", true),
+        ("-nouser ( -name a -o -ok echo ; )", true),
+        ("-exec echo ; -nouser -print", false),
+    ] {
+        let words: Vec<_> = args.split_whitespace().map(OsString::from).collect();
+        let (plan, expr) = parse(&words).unwrap().unwrap();
+        fn before(expr: &Expr) -> Option<usize> {
+            match expr {
+                Unknown(_, before) => Some(*before),
+                And(terms) => terms.iter().find_map(before),
+                _ => None,
+            }
+        }
+        assert_eq!(plan.acts > before(&expr).unwrap(), wanted, "{args}");
+    }
 }
 
 #[test]

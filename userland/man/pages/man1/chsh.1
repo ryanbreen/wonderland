@@ -4,7 +4,7 @@ chsh \- Select a login shell
 .SH SYNOPSIS
 .B chsh [OPTIONS] [LOGIN]
 .SH DESCRIPTION
-Ordinary callers must authenticate with their password. A static build cannot check a password with the yescrypt hash ($y$) that Debian's passwd writes, and refuses it. passwd(5) says which hashes the builds check. For them both shells must appear in /etc/shells. Root may set any absolute path, and gets a warning when it is not listed there, or is not a program.
+Ordinary callers must authenticate with their password. passwd(5) says which hashes can be checked, and which program a yescrypt one needs. For them both shells must appear in /etc/shells. Root may set any absolute path, and gets a warning when it is not listed there, or is not a program.
 Root may also set an empty path, which means /bin/sh.
 The original lets root set a relative path, which login programs would look for in the home directory. This chsh refuses it.
 .PP

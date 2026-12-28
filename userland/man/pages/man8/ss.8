@@ -52,7 +52,7 @@ line. A second FILE is an error with status 255.
 Show numbers in place of the names of services, and exact rates.
 .TP
 .BR \-r ", " \-\-resolve
-Show the names that hosts(5) gives to addresses.
+Show the names of hosts in place of addresses. Names come from hosts(5), or from a name server, which has two seconds for each address. After ten seconds of waiting in vain, the other addresses stay numbers for the rest of that minute. A name is kept for a minute.
 .TP
 .BR \-o ", " \-\-options
 Show the timer of each socket: its name, the time left, and its retransmissions.
@@ -167,6 +167,11 @@ kernel takes the port of a connection that a listener accepted for its own.
 .TP
 .BR cgroup " OP PATH"
 The control group whose directory is PATH. OP is = or !=.
+.SH ENVIRONMENT
+.TP
+.B COLUMNS
+The width that the columns share out when standard output is no terminal. A
+terminal says its own. Without either, each column is as wide as what it holds.
 .SH NAMES OF SOCKETS AND PROCESSES
 Any user can choose the name of a Unix socket, or of a process. A question mark
 stands for each control character in it, and for each byte that is no UTF\-8,

@@ -1,10 +1,11 @@
 """Exercise dynamic ELF commands with a freestanding AArch64 library pair."""
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-BIN = Path(__file__).resolve().parent / "target/debug"
+BIN = Path(os.environ.get("BIN") or Path(__file__).resolve().parent / "target/debug")
 
 
 class DynamicTools(unittest.TestCase):

@@ -7,7 +7,7 @@ Inspect and edit ext2, ext3, and ext4 images.
 Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 28 of its [33 test cases](../../userland/debugfs/suite).
 
 > [!NOTE]
-> **What's missing:** Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. [Limits](#limits) has more.
+> **What's missing:** Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. [Limits](#limits) has more.
 
 **On this page:** [Usage](#usage) · [Requests](#requests) · [Editing](#editing) · [Other options](#other-options) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 

@@ -9,7 +9,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [32
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
+> **What's missing:** SGI and Sun labels. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 

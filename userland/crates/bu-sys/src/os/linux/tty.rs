@@ -57,8 +57,6 @@ type Size = [u16; 4];
 extern "C" {
     #[link_name = "tcgetattr"]
     fn get(fd: i32, attrs: *mut Attributes) -> i32;
-    #[link_name = "tcsetattr"]
-    fn set(fd: i32, action: i32, attrs: *const Attributes) -> i32;
     #[link_name = "cfmakeraw"]
     fn raw(attrs: *mut Attributes);
     fn ioctl(fd: i32, request: usize, ...) -> i32;
@@ -83,9 +81,14 @@ pub fn set_terminal_attributes(fd: BorrowedFd<'_>, action: i32, attrs: &Termios)
 }
 
 pub(crate) fn set_number(fd: i32, action: i32, attrs: &Termios) -> io::Result<()> {
-    // SAFETY: tcsetattr(3) only reads the converted record, which lives until the end of
-    // the statement.
-    checked(unsafe { set(fd, action, &attrs.into()) })
+    // TCSETS(2const). The two that follow it are those of TCSADRAIN and TCSAFLUSH. tcsetattr(3)
+    // of Debian's C library fails after the change where a pseudoterminal keeps its own size of a
+    // character, parity, or receiver, and musl's does not.
+    const TCSETS: usize = 0x5402;
+    let attrs = Attributes::from(attrs);
+    // SAFETY: TCSETS only reads the start of the record, which has the layout of the kernel's
+    // termios and is larger.
+    checked(unsafe { ioctl(fd, TCSETS + action as usize, &attrs as *const Attributes) })
 }
 
 pub fn cfmakeraw(t: &mut Termios) {

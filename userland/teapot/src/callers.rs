@@ -7,7 +7,7 @@ use crate::{
 };
 use bu_cipher::pem;
 use bu_tls::{
-    server::{Agreed, Caller, Callers, Keeps},
+    server::{Agreed, Asks, Caller, Callers, Keeps},
     Card,
 };
 use std::{collections::HashMap, rc::Rc};
@@ -23,8 +23,8 @@ pub enum Demand {
 }
 
 /// All that a server says of the certificates of its clients: whether it wants one, the files, and
-/// how deep a chain can go.
-type Terms = (Demand, [Option<Vec<u8>>; 3], usize);
+/// how deep a chain can go, and what a responder has to know.
+type Terms = (Demand, [Option<Vec<u8>>; 3], usize, Asks);
 
 /// What came of the terms of servers, so that nobody reads the same files for each of them.
 #[derive(Default)]
@@ -39,7 +39,8 @@ impl Made {
             &settings.ssl_crl,
         ];
         let demand = settings.ssl_verify_client;
-        let key = (demand, files.map(Clone::clone), settings.ssl_verify_depth);
+        let (depth, asks) = (settings.ssl_verify_depth, settings.ssl_ocsp);
+        let key = (demand, files.map(Clone::clone), depth, asks);
         if let Some(own) = self.0.get(&key) {
             return Ok(own.clone());
         }
@@ -48,11 +49,15 @@ impl Made {
         Ok(own)
     }
     fn make(
-        (demand, [shown, trusted, lists], depth): &Terms,
+        (demand, [shown, trusted, lists], depth, asks): &Terms,
     ) -> Result<Option<Rc<Callers>>, Fault> {
         let is_off = *demand == Demand::Off;
         if matches!(demand, Demand::On | Demand::Optional) && shown.is_none() {
             return tls::fail("no ssl_client_certificate for ssl_verify_client".into());
+        }
+        if *demand == Demand::Unknown && *asks != Asks::None {
+            let text = "\"ssl_ocsp\" is incompatible with \"ssl_verify_client optional_no_ca\"";
+            return tls::fail(text.into());
         }
         // Without a demand, nobody looks at the first file.
         let shown = match shown.as_ref().filter(|_| !is_off) {
@@ -74,7 +79,7 @@ impl Made {
             Demand::Unknown => Keeps::Unknown,
         };
         match Callers::new(&shown, &trusted, revoked.as_deref(), *depth, keeps) {
-            Some(own) => Ok(Some(Rc::new(own))),
+            Some(own) => Ok(Some(Rc::new(own.look_up(*asks)))),
             None => tls::fail("the revoked certificates are not usable".into()),
         }
     }
@@ -96,14 +101,14 @@ pub fn admit(agreed: &Agreed, demand: Demand, other: Option<Demand>) -> Result<(
         _ if demand == Demand::Off => Ok(()),
         Some(caller) if caller.is_good() => Ok(()),
         Some(caller) if demand == Demand::Unknown && caller.is_unknown() => Ok(()),
-        Some(caller) => Err(Refusal(
-            495,
-            format!(
-                "client SSL certificate verify error: ({}:{})",
-                caller.verdict,
-                caller.text()
-            ),
-        )),
+        Some(caller) => {
+            let what = match caller.refusal {
+                Some(text) => text.into(),
+                None => format!("({}:{})", caller.verdict, caller.text()),
+            };
+            let text = format!("client SSL certificate verify error: {what}");
+            Err(Refusal(495, text))
+        }
         None if demand == Demand::On => Err(Refusal(
             496,
             "client sent no required SSL certificate".into(),

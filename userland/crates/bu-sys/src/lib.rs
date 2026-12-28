@@ -1,6 +1,11 @@
 //! What the commands need from the system. It is the only crate with unsafe code,
 //! and it settles most differences between Linux, macOS, FreeBSD, and Breenix.
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+compile_error!(
+    "programs for Linux are static here: build with --target aarch64-unknown-linux-musl or x86_64-unknown-linux-musl, and --config .cargo/static.toml"
+);
+
 /// Overwrite secret bytes or words even when the buffer is about to be freed.
 pub fn wipe<T: Copy + Default>(buffer: &mut [T]) {
     for slot in buffer {
@@ -40,13 +45,13 @@ mod file_status;
 pub use file_status::{birth_time, known, Known};
 pub mod handlers;
 pub mod heap;
+pub mod helper;
 pub mod hoard;
 #[cfg(feature = "measure")]
 pub mod measure;
 pub mod icmp;
 pub mod icmp6;
 pub mod klog;
-pub mod libcrypt;
 pub mod loopdev;
 pub mod mounting;
 pub mod namespace;
@@ -80,7 +85,7 @@ pub use file_status::Mount;
 pub use file_status::{fstatfs, statfs};
 #[cfg(target_os = "linux")]
 mod memfile;
-#[cfg(all(target_os = "linux", target_env = "musl"))]
+#[cfg(target_os = "linux")]
 mod memory;
 mod newer;
 pub use newer::fetch;

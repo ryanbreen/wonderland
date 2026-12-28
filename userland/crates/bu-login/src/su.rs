@@ -388,7 +388,7 @@ impl Caller {
                     input.print(b"\n");
                 }
                 refuse(&why, true);
-                let said = if why == FOREIGN { bu_crypt::UNCHECKED } else { "Authentication failure" };
+                let said = unchecked(&why).unwrap_or("Authentication failure");
                 return Err(self.fail(&[said.as_bytes()]));
             }
         };
@@ -539,7 +539,17 @@ fn reset(callers: &Limits) -> Limits {
 const USUAL_FILES: u64 = 1024;
 
 /// Why `check` refuses a hash that this system cannot check.
-pub const FOREIGN: &str = "password hash not supported";
+const FOREIGN: &str = "password hash not supported";
+/// The same for want of the program that has the method, which the log names.
+const LACKING: &str = "missing /usr/libexec/yescrypt-hash";
+/// What the user hears of these two, which another password would not change.
+pub fn unchecked(why: &str) -> Option<&'static str> {
+    match why {
+        FOREIGN => Some(bu_crypt::UNCHECKED),
+        LACKING => Some(bu_crypt::LACKING),
+        _ => None,
+    }
+}
 /// Why it refuses the right password of an account whose dates are past.
 pub const EXPIRED: &str = "account expired";
 pub const LAPSED: &str = "password expired";
@@ -564,10 +574,10 @@ pub fn check(found: Result<Status, String>, secret: &Secret) -> Result<Status, S
 
 fn judge(status: Status, checked: bu_crypt::Checked) -> Result<Status, String> {
     if checked.by.is_none() {
-        let why = if status.entry.foreign_hash() {
-            FOREIGN
-        } else {
-            "password"
+        let why = match status.entry.foreign_hash() {
+            _ if checked.lacks => LACKING,
+            true => FOREIGN,
+            false => "password",
         };
         return Err(why.into());
     }

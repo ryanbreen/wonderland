@@ -218,7 +218,7 @@ impl Report<'_> {
             let mut value = system.property(d, property);
             for attribute in attributes {
                 if value.is_empty() {
-                    value = d.text(attribute);
+                    value = d.padded(attribute);
                 }
             }
             cell(value)

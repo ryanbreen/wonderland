@@ -1,8 +1,10 @@
-//! Associative arrays. Entries are kept together in the order they were
-//! made, and an index of hashes finds them. A subscript that spells an
-//! integer is held as one, so a counter needs no text.
-use super::value::{integer, whole, Text, Value};
+//! Associative arrays. A subscript that spells an integer is held as one, so a counter needs no
+//! text. Integers that lie close together have their values in a row, where the subscript says
+//! the place. All other entries are kept together in the order they were made, and an index of
+//! hashes finds them.
+use super::value::{integer, whole, Text, Value, SHORT};
 use std::{
+    collections::VecDeque,
     hash::{BuildHasher, Hasher, RandomState},
     rc::Rc,
     sync::OnceLock,
@@ -107,14 +109,18 @@ impl<'a> Look<'a> {
         }
         a.iter().zip(b).all(|(a, b)| a == b)
     }
+    /// The text of it.
+    #[inline]
+    pub(super) fn spelled(self) -> Text<'a> {
+        match self {
+            Self::Int(n) => integer(n),
+            Self::Bytes(s) => Text::Ref(s),
+        }
+    }
     pub(super) fn key(self) -> Key {
         match self {
             Self::Int(n) => Key::Int(n),
-            Self::Bytes(s) if s.len() <= INLINE => {
-                let mut data = [0; INLINE];
-                data[..s.len()].copy_from_slice(s);
-                Key::Short(s.len() as u8, data)
-            }
+            Self::Bytes(s) if s.len() <= INLINE => Key::Short(s.len() as u8, placed(s)),
             Self::Bytes(s) => Key::Long(s.into()),
         }
     }
@@ -130,11 +136,58 @@ impl Key {
         }
     }
     pub(super) fn text(&self) -> Text<'_> {
-        match self.look() {
-            Look::Int(n) => integer(n),
-            Look::Bytes(s) => Text::Ref(s),
+        self.look().spelled()
+    }
+    /// The same as a value, which shares a long one.
+    #[inline]
+    pub(super) fn value(&self) -> Value {
+        match self {
+            Self::Int(n) => Value::integer(*n),
+            Self::Short(len, data) if usize::from(*len) <= SHORT => {
+                let mut start = [0; SHORT];
+                start.copy_from_slice(&data[..SHORT]);
+                Value::Short {
+                    input: false,
+                    len: *len,
+                    data: start,
+                }
+            }
+            Self::Short(len, data) => Value::text(&data[..usize::from(*len)]),
+            Self::Long(buf) => Value::Whole {
+                input: false,
+                buf: buf.clone(),
+            },
         }
     }
+}
+
+/// S, which fits, in place. Copies of a fixed size need no call.
+#[inline]
+fn placed(s: &[u8]) -> [u8; INLINE] {
+    let mut data = [0; INLINE];
+    let to = &mut data[..s.len()];
+    if let (Some(a), Some(b)) = (s.first_chunk::<8>(), s.last_chunk::<8>()) {
+        if let (Some(a), Some(to)) = (s.first_chunk::<16>(), to.first_chunk_mut()) {
+            *to = *a;
+        } else if let Some(to) = to.first_chunk_mut() {
+            *to = *a;
+        }
+        if let Some(to) = to.last_chunk_mut() {
+            *to = *b;
+        }
+    } else if let (Some(a), Some(b)) = (s.first_chunk::<4>(), s.last_chunk::<4>()) {
+        if let Some(to) = to.first_chunk_mut() {
+            *to = *a;
+        }
+        if let Some(to) = to.last_chunk_mut() {
+            *to = *b;
+        }
+    } else {
+        for (to, b) in to.iter_mut().zip(s) {
+            *to = *b;
+        }
+    }
+    data
 }
 
 fn fold(x: u64) -> u64 {
@@ -159,19 +212,38 @@ struct Entry {
     value: Value,
 }
 
+/// The most places that a new integer leaves free between itself and the row.
+const GAP: usize = 8;
+
 #[derive(Debug, Default)]
 pub(super) struct Table {
+    /// The values of the integers from `first` on. A place without a value has no element, and
+    /// the ones at both ends have some.
+    row: VecDeque<Option<Value>>,
+    first: i64,
+    /// How many places of the row have a value.
+    filled: usize,
+    /// All else, and how many of them are integers. None of these has a place in the row.
     entries: Vec<Entry>,
+    loose: usize,
     // Each used slot holds a hash and the position of its entry plus one.
     // The length is a power of two, and a third of the slots stay free.
     index: Vec<(u32, u32)>,
 }
 
+const _: () = assert!(std::mem::size_of::<Option<Value>>() == 24);
+
 impl Table {
     pub(super) fn len(&self) -> usize {
-        self.entries.len()
+        self.filled + self.entries.len()
     }
     pub(super) fn clear(&mut self) {
+        self.row.clear();
+        self.filled = 0;
+        self.clear_apart();
+    }
+    fn clear_apart(&mut self) {
+        self.loose = 0;
         if self.entries.is_empty() {
             return;
         }
@@ -183,6 +255,24 @@ impl Table {
             self.index.fill((0, 0));
         }
         self.entries.clear();
+    }
+    /// Make VALUES all that there is, numbered from 1 on.
+    pub(super) fn fill(&mut self, mut values: impl ExactSizeIterator<Item = Value>) {
+        self.clear_apart();
+        self.first = 1;
+        self.filled = values.len();
+        // A split of each record puts short texts in the place of others.
+        self.row.truncate(values.len());
+        for slot in &mut self.row {
+            let old = std::mem::replace(slot, values.next());
+            if !matches!(old, None | Some(Value::Short { .. })) {
+                drop(old);
+            } else {
+                // It has nothing to free, which the compiler does not see.
+                std::mem::forget(old);
+            }
+        }
+        self.row.extend(values.map(Some));
     }
     /// The slot of KEY, or the free slot where it belongs.
     #[inline]
@@ -200,42 +290,107 @@ impl Table {
             i = (i + 1) & mask;
         }
     }
+    /// The entry of LOOK, which has no place in the row.
     #[inline]
-    pub(super) fn get(&self, look: Look) -> Option<&Value> {
+    fn found(&self, look: Look) -> Option<usize> {
         if self.entries.is_empty() {
             return None;
         }
-        let (_, at) = self.slot(look, look.hash());
-        at.map(|at| &self.entries[at].value)
+        self.slot(look, look.hash()).1
+    }
+    /// The place of N in the row, which is past its end if it has none.
+    #[inline(always)]
+    fn place(&self, n: i64) -> usize {
+        n.wrapping_sub(self.first) as usize
+    }
+    #[inline]
+    pub(super) fn get(&self, look: Look) -> Option<&Value> {
+        if let Look::Int(n) = look {
+            if let Some(slot) = self.row.get(self.place(n)) {
+                return slot.as_ref();
+            }
+            if self.loose == 0 {
+                return None;
+            }
+        }
+        self.found(look).map(|at| &self.entries[at].value)
     }
     /// The value at KEY, made if it is not there.
     #[inline]
     pub(super) fn entry(&mut self, look: Look) -> &mut Value {
+        if let Look::Int(n) = look {
+            let mut at = self.place(n);
+            if at == self.row.len() && self.loose == 0 && at > 0 {
+                self.row.push_back(None);
+            } else if at >= self.row.len() {
+                match self.widen(n) {
+                    Some(place) => at = place,
+                    None => return self.entry_apart(look),
+                }
+            }
+            let slot = &mut self.row[at];
+            self.filled += usize::from(slot.is_none());
+            return slot.get_or_insert(Value::Unset);
+        }
+        self.entry_apart(look)
+    }
+    /// Give N, which has no place in the row, one if it lies next to it or nearly so.
+    fn widen(&mut self, n: i64) -> Option<usize> {
+        if self.loose > 0 && self.found(Look::Int(n)).is_some() {
+            return None;
+        }
+        if self.row.is_empty() {
+            self.first = n;
+        }
+        let after = self.place(n).wrapping_sub(self.row.len());
+        let before = self.first.wrapping_sub(n) as usize;
+        let gap = if n >= self.first { after } else { before - 1 };
+        // The places in the gap may be those of integers that are entries.
+        if gap > 0 && (gap > GAP || self.loose > 0 || self.filled * 4 < self.row.len()) {
+            return None;
+        }
+        if n >= self.first {
+            self.row.extend((0..=gap).map(|_| None));
+            return Some(self.row.len() - 1);
+        }
+        for _ in 0..=gap {
+            self.row.push_front(None);
+        }
+        self.first = n;
+        Some(0)
+    }
+    /// The value at KEY, which has no place in the row.
+    #[inline]
+    fn entry_apart(&mut self, look: Look) -> &mut Value {
         let hash = look.hash();
         if self.index.is_empty() {
             self.index = vec![(0, 0); 8];
         }
         let (mut slot, at) = self.slot(look, hash);
-        let at = at.unwrap_or_else(|| {
-            if (self.entries.len() + 1) * 3 > self.index.len() * 2 {
-                self.grow();
-                slot = self.slot(look, hash).0;
+        if let Some(at) = at {
+            return &mut self.entries[at].value;
+        }
+        if (self.entries.len() + 1) * 3 > self.index.len() * 2 {
+            if self.loose * 2 > self.entries.len() && self.gather() {
+                // The new one may have a place there too.
+                return self.entry(look);
             }
-            self.entries.push(Entry {
-                hash,
-                key: look.key(),
-                value: Value::Unset,
-            });
-            self.index[slot] = (
-                hash,
-                u32::try_from(self.entries.len()).expect("array too large"),
-            );
-            self.entries.len() - 1
+            self.arrange(self.index.len() * 2);
+            slot = self.slot(look, hash).0;
+        }
+        self.loose += usize::from(matches!(look, Look::Int(_)));
+        self.entries.push(Entry {
+            hash,
+            key: look.key(),
+            value: Value::Unset,
         });
-        &mut self.entries[at].value
+        let count = self.entries.len();
+        self.index[slot] = (hash, u32::try_from(count).expect("array too large"));
+        &mut self.entries[count - 1].value
     }
-    fn grow(&mut self) {
-        let size = self.index.len() * 2;
+    /// Make an index with SIZE slots.
+    #[inline(never)]
+    fn arrange(&mut self, size: usize) {
         self.index.clear();
         self.index.resize(size, (0, 0));
         for (at, entry) in self.entries.iter().enumerate() {
@@ -246,13 +401,106 @@ impl Table {
             self.index[i] = (entry.hash, at as u32 + 1);
         }
     }
+    /// Move the integers among the entries to the row if enough of them lie together: those below
+    /// the largest power of two that is at most four times their number.
+    #[cold]
+    #[inline(never)]
+    fn gather(&mut self) -> bool {
+        let mut below = [0usize; 64];
+        let bits = |n: i64| (n >= 0).then(|| (u64::BITS - n.leading_zeros()) as usize);
+        let numbers = self.entries.iter().filter_map(|e| match e.key {
+            Key::Int(n) => bits(n),
+            _ => None,
+        });
+        numbers.for_each(|bits| below[bits] += 1);
+        let row = self.first..;
+        for (n, _) in row.zip(&self.row).filter(|(_, slot)| slot.is_some()) {
+            if let Some(bits) = bits(n) {
+                below[bits] += 1;
+            }
+        }
+        let (mut count, mut best) = (0, None);
+        for (bits, n) in below.iter().enumerate().take(48) {
+            count += n;
+            if count * 4 >= 1 << bits {
+                best = Some((bits, count));
+            }
+        }
+        // Moving takes time, so the row has to grow by that.
+        let Some((bits, _)) = best.filter(|(_, count)| *count > self.filled * 2) else {
+            return false;
+        };
+        let inside = |n: i64| (0..1 << bits).contains(&n);
+        let old = std::mem::take(&mut self.row);
+        let from = std::mem::replace(&mut self.first, 0);
+        let mut apart = Vec::new();
+        let mut row = VecDeque::new();
+        row.resize_with(1 << bits, || None);
+        for entry in std::mem::take(&mut self.entries) {
+            match entry.key {
+                Key::Int(n) if inside(n) => row[n as usize] = Some(entry.value),
+                _ => apart.push(entry),
+            }
+        }
+        for (n, value) in (from..).zip(old) {
+            let Some(value) = value else {
+                continue;
+            };
+            if inside(n) {
+                row[n as usize] = Some(value);
+                continue;
+            }
+            let key = Look::Int(n);
+            apart.push(Entry {
+                hash: key.hash(),
+                key: key.key(),
+                value,
+            });
+        }
+        self.filled = row.iter().flatten().count();
+        self.row = row;
+        self.trim();
+        self.loose = apart
+            .iter()
+            .filter(|e| matches!(e.key, Key::Int(_)))
+            .count();
+        self.entries = apart;
+        self.arrange((self.entries.len() * 3).next_power_of_two().max(8));
+        true
+    }
+    /// Take the places without a value from the ends of the row.
+    #[inline]
+    fn trim(&mut self) {
+        while let Some(None) = self.row.front() {
+            self.row.pop_front();
+            self.first += 1;
+        }
+        while let Some(None) = self.row.back() {
+            self.row.pop_back();
+        }
+    }
     pub(super) fn remove(&mut self, look: Look) {
+        if let Look::Int(n) = look {
+            let at = self.place(n);
+            if let Some(slot) = self.row.get_mut(at) {
+                self.filled -= usize::from(slot.take().is_some());
+                self.trim();
+                if self.row.len() > 64 && self.filled * 8 < self.row.len() {
+                    self.scatter();
+                }
+                return;
+            }
+            if self.loose == 0 {
+                return;
+            }
+        }
         if self.entries.is_empty() {
             return;
         }
         let (slot, Some(at)) = self.slot(look, look.hash()) else {
             return;
         };
+        self.loose -= usize::from(matches!(look, Look::Int(_)));
         let mask = self.index.len() - 1;
         // Close the gap, so that a search still ends at a free slot.
         let mut free = slot;
@@ -281,15 +529,139 @@ impl Table {
         }
         self.entries.swap_remove(at);
     }
+    /// Give up a row that is mostly free, which a loop over the array would have to walk.
+    #[cold]
+    fn scatter(&mut self) {
+        let row = std::mem::take(&mut self.row);
+        self.filled = 0;
+        for (n, value) in (self.first..).zip(row) {
+            if let Some(value) = value {
+                self.insert(Look::Int(n), value);
+            }
+        }
+    }
     pub(super) fn insert(&mut self, look: Look, value: Value) {
         *self.entry(look) = value;
     }
     pub(super) fn set(&mut self, key: &[u8], value: Value) {
         self.insert(Look::text(key), value);
     }
-    pub(super) fn iter(&self) -> impl Iterator<Item = (&Key, &Value)> {
-        self.entries.iter().map(|e| (&e.key, &e.value))
+    pub(super) fn iter(&self) -> impl Iterator<Item = (Look<'_>, &Value)> {
+        let row = (self.first..).zip(&self.row);
+        let row = row.filter_map(|(n, value)| Some((Look::Int(n), value.as_ref()?)));
+        row.chain(self.entries.iter().map(|e| (e.key.look(), &e.value)))
     }
+    /// The subscripts that have no place in the row.
+    pub(super) fn apart(&self) -> impl Iterator<Item = &Key> {
+        self.entries.iter().map(|e| &e.key)
+    }
+    /// All integers.
+    pub(super) fn numbers(&self) -> impl Iterator<Item = i64> + '_ {
+        let row = (self.first..).zip(&self.row);
+        let row = row.filter_map(|(n, value)| value.is_some().then_some(n));
+        let apart = self.entries.iter().filter_map(|e| match e.key {
+            Key::Int(n) => Some(n),
+            _ => None,
+        });
+        row.chain(apart)
+    }
+    /// The integers in this that have a place in the row, from the lowest on, if there are no
+    /// others and none is missing between them.
+    pub(super) fn run(&self) -> Option<std::ops::Range<i64>> {
+        let whole = self.loose == 0 && self.filled == self.row.len();
+        whole.then(|| self.first..self.first + self.filled as i64)
+    }
+}
+
+/// Integers in the orders in which programs make and delete them, beside a plain map.
+#[test]
+fn a_row_holds_what_a_map_would() {
+    let mut x = 11u64;
+    let mut draw = |n: i64| {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (x >> 33) as i64 % n
+    };
+    for round in 0..60 {
+        let mut table = Table::default();
+        let mut model = std::collections::BTreeMap::new();
+        let mut at = [0, 1, -50, 1_000_000][round % 4];
+        for step in 0..3000 {
+            let kind = [draw(4), 0, 4, 5, 6][draw(5) as usize];
+            let n = match (round % 6, kind) {
+                // A counter that goes up or down, with holes, a small range, and a large one.
+                (0 | 1, 0) => at + 1,
+                (2, 0) => at - 1,
+                (3, 0) => at + draw(12),
+                (_, 0 | 1) => draw(200),
+                (_, 2) => draw(4000) - 20,
+                (_, 3) => draw(1 << 40),
+                _ => at - draw(100),
+            };
+            if kind < 2 {
+                at = n;
+            }
+            if kind == 5 || (round % 5 == 1 && step > 2000) {
+                // Mostly the lowest one, as in a queue.
+                let n = match model.keys().next() {
+                    Some(&lowest) if draw(3) > 0 => lowest,
+                    _ => n,
+                };
+                table.remove(Look::Int(n));
+                model.remove(&n);
+            } else {
+                table.insert(Look::Int(n), Value::Num(step as f64));
+                model.insert(n, step as f64);
+            }
+            if draw(500) == 0 && round % 7 == 0 {
+                table.clear();
+                model.clear();
+            }
+            if step % 100 == 0 || step > 2900 {
+                let mut all: Vec<_> = table.iter().map(|(k, v)| (k, v.num())).collect();
+                all.sort_unstable_by_key(|(k, _)| match k {
+                    Look::Int(n) => *n,
+                    Look::Bytes(_) => unreachable!(),
+                });
+                let expected = model.iter().map(|(k, v)| (Look::Int(*k), *v));
+                assert!(all.into_iter().eq(expected), "round {round}, step {step}");
+            }
+            assert_eq!(table.len(), model.len());
+            for n in [n, at, draw(200)] {
+                let found = table.get(Look::Int(n)).map(Value::num);
+                assert_eq!(
+                    found,
+                    model.get(&n).copied(),
+                    "round {round}, step {step}, {n}"
+                );
+            }
+            if let Some(run) = table.run() {
+                assert!(run.eq(model.keys().copied()));
+            }
+        }
+    }
+}
+
+/// An element far from the others that comes and goes must not cost more with more elements.
+#[test]
+fn a_row_gives_up_when_it_is_mostly_free() {
+    let mut table = Table::default();
+    for n in 0..1000 {
+        table.insert(Look::Int(n), Value::Num(0.));
+    }
+    assert_eq!(table.row.len(), 1000);
+    table.insert(Look::Int(3000), Value::Num(0.));
+    assert_eq!(table.row.len(), 1000);
+    for n in 1..999 {
+        table.remove(Look::Int(n));
+    }
+    assert!(table.row.len() < 64);
+    assert_eq!(table.len(), 3);
+    // Integers in any order get a row once there are enough of them.
+    let mut table = Table::default();
+    for n in 0..1000 {
+        table.insert(Look::Int(n * 389 % 1000), Value::Num(0.));
+    }
+    assert_eq!((table.row.len(), table.loose), (1000, 0));
 }
 
 #[test]
@@ -320,6 +692,20 @@ fn removals_keep_every_other_key_in_reach() {
     }
     table.clear();
     assert!(table.get(Look::Int(2)).is_none());
+}
+
+#[test]
+fn a_short_subscript_keeps_its_bytes() {
+    let text = b"the bytes of a subscript";
+    for n in 0..=INLINE {
+        let mut whole = [0; INLINE];
+        whole[..n].copy_from_slice(&text[..n]);
+        assert_eq!(placed(&text[..n]), whole);
+        assert_eq!(
+            Look::Bytes(&text[..n]).key().value().bytes(),
+            Some(&text[..n])
+        );
+    }
 }
 
 #[test]

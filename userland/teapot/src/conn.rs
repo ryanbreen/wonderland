@@ -16,6 +16,7 @@ use crate::{
     reply::{self, Output, Turn},
     request::{Next, Parser},
     serve::{Exchange, Link, Pending, Reply},
+    status::{Inquest, Notes},
     tally::{Counter, Doing},
     tls::Choice,
     units,
@@ -52,6 +53,8 @@ enum State {
     Preface,
     /// In the handshake of TLS.
     Greeting,
+    /// Behind it, while responders are asked about the certificate of the client.
+    Asking(Box<Inquest>),
     /// Between two requests, or ahead of the first one.
     Idle,
     Head,
@@ -198,7 +201,7 @@ impl Connection {
     }
     pub fn doing(&self) -> Doing {
         match &self.state {
-            State::Preface | State::Greeting | State::Idle => Doing::Waits,
+            State::Preface | State::Greeting | State::Asking(_) | State::Idle => Doing::Waits,
             State::Head => Doing::Reads,
             State::Streams(session) if session.is_idle() => Doing::Waits,
             _ => Doing::Writes,
@@ -248,6 +251,22 @@ impl Connection {
                     }
                     // What came along with the end of the handshake is no news to the system.
                     is_readable = !self.is_fresh;
+                }
+                State::Asking(inquest) => {
+                    let mut said = Vec::new();
+                    let found = inquest.go(&shared.net, &mut said);
+                    let wake = inquest.wake();
+                    self.say_all(shared, said);
+                    let Some(refusal) = found else {
+                        // Only its end is of interest now.
+                        self.deadline = wake.map_or(self.until, |wake| wake.min(self.until));
+                        return Some(Interest::Nothing);
+                    };
+                    if let Some(agreed) = self.stream.agreed().cloned() {
+                        self.settle_agreed(agreed, refusal);
+                    }
+                    self.begin_requests();
+                    is_readable = true;
                 }
                 State::Idle | State::Head => {
                     if self.is_fresh {
@@ -401,19 +420,29 @@ impl Connection {
     /// Go on with the handshake. The answer is what to wait for, or nothing once it is over.
     fn greet(&mut self, is_readable: bool, shared: &mut Shared) -> Option<Option<Interest>> {
         let config = Rc::clone(&self.config);
-        let choice = Choice(&config.listeners[self.place.0].sites[self.place.1]);
+        let link = Rc::clone(&self.link);
+        let clock = Rc::clone(&shared.clock);
+        let choice = Choice {
+            site: &config.listeners[self.place.0].sites[self.place.1],
+            config: &config,
+            clock: &clock,
+            link: &link,
+        };
         let text = match self.stream.greet(is_readable, &mut shared.room, &choice) {
             Greeting::Wait(interest) => return Some(Some(interest)),
             Greeting::Over => {
+                self.link.is_early.set(self.stream.is_early());
                 if let Some(agreed) = self.stream.agreed().cloned() {
-                    self.agree(&choice, &agreed);
+                    let inquest = self.agree(&choice, &agreed);
                     self.stream.set_size(self.settings.ssl_buffer_size);
+                    if let Some(inquest) = inquest {
+                        self.state = State::Asking(Box::new(inquest));
+                        self.until = Instant::now() + self.settings.client_header_timeout;
+                        return Some(None);
+                    }
+                    self.settle_agreed(agreed, None);
                 }
                 self.begin_requests();
-                let agreed = self.link.agreed.get();
-                if agreed.is_some_and(|agreed| agreed.protocol.as_deref() == Some(b"h2")) {
-                    self.begin_h2();
-                }
                 return Some(None);
             }
             Greeting::Plain(count) => {
@@ -436,15 +465,28 @@ impl Connection {
             &format!("{text} while SSL handshaking{}", self.whom()),
         );
     }
-    /// Go on with the server that the handshake named.
-    fn agree(&mut self, choice: &Choice<'_>, agreed: &Agreed) {
+    /// Go on with the server that the handshake named. The answer is what it has to ask about the
+    /// client first.
+    fn agree(&mut self, choice: &Choice<'_>, agreed: &Agreed) -> Option<Inquest> {
         self.server = choice.server(agreed.name.as_deref());
         self.settings = self.config.settings(self.server);
-        let _ = self.link.agreed.set(agreed.clone());
+        let caller = agreed.caller.as_ref()?;
+        Inquest::new(choice.checks(self.server)?, caller, self.token)
+    }
+    /// Take what the handshake came to, with what a responder has against the client.
+    fn settle_agreed(&mut self, mut agreed: Agreed, refusal: Option<&'static str>) {
+        if let Some(caller) = agreed.caller.as_mut().filter(|_| refusal.is_some()) {
+            Rc::make_mut(caller).refusal = refusal;
+        }
+        let _ = self.link.agreed.set(agreed);
     }
     fn begin_requests(&mut self) {
         self.state = State::Idle;
         self.deadline = Instant::now() + self.settings.client_header_timeout;
+        let agreed = self.link.agreed.get();
+        if agreed.is_some_and(|agreed| agreed.protocol.as_deref() == Some(b"h2")) {
+            self.begin_h2();
+        }
     }
 
     /// Whether there is something to read, the end included.
@@ -459,7 +501,9 @@ impl Connection {
     }
     /// Read as many bytes as there are now, up to the size of the buffer.
     fn read_on(&mut self, shared: &mut Shared) -> Option<usize> {
-        match self.stream.read(&mut shared.room) {
+        let result = self.stream.read(&mut shared.room);
+        self.link.is_early.set(self.stream.is_early());
+        match result {
             Ok(0) => {
                 self.left(None, shared);
                 None
@@ -555,11 +599,12 @@ impl Connection {
     }
     /// Who the client is, and where it came to, for a message without a request.
     fn whom(&self) -> String {
-        format!(
-            ", client: {}, server: {}",
-            self.link.client(),
-            self.link.address
-        )
+        self.link.whom()
+    }
+    fn say_all(&self, shared: &Shared, said: Notes) {
+        for (level, text) in said {
+            self.say(shared, level, &text);
+        }
     }
     fn tell(&self, shared: &Shared, text: &str) {
         self.say(shared, Level::Info, text);
@@ -592,6 +637,7 @@ impl Connection {
                 x.is_late()
             }
             State::Held(_) => true,
+            State::Asking(_) => self.until > Instant::now(),
             _ => false,
         };
         if is_late {
@@ -604,7 +650,7 @@ impl Connection {
         };
         match &self.state {
             State::Preface => self.break_preface(&timed, shared),
-            State::Greeting => {
+            State::Greeting | State::Asking(_) => {
                 let text = format!("{timed} while SSL handshaking{}", self.whom());
                 self.tell(shared, &text);
             }
@@ -746,7 +792,8 @@ impl Connection {
         let reply = self.pass_over_body(&mut x, reply);
         self.reply(x, reply, shared)
     }
-    /// Let a client in, or tell it what is wrong with the certificate that it showed or not.
+    /// Let a client in, or tell it what is wrong with the certificate that it showed or not, or that
+    /// it is too early for this server (RFC 8470 section 5.2).
     fn admit(&self, x: &mut Exchange) -> Result<(), Result<Reply, Pending>> {
         let Some(agreed) = self.link.agreed.get() else {
             return Ok(());
@@ -755,6 +802,14 @@ impl Connection {
         let [own, first] =
             [x.server, self.server].map(|number| self.config.settings(number).ssl_verify_client);
         let other = (x.server != self.server).then_some(first);
+        if self.link.is_early.get() && !self.config.settings(x.server).ssl_early_data {
+            let text = "client sent early data to a server that takes none";
+            x.log(
+                Level::Info,
+                &format!("{text} while reading client request headers"),
+            );
+            return Err(x.refuse(425));
+        }
         admit(agreed, own, other).map_err(|Refusal(code, text)| {
             x.log(
                 Level::Info,
@@ -1321,7 +1376,9 @@ impl Connection {
                 break Err(failed);
             }
             if is_readable && !self.is_gone && self.input.len() < 1 << 16 {
-                match self.stream.read(&mut shared.room) {
+                let result = self.stream.read(&mut shared.room);
+                self.link.is_early.set(self.stream.is_early());
+                match result {
                     Ok(0) => self.is_gone = true,
                     Ok(count) => {
                         self.input.extend(&shared.room[..count]);
@@ -1391,11 +1448,20 @@ fn timed_out() -> String {
 }
 /// What limit_rate says of an answer: the bytes for each second, and how many go out ahead.
 fn pace(x: &mut Exchange) -> Option<(u64, u64)> {
-    let settings = x.settings();
-    let mut size = |value: &crate::value::Value| units::size(&x.expand(value)).unwrap_or(0);
-    let (rate, after) = (size(&settings.limit_rate), size(&settings.limit_rate_after));
-    let rate = x.rate.unwrap_or(rate);
-    (rate != 0).then_some((rate, after))
+    let (settings, own) = (x.settings(), x.rate);
+    let mut size = |value: &crate::value::Value| {
+        let word = x.expand(value);
+        units::size(&word).unwrap_or_else(|| {
+            let text = format!("invalid size \"{}\"", shown(&word));
+            x.log(Level::Error, &(text + " while sending response to client"));
+            0
+        })
+    };
+    let rate = match own {
+        Some(rate) => rate,
+        None => size(&settings.limit_rate),
+    };
+    (rate != 0).then(|| (rate, size(&settings.limit_rate_after)))
 }
 pub fn is_early(error: &io::Error) -> bool {
     matches!(

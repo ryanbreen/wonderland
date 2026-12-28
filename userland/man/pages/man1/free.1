@@ -16,7 +16,9 @@ fixed decimal units with --kilo, --mega, --giga, --tera or --peta.
 .TP
 .B \-w, \-t, \-l, \-L, \-v
 Separate buffers and cache, add totals, show low and high memory, condense
-to one line or include commitments.
+to one line or include commitments. The last number of the commitments is
+what may still be promised. It is negative when more than the limit is
+promised already, which the kernel allows in most settings.
 .TP
 .B \-s SECONDS, \-c COUNT
 Set the interval between reports and the number of reports to produce.

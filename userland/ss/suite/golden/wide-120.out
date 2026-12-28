@@ -1,0 +1,5 @@
+State            Recv-Q         Send-Q                 Local Address:Port                    Peer Address:Port          
+UNCONN           0              0                          127.0.0.1:45665                        0.0.0.0:*             
+UNCONN           0              0                          127.0.0.1:700                          0.0.0.0:*             
+ESTAB            0              0                          127.0.0.1:40011                      127.0.0.1:http          
+SYN-RECV         0              0                          127.0.0.1:http                       127.0.0.1:40011         

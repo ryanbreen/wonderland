@@ -292,7 +292,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     input.lone_ends = shell.bash && label.is_empty();
     input.own = true;
     input.kept = !shell.from_string;
-    shell.parameters = words;
+    shell.parameters = words.into();
     // `-O extdebug` came before they were there.
     shell.first_arguments.take();
     shell.session = shell.interactive;

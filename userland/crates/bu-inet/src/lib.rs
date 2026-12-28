@@ -9,9 +9,8 @@ pub mod message;
 mod race;
 mod resolv;
 pub mod socks;
-// A static program for Linux has musl's resolver in it, so it uses this one.
-// Others have the system's, which knows the services that nsswitch.conf(5) lists,
-// and use this one only to ask name servers alone.
+// Linux and Breenix look up hosts with this one. macOS and FreeBSD have the system's, and use
+// this one only to ask name servers alone.
 pub mod stub;
 pub use endpoint::*;
 pub use race::{race, race_by, Family, HEAD_START};

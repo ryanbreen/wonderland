@@ -166,10 +166,15 @@ const LEAST: usize = 1200;
 pub fn target(datagram: &[u8]) -> Option<&[u8]> {
     Some(Head::read(datagram, ID)?.to)
 }
-/// Whether it can begin a connection.
+/// Whether it can begin a connection, or comes along with one that does.
 pub fn begins(datagram: &[u8]) -> bool {
     let head = Head::read(datagram, ID);
-    head.is_some_and(|head| matches!(head.kind, Kind::Data(Level::Initial, _) | Kind::Unknown))
+    head.is_some_and(|head| {
+        matches!(
+            head.kind,
+            Kind::Data(Level::Initial, _) | Kind::Early | Kind::Unknown
+        )
+    })
 }
 impl Host {
     /// One of a single worker, whose secrets everyone knows.

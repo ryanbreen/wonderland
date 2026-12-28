@@ -40,6 +40,8 @@ pub const PING: u8 = 6;
 pub const GOAWAY: u8 = 7;
 pub const WINDOW_UPDATE: u8 = 8;
 pub const CONTINUATION: u8 = 9;
+/// RFC 9218 section 7.1.
+pub const PRIORITY_UPDATE: u8 = 16;
 
 /// The flag that ends a stream, and the same bit as an acknowledgment.
 pub const END: u8 = 1;

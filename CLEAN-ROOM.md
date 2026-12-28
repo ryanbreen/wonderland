@@ -68,13 +68,17 @@ Debian's `ssh-copy-id` is a shell script. When ours was finished and was compare
 shell's trace on, and saw many of its steps. Ours was written before that, without a look at the
 script. The checker wrote no code, passed on none of what the trace showed, and works on `ssh-copy-id` no more.
 
-## One function that lives outside
+## Two functions that live outside
 
 The function that turns the passphrase of an OpenSSH key into its secret, bcrypt_pbkdf, has
 no published specification that is free of source code. It is a port of the original, so it is
 not in this repository: [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) is a
 program of its own, and `ssh`, `ssh-keygen`, and `ssh-add` start it when a key needs it. The agents that work here read its
 manual and never its source.
+
+The same goes for yescrypt, the method of Debian's passwords. The published paper leaves out parts that a
+hash needs, so [yescrypt-hash](https://github.com/ryanbreen/yescrypt-hash) is a port too, and
+the commands that check or make a password start it.
 
 What OpenSSH's own documents say about its key files, its agent, and its additions to the
 protocol (PROTOCOL.key, PROTOCOL.agent, and PROTOCOL) was read by one agent, which answered
@@ -113,25 +117,25 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,873 cases. bcapture records the 14,601 marked
-`"source":"gnu"`, and the 1,272 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 15,953 cases. bcapture records the 14,673 marked
+`"source":"gnu"`, and the 1,280 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 15,228 rows, for 592 commands.
+The ORACLE files hold 15,308 rows, for 593 commands.
 
-- 15,086 rows name a pinned reference program:
-  - 15,085 by a container image's SHA-256 ID (`sha256:...`);
+- 15,166 rows name a pinned reference program:
+  - 15,165 by a container image's SHA-256 ID (`sha256:...`);
   - 1 by a Homebrew package.
 
-  542 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 14,544 name the reference without a note.
+  550 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 14,616 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 26 of 15,228 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
+- 26 of 15,308 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
   `ed`, `funzip`, `unzip`, `vi`, and `zip`), name the reference `none`. They are
   Breenix-only cases with no reference golden, so their goldens are not a reference's
   output. 26 of 26 say why after `manual:`.
 
-681 of 15,873 cases have no ORACLE row (681 of the 1,272 marked `manual`).
+681 of 15,953 cases have no ORACLE row (681 of the 1,280 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

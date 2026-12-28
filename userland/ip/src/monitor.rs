@@ -167,6 +167,8 @@ impl Ip<'_> {
             events.everywhere()?
         }
         self.learn()?;
+        // What came before in a batch does not wait for the first event.
+        self.w.flush()?;
         loop {
             let list = match events.next() {
                 Ok(Some(list)) => list,

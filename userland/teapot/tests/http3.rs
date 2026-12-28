@@ -5,12 +5,13 @@ use bu_damage::{changed, Random};
 use bu_fixture::relay::{Relay, Weather};
 use bu_http::h2::Got;
 use bu_http3::{Fault, Mux};
-use bu_quic::{Connection, Endpoint, Wire};
-use bu_tls::{quic::Client, Settings, Trust};
+use bu_quic::{Connection, Endpoint, Read, Wire};
+use bu_tls::{quic::Client, Identity, Settings, Trust};
 use std::{
     cell::{Cell, RefCell},
-    fs, io,
-    net::{SocketAddr, UdpSocket},
+    fs,
+    io::{self, Read as _, Write as _},
+    net::{SocketAddr, TcpListener, UdpSocket},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -56,7 +57,15 @@ impl Wire for Line {
     }
 }
 fn connect(to: SocketAddr, ways: &Rc<Ways>) -> io::Result<Endpoint<Line, Client<'static>>> {
+    connect_as(to, ways, None)
+}
+fn connect_as(
+    to: SocketAddr,
+    ways: &Rc<Ways>,
+    identity: Option<&'static Identity>,
+) -> io::Result<Endpoint<Line, Client<'static>>> {
     let settings = Settings {
+        identity,
         trust: Trust::Anyone,
         protocols: &[bu_http3::NAME],
         ..Settings::default()
@@ -169,7 +178,9 @@ impl Drop for Server {
         let _ = fs::remove_dir_all(&self.folder);
     }
 }
+/// In MORE, ADDRESS stands for the address of the server.
 fn configure(folder: &Path, address: SocketAddr, workers: u8, more: &str) {
+    let more = more.replace("ADDRESS", &address.to_string());
     let text = format!(
         "daemon off; pid pid; error_log error.log info; worker_processes {workers};
         events {{ worker_connections 64; }}
@@ -347,6 +358,90 @@ fn requests_up_to_the_limits() {
             }
         }
     }
+}
+
+/// Large files end in the order that the client wants. A frame can say so ahead of a request, and
+/// counts more than its field.
+#[test]
+fn answers_in_order() {
+    let _turn = TURN.lock();
+    let server = Server::new("order", 1, "");
+    fs::write(server.folder.join("site/big"), text(1 << 20, 1)).unwrap();
+    let mut end = connect(server.address, &Rc::default()).unwrap();
+    // Settings, and u=0 for the stream with the number 12.
+    let control = end.connection.open_stream(false).unwrap();
+    let update = b"\0\x04\0\x80\x0f\x07\0\x04\x0cu=0";
+    end.connection.write(control, update);
+    let mut left = Vec::new();
+    for priority in ["u=5", "", "u=1", "u=6", "u=5"] {
+        let mut request = b"\0\0\xd1\xd7\x50\x08one.test\x51\x04/big".to_vec();
+        if !priority.is_empty() {
+            request.extend(b"\x27\x01priority\x03");
+            request.extend(priority.as_bytes());
+        }
+        let id = end.connection.open_stream(true).unwrap();
+        end.connection.write(id, &[1, request.len() as u8]);
+        end.connection.write(id, &request);
+        end.connection.finish(id);
+        left.push(id);
+    }
+    let (mut order, mut part) = (Vec::new(), Vec::new());
+    while !left.is_empty() {
+        end.pump(PATIENCE).unwrap();
+        left.retain(|id| loop {
+            part.clear();
+            match end.connection.read(*id, &mut part) {
+                Read::Data => (),
+                Read::Wait => return true,
+                Read::End => {
+                    order.push(*id);
+                    return false;
+                }
+                Read::Reset(code) => panic!("{id} {code}"),
+            }
+        });
+    }
+    assert_eq!(order, [12, 8, 4, 0, 16]);
+}
+
+/// While a responder says what the certificate of a client is worth, the client has the time of the
+/// server that it named, and not that of the first one at the address.
+#[test]
+fn a_responder_that_takes_its_time() {
+    let _turn = TURN.lock();
+    let own = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../crates/bu-tls/tests/data/asked.pem"
+    );
+    let text = fs::read(own).unwrap();
+    let identity: &Identity = Box::leak(Box::new(Identity::read(&text, &text).unwrap()));
+    let texts = bu_cipher::pem::texts(&text);
+    let good = texts
+        .iter()
+        .find(|(label, _)| *label == b"OCSP RESPONSE")
+        .unwrap();
+    let good = bu_cipher::pem::decode(good.1).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let _ = stream.read(&mut [0; 4096]);
+            thread::sleep(Duration::from_secs(2));
+            let head = b"HTTP/1.0 200 OK\r\nContent-Type: application/ocsp-response\r\n\r\n";
+            let _ = stream.write_all(&[head, &good[..]].concat());
+        }
+    });
+    let more = format!(
+        "; server_name first.test; client_header_timeout 1s; }}
+        server {{ listen ADDRESS quic; client_header_timeout 20s; ssl_client_certificate {own};
+        ssl_verify_client optional; ssl_ocsp leaf; ssl_ocsp_responder http://127.0.0.1:{port}/"
+    );
+    let server = Server::new("responder", 1, &more);
+    let begun = Instant::now();
+    let end = connect_as(server.address, &Rc::default(), Some(identity)).unwrap();
+    let mut mux = Mux::new(end.with(|line| line, Client::settled)).unwrap();
+    assert!(!ask(&mut mux, "/pid", b"").unwrap().is_empty());
+    assert!(begun.elapsed() >= Duration::from_secs(2));
 }
 
 /// Whatever comes on a stream, the worker goes on for the others.
