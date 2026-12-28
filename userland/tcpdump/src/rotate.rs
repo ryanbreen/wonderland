@@ -3,7 +3,7 @@ use crate::{
     options::Settings,
     reason,
     savefile::{Header, Record},
-    tell, Run, Stop, NAME,
+    tell, Run, Stop,
 };
 use std::{
     ffi::{OsStr, OsString},

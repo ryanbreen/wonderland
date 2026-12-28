@@ -53,7 +53,8 @@ impl Show {
         self.header = Some(before + header);
         // A control frame of an unknown kind shows nothing but that, and a poll has the
         // number of its association where others have a time.
-        if self.opt.ether && self.opt.verbose > 0 && (kind != 1 || sub > 6 && sub != 10) {
+        if self.opt.ether && self.opt.verbose > 0 && (kind != 1 || sub > 6 && sub != 10)
+            && kind < 3 {
             for (bit, name) in FLAGS {
                 if flags & bit != 0 {
                     self.o.s(name);

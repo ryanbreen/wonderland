@@ -213,6 +213,10 @@ impl Reader {
     pub fn link_bits(&self) -> u32 {
         self.link & 0xfc00_0000
     }
+    /// The machine that wrote it has the low byte of a number first.
+    pub fn is_little(&self) -> bool {
+        cfg!(target_endian = "little") != self.swapped
+    }
     pub fn snap(&self) -> usize {
         self.snap
     }

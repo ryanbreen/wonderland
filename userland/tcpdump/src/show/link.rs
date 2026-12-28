@@ -216,10 +216,20 @@ impl Show {
         match (dsap, ssap, control) {
             (0xaa, 0xaa, 3) => {
                 self.behind(5 + size);
-                if self.snap(inner)? {
-                    return Ok(true);
+                if !self.snap(inner)? {
+                    if !self.opt.ether {
+                        if let Some(frame) = frame {
+                            self.mac(&frame.d[6..12]);
+                            self.o.s(" > ");
+                            self.mac(&frame.d[..6]);
+                            self.o.c(b' ');
+                        }
+                        self.o.s("SNAP, ");
+                        self.snap_kind(inner)?;
+                    }
+                    self.undecoded(p);
+                    return Ok(false);
                 }
-                self.undecoded(inner.skip(5));
                 Ok(true)
             }
             (0x42, 0x42, 3) => {
@@ -317,21 +327,7 @@ impl Show {
         let (oui, pid) = (p.u24(0)?, p.u16(3)?);
         let inner = p.skip(5);
         if self.opt.ether {
-            self.o.s("oui ");
-            self.oui(oui);
-            let (word, name) = match oui {
-                0 => ("ethertype", name_of(ETHERTYPES, pid.into())),
-                0xf8 | 0x08_0007 => ("pid", name_of(ETHERTYPES, pid.into())),
-                0xc => ("pid", name_of(CISCO, pid.into())),
-                0x80c2 => ("pid", name_of(BRIDGED, pid.into())),
-                _ => ("pid", None),
-            };
-            say!(
-                self,
-                ", {word} {} (0x{pid:04x}), length {}: ",
-                name.unwrap_or("Unknown"),
-                inner.len
-            );
+            self.snap_kind(p)?;
         }
         match (oui, pid) {
             (0 | 0xf8, _) => self.ethertype(pid, inner),
@@ -341,6 +337,29 @@ impl Show {
                 .map(|_| true),
             _ => Ok(false),
         }
+    }
+    /// The organization and the protocol. The first is left out where all know it.
+    fn snap_kind(&mut self, p: Part<'_>) -> Done {
+        let (oui, pid) = (p.u24(0)?, p.u16(3)?);
+        if self.opt.ether || oui != 0 {
+            self.o.s("oui ");
+            self.oui(oui);
+            self.o.s(", ");
+        }
+        let (word, name) = match oui {
+            0 => ("ethertype", name_of(ETHERTYPES, pid.into())),
+            0xf8 | 0x08_0007 => ("pid", name_of(ETHERTYPES, pid.into())),
+            0xc => ("pid", name_of(CISCO, pid.into())),
+            0x80c2 => ("pid", name_of(BRIDGED, pid.into())),
+            _ => ("pid", None),
+        };
+        say!(
+            self,
+            "{word} {} (0x{pid:04x}), length {}: ",
+            name.unwrap_or("Unknown"),
+            p.len.saturating_sub(5)
+        );
+        Ok(())
     }
     pub(super) fn oui(&mut self, oui: u32) {
         self.o.s(name_of(OUIS, oui).unwrap_or("Unknown"));
@@ -471,8 +490,8 @@ impl Show {
             self.header = Some(at.min(whole.d.len()));
             match kind {
                 4 if !NOT_ETHERNET.contains(&head.hardware) => {
-                    self.llc(p, None)?;
-                    return Ok(self.header.unwrap_or(at));
+                    let decoded = self.llc(p, None)?;
+                    return Ok(self.header.filter(|_| decoded).unwrap_or(at));
                 }
                 0x8100 | 0x88a8 | 0x9100 | 0x9200 => {
                     self.proto = "vlan";

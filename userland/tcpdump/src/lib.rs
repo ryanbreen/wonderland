@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 #[macro_use]
 mod out;
+mod bpf;
+mod filter;
 mod host;
 mod links;
 mod options;
@@ -12,6 +14,7 @@ mod rotate;
 mod savefile;
 mod show;
 
+use filter::Filter;
 use options::{Asked, Settings, Wrong};
 use savefile::{Header, Reader};
 use show::{link_is_known, Lookup, Packet, Show, Stamp};
@@ -84,10 +87,61 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 fn run(s: &Settings) -> Run {
+    let expression = expression(s)?;
     if s.list.is_some() || s.read.is_some() {
-        return read_files(s);
+        return read_files(s, &expression);
+    }
+    if s.dump > 0 && s.interface.is_none() {
+        let link = s.link.unwrap_or_else(|| {
+            tell(format_args!("Warning: assuming Ethernet"));
+            links::ETHERNET
+        });
+        let setting = filter::Setting {
+            link,
+            swapped: cfg!(target_endian = "little") && link == links::NULL,
+            netmask: None,
+            live: false,
+        };
+        let filter = filter::compile(&expression, &setting, take(s), !s.plain_filter)?;
+        return dump(s, &filter);
     }
     Err("no".into())
+}
+
+/// How much of a packet to take.
+fn take(s: &Settings) -> u32 {
+    s.snap.unwrap_or(MAX_LENGTH) as u32
+}
+
+/// The words of the filter, from the command line or from a file.
+fn expression(s: &Settings) -> Run<String> {
+    let Some(name) = &s.from_file else {
+        return Ok(String::from_utf8_lossy(&s.expression).into_owned());
+    };
+    let wrong = |what, e| format!("{what} {}: {}", bu_diag::option_value(name), reason(&e));
+    let mut text = Vec::new();
+    File::open(name)
+        .map_err(|e| wrong("can't open", e))?
+        .read_to_end(&mut text)
+        .map_err(|e| wrong("read", e))?;
+    // What follows a # is a comment.
+    let lines: Vec<_> = text
+        .split(|b| *b == b'\n')
+        .map(|line| line.split(|b| *b == b'#').next().unwrap_or_default())
+        .collect();
+    Ok(String::from_utf8_lossy(&lines.join(&b' ')).into_owned())
+}
+
+/// Show the program of a filter, for `-d`.
+fn dump(s: &Settings, filter: &Filter) -> Run {
+    let text = match s.dump {
+        1 => bpf::listing(&filter.program),
+        2 => bpf::fragment(&filter.program),
+        _ => bpf::numbers(&filter.program),
+    };
+    bu_sys::Stdout
+        .write_all(text.as_bytes())
+        .map_err(|e| Stop::Say(format!("Unable to write output: {}", reason(&e))))
 }
 
 /// Where packets go: to standard output as text, into a file, or both.
@@ -232,7 +286,7 @@ fn open(name: &OsStr) -> Run<Box<dyn Read>> {
     Ok(Box::new(file))
 }
 
-fn read_files(s: &Settings) -> Run {
+fn read_files(s: &Settings, expression: &str) -> Run {
     let mut names = Vec::new();
     if let Some(list) = &s.list {
         let mut text = Vec::new();
@@ -284,7 +338,17 @@ fn read_files(s: &Settings) -> Run {
         if link == links::COOKED2 {
             tell(format_args!("Warning: interface names might be incorrect"));
         }
-
+        let setting = filter::Setting {
+            link,
+            swapped: link == links::NULL && reader.is_little(),
+            netmask: Some(0),
+            live: false,
+        };
+        let filter =
+            filter::compile(expression, &setting, reader.snap() as u32, !s.plain_filter)?;
+        if s.dump > 0 {
+            return dump(s, &filter);
+        }
         if s.write.is_none() && !link_is_known(link) {
             let name = links::name(link).map_or(link.to_string(), |(name, _)| name.to_string());
             return Err(
@@ -306,6 +370,9 @@ fn read_files(s: &Settings) -> Run {
             match reader.next() {
                 Ok(None) => break,
                 Ok(Some(record)) => {
+                    if !filter.takes(record.data, record.length) {
+                        continue;
+                    }
                     if !sink.take(link, &record)? {
                         return sink.finish(s);
                     }
