@@ -276,7 +276,7 @@ impl Server {
     fn have_read(&mut self, reading: Reading, bytes: Vec<u8>) {
         if let Reads::Buffer { name, gives } = reading.reads {
             if let Some(client) = gives.and_then(|id| self.clients.get_mut(&id)) {
-                if client.terminal.can(crate::terminal::CLIPBOARD) { client.send_raw(&super::buffers::clipboard(&bytes)); }
+                if client.terminal.can(crate::terminal::CLIPBOARD) { client.send_raw(&super::buffers::clipboard(&bytes, b"")); }
             }
             self.add_buffer(name.as_deref(), bytes);
         }

@@ -141,11 +141,8 @@ impl Line {
         let mut run = runs.next().unwrap_or((u32::MAX, Look::default()));
         let mut out = Vec::with_capacity(text.len());
         for c in text.chars() {
-            if crate::text::columns(c) != 0 {
-                while run.0 == 0 { run = runs.next().unwrap_or((u32::MAX, Look::default())); }
-                run.0 -= 1;
-            }
-            cell::push(&mut out, c, run.1);
+            if run.0 == 0 && !cell::joins(&out, c) { run = runs.next().unwrap_or((u32::MAX, Look::default())); }
+            if cell::push(&mut out, c, run.1) { run.0 = run.0.saturating_sub(1); }
         }
         out
     }
@@ -158,8 +155,8 @@ fn is_plain(cell: &Cell) -> bool {
         && cell.fg_ink() == Default && cell.bg_ink() == Default
 }
 
-pub fn look(vt: &TermEmu, cell: &Cell) -> (Look, [char; 2]) {
-    if is_plain(cell) { return (Look::default(), ['\0'; 2]); }
+pub fn look(vt: &TermEmu, cell: &Cell) -> (Look, [char; libvt::MARKS]) {
+    if is_plain(cell) { return (Look::default(), ['\0'; libvt::MARKS]); }
     let mut look = Look { fg: cell.fg_ink().into(), bg: cell.bg_ink().into(), ..Look::default() };
     let mut set = |on: bool, bit: u16| if on { look.attrs |= bit };
     set(cell.bold, cell::BOLD);
@@ -168,7 +165,7 @@ pub fn look(vt: &TermEmu, cell: &Cell) -> (Look, [char; 2]) {
     set(cell.struck(), cell::STRIKE);
     set(cell.blinks(), cell::BLINK);
     set(cell.inverse, cell::REVERSE);
-    let mut marks = ['\0'; 2];
+    let mut marks = ['\0'; libvt::MARKS];
     let mut line = 1;
     if cell.is_rare() {
         let rare = vt.rare(cell);
@@ -196,11 +193,15 @@ pub fn text_of(vt: &TermEmu, row: &[Cell]) -> Vec<Glyph> {
 
 pub fn glyphs(vt: &TermEmu, cells: &[Cell]) -> Vec<Glyph> {
     let mut out: Vec<Glyph> = Vec::with_capacity(cells.len());
-    for cell in cells {
+    for (at, cell) in cells.iter().enumerate() {
         let (look, marks) = look(vt, cell);
         let half = out.last().is_some_and(|last| last.width == 2);
         let ch = cell.display_char();
-        let width = if half { 0 } else { crate::text::columns(ch).max(1) as u8 };
+        let mut width = if half { 0 } else { crate::text::columns(ch).max(1) as u8 };
+        // Marks can make a character wide, unless something else came to its other half.
+        if !ch.is_ascii() && libvt::is_regional(ch) || marks[0] != '\0' && width == 1 && libvt::widens(&marks) {
+            if !half { width = if cells.get(at + 1).is_none_or(|next| next.ch != ' ') { 1 } else { 2 }; }
+        }
         out.push(Glyph { ch, marks, width, look });
     }
     // A wide character whose other half is not there.

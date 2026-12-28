@@ -34,7 +34,7 @@ pub fn to_bytes(text: &str) -> Vec<u8> {
 
 /// How many columns a character takes.
 pub fn columns(c: char) -> usize {
-    if byte(c).is_some() { 1 } else { bu_locale::wcwidth(c).max(0) as usize }
+    if c.is_ascii() || byte(c).is_some() || c == '\u{ad}' { 1 } else if libvt::is_regional(c) { 2 } else { bu_locale::wcwidth(c).max(0) as usize }
 }
 
 pub fn width(text: &str) -> usize {
@@ -115,9 +115,11 @@ pub fn styled_end(text: &str, most: usize) -> String {
 /// Text from a program or a user for a name: controls are shown, and do nothing.
 pub fn clean(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
+    let mut rest = text.chars().peekable();
+    while let Some(c) = rest.next() {
         match c {
             '\\' => out.push_str("\\\\"),
+            '\0' if !rest.peek().is_some_and(|next| matches!(next, '0'..='7')) => out.push_str("\\0"),
             c if c.is_control() => escape_control(c, &mut out),
             c => out.push(c),
         }

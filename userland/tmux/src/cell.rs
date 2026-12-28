@@ -114,6 +114,12 @@ fn distance(a: u32, b: u32) -> i32 {
     [16, 8, 0].iter().map(|at| ((a >> at & 255) as i32 - (b >> at & 255) as i32).pow(2)).sum()
 }
 
+/// A color that a program names as X does, where the eight names are the pure colors.
+pub fn named_by_program(name: &str) -> Option<u32> {
+    let pure = NAMES.iter().position(|&known| known == name).map(|at| [1, 2, 4].iter().zip([0xff0000, 0xff00, 0xff]).map(|(bit, part)| if at & bit != 0 { part } else { 0 }).sum());
+    pure.or_else(|| named(name))
+}
+
 /// The names of colors from W3C's CSS Color, and the hundred grays that X11 has.
 fn named(name: &str) -> Option<u32> {
     if let Some(level) = name.strip_prefix("gray").or_else(|| name.strip_prefix("grey")) {
@@ -195,14 +201,14 @@ pub struct Look {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glyph {
     pub ch: char,
-    pub marks: [char; 2],
+    pub marks: [char; libvt::MARKS],
     /// 1, or 2 for a wide character, the second half of which follows with 0.
     pub width: u8,
     pub look: Look,
 }
 
 impl Glyph {
-    pub const fn new(ch: char, look: Look) -> Self { Self { ch, marks: ['\0'; 2], width: 1, look } }
+    pub const fn new(ch: char, look: Look) -> Self { Self { ch, marks: ['\0'; libvt::MARKS], width: 1, look } }
     pub const fn space(look: Look) -> Self { Self::new(' ', look) }
 
     pub fn push_to(&self, out: &mut String) {
@@ -219,14 +225,29 @@ impl Glyph {
     }
 }
 
-/// Put a character after these glyphs. One without a width goes on the last of them.
-pub fn push(glyphs: &mut Vec<Glyph>, ch: char, look: Look) {
-    if crate::text::columns(ch) == 0 {
-        let last = glyphs.iter_mut().rev().find(|glyph| glyph.width != 0);
-        if let Some(place) = last.and_then(|last| last.marks.iter_mut().find(|mark| **mark == '\0')) { *place = ch; }
-    } else {
-        glyphs.extend(Glyph::of(ch, look));
+/// Whether a character goes on the last of these glyphs.
+pub fn joins(glyphs: &[Glyph], ch: char) -> bool {
+    if ch.is_ascii() { return false; }
+    let Some(last) = glyphs.iter().rev().find(|glyph| glyph.width != 0) else { return false };
+    let end = last.marks.iter().rev().find(|&&mark| mark != '\0').copied().unwrap_or(last.ch);
+    crate::text::columns(ch) == 0 || libvt::joins(last.ch, end, ch) && last.marks.contains(&'\0')
+}
+
+/// Put a character after these glyphs, or on the last of them. Whether it is one of its own.
+pub fn push(glyphs: &mut Vec<Glyph>, ch: char, look: Look) -> bool {
+    if !joins(glyphs, ch) {
+        let one = crate::text::columns(ch) != 0;
+        if one { glyphs.extend(Glyph::of(ch, look)); }
+        return one;
     }
+    let mut widens = false;
+    if let Some(last) = glyphs.iter_mut().rev().find(|glyph| glyph.width != 0) {
+        if let Some(place) = last.marks.iter_mut().find(|mark| **mark == '\0') { *place = ch; }
+        widens = last.width == 1 && libvt::widens(&last.marks);
+        if widens { last.width = 2; }
+    }
+    if widens { glyphs.push(Glyph { width: 0, ..Glyph::space(look) }); }
+    false
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

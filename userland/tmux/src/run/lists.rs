@@ -8,6 +8,7 @@ use crate::{
     queue::{Flow, Outcome, State},
     text,
 };
+use std::os::fd::AsRawFd;
 
 const SESSIONS: &str = "#{session_name}: #{session_windows} windows (created #{t:session_created})#{?session_grouped, (group ,}\
 #{session_group}#{?session_grouped,),}#{?session_attached, (attached),}";
@@ -197,9 +198,26 @@ impl Server {
     }
 
     pub fn show_messages(&mut self, command: &Command, state: &State) -> Result<(), String> {
-        if command.has('J') || command.has('T') { return Err("show-messages -J and -T are not supported".to_owned()); }
         self.target_client(command.value('t'), state)?;
         let mut out = String::new();
+        if command.has('T') {
+            for (at, client) in self.clients.values().filter(|client| client.session.is_some()).enumerate() {
+                let (flags, parts) = client.terminal.parts();
+                out += &format!("Terminal {at}: {} for {}, flags=0x{flags:x}:\n{parts}", client.term, client.tty);
+            }
+            if !out.is_empty() && command.has('J') && !self.jobs.is_empty() { out.push('\n'); }
+        }
+        if command.has('J') {
+            for (at, job) in self.jobs.values().enumerate() {
+                let fd = job.output.as_ref().or(job.input.as_ref()).map_or(-1, AsRawFd::as_raw_fd);
+                let status = match job.ended { Some(crate::model::End::Status(status)) => status << 8, Some(crate::model::End::Signal(signal)) => signal, _ => 0 };
+                out += &format!("Job {at}: {} [fd={fd}, pid={}, status={status}]\n", job.command, job.pid);
+            }
+        }
+        if command.has('T') || command.has('J') {
+            self.print_text(state, &out);
+            return Ok(());
+        }
         for (time, _, message) in self.messages.iter().rev() { out += &format!("{}: {message}\n", self.time(*time, "%H:%M")); }
         self.print_text(state, &out);
         Ok(())

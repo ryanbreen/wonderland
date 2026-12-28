@@ -297,7 +297,7 @@ impl Decoder {
             let mouse = Mouse { event: number(0) as u8, released: last == b'm', x: place(1), y: place(2) };
             return self.took(count, Input::Mouse(mouse));
         }
-        if matches!(inside.first(), Some(b'?' | b'>' | b'<' | b'=')) || matches!(last, b'R' | b't' | b'n' | b'c' | b'y') && !(last == b'R' && inside.is_empty()) {
+        if matches!(inside.first(), Some(b'?' | b'>' | b'<' | b'=')) && !matches!(last, b'h' | b'l') || matches!(last, b'R' | b't' | b'n' | b'c' | b'y') && !(last == b'R' && inside.is_empty()) {
             return self.took(count, Input::Answer(last, inside));
         }
         let with = |n: u32| {

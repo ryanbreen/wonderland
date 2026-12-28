@@ -386,6 +386,7 @@ impl Server {
             Timer::Delayed(later) => self.delayed(&later),
             Timer::Clock(pane) => self.clock_tick(pane),
             Timer::Click(id, number) => self.click_over(id, number),
+            Timer::Scroll(id, number) => self.scroll_selection(id, number),
             Timer::Gone(pane) => self.pane_ended(pane),
             Timer::Shown(command) => {
                 let time = now();

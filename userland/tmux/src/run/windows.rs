@@ -24,7 +24,7 @@ impl Server {
                 return Ok(());
             }
         }
-        let slot = self.slot_for(command, session, index)?;
+        let slot = self.slot_for(command, state, session, index)?;
         let start = self.start_of(command, state, place);
         let window = self.new_window(session, self.size_for(session), name.as_deref(), &start).map_err(|message| message.replacen("create pane failed", "create window failed", 1))?;
         self.clear_slot(session, slot);
@@ -40,9 +40,10 @@ impl Server {
     }
 
     /// The place that `-a`, `-b`, and `-k` make or allow for a window that comes to a session.
-    fn slot_for(&mut self, command: &Command, session: u32, index: Option<u32>) -> Result<Slot, String> {
+    fn slot_for(&mut self, command: &Command, state: &State, session: u32, index: Option<u32>) -> Result<Slot, String> {
         if command.has('a') || command.has('b') {
-            let near = index.or_else(|| self.sessions.get(&session).map(|session| session.current)).unwrap_or(0);
+            let own = state.current.index.filter(|_| state.current.session == Some(session));
+            let near = index.or(own).or_else(|| self.sessions.get(&session).map(|session| session.current)).unwrap_or(0);
             return self.make_place(session, near, command.has('b')).map(Slot::At);
         }
         let Some(index) = index else { return Ok(Slot::Free) };
@@ -67,7 +68,7 @@ impl Server {
         let (Some(from_session), Some(from_index), Some(window)) = (from.session, from.index, from.window) else { return Err("no current target".to_owned()) };
         let (session, index) = self.target_index(command.value('t'), state)?;
         if session == from_session && index == Some(from_index) && !command.has('a') && !command.has('b') { return Err(format!("same index: {from_index}")); }
-        let slot = self.slot_for(command, session, index)?;
+        let slot = self.slot_for(command, state, session, index)?;
         // A place that was made may have moved the window itself.
         let from_index = if session == from_session { self.shifted(&from, slot, command) } else { from_index };
         self.clear_slot(session, slot);

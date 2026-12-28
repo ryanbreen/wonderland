@@ -56,6 +56,8 @@ pub struct Clicks {
     pub down: Option<(u8, Event)>,
     pub dragged: bool,
     pub drag: Option<Drag>,
+    /// The mouse selects at the first (true) or the last row of a pane, and the timer that moves the text.
+    pub edge: Option<(bool, u64)>,
     /// How many clicks came right after each other, and the last one.
     count: u8,
     last: Option<(u8, usize, usize, Instant)>,
@@ -154,11 +156,10 @@ impl Server {
         let released = mouse.released;
         if released {
             let Some((down, from)) = client.clicks.down.take() else { return };
-            let drag = client.clicks.drag.take();
+            (client.clicks.drag, client.clicks.edge) = (None, None);
             let dragged = std::mem::take(&mut client.clicks.dragged);
             let event = placed.unwrap_or(Event { x: mouse.x, y: mouse.y, released: true, ..from });
             let act = if dragged { Act::DragEnd } else { Act::Up };
-            let event = if drag.is_some() { Event { target: from.target, spot: from.spot, ..event } } else { event };
             return self.key(id, make(act, down, event.spot), Some(event));
         }
         let Some(event) = placed else { return };

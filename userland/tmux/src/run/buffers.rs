@@ -32,7 +32,7 @@ pub fn decode(text: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// What sets the clipboard of a terminal (OSC 52).
-pub fn clipboard(data: &[u8]) -> Vec<u8> { format!("\x1b]52;;{}\x07", encode(data)).into_bytes() }
+pub fn clipboard(data: &[u8], which: &[u8]) -> Vec<u8> { [b"\x1b]52;", which, b";", encode(data).as_bytes(), b"\x07"].concat() }
 
 impl Server {
     pub fn buffer(&self, name: &str) -> Option<&Buffer> { self.buffers.iter().find(|buffer| buffer.name == name) }
@@ -122,7 +122,7 @@ impl Server {
 
     /// Give text to the clipboard of the client that a command names.
     pub fn clipboard_of(&mut self, command: &Command, state: &State, data: &[u8]) {
-        let bytes = clipboard(data);
+        let bytes = clipboard(data, b"");
         if let Some(client) = self.target_client(command.value('t'), state).ok().and_then(|id| self.clients.get_mut(&id)) {
             if client.terminal.can(crate::terminal::CLIPBOARD) { client.send_raw(&bytes); }
         }

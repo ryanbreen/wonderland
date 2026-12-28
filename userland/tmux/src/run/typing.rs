@@ -169,9 +169,9 @@ impl Server {
     }
 
     /// Send text that was copied to the clipboards of the terminals that show a pane.
-    pub fn give_clipboard(&mut self, id: u32, data: &[u8]) {
+    pub fn give_clipboard(&mut self, id: u32, data: &[u8], which: &[u8]) {
         let Some(window) = self.panes.get(&id).map(|pane| pane.window) else { return };
-        let bytes = super::buffers::clipboard(data);
+        let bytes = super::buffers::clipboard(data, which);
         let links = self.links_of(window);
         for client in self.clients.values_mut() {
             if client.session.is_some_and(|session| links.iter().any(|&(own, _)| own == session)) && client.terminal.can(crate::terminal::CLIPBOARD) { client.send_raw(&bytes); }
@@ -179,17 +179,19 @@ impl Server {
     }
 
     /// A program set the clipboard, or asks for it (OSC 52).
-    pub fn program_clipboard(&mut self, id: u32, data: &[u8], which: &[u8]) {
+    pub fn program_clipboard(&mut self, id: u32, data: &[u8], which: &[u8], bell: bool) {
         let rule = self.text(Place::default(), "set-clipboard").to_owned();
         if rule != "on" { return; }
         if data == b"?" {
             let Some(data) = self.top_buffer().map(|buffer| buffer.data.clone()) else { return };
-            let answer = [b"\x1b]52;", which, b";", super::buffers::encode(&data).as_bytes(), b"\x1b\\"].concat();
+            let answer = [&b"\x1b]52;;"[..], super::buffers::encode(&data).as_bytes(), if bell { b"\x07" } else { b"\x1b\\" }].concat();
             return self.write_pane(id, &answer);
         }
         let Some(data) = super::buffers::decode(data) else { return };
         if data.is_empty() { return; }
-        self.give_clipboard(id, &data);
+        // The kinds of selections that there are.
+        let kinds: Vec<u8> = which.iter().copied().filter(|kind| b"cpqs01234567".contains(kind)).collect();
+        self.give_clipboard(id, &data, &kinds);
         self.add_buffer(None, data);
         if let Some(target) = self.target_with(id) { self.notify("pane-set-clipboard", target); }
     }

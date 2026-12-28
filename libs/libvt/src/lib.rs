@@ -9,7 +9,7 @@ mod pane;
 mod rewrap;
 
 use grid::Grid;
-pub use pane::{unwritten, used, Drawn, Main, Notice, Rare};
+pub use pane::{is_regional, joins, unwritten, used, widens, Drawn, Main, Notice, Rare, MARKS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Color { pub r: u8, pub g: u8, pub b: u8 }
@@ -146,7 +146,7 @@ struct Pen {
 }
 
 const NOTHING_RARE: Rare = Rare {
-    marks: ['\0'; 2], line_ink: Ink::Default, line: 0, overline: false, hidden: false, continues: false, link: 0,
+    marks: ['\0'; pane::MARKS], line_ink: Ink::Default, line: 0, overline: false, hidden: false, continues: false, link: 0,
 };
 
 impl Pen {
@@ -1330,6 +1330,7 @@ impl TermEmu {
 
     /// Put a character on the screen, or add it to the one before it.
     fn put_char(&mut self, ch: char) {
+        if self.pane.is_some() { return self.put_pane_char(ch); }
         match bu_locale::wcwidth(ch) {
             0 => self.add_mark(ch),
             // The controls of ISO 6429's second set, which UTF-8 text has no use for.
@@ -1349,7 +1350,6 @@ impl TermEmu {
         if at > 0 && self.wide_cells && bu_locale::wcwidth(self.cells[row + at - 1].ch) == 2 { at -= 1; }
         let cell = &mut self.cells[row + at];
         if cell.flags & RAW != 0 { return; }
-        if self.pane.is_some() { return self.add_pane_mark(row + at, mark); }
         let marks = match self.marks.list.get(usize::from(cell.more)).filter(|_| cell.flags & MARKED != 0) {
             None => [mark, '\0'],
             Some(&[first, '\0']) => [first, mark],
@@ -1366,8 +1366,9 @@ impl TermEmu {
 
     /// Fill the next cell, or the next two with a wide character. An undecodable byte comes as `raw_byte`.
     fn put_graphic(&mut self, ch: char, raw_byte: Option<u8>) {
-        let (ch, raw_byte) = if raw_byte.is_some() && self.pane.is_some() { (char::REPLACEMENT_CHARACTER, None) } else { (ch, raw_byte) };
-        let wide = self.wide_cells && raw_byte.is_none() && self.cols > 1 && bu_locale::wcwidth(ch) == 2;
+        // What is no text leaves nothing behind in a pane.
+        if raw_byte.is_some() && self.pane.is_some() { return; }
+        let wide = self.wide_cells && raw_byte.is_none() && self.cols > 1 && (bu_locale::wcwidth(ch) == 2 || self.pane.is_some() && pane::is_regional(ch));
         self.wrap();
         if wide && self.cursor_x == self.end_column() - 1 {
             // Both halves have to be in one row: in the next one, or without autowrap at the end of this one.

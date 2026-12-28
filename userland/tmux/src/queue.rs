@@ -88,6 +88,8 @@ pub enum Timer {
     Delayed(Rc<crate::run::Later>),
     Clock(u32),
     Click(u32, u64),
+    /// A selection with the mouse goes on past an edge.
+    Scroll(u32, u64),
     /// The terminal of a pane has closed, and its program should have ended.
     Gone(u32),
     Nothing,

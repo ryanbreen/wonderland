@@ -161,8 +161,12 @@ impl Server {
         let (all_w, all_h) = (client.width, client.height);
         let mut context = self.context(state, target);
         context.client = Some(id);
-        let wanted = |flag: char, whole: usize, what: &str| match command.value(flag) { Some(text) => super::size(text, whole, 1, what), None => Ok(whole / 2) };
-        let (w, h) = (wanted('w', all_w, "width")?.min(all_w), wanted('h', all_h, "height")?.min(all_h));
+        let wanted = |flag: char, whole: usize, what: &str| match command.value(flag) {
+            Some(text) => super::size(text, whole, 1, what).and_then(|size| if size > whole { Err(format!("{what} too large")) } else { Ok(size) }),
+            None => Ok(whole / 2),
+        };
+        let h = wanted('h', all_h, "height")?;
+        let w = wanted('w', all_w, "width")?;
         let look = self.box_look(command, &context, 's', "popup-style")?;
         let border = self.box_look(command, &context, 'S', "popup-border-style")?;
         let lines = if command.has('B') { "none".to_owned() } else { self.box_lines(command, target, "popup-border-lines")? };

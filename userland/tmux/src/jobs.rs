@@ -27,6 +27,7 @@ pub enum For {
 }
 
 pub struct Job {
+    pub command: String,
     pub pid: i32,
     pub output: Option<File>,
     pub input: Option<File>,
@@ -94,7 +95,7 @@ impl Server {
                 self.poller.add(file.as_fd(), crate::server::JOB | id << 1 | half, interest)?;
             }
         }
-        self.jobs.insert(id, Job { pid: started.id() as i32, output, input, waiting: Vec::new(), bytes: Vec::new(), ended: None, purpose });
+        self.jobs.insert(id, Job { command: command.to_owned(), pid: started.id() as i32, output, input, waiting: Vec::new(), bytes: Vec::new(), ended: None, purpose });
         Ok(id)
     }
 

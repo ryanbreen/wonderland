@@ -81,14 +81,17 @@ impl Server {
         let (w, h) = pane.size();
         bu_sys::terminal::set_window_size(master.as_fd(), &winsize(w, h)).map_err(failed)?;
         let name = pane.shell.rsplit('/').next().unwrap_or("sh").to_owned();
+        let popup = pane.window == crate::menu::NOWHERE;
         let mut child = match command {
-            [] => { let mut child = Command::new(&pane.shell); child.arg0(format!("-{name}")); child }
+            // The shell of a window is a login shell.
+            [] => { let mut child = Command::new(&pane.shell); child.arg0(if popup { name } else { format!("-{name}") }); child }
             [line] => { let mut child = Command::new(&pane.shell); child.arg0(&name).arg("-c").arg(os(line)); child }
             [program, rest @ ..] => { let mut child = Command::new(os(program)); child.args(rest.iter().map(|word| os(word))); child }
         };
         child.env_clear();
         for (name, value) in self.environment_for(Some(session)) { child.env(os(&name), os(&value)); }
-        child.env("SHELL", &pane.shell).env("TMUX_PANE", format!("%{}", pane.id));
+        child.env("SHELL", &pane.shell);
+        if !popup { child.env("TMUX_PANE", format!("%{}", pane.id)); }
         for (name, value) in environment { child.env(os(name), os(value)); }
         let home = self.environment.get("HOME").unwrap_or("/").to_owned();
         let folder = [&pane.path, &home].into_iter().find(|folder| std::path::Path::new(folder).is_dir()).cloned().unwrap_or_else(|| "/".to_owned());
@@ -267,7 +270,11 @@ impl Server {
                 if let Some(pane) = self.panes.get_mut(&id) { pane.reported_path = path; }
                 self.redraw_window(window);
             }
-            Notice::Clipboard(data, which) => self.program_clipboard(id, &data, &which),
+            Notice::Clipboard(data, which, bell) => self.program_clipboard(id, &data, &which, bell),
+            Notice::ColorName(which, name) => {
+                let Some(value) = crate::cell::named_by_program(&text::from_bytes(&name).to_ascii_lowercase()) else { return };
+                if let Some(pane) = self.panes.get_mut(&id) { pane.vt.feed(format!("\x1b]{which};#{value:06x}\x07").as_bytes()); }
+            }
             Notice::Outside(bytes) => {
                 let allowed = match self.text(place, "allow-passthrough") { "all" => true, "on" => self.windows.get(&window).is_some_and(|window| window.shows(id)), _ => false };
                 if !allowed { return; }

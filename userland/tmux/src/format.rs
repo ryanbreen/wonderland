@@ -694,7 +694,7 @@ impl Server {
             "pane_dead" => return edge(pane.is_dead()),
             "pane_dead_status" => match pane.ended { Some(End::Status(status)) if pane.is_dead() => status.to_string(), _ => String::new() },
             "pane_dead_signal" => match pane.ended {
-                Some(End::Signal(signal)) if pane.is_dead() => bu_sys::signal::signame(signal).trim_start_matches("SIG").to_ascii_lowercase(),
+                Some(End::Signal(signal)) if pane.is_dead() => signal.to_string(),
                 _ => String::new(),
             },
             "pane_dead_time" => if pane.is_dead() { pane.dead_since.to_string() } else { String::new() },

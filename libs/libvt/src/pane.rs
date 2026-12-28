@@ -36,10 +36,28 @@ fn ink(color: Color, fixed: bool) -> Ink {
 
 fn fixed(ink: Ink, bit: u8) -> u8 { if matches!(ink, Ink::Fixed(_)) { bit } else { 0 } }
 
+/// How many characters a cell of a pane can have besides its first one, and how many bytes all of them can take.
+pub const MARKS: usize = 6;
+const MOST_BYTES: usize = 21;
+const JOINER: char = '\u{200d}';
+/// It asks for the form of a character as a picture, which is two columns wide.
+const PICTURE: char = '\u{fe0f}';
+
+/// Two of these make a flag.
+pub fn is_regional(ch: char) -> bool { matches!(ch, '\u{1f1e6}'..='\u{1f1ff}') }
+
+/// Whether a character becomes a part of the one before it: `last` is what came right before.
+pub fn joins(first: char, last: char, ch: char) -> bool {
+    bu_locale::wcwidth(ch) == 0 || last == JOINER || matches!(ch, '\u{1f3fb}'..='\u{1f3ff}') && !first.is_ascii() || is_regional(ch) && is_regional(last)
+}
+
+/// Whether a character with these marks takes two columns, whatever it takes without them.
+pub fn widens(marks: &[char]) -> bool { marks.iter().any(|&mark| mark == PICTURE || mark != '\0' && bu_locale::wcwidth(mark) > 0) }
+
 /// What few cells of a pane have. A cell has its place in the list of the pane.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Rare {
-    pub marks: [char; 2],
+    pub marks: [char; MARKS],
     /// The color of the underline.
     pub line_ink: Ink,
     /// The kind of underline, if it is not a single line: 2 is two, 3 a curly, 4 a dotted, and 5 a dashed one.
@@ -61,8 +79,10 @@ pub enum Notice {
     Name(Vec<u8>),
     /// Its working directory (OSC 7).
     Path(Vec<u8>),
-    /// Text for the clipboard, in base64, and which one (OSC 52).
-    Clipboard(Vec<u8>, Vec<u8>),
+    /// Text for the clipboard, in base64, and which one (OSC 52), and whether the string ended with BEL.
+    Clipboard(Vec<u8>, Vec<u8>, bool),
+    /// A name for the color of text (10), background (11), or the cursor (12) that is no number.
+    ColorName(u8, Vec<u8>),
     /// What is for the terminal outside (`DCS tmux;`).
     Outside(Vec<u8>),
     /// The history is to go (ED 3).
@@ -117,7 +137,7 @@ impl Pane {
 
     pub fn rare(&self, cell: &Cell) -> Rare {
         let rare = self.rares.get(usize::from(cell.more)).copied().unwrap_or_default();
-        if cell.flags & MARKED != 0 { rare } else { Rare { marks: ['\0'; 2], ..rare } }
+        if cell.flags & MARKED != 0 { rare } else { Rare { marks: ['\0'; MARKS], ..rare } }
     }
 
     pub fn place(&mut self, rare: Rare) -> u16 {
@@ -386,13 +406,16 @@ impl TermEmu {
             (b']', [b'8', b';', link @ ..]) => self.set_link(link),
             (b']', [b'5', b'2', b';', text @ ..]) => {
                 let at = text.iter().position(|&b| b == b';');
-                if let Some(at) = at { self.notify(Notice::Clipboard(text[at + 1..].to_vec(), text[..at].to_vec())); }
+                if let Some(at) = at { self.notify(Notice::Clipboard(text[at + 1..].to_vec(), text[..at].to_vec(), end == "\x07")); }
             }
             (b']', [b'1', which @ (b'0' | b'1'), b';', color @ ..]) => {
                 let which = usize::from(which - b'0');
                 let Some(pane) = &mut self.pane else { return true };
                 if color != b"?" {
-                    pane.colors[which] = parse_color(color).or(pane.colors[which]);
+                    match parse_color(color) {
+                        Some(color) => pane.colors[which] = Some(color),
+                        None => pane.notices.push(Notice::ColorName(10 + which as u8, color.to_vec())),
+                    }
                 } else if let Some(color) = pane.colors[which].or(pane.outside[which]) {
                     self.reply_color(if which == 0 { "10" } else { "11" }, color, end);
                 }
@@ -403,6 +426,10 @@ impl TermEmu {
             (b']', b"12;?") => {
                 if let Some(color) = self.cursor_color { self.reply_color("12", color, end); }
             }
+            (b']', [b'1', b'2', b';', color @ ..]) => match parse_color(color) {
+                Some(color) => self.cursor_color = Some(color),
+                None => self.notify(Notice::ColorName(12, color.to_vec())),
+            },
             (b']', [b'4', b';', .., b'?']) => {}
             _ => return false,
         }
@@ -419,11 +446,35 @@ impl TermEmu {
     }
 
     /// Put a mark on the character of a cell. A character has two at most.
-    pub(super) fn add_pane_mark(&mut self, at: usize, mark: char) {
-        let Some(pane) = &self.pane else { return };
-        let rare = pane.rare(&self.cells[at]);
-        let marks = match rare.marks { ['\0', _] => [mark, '\0'], [first, '\0'] => [first, mark], _ => return };
-        self.cells[at].more = self.rare_place(Rare { marks, ..rare });
-        self.cells[at].flags |= MARKED;
+    /// The next character of a pane, which may belong to the one before the cursor.
+    pub(super) fn put_pane_char(&mut self, ch: char) {
+        // The controls of ISO 6429's second set, which UTF-8 text has no use for.
+        if matches!(ch, '\u{80}'..='\u{9f}') { return; }
+        if !self.add_pane_mark(ch) && (bu_locale::wcwidth(ch) != 0 || ch == '\u{ad}') { self.put_graphic(ch, None); }
+    }
+
+    fn add_pane_mark(&mut self, ch: char) -> bool {
+        let Some(pane) = &self.pane else { return false };
+        let row = self.cursor_y * self.cols;
+        let Some(mut at) = (self.cursor_x + usize::from(self.pending_wrap)).checked_sub(1) else { return false };
+        let widened = |cell: &Cell| cell.is_wide() || is_regional(cell.ch) || cell.flags & MARKED != 0 && widens(&pane.rare(cell).marks);
+        let is_half = at > 0 && self.wide_cells && self.cells[row + at].ch == ' ' && widened(&self.cells[row + at - 1]);
+        if is_half { at -= 1; }
+        let cell = self.cells[row + at];
+        let mut rare = pane.rare(&cell);
+        let count = rare.marks.iter().position(|&mark| mark == '\0').unwrap_or(MARKS);
+        let last = if count == 0 { cell.ch } else { rare.marks[count - 1] };
+        if ch == '\u{ad}' || !joins(cell.ch, last, ch) { return false; }
+        let bytes: usize = cell.ch.len_utf8() + rare.marks[..count].iter().map(|mark| mark.len_utf8()).sum::<usize>();
+        if count == MARKS || bytes + ch.len_utf8() > MOST_BYTES { return false; }
+        rare.marks[count] = ch;
+        self.cells[row + at].more = self.rare_place(rare);
+        self.cells[row + at].flags |= MARKED;
+        // The other half comes to it, if the row has a place for that.
+        if !is_half && self.wide_cells && widens(&rare.marks) && !self.pending_wrap {
+            self.cells[row + at + 1] = self.space();
+            self.advance_to(self.cursor_x + 1);
+        }
+        true
     }
 }

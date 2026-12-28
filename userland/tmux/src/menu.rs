@@ -67,6 +67,8 @@ pub struct Menu {
 pub struct Popup {
     pub frame: Frame,
     pub pane: u32,
+    /// The place and the size that it was given, for a terminal that has room for them again.
+    pub given: [usize; 4],
     /// How many times `-E` was given.
     pub closes: usize,
     pub token: Option<u64>,
@@ -206,7 +208,14 @@ impl crate::client::Client {
     /// What lies over the panes stays within the terminal.
     pub fn overlay_resized(&mut self) {
         let (w, h) = (self.width, self.height);
-        let frame = match &mut self.overlay { Some(Overlay::Menu(menu)) => &mut menu.frame, Some(Overlay::Popup(popup)) => &mut popup.frame, _ => return };
+        let frame = match &mut self.overlay {
+            Some(Overlay::Menu(menu)) => &mut menu.frame,
+            Some(Overlay::Popup(popup)) => {
+                [popup.frame.x, popup.frame.y, popup.frame.w, popup.frame.h] = popup.given;
+                &mut popup.frame
+            }
+            _ => return,
+        };
         (frame.w, frame.h) = (frame.w.min(w), frame.h.min(h));
         (frame.x, frame.y) = (frame.x.min(w - frame.w), frame.y.min(h - frame.h));
     }
@@ -342,7 +351,7 @@ impl Server {
         if frame.w <= edge || frame.h <= edge { return Err("popup is too small".to_owned()); }
         let size = (frame.w - edge, frame.h - edge);
         let pane = self.new_pane(session, NOWHERE, size, start)?;
-        self.show_overlay(id, Overlay::Popup(Popup { frame, pane, closes, token, drag: None }));
+        self.show_overlay(id, Overlay::Popup(Popup { given: [frame.x, frame.y, frame.w, frame.h], frame, pane, closes, token, drag: None }));
         Ok(())
     }
 
@@ -374,7 +383,12 @@ impl Server {
                 match key {
                     Key { mods: 0, base: Base::Up | Base::Char('k') } | Key { mods: 0, base: Base::BTab } => menu.go(false),
                     Key { mods: 0, base: Base::Down | Base::Char('j') } => menu.go(true),
-                    Key { mods: 0, base: Base::Char('\t') } if matches!(menu.items.iter().flatten().next().map(|item| &item.does), Some(Does::Complete(_))) => menu.go(true),
+                    Key { mods: 0, base: Base::Char('\t') } if matches!(menu.items.iter().flatten().next().map(|item| &item.does), Some(Does::Complete(_))) => {
+                        // Behind the last one is nothing.
+                        if menu.choice.is_some_and(|at| at + 1 < menu.items.len()) { menu.go(true); } else { self.close_overlay(id); }
+                    }
+                    // The word can be written on.
+                    Key { mods: 0, base: Base::BSpace } if matches!(menu.items.iter().flatten().next().map(|item| &item.does), Some(Does::Complete(_))) => self.close_overlay(id),
                     Key { mods: 0, base: Base::Home | Base::Char('g') } => { menu.choice = None; menu.go(true); }
                     Key { mods: 0, base: Base::End | Base::Char('G') } => { menu.choice = None; menu.go(false); }
                     Key { mods: 0, base: Base::PPage } | Key { mods: CTRL, base: Base::Char('b') } => for _ in 0..5 { menu.go(false); },
@@ -387,10 +401,9 @@ impl Server {
             Some(Overlay::Popup(popup)) => {
                 let pane = popup.pane;
                 let ended = self.panes.get(&pane).is_none_or(|pane| pane.is_dead());
-                if ended {
-                    if matches!(key, Key { mods: 0, base: Base::Char('\x1b') } | Key { mods: CTRL, base: Base::Char('c') }) { self.close_overlay(id); }
-                    return;
-                }
+                // One that stays when its program ends goes away with these keys, also before that.
+                if (popup.closes == 0 || ended) && matches!(key, Key { mods: 0, base: Base::Char('\x1b') } | Key { mods: CTRL, base: Base::Char('c') }) { return self.close_overlay(id); }
+                if ended { return; }
                 let backspace = self.key_option_at(Place::default(), "backspace");
                 if let Some(own) = self.panes.get(&pane) {
                     let mut bytes = Vec::new();
@@ -449,7 +462,7 @@ impl Server {
                 menu.choice = Some(at).filter(|&at| menu.can(at));
                 let chosen = if menu.stays || !menu.by_mouse { !moves && !mouse.released } else { mouse.released };
                 if chosen || mouse.released && menu.choice.is_some() {
-                    if let Some(at) = menu.choice { return self.choose_item(id, at); }
+                    match menu.choice { Some(at) => self.choose_item(id, at), None => self.close_overlay(id) }
                 }
             }
             Some(Overlay::Popup(popup)) => {
@@ -468,6 +481,7 @@ impl Server {
                         frame.x = mouse.x.saturating_sub(from_x).min(all_w - frame.w);
                         frame.y = mouse.y.saturating_sub(from_y).min(all_h - frame.h);
                     }
+                    popup.given = [frame.x, frame.y, frame.w, frame.h];
                     return;
                 }
                 let (Some(x), Some(y)) = (mouse.x.checked_sub(frame.x), mouse.y.checked_sub(frame.y)) else { return };

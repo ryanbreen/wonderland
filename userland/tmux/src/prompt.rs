@@ -10,6 +10,7 @@ use crate::{
     queue::State,
     status, text,
 };
+use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -325,13 +326,20 @@ impl Server {
         let first = start == 0;
         let kind = prompt.kind;
         let mut all: Vec<String> = Vec::new();
-        let targets = |server: &Self, word: &str, windows_only: bool| -> Vec<String> {
+        // What a menu shows for a word, when it is not the word.
+        let mut shown: HashMap<String, String> = HashMap::new();
+        let mut lead = "";
+        let mut targets = |server: &Self, word: &str, windows_only: bool| -> Vec<String> {
             let mut out = Vec::new();
             if windows_only || word.contains(':') {
                 let (own, _) = word.split_once(':').unwrap_or(("", word));
                 let own = if own.is_empty() { session } else { server.find_session(own, true) };
-                for index in own.and_then(|id| server.sessions.get(&id)).into_iter().flat_map(|session| session.windows.keys()) {
-                    out.push(if windows_only { index.to_string() } else { format!("{}:{index}", word.split(':').next().unwrap_or_default()) });
+                if let Some(session) = own.and_then(|id| server.sessions.get(&id)) {
+                    for (index, link) in &session.windows {
+                        let value = if windows_only { index.to_string() } else { format!("{}:{index}", session.name) };
+                        shown.insert(value.clone(), format!("{value} ({})", server.windows.get(&link.window).map_or("", |window| &window.name)));
+                        out.push(value);
+                    }
                 }
             } else { out.extend(server.sessions.values().map(|session| format!("{}:", session.name))); }
             out
@@ -342,8 +350,8 @@ impl Server {
             Kind::WindowTarget => all.extend(targets(self, word, true)),
             Kind::Command => {
                 if let Some(name) = word.strip_prefix("-t").or_else(|| word.strip_prefix("-s")) {
-                    let lead = &word[..2];
-                    all.extend(targets(self, name, false).into_iter().map(|target| format!("{lead}{target}")));
+                    lead = &word[..2];
+                    all.extend(targets(self, name, false));
                 } else if first {
                     for spec in crate::command::SPECS { all.extend([spec.name, spec.alias].iter().filter(|name| !name.is_empty()).map(|&name| name.to_owned())); }
                     all.extend(self.array(Place::default(), "command-alias").iter().filter_map(|(_, alias)| alias.split_once('=')).map(|(name, _)| name.to_owned()));
@@ -353,21 +361,25 @@ impl Server {
                 }
             }
         }
-        all.retain(|name| name.starts_with(word));
+        // `-t:` is about the windows of the session of the client.
+        let own = word[lead.len()..].strip_prefix(':').and_then(|rest| Some(format!("{}:{rest}", self.sessions.get(&session?)?.name)));
+        let begun = own.as_deref().unwrap_or(&word[lead.len()..]);
+        all.retain(|name| name.starts_with(begun));
         all.sort();
         all.dedup();
-        if word.is_empty() && first && kind == Kind::Command { return; }
+        if word.is_empty() && kind == Kind::Command { return; }
         let common = common(&all);
         match &all[..] {
             [] => {}
-            [one] => { let one = if one.ends_with(':') { one.clone() } else { format!("{one} ") }; self.prompt_completed(id, &one); }
-            _ if first && common.len() > word.len() => self.prompt_completed(id, &common),
+            [one] => { let one = if one.ends_with(':') { format!("{lead}{one}") } else if shown.contains_key(one) { format!("{lead}{one}") } else { format!("{lead}{one} ") }; self.prompt_completed(id, &one); }
+            _ if common.len() > begun.len() => self.prompt_completed(id, &format!("{lead}{common}")),
             _ => {
                 let names = &all[all.len().saturating_sub(10)..];
                 let items: Vec<Option<Item>> = names.iter().enumerate().map(|(at, name)| {
-                    Some(Item { name: name.clone(), key: Some(Key::char(char::from(b'0' + at as u8))), does: Does::Complete(name.clone()), off: false })
+                    let label = shown.get(name).unwrap_or(name).clone();
+                    Some(Item { name: label, key: Some(Key::char(char::from(b'0' + at as u8))), does: Does::Complete(format!("{lead}{name}")), off: false })
                 }).collect();
-                self.offer(id, items, start);
+                self.offer(id, items, start + lead.len());
             }
         }
     }
@@ -456,6 +468,24 @@ fn filled(list: &List, answers: &[String]) -> List {
 }
 
 impl Prompt {
+    /// Where the next word starts, or, for `e`, has its last character.
+    fn word_from(&self, c: char, separators: &str) -> usize {
+        let whole = c.is_uppercase();
+        let class = |at: usize| match self.text[at] { ' ' => 0, c if !whole && separators.contains(c) => 1, _ => 2 };
+        let end = self.text.len();
+        let mut at = self.at;
+        if matches!(c, 'e' | 'E') {
+            at = (at + 1).min(end);
+            while at < end && class(at) == 0 { at += 1; }
+            while at + 1 < end && class(at + 1) == class(at) { at += 1; }
+        } else {
+            let from = at;
+            while at < end && class(at) == class(from) { at += 1; }
+            while at < end && class(at) == 0 { at += 1; }
+        }
+        at
+    }
+
     fn press(&mut self, key: Key, vi: bool, separators: &str) -> Option<Then> {
         let Key { mods, base } = key;
         if self.quotes {
@@ -484,19 +514,31 @@ impl Prompt {
                     '$' => (Key::new(Base::End), true),
                     '0' | '^' => (Key::new(Base::Home), true),
                     'D' => (Key::ctrl('k'), true),
-                    'X' => (Key::new(Base::BSpace), true),
+                    'X' => (Key::ctrl('h'), true),
                     'x' => (Key::new(Base::Delete), true),
                     'h' => (Key::new(Base::Left), true),
                     'l' => (Key::new(Base::Right), true),
-                    'b' | 'B' => (Key { mods: META, base: Base::Char('b') }, true),
-                    'w' | 'W' | 'e' | 'E' => (Key { mods: META, base: Base::Char('f') }, true),
+                    'b' => (Key { mods: META, base: Base::Char('b') }, true),
+                    'B' => {
+                        while self.at > 0 && self.text[self.at - 1] == ' ' { self.at -= 1; }
+                        while self.at > 0 && self.text[self.at - 1] != ' ' { self.at -= 1; }
+                        return Some(Then::Moved);
+                    }
+                    'w' | 'W' | 'e' | 'E' => {
+                        self.at = self.word_from(c, separators);
+                        return Some(Then::Moved);
+                    }
                     'd' => (Key::ctrl('u'), true),
-                    'q' | '\x1b' => return Some(Then::Cancel),
+                    'q' => return Some(Then::Cancel),
+                    '\x1b' => { self.commands = false; return Some(Then::Moved); }
                     'j' | 'k' | 'p' => return Some(Then::Moved),
                     '\r' => (key, false),
                     _ => return None,
                 },
-                _ => (key, false),
+                (0, Base::BSpace) => (Key::new(Base::Left), true),
+                (0, Base::Left | Base::Right | Base::Up | Base::Down) | (CTRL, Base::Char('h')) => (key, true),
+                (CTRL, Base::Char('c')) => return Some(Then::Cancel),
+                _ => return None,
             };
             self.commands = false;
             let then = self.press(key, false, separators);
@@ -505,7 +547,6 @@ impl Prompt {
         }
         if vi && key == Key::char('\x1b') {
             self.commands = true;
-            self.at = self.at.saturating_sub(1);
             return Some(Then::Moved);
         }
         Some(match (mods, base) {

@@ -13,6 +13,9 @@ use crate::{
 };
 use bu_regex::Regex;
 
+/// How long a line takes while the mouse selects past an edge.
+const STEP: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// What the options say about moving and selecting.
 #[derive(Clone, Debug, Default)]
 pub struct Rules {
@@ -161,7 +164,7 @@ impl Copy {
                         if glyphs.len() % 8 == 0 { break; }
                     },
                     c if c.is_control() => {}
-                    c => crate::cell::push(&mut glyphs, c, look),
+                    c => { crate::cell::push(&mut glyphs, c, look); }
                 }
             }
             wrap(&glyphs, self.w, &mut self.lines);
@@ -586,7 +589,7 @@ impl Copy {
             out.push_str(&self.part(line, from, to.max(from)));
             if line != last && !self.is_wrapped(line) { out.push('\n'); }
         }
-        if to > self.len(last) && !self.is_wrapped(last) { out.push('\n'); }
+        if rules.vi && to > self.len(last) && !self.is_wrapped(last) { out.push('\n'); }
         Some(out)
     }
 
@@ -739,7 +742,7 @@ impl Copy {
 
     pub fn show_mouse(&mut self, x: usize, y: usize) {
         self.y = y.min(self.h - 1);
-        self.x = x.min(self.len(self.line()));
+        self.x = x;
     }
 
     fn at_bottom(&self) -> bool { self.scroll == 0 && self.y == self.h - 1 }
@@ -849,22 +852,43 @@ impl Server {
         let Some(copy) = self.copy_of(id) else { return };
         copy.show_mouse(x, y);
         let start = copy.spot();
-        copy.select(Unit::Char, start);
+        copy.select(Unit::Char, (x, start.1));
         copy.show_mouse(now_x, now_y);
         if let Some(client) = self.clients.get_mut(&event.client) { client.clicks.drag = Some(Drag::Select(id)); }
-        self.redraw_pane(id);
+        self.drag_selection(id, event);
     }
 
     /// The mouse moved with its button down.
     pub fn drag_selection(&mut self, id: u32, event: &Event) {
         let Some(pane) = self.panes.get(&id) else { return };
-        let (x, y) = event.near_pane(pane);
-        let (above, below) = (event.window_y < pane.y || y == 0, y + 1 == pane.size().1 || event.status.is_some());
-        let Some(copy) = self.copy_of(id) else { return };
-        copy.show_mouse(x, y);
-        if above && copy.scroll < copy.past() { copy.up(false); }
-        if below { copy.y = copy.h - 1; copy.down(false); }
+        let place = event.in_pane(pane);
+        // At the first and the last row the text moves for as long as the mouse stays there.
+        let edge = place.map(|(_, y)| y).filter(|&y| y == 0 || y + 1 == pane.size().1).map(|y| y == 0);
+        if let (Some((x, y)), Some(copy)) = (place, self.copy_of(id)) { copy.show_mouse(x, y); }
+        let number = self.counted();
+        if let Some(client) = self.clients.get_mut(&event.client) {
+            let waits = std::mem::replace(&mut client.clicks.edge, edge.map(|up| (up, number)));
+            match (waits, edge) {
+                (Some((_, old)), Some(up)) => client.clicks.edge = Some((up, old)),
+                (None, Some(_)) => self.scroll_selection(event.client, number),
+                _ => {}
+            }
+        }
         self.redraw_pane(id);
+    }
+
+    /// The mouse still is at an edge.
+    pub fn scroll_selection(&mut self, client: u32, number: u64) {
+        let Some(clicks) = self.clients.get(&client).map(|client| &client.clicks) else { return };
+        let (Some((up, known)), Some(Drag::Select(id))) = (clicks.edge, clicks.drag) else { return };
+        let Some(copy) = self.copy_of(id) else { return };
+        if known != number || copy.scroll == if up { copy.past() } else { 0 } {
+            if let Some(client) = self.clients.get_mut(&client).filter(|_| known == number) { client.clicks.edge = None; }
+            return;
+        }
+        if up { copy.y = 0; copy.up(false); } else { copy.y = copy.h - 1; copy.down(false); }
+        self.redraw_pane(id);
+        self.after(STEP, crate::queue::Timer::Scroll(client, number));
     }
 
     /// Run a command of copy mode, for `send-keys -X`.
@@ -925,7 +949,7 @@ impl Server {
                 }
             }
             if copies {
-                if self.text(place, "set-clipboard") != "off" { self.give_clipboard(id, &data); }
+                if self.text(place, "set-clipboard") != "off" { self.give_clipboard(id, &data, b""); }
                 self.add_buffer_named(prefix.map(String::as_str), data);
                 if let Some(target) = self.target_with(id) { self.notify("pane-set-clipboard", target); }
             }
