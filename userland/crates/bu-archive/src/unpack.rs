@@ -250,9 +250,9 @@ fn members<R: Read>(
                 (&groups, Table::Groups, &e.group, &mut e.gid),
             ] {
                 match accounts.resolve(table, name, *id) {
-                    Ok(found) => *id = found,
                     // A list has the number, and a file that is made keeps the owner it gets.
-                    Err(_) if o.op != b'x' => {}
+                    Err(_) | Ok(extract::NOBODY) if o.op != b'x' => {}
+                    Ok(found) => *id = found,
                     Err(why) => {
                         let told = report(&[b"cpio: ", &reporting::named(&e.name), b": ", why.to_string().as_bytes(), b"\n"]);
                         failure.get_or_insert(told);
