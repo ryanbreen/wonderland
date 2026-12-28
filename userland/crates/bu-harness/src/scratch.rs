@@ -51,7 +51,11 @@ pub fn charge_scratch(root: &Path, remaining: &mut u64) -> io::Result<()> {
                 result => result?,
             };
             for entry in entries {
-                pending.push(entry?.path());
+                match entry {
+                    // On FreeBSD a directory that is removed halfway ends its list so.
+                    Err(e) if moved(&e) => break,
+                    entry => pending.push(entry?.path()),
+                }
             }
         } else if meta.is_file() && (meta.nlink() == 1 || seen.insert((meta.dev(), meta.ino()))) {
             *remaining = remaining
