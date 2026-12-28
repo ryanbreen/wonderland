@@ -818,6 +818,7 @@ impl<'a> Parser<'a> {
         let (mut bang, mut banged) = (false, false);
         let mut timed = None;
         loop {
+            self.skip_blank();
             if self.at(0) == Some(b'!') && self.keyword() == Some("!") {
                 self.input.pass(1);
                 bang = !bang;
