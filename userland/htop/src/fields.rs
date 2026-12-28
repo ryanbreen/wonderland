@@ -327,8 +327,15 @@ impl View<'_> {
         let counted = |id| {
             matches!(
                 id,
-                MINFLT..=STIME | M_VIRT | M_RESIDENT | PERCENT_CPU | PERCENT_MEM | TIME | NLWP
-                    | PERCENT_NORM_CPU
+                MINFLT
+                    ..=STIME
+                        | M_VIRT
+                        | M_RESIDENT
+                        | PERCENT_CPU
+                        | PERCENT_MEM
+                        | TIME
+                        | NLWP
+                        | PERCENT_NORM_CPU
             )
         };
         let hidden = || task.number(20) == 0 && counted(id);
@@ -468,8 +475,7 @@ impl View<'_> {
             }
             CTXT => {
                 let new = extra.switches.map_or(0, |s| s.1);
-                let style = if new == 0 { c.zero } else { c.plain };
-                line.push(&format!("{new:5} "), style);
+                line.push(&format!("{new:5} "), c.plain);
             }
             COMM => {
                 let el = if task.is_thread() {
@@ -568,7 +574,7 @@ impl View<'_> {
         let base = match (on(Opt::HighlightBaseName), task.is_thread()) {
             (false, _) => None,
             (_, true) => Some(self.part(El::ThreadBase)),
-            (_, false) => Some(self.part(El::BaseName)),
+            (_, false) => (!task.kernel).then(|| self.part(El::BaseName)),
         };
         let deleted = command.deleted && on(Opt::HighlightDeletedExe) && !task.is_thread();
         let deleted = deleted.then(|| self.part(El::Large));

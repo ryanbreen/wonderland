@@ -1,6 +1,11 @@
 //! What the header shows of the system. Only the files of the meters in it are read.
 use bu_proc::Proc;
-use std::{collections::BTreeMap, fs, path::Path, process::Stdio};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    process::Stdio,
+};
 
 /// Shares of the time of one processor since the last refresh, in percent.
 #[derive(Clone, Copy, Default, Debug)]
@@ -126,7 +131,7 @@ fn numbers(text: &[u8]) -> Vec<u64> {
 fn number(path: impl AsRef<Path>) -> Option<u64> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
 }
-fn names(folder: &str) -> Vec<String> {
+fn names(folder: impl AsRef<Path>) -> Vec<String> {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     let mut names: Vec<_> = entries
         .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -134,7 +139,11 @@ fn names(folder: &str) -> Vec<String> {
     names.sort_unstable();
     names
 }
-const PROCESSORS: &str = "/sys/devices/system/cpu";
+/// A folder of sysfs(5), which is beside proc.
+fn sys(proc: &Proc, folder: &str) -> PathBuf {
+    proc.procfs().with_file_name("sys").join(folder)
+}
+const PROCESSORS: &str = "devices/system/cpu";
 /// Seconds that a rate is measured over at least.
 const SHORTEST: f64 = 0.5;
 
@@ -166,15 +175,17 @@ impl System {
                     self.uptime = first.and_then(|w| w.parse().ok());
                 }
                 Source::Frequency => self.read_frequencies(proc),
-                Source::Temperature => self.read_temperatures(),
+                Source::Temperature => self.read_temperatures(proc),
                 Source::Pressure => self.read_pressure(proc),
                 Source::Disks => self.read_disks(proc, now),
                 Source::Network => self.read_network(proc, now),
                 Source::Arc => {
                     self.arc = arc(&proc.read("spl/kstat/zfs/arcstats").unwrap_or_default())
                 }
-                Source::Zram => self.zram = zram(),
-                Source::HugePages => self.huge_pages = huge_pages(),
+                Source::Zram => self.zram = zram(&sys(proc, "block")),
+                Source::HugePages => {
+                    self.huge_pages = huge_pages(&sys(proc, "kernel/mm/hugepages"))
+                }
                 Source::Files => {
                     let raw = proc.read("sys/fs/file-nr").unwrap_or_default();
                     let last = self.files.map_or(0, |f| f.2);
@@ -187,7 +198,7 @@ impl System {
                         _ => None,
                     };
                 }
-                Source::Battery => self.battery = battery(),
+                Source::Battery => self.battery = battery(&sys(proc, "class/power_supply")),
                 Source::Units => self.units[0] = units("--system"),
                 Source::UserUnits => self.units[1] = units("--user"),
             }
@@ -233,7 +244,7 @@ impl System {
         // Those that are switched off have no line.
         if self.cpus.is_empty() && !proc.native() {
             let number = |n: &String| n.strip_prefix("cpu")?.parse::<usize>().ok();
-            let known = names(PROCESSORS).iter().filter_map(number).max();
+            let known = names(sys(proc, PROCESSORS)).iter().filter_map(number).max();
             self.cpus.resize(known.map_or(0, |n| n + 2), Cpu::default());
         }
         let count = all.len().max(self.cpus.len());
@@ -304,9 +315,10 @@ impl System {
     }
 
     fn read_frequencies(&mut self, proc: &Proc) {
+        let folder = sys(proc, PROCESSORS);
         let mut all: Vec<Option<f64>> = (0..self.cpus.len().saturating_sub(1))
             .map(|n| {
-                let file = format!("{PROCESSORS}/cpu{n}/cpufreq/scaling_cur_freq");
+                let file = folder.join(format!("cpu{n}/cpufreq/scaling_cur_freq"));
                 Some(number(file)? as f64 / 1000.)
             })
             .collect();
@@ -324,8 +336,7 @@ impl System {
     }
 
     /// The sensors of the processors, by the core that each belongs to.
-    fn read_temperatures(&mut self) {
-        const HWMON: &str = "/sys/class/hwmon";
+    fn read_temperatures(&mut self, proc: &Proc) {
         const CHIPS: [&str; 6] = [
             "coretemp",
             "k10temp",
@@ -336,8 +347,9 @@ impl System {
         ];
         let mut whole = None;
         let mut cores = BTreeMap::new();
-        for folder in names(HWMON) {
-            let read = |file: &str| fs::read_to_string(format!("{HWMON}/{folder}/{file}")).ok();
+        let sensors = sys(proc, "class/hwmon");
+        for folder in names(&sensors) {
+            let read = |file: &str| fs::read_to_string(sensors.join(&folder).join(file)).ok();
             let chip = read("name").unwrap_or_default();
             if !CHIPS.contains(&chip.trim()) {
                 continue;
@@ -358,9 +370,10 @@ impl System {
                 }
             }
         }
+        let folder = sys(proc, PROCESSORS);
         let all: Vec<Option<f64>> = (0..self.cpus.len().saturating_sub(1))
             .map(|n| {
-                let core = number(format!("{PROCESSORS}/cpu{n}/topology/core_id"));
+                let core = number(folder.join(format!("cpu{n}/topology/core_id")));
                 core.and_then(|core| *cores.get(&core)?).or(whole)
             })
             .collect();
@@ -491,26 +504,25 @@ fn arc(raw: &[u8]) -> Option<Arc> {
     })
 }
 
-fn zram() -> [u64; 3] {
+fn zram(disks: &Path) -> [u64; 3] {
     let mut all = [0; 3];
-    for name in names("/sys/block").iter().filter(|n| n.starts_with("zram")) {
-        let folder = format!("/sys/block/{name}");
+    for name in names(disks).iter().filter(|n| n.starts_with("zram")) {
+        let folder = disks.join(name);
         // The first two numbers are what it holds, before and after it is compressed.
-        let held = numbers(&fs::read(format!("{folder}/mm_stat")).unwrap_or_default());
-        all[0] += number(format!("{folder}/disksize")).unwrap_or(0);
+        let held = numbers(&fs::read(folder.join("mm_stat")).unwrap_or_default());
+        all[0] += number(folder.join("disksize")).unwrap_or(0);
         all[1] += held.get(1).copied().unwrap_or(0);
         all[2] += held.first().copied().unwrap_or(0);
     }
     all
 }
 
-fn huge_pages() -> Vec<[u64; 3]> {
-    const FOLDER: &str = "/sys/kernel/mm/hugepages";
-    let mut all: Vec<_> = names(FOLDER)
+fn huge_pages(folder: &Path) -> Vec<[u64; 3]> {
+    let mut all: Vec<_> = names(folder)
         .iter()
         .filter_map(|name| {
             let size = name.strip_prefix("hugepages-")?.strip_suffix("kB")?;
-            let count = |file| number(format!("{FOLDER}/{name}/{file}"));
+            let count = |file| number(folder.join(name).join(file));
             let (pages, free) = (count("nr_hugepages")?, count("free_hugepages")?);
             Some([size.parse().ok()?, pages, pages.saturating_sub(free)])
         })
@@ -520,11 +532,10 @@ fn huge_pages() -> Vec<[u64; 3]> {
     all
 }
 
-fn battery() -> Option<(f64, Option<bool>)> {
-    const FOLDER: &str = "/sys/class/power_supply";
+fn battery(folder: &Path) -> Option<(f64, Option<bool>)> {
     let (mut full, mut now, mut mains) = (0., 0., None);
-    for name in names(FOLDER) {
-        let read = |file: &str| fs::read_to_string(format!("{FOLDER}/{name}/{file}")).ok();
+    for name in names(folder) {
+        let read = |file: &str| fs::read_to_string(folder.join(&name).join(file)).ok();
         let value = |file: &str| read(file)?.trim().parse::<f64>().ok();
         match read("type").unwrap_or_default().trim() {
             "Battery" => {

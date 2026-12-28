@@ -2,9 +2,13 @@
 //! that each reads what the other wrote; lines that neither knows stay where they are.
 use crate::{fields, meters};
 use std::{
+    ffi::OsString,
     fs, io,
     io::Write,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::{
+        ffi::OsStringExt,
+        fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
 };
 
@@ -306,7 +310,10 @@ impl Settings {
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from)
         };
-        let home = variable("HOME");
+        let home = variable("HOME").filter(|p| p.is_absolute()).or_else(|| {
+            let user = bu_sys::accounts::user_by_id(bu_sys::user_ids().0)?;
+            Some(PathBuf::from(OsString::from_vec(user.home)))
+        });
         let own = variable("HTOPRC").or_else(|| {
             // The XDG Base Directory Specification: a relative path is invalid.
             let config = variable("XDG_CONFIG_HOME")
@@ -600,3 +607,21 @@ const NONE: &str = "!";
 const HEAD: &str = "\
 # Beware! This file is rewritten by htop when settings are changed in the interface.
 # The parser is also very primitive, and not human-friendly.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_that_nobody_knows_stays() {
+        let mut settings = Settings::new(4, false);
+        let file = settings.text();
+        let file = file.replace("tree_view=0\n", "tree_view=0\n.new_order=2\n") + "new_option=3\n";
+        assert!(settings.parse(&file));
+        let written = settings.text();
+        assert!(
+            written.contains("\n.new_order=2\n") && written.ends_with("new_option=3\n"),
+            "{written}"
+        );
+    }
+}

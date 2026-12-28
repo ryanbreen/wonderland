@@ -388,7 +388,11 @@ impl Painter {
                     }
                     sum += now[is] - cost(old.row(was), next.row(is));
                     let end = row + by;
-                    let shown = if up { end + 1 - by..end + 1 } else { top..top + by };
+                    let shown = if up {
+                        end + 1 - by..end + 1
+                    } else {
+                        top..top + by
+                    };
                     let saved = sum - MOVE + shown.map(|r| now[r] - new[r]).sum::<isize>();
                     if saved > best.0 {
                         best = (saved, by, up, top, end);

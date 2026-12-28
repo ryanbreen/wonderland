@@ -3,7 +3,7 @@
 //! that is on the screen.
 use crate::fields as f;
 use bu_proc::Proc;
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, path::Path, rc::Rc};
 
 /// The numbers of proc_pid_stat(5) from the fourth on, by their place in the manual.
 const FIRST: usize = 4;
@@ -334,7 +334,7 @@ impl Table {
         let stat = stat.ok()?;
         let uid = if pid != tgid {
             self.tasks.get(&tgid)?.uid
-        } else if proc.native() {
+        } else if proc.native() || proc.procfs() != Path::new("/proc") {
             user(proc, pid)?
         } else {
             use std::os::unix::fs::MetadataExt;
@@ -453,13 +453,22 @@ fn command(proc: &Proc, place: &str, comm: &str, kernel: bool) -> Rc<Command> {
 }
 
 /// The user whose rights a process has, where its folder does not tell.
-fn user(proc: &Proc, pid: u32) -> Option<u32> {
+fn user(proc: &Proc, pid: impl std::fmt::Display) -> Option<u32> {
     let raw = proc.record(format!("{pid}/status")).ok()?;
     let line = raw
         .split(|&b| b == b'\n')
         .find_map(|l| l.strip_prefix(b"Uid:\t"))?;
     let effective = line.split(|&b| b == b'\t').nth(1)?;
     std::str::from_utf8(effective).ok()?.parse().ok()
+}
+
+/// The user who looks: with another root, whose `self` stands there.
+pub fn own_user(proc: &Proc) -> u32 {
+    let own = || bu_sys::user_ids().1;
+    if proc.native() || proc.procfs() == Path::new("/proc") {
+        return own();
+    }
+    user(proc, "self").unwrap_or_else(own)
 }
 
 /// Whether a process that is not root's has a right of root, or may take one.

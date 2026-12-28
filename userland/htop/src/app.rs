@@ -93,6 +93,8 @@ pub struct App {
     user: u32,
     painter: Painter,
     colors: u16,
+    /// Whether the cursor is shown, as it is where text is typed.
+    cursor: bool,
     out: Vec<u8>,
     tty: Terminal,
     keys: Decoder,
@@ -127,6 +129,17 @@ pub struct App {
 fn whole(place: &str) -> Option<String> {
     let text = std::fs::read(place).ok()?;
     Some(String::from_utf8_lossy(text.trim_ascii()).into_owned())
+}
+
+/// What begins or ends a second screen, which leaves the first one as it was. Some terminals,
+/// such as Linux's console, have only one, and the last picture stays there.
+fn screen_of_its_own(begin: bool) -> &'static [u8] {
+    let term = std::env::var("TERM").unwrap_or_default();
+    let (code, usual): (_, &[u8]) = match begin {
+        true => ("smcup", b"\x1b[?1049h"),
+        false => ("rmcup", b"\x1b[?1049l"),
+    };
+    bu_screen::template(&term, code, usual).unwrap_or_default()
 }
 
 /// The system in words, as uname(2) and os-release(5) name it.
@@ -193,6 +206,7 @@ impl App {
             ascii,
             table: Table::default(),
             system,
+            user: crate::process::own_user(&proc),
             proc,
             selection: asked.selection,
             history: History::default(),
@@ -201,7 +215,6 @@ impl App {
             host,
             about,
             pid_width: digits.max(5),
-            user: bu_sys::user_ids().1,
             painter: Painter::new(features),
             colors,
             out: Vec::new(),
@@ -210,7 +223,8 @@ impl App {
             start: now,
             next: now,
             still: None,
-            left: asked.iterations,
+            // The first one is there from the start.
+            left: asked.iterations.map(|n| n - 1),
             rows: Vec::new(),
             place: Place::default(),
             following: None,
@@ -218,6 +232,7 @@ impl App {
             marked: false,
             paused: false,
             no_meters: false,
+            cursor: false,
             with_bar: false,
             bar_hidden: false,
             number: 0,
@@ -233,15 +248,14 @@ impl App {
         let full = self.colors > 0
             || bu_screen::entry(&std::env::var("TERM").unwrap_or_default())
                 .is_some_and(|e| e.colors > 0);
-        if full {
-            self.out.extend_from_slice(b"\x1b[?1049h");
-        }
+        self.out.extend_from_slice(screen_of_its_own(true));
         self.out
             .extend_from_slice(b"\x1b[?1h\x1b[?25l\x1b[H\x1b[2J");
         if mouse && full {
             self.out.extend_from_slice(b"\x1b[?1000h\x1b[?1006h");
         }
         self.painter.forget();
+        self.cursor = false;
         self.flush()
     }
     /// Take the clicks of the mouse, or leave them to the terminal.
@@ -265,8 +279,9 @@ impl App {
         self.out.clear();
         let row = self.grid.rows;
         let _ = write!(self.out, "\x1b[?1006l\x1b[?1000l\x1b[m\x1b[{row};1H\x1b[K");
-        self.out
-            .extend_from_slice(b"\x1b[?1l\x1b[?25h\x1b[?1049l\r");
+        self.out.extend_from_slice(b"\x1b[?1l\x1b[?25h");
+        self.out.extend_from_slice(screen_of_its_own(false));
+        self.out.push(b'\r');
         let _ = self.flush();
         let _ = self.tty.restore();
     }
@@ -374,8 +389,15 @@ impl App {
         let delay = self.settings.get(Opt::Delay).max(1) as u64;
         self.next = Instant::now() + Duration::from_millis(100 * delay);
     }
+    /// One refresh less to go, if there is a limit.
+    pub fn counted(&mut self) {
+        self.left = self.left.map(|left| left.saturating_sub(1));
+    }
     /// The next thing that happens. Between two of them the screen is kept up to date.
     pub fn event(&mut self) -> Result<Event, End> {
+        if self.left == Some(0) {
+            return Err(End::Quit);
+        }
         loop {
             let wait = self.next.saturating_duration_since(Instant::now());
             let wait = self.still.unwrap_or(wait);
@@ -383,12 +405,7 @@ impl App {
                 Input::Timeout if self.still.is_some() => return Ok(Event::Redraw),
                 Input::Timeout => {
                     self.wait_again();
-                    if let Some(left) = &mut self.left {
-                        *left -= 1;
-                        if *left == 0 {
-                            return Err(End::Quit);
-                        }
-                    }
+                    self.counted();
                     self.refresh();
                     self.sample = true;
                     return Ok(Event::Redraw);
@@ -427,6 +444,13 @@ impl App {
         self.painter.paint(&self.grid, &mut self.out);
         if let Some((row, col)) = cursor {
             self.painter.cursor(row, col, &self.grid, &mut self.out);
+        }
+        if self.cursor != cursor.is_some() {
+            self.cursor = cursor.is_some();
+            self.out.extend_from_slice(match self.cursor {
+                true => b"\x1b[?25h",
+                false => b"\x1b[?25l",
+            });
         }
         Ok(self.flush()?)
     }

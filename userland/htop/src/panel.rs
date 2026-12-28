@@ -24,8 +24,15 @@ pub struct Place {
     pub top: usize,
     pub left: usize,
 }
-/// How far the arrows move a list to the side.
-const SIDEWAYS: usize = 5;
+/// How far the arrows move a list to the side. Linux's console draws fast, and Debian's goes
+/// further there.
+fn sideways() -> usize {
+    static CONSOLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    match CONSOLE.get_or_init(|| std::env::var_os("TERM").is_some_and(|t| t == "linux")) {
+        true => 20,
+        false => 5,
+    }
+}
 
 impl Place {
     /// Keep the bar on an item, and in view.
@@ -48,8 +55,8 @@ impl Place {
             Key::PageDown => self.jump(false, rows.max(1), count, rows),
             Key::Home => self.selected = 0,
             Key::End => self.selected = last,
-            Key::Left | Key::Byte(0x02) => self.left = self.left.saturating_sub(SIDEWAYS),
-            Key::Right | Key::Byte(0x06) => self.left += SIDEWAYS,
+            Key::Left | Key::Byte(0x02) => self.left = self.left.saturating_sub(sideways()),
+            Key::Right | Key::Byte(0x06) => self.left += sideways(),
             Key::Byte(b'^' | 0x01) => self.left = 0,
             _ => return false,
         }

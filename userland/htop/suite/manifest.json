@@ -1,0 +1,3884 @@
+{
+  "format": 1,
+  "program": "htop",
+  "binary": "htop",
+  "cases": [
+    {
+      "id": "start",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "wide",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 40,
+          "cols": 160
+        },
+        {
+          "wait": "F10Quit",
+          "row": 40,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "names",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "names",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 36,
+          "cols": 100
+        },
+        {
+          "wait": "F10Quit",
+          "row": 36,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "numbers",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "numbers",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 50,
+          "cols": 110
+        },
+        {
+          "wait": "F10Quit",
+          "row": 50,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "processors",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "many",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 50,
+          "cols": 120
+        },
+        {
+          "wait": "F10Quit",
+          "row": 50,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "small",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 5,
+          "cols": 20
+        },
+        {
+          "wait": "F3Se",
+          "row": 5,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "resize",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "resize": true,
+          "rows": 12,
+          "cols": 40
+        },
+        {
+          "wait": "F5",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 12,
+          "col": 1,
+          "prompt": {
+            "row": 12,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 40
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 12,
+          "any_col": true
+        },
+        {
+          "resize": true,
+          "rows": 30,
+          "cols": 132
+        },
+        {
+          "wait": "F10Quit",
+          "row": 30,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 80
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "words",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "words",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "t/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "bytes",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "words",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc",
+        "LC_ALL": "C"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "t/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "no-color",
+      "argv": [
+        "-d",
+        "100",
+        "-C"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "file-tree",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "rc/tree"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 30,
+          "cols": 120
+        },
+        {
+          "wait": "F10Quit",
+          "row": 30,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "file-merged",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "rc/merged"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 30,
+          "cols": 120
+        },
+        {
+          "wait": "F10Quit",
+          "row": 30,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "file-meters",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "rc/meters"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 30,
+          "cols": 120
+        },
+        {
+          "wait": "F10Quit",
+          "row": 30,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "file-old",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "rc/old"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 30,
+          "cols": 120
+        },
+        {
+          "wait": "F10Quit",
+          "row": 30,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "file-plain",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "rc/plain"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 30,
+          "cols": 120
+        },
+        {
+          "wait": "data with",
+          "row": 20,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "columns",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "rc/columns"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 250
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "moves",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "many",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[4~/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[A\u001b[A/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[1~/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[6~/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[6~/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[5~/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "sideways",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[C/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[C/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0005/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/post"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: post",
+            "cursor_col": 45
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[[Cx"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: postx",
+            "cursor_col": 46
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": ""
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: post",
+            "cursor_col": 45
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[[Cnothing"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: nothing",
+            "cursor_col": 48
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "filter",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\\"
+        },
+        {
+          "wait": "EnterDon",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "EnterDone  EscClear    Filter: ",
+            "cursor_col": 32
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "ssh|BASH"
+        },
+        {
+          "wait": "EnterDon",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "EnterDone  EscClear    Filter: ssh|BASH",
+            "cursor_col": 40
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[[D"
+        },
+        {
+          "wait": "EnterDon",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "EnterDone  EscClear    Filter: ssh|BASH",
+            "cursor_col": 40
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "tree",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "t"
+        },
+        {
+          "wait": "F5List",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[B\u001b[B-/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "+/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "*/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "*\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "t/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "sort-menu",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[17~"
+        },
+        {
+          "wait": "EscCancel",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "time\r\f"
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "sort-keys",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "M\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "T\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "N\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "I\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "P\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "tag",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "  /"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "U/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "tc\u001b[B/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "kill-menu",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[20~"
+        },
+        {
+          "wait": "EscCancel",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": " \u001b[B/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "user-menu",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "u"
+        },
+        {
+          "wait": "EscCancel",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "al\r"
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "u"
+        },
+        {
+          "wait": "EscCancel",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[1~\r"
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "threads",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "H\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "K\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "H\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "K\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "paths",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 120
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "p\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "p\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "m\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "pause",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "resize": true,
+          "rows": 24,
+          "cols": 100
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "Z"
+        },
+        {
+          "wait": "PAUSED",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[BZ/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "no-meters",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "#/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "#/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "tabs",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "rc/tabs"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\t\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\t\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\t\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "digits",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "13/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B1300/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "follow",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[BF/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "environment",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/bash"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: bash",
+            "cursor_col": 45
+          }
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "e"
+        },
+        {
+          "wait": "EscDone",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "command",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/java"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: java",
+            "cursor_col": 45
+          }
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "w"
+        },
+        {
+          "wait": "EscDone",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "trace",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "s"
+        },
+        {
+          "wait": "available",
+          "row": 3,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "setup-display",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "tree": [
+        "htoprc"
+      ],
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[[B"
+        },
+        {
+          "wait": "F10Done",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[C\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B "
+        },
+        {
+          "wait": "[x]    Shadow",
+          "row": 17,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "setup-layout",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "tree": [
+        "htoprc"
+      ],
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[[B"
+        },
+        {
+          "wait": "F10Done",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B"
+        },
+        {
+          "wait": "25/25/25/25",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[C\u001b[B\u001b[B\u001b[B\r"
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "setup-meters",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "tree": [
+        "htoprc"
+      ],
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[[B"
+        },
+        {
+          "wait": "F10Done",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B\u001b[B"
+        },
+        {
+          "wait": "Battery",
+          "row": 23,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[C\u001b[C\u001b[C\u001b[B\u001b[B\u001b[B\u001b[B\r"
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "setup-screens",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "tree": [
+        "htoprc"
+      ],
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[[B"
+        },
+        {
+          "wait": "F10Done",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[B\u001b[B\u001b[B\u001b[C\u001b[[Eab\r\u001b[C\u001b[B\u001b[C\u001b[B\r"
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "setup-colors",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "tree": [
+        "htoprc"
+      ],
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[[B"
+        },
+        {
+          "wait": "F10Done",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[4~"
+        },
+        {
+          "send": "\u001b[C\u001b[B\u001b[B\u001b[B\u001b[B\u001b[B\r"
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "mouse",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "xterm",
+        "HTOPRC": "rc/tabs"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[<0;56;8M\u001b[<0;56;8m\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[<0;20;15M\u001b[<0;20;15m/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[<65;20;15M\u001b[<65;20;15m/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[<0;35;24M\u001b[<0;35;24m/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u001b[<0;12;7M\u001b[<0;12;7m\f/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "option-tree",
+      "argv": [
+        "-d",
+        "100",
+        "-t"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "option-sort",
+      "argv": [
+        "-d",
+        "100",
+        "-s",
+        "PERCENT_MEM"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "option-user",
+      "argv": [
+        "-d",
+        "100",
+        "-u",
+        "alice"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "option-pid",
+      "argv": [
+        "-d",
+        "100",
+        "-p",
+        "1310,1400"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "option-filter",
+      "argv": [
+        "-d",
+        "100",
+        "--filter=vim"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "option-readonly",
+      "argv": [
+        "-d",
+        "100",
+        "--readonly"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "option-ascii",
+      "argv": [
+        "-d",
+        "100",
+        "-tU"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "runs",
+      "argv": [
+        "-d",
+        "100",
+        "-n",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "exit": true
+        }
+      ]
+    },
+    {
+      "id": "says-unknown",
+      "argv": [
+        "--nothing"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "HTOPRC": "htoprc",
+        "TERM": "linux"
+      }
+    },
+    {
+      "id": "says-letter",
+      "argv": [
+        "-x"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "HTOPRC": "htoprc",
+        "TERM": "linux"
+      }
+    },
+    {
+      "id": "says-delay",
+      "argv": [
+        "-d",
+        "soon"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "HTOPRC": "htoprc",
+        "TERM": "linux"
+      }
+    },
+    {
+      "id": "says-missing",
+      "argv": [
+        "-d"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "HTOPRC": "htoprc",
+        "TERM": "linux"
+      }
+    },
+    {
+      "id": "says-runs",
+      "argv": [
+        "-n",
+        "0"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "HTOPRC": "htoprc",
+        "TERM": "linux"
+      }
+    },
+    {
+      "id": "says-user",
+      "argv": [
+        "-u",
+        "nobody-has-this"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "HTOPRC": "htoprc",
+        "TERM": "linux"
+      }
+    },
+    {
+      "id": "says-sort",
+      "argv": [
+        "-s",
+        "SIZE"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "HTOPRC": "htoprc",
+        "TERM": "linux"
+      }
+    },
+    {
+      "id": "says-highlight",
+      "argv": [
+        "-H",
+        "-1"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "HTOPRC": "htoprc",
+        "TERM": "linux"
+      }
+    },
+    {
+      "id": "says-operand",
+      "argv": [
+        "extra"
+      ],
+      "source": "gnu",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "HTOPRC": "htoprc",
+        "TERM": "linux"
+      }
+    },
+    {
+      "id": "says-dumb",
+      "argv": [],
+      "source": "manual",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "HTOPRC": "htoprc",
+        "TERM": "dumb"
+      }
+    },
+    {
+      "id": "help",
+      "argv": [
+        "--help"
+      ],
+      "source": "manual",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": "."
+      }
+    },
+    {
+      "id": "version",
+      "argv": [
+        "--version"
+      ],
+      "source": "manual",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": "."
+      }
+    },
+    {
+      "id": "keys",
+      "argv": [
+        "-d",
+        "100"
+      ],
+      "source": "manual",
+      "fixture": "desk",
+      "env": {
+        "HTOP_ROOT": ".",
+        "TERM": "linux",
+        "HTOPRC": "htoprc"
+      },
+      "steps": [
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "h"
+        },
+        {
+          "wait": "returns",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "x"
+        },
+        {
+          "wait": "F10Quit",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "/"
+        },
+        {
+          "wait": "F3Next  ",
+          "row": 24,
+          "col": 1,
+          "prompt": {
+            "row": 24,
+            "text": "F3Next  S-F3Prev   EscCancel    Search: ",
+            "cursor_col": 41
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b"
+        },
+        {
+          "wait": "F1Help",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "q"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    }
+  ]
+}

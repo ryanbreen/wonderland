@@ -189,6 +189,7 @@ impl App {
         match key {
             b'q' => return Err(End::Quit),
             0x0c => {
+                self.counted();
                 self.redraw();
                 self.refresh();
             }

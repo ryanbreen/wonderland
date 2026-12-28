@@ -1,0 +1,19 @@
+Usage: htop [OPTION]...
+Show the processes and the meters of the system on one screen.
+
+-C --no-color                   Show no colors
+-d --delay=DELAY                Refresh every DELAY tenths of a second
+-F --filter=FILTER              Show the processes with FILTER in their command
+-h --help                       Print this help
+-H --highlight-changes[=DELAY]  Mark processes that begin and end, for DELAY seconds
+-M --no-mouse                   Leave the mouse to the terminal
+-n --max-iterations=NUMBER      Quit after NUMBER refreshes
+-p --pid=PID[,PID,PID...]       Show these processes only
+   --readonly                   Turn off all keys that change a process
+-s --sort-key=COLUMN            Sort by COLUMN (--sort-key=help lists them)
+-t --tree                       Show the processes as a tree, also with -s
+-u --user[=USERNAME]            Show the processes of one user, or your own
+-U --no-unicode                 Draw with ASCII alone
+-V --version                    Print the version
+
+F1 in the program shows its keys, and 'man htop' tells more.
