@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent
-BIN = ROOT / "target/debug"
+BIN = Path(os.environ.get("BIN") or ROOT / "target/debug")
 
 
 class OutputTests(unittest.TestCase):

@@ -8,8 +8,9 @@ and a clang++ command that finds its headers, as in
     python3 tests/bu_sys_headers_test.py freebsd-x86_64 clang++ --target=x86_64-unknown-freebsd15.2 \\
         -nostdinc++ --sysroot=/path/to/the/base/system
 
-The names are macos-ARCH, linux-gnu-ARCH, linux-musl-ARCH, freebsd-ARCH, and breenix-ARCH, with
-aarch64 or x86_64. Breenix's headers are libs/libbreenix-libc/include of its repository.
+The names are macos-ARCH, linux-ARCH, freebsd-ARCH, and breenix-ARCH, with aarch64 or x86_64.
+Linux needs the headers of musl, which our programs for it have inside, so a Linux with another C
+library has to name them too. Breenix's are libs/libbreenix-libc/include of its repository.
 """
 
 import collections
@@ -26,10 +27,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SYS = ROOT / "userland/crates/bu-sys"
 # What bu-sys is built for. The source is read with the conditions of each build, so the test sees
 # code that this machine never compiles.
-BUILDS = [(system, {"target_os": system, "target_arch": arch, "target_env": env, "test": test,
+BUILDS = [(system, {"target_os": system, "target_arch": arch, "test": test,
+                    "target_env": "musl" if system == "linux" else "",
                     "kani": test, "target_vendor": "apple" if system == "macos" else "unknown"})
-          for system, env in (("macos", ""), ("linux", "musl"), ("linux", "gnu"),
-                              ("freebsd", ""), ("breenix", ""))
+          for system in ("macos", "linux", "freebsd", "breenix")
           for arch in ("aarch64", "x86_64") for test in (False, True)]
 LITERAL = re.compile(r"""//[^\n]*|/\*.*?\*/|\bb?r(\#*)".*?"\1|"(?:\\.|[^"\\])*"
                          |'(?:\\(?:x..|u\{[^}]*\}|.)|[^'\\\n])'""", re.S | re.X)
@@ -308,7 +309,7 @@ def holds(condition, build):
         found = [holds(part, build) for part in parts if part.strip()]
         return {"all": all, "any": any, "not": lambda one: not one[0]}[name](found)
     key, _, value = (part.strip(' "') for part in condition.partition("="))
-    if key == "target_feature":  # Rust links the C library in for musl, and not for glibc.
+    if key == "target_feature":  # Rust links musl in.
         return value in ("sse2", "neon") or value == "crt-static" and build["target_env"] == "musl"
     return build["test"] if key == "feature" else build.get(key, False) == (value or True)
 
@@ -433,10 +434,10 @@ class Build:
 
     def __init__(self, target):
         self.target = target
-        self.system, _, rest = target.partition("-")
-        self.env, _, self.arch = rest.rpartition("-")
+        self.system, _, self.arch = target.partition("-")
         self.build = next(b for s, b in BUILDS if s == self.system and b["test"]
-                          and b["target_env"] == self.env and b["target_arch"] == self.arch)
+                          and b["target_arch"] == self.arch)
+        self.env = self.build["target_env"]
         self.files = sources()
         self.wrong = []
         self.lines, self.says, self.records, self.counts = [], {}, {}, collections.Counter()
@@ -673,11 +674,12 @@ class Headers(unittest.TestCase):
         system = {"Darwin": "macos", "Linux": "linux", "FreeBSD": "freebsd"}.get(platform.system())
         if system is None or shutil.which("clang++") is None:
             self.skipTest("this needs clang++ and a system that bu-sys names")
-        env = {"linux": "gnu" if platform.libc_ver()[0] else "musl"}.get(system)
+        if system == "linux" and platform.libc_ver()[0]:
+            self.skipTest("this needs the headers of musl")
         arch = "x86_64" if platform.machine() in ("x86_64", "amd64") else "aarch64"
         # The driver of Linux finds C's headers without those of C++, which are not always there.
         compiler = ["clang++", *(["-nostdinc++"] if system == "linux" else [])]
-        targets = {"-".join(filter(None, [system, env, arch])): compiler}
+        targets = {f"{system}-{arch}": compiler}
         if system == "macos":
             targets = {f"macos-{ours}": [*compiler, "-arch", theirs]
                        for ours, theirs in (("aarch64", "arm64"), ("x86_64", "x86_64"))}

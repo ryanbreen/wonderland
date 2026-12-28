@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-BIN = Path(__file__).resolve().parent / "target/debug"
+BIN = Path(os.environ.get("BIN") or Path(__file__).resolve().parent / "target/debug")
 
 
 class Administration(unittest.TestCase):

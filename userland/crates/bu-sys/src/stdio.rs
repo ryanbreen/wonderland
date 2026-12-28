@@ -57,11 +57,8 @@ core::arch::global_asm!(
 #[cfg(not(target_os = "breenix"))]
 #[used]
 #[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
-#[cfg_attr(target_env = "musl", link_section = ".init_array.00001")]
-#[cfg_attr(
-    not(any(target_vendor = "apple", target_env = "musl")),
-    link_section = ".preinit_array"
-)]
+#[cfg_attr(target_os = "linux", link_section = ".init_array.00001")]
+#[cfg_attr(target_os = "freebsd", link_section = ".preinit_array")]
 static SNAPSHOT: extern "C" fn() = snapshot;
 
 /// The action of SIGPIPE that the caller gave, instead of Rust's, which ignores it.

@@ -5,7 +5,7 @@ chpasswd, sudo, passwd, newgrp, sg, chsh, and chfn. The container is Debian 13
 with its own su, passwd, chpasswd, and mkpasswd, and with yescrypt-hash at its place. The test
 replaces the account files, and takes that program away for a while, so it runs
 only where /.dockerenv exists, and the last test needs the SYS_PTRACE capability,
-which lets it read the memory of su. Every build gives the same answers.
+which lets it read the memory of su.
 """
 from contextlib import contextmanager
 import ctypes
