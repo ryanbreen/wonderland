@@ -148,7 +148,11 @@ pub fn run_with_args(
             let (uid, euid, gid, egid, supplementary) = if let Some(arg) = operands.get(index) {
                 let key = arg.as_encoded_bytes();
                 let mut account = accounts::find_user(key);
-                if name != "groups" && !matches!(account, Ok(Some(_))) {
+                let is_free = match &account {
+                    Ok(account) => account.is_none(),
+                    Err(why) => !accounts::is_untold(why),
+                };
+                if name != "groups" && is_free {
                     // Only the operand syntax permits a leading plus.
                     if let Some(number) = id(key.strip_prefix(b"+").unwrap_or(key)) {
                         account = accounts::find_user_by_id(number);

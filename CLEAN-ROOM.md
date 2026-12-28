@@ -68,13 +68,17 @@ Debian's `ssh-copy-id` is a shell script. When ours was finished and was compare
 shell's trace on, and saw many of its steps. Ours was written before that, without a look at the
 script. The checker wrote no code, passed on none of what the trace showed, and works on `ssh-copy-id` no more.
 
-## One function that lives outside
+## Two functions that live outside
 
 The function that turns the passphrase of an OpenSSH key into its secret, bcrypt_pbkdf, has
 no published specification that is free of source code. It is a port of the original, so it is
 not in this repository: [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) is a
 program of its own, and `ssh`, `ssh-keygen`, and `ssh-add` start it when a key needs it. The agents that work here read its
 manual and never its source.
+
+The same goes for yescrypt, the method of Debian's passwords. The published paper leaves out parts that a
+hash needs, so [yescrypt-hash](https://github.com/ryanbreen/yescrypt-hash) is a port too, and
+the commands that check or make a password start it.
 
 What OpenSSH's own documents say about its key files, its agent, and its additions to the
 protocol (PROTOCOL.key, PROTOCOL.agent, and PROTOCOL) was read by one agent, which answered

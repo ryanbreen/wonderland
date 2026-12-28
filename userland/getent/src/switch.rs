@@ -1,4 +1,5 @@
 //! nsswitch.conf(5): the sources of each database in their order, and what follows an answer.
+use bu_sys::accounts::switch::{Action, Actions, Status};
 use std::{io, path::Path};
 
 /// Where the entries of a database come from.
@@ -34,18 +35,12 @@ impl<T> Answer<T> {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Action {
-    Return,
-    Continue,
-    Merge,
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rule {
     pub source: Source,
-    /// What to do on SUCCESS, NOTFOUND, UNAVAIL, and TRYAGAIN.
-    actions: [Action; 4],
+    /// Whether the system's own getent has to ask it.
+    pub is_foreign: bool,
+    actions: Actions,
 }
-const STATUSES: [&str; 4] = ["SUCCESS", "NOTFOUND", "UNAVAIL", "TRYAGAIN"];
 /// The databases of the file. A line for another one is not read.
 const NAMES: [&str; 18] = [
     "aliases",
@@ -69,20 +64,16 @@ const NAMES: [&str; 18] = [
 ];
 impl Rule {
     fn new(source: Source) -> Self {
-        use Action::{Continue, Return};
-        Self {
-            source,
-            actions: [Return, Continue, Continue, Continue],
-        }
+        Self { source, is_foreign: false, actions: Actions::default() }
     }
     /// Whether an answer that has nothing is the last word.
     fn ends<T>(&self, answer: &Answer<T>) -> bool {
         let status = match answer {
-            Answer::Found(_) => 0,
-            Answer::Absent => 1,
-            Answer::Away => 2,
+            Answer::Found(_) => Status::Success,
+            Answer::Absent => Status::NotFound,
+            Answer::Away => Status::Unavailable,
         };
-        self.actions[status] == Action::Return
+        self.actions.after(status) == Action::Return
     }
 }
 
@@ -96,31 +87,16 @@ fn source(db: &str, name: &str) -> Source {
         _ => Source::Other,
     }
 }
-/// The actions between two brackets, or None if they make no sense.
-fn actions(text: &str, rule: &mut Rule) -> Option<()> {
-    let text = text.replace('=', " = ").replace('!', " ! ");
-    let mut words = text.split_ascii_whitespace().peekable();
-    words.peek()?;
-    while let Some(word) = words.next() {
-        let (not, word) = match word {
-            "!" => (true, words.next()?),
-            word => (false, word),
-        };
-        let status = STATUSES.iter().position(|name| name.eq_ignore_ascii_case(word))?;
-        words.next().filter(|word| *word == "=")?;
-        let action = match &words.next()?.to_ascii_lowercase()[..] {
-            "return" => Action::Return,
-            "continue" => Action::Continue,
-            "merge" => Action::Merge,
-            _ => return None,
-        };
-        for (at, own) in rule.actions.iter_mut().enumerate() {
-            if (at == status) != not {
-                *own = action;
-            }
-        }
+/// Whether a source that is none of ours can have anything for a database on this system.
+fn has_entries(db: &str, name: &str) -> bool {
+    match name {
+        // The files that makedb(1) makes, where Debian and the C library itself have them.
+        "db" => ["/var/lib/misc", "/var/db"].iter().any(|own| Path::new(own).join(db.to_owned() + ".db").exists()),
+        #[cfg(target_os = "linux")]
+        name => bu_sys::accounts::sources::is_set_up(name),
+        #[cfg(not(target_os = "linux"))]
+        _ => false,
     }
-    Some(())
 }
 /// The sources that a line has for a database, or None if it makes no sense.
 pub fn rules(db: &str, text: &[u8]) -> Option<Vec<Rule>> {
@@ -130,13 +106,14 @@ pub fn rules(db: &str, text: &[u8]) -> Option<Vec<Rule>> {
     while !rest.is_empty() {
         if let Some(inside) = rest.strip_prefix('[') {
             let (inside, after) = inside.split_once(']')?;
-            actions(inside, rules.last_mut()?)?;
+            rules.last_mut()?.actions.read(inside)?;
             rest = after.trim_ascii_start();
             continue;
         }
         let end = rest.find(|c: char| c.is_ascii_whitespace() || c == '[');
         let (name, after) = rest.split_at(end.unwrap_or(rest.len()));
-        rules.push(Rule::new(source(db, name)));
+        let source = source(db, name);
+        rules.push(Rule { is_foreign: source == Source::Other && has_entries(db, name), ..Rule::new(source) });
         rest = after.trim_ascii_start();
     }
     Some(rules)
@@ -198,7 +175,7 @@ pub fn ask<T>(
                     (Some(own), Some(merge)) if merging => merge(own, more),
                     _ => last = Some(more),
                 }
-                merging = rule.actions[0] == Action::Merge;
+                merging = rule.actions.after(Status::Success) == Action::Merge;
                 if merging && merge.is_none() {
                     return None;
                 }
@@ -223,7 +200,7 @@ pub fn listed(rules: &[Rule]) -> Vec<Source> {
     let mut sources = Vec::new();
     for rule in rules {
         // As in the original, one that goes on after a success has nothing to show.
-        if rule.actions[0] == Action::Continue {
+        if rule.actions.after(Status::Success) == Action::Continue {
             continue;
         }
         sources.push(rule.source);

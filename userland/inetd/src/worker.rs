@@ -1,7 +1,10 @@
 //! The child drops credentials before dispatch. Only standard descriptors
 //! survive exec, so no other listening socket reaches the service.
 use super::*;
-use bu_sys::{accounts, process};
+use bu_sys::{
+    accounts::{self, Table},
+    process,
+};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Whom a service runs as.
@@ -36,15 +39,15 @@ pub(super) fn resolve(spec: &OsStr) -> io::Result<Identity> {
             OsStr::from_bytes(name)
         ))
     };
-    let account = accounts::user(user)
+    let account = accounts::named_user(user)?
         .or_else(|| accounts::user_by_id(number(user)?))
         .ok_or_else(missing)?;
     let uid = account.uid;
     let gid = match group {
-        Some(g) => accounts::group(g)
-            .or_else(|| accounts::group_by_id(number(g)?))
-            .ok_or_else(|| missing_group(g))?
-            .gid,
+        Some(g) => Table::Groups
+            .named_id(g)?
+            .or_else(|| Some(accounts::group_by_id(number(g)?)?.gid))
+            .ok_or_else(|| missing_group(g))?,
         None => account.gid,
     };
     if uid == u32::MAX || gid == u32::MAX {

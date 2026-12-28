@@ -90,8 +90,9 @@ that made them.
   container, and they stay as zombies. Without a command, the image starts Debian's `sh`
   first, which collects them. With one, as in `docker run wonderland-debian bash SCRIPT`,
   add `--init`.
-- The programs are static, so they cannot check the yescrypt passwords that Debian's `passwd`
-  makes. Our `passwd` makes SHA-512 ones, which both can check.
+- Our `passwd`, `su`, `sshd`, and the others run `/usr/libexec/yescrypt-hash` for the passwords
+  that Debian calls yescrypt. It is no part of Wonderland, but
+  [a port of the original](https://github.com/ryanbreen/yescrypt-hash).
 
 Some commands need more rights than a plain `docker run` gives, ours and Debian's alike.
 These did when we tried: `mount`, `umount`, `losetup`, `unshare`, `nsenter`, `chattr`,
@@ -120,7 +121,8 @@ container nothing that matters.
 Wonderland is under the MIT license or the Apache License 2.0, and both are in
 `/usr/share/doc/wonderland`. Debian's packages have licenses of their own, many of them the
 GPL, which are in `/usr/share/doc/PACKAGE/copyright`, and under `/usr/lib/debian` for the two that
-are only unpacked. Nothing in them was changed.
+are only unpacked. Nothing in them was changed. `yescrypt-hash` has its own, in
+`/usr/share/doc/yescrypt-hash/LICENSE`.
 `/usr/lib/wonderland/packages` lists the exact version of each. Their sources are at
 `https://snapshot.debian.org/package/SOURCE/VERSION/`, where Debian keeps every version, and
 `apt-get source PACKAGE` fetches the current one after you add `deb-src` to the `Types:` in

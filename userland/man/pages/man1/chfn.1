@@ -6,7 +6,7 @@ chfn \- Change the public profile fields
 .SH DESCRIPTION
 Authenticate to update your own entry. CHFN_RESTRICT in login.defs controls allowed fields.
 Without this setting, only root may change the profile.
-A static build cannot check a password with the yescrypt hash ($y$) that Debian's passwd writes, and refuses it. passwd(5) says which hashes the builds check.
+passwd(5) says which hashes can be checked, and which program a yescrypt one needs.
 The login, password placeholder, profile, home, and shell must fit in
 1024 bytes including their terminating NULs.
 .PP

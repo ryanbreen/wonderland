@@ -2,11 +2,17 @@
 use super::{abi, checked};
 use crate::NetworkInterface;
 use std::{
-    ffi::{c_char, c_void, CStr, CString, OsString},
+    ffi::{c_char, c_void, CStr, OsString},
     io,
-    net::{IpAddr, SocketAddr, SocketAddrV6},
+    net::IpAddr,
     os::unix::ffi::OsStringExt,
     ptr,
+};
+
+#[cfg(not(target_os = "linux"))]
+use std::{
+    ffi::CString,
+    net::{SocketAddr, SocketAddrV6},
 };
 
 // getaddrinfo(3), LP64. See the host table for the two pointer offsets.
@@ -64,6 +70,7 @@ extern "C" {
         head: *mut *mut Address,
     ) -> i32;
     fn freeaddrinfo(head: *mut Address);
+    #[cfg(not(target_os = "linux"))]
     fn gai_strerror(code: i32) -> *const c_char;
     fn getifaddrs(head: *mut *mut Interface) -> i32;
     fn freeifaddrs(head: *mut Interface);
@@ -401,6 +408,7 @@ fn loopback_interfaces_are_not_listed() {
 
 /// The addresses of one kind alone, so that the resolver asks for no other. std's
 /// ToSocketAddrs always asks for both. The words of an error are those that std has.
+#[cfg(not(target_os = "linux"))]
 pub fn resolve_family(name: &[u8], port: u16, six: bool) -> io::Result<Vec<SocketAddr>> {
     // The number of the family is in the resolver's own record of an address.
     let own = answers(if six { c"::1" } else { c"127.0.0.1" })?;
@@ -440,6 +448,7 @@ pub fn resolve_family(name: &[u8], port: u16, six: bool) -> io::Result<Vec<Socke
 }
 
 /// std's ToSocketAddrs requires UTF-8 and omits the canonical name.
+#[cfg(not(target_os = "linux"))]
 pub fn resolve_host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     let answers = answers(&CString::new(name)?)?;
     let mut canonical = name.to_vec();

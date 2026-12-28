@@ -1,8 +1,8 @@
 use bu_diag::file_error;
 use bu_run::signals;
 use bu_sys::{
-    screen::signal_mask,
-    signal::{sigaction, sigmask, sigprocmask, Sigaction, SIG_BLOCK, SIG_IGN, SIG_SETMASK},
+    real_time,
+    signal::{sigaction, sigmask, sigprocmask, Sigaction, SIG_BLOCK, SIGKILL, SIGSTOP, SIG_IGN, SIG_SETMASK},
 };
 
 #[derive(Default)]
@@ -31,7 +31,7 @@ impl Signals {
         // The C library keeps some signals for itself. All means all others.
         let bits = match value {
             Some(list) => mask(list)?,
-            None => signal_mask().map_err(|e| file_error(&e).to_string())?,
+            None => real_time::every().map_err(|e| file_error(&e).to_string())?,
         };
         match option {
             "block-signal" => {
@@ -76,6 +76,8 @@ impl Signals {
             }
             let failed = |e| format!("failed to set signal process mask: {}", file_error(&e));
             sigprocmask(SIG_SETMASK, Some(&blocked), None).map_err(failed)?;
+            // The system leaves out these two without a word.
+            blocked &= !(sigmask(SIGKILL) | sigmask(SIGSTOP));
         }
         for n in 1..=64 {
             let bit = sigmask(n);

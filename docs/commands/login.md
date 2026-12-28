@@ -9,7 +9,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 1 of its [2 te
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#passwords-and-static-binaries).
+> **What's missing:** PAM. The yescrypt hashes that Debian makes need [another program](../../README.md#passwords-of-debian).
 >
 > **Limits:** The other files in `/etc/security` do not take effect.
 
@@ -23,7 +23,7 @@ login asks for a password, checks the account, and replaces itself with the acco
 
 A refusal prints the same line whatever the reason, after the delay that `FAIL_DELAY` sets. The reason goes to the authentication log. An account whose password is due for a change must type it again and choose another one, also with `-f`. With `-f`, one without a password is refused then, because only root can set the first one. login warns in the days before that. An expired or inactive account is told so after the right password. One without a password is refused, where Debian's login lets it in. Root logs in on the console, and on other lines unless `ROOT_LOGIN` in `/etc/login.defs` is no.
 
-login checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes, with the system's libcrypt. Any other hash is refused, and the log says so. While an account here has such a hash, a refusal of any name says that login cannot check some passwords. [passwd(5)](passwd.5.md) says more.
+login checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash. For the yescrypt (`$y$`) that Debian's passwd writes, it needs another program, `/usr/libexec/yescrypt-hash`. Any other hash is refused, and the log says so. While an account here has such a hash, a refusal of any name says that login cannot check some passwords. [passwd(5)](passwd.5.md) says more.
 
 A file named `.hushlogin` in the home directory leaves out the last login time and the message of the day. The line about the last login is ours. Debian's login prints one about the kernel instead, and another one if there is mail, and sets `MOTD_SHOWN` for the shell. This one does none of the three.
 

@@ -12,7 +12,7 @@ Compared with **whois 5.6.3**, the version in Debian 13, in all of its [20 test 
 mkpasswd [OPTION]... [PASSWORD [SALT]]
 ```
 
-mkpasswd prints the hash of PASSWORD in the form of crypt(5), for a file such as `/etc/shadow`. Without PASSWORD it asks for one. Other users can see the arguments of a command, so use the prompt or standard input for a password that matters. A password has up to 1024 bytes, and no NUL byte.
+mkpasswd prints the hash of PASSWORD in the form of crypt(5), for a file such as `/etc/shadow`. Without PASSWORD it asks for one. Other users can see the arguments of a command, so use the prompt or standard input for a password that matters. A password has up to 1024 bytes, or 511 with yescrypt, and no NUL byte.
 
 An empty line gives the hash of an empty password. An input that ends before its first byte is an error, so that a command that fails to print the password does not lead to such a hash. The original makes that hash.
 
@@ -27,7 +27,7 @@ Without SALT, the salt is random.
   The same as `--method=md5crypt`.
 
 - **`-S`**, **`--salt=SALT`**\
-  Use SALT, which can also be the second operand. Its characters are letters, digits, dots, and slashes. A SALT that starts with \$ is a whole setting of crypt(5), with the method, the cost, and the salt. It cannot change a method or a number of rounds that another option names, where the original ignores that option. A SHA-crypt setting without a number of rounds gets that of `-R`. The salt in a SHA-crypt setting must have 8 to 16 characters too.
+  Use SALT, which can also be the second operand. Its characters are letters, digits, dots, and slashes. A SALT that starts with \$ is a whole setting of crypt(5), with the method, the cost, and the salt. It cannot change a method, a number of rounds, or a cost that another option names, so both have to say the same. The original ignores that option. A SHA-crypt setting without a number of rounds gets that of `-R`. The salt in a SHA-crypt setting must have 8 to 16 characters too.
 
 - **`-R`**, **`--rounds=NUMBER`**\
   Use this number of rounds, or this cost. 0 is the usual one.
@@ -46,8 +46,11 @@ Without SALT, the salt is random.
 
 ## Methods
 
+- **`yescrypt`**\
+  yescrypt (`$y$`), the method when none is named on Linux. The cost is 1 to 11, and 5 is the usual one. It takes a salt only as part of a whole setting. Another program computes it, `/usr/libexec/yescrypt-hash`. [passwd(5)](passwd.5.md) says how to install that. Without it, this method is an error, and mkpasswd says so and uses SHA512 when no method is named.
+
 - **`sha512crypt`**, **`sha-512`**\
-  SHA512 (`$6$`), the method when none is named. The original uses yescrypt then. The salt has 8 to 16 characters. There are 5000 rounds, or 1000 to 999999999. Without SALT, a number outside these limits becomes the nearest one.
+  SHA512 (`$6$`), the method when none is named on other systems. The salt has 8 to 16 characters. There are 5000 rounds, or 1000 to 999999999. Without SALT, a number outside these limits becomes the nearest one.
 
 - **`sha256crypt`**, **`sha-256`**\
   SHA256 (`$5$`), with the same limits.
@@ -70,7 +73,7 @@ Without SALT, the salt is random.
 - **`nt`**\
   The NT hash (`$3$`), which has no salt. It is weak.
 
-The original also has yescrypt, gost-yescrypt, and sunmd5. This mkpasswd refuses them with an error.
+The original also has gost-yescrypt and sunmd5. This mkpasswd refuses them with an error.
 
 ## Environment
 

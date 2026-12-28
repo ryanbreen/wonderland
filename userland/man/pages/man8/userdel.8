@@ -52,5 +52,5 @@ If a source cannot be asked, the account goes, and the group stays with a warnin
 then changes nothing and ends with an error if there is a home to remove. If the home does not exist, the account
 goes with \-r too, with status 0. \-f removes the group all the same, and the home too if
 no source that answered has an account that shares it. id(1)
-says which sources a static program can ask, and it cannot ask ldap, sss, or nis for all of their
-accounts. With \-R or \-P only the files of that tree count.
+says how each source is asked. A directory, such as ldap, sss, or nis, need not list all of its
+accounts, so it counts here as one that cannot be asked. With \-R or \-P only the files of that tree count.

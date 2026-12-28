@@ -40,13 +40,13 @@ mod file_status;
 pub use file_status::{birth_time, known, Known};
 pub mod handlers;
 pub mod heap;
+pub mod helper;
 pub mod hoard;
 #[cfg(feature = "measure")]
 pub mod measure;
 pub mod icmp;
 pub mod icmp6;
 pub mod klog;
-pub mod libcrypt;
 pub mod loopdev;
 pub mod mounting;
 pub mod namespace;
