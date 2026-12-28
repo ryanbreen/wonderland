@@ -185,6 +185,10 @@ impl Stat {
         }
         counter(words(&self.rest).nth(n.checked_sub(4)?)?).ok()
     }
+    /// All fields from the fourth on, for a program that shows many of them.
+    pub fn numbers(&self) -> impl Iterator<Item = i128> + '_ {
+        words(&self.rest).map(|s| counter(s).unwrap_or(0))
+    }
     fn parse(data: &[u8]) -> Result<Self> {
         let (id, tail) = pair(data, b'(')?;
         let end = tail.iter().rposition(|&b| b == b')').ok_or_else(invalid)?;

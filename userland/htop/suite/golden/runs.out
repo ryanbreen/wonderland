@@ -1,0 +1,24 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 1 visible true
+2|    0[                            0.0%] Tasks: 12, 3 thr, 4 kthr; 2 running
+3|    1[                            0.0%] Load average: 0.52 1.25 2.75
+4|    2[                            0.0%] Uptime: 1 day, 02:03:04
+5|    3[                            0.0%]
+6|  Mem[|||||||||||||||||||||1.54G/7.75G]
+7|  Swp[||                   13.0M/1024M]
+9|  [Main] [I/O]
+10|    PID USER       PRI  NI  VIRT   RES   SHR S  CPU%▽MEM%   TIME+  Command
+11|      1 root        20   0  168M 12800  8400 S   N/A  0.2  0:35.79 /sbin/init sp
+12|    412 root        20   0 90112 36864 32000 S   N/A  0.5  0:12.10 /usr/lib/syst
+13|    801 www-data    25   5  212M 28000 24400 S   N/A  0.3 15:00.00 /usr/lib/post
+14|    810 www-data    20   0  212M  6000  4000 S   N/A  0.1  0:00.15 postgres: 17/
+15|    811 www-data    20   0  212M  6004  4000 S   N/A  0.1  0:00.16 postgres: 17/
+16|    900 alice       20   0 20.0G 9.91G 36000 S   N/A  100 1d02h06m /usr/lib/jvm/
+17|    901 alice       20   0 20.0G 9.91G     0 S   N/A  100  0:10.10 /usr/lib/jvm/
+18|    902 alice       20   0 20.0G 9.91G     0 R   N/A  100  0:06.00 /usr/lib/jvm/
+19|    903 alice       20   0 20.0G 9.91G     0 S   N/A  100  0:00.00 /usr/lib/jvm/
+20|   1200 root        20   0 11264  7200  6000 S   N/A  0.1  0:00.07 sshd: /usr/sb
+21|   1300 root        20   0 17408 10400  8800 S   N/A  0.1  0:00.04 sshd-session:
+22|   1310 alice       20   0  8192  5200  3600 S   N/A  0.1  0:00.50 -bash
+23|   1400 alice       20   0 24576 12800  8000 T   N/A  0.2  0:00.90 vim notes.txt

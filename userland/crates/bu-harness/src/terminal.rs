@@ -336,8 +336,8 @@ pub fn run(
                     settings(&master, &mut out, "during")?;
                     index += 1;
                     // Capture the matched prompt before another PTY read can move it.
-                    if let (Some(_), Step::Screen { colors }) = (prompt, &script.steps[index]) {
-                        out.extend_from_slice(screen(&vt, *colors).as_bytes());
+                    if let (Some(_), show @ Step::Screen { .. }) = (prompt, &script.steps[index]) {
+                        out.extend_from_slice(display::step(&vt, show).as_bytes());
                         index += 1;
                     }
                     continue;
@@ -395,8 +395,8 @@ pub fn run(
                             };
                             kill(pid as i32, *n)?;
                         }
-                        Step::Screen { colors } => {
-                            out.extend_from_slice(screen(&vt, *colors).as_bytes())
+                        Step::Screen { .. } => {
+                            out.extend_from_slice(display::step(&vt, action).as_bytes())
                         }
                         _ => unreachable!(),
                     }

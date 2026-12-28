@@ -4,7 +4,7 @@
 
 List files and directory contents.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 98 of its [100 test cases](../../userland/ls/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 99 of its [101 test cases](../../userland/ls/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
