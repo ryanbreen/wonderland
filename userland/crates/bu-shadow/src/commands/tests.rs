@@ -1520,7 +1520,7 @@ fn pwunconv_loses_no_password() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// Without the password or the lock the account would open to everybody.
+/// Without the password or the lock the account would be open to everybody for good.
 #[test]
 fn pwconv_keeps_what_shadow_has_behind_an_empty_field() {
     let root = tree("kept", false);
