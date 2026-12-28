@@ -8,7 +8,9 @@ const FIRST: [u8; 8] = [7; 8];
 
 /// A client whose first packet is on its way.
 fn new(now: Instant) -> Connection {
-    let mut own = Connection::new(now, false, Vec::new(), FIRST.into(), FIRST.into());
+    let mut own = Connection::start(now).unwrap();
+    own.theirs.list[0].1 = FIRST.into();
+    own.first = FIRST.into();
     own.initial();
     own.apply(now, Event::Send(Level::Initial, vec![1; 300]));
     own.send(now, &mut Vec::new());

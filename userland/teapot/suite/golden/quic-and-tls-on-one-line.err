@@ -1,0 +1,2 @@
+{prog}: [emerg] "listen" directive "ssl" parameter is incompatible with "quic" in ./quic-and-tls-on-one-line:6
+{prog}: configuration file ./quic-and-tls-on-one-line test failed

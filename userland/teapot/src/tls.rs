@@ -11,6 +11,7 @@ use crate::{
     serve::as_path,
     sessions::{Given, Kept, Memory},
 };
+use bu_http3::server::PLAIN;
 use bu_tls::{
     names,
     server::{self, Agreed, Keys, Sessions, TicketKey},
@@ -41,6 +42,9 @@ struct Secure {
     versions: Vec<Version>,
     groups: Vec<u16>,
     has_h2: bool,
+    /// The protocols over QUIC.
+    has_h3: bool,
+    has_plain: bool,
 }
 
 /// Who answers at an address with TLS.
@@ -235,6 +239,8 @@ impl Maker<'_> {
             versions: tuned.versions(),
             groups: tuned.groups.unwrap_or(groups),
             has_h2: settings.http2,
+            has_h3: settings.http3,
+            has_plain: settings.http3_hq,
         };
         let (certificates, keys) = (&settings.ssl_certificate, &settings.ssl_certificate_key);
         if certificates.is_empty() {
@@ -403,7 +409,8 @@ impl Maker<'_> {
         let all = all.collect::<Result<Vec<_>, _>>()?;
         for site in sites.iter_mut().filter(|site| site.has_tls) {
             let number = site.default_server();
-            let has_h2 = site.has_h2;
+            let (has_h2, is_quic) = (site.has_h2, site.is_quic);
+            let kind = if is_quic { "quic" } else { "ssl" };
             let first = &all[number];
             let mut choose = |number: usize| {
                 let (secure, server) = (&all[number], &servers[number]);
@@ -414,7 +421,7 @@ impl Maker<'_> {
                 // rejects clients itself. The suites and the rest come with it, as in the original.
                 let Some(site) = secure.site.as_ref().or(first.site.as_ref()) else {
                     return fail(format!(
-                        "no \"ssl_certificate\" is defined for the \"listen ... ssl\" directive{}",
+                        "no \"ssl_certificate\" is defined for the \"listen ... {kind}\" directive{}",
                         server.place
                     ));
                 };
@@ -427,11 +434,24 @@ impl Maker<'_> {
                 }
                 let names = server.names.join(&b' ');
                 site.belong(&[&(number as u64).to_be_bytes()[..], &names].concat());
-                if has_h2 || secure.has_h2 {
+                if !is_quic && (has_h2 || secure.has_h2) {
                     site.protocols.insert(0, b"h2".to_vec());
                 }
                 // The versions and the groups are settled before the name of the client counts.
                 site.versions.clone_from(&first.versions);
+                if is_quic {
+                    if !secure.versions.contains(&Version::Tls13) {
+                        return fail(format!(
+                            "\"ssl_protocols\" must enable TLSv1.3 for the \"listen ... quic\" \
+                             directive{}",
+                            server.place
+                        ));
+                    }
+                    site.versions = vec![Version::Tls13];
+                    let known = [(secure.has_h3, bu_http3::NAME), (secure.has_plain, PLAIN)];
+                    let known = known.into_iter().filter(|(is_on, _)| *is_on);
+                    site.protocols = known.map(|(_, name)| name.to_vec()).collect();
+                }
                 site.groups.clone_from(&first.groups);
                 Ok(Some(Rc::new(site)))
             };

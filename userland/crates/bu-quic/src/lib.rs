@@ -1,19 +1,19 @@
-//! QUIC version 1 (RFC 8999, 9000, 9001, and 9002) for the clients of HTTP/3.
+//! QUIC version 1 (RFC 8999, 9000, 9001, and 9002) for HTTP/3.
 //!
-//! `Connection` is the protocol without a socket and without a clock, and
-//! `Endpoint` drives one over a socket together with the handshake of bu-tls.
-//! With the feature `fixture`, a connection can be the server's side too.
+//! `Connection` is the protocol of both sides, without a socket and without a
+//! clock. `Endpoint` drives one over a socket together with the handshake of
+//! bu-tls, for a program that waits for it. `server` has what comes before a
+//! client has a connection.
 mod connection;
 mod endpoint;
 mod packet;
 mod ranges;
 mod recovery;
-#[cfg(any(test, feature = "fixture"))]
 pub mod server;
 mod stream;
 mod wire;
 
-pub use connection::{Connection, Read};
+pub use connection::{Connection, Limits, Read, Way};
 pub use endpoint::{Endpoint, Wire};
 use ranges::Ranges;
 pub use wire::{put, size, Input, MOST};

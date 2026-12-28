@@ -1,6 +1,8 @@
-use super::server::{self, Server};
+use super::control::Peer;
+use super::fixture::{parse, Server};
+use super::frames::IDLE;
 use super::*;
-use bu_quic::server::Greeting;
+use bu_quic::server::Host;
 use bu_quic::Connection;
 use bu_quic::Read as Part;
 use bu_tls::fixture::{self, Site};
@@ -102,10 +104,11 @@ impl io::Read for Exchange {
 
 /// Connect to a server that does this after its handshake.
 fn meet(serve: impl FnOnce(Server<Pipe>) + Send + 'static) -> io::Result<Exchange> {
-    greet(Greeting::Accept, serve)
+    greet(false, serve)
 }
+/// One that can give up after a second without a packet.
 fn greet(
-    greeting: Greeting,
+    is_brief: bool,
     serve: impl FnOnce(Server<Pipe>) + Send + 'static,
 ) -> io::Result<Exchange> {
     let ((to_server, server_in), (to_client, client_in)) = (channel(), channel());
@@ -113,7 +116,11 @@ fn greet(
         let mut site = Site::default();
         site.protocols = &[NAME];
         let wire = Pipe(to_client, server_in);
-        if let Ok(server) = Server::accept(wire, &site, greeting) {
+        let mut host = Host::for_tests();
+        if is_brief {
+            host.limits.idle = Duration::from_secs(1);
+        }
+        if let Ok(server) = Server::accept(wire, &site, &host) {
             serve(server);
         }
     });
@@ -227,7 +234,7 @@ fn replies_during_a_body() {
                     server.end.pump(Duration::from_secs(1)).unwrap();
                 }
                 let request = Buffer { bytes: body, at: 0 };
-                assert!(server::parse(stream, &request).body == text(3_000_000));
+                assert!(parse(stream, &request).body == text(3_000_000));
             }
             server.body(stream, b"rest").unwrap();
             server.finish(stream);
@@ -252,30 +259,34 @@ fn replies_during_a_body() {
 /// was away.
 #[test]
 fn the_last_reply_counts() {
-    for greeting in [Greeting::Accept, Greeting::Brief] {
+    for is_brief in [false, true] {
         let (say, over) = channel();
-        let mut own = greet(greeting, move |mut server| {
+        // The server stays until the client has read all.
+        let (leave, stay) = channel::<()>();
+        let mut own = greet(is_brief, move |mut server| {
             server.settle(&[]);
             let stream = server.start().unwrap();
             server.header(stream, &[(":status", "200")]);
             server.body(stream, b"all").unwrap();
             server.finish(stream);
             server.end.pump(Duration::ZERO).unwrap();
-            if greeting == Greeting::Accept {
+            if !is_brief {
                 server.end.close(code::NO_ERROR, true);
             }
-            say.send(server).unwrap();
+            say.send(()).unwrap();
+            let _ = stay.recv();
         })
         .unwrap();
         own.ask(GET, false).unwrap();
-        let _server = over.recv().unwrap();
-        if greeting == Greeting::Brief {
+        over.recv().unwrap();
+        if is_brief {
             thread::sleep(Duration::from_millis(1200));
         }
         let mut reply = Vec::new();
         own.read_to_end(&mut reply).unwrap();
         assert_eq!(reply, b"HTTP/3 200 \r\n\r\nall");
-        assert_eq!(own.alive(), greeting == Greeting::Brief);
+        assert_eq!(own.alive(), is_brief);
+        drop(leave);
     }
 }
 
@@ -286,7 +297,7 @@ fn broken_servers() {
         let own = |text: &str| text.as_bytes().to_vec();
         let fields: Vec<_> = fields.iter().map(|(n, v)| (own(n), own(v))).collect();
         let mut out = Vec::new();
-        frame(&mut out, HEADERS, &qpack::encode(&fields));
+        frame(&mut out, HEADERS, &qpack::encode(pairs(&fields)));
         out
     };
     let ok = head(&[(":status", "200")]);
@@ -595,7 +606,7 @@ fn damaged_reply_streams() {
         let own = |text: &str| text.as_bytes().to_vec();
         let fields: Vec<_> = fields.iter().map(|(n, v)| (own(n), own(v))).collect();
         let mut out = Vec::new();
-        frame(&mut out, HEADERS, &qpack::encode(&fields));
+        frame(&mut out, HEADERS, &qpack::encode(pairs(&fields)));
         out
     };
     let head = fields(&[(":status", "200"), ("content-length", "9"), ("a", "b")]);
@@ -616,12 +627,12 @@ fn damaged_reply_streams() {
         let mut stream = Stream::default();
         let (one, two) = bytes.split_at(bytes.len() / 2);
         for (part, after) in [(one, Part::Data), (two, Part::End)] {
-            stream.input.room().extend(part);
+            stream.frames.input.room().extend(part);
             if stream.take(0, &mut qpack, Some(after)).is_err() {
                 return;
             }
         }
-        assert!(stream.over() || stream.block.is_some());
+        assert!(stream.over() || stream.frames.waits());
     });
 }
 
@@ -639,8 +650,7 @@ fn damaged_control_streams() {
     frame(&mut whole, 0x21, b"unknown");
     frame(&mut whole, GOAWAY, &[8]);
     bu_damage::run("HTTP/3 control", 40_000, 1 << 18, &[whole], |bytes| {
-        (mux.settled, mux.leaving) = (false, false);
-        mux.streams = [0, 4, 8, 12].map(|id| (id, Stream::default())).into();
+        mux.control.settled = false;
         let mut peer = Peer {
             id: 3,
             kind: Some(CONTROL),
@@ -649,10 +659,13 @@ fn damaged_control_streams() {
         };
         for part in bytes.chunks(9) {
             peer.input.room().extend(part);
-            if mux.control(&mut peer).is_err() {
+            if mux
+                .control
+                .control(&mut mux.end.connection, &mut peer)
+                .is_err()
+            {
                 return;
             }
         }
     });
-    mux.streams.clear();
 }

@@ -256,5 +256,9 @@ curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key --tls-max 1.2 h
 curl -sSk --unix-socket door.sock --cert two.pem --key two.key -w '%{http_code}\n' https://door.test/
 curl -sSk --unix-socket door.sock --cert anna.pem --key anna.key https://shut.test/
 curl -sSk --unix-socket door.sock -w '%{http_code}\n' https://shut.test/
+# HTTP/3: an error, a part of a file, and an answer of another server over one connection, a body that is too long, and many files at once.
+curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -i -r 3-20 https://fast.test:18099/ https://fast.test:18099/nowhere https://fast.test:18099/files/letters.txt https://fast.test:18099/app | grep -v '^date'
+curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -d 0123456789a -o none.txt -w '%{http_version} %{http_code}\n' https://fast.test:18099/app
+curl -sSk --http3-only --resolve fast.test:18099:127.0.0.1 -Z -o 'quick#1.txt' 'https://fast.test:18099/files/letters.txt#[1-12]'
 nginx -s quit -p . -e error.log -c small.conf | sleep 0.5
 gunzip -c < packed.log
