@@ -4,7 +4,7 @@
 
 tar -cf all.tar --exclude __pycache__ -C /usr/lib python3.13
 head -c 10000000 all.tar > data.tar
-cat {"$originals","$programs"}/{bzip2,zstd,xz} data.tar > /dev/null  # so that nobody waits for the disk
+cat "$originals"/{bzip2,zstd,xz} "$everything" data.tar > /dev/null  # so that nobody waits for the disk
 bytes() { stat -c %s "$1"; }
 
 echo "The data is the first 10 MB of a tar file of this machine's Python library."
@@ -22,7 +22,7 @@ for each in "bzip2 -9" "zstd -3 --single-thread" "zstd -12 --single-thread" "xz 
     cmp ours data.tar || fail "our $name does not read what Debian's wrote"
     debian-"$name" -dc < ours.packed | cmp - data.tar || fail "Debian's $name does not read what ours wrote"
     awk -v a="$(bytes theirs.packed)" -v b="$(bytes ours.packed)" 'BEGIN {
-        printf "%-36s %7.2f MB %7.2f MB   %.3f\n", "  the size of the packed file", a / 1e6, b / 1e6, b / a }'
+        printf "%-39s %7.2f MB %7.2f MB   %.3f\n", "  the size of the packed file", a / 1e6, b / 1e6, b / a }'
     if cmp -s theirs.packed ours.packed; then
         echo "  The two files are the same, byte for byte."
     elif [ "$failures" = 0 ]; then

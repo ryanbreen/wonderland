@@ -1,0 +1,17 @@
+# The commands that have a file of their own in the image, and not only a name for bu: the servers that
+# Debian's service scripts start, and the shell. Our start-stop-daemon, killall, and pidof tell the commands of
+# bu apart, but Debian's find a process by the file that it runs. If all ran bu, they would take each of them for
+# the server, the shell of the container too, and could end them all.
+anacron
+bash
+cron
+crond
+inetd
+klogd
+ntpd
+sendmail
+sshd
+syslogd
+teapot
+tftpd
+watchdog

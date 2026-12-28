@@ -1,9 +1,9 @@
 # Debian with Wonderland's commands
 
 This is a container image to try Wonderland in: Debian 13.8 with 604 of Wonderland's
-commands in the places of its own. Each is a static program of its own. Debian's are still
-there, as `debian-ls`, `debian-tar`, and so on, so you can compare the two. Nobody has audited
-Wonderland, so keep no secrets in the container.
+commands in the places of its own. Debian's are still there, as `debian-ls`,
+`debian-tar`, and so on, so you can compare the two. Nobody has audited Wonderland, so keep
+no secrets in the container.
 
 The image is not published. Build it from the root of the repository, for the processor
 of your machine:
@@ -13,11 +13,18 @@ docker build -t wonderland-debian -f container/Dockerfile .
 docker run -it --rm wonderland-debian
 ```
 
-The build compiles every command, which takes a while and a lot of memory. If you have
-[built them](../README.md#all-of-them) for Linux already, with
-`sh scripts/install.sh --privileged --original-names FOLDER`, add
-`--build-context wonderland=FOLDER`. The finished image takes 1.2 GB on arm64, and 560 MB of that
-are our programs, because each has its own copy of the code that they share.
+The build compiles every command, which takes a while and a lot of memory. If you have built
+them for Linux already, add `--build-context wonderland=FOLDER`. FOLDER is a new folder with
+[the static `bu`](../README.md#all-of-them) and the commands of [`own-files`](own-files) as
+static programs of their own, and nothing else. This makes one, with `target` as there:
+
+```sh
+own=$(grep -v '^#' container/own-files)
+cargo build --manifest-path userland/Cargo.toml --release --locked -p bu $(printf ' -p %s' $own) \
+  --target $target --config "target.$target.linker='rust-lld'"
+mkdir FOLDER
+for name in bu $own; do cp userland/target/$target/release/$name FOLDER; done
+```
 
 ## What to try
 
@@ -48,9 +55,10 @@ that made them.
 
 ## Where everything is
 
-- `/usr/bin/ls`, and every other command at the path that Debian has it at, leads to our
-  program in `/usr/lib/wonderland/bin`. Most are smaller than 1 MB. You can copy one to another
-  Linux machine with the same kind of processor, and use it there.
+- `/usr/bin/ls`, and every other command at the path that Debian has it at, leads to
+  `/usr/lib/wonderland/bu`, the one static program that holds them all. Only `bash` and
+  the servers in [`own-files`](own-files) have static programs of their own, in
+  `/usr/lib/wonderland/bin`.
 - `nginx` and `certbot` run `teapot` and `waxseal`, our programs that are compatible with them.
   Both names work, for the manual pages too, and Debian's are `debian-nginx` and
   `debian-certbot`. Start the server as `nginx` or with `service nginx start`:
@@ -81,8 +89,10 @@ that made them.
   their packages are not installed, because they conflict with others here.
 - None of ours is set-user-ID. You are root in the container, so `su`, `sudo`, and `passwd`
   work, but another user cannot become root with them. That user cannot use `crontab` either.
-- `killall /usr/bin/sleep` and `start-stop-daemon --stop --exec /usr/bin/sleep` go by the file that
-  a process runs, so ours and Debian's find each `sleep` of ours, and no `debian-sleep`.
+- `/usr/bin/sleep` is a link to `bu`, as most commands are. Our `killall`, `pidof`, and `fuser`
+  with such a path, and our `start-stop-daemon --exec`, find only the processes of that command.
+  `debian-killall` with a path and `debian-start-stop-daemon --exec` cannot know this, take every
+  process of `bu` for it, and **can end them all**.
 - `ssh-keygen -A; service ssh start` starts our `sshd`. It takes keys and passwords, but root needs
   a key: `ssh localhost` works once a public key of yours is in `~/.ssh/authorized_keys`. It has no
   PAM and no X11 forwarding, and warns about the lines in `sshd_config` that ask for them.
@@ -106,10 +116,12 @@ change your machine too. `debian-clockdiff` does not start at all without the ri
 
 The [Dockerfile](Dockerfile) installs the packages with the originals from
 snapshot.debian.org, as they were on December 26, 2026, on a base image that is named by its
-digest. [`scripts/install.sh`](../scripts/install.sh) builds ours, and
-[`install.py`](install.py) puts them in their places. It takes the
+digest. Then [`install.py`](install.py) puts ours in their places. It takes the
 commands from the tables of [the README](../README.md#every-command). The finished image asks
 Debian's usual servers, so `apt update` and `apt upgrade` work as always.
+
+`bu` is the static build in the README. Its commands are as fast as separate programs, to
+within 5 percent, and starting one takes up to 0.12 ms more.
 
 To test the originals again after a new version of Debian, build the stage `originals`, and run
 `names.py` in a container of it, as root, with `README.md` and `userland/man/pages` copied
