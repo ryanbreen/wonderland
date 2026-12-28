@@ -19,7 +19,7 @@ pub(crate) struct Control {
     is_server: bool,
     pub qpack: qpack::Decoder,
     /// This side's streams for its settings, and for what the decoder has to say.
-    own: u64,
+    pub own: u64,
     answers: u64,
     peers: Vec<Peer>,
     /// The kinds of control streams that there were, a bit for each.

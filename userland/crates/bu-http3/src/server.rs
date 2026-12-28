@@ -112,6 +112,13 @@ impl Server {
         self.end.is_some()
     }
 
+    /// Whether the client has all answers, and knows whether another request could follow.
+    pub fn is_settled(&self) -> bool {
+        let own = self.control.as_ref();
+        let knows = own.is_none_or(|control| self.connection.flushed(control.own));
+        knows && self.connection.is_settled()
+    }
+
     /// Take what the connection has. After a failure the client knows why, and nothing else
     /// counts.
     pub fn take(&mut self, events: &mut Vec<Event>) -> Result<(), Failure> {

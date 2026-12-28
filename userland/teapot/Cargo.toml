@@ -26,5 +26,9 @@ bu-tls = { path = "../crates/bu-tls" }
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true
 
+[dev-dependencies]
+bu-damage = { path = "../crates/bu-damage" }
+bu-fixture = { path = "../crates/bu-fixture" }
+
 [lints]
 workspace = true

@@ -492,7 +492,7 @@ impl Line {
     }
     /// Whether the client has all that it is to get.
     pub fn is_settled(&self) -> bool {
-        self.server.connection.is_settled()
+        self.server.is_settled()
     }
 
     /// Send what may go now. False means that something waits, for the client or for the system.
