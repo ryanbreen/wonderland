@@ -277,7 +277,7 @@ impl Screen {
 
     /// Put glyphs on a row, as many as fit up to a column.
     pub fn put(&mut self, x: usize, y: usize, end: usize, glyphs: &[Glyph]) {
-        if y >= self.h { return; }
+        if y >= self.h || x >= self.w { return; }
         let room = end.min(self.w).saturating_sub(x);
         let count = glyphs.len().min(room);
         let at = y * self.w + x;

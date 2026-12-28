@@ -133,7 +133,7 @@ impl Copy {
     /// Take the text that a pane has now.
     fn take(&mut self, pane: &Pane) {
         self.lines = pane.history.lines.iter().cloned().collect();
-        let first = pane.history.total - pane.history.lines.len() as u64;
+        let first = pane.history.first();
         self.times = pane.history.times.iter().map(|&(number, time)| (number.saturating_sub(first) as usize, time)).collect();
         for y in 0..pane.size().1 {
             let row = pane.row(y);
@@ -1048,7 +1048,7 @@ impl Copy {
             }
             "toggle-position" => self.hides = !self.hides,
             "set-mark" => self.mark = Some(self.spot()),
-            "jump-to-mark" => if let Some(mark) = self.mark {
+            "jump-to-mark" => if let Some(mark) = self.mark.map(|(x, line)| (x, line.min(self.last()))) {
                 let spot = self.spot();
                 let top = mark.1.min(self.past());
                 (self.scroll, self.x, self.y) = (self.past() - top, mark.0, mark.1 - top);
@@ -1147,7 +1147,7 @@ impl Copy {
                 if sign == '=' {
                     // The text changed, so it is looked for from the place where the search began.
                     let (spot, scroll) = *self.began.get_or_insert((self.spot(), self.scroll));
-                    self.scroll = scroll;
+                    self.scroll = scroll.min(self.past());
                     self.go(spot);
                 }
                 if text.is_empty() {

@@ -150,12 +150,12 @@ impl Menu {
             let base = if self.choice == Some(at) && !item.off { self.selected } else { self.frame.look };
             let base = if item.off { Look { attrs: base.attrs | cell::DIM, ..base } } else { base };
             let y = self.frame.y + 1 + at;
-            if self.choice == Some(at) && !item.off { screen.fill(x + 1, y, w - 2, 1, Glyph::space(base)); }
+            if self.choice == Some(at) && !item.off { screen.fill(x + 1, y, w.saturating_sub(2), 1, Glyph::space(base)); }
             let laid = status::lay_out(&item.name, &base, w - 4);
-            for &(from, to) in &laid.used { screen.put(x + 2 + from, y, x + w - 2, &laid.glyphs[from..to]); }
+            for &(from, to) in &laid.used { screen.put(x + 2 + from, y, (x + w).saturating_sub(2), &laid.glyphs[from..to]); }
             if let Some(key) = item.key.filter(|_| !item.off) {
                 let key: Vec<Glyph> = format!("({key})").chars().map(|c| Glyph::new(c, base)).collect();
-                screen.put(x + w - 2 - key.len(), y, x + w - 2, &key);
+                if let Some(at) = (x + w).checked_sub(2 + key.len()) { screen.put(at, y, x + w - 2, &key); };
             }
         }
     }
@@ -176,7 +176,7 @@ impl Overlay {
                 let Some(pane) = server.panes.get(&popup.pane) else { return };
                 let edge = usize::from(popup.frame.lines != "none");
                 let (w, h) = pane.size();
-                for y in 0..h.min(popup.frame.h - edge * 2) {
+                for y in 0..h.min(popup.frame.h.saturating_sub(edge * 2)) {
                     let mut glyphs = history::glyphs(&pane.vt, pane.row(y));
                     for glyph in &mut glyphs { glyph.look = cell::over(glyph.look, &popup.frame.look); }
                     screen.put(popup.frame.x + edge, popup.frame.y + edge + y, popup.frame.x + popup.frame.w - edge, &glyphs);
@@ -470,8 +470,10 @@ impl Server {
                 if let Some((sizes, from_x, from_y)) = popup.drag {
                     if mouse.released { popup.drag = None; return; }
                     if sizes {
-                        frame.w = (mouse.x + 1).saturating_sub(frame.x).clamp(3, all_w - frame.x);
-                        frame.h = (mouse.y + 1).saturating_sub(frame.y).clamp(3, all_h - frame.y);
+                        let (most_w, most_h) = (all_w - frame.x, all_h - frame.y);
+                        if most_w < 3 || most_h < 3 { return; }
+                        frame.w = (mouse.x + 1).saturating_sub(frame.x).clamp(3, most_w);
+                        frame.h = (mouse.y + 1).saturating_sub(frame.y).clamp(3, most_h);
                         let (pane, w, h) = (popup.pane, frame.w - 2, frame.h - 2);
                         if let Some(pane) = self.panes.get_mut(&pane) {
                             history::resize(&mut pane.vt, &mut pane.history, w, h);

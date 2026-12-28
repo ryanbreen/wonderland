@@ -233,12 +233,21 @@ impl History {
         self.trim();
     }
 
+    /// The number of the first line that is there.
+    pub fn first(&self) -> u64 { self.total - self.lines.len() as u64 }
+
+    /// The lines changed, and the first one keeps its number.
+    fn count_from(&mut self, first: u64) {
+        self.total = first + self.lines.len() as u64;
+        while self.times.len() > 1 && self.times.back().is_some_and(|&(number, _)| number >= self.total) { self.times.pop_back(); }
+    }
+
     /// When the history is full, a tenth of it goes at once.
     fn trim(&mut self) {
         if self.lines.len() > self.limit {
             let gone = if self.limit == 0 { self.lines.len() } else { (self.limit / 10).max(self.lines.len() - self.limit) };
             self.lines.drain(..gone.min(self.lines.len()));
-            let first = self.total - self.lines.len() as u64;
+            let first = self.first();
             while self.times.get(1).is_some_and(|&(number, _)| number <= first) { self.times.pop_front(); }
         }
     }
@@ -261,7 +270,10 @@ impl History {
     fn reflow(&mut self, cols: usize) {
         if !self.lines.iter().any(|line| line.is_wrapped() || line.0.len() > cols) { return; }
         let mut group = Rows::new();
-        for line in std::mem::take(&mut self.lines) {
+        let first = self.first();
+        let mut times = std::mem::take(&mut self.times).into_iter().peekable();
+        for (number, line) in (first..).zip(std::mem::take(&mut self.lines)) {
+            while let Some((_, time)) = times.next_if(|&(begin, _)| begin <= number) { self.times.push_back((first + self.lines.len() as u64, time)); }
             let wrapped = line.is_wrapped();
             if group.is_empty() && !wrapped && line.0.len() <= cols {
                 self.lines.push_back(line);
@@ -284,6 +296,7 @@ pub fn resize(vt: &mut TermEmu, history: &mut History, cols: usize, rows: usize)
     let (old_cols, old_rows) = vt.size();
     if (cols, rows) == (old_cols, old_rows) { return; }
     history.drain(vt);
+    let first = history.first();
     let main = vt.main();
     let (mut x, mut y) = (main.cursor.0 + usize::from(main.is_full), main.cursor.1);
     let mut screen: Rows = main.cells.chunks_exact(old_cols).map(|row| (text_of(vt, row), continues(vt, row))).collect();
@@ -299,12 +312,14 @@ pub fn resize(vt: &mut TermEmu, history: &mut History, cols: usize, rows: usize)
         x = x.min(screen[y - lines.len()].0.len());
         lines.append(&mut screen);
         (screen, (x, y)) = reflow(lines, cols, Some((x, y)));
+        history.count_from(first);
         history.reflow(cols);
         match history.fit(&mut screen, y, rows) {
             Some(place) => y = place,
             None => (x, y) = (0, 0),
         }
     }
+    history.count_from(first);
     history.trim();
     refit(vt, &screen, (cols, rows), (x, y));
 }
@@ -328,7 +343,9 @@ pub fn drop_below(vt: &mut TermEmu, history: &mut History) {
     let (x, y) = (main.cursor.0 + usize::from(main.is_full), main.cursor.1);
     let mut screen: Rows = main.cells.chunks_exact(cols).take(y + 1).map(|row| (text_of(vt, row), continues(vt, row))).collect();
     let count = (rows - screen.len()).min(history.lines.len());
+    let first = history.first();
     let back = history.lines.split_off(history.lines.len() - count);
+    history.count_from(first);
     screen.splice(0..0, back.iter().map(|line| (line.glyphs(), line.is_wrapped())));
     refit(vt, &screen, (cols, rows), (x, y + count));
 }
