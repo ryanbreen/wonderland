@@ -15,7 +15,7 @@ use super::{
     record::{Record, Span, Splitter},
     streams::{nameless, standard, Environment, Kind, Lost, Room, Separator, Streams, DEFAULTS},
     syntax,
-    table::{Key, Look, Table},
+    table::{Look, Table},
     units,
     value::{
         integer, number, prefix, read_numbers_as, whole, Array, Numbers, Pieces, Shape, Text,
@@ -61,18 +61,23 @@ pub(super) enum Place {
 
 /// The subscripts that a loop has still to visit. The numbers come last.
 struct Keys {
-    keys: std::vec::IntoIter<Key>,
+    keys: std::vec::IntoIter<Value>,
     numbers: std::vec::IntoIter<i64>,
+    /// The numbers, if none is missing between the first and the last.
+    run: std::ops::Range<i64>,
 }
 
 impl Keys {
     fn len(&self) -> usize {
-        self.keys.len() + self.numbers.len()
+        self.keys.len() + self.numbers.len() + (self.run.end - self.run.start) as usize
     }
-    fn next(&mut self) -> Option<Key> {
-        self.keys
-            .next()
-            .or_else(|| self.numbers.next().map(Key::Int))
+    #[inline]
+    fn next(&mut self) -> Option<Value> {
+        if let Some(key) = self.keys.next() {
+            return Some(key);
+        }
+        let n = self.numbers.next().or_else(|| self.run.next())?;
+        Some(Value::integer(n))
     }
 }
 
@@ -183,6 +188,11 @@ pub(super) fn argument(v: &mut Value) -> Value {
     if matches!(v, Unset) {
         *v = Pending(Rc::default());
     }
+    // What a function made an array is one from here on.
+    let made = matches!(v, Pending(_)).then(|| v.array()).flatten();
+    if let Some(array) = made {
+        *v = Arr(array);
+    }
     v.clone()
 }
 
@@ -253,9 +263,20 @@ fn exact_compare(cmp: Cmp, a: &Value, b: &Value, context: Context) -> bool {
 fn remainder(x: f64, y: f64) -> f64 {
     match (whole(x), whole(y)) {
         (Some(a), Some(b)) if a > 0 && b != 0 => (a % b) as f64,
+        // Larger ones too, whose remainder a double holds as well.
+        _ if x > 0. && x < LARGE && y.abs() < LARGE && y as i64 as f64 == y && y != 0. => {
+            let a = x as i64;
+            if a as f64 == x {
+                (a % y as i64) as f64
+            } else {
+                x % y
+            }
+        }
         _ => x % y,
     }
 }
+/// The first number that an i64 does not hold.
+const LARGE: f64 = (1u64 << 63) as f64;
 
 #[inline]
 fn holds(cmp: Cmp, order: Ordering) -> bool {
@@ -983,7 +1004,7 @@ impl Vm {
                 .iter()
                 .filter(|(_, v)| matches!(v, Arr(_) | Pending(_)));
             let found = inner.find_map(|(key, v)| {
-                within(&format!("{name}[\"{}\"]", syntax(&key.text())), v, array)
+                within(&format!("{name}[\"{}\"]", syntax(&key.spelled())), v, array)
             });
             found
         }
@@ -1152,6 +1173,7 @@ impl Vm {
                 let key = self.pop();
                 Place::Item(self.pop_array(), key)
             }
+            Target::ItemOf(_) => unreachable!("`with_key` changes it"),
             Target::Symbol => match Place::of(self.symbol(true)?) {
                 Place::Special(slot @ (NR | FNR | NF)) => Place::Counted(slot),
                 place => place,
@@ -1974,7 +1996,9 @@ impl Vm {
                     }
                     self.stack.push(Value::text(&name));
                 }
+                Op::Load(target) if self.load_item(code, target).is_some() => {}
                 Op::Load(target) => {
+                    let target = self.with_key(code, target)?;
                     let place = self.place(target)?;
                     let v = self.read(&place)?;
                     self.stack.push(v);
@@ -2053,7 +2077,12 @@ impl Vm {
                         }
                     }
                 }
+                Op::Store(
+                    target @ (Target::ItemOf(_) | Target::GlobalItem(_) | Target::LocalItem(_)),
+                    keep,
+                ) if self.store_item(code, target, keep).is_some() => {}
                 Op::Store(target, keep) => {
+                    let target = self.with_key(code, target)?;
                     let place = self.place(target)?;
                     let v = self.pop();
                     if keep {
@@ -2063,10 +2092,24 @@ impl Vm {
                 }
                 Op::Update(Target::Global(i), m, false) if self.top_updates(i, m) => {}
                 Op::Step(Target::Global(i), up, _, false) if self.steps_global(i, up) => {}
-                Op::Update(target, m, keep) => self.update(target, m, keep)?,
-                Op::Step(Target::GlobalItem(i), up, post, keep)
-                    if self.step_item(i, up, post, keep) => {}
+                Op::Update(
+                    target @ (Target::ItemOf(_) | Target::GlobalItem(_) | Target::LocalItem(_)),
+                    m,
+                    keep,
+                ) if self.update_item(code, target, m, keep).is_some() => {}
+                Op::Update(target, m, keep) => {
+                    let target = self.with_key(code, target)?;
+                    self.update(target, m, keep)?;
+                }
+                Op::Step(Target::Global(i), up, post, true) if self.steps_global(i, up) => {
+                    if let Num(n) = self.globals[i as usize] {
+                        self.stack.push(Num(if post { self.before } else { n }));
+                    }
+                }
+                Op::Step(target, up, post, keep)
+                    if self.step_item(code, target, up, post, keep).is_some() => {}
                 Op::Step(target, up, post, keep) => {
+                    let target = self.with_key(code, target)?;
                     let place = self.place(target)?;
                     let m = if up { Math::Add } else { Math::Sub };
                     if let Some(Num(n)) = self.update_number(&place, m, &Num(1.))? {
@@ -2153,10 +2196,15 @@ impl Vm {
                     let hit = self.matches(&re, self.record.text())?;
                     self.stack.push(hit.into());
                 }
-                Op::In | Op::InGlobal(_) | Op::InLocal(_) => {
-                    let array = match op {
-                        Op::InGlobal(i) => self.global_array(i as usize)?,
-                        Op::InLocal(i) => self.local_array(i)?,
+                Op::Has(target) if self.has_item(code, target).is_some() => {}
+                Op::In | Op::Has(_) => {
+                    let target = match op {
+                        Op::Has(target) => self.with_key(code, target)?,
+                        _ => Target::Item,
+                    };
+                    let array = match target {
+                        Target::GlobalItem(i) => self.global_array(i as usize)?,
+                        Target::LocalItem(i) => self.local_array(i)?,
                         _ => self.pop_array(),
                     };
                     let key = self.pop();
@@ -2258,8 +2306,15 @@ impl Vm {
                         }
                     }
                     Some(key) => {
+                        if let Target::Global(i) = target {
+                            let slot = &mut self.globals[i as usize];
+                            if !matches!(slot, Arr(_) | Pending(_)) {
+                                std::mem::replace(slot, key).discard();
+                                continue;
+                            }
+                        }
                         let place = self.place(target)?;
-                        self.write(place, key.text().into_value())?;
+                        self.write(place, key)?;
                     }
                 },
                 Op::IterEnd => {
@@ -2359,7 +2414,9 @@ impl Vm {
                     let n = self.sort_array(n as usize, indices)?;
                     self.stack.push(Num(n as f64));
                 }
+                Op::Delete(target) if self.delete_item(code, target).is_some() => {}
                 Op::Delete(target) => {
+                    let target = self.with_key(code, target)?;
                     let base = self.stack.len().checked_sub(2);
                     if let (Target::Item, Some(base)) = (target, base) {
                         if self.stack[base].array().is_none() {
@@ -2438,45 +2495,207 @@ impl Vm {
         if self.exact.is_some() && whole(n).is_none() {
             return false;
         }
-        *x = n;
+        self.before = std::mem::replace(x, n);
         true
     }
 
-    /// Step an element that is a number or not there yet. Its subscript is on the stack.
+    // Operations on an element of an array in a variable, which find it once and leave it where
+    // it is. Each gives nothing if something is not plain, and then the work is done as usual.
+
+    /// Let ACT work on the array of TARGET with the subscript that it has.
     #[inline(always)]
-    fn step_item(&mut self, i: u32, up: bool, post: bool, keep: bool) -> bool {
+    fn with_item<T>(
+        &mut self,
+        code: &Code,
+        target: Target,
+        act: impl FnOnce(&mut Table, Look) -> Option<T>,
+    ) -> Option<T> {
         if self.lint {
-            return false;
+            return None;
         }
-        let (Some(key), Arr(table)) = (self.stack.last_mut(), &self.globals[i as usize]) else {
-            return false;
+        let array = match target {
+            Target::ItemOf(at) => code.operands[at as usize + 1],
+            Target::GlobalItem(i) => Op::GlobalArray(i),
+            Target::LocalItem(i) => Op::LocalArray(i),
+            _ => return None,
         };
-        let look = match &*key {
-            Num(n) => Look::number(*n),
-            v => v.bytes().map(Look::text),
-        };
-        let Some(look) = look else {
-            return false;
-        };
-        let mut table = table.borrow_mut();
-        let slot = table.entry(look);
-        let old = match slot {
-            Num(n) => *n,
-            Unset => 0.,
-            _ => return false,
-        };
-        let m = if up { Math::Add } else { Math::Sub };
-        let Some(n) = quick(self.plain, m, old, 1.) else {
-            return false;
-        };
-        *slot = Num(n);
-        drop(table);
-        if keep {
-            *key = Num(if post { old } else { n });
+        let look = if let Target::ItemOf(at) = target {
+            let key = code.operands[at as usize];
+            self.reach(key)?;
+            match self.plain_of(code, key)? {
+                Direct::Num(n) => Look::number(n)?,
+                Direct::Text(s) => Look::text(s),
+            }
         } else {
+            match self.stack.last()? {
+                Num(n) => Look::number(*n)?,
+                v => Look::text(v.bytes()?),
+            }
+        };
+        let array = match array {
+            Op::GlobalArray(i) => &self.globals[i as usize],
+            Op::LocalArray(i) => &self.stack[self.base + i as usize],
+            _ => return None,
+        };
+        let Arr(table) = array else {
+            return None;
+        };
+        act(&mut table.borrow_mut(), look)
+    }
+    /// Take the subscript of TARGET from the stack, if it is there.
+    #[inline(always)]
+    fn drop_key(&mut self, target: Target) {
+        if !matches!(target, Target::ItemOf(_)) {
             self.pop().discard();
         }
-        true
+    }
+    /// The value that is to go to TARGET, which leaves nothing in its place.
+    #[inline(always)]
+    fn take_value(&mut self, target: Target) -> Value {
+        let below = 1 + usize::from(!matches!(target, Target::ItemOf(_)));
+        let at = self.stack.len() - below;
+        std::mem::take(&mut self.stack[at])
+    }
+    /// Leave V where TARGET had its value, or nothing.
+    #[inline(always)]
+    fn put_result(&mut self, target: Target, v: Option<Value>) {
+        self.drop_key(target);
+        match (v, self.stack.last_mut()) {
+            (Some(v), Some(place)) => *place = v,
+            _ => self.pop().discard(),
+        }
+    }
+    /// Put the value back that `take_value` gave.
+    #[cold]
+    fn give_back(&mut self, target: Target, v: Value) -> Option<()> {
+        let below = 1 + usize::from(!matches!(target, Target::ItemOf(_)));
+        let at = self.stack.len() - below;
+        self.stack[at] = v;
+        None
+    }
+
+    #[inline(always)]
+    fn load_item(&mut self, code: &Code, target: Target) -> Option<()> {
+        let v = self.with_item(code, target, |table, look| match table.entry(look) {
+            Num(n) => Some(Num(*n)),
+            Unset => Some(Blank),
+            Arr(_) | Pending(_) => None,
+            v => Some(v.clone()),
+        })?;
+        self.drop_key(target);
+        self.stack.push(v);
+        Some(())
+    }
+    #[inline(always)]
+    fn store_item(&mut self, code: &Code, target: Target, keep: bool) -> Option<()> {
+        let mut v = self.take_value(target);
+        let stored = self.with_item(code, target, |table, look| {
+            let slot = table.entry(look);
+            if matches!(slot, Arr(_) | Pending(_)) {
+                return None;
+            }
+            let new = std::mem::take(&mut v).kept();
+            let kept = keep.then(|| new.clone());
+            std::mem::replace(slot, new).discard();
+            Some(kept)
+        });
+        let Some(kept) = stored else {
+            return self.give_back(target, v);
+        };
+        self.put_result(target, kept);
+        Some(())
+    }
+    /// Update an element that is a number or not there yet.
+    #[inline(always)]
+    fn update_item(&mut self, code: &Code, target: Target, m: Math, keep: bool) -> Option<()> {
+        let by = self.take_value(target);
+        let (plain, exact) = (self.plain, self.exact.is_some());
+        let y = match &by {
+            Num(n) => *n,
+            _ if exact => return self.give_back(target, by),
+            by => by.num(),
+        };
+        let updated = self.with_item(code, target, |table, look| {
+            let slot = table.entry(look);
+            let old = match slot {
+                Num(n) => *n,
+                Unset => 0.,
+                _ => return None,
+            };
+            let n = quick(plain, m, old, y)?;
+            *slot = Num(n);
+            Some(n)
+        });
+        let Some(n) = updated else {
+            return self.give_back(target, by);
+        };
+        by.discard();
+        self.put_result(target, keep.then_some(Num(n)));
+        Some(())
+    }
+    /// Step an element that is a number or not there yet.
+    #[inline(always)]
+    fn step_item(
+        &mut self,
+        code: &Code,
+        target: Target,
+        up: bool,
+        post: bool,
+        keep: bool,
+    ) -> Option<()> {
+        let plain = self.plain;
+        let (old, n) = self.with_item(code, target, |table, look| {
+            let slot = table.entry(look);
+            let old = match slot {
+                Num(n) => *n,
+                Unset => 0.,
+                _ => return None,
+            };
+            let m = if up { Math::Add } else { Math::Sub };
+            let n = quick(plain, m, old, 1.)?;
+            *slot = Num(n);
+            Some((old, n))
+        })?;
+        self.drop_key(target);
+        if keep {
+            self.stack.push(Num(if post { old } else { n }));
+        }
+        Some(())
+    }
+    /// Whether an element is there.
+    #[inline(always)]
+    fn has_item(&mut self, code: &Code, target: Target) -> Option<()> {
+        let hit = self.with_item(code, target, |table, look| Some(table.get(look).is_some()))?;
+        self.drop_key(target);
+        self.stack.push(hit.into());
+        Some(())
+    }
+    #[inline(always)]
+    fn delete_item(&mut self, code: &Code, target: Target) -> Option<()> {
+        self.with_item(code, target, |table, look| {
+            table.remove(look);
+            Some(())
+        })?;
+        self.drop_key(target);
+        Some(())
+    }
+    /// Push the subscript of TARGET if it is not on the stack, and tell what TARGET is then.
+    #[inline(always)]
+    fn with_key(&mut self, code: &Code, target: Target) -> Res<Target> {
+        match target {
+            Target::ItemOf(at) => self.push_key(code, at),
+            target => Ok(target),
+        }
+    }
+    #[cold]
+    #[inline(never)]
+    fn push_key(&mut self, code: &Code, at: u32) -> Res<Target> {
+        self.push_all(code, at, 1)?;
+        Ok(match code.operands[at as usize + 1] {
+            Op::GlobalArray(i) => Target::GlobalItem(i),
+            Op::LocalArray(i) => Target::LocalItem(i),
+            op => unreachable!("{op:?} is no array"),
+        })
     }
 
     /// Update what TARGET is by the value on the stack, and with KEEP push the result.
@@ -2732,31 +2951,34 @@ impl Vm {
             let array = array.borrow();
             let mut texts = Vec::new();
             let mut numbers = Vec::new();
-            for (key, _) in array.iter() {
-                match key.look() {
-                    Look::Int(n) => numbers.push(n),
-                    // The first eight bytes settle most comparisons.
-                    Look::Bytes(s) => {
-                        let mut start = [0; 8];
-                        let len = s.len().min(8);
-                        start[..len].copy_from_slice(&s[..len]);
-                        texts.push((u64::from_be_bytes(start), key));
-                    }
+            let run = array.run();
+            if run.is_none() {
+                numbers.extend(array.numbers());
+                numbers.sort_unstable();
+            }
+            for key in array.apart() {
+                // The first eight bytes settle most comparisons.
+                if let Look::Bytes(s) = key.look() {
+                    let mut start = [0; 8];
+                    let len = s.len().min(8);
+                    start[..len].copy_from_slice(&s[..len]);
+                    texts.push((u64::from_be_bytes(start), key));
                 }
             }
             texts.sort_unstable_by(|(a, x), (b, y)| a.cmp(b).then_with(|| x.text().cmp(&y.text())));
-            let keys: Vec<Key> = texts.into_iter().map(|(_, key)| key.clone()).collect();
-            numbers.sort_unstable();
+            let keys: Vec<_> = texts.into_iter().map(|(_, key)| key.value()).collect();
             return Ok(Keys {
                 keys: keys.into_iter(),
                 numbers: numbers.into_iter(),
+                run: run.unwrap_or(0..0),
             });
         }
         let entries = self.sorted(array, order)?;
-        let keys: Vec<_> = entries.into_iter().map(|(key, _)| key).collect();
+        let keys: Vec<_> = entries.iter().map(|(key, _)| key.value()).collect();
         Ok(Keys {
             keys: keys.into_iter(),
             numbers: Vec::new().into_iter(),
+            run: 0..0,
         })
     }
 }

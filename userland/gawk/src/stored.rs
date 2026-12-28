@@ -111,7 +111,7 @@ fn put_array(out: &mut Vec<u8>, table: &Table, depth: usize) -> Option<()> {
     }
     out.extend((table.len() as u64).to_be_bytes());
     for (key, value) in table.iter() {
-        put_text(out, &key.text());
+        put_text(out, &key.spelled());
         if let Some(inner) = value.array() {
             out.push(b'a');
             put_array(out, &inner.borrow(), depth + 1)?;

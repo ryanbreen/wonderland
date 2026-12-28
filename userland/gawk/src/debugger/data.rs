@@ -238,7 +238,10 @@ impl Part {
 }
 fn list(name: &str, array: &Array, exact: Option<Context>, lines: &mut Vec<String>) {
     let table = array.borrow();
-    let mut all: Vec<_> = table.iter().map(|(k, v)| (k.text().to_vec(), v)).collect();
+    let mut all: Vec<_> = table
+        .iter()
+        .map(|(k, v)| (k.spelled().to_vec(), v))
+        .collect();
     all.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     for (key, v) in all {
         let key = syntax(&key);

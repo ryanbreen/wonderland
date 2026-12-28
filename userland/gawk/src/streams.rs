@@ -604,7 +604,7 @@ impl Environment {
             let Some(text) = exported(value) else {
                 continue;
             };
-            let key = key.text();
+            let key = key.spelled();
             // A copy of such a value in another element is a value like any other.
             let default = DEFAULTS.iter().any(|(name, _)| name.as_bytes() == &*key)
                 && matches!(value, Value::Whole { buf, .. }

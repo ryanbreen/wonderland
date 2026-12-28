@@ -117,6 +117,9 @@ pub(super) enum Target {
     Field,
     GlobalItem(u32),
     LocalItem(u32),
+    /// The same with a subscript that is not on the stack: among the operands, the one here
+    /// gives it, and the next one is the array.
+    ItemOf(u32),
     Item,
     /// An element of SYMTAB, which is the variable it names.
     Symbol,
@@ -264,8 +267,8 @@ pub(super) enum Op {
     Match(Regex, bool),
     MatchRecord(u32),
     In,
-    InGlobal(u32),
-    InLocal(u32),
+    /// The same for the array in a variable.
+    Has(Target),
     Jump(u32),
     JumpIf(bool, u32),
     JumpCompare(Cmp, bool, u32),
@@ -806,6 +809,23 @@ impl<'a> Compiler<'a> {
         self.code.operands.extend(self.code.ops.drain(start..));
         Some(at)
     }
+    /// TARGET, with its subscript taken back from the stack if that is only looked up.
+    fn direct(&mut self, target: Target) -> Target {
+        let array = match target {
+            Target::GlobalItem(i) => Op::GlobalArray(i),
+            Target::LocalItem(i) => Op::LocalArray(i),
+            _ => return target,
+        };
+        // The debugger stops before each value.
+        if self.cfg.debug.is_some() {
+            return target;
+        }
+        let Some(at) = self.operands(1) else {
+            return target;
+        };
+        self.code.operands.push(array);
+        Target::ItemOf(at)
+    }
     /// Take back the number that was just pushed, if it was one and nothing
     /// jumps past it.
     fn number(&mut self) -> Option<f64> {
@@ -1108,6 +1128,7 @@ impl<'a> Compiler<'a> {
             }
             Expr::Index(..) => {
                 let target = self.target(e)?;
+                let target = self.direct(target);
                 self.emit(Op::Load(target));
             }
             Expr::Call(name, args) => self.call(name, args)?,
@@ -1204,6 +1225,7 @@ impl<'a> Compiler<'a> {
     fn step(&mut self, op: &str, a: &'a Expr, keep: bool) -> Done {
         self.guard(a);
         let target = self.target(a)?;
+        let target = self.direct(target);
         self.emit(Op::Step(
             target,
             op.ends_with("++"),
@@ -1220,6 +1242,7 @@ impl<'a> Compiler<'a> {
         }
         self.guard(a);
         let target = self.target(a)?;
+        let target = self.direct(target);
         let op = match (op, target) {
             (None, _) => Op::Store(target, keep),
             (Some(op), Target::Global(slot)) if !keep => match self.operands(1) {
@@ -1239,10 +1262,13 @@ impl<'a> Compiler<'a> {
             "in" => {
                 self.expr(a)?;
                 let op = match b {
-                    Expr::Var(name) if self.table(name).is_none() => match self.local(name) {
-                        Some(i) => Op::InLocal(i),
-                        None => Op::InGlobal(self.global(name)),
-                    },
+                    Expr::Var(name) if self.table(name).is_none() => {
+                        let target = match self.local(name) {
+                            Some(i) => Target::LocalItem(i),
+                            None => Target::GlobalItem(self.global(name)),
+                        };
+                        Op::Has(self.direct(target))
+                    }
                     _ => {
                         self.array(b)?;
                         Op::In
@@ -1644,6 +1670,7 @@ impl<'a> Compiler<'a> {
                     }
                     _ => self.target(e)?,
                 };
+                let target = self.direct(target);
                 self.emit(Op::Delete(target));
             }
             _ => {
