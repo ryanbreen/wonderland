@@ -35,6 +35,8 @@ pub struct Mode<'a> {
     pub mini: bool,
     /// The open disk is also a claim on it, as `open_disk` told.
     pub claimed: bool,
+    /// The bytes of a sector, where the user names them.
+    pub sector: Option<usize>,
 }
 
 /// Copy the table that is to change, if there is one and --backup asks for it.
@@ -47,7 +49,7 @@ pub fn copied(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) ->
     };
     // One that cannot be read ends this: the change would lose it. On a disk that has
     // grown, its second copy is still where the disk ended.
-    let Some(t) = Table::load(&mut f)? else {
+    let Some(t) = load(&mut f, mode.sector)? else {
         return Ok(true);
     };
     Ok(backup::save(name, path, &mut f, &t, prefix, mode.quiet, out)? == 0)
@@ -153,12 +155,12 @@ pub fn reread_failed(e: &Error) -> Result<()> {
     paint::warn(&format!("Re-reading the partition table failed.: {why}"))
 }
 
-/// The report of a new partition.
-pub fn added(gpt: bool, number: usize, p: &Partition) -> String {
+/// The report of a new partition of this table.
+pub fn added(t: &Table, number: usize, p: &Partition) -> String {
     format!(
         "Created a new partition {number} of type '{}' and of size {}.",
-        description(gpt, &p.kind),
-        bu_part::units::long(p.size as u64 * 512)
+        description(t.gpt, &p.kind),
+        bu_part::units::long((p.size * t.sector) as u64)
     )
 }
 
@@ -206,6 +208,7 @@ pub fn from_script(
     out: &mut impl Write,
 ) -> Result<u8> {
     let bytes = bu_probe::size(f)? as usize;
+    let sector = sector(f, mode.sector)?;
     let terminal = io::stdin().is_terminal();
     let before = match plan {
         Plan::One(n) => old.as_ref().and_then(|t| Some((n, t.slots.get(n - 1)?.clone()?))),
@@ -222,7 +225,7 @@ pub fn from_script(
     let mut found = Found::new(f, old.as_ref(), manner)?;
     found.warn(out, None, matches!(plan, Plan::Replace(_)))?;
     if !mode.quiet {
-        head(out, path, bytes)?;
+        head(out, path, [bytes, sector])?;
         if let Some(t) = &old {
             identity(out, t)?;
             writeln!(out, "\nOld situation:")?;
@@ -248,7 +251,7 @@ pub fn from_script(
         terminal,
         found: &mut found,
     };
-    let done = script(bytes / 512, old, plan, path, &mut input, talk);
+    let done = script([bytes / sector, sector], old, plan, path, &mut input, talk);
     if done.is_err() && !mode.quiet {
         writeln!(out)?;
         out.flush()?;
@@ -391,10 +394,15 @@ struct Header {
     last: Option<usize>,
     /// How many partitions a GPT has room for.
     length: Option<usize>,
+    /// The bytes of the sectors that the script counts.
+    unit: Option<usize>,
+    /// What partitions are aligned to, in sectors of the disk.
+    grain: Option<usize>,
 }
 impl Header {
-    /// Take a header line, or tell that it is unknown.
-    fn take(&mut self, key: &str, v: &str) -> Result<bool> {
+    /// Take a header line, or tell that it is unknown. The sectors of the disk have this many
+    /// bytes.
+    fn take(&mut self, key: &str, v: &str, sector: usize) -> Result<bool> {
         match key {
             "label" => {
                 self.label = Some(match v {
@@ -405,28 +413,42 @@ impl Header {
             }
             "label-id" => self.id = Some(v.to_owned()),
             "unit" if v == "sectors" => {}
-            "sector-size" if v == "512" => {}
-            "grain" if matches!(v, "512" | "1048576" | "1M" | "1MiB") => {}
-            "first-lba" => self.first = Some(sectors(v)?),
-            "last-lba" => self.last = Some(sectors(v)?),
+            "sector-size" => {
+                let unit = v.parse().ok().filter(|n: &usize| *n >= 512 && n.is_power_of_two());
+                self.unit = Some(unit.ok_or_else(invalid)?);
+                if unit != Some(sector) {
+                    paint::warn("The script and device sector size differ; the sizes will be recalculated to match the device.")?;
+                }
+            }
+            "grain" => {
+                let bytes = decimal(v).and_then(|v| bu_part::units::parse(&v)).ok_or_else(invalid)?;
+                let bytes = usize::try_from(bytes).map_err(|_| invalid())?;
+                if bytes % sector != 0 {
+                    return Err(invalid());
+                }
+                self.grain = Some(bytes / sector).filter(|&n| n > 0);
+            }
+            "first-lba" => self.first = Some(sectors(v, sector)?),
+            "last-lba" => self.last = Some(sectors(v, sector)?),
             "table-length" => self.length = Some(v.parse().map_err(|_| invalid())?),
             "device" => {}
-            "unit" | "sector-size" | "grain" => return Err(invalid()),
+            "unit" => return Err(invalid()),
             _ => return Ok(false),
         }
         Ok(true)
     }
 
     /// What keeps the headers from making a table of N sectors.
-    fn refused(&self, n: usize, gpt: bool) -> Option<Vec<&'static str>> {
-        if !gpt || n < 68 {
+    fn refused(&self, [n, sector]: [usize; 2], gpt: bool) -> Option<Vec<&'static str>> {
+        let width = |entries: usize| entries.saturating_mul(128).div_ceil(sector);
+        if !gpt || n < 2 * width(128) + 4 {
             return None;
         }
         if self.length == Some(0) {
             return Some(vec![NO_HEADERS]);
         }
         // The two copies, each with its header, and the MBR.
-        let low = self.length.unwrap_or(128).div_ceil(4).saturating_add(2);
+        let low = width(self.length.unwrap_or(128)).saturating_add(2);
         let good = |at: Option<usize>| {
             at.is_none_or(|at| (low..=n.saturating_sub(low)).contains(&at))
         };
@@ -451,19 +473,27 @@ impl Header {
     /// Make the table, and report it. `None` means that the headers do not allow it, which
     /// has been told. The first and last sector are for a GPT only.
     fn table(
-        &self,
-        n: usize,
+        &mut self,
+        size: [usize; 2],
         other: bool,
         quiet: bool,
         out: &mut impl Write,
         found: &mut Found,
     ) -> Result<Option<Table>> {
         let gpt = self.label.unwrap_or(other);
-        if let Some(why) = self.refused(n, gpt) {
+        if self.unit.is_some_and(|unit| unit != size[1]) {
+            for (key, value) in [("first-lba", &mut self.first), ("last-lba", &mut self.last)] {
+                if value.take().is_some() && !quiet {
+                    writeln!(out, "Ignore \"{key}\" header due to sector size mismatch.")?;
+                }
+            }
+        }
+        if let Some(why) = self.refused(size, gpt) {
             give_up(out, &why, quiet)?;
             return Ok(None);
         }
-        let mut t = Table::new(n, gpt)?;
+        let mut t = Table::new(size[0], gpt, size[1])?;
+        self.grain.into_iter().for_each(|grain| t.align(grain));
         // One that is no identifier leaves the random one, as in the reference.
         let _ = self.id.as_ref().map(|id| t.set_id(id));
         if !quiet {
@@ -495,8 +525,10 @@ fn is_full(t: &Table) -> bool {
 
 /// Run a script. `None` means that it gave up, and that nothing may be
 /// written.
+///
+/// The disk has as many sectors as SIZE says, and of as many bytes.
 pub fn script<W: Write>(
-    n: usize,
+    size: [usize; 2],
     old: Option<Table>,
     plan: Plan,
     path: &[u8],
@@ -568,7 +600,7 @@ pub fn script<W: Write>(
             }
             // A label by itself makes an empty table.
             if replace && table.is_none() && header.label.is_some() {
-                table = header.table(n, other, quiet, out, found)?;
+                table = header.table(size, other, quiet, out, found)?;
                 if table.is_none() {
                     return Ok(None);
                 }
@@ -667,7 +699,8 @@ pub fn script<W: Write>(
             }
             // A table that stays keeps its own label, whatever the headers of
             // a dump say.
-            let Ok(known) = header.take(key.trim(), v.trim()) else {
+            out.flush()?;
+            let Ok(known) = header.take(key.trim(), v.trim(), size[1]) else {
                 if confused(out, path, table.as_ref().or(old.as_ref()))? {
                     continue;
                 }
@@ -685,20 +718,25 @@ pub fn script<W: Write>(
             continue;
         }
         let line = std::str::from_utf8(bytes).map_err(|_| invalid())?;
+        let unit = header.unit.unwrap_or(size[1]);
+        if unit != size[1] {
+            // The line may not fit the sectors of the disk, which is told where it is read.
+            out.flush()?;
+        }
         if replace && table.is_none() {
             // A line that says nothing makes no table either.
-            let mut trial = Table::new(n, header.label.unwrap_or(other))?;
+            let mut trial = Table::new(size[0], header.label.unwrap_or(other), size[1])?;
             // Headers that do not fit are reported below.
-            if trial.gpt && header.refused(n, true).is_none() {
+            if trial.gpt && unit == size[1] && header.refused(size, true).is_none() {
                 let _ = header.fit(&mut trial);
             }
-            if matches!(add(&mut trial, slot, None, line), Err(e) if is_invalid(&e)) {
+            if matches!(add(&mut trial, slot, None, line, unit), Err(e) if is_invalid(&e)) {
                 if confused(out, path, old.as_ref())? {
                     continue;
                 }
                 return Ok(None);
             }
-            table = header.table(n, other, quiet, out, found)?;
+            table = header.table(size, other, quiet, out, found)?;
             if table.is_none() {
                 return Ok(None);
             }
@@ -720,7 +758,7 @@ pub fn script<W: Write>(
             _ => None,
         };
         let changed = was.is_some();
-        let i = match add(t, slot, was, line) {
+        let i = match add(t, slot, was, line, unit) {
             Ok(Made::Number(i)) => i,
             Ok(Made::No(text, why)) => {
                 let end = match plan {
@@ -748,10 +786,10 @@ pub fn script<W: Write>(
         };
         if !changed && !quiet {
             let p = t.slots[i - 1].as_ref().ok_or_else(invalid)?;
-            writeln!(out, "{}", added(t.gpt, i, p))?;
+            writeln!(out, "{}", added(t, i, p))?;
             if terminal {
                 let name = String::from_utf8_lossy(&node(path, i)).into_owned();
-                let size = bu_part::units::short(p.size as u64 * 512);
+                let size = bu_part::units::short((p.size * t.sector) as u64);
                 let kind = description(t.gpt, &p.kind);
                 writeln!(out, "{name:>12} : {:12} {:12} ({size}) {kind}", p.start, p.last())?;
             }
@@ -850,8 +888,8 @@ pub fn action(
         Ok(1)
     };
     let table = match modify {
-        true => load_grown(&mut f)?,
-        false => Table::load(&mut f)?,
+        true => load_grown(&mut f, mode.sector)?,
+        false => load(&mut f, mode.sector)?,
     };
     let Some(mut t) = table else {
         return refuse(&[b"does not contain a recognized partition table"]);
@@ -1063,7 +1101,7 @@ pub fn action(
     write(&t, &mut f, mode, out)?;
     // The second copy that was at the end would be taken for the table once the first is lost.
     if let Some(at) = stale.filter(|_| !mode.no_act) {
-        let at = SeekFrom::Start(at as u64 * 512);
+        let at = SeekFrom::Start((at * t.sector) as u64);
         let mut magic = [0; 8];
         f.seek(at)?;
         f.read_exact(&mut magic)?;
@@ -1162,16 +1200,13 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
     };
     let Some(mut f) = file else { return Ok(1) };
     bu_probe::lock(&f, name, path, mode.lock)?;
-    if bu_probe::sector(&f)? != 512 {
-        return refuse("only 512-byte sectors are supported");
-    }
     let device = f.metadata()?.file_type().is_block_device();
     if device {
         // The file of a loop device may have changed since the kernel read it. A user
         // without the right to drop that sees what there is.
         let _ = Block::Flush.apply(f.as_fd());
     }
-    let table = Table::load(&mut f)?;
+    let table = load(&mut f, mode.sector)?;
     notes(table.as_ref())?;
     let Some(t) = table else {
         return refuse("does not contain a recognized partition table");
@@ -1194,7 +1229,7 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
         return refuse("the disk itself is in use, and not only its partitions");
     }
     let wanted = |[from, to]: [u64; 2]| {
-        let hit = |&(at, len): &(usize, usize)| from < (at + len) as u64 * 512 && at as u64 * 512 < to;
+        let hit = |&(at, len): &(usize, usize)| from < ((at + len) * t.sector) as u64 && ((at * t.sector) as u64) < to;
         areas.iter().any(hit)
     };
     if held.parts.iter().any(|&part| wanted(part)) {
@@ -1220,7 +1255,7 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
         if mode.no_act {
             continue;
         }
-        let (at, len) = (at as u64 * 512, len as u64 * 512);
+        let [at, len] = [at, len].map(|n| (n * t.sector) as u64);
         let done = match device {
             true => bu_sys::storage::clear(&f, bu_sys::storage::Clear::Discard, at, len),
             // ENOTTY
@@ -1237,7 +1272,7 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
 /// The layout that `dos.rs` calls a hole: the first record holds only a link.
 #[test]
 fn a_boot_record_with_only_a_link_is_not_free() {
-    let mut t = Table::new(131072, false).unwrap();
+    let mut t = Table::new(131072, false, 512).unwrap();
     let part = |kind: &str, start, size| Partition {
         start,
         size,
@@ -1267,7 +1302,7 @@ fn the_first_partition_can_be_behind_the_usual_entries() {
         found: &mut Found::default(),
     };
     let text = "label: gpt\ntable-length: 256\nd129 : start=2048, size=4096\n";
-    let done = script(131072, None, Plan::Replace(None), b"d", &mut text.as_bytes(), talk);
+    let done = script([131072, 512], None, Plan::Replace(None), b"d", &mut text.as_bytes(), talk);
     let t = done.unwrap().unwrap().table.unwrap();
     assert_eq!((t.slots.len(), t.parts().next().unwrap().0), (256, 129));
 }
@@ -1283,7 +1318,7 @@ fn a_size_of_plus_never_shrinks_a_partition() {
             terminal: false,
             found: &mut Found::default(),
         };
-        let done = script(131072, old, plan, b"d", &mut text.as_bytes(), talk);
+        let done = script([131072, 512], old, plan, b"d", &mut text.as_bytes(), talk);
         done.unwrap().unwrap().table.unwrap()
     };
     let make = |size| {
@@ -1310,7 +1345,7 @@ fn a_primary_partition_stays_out_of_an_extended_one() {
     };
     let text = "label: dos\nstart=2048,size=40960,type=5\n,10M\n";
     let plan = Plan::Replace(None);
-    let done = script(131072, None, plan, b"d", &mut text.as_bytes(), talk);
+    let done = script([131072, 512], None, plan, b"d", &mut text.as_bytes(), talk);
     let t = done.unwrap().unwrap().table.unwrap();
     assert_eq!(t.slots[1].as_ref().unwrap().start, 43008);
 }

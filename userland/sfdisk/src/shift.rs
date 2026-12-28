@@ -20,6 +20,8 @@ const STEP: usize = 1 << 20;
 pub struct Move {
     node: Vec<u8>,
     number: usize,
+    /// The bytes of a sector.
+    sector: usize,
     from: usize,
     to: usize,
     size: usize,
@@ -73,7 +75,7 @@ impl Move {
             }
         };
         let (from, to, size, room) = (old.start, p.start, old.size, p.size);
-        Ok(Some(Self { node, number, from, to, size, room, log }))
+        Ok(Some(Self { node, number, sector: t.sector, from, to, size, room, log }))
     }
 
     /// Refuse a move from or to a place that is in use, by what is known right before the first
@@ -84,7 +86,7 @@ impl Move {
             return refuse("--move-data: the system does not tell whether the partition is in use; nothing was changed");
         };
         let hit = |start: usize, size: usize| {
-            let [from, to] = [start, start + size].map(|n| n as u64 * 512);
+            let [from, to] = [start, start + size].map(|n| (n * self.sector) as u64);
             held.parts.iter().any(|&[at, end]| from < end && at < to)
         };
         if hit(self.from, self.size) {
@@ -128,7 +130,8 @@ impl Move {
         let Some(path) = &self.log else {
             return Ok(None);
         };
-        let [from, to, size] = [self.from, self.to, self.size].map(|n| n as u64 * 512);
+        let sector = self.sector;
+        let [from, to, size] = [self.from, self.to, self.size].map(|n| (n * sector) as u64);
         let begin = || {
             let mut log = File::create(path)?;
             // A pipe that nobody reads would stop the move halfway.
@@ -137,7 +140,7 @@ impl Move {
             }
             write!(
                 log,
-                "# sfdisk: Wonderland {}\n# Partition: {}\n# Operation: move data\n# Sector size: 512\n\
+                "# sfdisk: Wonderland {}\n# Partition: {}\n# Operation: move data\n# Sector size: {sector}\n\
                  # Original start offset (sectors/bytes): {}/{from}\n# New start offset (sectors/bytes): {}/{to}\n\
                  # Area size (sectors/bytes): {}/{size}\n# Step size (sectors/bytes): {}/{STEP}\n# Steps: {}\n#\n\
                  # <step>: <from> <to> (step offsets in bytes)\n",
@@ -146,7 +149,7 @@ impl Move {
                 self.from,
                 self.to,
                 self.size,
-                STEP / 512,
+                STEP / sector,
                 size.div_ceil(STEP as u64),
             )?;
             Ok(Some(log))
@@ -168,7 +171,7 @@ impl Move {
                 }
             }
         }
-        let place = [self.from, self.to, self.size].map(|n| n as u64 * 512);
+        let place = [self.from, self.to, self.size].map(|n| (n * self.sector) as u64);
         copy(f, log, place).map_err(|e| self.failed(&e))
     }
 }
@@ -462,7 +465,7 @@ mod tests {
             entry: None,
         };
         let new = |start, size, held: Option<Vec<[u64; 2]>>| {
-            let mut t = Table::new(131072, false).unwrap();
+            let mut t = Table::new(131072, false, 512).unwrap();
             t.slots[0] = Some(part(start, size));
             let found = Move::new(b"disk", 1, &part(2048, 4096), &t, None)?;
             let held = held.map(|parts| {
