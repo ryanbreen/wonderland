@@ -210,19 +210,18 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             let user = shown(user);
             return Err(format!("cannot update the entry of user {user} (not in the passwd database)").into());
         } else {
-            // The name of a user asks for the ID of that one, which both then have.
-            let shared = parse::id(uid).is_none() && !uid.is_empty();
             let id = if uid.is_empty() {
                 c.id(db, "UID", system, None).map_err(on_line("user"))?
             } else if let Some(id) = parse::id(uid) {
+                if !edit::free(db, "UID", id) {
+                    return Err(Kind::IdTaken.with("ID reserved or already in use"));
+                }
                 id
             } else {
+                // The name of a user asks for the ID of that one, which both then have.
                 let i = user_row(&db.users, uid).map_err(on_line("user"))?;
                 number(&db.users[i][2])?
             };
-            if !shared && (id == 0 || db.users.iter().any(|r| parse::id(&r[2]) == Some(id))) {
-                return Err(Kind::IdTaken.with("ID reserved or already in use"));
-            }
             db.reserve_login(user)?;
             db.passwords.retain(|row| row[0] != user);
             let gid = primary(db, &c, a, (user, id), group).map_err(on_line("group"))?;

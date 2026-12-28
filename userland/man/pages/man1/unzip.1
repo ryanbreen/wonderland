@@ -86,7 +86,8 @@ This has to be the first option, and the letters behind it are zipinfo's.
 .SH OPTIONS
 .TP
 .BI \-d " directory"
-Extract into this directory, which is created if its parent exists, but not for \-f. It may follow the option
+Extract into this directory, which is created if its parent exists. With \-f it is not, and if it is missing or no directory,
+there is nothing to replace, and the exit status is 0. It may follow the option
 directly, and the option may also stand behind the archive.
 .TP
 .BI \-x " pattern\fR ..."

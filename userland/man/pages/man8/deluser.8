@@ -100,7 +100,8 @@ directory: a group that is the primary one of such an account stays, and a home 
 shares makes \-\-remove\-home or \-\-remove\-all\-files refuse. An account there that has the same
 name, but another user ID, primary group, or home, is another account. One that has all of them in
 common counts as the one to remove. If a source cannot be asked, the
-group stays with a warning, and those two options refuse with status 82 and change nothing. id(1)
+group stays with a warning, and those two options refuse with status 82 and change nothing. But if
+the home does not exist, the user goes with \-\-remove\-home, with status 0. id(1)
 says which sources a static program can ask, and it cannot ask ldap, sss, or nis for all of their
 accounts. There, use deluser alone, and remove the files yourself. With \-\-root only the files of
 that tree count.

@@ -121,8 +121,11 @@ An archive on standard input may have up to 256 MiB.
 .PP
 Behind the archive,
 .B \-d
-and a directory have no effect but a warning, as in the original. They are for
+and a directory bring a warning, as in the original. They are for
 .BR unzip (1).
+Behind a pattern or
+.BR \-x ,
+they also end the command line: zipinfo ignores what follows.
 .SH EXAMPLES
 List what is in an archive, with details.
 .EX

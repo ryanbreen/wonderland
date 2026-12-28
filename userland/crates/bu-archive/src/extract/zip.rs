@@ -109,7 +109,8 @@ impl Destination {
         let open = || File::open(path(dir)).and_then(|f| f.metadata().map(|m| (f, m.is_dir())));
         let root = match open() {
             Ok((root, true)) => Ok(Some(root)),
-            Err(err) if !create && err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Ok((_, false)) if !create => Ok(None),
+            Err(err) if !create && matches!(err.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => Ok(None),
             _ => std::fs::create_dir(path(dir)).and_then(|()| File::open(path(dir))).map(Some),
         };
         let root = root.map_err(|err| {
@@ -488,4 +489,14 @@ fn a_set_id_bit_is_for_the_owner_in_the_archive() {
         assert_eq!(file.metadata().unwrap().mode() & 0o7777, mode, "{recorded:?}");
     }
     std::fs::remove_file(name).unwrap();
+}
+
+/// unzip -f has nothing to replace there, and the original ends with 0.
+#[test]
+fn a_file_is_no_destination() {
+    for base in ["Cargo.toml", "Cargo.toml/x", "absent"] {
+        let new = |create| Destination::new(base.as_bytes(), Made::default(), create);
+        assert!(new(false).is_ok_and(|dest| dest.root.is_none()), "{base}");
+        assert!(base == "absent" || new(true).is_err_and(|note| note.1 == 2), "{base}");
+    }
 }

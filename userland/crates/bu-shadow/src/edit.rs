@@ -361,7 +361,7 @@ pub(super) fn group_id(db: &Db, value: &[u8]) -> Result<u32> {
 }
 /// Whether no account or group has the ID, which `kind` says as in login.defs(5). 0 is
 /// never free.
-fn free(db: &Db, kind: &str, id: u32) -> bool {
+pub(super) fn free(db: &Db, kind: &str, id: u32) -> bool {
     let rows = if kind == "UID" { &db.users } else { &db.groups };
     id != 0 && !rows.iter().any(|r| parse::id(&r[2]) == Some(id)) && !db.others.has(kind, id)
 }

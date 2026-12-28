@@ -117,11 +117,15 @@ pub(super) fn parse(version: &str, args: Vec<Vec<u8>>) -> Result<Option<Options>
             excluding = true;
         } else if arg.starts_with(b"-d") && !dir {
             // It is an option of unzip, whose -Z this can be.
-            (dir, excluding) = (true, false);
+            dir = true;
             if arg == b"-d" && args.next().is_none() {
                 return refuse(&[b"-d needs a directory behind it"]);
             }
             bu_sys::eprintln!("{}", options::NO_DIRECTORY);
+            // As in the original, it ends the names, unless it is in front of them.
+            if excluding || !o.patterns.is_empty() {
+                break;
+            }
         } else if excluding {
             o.excluded.push(arg);
         } else {
@@ -445,4 +449,24 @@ pub(super) fn permissions(e: &Member) -> String {
         }
     }
     text.into_iter().collect()
+}
+
+/// From runs of the original: only a -d in front of all names lets more of them follow.
+#[test]
+fn a_folder_ends_the_names_behind_it() {
+    let names = |line: &str| {
+        let args = line.split(' ').map(|word| word.as_bytes().to_vec()).collect();
+        let o = parse("0", args).ok().unwrap().unwrap();
+        let text = |list: Vec<Vec<u8>>| String::from_utf8(list.join(&b' ')).unwrap();
+        (text(o.patterns), text(o.excluded))
+    };
+    for (line, patterns, excluded) in [
+        ("z -d dir a -x b", "a", "b"),
+        ("z a -d dir b", "a", ""),
+        ("z -x a -d dir b -x c", "", "a"),
+        ("z -x -ddir b", "", ""),
+        ("z a -x b -d dir -d", "a", "b"),
+    ] {
+        assert_eq!(names(line), (patterns.into(), excluded.into()), "{line}");
+    }
 }
