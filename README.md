@@ -13,7 +13,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   command uses a third-party crate.
 - **Take one command, or all of them.** [Any of them builds alone](#one-command), as a static
   binary on Linux, and [all of them together](#all-of-them) as one program that has the code
-  they share only once, 49 MB.
+  they share only once, 41 MB.
 - **A JavaScript engine**, about 37,000 of those lines of Rust, written from the published
   standard. It passes 43,718 of the 43,802 tests in its scope in test262, the test suite of
   the standard, which is 99.8%. `bsh` runs on it, and any other Rust program can use it.
@@ -520,7 +520,7 @@ export MANPATH="$PWD/userland/man/pages:"
 ```
 
 For the system you're on, leave out `--target` and `--config`, and copy
-`userland/target/release/bu`. The static `bu` is 49 MB. `--hardlink` makes hard links instead of
+`userland/target/release/bu`. The static `bu` is 41 MB. `--hardlink` makes hard links instead of
 symbolic ones, and `bu --list` prints the names. The commands in `bu` are as fast as in binaries
 of their own: `grep`, `wc`, `sort`, `gzip`, `shuf`, `tac`, and `xxd` took at most 5 percent
 longer.
@@ -567,7 +567,7 @@ sh scripts/install.sh DIR
 ```
 
 On Linux they're static, and need the target that `rustup` added above. Most are smaller than
-1 MB, and `curl`, the largest, is 6 MB. All of them together are 560 MB, because each has its
+1 MB, and `curl`, the largest, is 5 MB. All of them together are 428 MB, because each has its
 own copy of the code that they share, and took 19 minutes to build on a busy laptop. The script
 leaves out the same names as `bu`, and has the same three options to add them.
 
