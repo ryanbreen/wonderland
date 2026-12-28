@@ -504,7 +504,8 @@ impl Connection {
                         .into(),
                 };
                 x.log(Level::Info, &(text + x.doing()));
-                self.break_exchange(499);
+                let code = if x.has_whole_item() { x.status } else { 499 };
+                self.break_exchange(code);
             }
             State::Held(x) => {
                 let text = match &error {

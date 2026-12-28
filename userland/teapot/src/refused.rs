@@ -11,10 +11,10 @@ pub const DIRECTIVES: &[&str] = &[
     "grpc_ssl_certificate_cache", "grpc_ssl_conf_command", "grpc_ssl_key_log", "http2_pool_size",
     "http2_streams_index_size", "http3", "http3_hq", "http3_max_concurrent_streams",
     "http3_stream_buffer_size", "least_time", "load_module", "memcached_allow_upstream",
-    "memcached_bind", "memcached_bind_dynamic", "memcached_buffer_size",
-    "memcached_connect_timeout", "memcached_gzip_flag", "memcached_next_upstream",
-    "memcached_next_upstream_timeout", "memcached_next_upstream_tries", "memcached_pass",
-    "memcached_read_timeout", "memcached_send_timeout", "memcached_socket_keepalive",
+    "memcached_bind_dynamic",
+    
+    
+    
     "modern_browser", "modern_browser_value", "mp4", "mp4_buffer_size", "mp4_limit_rate",
     "mp4_limit_rate_after", "mp4_max_buffer_size", "mp4_start_key_frame", "msie_refresh", "ntlm",
     "open_file_cache_errors", "open_file_cache_min_uses", "open_file_cache_valid", "output_buffers",

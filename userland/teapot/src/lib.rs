@@ -22,6 +22,7 @@ mod links;
 mod listen;
 mod log;
 mod master;
+mod memcached;
 mod names;
 mod outward;
 mod owned;

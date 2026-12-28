@@ -136,6 +136,12 @@ setsid -f nc -l -U scgi.sock < answer.cgi > asked.log 2> none.txt | sleep 0.5
 curl -sS -H 'Host: front.test' -b a=1 -d abc -i 'http://127.0.0.1:18099/scgi/a%20b?c=d' | grep -v '^Date'
 sleep 0.3
 cat -v asked.log
+# Values of memcached: one that is packed, and none.
+setsid -f nc -l -U memory.sock < value.mem > asked.log 2> none.txt | sleep 0.5
+curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/memory/a%20b | grep -v '^Date'
+cat asked.log
+setsid -f nc -l -U memory.sock < no-value.mem > asked.log 2> none.txt | sleep 0.5
+curl -sS -H 'Host: front.test' -i http://127.0.0.1:18099/memory/c | grep -v '^Date'
 # Calls of gRPC, which have their status behind the answer.
 curl -sS --http2-prior-knowledge -H 'Host: front.test' -H 'Content-Type: application/grpc' -H 'TE: trailers' -H 'Grpc-Timeout: 5S' -d abc -D - http://127.0.0.1:18099/calls/x | grep -v '^date'
 curl -sS --http2-prior-knowledge -H 'Host: front.test' -H 'Content-Type: application/grpc' -H 'TE: trailers' -d abc -i http://127.0.0.1:18099/calls/lost | grep -v '^date'

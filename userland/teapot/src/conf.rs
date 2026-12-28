@@ -271,6 +271,7 @@ settings! {
         uwsgi: SaidOnward, Onward = |said| settled(said, crate::UWSGI);
         scgi: SaidOnward, Onward = |said| settled(said, crate::SCGI);
         grpc: SaidOnward, Onward = |said| settled(as_it_comes(said), crate::ANSWERS);
+        memcached: SaidOnward, Onward = |said| settled(only_a_key(said), crate::ANSWERS);
     ]
     root: Root = Root { value: Value::text(b"html"), strip: Strip::Nothing };
     index: Rc<Vec<Value>> = Rc::new(vec![Value::text(b"index.html")]);
@@ -323,6 +324,7 @@ settings! {
     fastcgi_catch_stderr: Paths = Rc::default();
     uwsgi_modifier1: u8 = 0;
     uwsgi_modifier2: u8 = 0;
+    memcached_gzip_flag: usize = 0;
     ignore_invalid_headers: bool = true;
     underscores_in_headers: bool = false;
     merge_slashes: bool = true;
@@ -438,6 +440,11 @@ fn as_it_comes(mut said: SaidOnward) -> SaidOnward {
     *said.ignore_headers.get_or_insert(0) |= BUFFERING | LIMIT_RATE;
     said
 }
+/// The settings for memcached, which gets a key and nothing else of a request.
+fn only_a_key(mut said: SaidOnward) -> SaidOnward {
+    said.pass_request_body = Some(false);
+    as_it_comes(said)
+}
 /// How another server is spoken to.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Protocol {
@@ -446,14 +453,16 @@ pub enum Protocol {
     Uwsgi,
     Scgi,
     Grpc,
+    Memcached,
 }
 impl Protocol {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Http,
         Self::FastCgi,
         Self::Uwsgi,
         Self::Scgi,
         Self::Grpc,
+        Self::Memcached,
     ];
     /// Those with settings for answers in memory, in files, and in a cache.
     pub const KEEPING: [Self; 4] = [Self::Http, Self::FastCgi, Self::Uwsgi, Self::Scgi];
@@ -465,6 +474,7 @@ impl Protocol {
             Self::Uwsgi => "uwsgi",
             Self::Scgi => "scgi",
             Self::Grpc => "grpc",
+            Self::Memcached => "memcached",
         }
     }
     /// What an address begins with in the log, without TLS and with it.
@@ -475,6 +485,7 @@ impl Protocol {
             Self::Uwsgi => ("uwsgi://", Some("suwsgi://")),
             Self::Scgi => ("scgi://", None),
             Self::Grpc => ("grpc://", Some("grpcs://")),
+            Self::Memcached => ("memcached://", None),
         }
     }
     /// An address without its scheme, which may be missing, and whether that asks for TLS. Where
@@ -511,6 +522,7 @@ impl Said {
             Protocol::Uwsgi => &mut self.uwsgi,
             Protocol::Scgi => &mut self.scgi,
             Protocol::Grpc => &mut self.grpc,
+            Protocol::Memcached => &mut self.memcached,
         }
     }
 }
@@ -531,6 +543,7 @@ impl Settings {
             Protocol::Uwsgi => &self.uwsgi,
             Protocol::Scgi => &self.scgi,
             Protocol::Grpc => &self.grpc,
+            Protocol::Memcached => &self.memcached,
         }
     }
     /// The same while nothing but a block has them.
@@ -541,6 +554,7 @@ impl Settings {
             Protocol::Uwsgi => &mut self.uwsgi,
             Protocol::Scgi => &mut self.scgi,
             Protocol::Grpc => &mut self.grpc,
+            Protocol::Memcached => &mut self.memcached,
         })
     }
     /// Whether another server takes no body whose size is not known. An application learns the
@@ -552,7 +566,7 @@ impl Settings {
             Protocol::FastCgi | Protocol::Uwsgi | Protocol::Scgi => {
                 self.onward(protocol).pass_request_body
             }
-            Protocol::Grpc => false,
+            Protocol::Grpc | Protocol::Memcached => false,
         }
     }
     /// Whether another server can have the body of a request written to a file.

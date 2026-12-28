@@ -44,7 +44,7 @@ Settings for the requests whose URI fits. It can be in a server and in another l
 A location that only error_page, try_files, and X\-Accel\-Redirect lead to.
 .TP
 .BR limit_except " METHOD ... { }"
-In a location: allow, deny, auth_basic, auth_basic_user_file, access_log, and proxy_pass for all other methods. fastcgi_pass, uwsgi_pass, scgi_pass, and grpc_pass cannot stand there.
+In a location: allow, deny, auth_basic, auth_basic_user_file, access_log, and proxy_pass for all other methods. fastcgi_pass, uwsgi_pass, scgi_pass, grpc_pass, and memcached_pass cannot stand there.
 GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite,
 and no try_files.
 .TP
@@ -725,6 +725,26 @@ grpc_bind, grpc_buffer_size (the largest head of an answer), grpc_connect_timeou
 grpc_next_upstream_tries, grpc_pass_header, grpc_socket_keepalive, grpc_ssl_certificate, grpc_ssl_certificate_key, grpc_ssl_ciphers, grpc_ssl_crl, grpc_ssl_name, grpc_ssl_password_file, grpc_ssl_protocols,
 grpc_ssl_server_name, grpc_ssl_session_reuse, grpc_ssl_trusted_certificate, grpc_ssl_verify, and grpc_ssl_verify_depth.
 A call is a POST, so only non_idempotent in grpc_next_upstream lets another server have one that the first one could have seen.
+.SS memcached
+memcached keeps values by keys in memory. Another program puts pages there, and this server gives them to clients without asking that program again.
+.TP
+.BR memcached_pass " HOST:PORT|unix:PATH|GROUP"
+In a location, and in an if in a location: answer a request with the value that the memcached there has for $memcached_key, or one of those of a group of upstream. The port is needed. With variables, it is worked out for each request, as with proxy_pass.
+.IP
+.B set $memcached_key
+says which value that is, for example $uri. Without it, or where it is empty, the answer is 500. A space, a control character, or a % in it goes there as %XX. A key that is not there gets 404, and a memcached that fails gets 502, or 504 where it takes too long. error_page can send each of them to
+the program that makes the page, as in EXAMPLES.
+.IP
+Content\-Type comes from the ending of the URI, as for a file. A client can have a part of a value, or its head alone. Methods other than GET and HEAD get 405. The body of a request goes nowhere.
+.TP
+.BR memcached_gzip_flag " NUMBER"
+A value is packed with gzip when a bit of NUMBER is set in the flags that it was stored with. Its answer then says Content\-Encoding: gzip, and gunzip unpacks it for a client that cannot (default 0, for none).
+.TP
+.BR memcached_next_upstream " CASE ..."
+When the next server of a group gets the request: error, timeout, invalid_response, not_found, or off (default error timeout). After not_found from the last one, the answer is 404.
+.PP
+These do the same as the ones with proxy_ in place of memcached_: memcached_bind, memcached_buffer_size (which is all the room that the first line of an answer has), memcached_connect_timeout, memcached_next_upstream_timeout, memcached_next_upstream_tries,
+memcached_read_timeout, memcached_send_timeout, and memcached_socket_keepalive. Groups need only keepalive to use a connection again.
 .SS Copies of requests
 .TP
 .BR mirror " URI|off"
@@ -931,7 +951,7 @@ $slice_range is the range of the slice under way, as in bytes=0\-1048575, with s
 .PP
 $http2 is h2 for HTTP/2 over TLS, h2c for HTTP/2 without it, and empty for older versions.
 .PP
-$fastcgi_script_name and $fastcgi_path_info are the two parts of the URI that fastcgi_split_path_info and fastcgi_index make.
+$fastcgi_script_name and $fastcgi_path_info are the two parts of the URI that fastcgi_split_path_info and fastcgi_index make. $memcached_key has a value only where set gives it one.
 .PP
 $proxy_host is the name in proxy_pass, with the port if it has one there, and $proxy_port is the port alone. $upstream_addr, $upstream_status, $upstream_connect_time, $upstream_header_time,
 $upstream_response_time, $upstream_response_length, $upstream_bytes_received, and $upstream_bytes_sent are about the other server, and have a value for each one that was asked,
@@ -1274,6 +1294,20 @@ location /api/ {
 .fi
 .RE
 .PP
+Pages from memcached, and from the program that makes them where memcached has none, or does not answer:
+.PP
+.RS
+.nf
+location /articles/ {
+    set $memcached_key "page:$uri$is_args$args";
+    memcached_pass 127.0.0.1:11211;
+    default_type text/html;
+    error_page 404 502 504 = @program;
+}
+location @program { proxy_pass http://127.0.0.1:3000; }
+.fi
+.RE
+.PP
 A location that another server decides about, which also says who the client is:
 .PP
 .RS
@@ -1386,7 +1420,7 @@ grpc_request_dynamic, grpc_socket_rcvbuf, grpc_socket_sndbuf, and transparent in
 .IP \(bu 2
 of uwsgi and of SCGI: the same as of FastCGI, uwsgi_ssl_certificate_cache, uwsgi_ssl_conf_command, uwsgi_ssl_key_log, uwsgi_string, and data:, engine:, and store: in uwsgi_ssl_certificate and uwsgi_ssl_certificate_key
 .IP \(bu 2
-memcached_*
+of memcached: memcached_allow_upstream, memcached_bind_dynamic, and transparent in memcached_bind
 .IP \(bu 2
 ssi, flv, mp4, image_filter, xslt, and perl
 .IP \(bu 2
@@ -1455,6 +1489,8 @@ The text of standard error is one line in error_log, with ? for the end of each 
 .PP
 With grpc_pass, interim answers such as 100 and 103 are passed over, where the original answers 502. What comes behind an answer with a Content\-Length gets to a client of HTTP/1.1 as well, in chunks, where the original leaves out all of it, grpc\-status too. An answer to HEAD, and a 304, have no Content\-Length unless the server gives one, where the original has 0.
 A call that the server says it did not look at, on a connection that an earlier call left, goes out once more on another one, unless some of its body is gone already. The original answers 502. What a client sends behind the body of its request goes to no server, as with the original, which ends the connection of the client.
+.PP
+Where no server of a group is left after not_found or a status of proxy_next_upstream, because the others failed before, the client gets the 404 or that status. The original answers 502.
 .PP
 Of WebDAV, PROPFIND, PROPPATCH, LOCK, UNLOCK, and OPTIONS are missing, as they are in the original, so most programs that mount a WebDAV folder cannot. Where a client could lose or reach files that it did not name, this server does less than the original:
 DELETE removes a link, and never what it leads to, where the original empties a directory behind a link in the one that it deletes. COPY and MOVE take the place of a link, where the original writes the copy to the file behind it.

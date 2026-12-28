@@ -439,6 +439,7 @@ table! {
         let number = program::modifier("uwsgi_modifier2", w)?;
         put(&mut r.said().uwsgi_modifier2, "uwsgi_modifier2", number)
     });
+    "memcached_gzip_flag" ALL_PLACES, 1..1, Number(|s| &mut s.memcached_gzip_flag);
 
     // TLS.
     "ssl_certificate" TOP, 1..1, Simple(|r, _, w| secret(r, "ssl_certificate", w, |s| &mut s.ssl_certificate));
@@ -661,6 +662,19 @@ fn is_for(protocol: Protocol, name: &str) -> bool {
                         | "next_upstream_timeout"
                 )
         }
+        Protocol::Memcached => matches!(
+            name,
+            "pass"
+                | "connect_timeout"
+                | "send_timeout"
+                | "read_timeout"
+                | "buffer_size"
+                | "bind"
+                | "socket_keepalive"
+                | "next_upstream"
+                | "next_upstream_tries"
+                | "next_upstream_timeout"
+        ),
     }
 }
 /// The directives of a name, which can mean different things in different places, and the kind
