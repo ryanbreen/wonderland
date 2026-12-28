@@ -26,8 +26,10 @@ kind for a filesystem such as tmpfs that has no device. Without a type, a SOURCE
 not exist is on an NFS server if it has a colon, as in HOST:DIR, and an SMB share if it
 looks like //HOST/SHARE, for which the type is cifs. A missing name in /dev is neither.
 .PP
-With one operand, look for the rest in /etc/fstab. For a remount, look at what
-is mounted too. An automatic pass skips noauto and swap entries, and names each line of
+With one operand, look for the rest in /etc/fstab, first for a line with that mount point and then for
+one with that source. A name as it stands there counts before one that a link or a tag leads to. A type after \-t then
+takes the place of that in the line, but a list of types or one with no in front does not count. For a remount,
+look at what is mounted too. An automatic pass skips noauto and swap entries, and names each line of
 the file that does not parse.
 .PP
 A bind mount keeps the nosuid, nodev, noexec, and ro of the mount that it shows,

@@ -4,7 +4,7 @@
 
 List or attach filesystems.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 49 of its [52 test cases](../../userland/mount/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 50 of its [53 test cases](../../userland/mount/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -68,7 +68,7 @@ With no operands, list mounted filesystems.
 
 With a SOURCE and a TARGET, attach the source at the target. SOURCE is a device, LABEL=, UUID=, PARTLABEL=, PARTUUID=, or ID= with a value, a directory for a bind mount, a regular file that holds a filesystem (see [Loop devices](#loop-devices)), or a name of any kind for a filesystem such as tmpfs that has no device. Without a type, a SOURCE that does not exist is on an NFS server if it has a colon, as in HOST:DIR, and an SMB share if it looks like //HOST/SHARE, for which the type is cifs. A missing name in `/dev` is neither.
 
-With one operand, look for the rest in `/etc/fstab`. For a remount, look at what is mounted too. An automatic pass skips noauto and swap entries, and names each line of the file that does not parse.
+With one operand, look for the rest in `/etc/fstab`, first for a line with that mount point and then for one with that source. A name as it stands there counts before one that a link or a tag leads to. A type after `-t` then takes the place of that in the line, but a list of types or one with no in front does not count. For a remount, look at what is mounted too. An automatic pass skips noauto and swap entries, and names each line of the file that does not parse.
 
 A bind mount keeps the nosuid, nodev, noexec, and ro of the mount that it shows, unless an option such as suid or rw says otherwise.
 

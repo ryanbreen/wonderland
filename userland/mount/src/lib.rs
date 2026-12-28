@@ -428,50 +428,83 @@ impl<'a> Plan<'a> {
         Ok(rows)
     }
 
-    /// Whether a row is the one that the operands name.
-    fn names(&self, row: &Mount) -> bool {
-        let literal = self.has("no-canonicalize");
-        let source = |name: &OsStr| {
-            name == row.source
-                || !literal
-                    && (tags::split(name).is_some() || tags::split(&row.source).is_some())
-                    && tags::device(name)
-                        .or_else(|| Path::new(name).canonicalize().ok())
-                        .is_some_and(|device| {
-                            let other = tags::device(&row.source);
-                            other.or_else(|| Path::new(&row.source).canonicalize().ok())
-                                == Some(device)
-                        })
+    /// The row that the operands name. A mount point counts before a source, and a name as it is
+    /// written before one that a link or a tag leads to.
+    fn named<'r>(&self, rows: impl Iterator<Item = &'r Mount> + Clone) -> Option<&'r Mount> {
+        let find = |tests: &[Test<'_>]| {
+            tests
+                .iter()
+                .find_map(|test| rows.clone().find(|row| test(row)))
         };
-        let target = |name: &OsStr| {
-            Path::new(name) == Path::new(&row.target)
-                || !literal && canonical(name) == canonical(&row.target)
-        };
-        match self.either {
-            Some(name) => source(name) || target(name),
-            None => {
-                self.source.as_deref().is_none_or(source)
-                    && self.target.as_deref().is_none_or(target)
+        match (self.either, self.source.as_deref(), self.target.as_deref()) {
+            (Some(name), ..) => find(&self.targets(name)).or_else(|| find(&self.sources(name))),
+            (_, Some(from), Some(to)) => {
+                let (from, to) = (self.sources(from), self.targets(to));
+                let both = |row: &Mount| from.iter().any(|t| t(row)) && to.iter().any(|t| t(row));
+                rows.clone().find(|row| both(row))
             }
+            (_, Some(name), None) => find(&self.sources(name)),
+            (_, None, Some(name)) => find(&self.targets(name)),
+            _ => None,
         }
     }
 
+    /// The ways in which the mount point of a row is this one, the closest first.
+    fn targets<'n>(&self, name: &'n OsStr) -> Vec<Test<'n>> {
+        let literal = self.has("no-canonicalize");
+        let own = std::path::absolute(name).unwrap_or_default();
+        let mut tests: Vec<Test<'n>> = vec![
+            Box::new(move |row| Path::new(name) == Path::new(&row.target)),
+            Box::new(move |row| own == Path::new(&row.target)),
+        ];
+        if !literal {
+            let (full, own) = (canonical(name), canonical(name));
+            tests.push(Box::new(move |row| {
+                Path::new(&own) == Path::new(&row.target)
+            }));
+            tests.push(Box::new(move |row| full == canonical(&row.target)));
+        }
+        tests
+    }
+
+    /// The same for its source.
+    fn sources<'n>(&self, name: &'n OsStr) -> Vec<Test<'n>> {
+        let mut tests: Vec<Test<'n>> = vec![Box::new(move |row| name == row.source)];
+        let real = |name: &OsStr| Path::new(name).canonicalize().ok();
+        let full = tags::device(name).or_else(|| real(name));
+        if let Some(full) = full.filter(|_| !self.has("no-canonicalize")) {
+            let (own, other) = (full.clone(), full.clone());
+            tests.push(Box::new(move |row| own.as_os_str() == row.source));
+            tests.push(Box::new(move |row| {
+                tags::device(&row.source).as_ref() == Some(&other)
+            }));
+            // A source such as none or tmpfs is no file.
+            tests.push(Box::new(move |row| {
+                image::has_device(&row.kind) && real(&row.source).as_ref() == Some(&full)
+            }));
+        }
+        tests
+    }
+
     /// Fill in what is missing from fstab, or from the mounts for a remount. A remount is one
-    /// of what is there, whatever type the command line has, as in the reference.
+    /// of what is there, whatever type the command line has, as in the reference. Otherwise one
+    /// type there takes the place of that in fstab, and a list or no... does not count.
     fn one(&self, manner: &Manner<'_>, out: &mut impl Write) -> io::Result<u8> {
         let remount = self.given().flags & REMOUNT != 0;
-        for row in self.configured(remount)? {
-            if (remount || self.matches(&row.kind)) && self.names(&row) {
-                let request = Request {
-                    source: &row.source,
-                    target: &row.target,
-                    kind: &row.kind,
-                    typed: false,
-                    opts: self.options(&row.options),
-                    propagation_only: false,
-                };
-                return go(&request, manner, out);
-            }
+        let typed = self.types.filter(|kind| {
+            let kind = kind.as_bytes();
+            !remount && !kind.contains(&b',') && !kind.starts_with(b"no")
+        });
+        if let Some(row) = self.named(self.configured(remount)?.iter()) {
+            let request = Request {
+                source: &row.source,
+                target: &row.target,
+                kind: typed.unwrap_or(&row.kind),
+                typed: typed.is_some(),
+                opts: self.options(&row.options),
+                propagation_only: false,
+            };
+            return go(&request, manner, out);
         }
         if remount && self.tables.1 {
             let live = if manner.fake {
@@ -479,18 +512,16 @@ impl<'a> Plan<'a> {
             } else {
                 bu_mount::mounts()?
             };
-            for m in live.iter().rev() {
-                if self.names(m) {
-                    let request = Request {
-                        source: &m.source,
-                        target: &m.target,
-                        kind: &m.kind,
-                        typed: false,
-                        opts: self.options(&kept(m)),
-                        propagation_only: false,
-                    };
-                    return go(&request, manner, out);
-                }
+            if let Some(m) = self.named(live.iter().rev()) {
+                let request = Request {
+                    source: &m.source,
+                    target: &m.target,
+                    kind: &m.kind,
+                    typed: false,
+                    opts: self.options(&kept(m)),
+                    propagation_only: false,
+                };
+                return go(&request, manner, out);
             }
         }
         // Without a table, the kernel still knows what is mounted there.
@@ -665,6 +696,9 @@ impl<'a> Plan<'a> {
         Ok(outcome(failed, fine))
     }
 }
+
+/// Whether a row of a table is the one that is looked for.
+type Test<'n> = Box<dyn Fn(&Mount) -> bool + 'n>;
 
 /// The status of -a.
 fn outcome(failed: bool, fine: bool) -> u8 {
