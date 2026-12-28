@@ -275,7 +275,12 @@ impl Server {
     pub fn resize_pane(&mut self, command: &Command, state: &State) -> Result<(), String> {
         if command.has('M') {
             if let Some(event) = state.mouse {
-                if let Some(client) = self.clients.get_mut(&event.client) { client.clicks.drag = Some(Drag::Border(event.window_x, event.window_y)); }
+                let Some(client) = self.clients.get_mut(&event.client) else { return Ok(()) };
+                // From where the button went down.
+                let Some((_, from)) = client.clicks.down else { return Ok(()) };
+                let drag = Drag::Border(from.window_x, from.window_y);
+                client.clicks.drag = Some(drag);
+                self.drag(event.client, drag, &event);
             }
             return Ok(());
         }

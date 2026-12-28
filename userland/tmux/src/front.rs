@@ -337,7 +337,10 @@ fn talk(own: &Options, mut stream: &UnixStream) -> io::Result<ExitCode> {
                 }
                 Kind::Lock => {
                     lent.give_back();
-                    let _ = Command::new("/bin/sh").arg("-c").arg(OsStr::from_bytes(&body)).status();
+                    let mut child = Command::new("/bin/sh");
+                    child.arg("-c").arg(OsStr::from_bytes(&body));
+                    bu_sys::launch::ordinary(&mut child, 0, None);
+                    let _ = child.status();
                     lent.raw();
                     wire::send(stream, Kind::Size, &numbers(size()))?;
                     wire::send(stream, Kind::Back, b"")?;

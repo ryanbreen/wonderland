@@ -1040,9 +1040,12 @@ impl Copy {
                 self.selection = Some(selection);
                 self.go(if stopped { end } else { start });
             },
-            "rectangle-toggle" => self.rectangle = !self.rectangle,
+            "rectangle-toggle" => return self.act(if self.rectangle { "rectangle-off" } else { "rectangle-on" }, args, count, rules),
             "rectangle-on" => self.rectangle = true,
-            "rectangle-off" => self.rectangle = false,
+            "rectangle-off" => {
+                self.rectangle = false;
+                self.x = self.x.min(self.len(self.line()));
+            }
             "toggle-position" => self.hides = !self.hides,
             "set-mark" => self.mark = Some(self.spot()),
             "jump-to-mark" => if let Some(mark) = self.mark {

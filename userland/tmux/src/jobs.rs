@@ -85,6 +85,8 @@ impl Server {
             child.stdout(Stdio::null()).stderr(Stdio::null());
         }
         bu_sys::launch::new_session(&mut child, false);
+        // The server itself waits for its signals.
+        bu_sys::launch::ordinary(&mut child, 0, None);
         let mut started = child.spawn()?;
         drop(child);
         let id = self.counted();

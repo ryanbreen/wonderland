@@ -80,6 +80,8 @@ impl Server {
         let (master, slave) = bu_sys::process::terminal_pair().map_err(failed)?;
         let (w, h) = pane.size();
         bu_sys::terminal::set_window_size(master.as_fd(), &winsize(w, h)).map_err(failed)?;
+        // One erase of the terminal's own line editor takes a whole character.
+        let _ = bu_sys::set_utf8_input(slave.as_fd(), true);
         let name = pane.shell.rsplit('/').next().unwrap_or("sh").to_owned();
         let popup = pane.window == crate::menu::NOWHERE;
         let mut child = match command {
@@ -99,6 +101,8 @@ impl Server {
         let tty = bu_sys::identity::session::terminal_name(slave.as_raw_fd());
         bu_sys::launch::give_terminal(&mut child, slave, [true; 3]).map_err(failed)?;
         bu_sys::launch::new_session(&mut child, false);
+        // The server itself waits for its signals.
+        bu_sys::launch::ordinary(&mut child, 0, None);
         bu_sys::launch::controlling_stdout(&mut child);
         let started = child.spawn().map_err(failed)?;
         drop(child);

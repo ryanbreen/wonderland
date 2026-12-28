@@ -189,7 +189,7 @@ impl Server {
         if let Some((key, event)) = client.clicks.pending.take() { self.key(id, key, Some(event)); }
     }
 
-    fn drag(&mut self, id: u32, drag: Drag, event: &Event) {
+    pub fn drag(&mut self, id: u32, drag: Drag, event: &Event) {
         match drag {
             Drag::Select(pane) => self.drag_selection(pane, event),
             Drag::Border(x, y) => {
