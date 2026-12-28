@@ -4083,6 +4083,76 @@
       "env": {
         "LOOPBACK_PEER": "1"
       }
+    },
+    {
+      "id": "site-output-quiet",
+      "argv": [
+        "-q",
+        "-O",
+        "none/x",
+        "http://127.0.0.1:29417/files/a"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-choices",
+      "argv": [
+        "-q",
+        "-O",
+        "-",
+        "http://127.0.0.1:29417/to/300"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-early-login-colon",
+      "argv": [
+        "-q",
+        "-O",
+        "-",
+        "--auth-no-challenge",
+        "--user=a:b",
+        "--password=c",
+        "http://127.0.0.1:29417/echo"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-packed-name",
+      "argv": [
+        "-q",
+        "-O",
+        "-",
+        "--compression=auto",
+        "http://127.0.0.1:29417/packed.gz"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
+    },
+    {
+      "id": "site-cookies-lost",
+      "argv": [
+        "-q",
+        "-O",
+        "-",
+        "--save-cookies=none/jar",
+        "http://127.0.0.1:29417/login"
+      ],
+      "source": "gnu",
+      "env": {
+        "LOOPBACK_PEER": "1"
+      }
     }
   ]
 }

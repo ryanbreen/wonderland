@@ -649,7 +649,7 @@ impl Connection {
         let left = self.remaining().map_err(transport)?;
         trace::info(&format!("  Trying {peer}..."));
         let time = left.into_iter().chain(timeout).min();
-        let tcp = self.origin.connect(peer, time).map_err(|e| {
+        let tcp = self.origin.connect(peer, time, |_, _| ()).map_err(|e| {
             if let Some(error) = origin::unbound(&e) {
                 return error;
             }
@@ -941,7 +941,8 @@ pub(crate) fn resolve(
     let known = known
         .filter(|known| known.covers(needs))
         .map(|known| known.addresses);
-    if known.is_some() || !addresses.is_empty() {
+    let own = !addresses.is_empty();
+    if known.is_some() || own {
         let name = String::from_utf8_lossy(name);
         trace::info(&format!("Hostname {name} was found in DNS cache"));
     }
@@ -973,7 +974,8 @@ pub(crate) fn resolve(
         };
     }
     let ordered = match family(opts) {
-        Family::Any if doh::local(name) => Family::First6,
+        // No system put those of --resolve in an order.
+        Family::Any if own || doh::local(name) => Family::First6,
         family => family,
     };
     let ordered = ordered.order(&addresses);
@@ -1038,16 +1040,20 @@ fn dial(
     let pause = opts.number("happy-eyeballs-timeout-ms").unwrap_or(200);
     let left = end.saturating_duration_since(Instant::now());
     let from = origin.clone();
-    let connect = move |address, limit| from.connect(address, limit);
+    let lost = Arc::new(Mutex::new(Vec::new()));
+    let tell = lost.clone();
+    let connect = move |address, limit| {
+        from.connect(address, limit, |error, own| {
+            use io::ErrorKind::{HostUnreachable, NetworkUnreachable};
+            let at_once = matches!(error.kind(), NetworkUnreachable | HostUnreachable);
+            held(&tell).push((address, own, at_once, super::reason(error)));
+        })
+    };
     let pause = Duration::from_millis(pause);
     let tcp = quic::against(info.rival.as_ref(), addresses, move |addresses| {
         bu_inet::race_by(connect, addresses, pause, Some(left))
     });
     let reached = tcp.as_ref().ok().map(|(_, address)| *address);
-    let refused = match &tcp {
-        Err(e) => super::reason(e),
-        Ok(_) => "Connection refused".into(),
-    };
     let late = matches!(&tcp, Err(e) if e.kind() == io::ErrorKind::TimedOut);
     // The addresses before the one that answered did not.
     for (at, address) in addresses.iter().enumerate() {
@@ -1058,14 +1064,17 @@ fn dial(
             break;
         }
         let (ip, port) = (address.ip(), address.port());
-        let at_once = tcp.as_ref().is_err_and(|e| {
-            use io::ErrorKind::{HostUnreachable, NetworkUnreachable};
-            matches!(e.kind(), NetworkUnreachable | HostUnreachable)
-        });
-        trace::info(&if at_once {
-            format!("Immediate connect fail for {ip}: Network is unreachable")
+        let lost = held(&lost);
+        let Some((_, own, at_once, why)) = lost.iter().find(|lost| lost.0 == *address) else {
+            continue;
+        };
+        origin.tell(*address, *own);
+        trace::info(&if *at_once {
+            format!("Immediate connect fail for {ip}: {why}")
         } else {
-            format!("connect to {ip} port {port} failed: {refused}")
+            let own = own.map(|own| format!(" from {} port {}", own.ip(), own.port()));
+            let own = own.unwrap_or_default();
+            format!("connect to {ip} port {port}{own} failed: {why}")
         });
     }
     let (tcp, address) = tcp.map_err(|e| {

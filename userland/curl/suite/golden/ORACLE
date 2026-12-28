@@ -1069,3 +1069,8 @@ web-ciphers-short-neither	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca
 web-ciphers-short-new	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-ciphers-short-new-level	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 web-ciphers-not-usual	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+ftp-type	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-redirect-fragment	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-header-nameless	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-time-no-digit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+ftp-type-query	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7

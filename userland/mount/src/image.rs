@@ -74,6 +74,23 @@ pub fn has_device(kind: &OsStr) -> bool {
         && !known.lines().any(nodev)
 }
 
+/// Types whose source in fstab counts only as it is written there, as Debian's mount showed for
+/// each. Any other type has a path there that can lead through a symbolic link, also one that is
+/// unknown, and also most of those after fuse. in a type such as fuse.bindfs.
+const LITERAL_SOURCE: &str = "\
+    9p afs anon_inodefs apparmorfs autofs bdev binder binfmt_misc bpf cgroup cgroup2 cifs \
+    configfs cpuset debugfs devfs devpts devtmpfs dlmfs dmabuf drm efivarfs fuse \
+    fuse.archivemount fuse.curlftpfs fuse.dumpfs fuse.encfs fuse.gvfs-fuse-daemon \
+    fuse.gvfsd-fuse fuse.lxcfs fuse.portal fuse.sshfs fuse.vmware-vmblock fusectl glusterfs \
+    hugetlbfs mqueue ncpfs none nsfs overlay pidfs pipefs proc pstore ramfs resctrl rootfs \
+    rpc_pipefs securityfs selinuxfs smackfs smb3 smbfs sockfs spufs sysfs tmpfs tracefs vboxsf \
+    virtiofs";
+
+/// Whether a symbolic link can lead from the source given to that of a line of this type.
+pub fn follows_links(kind: &OsStr) -> bool {
+    !kind.as_bytes().starts_with(b"nfs") && !LITERAL_SOURCE.split(' ').any(|name| kind == name)
+}
+
 impl<'a> Image<'a> {
     /// The image that these options ask for, or None for any other source. An
     /// option that is no number is the error.

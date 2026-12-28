@@ -4,7 +4,7 @@
 
 Retrieve files over HTTP, HTTPS, FTP, and FTPS.
 
-Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 240 of its [249 test cases](../../userland/wget/suite).
+Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 245 of its [254 test cases](../../userland/wget/suite).
 
 > [!NOTE]
 > **What's missing:** Servers with TLS 1.1 or older, unless you ask for that version by name. [Limits](#limits) has more.
@@ -196,7 +196,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Ask caches on the way for a new copy.
 
 - **`--compression=TYPE`**\
-  With auto or gzip, ask for a gzip body, and decompress it. The default is none.
+  With auto or gzip, ask for a gzip body, and decompress it. The default is none. A file whose name in the URL ends in `.gz` or `.tgz`, or whose type is that of a gzip file, stays as it is.
 
 - **`--post-data=DATA`**, **`--post-file=FILE`**\
   Send DATA, or the contents of FILE, to each HTTP URL with POST. The media type is that of a web form unless `--header` gives another. A redirect repeats the request, and a 303 turns it into a GET.
