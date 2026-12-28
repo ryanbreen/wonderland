@@ -1,4 +1,4 @@
-"""Run with the path to the candidate nano and HUP, TERM, or resize."""
+"""Run with the path to the candidate nano or rnano and HUP, TERM, or resize."""
 import os
 from pathlib import Path
 import pty
@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory() as directory:
     Path("doc").write_bytes(b"first\n")
     pid, master = pty.fork()
     if not pid:
-        os.environ["TERM"] = "xterm"
+        os.environ.update(TERM="xterm", TMPDIR=directory)
         termios.tcsetwinsize(0, (24, 80))
         os.execl(binary, "nano", "-I", "doc")
     try:
@@ -59,7 +59,11 @@ with tempfile.TemporaryDirectory() as directory:
         pid = None
         if action != "resize":
             assert os.waitstatus_to_exitcode(status) == 1
-            assert Path("doc.save").read_bytes() == b"Xfirst\n"
+            if binary.name == "rnano":
+                assert os.listdir() == ["doc"]
+            else:
+                assert Path("doc.save").read_bytes() == b"Xfirst\n"
+                assert Path("doc.save").stat().st_mode & 0o7777 == 0o600
             assert Path("doc").read_bytes() == b"first\n"
         else:
             assert status == 0

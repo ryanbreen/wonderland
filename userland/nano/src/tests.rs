@@ -86,7 +86,7 @@ fn keys(b: &mut Buffer, o: &Config, input: &[u8]) -> bool {
         ..o.clone()
     };
     let mut e = Editor::new(o, vec![std::mem::take(b)]);
-    let mut d = Decoder::default();
+    let mut d = Decoder::whole();
     d.push(input);
     let mut closed = false;
     while let Some(k) = d.take_distinct_lf(true) {
@@ -97,6 +97,62 @@ fn keys(b: &mut Buffer, o: &Config, input: &[u8]) -> bool {
     }
     *b = e.bufs.swap_remove(0);
     closed
+}
+#[test]
+fn the_marked_text_has_what_replaces_an_empty_match_at_its_start() {
+    // As in the original, from both ends: Alt+A, a replacement of ^ in lines 2 and 3, and a cut.
+    for select in [
+        "\x1b[B\x1ba\x1b[B\x1b[B",
+        "\x1b[B\x1b[B\x1b[B\x1ba\x1b[A\x1b[A",
+    ] {
+        let mut b = Buffer {
+            data: b"one\ntwo\nthree\nfour\n".to_vec(),
+            ..Default::default()
+        };
+        let input = [select, "\x1c\x1br^\r# \ra\x0b"].concat();
+        keys(&mut b, &Config::default(), input.as_bytes());
+        let text = String::from_utf8(b.data).unwrap();
+        assert_eq!(text, "one\n# four\n", "{select:?}");
+    }
+}
+#[test]
+fn only_what_moves_lets_go_of_the_text_marked_with_shift() {
+    // Cut line 2 up to its third character, after a key that goes nowhere, and one that moves.
+    let cut = |keys_between: &[u8]| {
+        let mut b = Buffer {
+            data: b"one\ntwo\nthree\n".to_vec(),
+            pos: 4,
+            ..Default::default()
+        };
+        let input = [b"\x1b[1;2C\x1b[1;2C", keys_between, b"\x0b"].concat();
+        keys(&mut b, &Config::default(), &input);
+        String::from_utf8(b.data).unwrap()
+    };
+    // Alt+D, Alt+X, Control+C, a search that is given up or finds nothing, and the line it is on.
+    for keys in [
+        &b""[..],
+        b"\x1bd",
+        b"\x1bx",
+        b"\x03\x03",
+        b"\x17\x03",
+        b"\x17zzz\r",
+        b"\x1f2\r",
+    ] {
+        assert_eq!(cut(keys), "one\no\nthree\n", "{keys:?}");
+    }
+    for keys in [&b"\x1b[D"[..], b"\x1f1\r\x1f2\r", b"\x17hree\r\x1f2\r"] {
+        assert_eq!(cut(keys), "one\nthree\n", "{keys:?}");
+    }
+}
+#[test]
+fn the_search_prompt_goes_to_the_first_and_the_last_line() {
+    let mut b = Buffer {
+        data: b"one\ntwo\nthree".to_vec(),
+        pos: 4,
+        ..Default::default()
+    };
+    keys(&mut b, &Config::default(), b"\x17\x19A\x17\x16Z");
+    assert_eq!(b.data.as_slice(), b"Aone\ntwo\nthreeZ");
 }
 #[test]
 fn review_replace() {
@@ -175,9 +231,76 @@ fn every_changed_buffer_is_recovered_when_one_cannot_be() {
         b
     };
     let bufs = ["missing/a", "work/b", "missing/c", "work/d"].map(changed);
-    assert!(recover(&bufs, &o).is_err());
+    let kept = s.0.join("kept");
+    fs::create_dir(&kept).unwrap();
+    let said = recover(&Editor::new(o, bufs.into()), &kept);
+    // One whose own directory refuses it goes to the directory for temporary files.
+    assert_eq!(fs::read(kept.join("a.save")).unwrap(), b"missing/a\n");
+    assert_eq!(fs::read(kept.join("c.save")).unwrap(), b"missing/c\n");
+    let said = String::from_utf8(said).unwrap();
+    assert_eq!(said.matches("\nBuffer written to ").count(), 4, "{said}");
     assert_eq!(fs::read(s.0.join("work/b.save")).unwrap(), b"work/b\n");
     assert_eq!(fs::read(s.0.join("work/d.save")).unwrap(), b"work/d\n");
+}
+#[test]
+fn a_rescued_text_is_private_and_a_restricted_editor_keeps_none() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let s = Scratch::new("private");
+    let copies = s.0.join("copies");
+    let rescue = |path: &str, restricted| {
+        let mut b = Buffer {
+            path: s.0.join(path),
+            ..Buffer::empty()
+        };
+        b.insert(b"new");
+        let o = Config {
+            restricted,
+            ..Config::default()
+        };
+        String::from_utf8(b.recover(&o, &copies)).unwrap()
+    };
+    let private = |path: &str| {
+        let path = s.0.join(path);
+        let mode = fs::symlink_metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o600, "{path:?}");
+        assert_eq!(fs::read(path).unwrap(), b"new\n");
+    };
+    let set = |mode| fs::set_permissions(s.0.join("work/doc"), fs::Permissions::from_mode(mode));
+    set(0o644).unwrap();
+    assert_eq!(rescue("work/doc", true) + &rescue("missing/doc", true), "");
+    assert_eq!(fs::read_dir(s.0.join("work")).unwrap().count(), 1);
+    assert_eq!(s.copies(), 0);
+    rescue("work/doc", false);
+    private("work/doc.save");
+    // A link in the way is not followed, wherever it leads.
+    symlink("doc", s.0.join("work/doc.save.1")).unwrap();
+    symlink("nothing", s.0.join("work/doc.save.2")).unwrap();
+    assert!(rescue("work/doc", false).ends_with("/work/doc.save.3\n"));
+    private("work/doc.save.3");
+    assert_eq!(fs::read(s.0.join("work/doc")).unwrap(), b"old\n");
+    assert!(!s.0.join("work/nothing").exists());
+    symlink("../work/nothing", copies.join("doc.save")).unwrap();
+    assert!(rescue("missing/doc", false).contains("Error writing"));
+    private("copies/doc.save.1");
+    assert!(!s.0.join("work/nothing").exists());
+    // The name goes to the terminal, which must not act on it, and neither on a value.
+    assert_eq!(
+        view::visible(b"\n\xff\x9b\xc3\xa9"),
+        b"^J\xff\xef\xbf\xbd\xc3\xa9"
+    );
+    let said = rescue("work/a\x1b[7m\u{9b}b", false);
+    assert!(said.ends_with("/work/a^[[7m^[b.save\n"), "{said:?}");
+}
+#[test]
+fn a_name_below_home_may_have_more_slashes() {
+    let home = files::home().unwrap();
+    for name in ["~/notes", "~//notes", "~///notes"] {
+        assert_eq!(files::real(name.as_bytes()), home.join("notes"));
+    }
+    for name in ["~", "~/", "~//"] {
+        assert_eq!(files::real(name.as_bytes()), home);
+    }
+    assert_eq!(files::real(b"//notes"), Path::new("//notes"));
 }
 /// Replace every match, from the start of each line.
 fn replace_all(text: &[u8], query: &[u8], with: &[u8], after: &[u8]) {
@@ -191,9 +314,12 @@ fn replace_all(text: &[u8], query: &[u8], with: &[u8], after: &[u8]) {
             ..Config::default()
         };
         let mut e = Editor::new(o, vec![b]);
+        // No key puts a newline into an answer, but the last pattern may have one.
+        let typed = if query == b"\n" { b"" } else { query };
+        e.query = query.to_vec();
         for k in [
             Key::Byte(28),
-            Key::Paste(query.to_vec()),
+            Key::Paste(typed.to_vec()),
             Key::Enter,
             Key::Paste(with.to_vec()),
             Key::Enter,

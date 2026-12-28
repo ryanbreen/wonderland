@@ -13,7 +13,12 @@ Ctrl+/ jumps to a line and column, both counted from one.
 Ctrl+F searches forward, Ctrl+B searches backward, and Ctrl+backslash replaces.
 At the search prompt, Alt+C matches case and Alt+R takes a regular expression.
 Ctrl+K cuts a line, Ctrl+U pastes, and Alt+U and Alt+E undo and redo.
+Text that the terminal pastes shows when all of it is there.
+If its end is lost on the way, Ctrl+C with a second of quiet before and after it ends the paste, and
+what came goes in.
 Ctrl+^ or Alt+A sets the mark, and Alt+6 copies the marked text.
+Shift with a key that moves the cursor marks the text that it passes, until text is typed
+or the cursor moves without Shift.
 .PP
 Ctrl+O writes a file under a name you can change, and Ctrl+S saves the file.
 With marked text, Ctrl+O writes only that, and asks before it replaces a file, also the one
@@ -24,6 +29,7 @@ command the marked text, or all of the text.
 Ctrl+J justifies a paragraph.
 Ctrl+X closes a buffer and asks about unsaved changes.
 Ctrl+C cancels a prompt, and shows the position of the cursor elsewhere.
+At a prompt for a file, a name may start with ~/ or ~USER/, and Tab completes it.
 Ctrl+G shows the keys of the place where it is pressed.
 .PP
 A file named \- is read from standard input. That text counts as unsaved, so leaving
@@ -68,7 +74,7 @@ Read and write only below this directory, and start in it.
 Restrict the editor as rnano(1) does.
 .TP
 .B \-t, \-\-saveonexit
-Save changes on exit without a question.
+Save changes on exit without a question, except for text without a name.
 .TP
 .B \-u, \-\-unix
 Save files in Unix format, also those read from DOS or Mac format.
@@ -220,6 +226,8 @@ Print the version.
 .SH SETTINGS
 nano reads /etc/nanorc, and then the first of ~/.nanorc, $XDG_CONFIG_HOME/nano/nanorc,
 and ~/.config/nano/nanorc that exists.
+For root, ~ is the home of the account and not $HOME, so that nano under sudo leaves the
+files of the calling user alone.
 A line of the form set NAME or unset NAME changes the option with that long name, and one
 that takes a value has it after the name, in double quotes when it holds blanks.
 Settings without an option are casesensitive, regexp, brackets, matchbrackets, punct, and
@@ -236,6 +244,11 @@ The lock file of \-G for the file NAME.
 .TP
 .B NAME.save
 The text of a changed buffer when a signal or the loss of the terminal ends nano.
+Later ones are NAME.save.1, NAME.save.2, and so on, and text without a name goes to
+nano.PID.save.
+When the directory refuses the file, it goes to TMPDIR, or /tmp.
+Only the account that runs nano can read it, where GNU nano gives it the mode of NAME.
+With \-R nothing is kept, as in rnano(1).
 .SH SAVING
 nano saves a file by writing the new text to a temporary file beside it,
 syncing that file, and renaming it over the original, which keeps the
@@ -259,6 +272,8 @@ a mistake.
 The colors of the bars, such as titlecolor, are checked and not used.
 There is no built-in spelling checker, so Ctrl+T Ctrl+S needs \-s or the speller setting.
 Linters are not run.
+The wheel of the mouse does nothing, where GNU nano scrolls, and a click counts when the button goes
+down, where GNU nano waits until it comes up.
 Syntaxes are chosen by name and by first line, not by libmagic, so \-! and \-\-magic are not
 options, as in the Debian build of nano 8.4 that the tests compare with.
 \-1 (\-\-solosidescroll) came after nano 8.4, and is not an option either.

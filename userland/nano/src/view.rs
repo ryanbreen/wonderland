@@ -155,6 +155,16 @@ pub(super) fn glyph(unit: &[u8]) -> (Vec<u8>, usize) {
         },
     }
 }
+/// A text for the terminal, with its control characters in the form that the screen gives them.
+/// Other bytes that are no character stay, as in the reference's messages.
+pub(super) fn visible(text: &[u8]) -> Vec<u8> {
+    text.unit_indices()
+        .flat_map(|(i, u)| match &text[i..i + u.width()] {
+            [c @ 0xa0..=0xff] => vec![*c],
+            unit => glyph(unit).0,
+        })
+        .collect()
+}
 pub(super) fn width(text: &[u8]) -> usize {
     text.unit_indices()
         .map(|(i, u)| glyph(&text[i..i + u.width()]).1)

@@ -12,34 +12,33 @@ pub enum Event {
     Other,
 }
 
-/// The bytes of a report behind `ESC [`.
-#[derive(Default)]
-pub struct Report(Vec<u8>);
-impl Report {
-    /// Take a byte in, and tell what happened when the report is whole. The
-    /// error is for bytes that are no report.
-    pub fn push(&mut self, byte: u8) -> Result<Option<Event>, ()> {
-        self.0.push(byte);
-        match self.0.as_slice() {
-            [b'M'] | [b'M', _] | [b'M', _, _] | [b'<'] => Ok(None),
-            [b'M', button, _, row] => {
-                let button = button.wrapping_sub(32);
-                let row = usize::from(row.wrapping_sub(33));
-                Ok(Some(event(button.into(), row, button & 3 != 3)))
-            }
-            [b'<', .., b'0'..=b'9' | b';'] if self.0.len() < 24 => Ok(None),
-            [b'<', fields @ .., end @ (b'M' | b'm')] => {
-                let text = std::str::from_utf8(fields).map_err(|_| ())?;
-                let mut numbers = text.split(';').map(str::parse::<usize>);
-                let (Some(Ok(button)), Some(Ok(_)), Some(Ok(row))) =
-                    (numbers.next(), numbers.next(), numbers.next())
-                else {
-                    return Err(());
-                };
-                Ok(Some(event(button, row.saturating_sub(1), *end == b'M')))
-            }
-            _ => Err(()),
+impl Event {
+    /// The wheel scrolls also without --mouse, where a program that ran before left the
+    /// reports on.
+    pub fn is_wheel(&self) -> bool {
+        matches!(self, Event::Up | Event::Down)
+    }
+}
+
+/// What a whole sequence of the terminal says, if it is a report.
+pub fn report(bytes: &[u8]) -> Option<Event> {
+    match bytes.strip_prefix(b"\x1b[")? {
+        [b'M', button, _, row] => {
+            let button = button.wrapping_sub(32);
+            let row = usize::from(row.wrapping_sub(33));
+            Some(event(button.into(), row, button & 3 != 3))
         }
+        [b'<', fields @ .., end @ (b'M' | b'm')] => {
+            let text = std::str::from_utf8(fields).ok()?;
+            let mut numbers = text.split(';').map(str::parse::<usize>);
+            let (Some(Ok(button)), Some(Ok(_)), Some(Ok(row))) =
+                (numbers.next(), numbers.next(), numbers.next())
+            else {
+                return None;
+            };
+            Some(event(button, row.saturating_sub(1), *end == b'M'))
+        }
+        _ => None,
     }
 }
 
@@ -58,23 +57,14 @@ fn event(button: usize, row: usize, down: bool) -> Event {
 mod tests {
     use super::*;
 
-    fn read(bytes: &[u8]) -> Result<Option<Event>, ()> {
-        let mut report = Report::default();
-        let (last, first) = bytes.split_last().unwrap();
-        for &b in first {
-            assert_eq!(report.push(b), Ok(None));
-        }
-        report.push(*last)
-    }
-
     #[test]
     fn both_forms() {
-        assert_eq!(read(b"<65;3;4M"), Ok(Some(Event::Down)));
-        assert_eq!(read(b"<0;3;4M"), Ok(Some(Event::Press(0, 3))));
-        assert_eq!(read(b"<2;3;4m"), Ok(Some(Event::Release(2, 3))));
-        assert_eq!(read(b"M\x60!!"), Ok(Some(Event::Up)));
-        assert_eq!(read(b"M !$"), Ok(Some(Event::Press(0, 3))));
-        assert_eq!(read(b"A"), Err(()));
-        assert_eq!(read(b"<1;M"), Err(()));
+        assert_eq!(report(b"\x1b[<65;3;4M"), Some(Event::Down));
+        assert_eq!(report(b"\x1b[<0;3;4M"), Some(Event::Press(0, 3)));
+        assert_eq!(report(b"\x1b[<2;3;4m"), Some(Event::Release(2, 3)));
+        assert_eq!(report(b"\x1b[M\x60!!"), Some(Event::Up));
+        assert_eq!(report(b"\x1b[M !$"), Some(Event::Press(0, 3)));
+        assert_eq!(report(b"\x1b[I"), None);
+        assert_eq!(report(b"\x1b[<1;M"), None);
     }
 }

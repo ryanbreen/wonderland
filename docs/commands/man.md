@@ -187,7 +187,7 @@ Pages may use the macros of man(7) or mdoc(7), and tables of tbl(1). They may be
   The sections to search without `-s`, separated by colons.
 
 - **`MANWIDTH`**\
-  The width of the text in columns. The default is the terminal's, or 80.
+  The width of the text in columns, and without it COLUMNS. The default is that of the terminal, also when the text goes to a pipe or a file, or 80 without a terminal.
 
 - **`MAN_KEEP_FORMATTING`**\
   When it is not empty, keep the fonts in output that is not to a terminal.

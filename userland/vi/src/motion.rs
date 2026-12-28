@@ -2,7 +2,7 @@
 //! motion.txt). Where the two differ, Vim's are followed; tests/keys.py records them.
 //! Rows use ex addresses. Columns are byte offsets at scalar or malformed-byte boundaries.
 use crate::display::PLAIN;
-use crate::edit::{Result, Visual, NOT_HERE};
+use crate::edit::{Result, Visual, LAST, NOT_HERE};
 use crate::pairs::partner;
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::{classes::class, Pattern};
@@ -243,7 +243,7 @@ impl Visual {
             && (after == self.line(p.row).len() || self.kind(Pos::new(p.row, after), big) != kind)
     }
     /// The next place in a direction where a word starts or ends.
-    fn seek_word(&self, mut p: Pos, big: bool, back: bool, ends: bool) -> Option<Pos> {
+    pub(crate) fn seek_word(&self, mut p: Pos, big: bool, back: bool, ends: bool) -> Option<Pos> {
         loop {
             p = self.step(p, back)?;
             let found = if ends {
@@ -752,6 +752,19 @@ impl Visual {
                 } else if keys.1 != b'_' || op != Some(b'y') {
                     p.col = first(self.line(p.row));
                 }
+            }
+            (LAST, b'G') => {
+                p.row = if count == 0 {
+                    self.end()
+                } else {
+                    n.min(self.end())
+                };
+                let line = self.line(p.row);
+                p.col = match self.anchor {
+                    Some(_) => line.len(),
+                    None => prev(line, line.len()),
+                };
+                shape = Inclusive;
             }
             (0, b'w' | b'W' | b'e' | b'E' | b'b' | b'B') | (b'g', b'e' | b'E') => {
                 (p, shape) = self.words(keys, n, op)?;

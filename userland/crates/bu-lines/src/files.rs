@@ -107,8 +107,12 @@ pub(crate) const IGNORED: &str = "No file that wildignore leaves";
 /// Whether the user can write a file. Nothing is written to find out.
 fn can_write(name: &[u8]) -> bool {
     let path = Path::new(OsStr::from_bytes(name));
-    if !fs::metadata(path).is_ok_and(|m| m.is_file()) {
+    let Some(meta) = fs::metadata(path).ok().filter(fs::Metadata::is_file) else {
         return true;
+    };
+    // Measured: a mode that lets nobody write counts for root too.
+    if meta.mode() & 0o222 == 0 {
+        return false;
     }
     let refused = [
         io::ErrorKind::PermissionDenied,
@@ -533,6 +537,14 @@ impl Editor {
         self.buffer.focus(lo);
         Ok(())
     }
+    /// Say before a shell command that the files do not have all of the text.
+    pub(crate) fn warn_unsaved(&self, out: &mut dyn Write) -> Result<()> {
+        let warn = self.options.ex && !self.options.script && self.flag("warn");
+        if warn && self.any_modified() && !self.writes_first() {
+            writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
+        }
+        Ok(())
+    }
     pub(crate) fn escape(
         &mut self,
         range: Option<(usize, usize)>,
@@ -550,10 +562,7 @@ impl Editor {
             self.quiet = true;
             return Ok(());
         }
-        let warn = self.options.ex && !self.options.script && self.flag("warn");
-        if warn && self.any_modified() && !self.writes_first() {
-            writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
-        }
+        self.warn_unsaved(out)?;
         let mut command = self.shell(cmd, out)?;
         let mut run = |input| command.stdin(input).status();
         let status = match self.options.ex {
@@ -1197,7 +1206,14 @@ impl Editor {
                             let kept = self.back_up(path);
                             kept.or_else(|why| if force { Ok(()) } else { Err(why) })?;
                         }
-                        file::replace(path, |f| f.write_all(&bytes))
+                        let written = file::replace(path, |f| f.write_all(&bytes));
+                        let closed = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
+                        match written {
+                            Err(e) if force && self.options.ex && closed(&e) => {
+                                file::overrule(path, &bytes)
+                            }
+                            written => written,
+                        }
                     };
                     result.map_err(|e| {
                         if self.options.ex && e.kind() == io::ErrorKind::StorageFull {

@@ -241,7 +241,12 @@ fn a_page_cannot_take_all_of_the_memory() {
     }
     let out = tree.man(&["wide"]);
     assert_eq!(out.status.code(), Some(0));
-    assert!(out.stdout.len() < 40_000, "{}", out.stdout.len());
+    // The two lines across have at most 32,767 characters, and the line down as many rows.
+    let text = String::from_utf8(out.stdout).unwrap();
+    let across = text.lines().map(|l| l.chars().count()).max();
+    assert!(across <= Some(32_767), "{across:?}");
+    let down = text.lines().count();
+    assert!(down < 32_800, "{down}");
 }
 
 #[test]

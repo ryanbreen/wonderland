@@ -116,6 +116,54 @@ pub(crate) fn replace(
     in_place(&target, original, |f| io::copy(&mut stage, f).map(|_| ()))
 }
 
+/// Write a file whose mode forbids it, for :w!. One of this account is opened for writing for
+/// that time. One of another account makes room for a new file, if the folder lets it, and if
+/// no other name leads to it: Vim's reference manual, write-readonly.
+pub(crate) fn overrule(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let refused = || io::Error::from(io::ErrorKind::PermissionDenied);
+    let old = fs::metadata(path)?;
+    if !old.is_file() {
+        return Err(refused());
+    }
+    let mode = old.mode() & 0o7777;
+    if old.uid() == bu_sys::user_ids().1 {
+        if mode & 0o200 != 0 {
+            // Something other than the mode forbids it.
+            return Err(refused());
+        }
+        let set = |mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
+        set(mode & 0o777 | 0o200)?;
+        let written = replace(path, |f| f.write_all(bytes));
+        // chmod(2): set-ID bits come back only where the text is still the old one.
+        let kept = set(if written.is_ok() { mode & 0o777 } else { mode });
+        return written.and(kept);
+    }
+    if !fs::symlink_metadata(path)?.is_file() || old.nlink() != 1 {
+        return Err(refused());
+    }
+    let tmp = path.with_file_name(format!(".bu-lines-{}", std::process::id()));
+    let mut stage = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    let guard = Stage(tmp);
+    stage.write_all(bytes)?;
+    let shared =
+        stage.metadata()?.gid() == old.gid() || fchown(&stage, None, Some(old.gid())).is_ok();
+    // Another group gets no more than everybody has.
+    let mode = match shared {
+        true => mode & 0o777,
+        false => mode & 0o707 | (mode & 0o007) << 3,
+    };
+    stage.set_permissions(fs::Permissions::from_mode(mode))?;
+    stage.sync_all()?;
+    if !same(&fs::symlink_metadata(path)?, &old) {
+        return Err(io::Error::other("File changed"));
+    }
+    fs::rename(&guard.0, path)
+}
+
 fn in_place(
     target: &Path,
     mut original: File,

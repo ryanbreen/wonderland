@@ -1669,7 +1669,12 @@ impl Editor {
             b'I' if ex => {
                 self.go_to_folder(Reach::All, s, force)?;
             }
-            b'P' if ex => self.preserve()?,
+            b'P' if ex => {
+                self.preserve()?;
+                if self.ask {
+                    writeln!(out, "File preserved").map_err(|_| WRITE)?;
+                }
+            }
             b'T' if ex => self.recover(&self.filename(trimmed(s))?, force)?,
             b'J' if ex => {
                 let version = format!("Wonderland ex {}", self.options.version);
@@ -1680,16 +1685,23 @@ impl Editor {
             }
             b'H' if ex => {
                 self.unrestricted()?;
+                self.warn_unsaved(out)?;
                 self.expect_changes();
                 out.flush().map_err(|_| WRITE)?;
                 std::process::Command::new(OsStr::from_bytes(self.value("shell")))
                     .status()
                     .map_err(|_| "Cannot execute shell")?;
+                // The screen comes back at once.
+                (self.hushed, self.redrawn) = (true, true);
             }
             b'K' if ex => {
                 self.unrestricted()?;
                 if self.flag("autowrite") && self.buffer.modified() && !force {
                     self.file_command(b'w', None, b"", false, out)?;
+                }
+                if self.ask {
+                    (self.stopping, self.redrawn) = (true, true);
+                    return Ok(());
                 }
                 self.expect_changes();
                 out.flush().map_err(|_| WRITE)?;
