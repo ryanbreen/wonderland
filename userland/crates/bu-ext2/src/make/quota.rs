@@ -6,7 +6,10 @@
 //! the records.
 use super::grow::Grown;
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
 pub(crate) const PIECE: usize = 1024;
 /// Bytes of a record, and the records of a piece after its head.
@@ -51,52 +54,93 @@ pub(crate) struct Found {
     /// Something is not as it should be, and limits can be missing.
     pub damaged: bool,
 }
-/// Read a file with this mark, whose pieces `piece` gives as far as there are any. What is
-/// damaged is left out, and costs nothing else.
-pub(crate) fn read_file<'a>(piece: impl Fn(usize) -> Option<&'a [u8]>, mark: u32) -> Found {
+impl Found {
+    /// How many numbers have a limit.
+    pub fn limited(&self) -> usize {
+        self.limits.records.values().filter(|record| limited(record)).count()
+    }
+}
+/// Whether a record has more than its number and what is counted.
+fn limited(record: &[u8]) -> bool {
+    let counted = |at| matches!(at, 0..4 | 24..32 | 48..56);
+    (0..RECORD).any(|at| !counted(at) && record[at] != 0)
+}
+/// Whether a piece of a file with `end` pieces that no way leads to reads as one with
+/// records, and not as one of the tree.
+fn is_leaf(piece: &[u8], records: &[(usize, &[u8], bool)], end: usize) -> bool {
+    let numbers: BTreeSet<_> = records.iter().map(|record| record.0).collect();
+    let shaped = (1..=RECORDS).contains(&records.len())
+        && word(piece, 8) == records.len()
+        && piece[10..16].iter().all(|&b| b == 0)
+        && numbers.len() == records.len()
+        && records.iter().all(|(_, record, _)| long(record, 4) == 0);
+    // In a tree, all are numbers of pieces. Small values in records look like that too, but
+    // the upper half of each is empty.
+    let words = || piece.chunks_exact(4).map(|entry| long(entry, 0));
+    let tree = words().all(|entry| entry == 0 || (2..end).contains(&entry));
+    let upper = words().skip(5).step_by(2).any(|entry| entry != 0);
+    shaped && !(tree && upper)
+}
+/// Read a file with this mark, which has these pieces, in order. Each is read when it is
+/// needed, so that no more of a file is held than its records. The file is sound when the
+/// tree leads to each record once, and nothing is beside it. Else the records of all pieces
+/// that read as such are there, whatever leads to them.
+pub(crate) fn read_file(
+    places: &[Range<usize>],
+    mut piece: impl FnMut(usize) -> Option<Vec<u8>>,
+    mark: u32,
+) -> Found {
     let mut found = Found::default();
-    let head = piece(0).unwrap_or(&[0; PIECE]);
-    if long(head, 0) == mark as usize && long(head, 4) == 1 {
-        found.limits.words = [8, 12, 16].map(|at| long(head, at));
+    let end = places.last().map_or(0, |run| run.end);
+    let own: usize = places.iter().map(|run| run.len()).sum();
+    // One with a hole is damaged too.
+    found.damaged = own != end;
+    let head = piece(0).unwrap_or_else(|| vec![0; PIECE]);
+    // The header says how many pieces are in use.
+    let mut count = end;
+    if long(&head, 0) == mark as usize && long(&head, 4) == 1 {
+        found.limits.words = [8, 12, 16].map(|at| long(&head, at));
+        count = count.min(long(&head, 20));
+        found.damaged |= count != long(&head, 20);
     } else {
         found.damaged = true;
-        if FILES.iter().any(|&(_, known, _)| long(head, 0) == known as usize) {
+        if FILES.iter().any(|&(_, known, _)| long(&head, 0) == known as usize) {
             // It is a file of another kind, or of a version with other records.
             return found;
         }
     }
-    let mut level = vec![1];
-    // To how many numbers the tree leads.
-    let mut named = 0;
-    for last in [false, false, false, true] {
-        let mut below = Vec::new();
-        let mut seen = BTreeSet::new();
-        for n in level {
-            let Some(list) = piece(n) else {
-                found.damaged = true;
+    let mut tree = BTreeSet::new();
+    // Where the tree leads for each number, and how often it leads to a piece.
+    let mut ways = BTreeMap::new();
+    let mut leaves = BTreeMap::new();
+    let mut open = vec![(1, 0, 4)];
+    while let Some((n, above, levels)) = open.pop() {
+        let list = Some(n).filter(|&n| tree.insert(n)).and_then(&mut piece);
+        let Some(list) = list else {
+            found.damaged = true;
+            continue;
+        };
+        for (i, entry) in list.chunks_exact(4).enumerate() {
+            let (entry, number) = (long(entry, 0), above << 8 | i);
+            if entry == 0 {
                 continue;
-            };
-            for entry in list.chunks_exact(4).map(|entry| long(entry, 0)) {
-                if entry == 0 {
-                    continue;
-                }
-                named += usize::from(last);
-                if seen.insert(entry) {
-                    below.push(entry);
-                } else if !last {
-                    // Only a piece with records has more than one way to it.
-                    found.damaged = true;
-                }
+            }
+            found.damaged |= !(2..count).contains(&entry);
+            if !(2..end).contains(&entry) {
+                continue;
+            }
+            if levels > 1 {
+                open.push((entry, number, levels - 1));
+            } else {
+                ways.insert(number, entry);
+                *leaves.entry(entry).or_insert(0) += 1;
             }
         }
-        level = below;
     }
-    let place = |number: usize| {
-        let mut shifts = [24, 16, 8, 0].into_iter();
-        shifts.try_fold(1, |at, shift| Some(long(piece(at)?, (number >> shift & 255) * 4)))
-    };
-    let mut right = 0;
-    for n in level {
+    // How many records the tree leads to, and how many pieces a new file needs for those that
+    // are kept, besides the last ones.
+    let (mut right, mut need) = (0, 2);
+    for n in places.iter().cloned().flatten().filter(|&n| n > 1) {
         let Some(piece) = piece(n) else {
             found.damaged = true;
             continue;
@@ -105,26 +149,45 @@ pub(crate) fn read_file<'a>(piece: impl Fn(usize) -> Option<&'a [u8]>, mark: u32
         let records = records.filter(|record| record.iter().any(|&b| b != 0));
         let records: Vec<_> = records
             .map(|record| (long(record, 0), record))
-            .map(|(number, record)| (number, record, place(number) == Some(n)))
+            .map(|(number, record)| (number, record, ways.get(&number) == Some(&n)))
             .collect();
         let known = records.iter().filter(|record| record.2).count();
         right += known;
-        found.damaged |= known != records.len();
-        if known == 0 {
-            // It holds something else.
+        // One that is free has nothing but its place in a list.
+        let sound = match (leaves.get(&n), tree.contains(&n)) {
+            (Some(&led), false) => [records.len(), led, word(&piece, 8)] == [known; 3],
+            (None, true) => true,
+            (None, false) => piece[8..].iter().all(|&b| b == 0),
+            _ => false,
+        };
+        found.damaged |= !sound;
+        if known == 0 && !is_leaf(&piece, &records, end) {
             continue;
         }
+        let kept = &mut found.limits.records;
         for (number, record, known) in records {
-            let new = !found.limits.records.contains_key(&number);
-            if new {
-                found.order.push(number);
+            if kept.contains_key(&number) {
+                found.damaged = true;
+                if known {
+                    kept.insert(number, record.to_vec());
+                }
+                continue;
             }
-            if new || known {
-                found.limits.records.insert(number, record.to_vec());
+            // Records of numbers far apart need many more pieces than they have here. A new
+            // file gets no larger for them than this one is, or than 4 MiB.
+            let near = |shift: usize| number >> shift << shift..=number | (1 << shift) - 1;
+            let alone = |&shift: &usize| kept.range(near(shift)).next().is_none();
+            let more = [8, 16, 24].iter().filter(|shift| alone(shift)).count();
+            if need + more + (kept.len() + 1).div_ceil(RECORDS) > own.max(4096) {
+                found.damaged = true;
+                continue;
             }
+            need += more;
+            found.order.push(number);
+            kept.insert(number, record.to_vec());
         }
     }
-    found.damaged |= right != named;
+    found.damaged |= right != ways.len();
     found
 }
 
@@ -133,10 +196,6 @@ pub(crate) fn pieces(mark: u32, usage: &Usage, limits: &Limits) -> Vec<Vec<u8>> 
     let mut all = vec![vec![0; PIECE]; 2];
     let mut open = 0;
     // Who has nothing now can still have a limit.
-    let limited = |record: &&Vec<u8>| {
-        let bare = (0..RECORD).filter(|at| !matches!(at, 0..4 | 24..32 | 48..56));
-        bare.into_iter().any(|at| record[at] != 0)
-    };
     let mut usage = usage.clone();
     for (&number, _) in limits.records.iter().filter(|(_, record)| limited(record)) {
         usage.entry(number).or_insert((0, 0));
@@ -262,7 +321,7 @@ impl Plan<'_> {
 
 #[cfg(test)]
 fn read(all: &[Vec<u8>]) -> Found {
-    read_file(|n| all.get(n).map(|piece| &piece[..]), 1)
+    read_file(&[0..all.len()], |n| all.get(n).cloned(), 1)
 }
 #[test]
 fn every_owner_is_found_by_its_number() {
@@ -293,49 +352,110 @@ fn every_owner_is_found_by_its_number() {
     }
 }
 
-#[test]
-fn one_bad_place_costs_no_other_limits() {
-    // Three pieces with records, of which the first two hang on one piece of the tree.
-    let usage: Usage = (0..40).map(|i| (1000 + i * 10, (1, 0))).collect();
+/// A file with these numbers, each of which has a limit.
+#[cfg(test)]
+fn with_limits(numbers: impl Iterator<Item = usize>) -> Vec<Vec<u8>> {
     let mut limits = Limits::default();
-    for &number in usage.keys() {
+    for number in numbers {
         let mut record = vec![0; RECORD];
         put32(&mut record, 0, number);
         record[40] = 9;
         limits.records.insert(number, record);
     }
     limits.words[0] = 77;
-    let all = pieces(1, &usage, &limits);
-    let kept = |all: &[Vec<u8>]| {
+    let usage = limits.records.keys().map(|&number| (number, (1, 4096)));
+    pieces(1, &usage.collect(), &limits)
+}
+
+/// Whatever is wrong in the tree or beside it, the file is not taken for a sound one, and
+/// every piece with records gives them, also when no way leads to it.
+#[test]
+fn a_bad_tree_costs_no_limits() {
+    // Three pieces with records in one part of the tree, and one of a number far away.
+    let numbers = || (0..42).map(|i| 1000 + i * 10).chain([70_000_000]);
+    let all = with_limits(numbers());
+    let whole = read(&all);
+    assert!(!whole.damaged && whole.limited() == 43 && whole.order.iter().copied().eq(numbers()));
+    let kept = |all: &[Vec<u8>], what: &str| {
         let found = read(all);
-        let good = |record: &Vec<u8>| record[40] == 9;
-        assert!(found.damaged && found.limits.records.values().all(good));
-        assert!(found.limits.records.keys().all(|number| usage.contains_key(number)));
-        (found.limits.records.len(), found.limits.words[0])
+        assert!(found.damaged, "{what}");
+        assert!(found.limits.records.iter().all(|(n, r)| r[40] == 9 && numbers().any(|m| m == *n)));
+        (found.limited(), found.limits.words[0])
     };
-    let lowest = (2..all.len()).find(|&n| word(&all[n], 8) != 0).unwrap() - 1;
-    let first = 1000 % 256 * 4;
-    // Whoever has a record beside others keeps it when only the way to it is lost.
-    for wrong in [0, 1, 5_000_000, usize::MAX >> 32] {
+    let is_tree = |n: usize| all[n][16..].chunks(RECORD).all(|r| r.get(49) != Some(&16));
+    let tree: Vec<_> = (1..all.len()).filter(|&n| is_tree(n)).collect();
+    // The root, two levels of two pieces, and four pieces that lead to the records.
+    assert_eq!((tree.len(), all.len()), (9, 14));
+    for &n in &tree {
+        for at in (0..PIECE).step_by(4).filter(|&at| long(&all[n], at) != 0) {
+            // Nothing, the header, the root, each piece, one past the end, and nonsense.
+            for wrong in (0..all.len() + 1).chain([5_000_000, usize::MAX >> 32]) {
+                if wrong == long(&all[n], at) {
+                    continue;
+                }
+                let mut bad = all.clone();
+                put32(&mut bad[n], at, wrong);
+                assert_eq!(kept(&bad, &format!("{n} {at} {wrong}")), (43, 77));
+            }
+        }
+        // An entry too many, and the piece without anything or with nonsense.
         let mut bad = all.clone();
-        put32(&mut bad[lowest], first, wrong);
-        assert_eq!(kept(&bad), (40, 77), "{wrong}");
+        let free = (0..PIECE).step_by(4).find(|&at| long(&all[n], at) == 0);
+        put32(&mut bad[n], free.unwrap(), all.len() - 1);
+        assert_eq!(kept(&bad, "one more"), (43, 77));
+        for byte in [0, 0xa5] {
+            bad[n].fill(byte);
+            assert_eq!(kept(&bad, "all of a piece"), (43, 77));
+        }
     }
-    // A piece with records of nobody.
+    // A piece with records of nobody, or with another count of them.
+    let leaf = (2..all.len()).find(|n| !tree.contains(n)).unwrap();
     let mut bad = all.clone();
-    bad[lowest + 1] = vec![0xa5; PIECE];
-    assert_eq!(kept(&bad), (40 - RECORDS, 77));
-    // The header alone, and one of another kind.
+    bad[leaf].fill(0xa5);
+    assert_eq!(kept(&bad, "a leaf"), (43 - RECORDS, 77));
+    bad = all.clone();
+    bad[leaf][8] -= 1;
+    assert_eq!(kept(&bad, "a count"), (43, 77));
+    // One that is there twice, or behind the end.
+    bad = all.clone();
+    bad.push(all[leaf].clone());
+    assert_eq!(kept(&bad, "a copy"), (43, 77));
+    // The header alone, or its count, and one of another kind.
+    for count in [0, 5, all.len() + 1, usize::MAX >> 32] {
+        bad = all.clone();
+        put32(&mut bad[0], 20, count);
+        assert_eq!(kept(&bad, "the count of the header"), (43, 77));
+    }
     bad = all.clone();
     bad[0].fill(0);
-    assert_eq!(kept(&bad), (40, 7 * 86400));
+    assert_eq!(kept(&bad, "the header"), (43, 7 * 86400));
     put32(&mut bad[0], 0, FILES[1].1 as usize);
-    assert_eq!(kept(&bad).0, 0);
-    // Two ways to one piece of the tree, which hide that another one is lost.
-    let third = long(&all[1], 0);
-    let second = long(&all[third], 0);
-    bad = all.clone();
-    let (a, b) = (long(&all[second], 3 * 4), 4 * 4);
-    put32(&mut bad[second], b, a);
-    assert!(kept(&bad).0 < 40);
+    assert_eq!(kept(&bad, "another kind").0, 0);
+    // A hole.
+    let holed = [0..leaf, leaf + 1..all.len()];
+    let found = read_file(&holed, |n| Some(all[n].clone()), 1);
+    assert!(found.damaged && found.limited() == 43 - RECORDS);
+}
+
+/// Pieces of records that no tree leads to can name numbers so far apart that a new file
+/// for them would need forty times the room.
+#[test]
+fn a_made_up_file_gets_no_larger() {
+    let count = 3000;
+    let piece = |n: usize| {
+        let mut piece = vec![0; PIECE];
+        if n > 1 {
+            put(&mut piece, 8, RECORDS);
+            for i in 0..RECORDS {
+                let number = (n * RECORDS + i) * 65_537 % (1 << 32);
+                put32(&mut piece, 16 + i * RECORD, number);
+                piece[16 + i * RECORD + 40] = 9;
+            }
+        }
+        Some(piece)
+    };
+    let found = read_file(&[0..count], piece, 1);
+    assert!(found.damaged);
+    let made = pieces(1, &Usage::new(), &found.limits).len();
+    assert!((4000..=4096).contains(&made), "{made}");
 }

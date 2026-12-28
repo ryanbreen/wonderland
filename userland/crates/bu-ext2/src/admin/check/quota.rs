@@ -103,7 +103,8 @@ impl Volume<'_> {
         }
         Ok(usage)
     }
-    /// Compare the files with what was counted. They keep the limits.
+    /// Compare the files with what was counted. They keep the limits. Without questions, only
+    /// a file that is whole and has other counts is written.
     pub fn quotas(&mut self) -> Result<()> {
         if (0..3).all(|kind| self.quota_file(kind).is_none()) {
             return Ok(());
@@ -114,19 +115,25 @@ impl Volume<'_> {
                 continue;
             };
             let (found, unread) = self.read_quota(n, FILES[kind].1)?;
-            let mut wrong = found.damaged || unread;
-            if unread {
+            let preen = self.mode == Mode::Preen;
+            let name = NAMES[kind];
+            let state = match (unread, found.damaged) {
+                (true, _) => Some("cannot be read in full"),
+                (_, true) => Some("is damaged"),
+                _ => None,
+            };
+            let mut stays = state.map(|state| format!("The {name} quota file {state}"));
+            if let Some(what) = stays.as_ref().filter(|_| !preen) {
+                let ids = match found.limited() {
+                    1 => "1 ID".into(),
+                    many => format!("{many} IDs"),
+                };
                 self.say(&format!(
-                    "The {} quota file cannot be read in full.  The limits in the rest of it are lost when it is made again.",
-                    NAMES[kind]
-                ))?;
-            } else if found.damaged {
-                self.say(&format!(
-                    "The {} quota file is damaged, and some limits in it can be lost.",
-                    NAMES[kind]
+                    "{what}.  Limits were found for {ids}, and others may be lost."
                 ))?;
             }
-            let limits = found.limits;
+            let mut wrong = stays.is_some();
+            let limits = &found.limits;
             for owner in &found.order {
                 let said = counted(&limits.records[owner]);
                 let found = usage.get(owner).copied().unwrap_or_default();
@@ -143,21 +150,20 @@ impl Volume<'_> {
             for owner in usage.keys().filter(|&n| some && !limits.records.contains_key(n)) {
                 wrong = true;
                 self.warn(&format!("[QUOTA WARNING] Missing quota entry ID {owner}"))?;
+                stays.get_or_insert_with(|| format!("The {name} quota file lacks an ID"));
             }
             if !wrong {
                 continue;
             }
-            let problem = if self.mode == Mode::Preen {
-                Problem::new(UPDATE[kind]).after("").verb("", "")
-            } else {
-                Problem::new("").after("").verb(UPDATE[kind], "")
+            let problem = match stays.filter(|_| preen) {
+                Some(what) => Problem::new(format!("{what}, and stays as it is.")).after("").stop(),
+                None if preen => Problem::new(UPDATE[kind]).after("").verb("", ""),
+                None => Problem::new("").after("").verb(UPDATE[kind], ""),
             };
-            // The device may give the rest another time.
-            let problem = if unread { problem.stop() } else { problem };
             if self.ask(problem)?
-                && !self.write_quota(kind, n, &pieces(FILES[kind].1, usage, &limits))?
+                && !self.write_quota(kind, n, &pieces(FILES[kind].1, usage, limits))?
             {
-                self.say(&format!("There is no room for the {} quota file.", NAMES[kind]))?;
+                self.say(&format!("There is no room for the {name} quota file."))?;
                 self.tally.errors = true;
             }
         }
@@ -176,25 +182,41 @@ impl Volume<'_> {
                 e.raw_os_error().is_some() || e.kind() == io::ErrorKind::UnexpectedEof
             });
         }
-        let mut blocks = BTreeMap::new();
-        for run in runs {
-            let Use::Data(first) = run.place else {
-                continue;
-            };
-            for i in 0..run.count {
-                match self.block(run.block + i) {
-                    Ok(block) => drop(blocks.insert(first + i, block)),
-                    Err(_) => unread = true,
+        // Where each run begins in the file, on the volume, and how long it is. They are in
+        // the order of the file.
+        let runs: Vec<_> = runs
+            .iter()
+            .filter_map(|run| match run.place {
+                Use::Data(first) => Some((first, run.block, run.count)),
+                _ => None,
+            })
+            .collect();
+        let per = size / PIECE;
+        let places: Vec<_> = runs
+            .iter()
+            .map(|&(first, _, count)| first * per..(first + count) * per)
+            .collect();
+        // Pieces that follow each other are often in one block.
+        let mut last: Option<(usize, Vec<u8>)> = None;
+        let piece = |n: usize| {
+            let run = runs.partition_point(|run| run.0 <= n / per).checked_sub(1)?;
+            let (first, block, count) = runs[run];
+            let at = Some(n / per - first).filter(|&at| at < count)? + block;
+            if last.as_ref().is_none_or(|(known, _)| *known != at) {
+                match self.block(at) {
+                    Ok(block) => last = Some((at, block)),
+                    Err(_) => {
+                        unread = true;
+                        return None;
+                    }
                 }
             }
-        }
-        let piece = |n: usize| {
-            let at = n.checked_mul(PIECE)?;
-            blocks.get(&(at / size))?.get(at % size..at % size + PIECE)
+            let (_, block) = last.as_ref()?;
+            Some(block[n % per * PIECE..][..PIECE].to_vec())
         };
-        let mut found = read_file(piece, mark);
-        // One with a hole is damaged too.
-        found.damaged |= blocks.len() != length(&inode).div_ceil(size);
+        let mut found = read_file(&places, piece, mark);
+        let blocks: usize = runs.iter().map(|run| run.2).sum();
+        found.damaged |= blocks != length(&inode).div_ceil(size);
         Ok((found, unread))
     }
     /// Give a file of quota other contents. The answer says whether there was room. Where
@@ -253,5 +275,60 @@ impl Volume<'_> {
             }
         }
         Ok(true)
+    }
+}
+
+/// Without questions, a file is written only when nothing but the counts is wrong.
+#[test]
+fn a_damaged_file_waits_for_an_answer() {
+    use super::tests::{asks, volume_of};
+    let options = crate::Format {
+        restrict: SPARSE | QUOTA,
+        ..Default::default()
+    };
+    let (mut f, _, _) = volume_of("quota", options);
+    let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
+    let node = table + 2 * word(&read(&mut f, 1024, 1024).unwrap(), 88);
+    let places = read(&mut f, node + 40, 24).unwrap();
+    let place = |n: usize| long(&places, n * 4) * 1024;
+    let leaf = (2..6).find(|&n| word(&read(&mut f, place(n), 1024).unwrap(), 8) == 1).unwrap();
+    let count = |f: &mut File| {
+        let inode = read(f, node, 128).unwrap();
+        let blocks = (0..6).map(|n| long(&inode, 40 + n * 4) * 1024);
+        let leaf = blocks.map(|at| read(f, at, 1024).unwrap()).nth(leaf).unwrap();
+        (counted(&leaf[16..]), leaf[16 + 40])
+    };
+    let right = count(&mut f).0;
+    // A limit, and another number of files.
+    write(&mut f, place(leaf) + 16 + 40, &[9]).unwrap();
+    write(&mut f, place(leaf) + 16 + 24, &[77]).unwrap();
+    let good = read(&mut f, 0, 4 << 20).unwrap();
+    let report = super::check(&mut f, asks(Mode::Preen), |_, _| Ok(true)).unwrap();
+    assert!(report.halted.is_none() && !report.errors && report.repaired);
+    assert_eq!(count(&mut f), (right, 9));
+    // Nothing leads to the record now, or it is not that of root.
+    for (at, wrong) in [(place(1), 0), (place(leaf - 1), 0), (place(leaf) + 16, 7)] {
+        write(&mut f, 0, &good).unwrap();
+        write(&mut f, at, &[wrong; 1]).unwrap();
+        let file = |f: &mut File| {
+            let mut all = read(f, node, 128).unwrap();
+            (0..6).for_each(|n| all.extend(read(f, place(n), 1024).unwrap()));
+            all
+        };
+        let before = file(&mut f);
+        let report = super::check(&mut f, asks(Mode::Preen), |_, _| Ok(true)).unwrap();
+        assert!(report.halted == Some(super::Halt::Stopped) && report.errors);
+        assert!(file(&mut f) == before);
+        let mut said = String::new();
+        let report = super::check(&mut f, asks(Mode::Yes), |_, event| {
+            if let super::Event::Line(text) = event {
+                said += text;
+            }
+            Ok(true)
+        });
+        assert!(report.unwrap().repaired && said.contains("Limits were found for 1 ID,"), "{said}");
+        assert!(wrong == 7 || count(&mut f) == (right, 9));
+        let report = super::check(&mut f, asks(Mode::Preen), |_, _| Ok(true)).unwrap();
+        assert!(!report.repaired && !report.errors);
     }
 }

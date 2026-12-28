@@ -128,13 +128,17 @@ pub fn write(t: &Table, f: &mut File, mode: Mode<'_>, out: &mut impl Write) -> R
 /// Have the kernel read the table that was written. That does not depend on whether the
 /// messages about it can be written.
 fn written(f: &File, mode: Mode<'_>, out: &mut impl Write) -> Result<()> {
-    let mut say = |text: &str| match mode.quiet {
-        true => Ok(()),
-        false => writeln!(out, "{text}"),
-    };
     let result = match mode.silent {
         true => None,
         false => bu_probe::reread(f).unwrap_or_else(|e| Some(Err(e))),
+    };
+    told(result, mode, out)
+}
+/// Say that the table was written, and whether the kernel has it.
+fn told(result: Option<Result<()>>, mode: Mode<'_>, out: &mut impl Write) -> Result<()> {
+    let mut say = |text: &str| match mode.quiet {
+        true => Ok(()),
+        false => writeln!(out, "{text}"),
     };
     let said = say("\nThe partition table has been altered.");
     let Some(result) = result else {
@@ -850,6 +854,8 @@ fn hits(areas: &[(usize, usize)], sector: usize, [from, to]: [u64; 2]) -> bool {
     areas.iter().any(hit)
 }
 
+const IN_USE: &str = "a partition that would go is in use; nothing was changed, and --force deletes it all the same";
+
 /// --delete, --activate, --disk-id, and --part-*: change the table that is
 /// there, or print one field of it when no new value is given.
 pub fn action(
@@ -926,15 +932,15 @@ pub fn action(
             if !(mode.force || mode.unchecked || mode.no_act) {
                 let gone = |n| list.is_empty() || list.contains(&n);
                 let areas: Vec<_> = t.parts().filter(|(n, _)| gone(*n)).map(|(_, p)| (p.start, p.size)).collect();
-                claims = bu_probe::held(Path::new(path), &f, false);
-                let used = match &claims {
+                let held = bu_probe::held(Path::new(path), &f, false);
+                let used = match &held {
                     Some(held) => held.parts.iter().any(|&part| hits(&areas, t.sector, part)),
                     None => bu_probe::in_use(Path::new(path)).ok().flatten().is_some(),
                 };
                 if used {
-                    let why = "a partition that would go is in use; nothing was changed, and --force deletes it all the same";
-                    return refuse(&[why.as_bytes()]);
+                    return refuse(&[IN_USE.as_bytes()]);
                 }
+                claims = held.map(|held| (held, areas));
             }
             if list.is_empty() {
                 t.clear();
@@ -1123,11 +1129,50 @@ pub fn action(
             }
         }
     }
-    if let Some(claims) = claims {
-        // Until the table is written, nobody can mount what goes.
-        t.save(&mut f)?;
+    if let Some((mut claims, areas)) = claims {
+        t.check(&mut f)?;
+        let steady = shift::Steady::new()?;
+        // Nobody can mount what goes. While another partition is in use, nobody can have the
+        // whole disk, and the kernel drops these before the table is written. It would not
+        // read that again. Without a word to the kernel, they stay claimed until then.
+        let stays = |[from, end]: [u64; 2]| {
+            let at = |n: usize| (n * t.sector) as u64;
+            t.parts().any(|(_, p)| {
+                at(p.start) == from && (p.extended() || at(p.start + p.size) == end)
+            })
+        };
+        let goes = |part| hits(&areas, t.sector, part) && !stays(part);
+        let gone = match mode.silent {
+            true => Vec::new(),
+            false => match claims.forget(&f, goes) {
+                Ok(gone) => gone,
+                Err((_, e)) if e.kind() == io::ErrorKind::ResourceBusy => {
+                    return refuse(&[IN_USE.as_bytes()]);
+                }
+                Err((n, e)) => {
+                    let why = bu_diag::file_error(&e);
+                    let why = format!("the kernel does not drop partition {n}: {why}; nothing was changed, and --force deletes it all the same");
+                    return refuse(&[why.as_bytes()]);
+                }
+            },
+        };
+        if let Err(e) = t.save(&mut f) {
+            for (n, e) in bu_probe::restore(&f, &gone) {
+                let why = bu_diag::file_error(&e);
+                paint::warn(&format!("The kernel did not take partition {n} back: {why}. partprobe(8) has it read the table again."))?;
+            }
+            return Err(e);
+        }
+        drop(steady);
         let whole = claims.whole();
-        written(whole.as_ref().unwrap_or(&f), mode, out)?;
+        if gone.is_empty() {
+            written(whole.as_ref().unwrap_or(&f), mode, out)?;
+        } else {
+            // What is left can have other numbers now.
+            let refused = t.inform(&f)?;
+            let result = refused.into_iter().next().map_or(Ok(()), |(_, _, e)| Err(e));
+            told(Some(result), mode, out)?;
+        }
     } else {
         write(&t, &mut f, mode, out)?;
     }

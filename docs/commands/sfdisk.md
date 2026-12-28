@@ -135,7 +135,7 @@ A disk may hold a file system or something else of its own beside its table, and
   List the bootable partitions, or make these the bootable ones. A `-` clears all. On a GPT disk, this is about the entries of the protective DOS table, which some firmware wants to see marked before it starts the disk. Only an entry that is in use can be marked, where the reference marks an empty one too
 
 - **`--delete DISK [N...]`**\
-  Delete these partitions, or all. Every N is a number that the disk has now, in any order. The reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is not there, or given twice, is an error, and nothing is written. Nobody can mount a partition that goes until the table is written
+  Delete these partitions, or all. Every N is a number that the disk has now, in any order. The reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is not there, or given twice, is an error, and nothing is written. Nobody can mount a partition that goes. When another partition of the disk is in use, the kernel drops those that go right before the table is written, and gets them back when that fails. If it does not drop one, nothing is written
 
 - **`-d`**, **`--dump DISK`**\
   Print a reusable script
