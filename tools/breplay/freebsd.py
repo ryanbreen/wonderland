@@ -24,7 +24,7 @@ if linked(target, selection) or linked(target, runner):
 # different flags can replace the workspace's shared release executables.
 artifacts = Path(os.environ["OUT_DIR"]) / "artifacts"
 records = subprocess.check_output([
-    "cargo", "build", "--target", target, "--offline", "--locked", "--release",
+    "cargo", "build", "--target", target, "--locked", "--release",
     "--target-dir", str(artifacts),
     "-j", "8", "--bins", "--message-format=json-render-diagnostics", *selection,
 ], cwd=ROOT)

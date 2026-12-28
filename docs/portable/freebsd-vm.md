@@ -103,7 +103,7 @@ while read -r package; do
     set -- "$@" -p "$package"
 done < docs/portable/freebsd-15.2/core.txt
 nice -n 15 cargo build --manifest-path userland/Cargo.toml --target "$target" \
-  -j 8 --release --locked --offline --bins "$@"
+  -j 8 --release --locked --bins "$@"
 ```
 
 The [core build record](freebsd-15.2/core.txt) lists the 161 executables
@@ -118,7 +118,7 @@ independent workspace build can produce different bytes.
 export BREPLAY_PACKAGES="cat cp sort script"
 mkdir -p target
 nice -n 15 cargo build --manifest-path tools/breplay/Cargo.toml --target "$target" \
-  -j 8 --release --locked --offline --message-format=json-render-diagnostics >target/replay.jsonl
+  -j 8 --release --locked --message-format=json-render-diagnostics >target/replay.jsonl
 out=$(jq -r 'select(.reason=="build-script-executed" and (.package_id|contains("breplay")))|.out_dir' target/replay.jsonl)
 COPYFILE_DISABLE=1 tar -cf - userland/cat/suite userland/cat/Cargo.toml \
   -C "$PWD/tools/breplay/target/$target/release" breplay \

@@ -76,7 +76,7 @@ def replay(package, staged, original):
     profile = ["--release"] if "release" in Path(original).parts else []
     platform = ["--target", target] if target in Path(original).parts else []
     output = subprocess.check_output([
-        "cargo", *action, "--offline", "--locked", "-j", "8", "--message-format=json-render-diagnostics",
+        "cargo", *action, "--locked", "-j", "8", "--message-format=json-render-diagnostics",
         *selection, *profile, *platform,
     ], cwd=ROOT)
     artifacts = [msg["executable"] for msg in map(json.loads, output.splitlines())

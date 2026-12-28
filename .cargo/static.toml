@@ -1,0 +1,30 @@
+# Settings for static Linux programs, for Cargo's --config option. Everything is linked with the
+# linker that comes with Rust, so no C compiler is needed.
+target-applies-to-host = false
+
+[unstable]
+host-config = true
+target-applies-to-host = true
+
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+
+# To build Rust's standard library, Cargo first builds a few small programs that run here. With the
+# GNU C library they would need a C compiler, so on Linux they are static too. The flags are no
+# lists, because Cargo on other systems reads these tables as well, and refuses a list there.
+[host.aarch64-unknown-linux-gnu]
+linker = "rust-lld"
+rustflags = "--target=aarch64-unknown-linux-musl"
+
+[host.x86_64-unknown-linux-gnu]
+linker = "rust-lld"
+rustflags = "--target=x86_64-unknown-linux-musl"
+
+[host.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+
+[host.x86_64-unknown-linux-musl]
+linker = "rust-lld"

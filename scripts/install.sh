@@ -41,7 +41,7 @@ for name in $left; do names=$(echo "$names" | grep -vxF -e "$name"); done
 
 set -- --manifest-path userland/Cargo.toml --release --locked
 [ -z "$target" ] || set -- "$@" --target "$target"
-case $target in *-linux-musl) set -- "$@" --config "target.$target.linker='rust-lld'" ;; esac
+case $target in *-linux-musl) set -- "$@" --config .cargo/static.toml ;; esac
 cargo build "$@" $(printf ' -p %s' $names)
 
 for name in $names; do

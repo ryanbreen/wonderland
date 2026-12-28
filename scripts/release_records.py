@@ -159,7 +159,7 @@ def build_matcher():
                     "--manifest-path", manifest, "-p", "breplay"], check=True, cwd=ROOT)
     target = subprocess.check_output(["rustc", "--print", "host-tuple"], text=True).strip()
     build = subprocess.check_output([
-        "nice", "-n", "15", "cargo", "build", "--target", target, "--locked", "--offline", "-j", "8",
+        "nice", "-n", "15", "cargo", "build", "--target", target, "--locked", "-j", "8",
         "--message-format=json-render-diagnostics", "--manifest-path", manifest], cwd=ROOT)
     runner, = [item["executable"] for item in map(json.loads, build.splitlines())
                if item.get("executable") and item["target"]["name"] == "breplay"]

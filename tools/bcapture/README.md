@@ -166,7 +166,7 @@ musl target, decoder, image ID, and installed decoder package version.
 
 Tree and encoder captures use Cargo with rust-lld and the Linux musl target
 matching the reference image architecture. The build uses the locked
-userland workspace in the suite's checkout offline. For a temporary
+userland workspace in the suite's checkout. For a temporary
 manifest outside a checkout, run bcapture from the intended working tree.
 The image records the installed package versions in
 `/usr/share/bcapture-versions`. The archive tools in the initial capture
