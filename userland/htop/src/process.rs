@@ -376,12 +376,14 @@ impl Table {
         // With the threads in view, the line of a process is that of its first one.
         let whole = pid.to_string();
         let first = format!("{pid}/task/{pid}");
-        let place = if how.threads && !proc.native() {
-            &first
-        } else {
-            &whole
-        };
-        let Some(threads) = self.read_task(proc, pid, pid, place, how, true) else {
+        let mut threads = None;
+        if how.threads && !proc.native() {
+            threads = self.read_task(proc, pid, pid, &first, how, true);
+        }
+        // On Breenix the first thread has a number of its own, so the line of the process is its own.
+        let apart = threads.is_none();
+        let threads = threads.or_else(|| self.read_task(proc, pid, pid, &whole, how, true));
+        let Some(threads) = threads else {
             return;
         };
         let scan = self.scan;
@@ -407,10 +409,13 @@ impl Table {
         if threads < 2 {
             return;
         }
-        for tid in proc.tasks(pid).unwrap_or_default() {
-            // On macOS and FreeBSD threads have numbers above those of processes.
+        // The lowest number is that of the first thread, which the line of the process stands for.
+        let skip = usize::from(apart && !proc.native());
+        for tid in proc.tasks(pid).unwrap_or_default().into_iter().skip(skip) {
+            // On macOS and FreeBSD threads have numbers above those of processes. On Breenix a
+            // number can be that of a thread and of another process, whose row comes first.
             let another = || self.tasks.get(&tid).is_some_and(|t| !t.is_thread());
-            if tid != pid && !(proc.native() && another()) {
+            if tid != pid && !(apart && another()) {
                 let place = format!("{pid}/task/{tid}");
                 self.read_task(proc, tid, pid, &place, how, fresh);
                 let runs = self.tasks.get(&tid).is_some_and(|t| t.state == b'R');
@@ -884,6 +889,48 @@ mod tests {
         let task = table.tasks.get_mut(&7).unwrap();
         task.set_nice(5);
         assert_eq!((task.number(18), task.number(19)), (25, 5));
+    }
+
+    #[test]
+    fn a_first_thread_with_a_number_of_its_own_is_no_row_beside_its_process() {
+        // As on Breenix: the threads of process 7 are 20, 21, and 22, and that of process 21 is 40.
+        let root = std::env::temp_dir().join(format!("htop-apart-{}", std::process::id()));
+        let write = |place: &str, id: u32, threads: u32| {
+            let folder = root.join("proc").join(place);
+            std::fs::create_dir_all(&folder).unwrap();
+            let text = format!(
+                "{id} (x) R 1 7 7 0 -1 0 0 0 0 0 9 0 0 0 20 0 {threads} 0 5{}",
+                " 0".repeat(20)
+            );
+            std::fs::write(folder.join("stat"), text).unwrap();
+            std::fs::write(folder.join("status"), "Uid:\t0\t0\t0\t0\n").unwrap();
+        };
+        write("7", 7, 3);
+        write("7/task/20", 20, 3);
+        write("7/task/21", 21, 3);
+        write("7/task/22", 22, 3);
+        write("21", 21, 1);
+        write("21/task/40", 40, 1);
+        let mut table = Table::default();
+        for now in [1., 2., 3.] {
+            let how = Scan {
+                no_containers: false,
+                threads: true,
+                needs: Needs::default(),
+                ticks: 100.,
+                limit: 400.,
+                now,
+                linger: None,
+                names: false,
+                libraries: false,
+            };
+            table.read(&Proc::new(&root), &how);
+            let mut rows: Vec<_> = table.tasks.values().map(|t| (t.pid, t.tgid)).collect();
+            rows.sort_unstable();
+            assert_eq!(rows, [(7, 7), (21, 21), (22, 7)]);
+            assert_eq!(table.counts[..3], [2, 2, 0]);
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
