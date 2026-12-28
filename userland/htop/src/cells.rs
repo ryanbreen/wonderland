@@ -346,10 +346,90 @@ impl Painter {
         }
     }
 
+    /// Move the rows that only stand higher or lower now, as those of a list do when a process
+    /// comes or goes: the terminal does it for a few bytes.
+    fn scroll(&mut self, old: &mut Grid, next: &Grid, out: &mut Vec<u8>) {
+        /// How far rows are looked for, and the bytes that a move takes.
+        const FARTHEST: usize = 8;
+        const MOVE: isize = 25;
+        let erased = Cell::blank(Style {
+            bg: match self.terminal.erases_in_color {
+                true => next.cells.last().map_or(PLAIN, |c| c.style.bg),
+                false => PLAIN,
+            },
+            ..NORMAL
+        });
+        let blank = vec![erased; next.cols];
+        let cost = |was: &[Cell], is: &[Cell]| {
+            let (mut sum, mut same) = (0, true);
+            for (was, is) in was.iter().zip(is) {
+                let looks = was.looks(is);
+                sum += isize::from(!looks) + 6 * isize::from(same && !looks);
+                same = looks;
+            }
+            sum
+        };
+        let rows = next.rows;
+        let now: Vec<isize> = (0..rows).map(|r| cost(old.row(r), next.row(r))).collect();
+        if now.iter().filter(|&&c| c > 0).count() < 3 {
+            return;
+        }
+        let new: Vec<isize> = (0..rows).map(|r| cost(&blank, next.row(r))).collect();
+        // What is saved, by how many rows, whether up, and the first and last row of the part.
+        let mut best = (0, 0, false, 0, 0);
+        for by in 1..=FARTHEST.min(rows / 2) {
+            for up in [true, false] {
+                // The rows from `top` to `end` stand in another place, and `by` rows are new.
+                let (mut sum, mut top) = (0, 0);
+                for row in 0..rows - by {
+                    let (is, was) = if up { (row, row + by) } else { (row + by, row) };
+                    if sum <= 0 {
+                        (sum, top) = (0, row);
+                    }
+                    sum += now[is] - cost(old.row(was), next.row(is));
+                    let end = row + by;
+                    let shown = if up { end + 1 - by..end + 1 } else { top..top + by };
+                    let saved = sum - MOVE + shown.map(|r| now[r] - new[r]).sum::<isize>();
+                    if saved > best.0 {
+                        best = (saved, by, up, top, end);
+                    }
+                }
+            }
+        }
+        let (saved, by, up, top, end) = best;
+        if saved == 0 {
+            return;
+        }
+        self.set(erased.style, out);
+        let _ = write!(out, "\x1b[{};{}r", top + 1, end + 1);
+        if up {
+            let _ = write!(out, "\x1b[{}H", end + 1);
+            out.extend(std::iter::repeat_n(b'\n', by));
+        } else {
+            let _ = write!(out, "\x1b[{}H", top + 1);
+            out.extend(b"\x1bM".repeat(by));
+        }
+        out.extend_from_slice(b"\x1b[r");
+        self.at = None;
+        let part = &mut old.cells[top * next.cols..(end + 1) * next.cols];
+        let cells = by * next.cols;
+        if up {
+            part.copy_within(cells.., 0);
+            let from = part.len() - cells;
+            part[from..].fill(erased);
+        } else {
+            part.copy_within(..part.len() - cells, cells);
+            part[..cells].fill(erased);
+        }
+    }
+
     /// The bytes that make the terminal show this. The cursor stays where the last ones end.
     pub fn paint(&mut self, next: &Grid, out: &mut Vec<u8>) {
         let old = match self.shown.take() {
-            Some(old) if (old.rows, old.cols) == (next.rows, next.cols) => old,
+            Some(mut old) if (old.rows, old.cols) == (next.rows, next.cols) => {
+                self.scroll(&mut old, next, out);
+                old
+            }
             _ => {
                 self.style = None;
                 self.set(NORMAL, out);
@@ -440,6 +520,28 @@ mod tests {
         grid.text(2, 0, 40, &"|".repeat(30), red);
         painter.paint(&grid, &mut out);
         assert_eq!(out, b"\r\n\x1b[31m|\x1b[29b");
+    }
+
+    #[test]
+    fn rows_that_move_are_not_sent_again() {
+        let list = |from: usize| {
+            let mut grid = Grid::new(9, 60, NORMAL);
+            for row in 2..8 {
+                grid.text(row, 0, 60, &format!("{:>30}", (from + row) * 1111), NORMAL);
+            }
+            grid
+        };
+        let mut painter = Painter::new(FULL);
+        let mut out = Vec::new();
+        painter.paint(&list(10), &mut out);
+        out.clear();
+        painter.paint(&list(11), &mut out);
+        let text = String::from_utf8_lossy(&out);
+        assert_eq!(text, "\x1b[3;8r\x1b[8H\n\x1b[r\x1b[8;26H19998");
+        out.clear();
+        painter.paint(&list(10), &mut out);
+        let text = String::from_utf8_lossy(&out);
+        assert_eq!(text, "\x1b[3;8r\x1b[3H\x1bM\x1b[r\x1b[3;26H13332");
     }
 
     #[test]

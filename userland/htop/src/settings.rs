@@ -308,8 +308,10 @@ impl Settings {
         };
         let home = variable("HOME");
         let own = variable("HTOPRC").or_else(|| {
-            let config =
-                variable("XDG_CONFIG_HOME").or_else(|| Some(home.as_ref()?.join(".config")));
+            // The XDG Base Directory Specification: a relative path is invalid.
+            let config = variable("XDG_CONFIG_HOME")
+                .filter(|p| p.is_absolute())
+                .or_else(|| Some(home.as_ref()?.join(".config")));
             Some(config?.join("htop/htoprc"))
         });
         // An older place, which is read but not written.
@@ -565,10 +567,13 @@ impl Settings {
             Err(_) => 0o600,
         };
         let folder = real.parent().ok_or(io::ErrorKind::NotFound)?;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(folder)?;
+        // The folder of the usual place is made, and that of HTOPRC is the user's own to make.
+        if std::env::var_os("HTOPRC").is_none_or(|v| v.is_empty()) {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(folder)?;
+        }
         let new = folder.join(format!(".htoprc.{}", std::process::id()));
         let mut file = fs::OpenOptions::new()
             .write(true)

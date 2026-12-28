@@ -304,9 +304,8 @@ impl App {
             Change::Done => self.marked = self.finder.found,
         }
         // What was found is followed also while text is typed.
-        if self.marked || self.finder.found {
-            self.following = self.selected().map(|t| t.pid);
-        }
+        let found = self.marked || self.finder.found;
+        self.following = self.selected().filter(|_| found).map(|t| t.pid);
     }
 
     /// Follow the process under the bar until the next key.
