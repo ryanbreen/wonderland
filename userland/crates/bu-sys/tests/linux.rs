@@ -186,8 +186,8 @@ fn recorder_io() -> io::Result<()> {
     Ok(())
 }
 
-/// Debian 13's env and xargs give the same: a file without `#!` is a script of /bin/sh, whatever C
-/// library this is linked with. One that is started without a fork of ours is none.
+/// Debian 13's env and xargs give the same: a file without `#!` is a script of /bin/sh.
+/// One that is started without a fork of ours is none.
 #[test]
 fn a_file_without_an_interpreter_is_a_script() {
     use std::os::unix::{fs::PermissionsExt, process::CommandExt};

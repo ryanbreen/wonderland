@@ -490,19 +490,23 @@ cp userland/target/$target/release/grep DIR
 DIR/grep --version
 ```
 
-DIR is any folder you have. The file needs no library, so you can copy it to any other Linux
+DIR is any folder you have. A program of ours for Linux is always static. It has musl, a small
+C library, inside, so no C library has to be installed, and you can copy it to any other Linux
 machine with the same kind of processor. To build it on a Mac, set `target` to
 `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` yourself.
 
-For the system you're on, leave out `--target` and `--config`:
+There is no other kind of build for Linux. So on Linux, give `--target` and `--config` to every
+`cargo build` and `cargo test` on this page, and look for the programs in
+`userland/target/$target`.
+
+For macOS or FreeBSD, on that system, leave the two out:
 
 ```sh
 cargo build --manifest-path userland/Cargo.toml --release --locked -p grep
 ```
 
-On macOS and FreeBSD, `userland/target/release/grep` is then a separate program too, but it
-uses the system's C library. The same line does that on Linux, where it also needs a C
-compiler, whose linker Rust uses: `apt install gcc` on Debian and Ubuntu.
+`userland/target/release/grep` is then a separate program too, but it uses the system's C
+library.
 
 ### All of them
 
@@ -601,7 +605,8 @@ suites of `chroot`, `hostname`, `dnsdomainname`, `losetup`, and `setarch` need o
 container options, which the guide gives, and some of their cases fail without them.
 
 The Rust tests of a command or a crate run with
-`cargo test --manifest-path userland/Cargo.toml --locked -p sort`.
+`cargo test --manifest-path userland/Cargo.toml --locked -p sort`. On Linux, add
+`--target $target --config .cargo/static.toml`, with `target` as it is [above](#one-command).
 
 ## What is where
 

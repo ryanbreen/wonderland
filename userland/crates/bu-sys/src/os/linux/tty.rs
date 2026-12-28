@@ -83,7 +83,7 @@ pub fn set_terminal_attributes(fd: BorrowedFd<'_>, action: i32, attrs: &Termios)
 pub(crate) fn set_number(fd: i32, action: i32, attrs: &Termios) -> io::Result<()> {
     // TCSETS(2const). The two that follow it are those of TCSADRAIN and TCSAFLUSH. tcsetattr(3)
     // of Debian's C library fails after the change where a pseudoterminal keeps its own size of a
-    // character, parity, or receiver, and that of a static build does not.
+    // character, parity, or receiver, and musl's does not.
     const TCSETS: usize = 0x5402;
     let attrs = Attributes::from(attrs);
     // SAFETY: TCSETS only reads the start of the record, which has the layout of the kernel's

@@ -63,9 +63,8 @@ again.
 | System | What was compared or run |
 |---|---|
 | macOS | the headers of the macOS 27.3 SDK for both processors; the tests on macOS 27.3.1, ARM64 |
-| Linux with glibc | the headers of Debian 13: glibc 2.41-12+deb13u6 and Linux 6.12.122, for both processors; the tests with that glibc on ARM64 |
-| Linux with musl | the headers of musl 1.2.5 and Linux 4.19.88, for both processors; the tests on ARM64 |
-| the kernel under both | the tests ran in a container, so 7.0.14-linuxkit answered, and not Debian's kernel |
+| Linux | the headers of musl 1.2.5 and Linux 4.19.88, for both processors; the tests on ARM64 |
+| the kernel under it | the tests ran in a container, so 7.0.14-linuxkit answered, and not Debian's kernel |
 | FreeBSD | the headers of 15.2-RELEASE for both processors, and the manual pages of 15.0; nothing ran |
 | Breenix | the source at `f09b8dfdc007aab84e133a83294f19369bda80ec`, and the headers that it has |
 
