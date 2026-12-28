@@ -94,7 +94,7 @@ pub fn add(sum: u32, data: &[u8]) -> u32 {
 /// Whether a header in digits has something else in them, or its name does not end where
 /// it says. Its member is lost, but not those behind it, which the search for the next
 /// header finds.
-fn damaged(r: &mut Input<impl Read>, f: Format) -> Result<bool> {
+fn damaged(r: &mut Input<impl BufRead>, f: Format, fields: &mut [u64; 13]) -> Result<bool> {
     const ODC: [usize; 10] = [6, 6, 6, 6, 6, 6, 6, 11, 6, 11];
     let (widths, base, name): (&[usize], _, _) = match f {
         Format::Newc | Format::Crc => (&[8; 13], 16, 11),
@@ -102,15 +102,14 @@ fn damaged(r: &mut Input<impl Read>, f: Format) -> Result<bool> {
         _ => return Ok(false),
     };
     let len = 6 + widths.iter().sum::<usize>();
-    let Some(h) = r.peek(len)?.get(..len) else {
+    let Some(h) = r.look(len)?.get(..len) else {
         return Ok(false);
     };
-    let (mut at, mut size, mut bad) = (6, 0, false);
+    let (mut at, mut bad) = (6, false);
     for (i, width) in widths.iter().enumerate() {
         let field = &h[at..at + width];
         match digits(field, base) {
-            Ok(n) if i == name => size = usize::try_from(n).unwrap_or(usize::MAX),
-            Ok(_) => {}
+            Ok(n) => fields[i] = n,
             Err(_) => {
                 bu_sys::eprintln!("cpio: Malformed number {}", field.escape_ascii());
                 bad = true;
@@ -118,8 +117,9 @@ fn damaged(r: &mut Input<impl Read>, f: Format) -> Result<bool> {
         }
         at += width;
     }
+    let size = usize::try_from(fields[name]).unwrap_or(usize::MAX);
     if !bad && (1..=PATH_LIMIT + 1).contains(&size) {
-        let end = r.peek(len + size)?.get(len + size - 1);
+        let end = r.look(len + size)?.get(len + size - 1);
         bad = end.is_some_and(|&b| b != 0);
         if bad {
             bu_sys::eprintln!("cpio: malformed header: file name is not nul-terminated");
@@ -128,7 +128,7 @@ fn damaged(r: &mut Input<impl Read>, f: Format) -> Result<bool> {
     Ok(bad)
 }
 
-pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Option<Entry>> {
+pub fn next(r: &mut Input<impl BufRead>, format: &mut Option<Format>) -> Result<Option<Entry>> {
     use Format::*;
     let mut h = [0; 110];
     let unknown = format.is_none();
@@ -143,8 +143,9 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
     // header of that format is junk, and the next header may start at
     // any byte (skips-junk captures).
     let mut junk = 0u64;
+    let mut fields = [0; 13];
     let f = loop {
-        let start = r.peek(6)?;
+        let start = r.look(6)?;
         if start.len() < 6 {
             return Err(if unknown {
                 bad("premature end of archive")
@@ -162,12 +163,12 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
             _ => None,
         };
         match found.filter(|f| expected.is_none_or(|old| old == *f)) {
-            Some(f) if !damaged(r, f)? => break f,
+            Some(f) if !damaged(r, f, &mut fields)? => break f,
             Some(_) => r.damaged = true,
             None => {}
         }
         let tar = expected.is_none_or(|old| old == V7);
-        if let Some(h) = r.peek(if tar { 512 } else { 0 })?.first_chunk::<512>() {
+        if let Some(h) = r.look(if tar { 512 } else { 0 })?.first_chunk::<512>() {
             if !unknown && junk == 0 && *h == [0; 512] {
                 r.header = r.pos;
                 skip(r, 512)?;
@@ -205,10 +206,7 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
     let mut e = Entry::default();
     let namesize;
     if matches!(f, Newc | Crc) {
-        let mut a = [0u64; 13];
-        for (v, field) in a.iter_mut().zip(h[6..].chunks_exact(8)) {
-            *v = digits(field, 16)?
-        }
+        let a = fields;
         #[cfg(target_os = "breenix")]
         {
             e.id = (dev(a[7], a[8]), a[0]);
@@ -249,12 +247,7 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
             a[8] = word(10);
             a[9] = word(11) << 16 | word(12);
         } else {
-            let mut pos = 6;
-            for (i, v) in a.iter_mut().enumerate() {
-                let n = if i == 7 || i == 9 { 11 } else { 6 };
-                *v = digits(&h[pos..pos + n], 8)?;
-                pos += n
-            }
+            a.copy_from_slice(&fields[..10]);
         }
         e.id = (a[0], a[1]);
         e.mode = number(a[2])?;
@@ -275,7 +268,7 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
     if e.name.pop() != Some(0) {
         return Err(bad("unterminated cpio name"));
     }
-    skip(r, pad(len as u64 + namesize, f.align()))?;
+    leap(r, pad(len as u64 + namesize, f.align()))?;
     if e.name == END {
         if e.size != 0 {
             return Err(bad("invalid cpio trailer"));
@@ -284,7 +277,7 @@ pub fn next(r: &mut Input<impl Read>, format: &mut Option<Format>) -> Result<Opt
     }
     if e.kind() == SYM {
         e.link = bytes(r, e.size, PATH_LIMIT)?;
-        skip(r, pad(e.size, f.align()))?;
+        leap(r, pad(e.size, f.align()))?;
         e.size = 0;
     }
     e.stored = e.size;
@@ -402,6 +395,7 @@ pub fn finish(w: &mut impl Write, f: Format) -> Result<()> {
 /// Standard input, read in whole blocks. The original stops behind the block with
 /// the trailer, so another cpio can read the archive that follows, as in
 /// `(cpio -id; zcat | cpio -id) <initrd` (the initramfs captures).
+/// This is for a pipe or a device. A file is read further, and `Shared` goes back.
 pub struct Blocks<R> {
     inner: R,
     size: u64,
@@ -424,5 +418,31 @@ impl<R: Read> Read for Blocks<R> {
         let n = self.inner.read(&mut data[..(end - self.at) as usize])?;
         self.at += n as u64;
         Ok(n)
+    }
+}
+
+/// The file that is standard input, whose offset is left as `Blocks` would leave it.
+pub struct Shared<'a> {
+    file: &'a std::fs::File,
+    start: u64,
+    size: u64,
+}
+impl<'a> Shared<'a> {
+    pub fn new(file: &'a std::fs::File, size: u64) -> Result<Self> {
+        use io::Seek;
+        let start = (&*file).stream_position()?;
+        Ok(Self { file, start, size })
+    }
+    /// UNREAD bytes were read and not used.
+    pub fn leave(&self, unread: u64) -> Result<()> {
+        use io::Seek;
+        let mut file = self.file;
+        let end = file.stream_position()?;
+        let used = end.saturating_sub(unread).saturating_sub(self.start);
+        let place = self.start + used.next_multiple_of(self.size);
+        if place < end {
+            file.seek(io::SeekFrom::Start(place))?;
+        }
+        Ok(())
     }
 }

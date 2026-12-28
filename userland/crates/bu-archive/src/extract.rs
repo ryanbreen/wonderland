@@ -594,14 +594,21 @@ pub struct Root {
     dirs: BTreeMap<Vec<u8>, Attr>,
     active: Vec<Vec<u8>>,
     trail: RefCell<Trail>,
-    /// Where the next member of copy-pass mode comes from, with links resolved.
-    pub source: Option<std::path::PathBuf>,
+    /// Where the next member of copy-pass mode comes from.
+    pub source: Option<cpio::pass::Original>,
     /// How messages show the members of cpio whose names have another spelling here.
     shown: BTreeMap<Vec<u8>, Vec<u8>>,
     /// What messages put before a member's name.
     pub prefix: Vec<u8>,
     /// Whether the last member stayed out because a file is as new.
     pub skipped: bool,
+}
+#[derive(PartialEq)]
+enum Found {
+    Nothing,
+    Newer,
+    /// Something else, or nobody looked.
+    Any,
 }
 impl Root {
     pub fn new(dir: &Path, opts: &Options) -> Result<Self> {
@@ -729,7 +736,8 @@ impl Root {
     }
     /// Show a member as `given`, which is how the archive or the command line spells it.
     pub fn show(&mut self, name: &[u8], given: Vec<u8>) {
-        if given != name {
+        let bare = given.strip_prefix(&self.prefix[..]) == Some(name);
+        if !bare || !self.shown.is_empty() {
             self.shown.insert(name.to_vec(), given);
         }
     }
@@ -914,20 +922,25 @@ impl Root {
         }
         // Another name of the same file can be replaced without losing the data.
         let dir = parent.metadata()?;
+        let real = source.real()?;
         let same = |real: &Path| {
             let above = real.parent().map(std::fs::metadata);
             real.file_name().map(OsStr::as_bytes) == Some(leaf.to_bytes())
                 && matches!(above, Some(Ok(m)) if (m.dev(), m.ino()) == (dir.dev(), dir.ino()))
         };
-        if links > 1 && !same(source) {
+        if links > 1 && !same(&real) {
             return Ok(());
         }
         Err(bad("source and destination are the same file"))
     }
     /// Whether cpio keeps the file that is there, which is as new as the member.
     fn newer(&self, o: &Options, e: &Entry, parent: &File, leaf: &CStr) -> Result<bool> {
+        Ok(self.found(o, e, parent, leaf)? == Found::Newer)
+    }
+    /// What cpio finds in the place of the member, as far as it looks.
+    fn found(&self, o: &Options, e: &Entry, parent: &File, leaf: &CStr) -> Result<Found> {
         if o.tar || o.unconditional || e.kind() == DIR {
-            return Ok(false);
+            return Ok(Found::Any);
         }
         #[cfg(target_os = "breenix")]
         let existing = entry(parent, leaf).pin_nofollow();
@@ -938,7 +951,7 @@ impl Root {
             Ok(old) => old.metadata()?.mtime() >= e.mtime.0,
             #[cfg(not(target_os = "breenix"))]
             Ok(old) => old.st_mtime >= e.mtime.0,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => false,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Found::Nothing),
             Err(err) => return Err(err),
         };
         if newer {
@@ -947,8 +960,9 @@ impl Root {
                 &reporting::named(&self.said(&e.name)),
                 b" not created: newer or same age version exists\n",
             ]);
+            return Ok(Found::Newer);
         }
-        Ok(newer)
+        Ok(Found::Any)
     }
     /// Whether a newer file stays, for a name that waits for its data.
     pub fn stays(&self, o: &Options, e: &Entry) -> Result<bool> {
@@ -994,17 +1008,17 @@ impl Root {
         self.make(o, e, r).map_err(|err| self.unmade(e, err))?;
         self.unknown.take().map_or(Ok(()), Err)
     }
-    /// Make a file or a directory of tar at once, where nothing has its name and no option
+    /// Make a file, or a directory of tar, at once, where nothing has its name and no option
     /// asks what to do with something that has. Nothing comes back when something is there.
     fn make_new(&self, o: &Options, e: &Entry, parent: &Folder, leaf: &CStr, attr: &mut Attr) -> Result<Option<File>> {
         let p = &o.extraction;
         let asked = p.choice.is_some() || p.recursive || o.backup.on();
-        if !o.tar || asked || e.hard || self.symlinks.contains_key(&e.name) {
+        if asked || e.hard || self.symlinks.contains_key(&e.name) {
             return Ok(None);
         }
         let made = match e.kind() {
             FILE => self.make_file(e, parent, leaf, attr),
-            DIR => entry(parent, leaf)
+            DIR if o.tar => entry(parent, leaf)
                 .create_directory(0o777)
                 .and_then(|()| directory(parent, leaf, false)),
             _ => return Ok(None),
@@ -1048,11 +1062,14 @@ impl Root {
     fn make(&mut self, o: &Options, e: &Entry, r: &mut impl BufRead) -> Result<()> {
         self.skipped = false;
         let (parent, leaf) = self.parent(&e.name, self.parents)?;
-        self.skipped = self.newer(o, e, &parent, &leaf)?;
+        let found = self.found(o, e, &parent, &leaf)?;
+        self.skipped = found == Found::Newer;
         if self.skipped {
             return Ok(());
         }
-        self.apart(e, &parent, &leaf)?;
+        if found != Found::Nothing {
+            self.apart(e, &parent, &leaf)?;
+        }
         let mode = self.mode(o, e);
         let restore_owner = (self.privileged || o.extraction.same_owner) && !o.no_owner;
         let used = restore_owner || mode & 0o6000 != 0;
@@ -1185,7 +1202,7 @@ impl Root {
             }
             hard_link(&source, &old, &parent, &leaf)?;
         } else if e.kind() == FILE {
-            if !self.tar {
+            if !self.tar && new.is_none() {
                 self.clear(&e.name, &parent, &leaf)?;
             }
             let clear_old = existing.is_some() && e.has_xattrs;
