@@ -92,7 +92,11 @@ impl arith::Variables for Shell {
     }
     fn expand(&mut self, name: &[u8], subscript: &[u8]) -> Result<Bytes, Bytes> {
         let name = self.follow(name).0;
-        let text = self.given_subscript(&name, subscript);
+        let text = self.given_subscript(&name, subscript).map(|text| {
+            // One that expands to nothing is the expression 0.
+            let is_nothing = text.is_empty() && !subscript.is_empty() && !self.is_map(&name);
+            if is_nothing { b"0".to_vec() } else { text }
+        });
         text.map_err(|unwind| self.part_failed(unwind))
     }
     fn key(&mut self, name: &[u8], subscript: &[u8]) -> Result<Option<Key>, Bytes> {

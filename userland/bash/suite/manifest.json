@@ -162,6 +162,7 @@
     {"id": "trap-err-pipelines", "argv": [], "source": "gnu"},
     {"id": "unset-subscripts", "argv": [], "source": "gnu"},
     {"id": "references-subscripts", "argv": [], "source": "gnu"},
+    {"id": "subscript-expansions", "argv": [], "source": "gnu"},
     {"id": "status-unset-lengths", "argv": [], "source": "gnu"},
     {"id": "mapfile-attributes", "argv": [], "source": "gnu"},
     {"id": "read-counts-nul", "argv": [], "source": "gnu"},

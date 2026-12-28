@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 281 of its [283 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 281 of its [284 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -568,7 +568,7 @@ Different from bash:
 - What a function does to NAME after `local -n NAME=NAME` reaches the variable outside, also where that is a reference to another one. The original then reads the name of the other one, and can lose a value that is assigned.
 - A program that a function runs never gets a variable whose local one is an array. The original can still give it the value from outside, or text that starts with `NAME=`.
 - In a call with `NAME=VALUE` before it, `declare -g NAME=VALUE` is for the global variable also when that is an array. The original then changes the one of the call.
-- Text that names a subscript, as in `read 'a[$(date)]'` or in the value of a name reference, does not run commands, and is an error.
+- Text that names a subscript, as in `read 'a[$(date)]'` or in the value of a name reference, does not run commands, and is an error. The other expansions work there, as in `unset 'a[${#a[@]}-1]'`.
 - After `BASH_XTRACEFD=2`, `unset BASH_XTRACEFD` leaves the standard error open. The original closes it.
 - In { prog `</dev/fd/10`; } \<a, the number 10 is not open. The original keeps the input from before the group there, and prog reads that.
 - `declare -in r=x` makes a reference to x. The original fails, and makes no variable.

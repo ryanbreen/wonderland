@@ -1349,7 +1349,9 @@ the call.
 .IP \(bu 2
 Text that names a subscript, as in
 .BR "read 'a[$(date)]'"
-or in the value of a name reference, does not run commands, and is an error.
+or in the value of a name reference, does not run commands, and is an error. The other expansions
+work there, as in
+.BR "unset 'a[${#a[@]}\-1]'" .
 .IP \(bu 2
 After BASH_XTRACEFD=2,
 .B "unset BASH_XTRACEFD"
