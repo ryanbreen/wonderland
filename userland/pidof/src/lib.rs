@@ -96,7 +96,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
     } else {
         None
     };
-    let programs: Vec<_> = names.iter().map(|name| Program::new(&proc, name)).collect();
+    let programs: Vec<_> = names.iter().map(|name| Program::new(name)).collect();
     let mut groups = vec![Vec::new(); names.len()];
     for stat in proc
         .select(|s| (zombies || s.state != b'Z') && !omit.contains(&s.pid))?
@@ -122,7 +122,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
         };
         let found = names.iter().zip(&programs).enumerate().filter(|(_, (name, by_path))| {
             let named = match by_path {
-                Some(path) => path.runs(&proc, &stat, running.as_deref(), program),
+                Some(path) => path.runs(running.as_deref(), program),
                 None => {
                     !program.is_empty() && matches_name(name, program)
                         || use_comm && matches_name(name, &stat.comm)

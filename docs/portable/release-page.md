@@ -25,7 +25,7 @@ Paths are relative to the manifest. Commits are full hashes.
   "format": 1,
   "commit": "RELEASE COMMIT",
   "runs": [{
-    "host": "linux", "arch": "aarch64", "form": "bu",
+    "host": "linux", "arch": "aarch64", "form": "individual",
     "commit": "COMMIT", "runner": "BREPLAY COMMIT",
     "toolchain": "nightly-2025-06-24", "version": "13",
     "image": "sha256:CONTAINER IMAGE ID",
@@ -38,8 +38,8 @@ Paths are relative to the manifest. Commits are full hashes.
 
 `version`, `image`, and `published` are optional. The page lists what is absent.
 Evidence needs a version for each host but Linux, and a checksum for
-each binary a run used. `host` is `macos`, `linux`, `freebsd`, or `breenix`. `form` is `individual`,
-or `bu` for suites run through the links of `bu`, a tool of the tests that holds every command.
+each binary a run used. `host` is `macos`, `linux`, `freebsd`, or `breenix`. `form` is `individual`:
+each command is a program of its own.
 
 Omit `records` to load a run from
 `~/Library/Caches/breenix-wonderland/records/COMMIT/HOST-ARCH-FORM/`, where the
@@ -62,7 +62,7 @@ the manifest. To use an explicit path, set `records` to one of the following.
 Set `published` when the release publishes those records beside the page. A
 directory's records go at `records/HOST-ARCH-FORM/COMMAND.json` and a case
 table at `records/HOST-ARCH-FORM.tsv`, for example
-`records/linux-aarch64-bu/gzip.json`. Review a record before publishing it,
+`records/linux-aarch64-individual/gzip.json`. Review a record before publishing it,
 because failure text can contain local paths.
 
 `speed` takes `results.json` files from Breenix's speedbench (its `tools/speedbench`).
@@ -81,7 +81,7 @@ Place an optional `known-issues.json` beside the manifest:
   "commit": "RELEASE COMMIT",
   "issues": [{
     "case": "less/compiled-keys", "host": "linux", "arch": "x86_64",
-    "forms": ["individual", "bu"],
+    "forms": ["individual"],
     "reason": "The release's less refuses -k. The fix adds compiled key file support.",
     "fix": "FIXING COMMIT"
   }]
@@ -163,7 +163,7 @@ python3 scripts/release_records_guest.py --btest PATH/TO/summary.json > PATH/TO/
 ```
 
 Add `--arch aarch64` or `--arch x86_64` to also save per-command JSON with
-option evidence. The form must match the summary. This requires
+option evidence. This requires
 the guest's source commit checked out locally: pass that Breenix checkout as
 `--breenix DIR`. The converter builds this checkout's guarded native breplay,
 which must have no local changes, and reads the suite declarations from the
@@ -174,12 +174,11 @@ commit in the guest tree stamp, maps case errors to failures, and rejects
 dirty stamps, cached passes without cases, and inconsistent summaries.
 Use the cached JSON for option coverage. A case table alone has no option data.
 
-Add `--form bu` for a run through the links, which is a summary from
-`bdev test --links DIR`. That run measures an installed file, and the tree
-stamp does not say what it was built from. So the converter also requires
+A summary from `bdev test --installed` measures installed files, and the tree
+stamp does not say what they were built from. So the converter also requires
 `--arch`, a Breenix checkout without local changes, and that architecture's guest
 programs built there with `userspace/programs/build.sh`. It refuses the run
-unless the build record matches the checkout's sources and its `bu.elf` has
+unless the build record matches the checkout's sources and each command has
 the SHA-256 that the run measured. The cached JSON keeps that digest as `binary`.
 
 ## Option evidence
@@ -243,7 +242,7 @@ other daily option stays a gap there, whatever reason its case gives.
 FreeBSD has no such exception. `renice -u` passes there, because the machine
 has an account that does nothing but replay. Run chroot in the
 [FreeBSD guest jail](freebsd-vm.md#chroot-in-a-temporary-jail) for its three
-privileged options, once for each form that the page lists. An unprivileged FreeBSD record leaves them open on
+privileged options. An unprivileged FreeBSD record leaves them open on
 both FreeBSD and macOS.
 
 Names beginning with `@` describe usage. The matcher checks positional

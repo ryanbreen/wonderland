@@ -2,7 +2,8 @@
 //! the manual. Vim's reference manual, editing.txt, pattern.txt, tagsrch.txt, and various.txt.
 use crate::edit::{word, Result, Visual, NOT_HERE};
 use crate::motion::{Pos, Shape};
-use bu_lines::Editor;
+use bu_lines::{Editor, Tags};
+use bu_screen::Key;
 use std::io;
 
 const NO_NAME: &str = "No file name under the cursor";
@@ -170,14 +171,14 @@ impl Visual {
         if name.is_empty() {
             return Err(NO_NAME);
         }
-        let mut found = self.editor.found_in_path(&name)?;
+        let mut found = self.editor.found_with_endings(&name)?;
         if found.is_empty() {
             // What is said around a name can end with one of these.
             let shorter = name.trim_ascii_end();
             let marks = shorter.iter().rev().take_while(|b| b".,:;!".contains(b));
             let length = shorter.len() - marks.count();
             if (1..name.len()).contains(&length) {
-                found = self.editor.found_in_path(&name[..length])?;
+                found = self.editor.found_with_endings(&name[..length])?;
             }
         }
         if found.len() < count.max(1) {
@@ -263,23 +264,28 @@ impl Visual {
     /// Ctrl-] goes to the tag that the word at the cursor names, and Ctrl-T back.
     pub(crate) fn tag_key(
         &mut self,
-        back: bool,
+        what: Tags,
         count: usize,
         window: bool,
         out: &mut dyn io::Write,
     ) -> Result<()> {
         let n = count.max(1);
-        if back {
+        if what == Tags::Back {
             return self.run_for_key(format!("{n}pop").as_bytes(), out);
         }
         let name = match self.take_selected()? {
             Some(name) => name.trim_ascii().to_vec(),
             None => self.identifier()?,
         };
+        self.go_by(|editor| editor.find_tag(&name, what, n, window, out))
+    }
+
+    /// Run what may lead to another place or to another file.
+    fn go_by(&mut self, run: impl FnOnce(&mut Editor) -> Result<()>) -> Result<()> {
         self.locate();
         let old = (self.editor.buffer.current(), self.editor.buffer.revision());
         let start = self.pos;
-        let result = self.run_command(|editor| editor.find_tag(&name, n, window, out));
+        let result = self.run_command(run);
         let note = self.editor.take_note();
         if result.is_ok() && !note.is_empty() {
             self.say(note);
@@ -289,6 +295,38 @@ impl Visual {
         if result.is_ok() && !loaded {
             self.context(start);
         }
+        result
+    }
+
+    /// A key for the number that a list asks for.
+    pub(crate) fn pick_key(&mut self, key: &Key, out: &mut dyn io::Write) -> Result<()> {
+        let number = match key {
+            Key::Byte(b @ b'0'..=b'9') => {
+                self.picked.push(char::from(*b));
+                return Ok(());
+            }
+            Key::Backspace | Key::Byte(8 | 127) => {
+                self.picked.pop();
+                return Ok(());
+            }
+            Key::Enter => Some(self.picked.parse().unwrap_or(0)),
+            Key::Byte(b'q') | Key::Escape => Some(0),
+            Key::Byte(3) => None,
+            _ => return Ok(()),
+        };
+        self.pick(number, out)
+    }
+    /// Take the number of a line for the list, or 0 for none of them, or nothing to give up
+    /// what comes after it too.
+    pub(crate) fn pick(&mut self, number: Option<usize>, out: &mut dyn io::Write) -> Result<()> {
+        self.picked.clear();
+        self.pager = None;
+        self.unsay();
+        self.follow(self.pos);
+        self.take_aim();
+        let result = self.go_by(|editor| editor.pick(number, out));
+        self.editor.opened();
+        self.fit();
         result
     }
 

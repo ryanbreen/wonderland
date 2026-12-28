@@ -25,14 +25,17 @@ Cargo runs here. The `python3` in Apple's developer tools is too old. The checks
 replay the suites of the commands: [the README](README.md#run-the-tests) says how to run
 one suite, and all of them.
 
+Build the commands that you changed, each with `-p`: without a name, `cargo build` stops with an error.
+`--workspace` is for a change that reaches nearly all of them, such as one in `bu-sys`.
+
 ## Conventions
 
 Each command follows the conventions checklist:
 
 - the first line of `--version` is `NAME (Wonderland) VERSION`;
 - `--help`, and a manual page in `userland/man/pages`;
-- a row in `tools/breplay/options.tsv`, and `userland/core.tsv` membership where it
-  belongs;
+- a row in `tools/breplay/options.tsv`, and a line in `userland/core.tsv`, with any second
+  name in `userland/names.tsv`;
 - a suite with cases for the options in daily use, captured from the reference
   with bcapture;
 - `cmd: message` diagnostics and the documented exit statuses; where the reference

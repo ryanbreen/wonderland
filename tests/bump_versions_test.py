@@ -32,7 +32,7 @@ class Tree(unittest.TestCase):
         shutil.copy(SCRIPT, self.root / "scripts")
         self.write("userland/Cargo.toml", """[workspace]
 resolver = "2"
-members = ["one", "alias", "two", "crates/bu", "crates/bu-shared"]
+members = ["one", "alias", "two", "both", "crates/bu-shared"]
 """)
         self.package("libs/libbreenix", "lib")
         # bu-shared carries a private probe, as several real crates do.
@@ -53,10 +53,11 @@ one = { path = "../one" }
 [dev-dependencies]
 bu-shared = { path = "../crates/bu-shared" }
 """)
-        self.package("userland/crates/bu", "main", tail="""
+        # A program of several commands.
+        self.package("userland/both", "main", tail="""
 [dependencies]
-alias = { path = "../../alias" }
-two = { path = "../../two" }
+alias = { path = "../alias" }
+two = { path = "../two" }
 """)
         self.cargo("generate-lockfile", "--offline")
         self.git("init", "-q", "-b", "main")
@@ -113,9 +114,9 @@ class BumpVersionsTest(Tree):
         target = self.commit()
         cause = "userland/crates/bu-shared/src/lib.rs"
         self.assertEqual(self.rows(self.base), [
-            [name, "0.1.0", "0.1.1", cause] for name in ("alias", "bu", "one")])
+            [name, "0.1.0", "0.1.1", cause] for name in ("alias", "both", "one")])
         self.assertEqual(self.versions(), {
-            "alias": "0.1.1", "bu": "0.1.1", "one": "0.1.1", "two": "0.1.0",
+            "alias": "0.1.1", "both": "0.1.1", "one": "0.1.1", "two": "0.1.0",
             "bu-shared": "0.1.0", "libbreenix": "0.1.0"})
         self.cargo("metadata", "--offline", "--locked", "--format-version=1")
         self.assertEqual((self.root / RECORD).read_text().splitlines()[1:],
@@ -124,12 +125,12 @@ class BumpVersionsTest(Tree):
     def test_a_change_only_breenix_builds_from_still_counts(self):
         self.write("libs/libbreenix/src/lib.rs", "pub const A: u8 = 1;\n")
         self.commit()
-        self.assertEqual([row[0] for row in self.rows(self.base)], ["alias", "bu", "one"])
+        self.assertEqual([row[0] for row in self.rows(self.base)], ["alias", "both", "one"])
 
     def test_a_new_inherited_dependency_raises_the_commands_that_inherit_it(self):
         root = self.root / "userland/Cargo.toml"
         shared = '\n[workspace.dependencies]\nshared = { package = "bu-shared", path = "crates/bu-shared" }\n'
-        root.write_text(root.read_text().replace('"crates/bu"', '"crates/bu", "crates/bu-new"') + shared)
+        root.write_text(root.read_text().replace('"both"', '"both", "crates/bu-new"') + shared)
         self.package("userland/crates/bu-new", "lib")
         one = self.root / "userland/one/Cargo.toml"
         one.write_text(one.read_text().replace(
@@ -145,7 +146,7 @@ class BumpVersionsTest(Tree):
         self.cargo("update", "--workspace", "--offline")
         self.commit()
         self.assertEqual(self.rows(base), [
-            [name, "0.1.0", "0.1.1", "userland/Cargo.toml"] for name in ("alias", "bu", "one")])
+            [name, "0.1.0", "0.1.1", "userland/Cargo.toml"] for name in ("alias", "both", "one")])
 
     def test_a_version_the_tool_did_not_raise_counts_as_a_change(self):
         for directory in ("crates/bu-shared", "two"):
@@ -154,7 +155,7 @@ class BumpVersionsTest(Tree):
         self.cargo("update", "--workspace", "--offline")
         self.commit()
         self.assertEqual([row[:3] for row in self.rows(self.base)], [
-            ["alias", "0.1.0", "0.1.1"], ["bu", "0.1.0", "0.1.1"],
+            ["alias", "0.1.0", "0.1.1"], ["both", "0.1.0", "0.1.1"],
             ["one", "0.1.0", "0.1.1"], ["two", "0.2.0", "0.2.1"]])
 
     def test_a_second_run_changes_nothing_and_the_next_starts_at_the_record(self):
@@ -175,7 +176,7 @@ class BumpVersionsTest(Tree):
         self.commit()
         # A second host can still be at the first base. one stays as it is.
         self.assertEqual([row[:3] for row in self.rows(self.base)],
-                         [["bu", "0.1.1", "0.1.2"], ["two", "0.1.0", "0.1.1"]])
+                         [["both", "0.1.1", "0.1.2"], ["two", "0.1.0", "0.1.1"]])
         self.assertIn(f"base {target}", (self.root / RECORD).read_text())
         self.assertNotEqual(bumped, target)
 

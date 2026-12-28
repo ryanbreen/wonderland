@@ -25,7 +25,9 @@ impl Visual {
             (self.top, self.skip) = view;
         }
         let before = self.look();
+        let inserting = self.inserting;
         self.feed(key, out);
+        self.fire_mode(inserting, out);
         if self.typed && self.anchor.is_some() && matches!(self.message.first(), Some(b'/' | b'?'))
         {
             // Measured: the mode takes the place of the pattern.
@@ -126,7 +128,8 @@ impl Visual {
         if self.literal || !self.editor.flag("remap") && self.expansion > 0 {
             return None;
         }
-        if self.editor.question().is_some() || self.is_taking_a_character() {
+        let asks = self.editor.question().is_some() || self.editor.picks();
+        if asks || self.is_taking_a_character() {
             return None;
         }
         Some(match () {
@@ -192,8 +195,28 @@ impl Visual {
         }
         (self.said, self.typed, self.noted) = (false, false, false);
         let before = self.look();
+        let inserting = self.inserting;
         self.settle(true, out);
+        self.fire_mode(inserting, out);
         self.settle_message(before);
+    }
+
+    /// Run the commands for an event in the text of this window.
+    pub(crate) fn fire(&mut self, event: &str, out: &mut dyn io::Write) {
+        if !self.editor.awaits(event) {
+            return;
+        }
+        let name = self.editor.name_of(self.editor.number());
+        let name = name.unwrap_or_default().to_vec();
+        if let Err(error) = self.run_unseen(|editor| editor.fire(event, &name, out)) {
+            self.fail(error);
+        }
+    }
+    fn fire_mode(&mut self, before: bool, out: &mut dyn io::Write) {
+        if before != self.inserting {
+            let event = if before { "InsertLeave" } else { "InsertEnter" };
+            self.fire(event, out);
+        }
     }
 
     /// Use the keys that wait, as far as it is clear what they are.

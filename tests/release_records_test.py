@@ -24,8 +24,8 @@ class RecordsTest(unittest.TestCase):
         from scripts.release_records import OPTIONS, check_rows, workspace_commands
 
         core, built = workspace_commands()
-        # core.tsv names every command package. These are names that only the dispatcher
-        # spells with a dot.
+        # core.tsv names every command package. These are links to programs that it
+        # spells with a dash.
         outside = {"fsck.minix", "mkfs.vfat"}
         self.assertFalse(outside & core)
         self.assertLessEqual(outside, OPTIONS.keys())

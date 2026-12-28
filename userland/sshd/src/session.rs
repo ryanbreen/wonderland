@@ -177,13 +177,7 @@ impl Visit<'_> {
                 return None;
             }
         }
-        let mut own = vec![own];
-        // The file of all commands has to hear which one it is.
-        if self.own.file_name() == Some(OsStr::new("bu")) {
-            own.push(b"sshd");
-        }
-        own.push(b"--sftp-server");
-        let words = own.into_iter().chain(options.iter().map(Vec::as_slice));
+        let words = [own, b"--sftp-server"].into_iter().chain(options.iter().map(Vec::as_slice));
         Some(words.map(visit::quoted).collect::<Vec<_>>().join(&b' '))
     }
     /// The variables that the key and ~/.ssh/environment set, as far as PermitUserEnvironment
@@ -977,14 +971,11 @@ mod tests {
         assert!(text.starts_with("x\npipe:"), "{text}");
         let place = std::env::temp_dir().join(format!("sshd-own-{}", std::process::id()));
         std::fs::create_dir(&place).unwrap();
-        // The file of all commands is told which one to be.
-        for (name, words) in [("sshd", "--sftp-server"), ("bu", "sshd --sftp-server")] {
-            let own = place.join(name);
-            std::fs::write(&own, [b"#!/bin/sh\n", &script[..], b"; echo $*"].concat()).unwrap();
-            std::fs::set_permissions(&own, PermissionsExt::from_mode(0o755)).unwrap();
-            let text = output(Asked::Subsystem(b"sftp".to_vec()), &own);
-            assert_eq!(text, format!("none\n/dev/null\n{words}\n"));
-        }
+        let own = place.join("sshd");
+        std::fs::write(&own, [b"#!/bin/sh\n", &script[..], b"; echo $*"].concat()).unwrap();
+        std::fs::set_permissions(&own, PermissionsExt::from_mode(0o755)).unwrap();
+        let text = output(Asked::Subsystem(b"sftp".to_vec()), &own);
+        assert_eq!(text, "none\n/dev/null\n--sftp-server\n");
         std::fs::remove_dir_all(place).unwrap();
     }
 

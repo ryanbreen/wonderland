@@ -994,10 +994,10 @@ fn run_case(
     Ok(diff.map_or(Outcome::Pass, Outcome::Fail))
 }
 
-fn stage(program: &str, binary: &Path, exe: &Path) -> Result<()> {
+fn stage(program: &str, binary: &Path, exe: &Path, installed: bool) -> Result<()> {
     // The guard has Cargo build a program that is missing or older than its source, so it comes before the copy.
     #[cfg(any(target_os = "macos", all(target_os = "freebsd", not(cross_freebsd))))]
-    if !std::process::Command::new("python3")
+    if !installed && !std::process::Command::new("python3")
         .arg(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../scripts/host_safety.py"
@@ -1012,6 +1012,9 @@ fn stage(program: &str, binary: &Path, exe: &Path) -> Result<()> {
     {
         return Err("native host safety check failed".into());
     }
+    // No guard is here for Linux, which confines each case.
+    #[cfg(target_os = "linux")]
+    let _ = installed;
     // Copy without inheriting set-id bits.
     let mut input = File::open(binary).map_err(|e| format!("open {program} executable: {e}"))?;
     let mut output = File::create_new(exe).op("create staged executable")?;
@@ -1021,7 +1024,9 @@ fn stage(program: &str, binary: &Path, exe: &Path) -> Result<()> {
         .op("chmod staged executable")?;
     drop(output);
     #[cfg(cross_freebsd)]
-    host::verify(program, exe).op("verify staged executable")?;
+    if !installed {
+        host::verify(program, exe).op("verify staged executable")?;
+    }
     Ok(())
 }
 
@@ -1037,10 +1042,9 @@ fn shared_account(
     Ok(program == "renice" && case.argv.windows(2).any(reaches) && !private()?)
 }
 
-fn root_suite(suite: &Suite, package: Option<&str>) -> Result<()> {
+fn root_suite(suite: &Suite) -> Result<()> {
     if suite.program != "chroot"
         || suite.binary != "chroot"
-        || !matches!(package, None | Some("chroot" | "bu"))
         || !suite
             .cases
             .iter()
@@ -1055,29 +1059,22 @@ fn root_suite(suite: &Suite, package: Option<&str>) -> Result<()> {
 fn root_gate_suite() {
     let mut suite =
         Suite::parse(include_str!("../../../userland/chroot/suite/manifest.json")).unwrap();
-    assert!(root_suite(&suite, None).is_ok());
+    assert!(root_suite(&suite).is_ok());
     suite.program = "renice".into();
-    assert!(root_suite(&suite, None).is_err());
+    assert!(root_suite(&suite).is_err());
     suite.program = "chroot".into();
-    suite.cases[0].env.remove("BTEST_ROOT");
-    assert!(root_suite(&suite, None).is_err());
-}
-
-#[test]
-fn root_gate_artifact() {
-    let mut suite =
-        Suite::parse(include_str!("../../../userland/chroot/suite/manifest.json")).unwrap();
-    assert!(root_suite(&suite, Some("bu")).is_ok());
-    assert!(root_suite(&suite, Some("renice")).is_err());
     suite.binary = "renice".into();
-    assert!(root_suite(&suite, Some("bu")).is_err());
+    assert!(root_suite(&suite).is_err());
+    suite.binary = "chroot".into();
+    suite.cases[0].env.remove("BTEST_ROOT");
+    assert!(root_suite(&suite).is_err());
 }
 
 fn replay(
     rooted: bool,
     path: &Path,
     suite: Suite,
-    package: Option<&str>,
+    installed: bool,
     binary: &Path,
     root: &Path,
     aliases: impl Iterator<Item = OsString>,
@@ -1093,9 +1090,8 @@ fn replay(
         }
         sh |= path_shell(&suite.program, case);
     }
-    // Elsewhere the host safety guard builds them.
-    #[cfg(any(target_os = "linux", cross_freebsd))]
-    if package != Some("bu") {
+    // Elsewhere the host safety guard builds them, but not for a folder that was installed.
+    if installed || cfg!(any(target_os = "linux", cross_freebsd)) {
         let missing: Vec<_> = siblings.iter().filter(|name| !binary.with_file_name(name).exists()).collect();
         if !missing.is_empty() {
             return Err(format!(
@@ -1109,22 +1105,9 @@ fn replay(
     let bin = root.join("bin");
     fs::create_dir(&bin).op("create staging directory")?;
     let exe = bin.join(&suite.binary);
-    if let Some(package) = package {
-        // Keep the artifact outside PATH. The suite runs through an actual
-        // command link, even when canonicalization resolved a symlink to bu.
-        let artifact = root.join(".artifact");
-        stage(package, binary, &artifact)?;
-        fs::hard_link(artifact, &exe).op("link suite binary")?;
-    } else {
-        stage(&suite.program, binary, &exe)?;
-    }
+    stage(&suite.program, binary, &exe, installed)?;
     for name in siblings {
-        if package == Some("bu") {
-            // Give only the helpers this suite requested the verified bytes.
-            fs::hard_link(&exe, bin.join(name)).op("link bu helper")?;
-        } else {
-            stage(name, &binary.with_file_name(name), &bin.join(name))?;
-        }
+        stage(name, &binary.with_file_name(name), &bin.join(name), installed)?;
     }
     if sh {
         symlink("/bin/sh", bin.join("sh")).op("link shell")?;
@@ -1261,15 +1244,7 @@ fn replay(
             ("program", suite.program.into()),
             ("host", env::consts::OS.into()),
             ("arch", env::consts::ARCH.into()),
-            (
-                "form",
-                if package == Some("bu") {
-                    "bu"
-                } else {
-                    "individual"
-                }
-                .into(),
-            ),
+            ("form", "individual".into()),
             ("options", options),
             ("passed", Json::number(passed)),
             ("failed", Json::number(failed)),
@@ -1297,8 +1272,8 @@ fn run() -> Result<bool> {
     let rooted = host::contained_root()?;
     let mut args = env::args_os().skip(1);
     const USAGE: &str =
-        "Usage: breplay [--nice VALUE] [--package NAME] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]
-       breplay [--nice VALUE] [--package NAME] --all BINARIES SUITES NEW_WORK_ROOT";
+        "Usage: breplay [--nice VALUE] [--installed] BINARY SUITE NEW_WORK_ROOT [ALIAS ...]
+       breplay [--nice VALUE] --all BINARIES SUITES NEW_WORK_ROOT";
     let mut first = args.next().ok_or(USAGE)?;
     if first == "--nice" {
         let value = args
@@ -1344,24 +1319,19 @@ fn run() -> Result<bool> {
         );
         return Ok(true);
     }
-    let (package, binary) = if first == "--package" {
-        let name = args
-            .next()
-            .and_then(|s| s.into_string().ok())
-            .filter(|s| bu_case::package_name(s))
-            .ok_or(USAGE)?;
-        (Some(name), args.next().ok_or(USAGE)?)
-    } else {
-        (None, first)
-    };
-    let binary = PathBuf::from(binary);
+    // A program of a folder that scripts/install.sh made runs as it is there.
+    let installed = first == "--installed";
+    if installed {
+        first = args.next().ok_or(USAGE)?;
+    }
+    let binary = PathBuf::from(first);
     if binary == Path::new("--all") {
         let mut path = || args.next().map(PathBuf::from).ok_or(USAGE);
         let (binaries, suites, root) = (path()?, path()?, path()?);
         if args.next().is_some() {
             return Err(USAGE.into());
         }
-        return every::replay(package.as_deref(), &binaries, &suites, &root);
+        return every::replay(&binaries, &suites, &root);
     }
     if rooted && binary == Path::new("__pty-job") {
         return Err("PTY supervision requires an unprivileged account".into());
@@ -1407,7 +1377,7 @@ fn run() -> Result<bool> {
         }
     }
     if rooted {
-        root_suite(&suite, package.as_deref())?;
+        root_suite(&suite)?;
     }
     DirBuilder::new()
         .mode(0o700)
@@ -1422,7 +1392,7 @@ fn run() -> Result<bool> {
                 rooted,
                 &path,
                 suite,
-                package.as_deref(),
+                installed,
                 &binary,
                 &dir,
                 args,

@@ -4,7 +4,7 @@
 
 Edit text with line commands.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [58 test cases](../../userland/ex/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [59 test cases](../../userland/ex/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -51,7 +51,7 @@ A file starts at its last line. A range without a command prints its lines, and 
 - **`-s`**, **`-`**\
   Leave out prompts and notices, for a script. A lone `-` does so too. Input that is not a terminal does the same. Then only p, l, #, nu, z, set, and !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd, map, ver, and w !COMMAND would show is left out.
 
-- **`-n`**, **`-N`**, **`-e`**, **`-E`**, **`-f`**, **`-h`**, **`-U`**, **`-X`**, **`-Z`**, **`-i NONE`**, **`--clean`**, **`--literal`**, **`--nofork`**, **`--noplugin`**, **`--not-a-term`**, **`--ttyfail`**\
+- **`-n`**, **`-N`**, **`-e`**, **`-E`**, **`-f`**, **`-h`**, **`-U`**, **`-X`**, **`-Z`**, **`-i`**, **`--clean`**, **`--literal`**, **`--nofork`**, **`--noplugin`**, **`--not-a-term`**, **`--ttyfail`**\
   What they do in [vi(1)](vi.md).
 
 - **`-S FILE`**\
@@ -120,7 +120,13 @@ Names can be shortened to the letters before the brackets.
   Undo the last change, and take that back. A second u takes back the first one, as in the first editors. undo N goes to the text after change N, also if that was undone before another change was made, and undolist lists the last change of each such branch. earlier and later take a number of changes, a time such as 10m, or a number of writes such as 1f.
 
 - **`ta[g] NAME`**, **`po[p]`**, **`tags`**, **`tn[ext]`**, **`tp[revious]`**, **`tf[irst]`**, **`tr[ewind]`**, **`tl[ast]`**\
-  Go to the definition of a name that a file of the option tags has, and back to where the tag command was given, list the way back, and go through the definitions of a name that has several.
+  Go to the definition of a name that a file of the option tags has, or with ta /PATTERN of the first name that matches, and back to where the tag command was given, list the way back, and go through the definitions of a name that has several.
+
+- **`ts[elect] NAME`**, **`tj[ump] NAME`**\
+  List the definitions of a name or a pattern, and go to the one whose number the next line of the input has. With tj the only one of a name needs no question.
+
+- **`if`**, **`elsei[f]`**, **`el[se]`**, **`en[dif]`**, **`let`**, **`unl[et]`**, **`ec[ho]`**, **`exe[cute]`**, **`cal[l]`**, **`au[tocmd]`**, **`aug[roup]`**, **`com[mand]`**, **`filet[ype]`**, **`fini[sh]`**\
+  Commands of scripts, which [vi(1)](vi.md) describes under COMMANDS OF STARTUP FILES.
 
 - **`fin[d] NAME`**\
   Edit the first file of this name in the folders of the option path, or with a number before it a later one.
@@ -209,7 +215,7 @@ A pattern is a basic regular expression, as in [grep(1)](grep.md), with Vim's ad
 
 ## Limits
 
-Many of Vim's commands beyond these are missing, among them command, execute, all that need scripts, and those that the [Limits](#limits) of [vi(1)](vi.md) name. The commands for windows and tab pages, history, and the options `-o`, `-O`, and `-p`, are refused until visual starts vi. A range that goes backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. Input that ends with a change that was not saved gives status 1, and Vim gives 0. In a file name {a,b} is plain text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal, and the note of a write does not show when another command follows it on the line, as in w|1p. After redir, the note of u is worded in another way than Vim's. The option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The [Limits](#limits) of [vi(1)](vi.md) apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as \<9b>, where Vim sends them as they are. To a file or a pipe it writes them unchanged.
+Many of Vim's commands beyond these are missing, among them those that the [Limits](#limits) of [vi(1)](vi.md) name. The commands for windows and tab pages, history, and the options `-o`, `-O`, and `-p`, are refused until visual starts vi. A range that goes backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. Input that ends with a change that was not saved gives status 1, and Vim gives 0. In a file name {a,b} is plain text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal, and the note of a write does not show when another command follows it on the line, as in w|1p. After redir, the note of u is worded in another way than Vim's. The option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The [Limits](#limits) of [vi(1)](vi.md) apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as \<9b>, where Vim sends them as they are. To a file or a pipe it writes them unchanged.
 
 ## Related
 

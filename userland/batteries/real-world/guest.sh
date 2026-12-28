@@ -25,7 +25,13 @@ if [ "$mode" = trace ]; then
     if [ -d /work/.from ]; then mv /work/.from /box/from; mode=timed; fi
 fi
 for name; do
-    if [ "$side" = wonderland ]; then program=$lib/bu; else program=$(type -P -- "$name") || continue; fi
+    if [ "$side" = wonderland ]; then
+        program=$lib/programs/$name
+        # Without this, the script would find Debian's program of that name later in PATH.
+        [ -x "$program" ] || { echo "guest.sh: the image has no $name of ours" >&2; exit 1; }
+    else
+        program=$(type -P -- "$name") || continue
+    fi
     ln -s "$program" "/box/target/$name"
     if [ "$mode" = plain ]; then ln -s "/box/target/$name" "/box/first/$name"; else ln -s $lib/timed "/box/first/$name"; fi
 done

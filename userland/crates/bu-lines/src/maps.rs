@@ -60,7 +60,11 @@ pub enum WindowCommand {
     /// Go to a window by its number, from 1. Fails if there is none.
     Go(usize),
     /// Go to the first window that shows a file. Fails if there is none.
-    Find(usize),
+    Find {
+        file: usize,
+        /// Whether the windows of the other tab pages count.
+        pages: bool,
+    },
     /// Whether a window of this page shows a file.
     Shows(usize),
     /// Close the windows of this page but one for each of some files, and those whose text
@@ -149,7 +153,7 @@ impl Editor {
                 WindowCommand::Close { .. }
                 | WindowCommand::Forget(_)
                 | WindowCommand::Go(_)
-                | WindowCommand::Find(_)
+                | WindowCommand::Find { .. }
                 | WindowCommand::Only { .. } => {
                     if !many {
                         return Ok(false);
@@ -244,6 +248,10 @@ pub(crate) struct Maps {
 }
 
 impl Maps {
+    /// What <Leader> or <LocalLeader> stands for.
+    pub(crate) fn set_leader(&mut self, which: usize, keys: Option<Vec<u8>>) {
+        self.leaders[which] = keys;
+    }
     /// A file is gone, and its mappings go with it.
     pub(crate) fn forget(&mut self, number: usize) {
         self.own.remove(&number);
@@ -736,48 +744,6 @@ impl Editor {
             b"No mapping found\n"
         };
         out.write_all(what).map_err(|_| WRITE)
-    }
-
-    /// :let, which sets what <Leader> stands for and nothing else.
-    pub(crate) fn let_leader(&mut self, args: &[u8]) -> Result<()> {
-        const SCRIPT: &str = "Vim's script language is not here";
-        let (name, value) = args
-            .iter()
-            .position(|&b| b == b'=')
-            .map(|at| (args[..at].trim_ascii(), args[at + 1..].trim_ascii()))
-            .ok_or(SCRIPT)?;
-        let which = match name.strip_prefix(b"g:").unwrap_or(name) {
-            b"mapleader" => 0,
-            b"maplocalleader" => 1,
-            _ => return Err(SCRIPT),
-        };
-        let quote = *value.first().ok_or(SCRIPT)?;
-        let text = value
-            .get(1..value.len().saturating_sub(1))
-            .filter(|_| {
-                matches!(quote, b'"' | b'\'') && value.len() > 1 && value.ends_with(&[quote])
-            })
-            .ok_or(SCRIPT)?;
-        // Between double quotes a backslash starts a special character: "\<Space>" or "\\".
-        let mut plain = Vec::new();
-        let mut rest = text;
-        while let Some((&b, tail)) = rest.split_first() {
-            rest = tail;
-            if quote == b'"' && b == b'\\' {
-                if let Some((&next, after)) = tail.split_first().filter(|(b, _)| **b != b'<') {
-                    plain.push(next);
-                    rest = after;
-                }
-                continue;
-            }
-            plain.push(b);
-        }
-        self.maps.leaders[which] = Some(if quote == b'"' {
-            self.maps.keys(&plain)
-        } else {
-            plain
-        });
-        Ok(())
     }
 }
 

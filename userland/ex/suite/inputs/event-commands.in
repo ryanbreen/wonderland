@@ -1,0 +1,28 @@
+cd sub
+e! deep.c
+s/$/ mine/
+au BufWritePre * cd! ..
+w!
+au! BufWritePre
+au BufWritePre * let g:saving = 1
+w! ++ff=dos dos
+$a
+second
+.
+au! BufWritePre
+au BufWritePre * s/^/before /
+1w! part
+w! whole
+%p
+au FileType python set ts=3
+noa setl ft=python
+set ts?
+setl ft=python
+set ts?
+au FileType <buffer=1> set ts=5
+setl ft=c
+set ts?
+au BufLeave * cd! sub
+e! a.c
+%p
+q!

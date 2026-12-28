@@ -25,11 +25,7 @@ impl Drop for Scratch {
 }
 
 fn compare(script: &str, golden: &str, scratch: &Scratch) {
-    compare_in("sh", script, golden, scratch);
-}
-
-fn compare_in(shell: &str, script: &str, golden: &str, scratch: &Scratch) {
-    let output = Command::new(shell)
+    let output = Command::new("sh")
         .args(["-c", script, "sh", PROGRAM])
         .current_dir(&scratch.0)
         .output()
@@ -60,14 +56,6 @@ fn processes_that_the_original_would_harm() {
         end
     }];
     compare(include_str!("processes/safer.sh"), expected, &scratch);
-}
-
-/// To stop one command of a file that holds many, such as `bu`, must not stop the others.
-#[test]
-fn commands_that_share_a_file() {
-    let scratch = Scratch::new("many");
-    let script = include_str!("processes/many.sh");
-    compare_in("bash", script, include_str!("processes/many.txt"), &scratch);
 }
 
 /// Other users' processes need root, which a throwaway container gives.
