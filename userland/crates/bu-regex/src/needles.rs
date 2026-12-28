@@ -358,7 +358,15 @@ impl Needles {
         };
         // The first of the needles in LIST that starts from AT to END.
         let block = |list: &[Needle], at: usize, end: usize| {
-            (at..end).step_by(8).find_map(|at| word(list, at))
+            // An iterator with steps stays a call for each word.
+            let mut at = at;
+            while at < end {
+                if let Some(place) = word(list, at) {
+                    return Some(place);
+                }
+                at += 8;
+            }
+            None
         };
         // The next one can be close by.
         if text.len() - at >= NEAR + self.reach {

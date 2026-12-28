@@ -4,7 +4,7 @@
 
 Copy files or directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 93 of its [94 test cases](../../userland/cp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 98 of its [99 test cases](../../userland/cp/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -55,7 +55,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Make hard links, make symbolic links or copy metadata without transferring file contents. The source of `--attributes-only` must be readable all the same. A link, or with `-r` a special file, does not take the place of an existing file then: use `--remove-destination`, or `-f` for a link. With `-l` or `-s`, `--attributes-only` changes nothing. Where links are kept too, as with `-a`, and SOURCE is a second name of a file that was copied, an existing file at its destination keeps its contents, and the original makes it a link to the first copy.
 
 - **`--sparse=WHEN`**, **`--reflink[=WHEN]`**\
-  Choose auto, always or never for hole creation. Cloning in auto mode falls back to a normal copy.
+  Choose auto, always, or never for hole creation. On Linux the kernel copies the contents, and the file system can let the copy share them until one of the two changes, as with `--reflink=auto`. With `--reflink=never` they never share. With `--sparse=never` cp writes every byte itself, so the copy has no holes and shares nothing.
 
 - **`--remove-destination`**, **`--copy-contents`**\
   Unlink the destination first, or read special files during recursion.
@@ -82,7 +82,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Name each file when its copy begins, and each one that is removed. When nobody reads these lines any more, as after a pipe to [head(1)](head.md), cp completes the file that it is at, gives the directories around it their attributes, copies nothing more, and ends.
 
 - **`--debug`**\
-  Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. This cp copies with plain reads and writes, so that line always says no.
+  Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. With `--debug` this cp copies with plain reads and writes, so that line always says no.
 
 ## Limits
 
@@ -100,7 +100,7 @@ Where the owner or group of SOURCE cannot be given to the copy, cp drops the set
 
 While a copy that keeps the mode is written over an existing file, that file is open to its owner alone; the original leaves it as open as it was. An existing directory is closed until the end to those whom the source directory keeps out, and the original leaves that as it was too.
 
-Inside a directory that it made or entered, cp works on that directory itself and not on its name, so nobody can lead the rest of the copy elsewhere by putting a link there. Of a deep tree, cp keeps the innermost directories open, at most 64, and finds the outer ones by name when it comes back to them. If another directory or a link has such a name by then, cp leaves out what was still to go there, and fails. When another file takes the name of a new directory during the copy, cp leaves that file alone and fails.
+Inside a directory that it made or entered, cp works on that directory itself and not on its name, so nobody can lead the rest of the copy elsewhere by putting a link there. Of a deep tree, cp keeps the innermost directories open, up to 64 of the source and up to 64 of the copy, and fewer when a quarter of ulimit `-n` is less. It finds the outer ones by name when it comes back to them. If another directory or a link has such a name by then, cp leaves out what was still to go there, and fails. When another file takes the name of a new directory during the copy, cp leaves that file alone and fails.
 
 A backup that would replace a file that the same command just made, or an earlier backup of its own, is refused; the original replaces it. So is a backup that would replace or move a link through which SOURCE was named.
 

@@ -96,6 +96,8 @@ The level does not fall below that one, unless N of max is less.
 .TP
 .B \-TN, \-\-threads=N
 Compress pieces of the input in N threads. 0 takes one for each core.
+The default is a quarter of the cores of the machine, from one to four, and no
+more than the program may use.
 The number of \-T, \-B, or \-M stands right behind the letter.
 .TP
 .B \-\-single\-thread

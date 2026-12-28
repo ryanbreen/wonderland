@@ -2802,6 +2802,7 @@ dependencies = [
 name = "chmod"
 version = "0.1.5"
 dependencies = [
+ "bu-sys",
  "chown",
 ]
 
@@ -3203,6 +3204,7 @@ dependencies = [
 name = "diff"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-color",
  "bu-diag",
  "bu-diff",
@@ -3439,6 +3441,7 @@ dependencies = [
 name = "egrep"
 version = "0.1.5"
 dependencies = [
+ "bu-sys",
  "grep",
 ]
 
@@ -3621,6 +3624,7 @@ dependencies = [
 name = "fgrep"
 version = "0.1.5"
 dependencies = [
+ "bu-sys",
  "grep",
 ]
 
@@ -7066,6 +7070,7 @@ name = "tar"
 version = "0.1.5"
 dependencies = [
  "bu-archive",
+ "bu-sys",
 ]
 
 [[package]]

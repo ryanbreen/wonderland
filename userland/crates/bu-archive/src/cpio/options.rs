@@ -53,8 +53,8 @@ pub struct Settings {
     pub nonmatching: bool,
     pub rename: bool,
     dots: bool,
-    swap_bytes: bool,
-    swap_words: bool,
+    pub swap_bytes: bool,
+    pub swap_words: bool,
     tty: RefCell<Option<io::BufReader<File>>>,
     /// The new names, one line for each member.
     names: Option<RefCell<io::BufReader<File>>>,

@@ -8,6 +8,20 @@ struct Body<'a, R> {
     inner: io::Take<&'a mut R>,
     check: Option<u32>,
 }
+impl<R: BufRead> BufRead for Body<'_, R> {
+    fn fill_buf(&mut self) -> Result<&[u8]> {
+        self.inner.fill_buf()
+    }
+    fn consume(&mut self, n: usize) {
+        if let Some(sum) = &mut self.check {
+            // These bytes are there, so this reads nothing.
+            if let Ok(bytes) = self.inner.fill_buf() {
+                *sum = cpio::add(*sum, &bytes[..n]);
+            }
+        }
+        self.inner.consume(n)
+    }
+}
 impl<R: Read> Read for Body<'_, R> {
     fn read(&mut self, b: &mut [u8]) -> Result<usize> {
         let n = self.inner.read(b)?;
@@ -27,8 +41,17 @@ struct Group {
 }
 /// Notes whether any of a member's data has been taken.
 struct Untouched<'a> {
-    inner: &'a mut dyn Read,
+    inner: &'a mut dyn BufRead,
     whole: bool,
+}
+impl BufRead for Untouched<'_> {
+    fn fill_buf(&mut self) -> Result<&[u8]> {
+        self.inner.fill_buf()
+    }
+    fn consume(&mut self, n: usize) {
+        self.whole &= n == 0;
+        self.inner.consume(n)
+    }
 }
 impl Read for Untouched<'_> {
     fn read(&mut self, b: &mut [u8]) -> Result<usize> {
@@ -43,7 +66,7 @@ fn link_group(
     o: &Options,
     e: &mut Entry,
     group: &mut Group,
-    r: &mut dyn Read,
+    r: &mut dyn BufRead,
 ) -> Result<()> {
     let mut r = Untouched {
         inner: r,
@@ -194,19 +217,22 @@ pub(super) fn skip_payload(
     let buffered = r.inner.buffer().len();
     let record = o.blocking.size as u64;
     let jump = stored.saturating_sub(buffered as u64) / record * record;
-    let Some(mut file) = file.filter(|_| o.seek != Some(false) && jump != 0) else {
-        return skip(r, size);
+    // It takes no longer to read a short member along with what follows it.
+    let least = if o.reads_ahead() { 1 << 15 } else { 1 };
+    let Some(mut file) = file.filter(|_| o.seek != Some(false) && jump >= least) else {
+        return leap(r, size);
     };
     let meta = file.metadata()?;
     if !meta.is_file() || size > meta.len().saturating_sub(r.pos) {
-        return skip(r, size);
+        return leap(r, size);
     }
     file.seek(SeekFrom::Current(jump as i64))?;
     r.inner.consume(buffered);
+    o.progress.run.set(0);
     r.pos += buffered as u64 + jump;
     let skipped = &o.progress.skipped;
     skipped.set(skipped.get() + jump);
-    skip(r, size - buffered as u64 - jump)
+    leap(r, size - buffered as u64 - jump)
 }
 
 pub(super) fn destination(o: &Options, name: &[u8]) -> Result<Vec<u8>> {
@@ -498,10 +524,10 @@ fn members<R: Read>(
                         });
                     }
                     let mut swapped;
-                    let mut body: &mut dyn Read = if o.tar {
+                    let mut body: &mut dyn BufRead = if o.tar || !o.cpio.swap_words && !o.cpio.swap_bytes {
                         &mut body
                     } else {
-                        swapped = o.swapped(&e, &mut body);
+                        swapped = BufReader::new(o.swapped(&e, &mut body));
                         &mut swapped
                     };
                     let Some(Place { root: dest, .. }) = place else {
@@ -584,10 +610,8 @@ fn members<R: Read>(
                 Ok(()) => {}
             }
         }
-        io::copy(&mut body, &mut io::sink())?;
-        if body.inner.limit() != 0 {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
+        let rest = body.inner.limit();
+        leap(&mut body, rest)?;
         if let (Some(sum), Some((stored, name))) = (body.check, checked) {
             if sum != stored {
                 // The reference goes on too, but does not fail.
@@ -595,7 +619,7 @@ fn members<R: Read>(
                 failure.get_or_insert(extract::refused(false, &name, &reason));
             }
         }
-        skip(r, pad(e.stored, fmt.unwrap_or(Format::Gnu).align()))?
+        leap(r, pad(e.stored, fmt.unwrap_or(Format::Gnu).align()))?
     }
     if o.tar {
         requests.finish()?;

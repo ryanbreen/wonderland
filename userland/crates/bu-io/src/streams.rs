@@ -18,6 +18,8 @@ pub struct Block<W: Write> {
     room: Box<[u8]>,
     len: usize,
     sink: W,
+    /// Whether the room may grow when it is full for the first time, if this is a file.
+    grows: bool,
 }
 impl<W: Write> Block<W> {
     fn new(size: usize, sink: W) -> Self {
@@ -25,6 +27,16 @@ impl<W: Write> Block<W> {
             room: vec![0; size].into(),
             len: 0,
             sink,
+            grows: false,
+        }
+    }
+    /// Nobody waits for what goes to a file, and fewer writes take less time.
+    #[cold]
+    fn grow(&mut self) {
+        self.grows = false;
+        let stdout = io::stdout().as_fd().try_clone_to_owned().map(File::from);
+        if stdout.is_ok_and(|file| file.metadata().is_ok_and(|m| m.is_file())) {
+            self.room = vec![0; 1 << 16].into();
         }
     }
     /// Write what is held. What an error leaves is held on.
@@ -50,6 +62,9 @@ impl<W: Write> Block<W> {
     fn hold(&mut self, text: &[u8]) -> io::Result<bool> {
         if text.len() > self.room.len() - self.len {
             self.send()?;
+            if self.grows {
+                self.grow();
+            }
         }
         let fits = text.len() < self.room.len();
         if fits {
@@ -84,6 +99,9 @@ impl<W: Write> Drop for Block<W> {
     }
 }
 
+/// The size of a block, unless somebody asks for another one.
+const USUAL: usize = 8192;
+
 pub enum Output<W: Write> {
     Block(Block<W>),
     Line(LineWriter<W>),
@@ -99,8 +117,10 @@ impl<W: Write> Output<W> {
         if mode == "L" {
             return Self::Line(LineWriter::new(sink));
         }
-        const USUAL: usize = 8192;
-        Self::Block(Block::new(size(&mode).unwrap_or(USUAL), sink))
+        let asked = size(&mode);
+        let mut block = Block::new(asked.unwrap_or(USUAL), sink);
+        block.grows = asked.is_none() && key == "_STDBUF_O";
+        Self::Block(block)
     }
 }
 impl<W: Write> Write for Output<W> {

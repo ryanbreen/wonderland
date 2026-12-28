@@ -145,6 +145,9 @@ without a look at the letter before it. Here a word starts after no letter.
 .PP
 With -w, the original does not take an empty match where a longer one starts that ends
 next to a word, so that -* does not select -1 there. It does here.
+.PP
+With -w, -x, and -o together, a match that ends in a blank is followed by one more empty
+line in the original, and not here.
 .SH EXAMPLES
 Look for a word in the Rust files below src, in small or capital letters, with line numbers.
 .EX

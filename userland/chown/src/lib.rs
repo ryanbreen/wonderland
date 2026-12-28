@@ -1,6 +1,5 @@
 #![forbid(unsafe_code)]
 mod mode;
-mod tree;
 use bu_diag::{file_error, Diagnostics};
 use bu_opt::{Arg, Spec};
 use bu_sys::{
@@ -8,7 +7,10 @@ use bu_sys::{
     identity::parse::id,
     Found, Look,
 };
-use bu_walk::Follow;
+use bu_walk::{
+    tree::{self, Event, Next},
+    Follow,
+};
 pub use mode::{mode, unmade, Fresh, Made};
 use std::{
     ffi::{OsStr, OsString},
@@ -21,7 +23,6 @@ use std::{
     path::Path,
     process::ExitCode,
 };
-use tree::Event;
 
 const OPTIONS: &[Spec] = &[
     Spec::new("from", None, Arg::Required),
@@ -183,7 +184,7 @@ impl Change<'_> {
     /// `apply`, which finds out what is wrong. Only Linux takes the set-ID bits away by itself.
     fn at_once(&self, at: tree::At) -> bool {
         #[cfg(target_os = "linux")]
-        if let (Self::Owner(to, from, ..), tree::At::Name(entry)) = (self, at) {
+        if let (Self::Owner(to, from, ..), Some(entry)) = (self, at.entry()) {
             let any = from.uid.or(from.gid).is_none();
             let keep = |id: Option<u32>| id.unwrap_or(u32::MAX);
             let change = || entry.set_owner_nofollow(keep(to.uid), keep(to.gid));
@@ -415,6 +416,7 @@ pub fn run_with_args(
             Follow::Physical
         },
         unsorted: true,
+        direct: chmod,
         ..Default::default()
     };
     let mut reference = None;
@@ -556,8 +558,8 @@ pub fn run_with_args(
                 let r = match event {
                     // chmod may grant the access needed to read the children.
                     // Ownership changes still finish directories last.
-                    Event::Enter if !chmod => return,
-                    Event::Leave if chmod => return,
+                    Event::Enter if !chmod => return Next::On,
+                    Event::Leave if chmod => return Next::On,
                     Event::Protected => {
                         status = 1;
                         let same = match path.as_os_str() == "/" {
@@ -568,7 +570,7 @@ pub fn run_with_args(
                         let text = "it is dangerous to operate recursively on";
                         d.error(format_args!("{text} {shown}{same}"), 1);
                         d.error("use --no-preserve-root to override this failsafe", 1);
-                        return;
+                        return Next::On;
                     }
                     Event::Unread(e) => {
                         let _ = out.flush();
@@ -580,7 +582,9 @@ pub fn run_with_args(
                         let told = verbose.then(|| change.unread(path, out));
                         told.unwrap_or(Ok(())).map_err(|e| file_error(&e))
                     }
-                    Event::Leaf if !(follow || verbose || changes) && change.at_once(at) => return,
+                    Event::Leaf(_) if !(follow || verbose || changes) && change.at_once(at) => {
+                        return Next::On;
+                    }
                     // A link back to a folder on the way is changed, and not entered again.
                     _ => {
                         let found = at.find(follow);
@@ -591,11 +595,12 @@ pub fn run_with_args(
                     let _ = out.flush();
                     complain(e);
                 }
+                Next::On
             };
             if recursive {
                 tree::walk(root, walk, deref == Some(false), visit)
             } else {
-                visit(root, tree::At::whole(root), Event::Leaf)
+                visit(root, tree::At::whole(root), Event::Leaf(0));
             }
         }
         Ok(())

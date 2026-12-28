@@ -16,6 +16,22 @@ pub(super) struct Target<'a> {
     held: On<'a>,
     /// The place of a node that has a handle.
     node: Option<Place<'a>>,
+    pub known: Known,
+}
+/// What need not be asked or done for a new file, because of the directory that it is in and
+/// of what was asked before it was made.
+#[derive(Default)]
+pub(super) struct Known {
+    /// It has the owner and the group of its source.
+    pub owned: bool,
+    /// It has this mode, which is the source's.
+    pub mode: Option<u32>,
+    /// It has no access control list.
+    pub unlisted: bool,
+    /// Its source has none.
+    pub bare: bool,
+    /// The names of the source's extended attributes.
+    pub names: Option<Vec<u8>>,
 }
 enum On<'a> {
     File(Rc<Held>),
@@ -58,6 +74,7 @@ impl<'a> Target<'a> {
             made: false,
             held: On::File(held.into()),
             node: None,
+            known: Known::default(),
         }
     }
 
@@ -68,6 +85,7 @@ impl<'a> Target<'a> {
             made: true,
             held: On::File(held),
             node: None,
+            known: Known::default(),
         }
     }
 
@@ -77,6 +95,7 @@ impl<'a> Target<'a> {
             made: false,
             held: On::Name(place),
             node: None,
+            known: Known::default(),
         }
     }
 
