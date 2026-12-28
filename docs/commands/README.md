@@ -979,7 +979,6 @@ Commands of our own, with no counterpart package.
 ## Wonderland's own tools
 
 - [`battery`](battery.md): Run an integration battery and compare it with its goldens
-- [`bu`](bu.md): Run any Wonderland command from one program
 - [`fixtured`](fixtured.md): Serve canned network replies for tests
 
 ## Files that the commands read

@@ -38,8 +38,8 @@ Paths are relative to the manifest. Commits are full hashes.
 
 `version`, `image`, and `published` are optional. The page lists what is absent.
 Evidence needs a version for each host but Linux, and a checksum for
-each binary a run used. `host` is `macos`, `linux`, `freebsd`, or `breenix`. `form` is `bu`
-for suites run through its links, or `individual`.
+each binary a run used. `host` is `macos`, `linux`, `freebsd`, or `breenix`. `form` is `individual`,
+or `bu` for suites run through the links of `bu`, a tool of the tests that holds every command.
 
 Omit `records` to load a run from
 `~/Library/Caches/breenix-wonderland/records/COMMIT/HOST-ARCH-FORM/`, where the
