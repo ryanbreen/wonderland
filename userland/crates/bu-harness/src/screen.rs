@@ -32,7 +32,7 @@ fn text_end(vt: &TermEmu, row: usize, mut col: usize, text: &str) -> Option<usiz
     for c in text.chars() {
         if row >= rows
             || col >= cols
-            || vt.cell(col, row).raw_byte.is_some()
+            || vt.cell(col, row).raw_byte().is_some()
             || vt.cell(col, row).ch != c
         {
             return None;
@@ -61,7 +61,7 @@ pub fn wait_matches(vt: &TermEmu, step: &Step) -> bool {
         };
         for x in end..vt.size().0 {
             let cell = vt.cell(x, prompt.row);
-            if cell.ch != ' ' || cell.raw_byte.is_some() {
+            if cell.ch != ' ' || cell.raw_byte().is_some() {
                 return false;
             }
         }
@@ -86,7 +86,7 @@ pub fn screen(vt: &TermEmu, colors: bool) -> String {
         let mut line = String::new();
         for col in 0..cols {
             let cell = vt.cell(col, row);
-            if let Some(b) = cell.raw_byte {
+            if let Some(b) = cell.raw_byte() {
                 let _ = writeln!(result, "byte {} {} {b:02x}", row + 1, col + 1);
                 line.push(' ');
             } else {

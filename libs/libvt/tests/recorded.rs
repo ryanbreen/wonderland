@@ -27,12 +27,16 @@ fn bytes(text: &str) -> Vec<u8> {
     out
 }
 
-/// What one can see of a row: of a space, only the background and the underline.
-fn look(vt: &TermEmu, y: usize) -> Vec<(char, Color, Color, bool, bool)> {
+type Look = (char, Vec<char>, Color, Color, [bool; 5]);
+
+/// What one can see of a row: of a space, only the background and the lines.
+fn look(vt: &TermEmu, y: usize) -> Vec<Look> {
     (0..COLS).map(|x| {
         let c = vt.cell(x, y);
         let (fg, bg) = if c.inverse { (c.bg, c.fg) } else { (c.fg, c.bg) };
-        if c.ch == ' ' && !c.underline { (' ', bg, bg, false, false) } else { (c.ch, fg, bg, c.bold, c.underline) }
+        let marks = vt.marks(c).to_vec();
+        if c.ch == ' ' && !c.underline && !c.struck() { return (' ', marks, bg, bg, [false; 5]); }
+        (c.ch, marks, fg, bg, [c.bold, c.underline, c.italic(), c.struck(), c.blinks()])
     }).collect()
 }
 
