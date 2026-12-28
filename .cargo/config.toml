@@ -1,0 +1,27 @@
+# Cargo builds Rust's standard library here as well, once for each target and profile. The one that
+# comes with Rust reads debugging data to print a backtrace. That is 280 KB in every program, and
+# our programs have no such data. A panic still names its file, its line, and its message. For
+# backtraces from a test, add -Zbuild-std-features=backtrace to cargo test.
+[unstable]
+build-std = ["std", "panic_abort"]
+build-std-features = []
+# With a library of our own, Cargo cannot mix tests that unwind and programs that do not. So a
+# test ends as its program does, and has a process to itself where that is an abort (--release).
+panic-abort-tests = true
+# A program names the library's files as /rustc/..., and not where they are on this computer.
+trim-paths = true
+
+[profile.release]
+trim-paths = "object"
+
+# "*" is every package outside the workspace. In our programs that is only the standard library,
+# which comes with Rust built this way.
+[profile.release.package."*"]
+opt-level = 3
+overflow-checks = false
+
+[profile.dev.package."*"]
+opt-level = 3
+overflow-checks = false
+debug-assertions = false
+debug = false
