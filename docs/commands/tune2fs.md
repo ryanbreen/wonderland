@@ -7,7 +7,7 @@ Show or change the settings of ext2, ext3, or ext4.
 Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 28 of its [29 test cases](../../userland/tune2fs/suite).
 
 > [!NOTE]
-> **What's missing:** Adding or removing features and journals, and changing a mounted disk. [Limits](#limits) has more.
+> **What's missing:** Checksums of metadata (`metadata_csum`) on or off, larger inodes (`-I`), and a journal on another device. [Limits](#limits) has more.
 
 ## Usage
 
@@ -35,7 +35,7 @@ Change what the superblock of a filesystem says, in every copy of it, and with t
   Set extended options: `stride=BLOCKS` and `stripe_width=BLOCKS` for RAID, `hash_alg=` legacy, `half_md4`, or tea for new directories, `mount_opts=TEXT` for mount options that the kernel adds, `mmp_update_interval=SECONDS`, `force_fsck` to have the next check look at everything, `test_fs` and `^test_fs` to say whether experimental kernel code may mount the filesystem, `encoding=` utf8 to allow directories that ignore case, and `encoding_flags=` strict or nostrict. Of several of these lists, only the last counts, as for the reference.
 
 - **`-f`**\
-  Give up a journal on another device, which still names this filesystem. When it holds changes, these are lost, and `-f` has to be given twice.
+  Give up a journal on another device, which still names this filesystem. When it holds changes, these are lost, and `-f` has to be given twice, with nothing else that `-O` changes. The disk then needs a check by e2fsck `-f`. This works also when the journal is gone, where the reference and [e2fsck(8)](e2fsck.md) stop: `tune2fs -f -f -O ^has_journal /dev/sdb1`.
 
 - **`-g GROUP`**, **`-u USER`**\
   Let the group or the user, by number or by name, use the reserved blocks.
@@ -65,7 +65,7 @@ Change what the superblock of a filesystem says, in every copy of it, and with t
   Add features, or remove them after a caret. What the disk needs for that is made at once, such as the journal of `has_journal`, the list of `orphan_file`, and the files of quota. After some changes the disk needs a check, and tune2fs says so. [Features](#features) tells which can be changed.
 
 - **`-Q [^]KIND[,...]`**\
-  Have the disk count and limit what each user (usrquota), group (grpquota), or project (prjquota) has, or stop that after a caret. The files are counted at once.
+  Have the disk count and limit what each user (usrquota), group (grpquota), or project (prjquota) has, or stop that after a caret. The files are counted at once. Without prjquota, files can still have projects by the project feature, which stays when users and groups are counted or not, until ^prjquota or ^project takes it away. The reference takes it away with `-O` quota too.
 
 - **`-T TIME`**\
   Record the time of the last check: now, or YYYYMMDD\[hh\[mm\[ss]]].
@@ -108,11 +108,13 @@ These stop with an error, and leave the image as it was:
 - `-U` on a disk whose checksums start from the UUID, which ext4 has without the `metadata_csum_seed` feature, and on one with a journal on another device.
 - `-O` with another feature than those of [Features](#features), such as `metadata_csum`, encrypt, casefold, verity, `ea_inode`, `stable_inodes`, and mmp, which the reference changes.
 - `-O` without `has_journal` or `orphan_file` while files that were deleted when they were open wait for their end. Run e2fsck first.
+- `-O` and `-Q` that would remove a file of quota or the list of `orphan_file` when the inode that the superblock names for it is not surely that file. Run e2fsck `-f` first. The reference frees what the superblock names, which can be somebody's file.
+- Any change of a disk whose journal is on another device and holds changes, but for giving that journal up with `-f` `-f`. Mount the disk once, which copies the changes to their places. The reference does that itself.
 - `-J` with device=, location=, or `fast_commit_size=`, `-I`, which makes inodes larger, and the extended options `clear_mmp` and `orphan_file_size`.
 - A user or group above 65535, or a stride above 65535. The superblock has no room for it, and the reference stores another number.
 - A backup superblock that does not match its filesystem. The reference writes over it.
 
-The backup superblocks are written before the first one.
+All backup superblocks are looked at before anything is written, and they are written before the first one.
 
 ## Related
 

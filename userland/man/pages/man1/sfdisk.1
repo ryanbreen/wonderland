@@ -94,7 +94,8 @@ reference marks an empty one too
 .B \-\-delete DISK [N...]
 Delete these partitions, or all. Every N is a number that the disk has now, in any order. The
 reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is
-not there, or given twice, is an error, and nothing is written
+not there, or given twice, is an error, and nothing is written. Nobody can mount a partition that
+goes until the table is written
 .TP
 .B \-d, \-\-dump DISK
 Print a reusable script
@@ -233,7 +234,8 @@ Omit progress messages, and with \-\-list and \-\-list\-free the lines on the di
 Take sectors of 512, 1024, 2048, or 4096 bytes, whatever the disk says. This is for the image of a
 disk with larger sectors, as a file does not tell them:
 .BR "sfdisk \-\-sector\-size 4096 \-d disk.img" .
-A script counts in the sectors that its sector\-size line names, and is converted for a disk with others
+A script counts in the sectors that its sector\-size line names, and is converted for a disk with others.
+Its grain counts in bytes, and is rounded down to sectors of the disk, but to no less than one
 .TP
 .B \-w, \-\-wipe always|never|auto
 Erase the signatures of file systems, RAID members, and swap areas that the disk

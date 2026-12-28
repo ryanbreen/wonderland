@@ -599,9 +599,17 @@ impl Disk {
         changes: &Changes,
         out: &mut impl Write,
     ) -> Result<bool> {
-        let elsewhere = self.sb[0xd0..0xe0] != [0; 16];
-        if self.incompat() & NEEDS_RECOVERY == 0 || elsewhere {
+        if self.incompat() & NEEDS_RECOVERY == 0 {
             return Ok(false);
+        }
+        if self.journal_is_elsewhere() {
+            if changes.wanted.drops_journal() {
+                return Ok(false);
+            }
+            return Err(refused(
+                "the journal on another device holds changes that are not in their places yet, \
+                 and is not replayed here: mount the filesystem once, which does that",
+            ));
         }
         writeln!(out, "Recovering journal.")?;
         let request = Request {
@@ -620,22 +628,19 @@ impl Disk {
         }
         Ok(true)
     }
+    fn journal_is_elsewhere(&self) -> bool {
+        self.sb[0xd0..0xe0] != [0; 16] || long(&self.sb, 0xe4) != 0
+    }
     fn reserve(&mut self, blocks: usize) {
         put32(&mut self.sb, 8, blocks & 0xffff_ffff);
         if self.incompat() & WIDE != 0 {
             put32(&mut self.sb, 0x154, blocks >> 32);
         }
     }
-    /// Write the superblock to each of its copies, and then to its own place.
-    /// All copies are read before the first is written, so that a disk with one
-    /// that is not a copy stays as it was.
-    pub(super) fn commit(
-        &mut self,
-        f: &mut File,
-        old: &[u8],
-        log: Option<&mut Undo>,
-    ) -> Result<()> {
-        let sums = self.has_sums();
+    /// The groups that hold a copy of the superblock, which was `old` until now, and where.
+    /// This comes before anything is written, so that a disk with one that is not a copy
+    /// stays as it was.
+    pub(super) fn copies_of(&self, f: &mut File, old: &[u8]) -> Result<Vec<(usize, usize)>> {
         let mut copies = Vec::new();
         for g in (1..self.count).filter(|&g| self.backup(g)) {
             let at = self.start(g) * self.size;
@@ -653,6 +658,20 @@ impl Disk {
                      changed"
                 )));
             }
+            copies.push((g, at));
+        }
+        Ok(copies)
+    }
+    /// Write the superblock to each of its copies, and then to its own place.
+    pub(super) fn commit(
+        &mut self,
+        f: &mut File,
+        old: &[u8],
+        log: Option<&mut Undo>,
+    ) -> Result<()> {
+        let sums = self.has_sums();
+        let mut copies = Vec::new();
+        for (g, at) in self.copies_of(f, old)? {
             let mut copy = self.sb.clone();
             // Only the superblock in use says that the disk is clean.
             let state = word(&copy, 58) & !1;

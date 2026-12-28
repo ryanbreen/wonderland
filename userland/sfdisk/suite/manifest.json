@@ -1229,6 +1229,7 @@
     {"id": "sectors-4096", "argv": ["--sector-size", "4096", "-d", "disk"], "source": "gnu", "fixture": "overlap"},
     {"id": "sectors-4096-new", "argv": ["--sector-size", "4096", "disk"], "source": "gnu", "fixture": "small-blank", "tree": ["disk"]},
     {"id": "verify-overlap", "argv": ["-V", "disk"], "source": "gnu", "fixture": "overlap"},
-    {"id": "part-type-no-table", "argv": ["--part-type", "disk", "1", "83"], "source": "gnu", "fixture": "small-blank"}
+    {"id": "part-type-no-table", "argv": ["--part-type", "disk", "1", "83"], "source": "gnu", "fixture": "small-blank"},
+    {"id": "sectors-4096-restore", "argv": ["--sector-size", "4096", "disk"], "source": "gnu", "fixture": "small-blank", "tree": ["disk"]}
   ]
 }

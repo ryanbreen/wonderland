@@ -9,7 +9,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [11
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
+> **What's missing:** SGI and Sun labels. [Limits](#limits) has more.
 
 ## Usage
 
@@ -106,7 +106,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Omit progress messages, and with `--list` and `--list-free` the lines on the disk
 
 - **`--sector-size SIZE`**\
-  Take sectors of 512, 1024, 2048, or 4096 bytes, whatever the disk says. This is for the image of a disk with larger sectors, as a file does not tell them: `sfdisk --sector-size 4096 -d disk.img`. A script counts in the sectors that its sector-size line names, and is converted for a disk with others
+  Take sectors of 512, 1024, 2048, or 4096 bytes, whatever the disk says. This is for the image of a disk with larger sectors, as a file does not tell them: `sfdisk --sector-size 4096 -d disk.img`. A script counts in the sectors that its sector-size line names, and is converted for a disk with others. Its grain counts in bytes, and is rounded down to sectors of the disk, but to no less than one
 
 - **`-w`**, **`--wipe always|never|auto`**\
   Erase the signatures of file systems, RAID members, and swap areas that the disk itself holds. auto, the default, does so for a user at a terminal. What lies in one of the disk's partitions is not the disk's own and stays, such as the superblock of a RAID member in the last partition, which the reference takes for one of the disk and erases. A signature in the first 440 bytes, as of a FAT volume, goes only with a new table that clears the boot code. A script for a new table gives up the old partitions, and so removes that as well. Except with never, a new DOS table also removes the headers of an old GPT. With always, a new table clears the boot code in the first sector, which is kept otherwise
@@ -135,7 +135,7 @@ A disk may hold a file system or something else of its own beside its table, and
   List the bootable partitions, or make these the bootable ones. A `-` clears all. On a GPT disk, this is about the entries of the protective DOS table, which some firmware wants to see marked before it starts the disk. Only an entry that is in use can be marked, where the reference marks an empty one too
 
 - **`--delete DISK [N...]`**\
-  Delete these partitions, or all. Every N is a number that the disk has now, in any order. The reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is not there, or given twice, is an error, and nothing is written
+  Delete these partitions, or all. Every N is a number that the disk has now, in any order. The reference counts again after each logical partition, so that 5 6 deletes 5 and 7. One that is not there, or given twice, is an error, and nothing is written. Nobody can mount a partition that goes until the table is written
 
 - **`-d`**, **`--dump DISK`**\
   Print a reusable script

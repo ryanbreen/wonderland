@@ -120,9 +120,17 @@ impl Wanted {
         }
         let work = std::array::from_fn(|kind| wanted[kind].filter(|&on| on != has[kind]));
         let after = |kind: usize| work[kind].unwrap_or(has[kind]);
-        *bits &= !(QUOTA | PROJECT);
-        *bits |= if (0..3).any(after) { QUOTA } else { 0 };
-        *bits |= if after(2) { PROJECT } else { 0 };
+        if self.quotas != [None; 3] || (was ^ *bits) & (QUOTA | PROJECT) != 0 {
+            *bits &= !QUOTA;
+            *bits |= if (0..3).any(after) { QUOTA } else { 0 };
+        }
+        // Files can have projects without one that counts them.
+        match work[2] {
+            Some(true) => *bits |= PROJECT,
+            Some(false) => *bits &= !PROJECT,
+            None if self.quotas[2] == Some(false) => *bits &= !PROJECT,
+            None => {}
+        }
         Ok(work)
     }
     /// Whether the list of files that wait for their end goes, by itself or with the
@@ -131,6 +139,12 @@ impl Wanted {
         let gone =
             |f: &(usize, usize, bool)| !f.2 && f.0 == 0 && f.1 & (JOURNAL | ORPHAN_FILE) != 0;
         self.features.iter().flatten().any(gone)
+    }
+    /// Whether the journal goes.
+    pub fn drops_journal(&self) -> bool {
+        let list = self.features.iter().flatten();
+        let last = list.filter(|f| f.0 == 0 && f.1 & JOURNAL != 0).last();
+        last.is_some_and(|f| !f.2)
     }
     pub fn journal(&mut self, text: Option<&str>) -> Result<()> {
         let Some(text) = text else {
@@ -207,7 +221,7 @@ impl Wanted {
         }
         self.seed(disk, on[1] & SEED != 0, off[1] & SEED != 0)?;
         // Entries of directories get the type of their file with it.
-        let checked = on[1] & FILETYPE != 0 || (0..3).any(|i| off[i] & CHECKED[i] != 0);
+        let mut checked = on[1] & FILETYPE != 0 || (0..3).any(|i| off[i] & CHECKED[i] != 0);
         work.sums = on[2] & GROUP_SUMS != 0 && !sums;
         work.no_journal = off[0] & JOURNAL != 0;
         let listed = was[0] & ORPHAN_FILE != 0;
@@ -243,13 +257,26 @@ impl Wanted {
             );
             return Err(reported(text.into_bytes(), 1));
         }
+        if work.no_journal && self.detach(disk)? {
+            let alone = Work {
+                no_journal: true,
+                no_orphans: listed,
+                ..Work::default()
+            };
+            if work != alone || off[0] & ORPHAN_FILE != 0 || size.is_some() {
+                return Err(refused(
+                    "without the changes that the journal holds, the filesystem needs a check: \
+                     clear only has_journal, and run e2fsck -f before anything else",
+                ));
+            }
+            // The check takes the list of orphans away as well.
+            (work.no_orphans, work.given_up) = (false, true);
+            bits[1] &= !NEEDS_RECOVERY;
+        }
         if work.no_orphans && (disk.restrict() & ORPHANS != 0 || long(&disk.sb, 0xe8) != 0) {
             return Err(refused(
                 "files that were deleted while they were open wait for their end: run e2fsck first",
             ));
-        }
-        if work.no_journal {
-            self.detach(disk)?;
         }
         if (0..3).any(|i| on[i] != 0) && long(&disk.sb, 76) == 0 {
             // The first revision has no features.
@@ -268,6 +295,7 @@ impl Wanted {
         for i in 0..3 {
             put32(&mut disk.sb, 92 + 4 * i, bits[i] & !(on[i] & made[i]));
         }
+        checked |= work.given_up;
         if checked {
             let state = word(&disk.sb, 58) & !1;
             put(&mut disk.sb, 58, state);
@@ -298,22 +326,24 @@ impl Wanted {
         }
         Ok(())
     }
-    /// A journal on another device keeps the changes and a list of who uses it.
-    fn detach(&self, disk: &Disk) -> Result<()> {
-        if disk.sb[0xd0..0xe0] == [0; 16] && long(&disk.sb, 0xe4) == 0 {
-            return Ok(());
+    /// A journal on another device keeps the changes and a list of who uses it. The answer
+    /// says whether changes are lost.
+    fn detach(&self, disk: &Disk) -> Result<bool> {
+        if !disk.journal_is_elsewhere() {
+            return Ok(false);
         }
         if self.force == 0 {
             return Err(refused(
                 "the journal is on another device, which still names this filesystem: -f gives it up",
             ));
         }
-        if disk.incompat() & NEEDS_RECOVERY != 0 && self.force < 2 {
+        let holds = disk.incompat() & NEEDS_RECOVERY != 0;
+        if holds && self.force < 2 {
             return Err(refused(
                 "the journal on another device holds changes, which are lost without it: -f -f gives them up",
             ));
         }
-        Ok(())
+        Ok(holds)
     }
 }
 /// The blocks of a new journal.
@@ -338,4 +368,87 @@ fn blocks(disk: &Disk, size: Option<usize>, out: &mut impl Write) -> Result<Opti
         return wrong("\nTotal journal size too big for filesystem.\n".into());
     }
     Ok(Some(count))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::check::tests::image;
+    use super::super::super::run;
+    use super::*;
+    use crate::Format;
+    use std::ffi::OsString;
+
+    /// The bytes after tune2fs, and whether it was done.
+    fn tuned(name: &str, all: &[u8], args: &[&str]) -> (Vec<u8>, bool) {
+        let path = std::env::temp_dir().join(format!("bu-ext2-{name}-{}", std::process::id()));
+        std::fs::write(&path, all).unwrap();
+        let mut words: Vec<OsString> = args.iter().map(OsString::from).collect();
+        words.push(path.clone().into());
+        let done = run("tune2fs", "", &words, &mut std::io::sink()).is_ok();
+        let all = std::fs::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        (all, done)
+    }
+
+    #[test]
+    fn a_change_asks_the_backups_first_and_keeps_what_it_was_not_asked_for() {
+        let options = Format {
+            inode: 256,
+            per: Some(1024),
+            restrict: SPARSE | PROJECT,
+            ..Format::default()
+        };
+        let mut f = image("tuned", options);
+        let good = read(&mut f, 0, 4 << 20).unwrap();
+        let bits = |all: &[u8]| long(&all[1024..2048], 100) & (PROJECT | QUOTA);
+        for (args, left) in [
+            (&["-L", "x"][..], PROJECT),
+            (&["-O", "dir_nlink"], PROJECT),
+            (&["-Q", "usrquota"], PROJECT | QUOTA),
+            (&["-Q", "^prjquota"], 0),
+            (&["-O", "^project"], 0),
+        ] {
+            let (all, done) = tuned("kept", &good, args);
+            assert!(done && bits(&all) == left, "{args:?}");
+        }
+        assert!(tuned("journal", &good, &["-j"]).1);
+        // The backup in the group 1 is none.
+        let mut bad = good.clone();
+        bad[(1 + 1024) * 1024 + 56] ^= 1;
+        for args in [["-j"].as_slice(), &["-Q", "usrquota"], &["-L", "x"]] {
+            let (all, done) = tuned("backup", &bad, args);
+            assert!(!done && all == bad, "{args:?}");
+        }
+    }
+
+    /// A journal on another device that is gone, with changes in it.
+    #[test]
+    fn a_lost_journal_is_given_up_when_asked_twice() {
+        let options = Format {
+            compat: JOURNAL,
+            restrict: SPARSE,
+            ..Format::default()
+        };
+        let mut f = image("elsewhere", options);
+        let mut all = read(&mut f, 0, 4 << 20).unwrap();
+        let sb = &mut all[1024..2048];
+        sb[0xd0..0xe0].fill(7);
+        put32(sb, 0xe0, 0);
+        put32(sb, 0xe4, 0x700);
+        let bits = long(sb, 96) | NEEDS_RECOVERY;
+        put32(sb, 96, bits);
+        for args in [
+            &["-L", "x"][..],
+            &["-O", "^has_journal"],
+            &["-f", "-O", "^has_journal"],
+            &["-f", "-f", "-O", "^has_journal,quota"],
+        ] {
+            let (now, done) = tuned("held", &all, args);
+            assert!(!done && now == all, "{args:?}");
+        }
+        let (now, done) = tuned("given", &all, &["-f", "-f", "-O", "^has_journal"]);
+        let sb = &now[1024..2048];
+        assert!(done && long(sb, 92) & JOURNAL == 0 && long(sb, 96) & NEEDS_RECOVERY == 0);
+        assert!(sb[0xd0..0xe8].iter().all(|&b| b == 0) && word(sb, 58) & 1 == 0);
+    }
 }

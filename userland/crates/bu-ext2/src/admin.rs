@@ -335,6 +335,7 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 let before = disk.clone();
                 let work = changes.apply(&mut disk, (path, mounted), out)?;
                 if work != check::Work::default() {
+                    before.copies_of(&mut f, &before.sb)?;
                     let done =
                         check::rework(&mut f, before.clone(), (&disk.sb, &work), log.as_mut());
                     if work.journal.is_some() {

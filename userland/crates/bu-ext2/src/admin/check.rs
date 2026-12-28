@@ -990,7 +990,7 @@ pub(super) mod tests {
     pub(in crate::admin) fn volume(name: &str) -> (File, usize, usize) {
         volume_of(name, Format::default())
     }
-    fn volume_of(name: &str, options: Format) -> (File, usize, usize) {
+    pub(super) fn volume_of(name: &str, options: Format) -> (File, usize, usize) {
         let mut f = image(name, options);
         let sb = read(&mut f, 1024, 1024).unwrap();
         let table = long(&read(&mut f, 2048, 32).unwrap(), 8) * 1024;
@@ -1064,7 +1064,7 @@ pub(super) mod tests {
     }
 
     /// A new volume of 4 MiB.
-    pub(super) fn image(name: &str, options: Format) -> File {
+    pub(in crate::admin) fn image(name: &str, options: Format) -> File {
         filled(name, options, None)
     }
     /// The same with the files of a folder.

@@ -423,10 +423,8 @@ impl Header {
             "grain" => {
                 let bytes = decimal(v).and_then(|v| bu_part::units::parse(&v)).ok_or_else(invalid)?;
                 let bytes = usize::try_from(bytes).map_err(|_| invalid())?;
-                if bytes % sector != 0 {
-                    return Err(invalid());
-                }
-                self.grain = Some(bytes / sector).filter(|&n| n > 0);
+                // The dump of a disk with smaller sectors can name less than one of these.
+                self.grain = Some((bytes / sector).max(1)).filter(|_| bytes > 0);
             }
             "first-lba" => self.first = Some(sectors(v, sector)?),
             "last-lba" => self.last = Some(sectors(v, sector)?),
@@ -919,6 +917,7 @@ pub fn action(
         writeln!(out, "{text}")
     };
     let mut stale = None;
+    let mut claims = None;
     match what {
         "delete" => {
             let Some(mut list) = chosen(name, rest)? else {
@@ -927,7 +926,8 @@ pub fn action(
             if !(mode.force || mode.unchecked || mode.no_act) {
                 let gone = |n| list.is_empty() || list.contains(&n);
                 let areas: Vec<_> = t.parts().filter(|(n, _)| gone(*n)).map(|(_, p)| (p.start, p.size)).collect();
-                let used = match bu_probe::held(Path::new(path), &f, false) {
+                claims = bu_probe::held(Path::new(path), &f, false);
+                let used = match &claims {
                     Some(held) => held.parts.iter().any(|&part| hits(&areas, t.sector, part)),
                     None => bu_probe::in_use(Path::new(path)).ok().flatten().is_some(),
                 };
@@ -1123,7 +1123,14 @@ pub fn action(
             }
         }
     }
-    write(&t, &mut f, mode, out)?;
+    if let Some(claims) = claims {
+        // Until the table is written, nobody can mount what goes.
+        t.save(&mut f)?;
+        let whole = claims.whole();
+        written(whole.as_ref().unwrap_or(&f), mode, out)?;
+    } else {
+        write(&t, &mut f, mode, out)?;
+    }
     // The second copy that was at the end would be taken for the table once the first is lost.
     if let Some(at) = stale.filter(|_| !mode.no_act) {
         let at = SeekFrom::Start((at * t.sector) as u64);
@@ -1370,4 +1377,20 @@ fn a_primary_partition_stays_out_of_an_extended_one() {
     let done = script([131072, 512], None, plan, b"d", &mut text.as_bytes(), talk);
     let t = done.unwrap().unwrap().table.unwrap();
     assert_eq!(t.slots[1].as_ref().unwrap().start, 43008);
+}
+
+/// The dump of a small disk with sectors of 512 bytes, whose grain is one of them.
+#[test]
+fn a_dump_with_a_grain_below_a_sector_is_restored() {
+    let talk = Talk {
+        out: &mut io::sink(),
+        quiet: true,
+        terminal: false,
+        found: &mut Found::default(),
+    };
+    let text = "label: gpt\nfirst-lba: 34\nlast-lba: 8158\ngrain: 512\nsector-size: 512\nd1 : start=2048, size=2048\n";
+    let done = script([1024, 4096], None, Plan::Replace(None), b"d", &mut text.as_bytes(), talk);
+    let t = done.unwrap().unwrap().table.unwrap();
+    let p = t.slots[0].as_ref().unwrap();
+    assert_eq!((p.start, p.size, t.grain()), (256, 256, 1));
 }

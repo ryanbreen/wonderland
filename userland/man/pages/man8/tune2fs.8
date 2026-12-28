@@ -48,7 +48,10 @@ Of several of these lists, only the last counts, as for the reference.
 .TP
 .B \-f
 Give up a journal on another device, which still names this filesystem. When it holds changes,
-these are lost, and \-f has to be given twice.
+these are lost, and \-f has to be given twice, with nothing else that \-O changes. The disk then
+needs a check by e2fsck \-f. This works also when the journal is gone, where the reference and
+e2fsck(8) stop:
+.BR "tune2fs \-f \-f \-O ^has_journal /dev/sdb1" .
 .TP
 .BI \-g " GROUP" "\fR, \fP\-u" " USER"
 Let the group or the user, by number or by name, use the reserved blocks.
@@ -86,7 +89,9 @@ disk needs a check, and tune2fs says so. FEATURES tells which can be changed.
 .TP
 .BR \-Q " [^]" \fIKIND\fR[,...]
 Have the disk count and limit what each user (usrquota), group (grpquota), or project (prjquota)
-has, or stop that after a caret. The files are counted at once.
+has, or stop that after a caret. The files are counted at once. Without prjquota, files can still
+have projects by the project feature, which stays when users and groups are counted or not, until
+^prjquota or ^project takes it away. The reference takes it away with \-O quota too.
 .TP
 .BI \-T " TIME"
 Record the time of the last check: now, or YYYYMMDD[hh[mm[ss]]].
@@ -152,6 +157,14 @@ ea_inode, stable_inodes, and mmp, which the reference changes.
 \-O without has_journal or orphan_file while files that were deleted when they were open wait for
 their end. Run e2fsck first.
 .IP \(bu 2
+\-O and \-Q that would remove a file of quota or the list of orphan_file when the inode that the
+superblock names for it is not surely that file. Run e2fsck \-f first. The reference frees
+what the superblock names, which can be somebody's file.
+.IP \(bu 2
+Any change of a disk whose journal is on another device and holds changes, but for giving that
+journal up with \-f \-f. Mount the disk once, which copies the changes to their places. The
+reference does that itself.
+.IP \(bu 2
 \-J with device=, location=, or fast_commit_size=, \-I, which makes inodes larger, and the
 extended options clear_mmp and orphan_file_size.
 .IP \(bu 2
@@ -161,6 +174,7 @@ room for it, and the reference stores another number.
 A backup superblock that does not match its filesystem. The reference writes
 over it.
 .PP
-The backup superblocks are written before the first one.
+All backup superblocks are looked at before anything is written, and they are written before the
+first one.
 .SH SEE ALSO
 dumpe2fs(8), e2label(8), mke2fs(1)

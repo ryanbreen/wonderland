@@ -1,12 +1,14 @@
 //! The files that count how many inodes and bytes each user, group, and project has.
-use super::super::files::{is_directory, mode};
+use super::super::files::{length, mode, Use};
 use super::super::layout::*;
 use super::super::*;
 use super::inodes::kind;
 use super::mend::Part;
 use super::volume::Volume;
 use super::{Mode, Problem};
-use crate::make::quota::{counted, pieces, read_file, Limits, Usage, FILES, IMMUTABLE};
+use crate::make::quota::{
+    counted, pieces, read_file, Found, Limits, Usage, FILES, IMMUTABLE, PIECE,
+};
 
 const NAMES: [&str; 3] = ["user", "group", "project"];
 const UPDATE: [&str; 3] = [
@@ -111,32 +113,37 @@ impl Volume<'_> {
             let Some(n) = self.quota_file(kind) else {
                 continue;
             };
-            let found = self.read_quota(n, FILES[kind].1);
-            let mut wrong = found.is_none();
-            let limits = match found {
-                None => {
-                    self.say(&format!("The {} quota file is damaged.", NAMES[kind]))?;
-                    Limits::default()
+            let (found, unread) = self.read_quota(n, FILES[kind].1)?;
+            let mut wrong = found.damaged || unread;
+            if unread {
+                self.say(&format!(
+                    "The {} quota file cannot be read in full.  The limits in the rest of it are lost when it is made again.",
+                    NAMES[kind]
+                ))?;
+            } else if found.damaged {
+                self.say(&format!(
+                    "The {} quota file is damaged, and some limits in it can be lost.",
+                    NAMES[kind]
+                ))?;
+            }
+            let limits = found.limits;
+            for owner in &found.order {
+                let said = counted(&limits.records[owner]);
+                let found = usage.get(owner).copied().unwrap_or_default();
+                if said != found {
+                    wrong = true;
+                    self.warn(&format!(
+                        "[QUOTA WARNING] Usage inconsistent for ID {owner}:actual ({}, {}) != expected ({}, {})",
+                        found.1, found.0, said.1, said.0
+                    ))?;
                 }
-                Some((order, limits)) => {
-                    for owner in &order {
-                        let said = counted(&limits.records[owner]);
-                        let found = usage.get(owner).copied().unwrap_or_default();
-                        if said != found {
-                            wrong = true;
-                            self.warn(&format!(
-                                "[QUOTA WARNING] Usage inconsistent for ID {owner}:actual ({}, {}) != expected ({}, {})",
-                                found.1, found.0, said.1, said.0
-                            ))?;
-                        }
-                    }
-                    for owner in usage.keys().filter(|&n| !limits.records.contains_key(n)) {
-                        wrong = true;
-                        self.warn(&format!("[QUOTA WARNING] Missing quota entry ID {owner}"))?;
-                    }
-                    limits
-                }
-            };
+            }
+            // Without any record, it is no news that one is missing.
+            let some = !found.order.is_empty() || !found.damaged;
+            for owner in usage.keys().filter(|&n| some && !limits.records.contains_key(n)) {
+                wrong = true;
+                self.warn(&format!("[QUOTA WARNING] Missing quota entry ID {owner}"))?;
+            }
             if !wrong {
                 continue;
             }
@@ -145,48 +152,73 @@ impl Volume<'_> {
             } else {
                 Problem::new("").after("").verb(UPDATE[kind], "")
             };
-            if self.ask(problem)? {
-                self.write_quota(kind, n, &pieces(FILES[kind].1, usage, &limits))?;
+            // The device may give the rest another time.
+            let problem = if unread { problem.stop() } else { problem };
+            if self.ask(problem)?
+                && !self.write_quota(kind, n, &pieces(FILES[kind].1, usage, &limits))?
+            {
+                self.say(&format!("There is no room for the {} quota file.", NAMES[kind]))?;
+                self.tally.errors = true;
             }
         }
         Ok(())
     }
-    fn read_quota(&mut self, n: usize, mark: u32) -> Option<(Vec<usize>, Limits)> {
-        let inode = self.inode(n).ok()?;
-        if mode(&inode) >> 12 != 8 || is_directory(&inode) {
-            return None;
-        }
-        // One with a hole is damaged too.
-        let blocks = long(&inode, 4).div_ceil(self.disk.size);
-        let places = self.data_blocks(&inode, n).ok()?;
-        if places.len() != blocks {
-            return None;
-        }
-        let mut file = Vec::new();
-        for at in places {
-            file.extend(self.block(at).ok()?);
-        }
-        read_file(&file, mark)
-    }
-    /// Give a file of quota other contents, in other blocks.
-    fn write_quota(&mut self, kind: usize, n: usize, pieces: &[Vec<u8>]) -> Result<()> {
+    /// What can be read of a file, and whether the device did not give all of it.
+    fn read_quota(&mut self, n: usize, mark: u32) -> Result<(Found, bool)> {
+        let inode = self.inode(n)?;
         let size = self.disk.size;
-        let old = self.inode(n)?;
-        if mode(&old) >> 12 == 8 && word(&old, 26) != 0 {
-            for run in self.disk.map(self.f, n, &old)? {
-                for at in run.block..run.block + run.count {
-                    self.release(at)?;
+        let mut runs = Vec::new();
+        let mut unread = false;
+        if mode(&inode) >> 12 == 8 {
+            // What comes before a damaged place still counts.
+            let walked = self.disk.walk(self.f, n, &inode, &mut runs);
+            unread = walked.is_err_and(|e| {
+                e.raw_os_error().is_some() || e.kind() == io::ErrorKind::UnexpectedEof
+            });
+        }
+        let mut blocks = BTreeMap::new();
+        for run in runs {
+            let Use::Data(first) = run.place else {
+                continue;
+            };
+            for i in 0..run.count {
+                match self.block(run.block + i) {
+                    Ok(block) => drop(blocks.insert(first + i, block)),
+                    Err(_) => unread = true,
                 }
             }
         }
+        let piece = |n: usize| {
+            let at = n.checked_mul(PIECE)?;
+            blocks.get(&(at / size))?.get(at % size..at % size + PIECE)
+        };
+        let mut found = read_file(piece, mark);
+        // One with a hole is damaged too.
+        found.damaged |= blocks.len() != length(&inode).div_ceil(size);
+        Ok((found, unread))
+    }
+    /// Give a file of quota other contents. The answer says whether there was room. Where
+    /// there is room for both, the old ones stay until the inode leads to the new ones.
+    fn write_quota(&mut self, kind: usize, n: usize, pieces: &[Vec<u8>]) -> Result<bool> {
+        let size = self.disk.size;
         let bytes = pieces.concat();
         let count = bytes.len().div_ceil(size);
         // Some more lead to them.
-        if self.room() < count + count / 64 + 8 {
-            return Err(Error::other(format!(
-                "there is no room for the {} quota file of {count} blocks",
-                NAMES[kind]
-            )));
+        let need = count + count / 64 + 8;
+        let inode = self.inode(n)?;
+        let mut old = Vec::new();
+        if mode(&inode) >> 12 == 8 && word(&inode, 26) != 0 {
+            for run in self.disk.map(self.f, n, &inode)? {
+                old.extend(run.block..run.block + run.count);
+            }
+        }
+        if self.room() + old.len() < need {
+            return Ok(false);
+        }
+        if self.room() < need {
+            for at in std::mem::take(&mut old) {
+                self.release(at)?;
+            }
         }
         let data = self.largest(count)?;
         let places = data
@@ -202,18 +234,24 @@ impl Volume<'_> {
         put32(&mut inode, 32, flags);
         self.stage_inode(n, inode)?;
         self.remake(n, &data, Vec::new(), true)?;
+        for at in old {
+            self.release(at)?;
+        }
         put32(&mut self.disk.sb, FILES[kind].2, n);
-        Ok(())
+        Ok(true)
     }
-    /// Make the files of these kinds, whose inodes nothing uses.
-    pub fn make_quotas(&mut self, new: [Option<usize>; 3]) -> Result<()> {
+    /// Make the files of these kinds, whose inodes nothing uses. The answer says whether
+    /// there was room.
+    pub fn make_quotas(&mut self, new: [Option<usize>; 3]) -> Result<bool> {
         let usage = self.usage()?;
         for (kind, n) in new.into_iter().enumerate() {
             if let Some(n) = n {
                 let file = pieces(FILES[kind].1, &usage[kind], &Limits::default());
-                self.write_quota(kind, n, &file)?;
+                if !self.write_quota(kind, n, &file)? {
+                    return Ok(false);
+                }
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
