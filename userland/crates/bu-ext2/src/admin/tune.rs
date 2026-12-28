@@ -410,22 +410,20 @@ fn mount(disk: &mut Disk, options: &OsStr) -> Result<()> {
     Ok(())
 }
 
+fn random() -> Result<[u8; 16]> {
+    let mut seed = [0; 16];
+    if bu_sys::random_bytes(&mut seed)? != 16 {
+        return Err(refused("short random read"));
+    }
+    Ok(seed)
+}
 /// Replace the identifier, unless other blocks have checksums that start from
 /// it.
 fn identify(disk: &mut Disk, value: &OsStr) -> Result<()> {
     let uuid = match value.as_bytes() {
         b"clear" | b"null" => Uuid([0; 16]),
-        kind @ (b"random" | b"time") => {
-            let mut seed = [0; 16];
-            if bu_sys::random_bytes(&mut seed)? != 16 {
-                return Err(refused("short random read"));
-            }
-            if kind == b"time" {
-                Uuid::v1(std::time::Duration::from_secs(now()? as u64), seed)
-            } else {
-                Uuid::v4(seed)
-            }
-        }
+        b"random" => Uuid::v4(random()?),
+        b"time" => Uuid::v1(std::time::Duration::from_secs(now()? as u64), random()?),
         // The original follows this message with an empty line.
         bytes => Uuid::parse(bytes).ok_or_else(|| refused("Invalid UUID format\n"))?,
     };

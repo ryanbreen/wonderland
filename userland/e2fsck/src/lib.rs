@@ -319,6 +319,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
                 writeln!(out, "{text}")?;
                 return Ok(true);
             }
+            Event::Warning(text) => {
+                out.flush()?;
+                writeln!(bu_sys::messages(), "{text}")?;
+                return Ok(true);
+            }
             Event::Settled(text, done) => {
                 if preen {
                     named(out, label, ": ")?;
@@ -468,7 +473,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
                     }
                     writeln!(out, "{NO_SUPERBLOCK}")?;
                     // It can be something else that is no wreck at all.
-                    let _ = bu_ext2::contents(out, &mut f, 0, path);
+                    if bu_ext2::history(&mut f).is_err() {
+                        let _ = bu_ext2::contents(out, &mut f, 0, path);
+                    }
                     e.to_string()
                 }
                 _ => {

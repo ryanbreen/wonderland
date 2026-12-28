@@ -135,6 +135,8 @@ pub enum Event<'a> {
     /// Something that only a check without questions says after the name.
     Told(&'a str),
     Line(&'a str),
+    /// The same, among the errors.
+    Warning(&'a str),
     /// What was asked about before, for all of a kind, and what was done.
     Settled(&'a str, &'static str),
     /// Something is wrong. The answer says whether to repair it.

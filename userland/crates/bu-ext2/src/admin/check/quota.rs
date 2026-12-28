@@ -124,7 +124,7 @@ impl Volume<'_> {
                         let found = usage.get(owner).copied().unwrap_or_default();
                         if said != found {
                             wrong = true;
-                            self.say(&format!(
+                            self.warn(&format!(
                                 "[QUOTA WARNING] Usage inconsistent for ID {owner}:actual ({}, {}) != expected ({}, {})",
                                 found.1, found.0, said.1, said.0
                             ))?;
@@ -132,7 +132,7 @@ impl Volume<'_> {
                     }
                     for owner in usage.keys().filter(|&n| !limits.records.contains_key(n)) {
                         wrong = true;
-                        self.say(&format!("[QUOTA WARNING] Missing quota entry ID {owner}"))?;
+                        self.warn(&format!("[QUOTA WARNING] Missing quota entry ID {owner}"))?;
                     }
                     limits
                 }

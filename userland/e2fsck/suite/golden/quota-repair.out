@@ -1,0 +1,10 @@
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+Update quota info for quota type 0? yes
+
+
+OLD: ***** FILE SYSTEM WAS MODIFIED *****
+OLD: 12/16 files (8.3% non-contiguous), 29/60 blocks

@@ -609,6 +609,9 @@ impl<'a> Volume<'a> {
     pub fn say(&mut self, text: &str) -> Result<()> {
         (self.tell)(&self.label, Event::Line(text)).map(|_| ())
     }
+    pub fn warn(&mut self, text: &str) -> Result<()> {
+        (self.tell)(&self.label, Event::Warning(text)).map(|_| ())
+    }
     pub fn told(&mut self, text: &str) -> Result<()> {
         (self.tell)(&self.label, Event::Told(text)).map(|_| ())
     }

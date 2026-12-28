@@ -258,6 +258,11 @@ impl Wanted {
             }
             put(&mut disk.sb, 88, 128);
         }
+        if on[0] & INDEXES != 0 && disk.sb[0xec..0xfc] == [0; 16] {
+            // Nobody may know which names get the same hash.
+            disk.sb[0xec..0xfc].copy_from_slice(&Uuid::v4(random()?).0);
+            disk.sb[0xfc] = 1;
+        }
         // The files bring the bits of these.
         let made = [JOURNAL | ORPHAN_FILE, 0, 0];
         for i in 0..3 {
@@ -315,12 +320,13 @@ impl Wanted {
 fn blocks(disk: &Disk, size: Option<usize>, out: &mut impl Write) -> Result<Option<usize>> {
     write!(out, "Creating journal inode: ")?;
     let wrong = |text: String| Err(reported(text.into_bytes(), 1));
+    let usual = journal_blocks(disk.blocks);
+    if usual.is_none() {
+        let text = "\nFilesystem too small for a journal\n\ntune2fs: Journal must be at least 1024 blocks \n\twhile trying to create journal file\n";
+        return wrong(text.into());
+    }
     let Some(size) = size else {
-        let Some(count) = journal_blocks(disk.blocks) else {
-            writeln!(out, "\nFilesystem too small for a journal")?;
-            return wrong(String::new());
-        };
-        return Ok(Some(count));
+        return Ok(usual);
     };
     let count = size.saturating_mul(1 << 20) / disk.size;
     if !(1024..=10_240_000).contains(&count) {
