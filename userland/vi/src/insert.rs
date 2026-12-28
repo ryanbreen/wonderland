@@ -740,7 +740,7 @@ impl Visual {
             }
             if name < b' ' {
                 // No register has such a name.
-                return self.refuse(NO_COMMAND);
+                return Ok(());
             }
             let (lines, shape) = match self.contents(name) {
                 Ok(found) => found,
