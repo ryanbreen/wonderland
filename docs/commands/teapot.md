@@ -7,7 +7,7 @@ Web server compatible with nginx: serve files over HTTP, and give requests to ot
 Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [93 test cases](../../userland/teapot/suite).
 
 > [!NOTE]
-> **What's missing:** HTTP/3, gRPC, SCGI, uwsgi, WebDAV, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
+> **What's missing:** HTTP/3, gRPC, SCGI, uwsgi, and logins with certificates of clients. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. The workers have few rights, no path leads out of a root with .., and what clients send cannot begin a line in a log or a header.
@@ -174,7 +174,7 @@ With `master_process` off, the one process takes TERM, INT, QUIT, HUP, and USR1 
 
 Wonderland brings no nginx.conf, no html directory, and no mime.types, `fastcgi_params`, or fastcgi.conf, which many configurations include. An include of a file that is not there stops the start. The first example needs none of them, and [teapot.conf(5)](teapot.conf.5.md) has the lines for PHP.
 
-The last three are directories for bodies that are too large for memory, and the server makes them where there is a `proxy_pass` or a `fastcgi_pass`. Wonderland does not bring `/var/lib/nginx`, in which they are. Without it, such a configuration does not start: make it, or name other directories with `client_body_temp_path`, `proxy_temp_path`, and `fastcgi_temp_path`.
+The last three are directories for bodies that are too large for memory, and the server makes those that a `proxy_pass`, a `fastcgi_pass`, or `dav_methods` with PUT needs. Wonderland does not bring `/var/lib/nginx`, in which they are. Without it, such a configuration does not start: make it, or name other directories with `client_body_temp_path`, `proxy_temp_path`, and `fastcgi_temp_path`.
 
 ## Limits
 

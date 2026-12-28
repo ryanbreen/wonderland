@@ -7,6 +7,8 @@ use crate::{
     serve::{as_path, is_unsafe, Exchange, Location, Outcome, Reply},
     spool::{new_file, unused},
 };
+#[cfg(not(test))]
+use bu_sys::server::rename_exclusive;
 use std::{
     collections::HashMap,
     fs::{self, DirBuilder, File, OpenOptions, Permissions},
@@ -468,9 +470,13 @@ impl Ways<'_> {
             if !self.is_folder {
                 make_parents(self.to.as_os_str().as_bytes(), 0o700)?;
             }
-            match self.put(self.from, notes) {
-                Err(error) if error.kind() == ErrorKind::CrossesDevices => (),
-                result => return result.map(|()| true),
+            let result = match self.overwrites {
+                true => self.put(self.from, notes),
+                false => rename_new(self.from, self.to),
+            };
+            match result.as_ref().map_err(io::Error::kind) {
+                Err(ErrorKind::CrossesDevices | ErrorKind::Unsupported) => (),
+                _ => return result.map(|()| true),
             }
         }
         self.copy(notes).map(|()| true)
@@ -500,7 +506,7 @@ impl Ways<'_> {
         }
         let new = unused(&beside(self.to.as_os_str().as_bytes()));
         let new = as_path(&new);
-        let mut tree = Tree::new(self);
+        let mut tree = Tree::new(self, self.from);
         let mut result = tree.copy(self.from, new);
         notes.append(&mut tree.skipped);
         // A copy has the rights that the file in its place had.
@@ -511,28 +517,43 @@ impl Ways<'_> {
         }
         let result = result.and_then(|()| match self.moves {
             false => self.put(new, notes),
-            true => {
-                // From here on, no client can put anything into the source, or in its place, that
-                // would go along with it.
-                let aside = unused(&beside(self.from.as_os_str().as_bytes()));
-                let aside = as_path(&aside);
-                fs::rename(self.from, aside)?;
-                let is_same = tree.is_copy_of(aside).and_then(|is_same| match is_same {
-                    true => Ok(()),
-                    false => Err(io::Error::other("it changed while it was copied")),
-                });
-                match is_same.and_then(|()| self.put(new, notes)) {
-                    Ok(()) => discard(aside, notes),
-                    Err(error) => {
-                        put_back(aside, self.from, notes);
-                        return Err(error);
-                    }
-                }
-                Ok(())
-            }
+            true => self.trade(tree, new, notes),
         });
         if result.is_err() {
             let _ = remove(new);
+        }
+        result
+    }
+    /// Have a copy in place of the source. No client knows the name that the source has meanwhile, and
+    /// only by that name is it removed: what a client puts in its place stays.
+    fn trade(&self, mut tree: Tree, new: &Path, notes: &mut Vec<String>) -> io::Result<()> {
+        if !self.overwrites {
+            // Where nothing can get a name like this, the source could not go back either.
+            let other = unused(&beside(self.to.as_os_str().as_bytes()));
+            give_name(new, as_path(&other), notes)?;
+            fs::rename(as_path(&other), new)?;
+            if fs::symlink_metadata(self.to).is_ok() {
+                return Err(io::Error::from_raw_os_error(17));
+            }
+        }
+        let aside = unused(&beside(self.from.as_os_str().as_bytes()));
+        let aside = as_path(&aside);
+        fs::rename(self.from, aside)?;
+        let mut is_same = tree.is_copy_of(aside);
+        if matches!(is_same, Ok(false)) {
+            // A client changed it before it had this name.
+            tree = Tree::new(self, aside);
+            is_same = remove(new)
+                .and_then(|()| tree.copy(aside, new))
+                .and_then(|()| tree.is_copy_of(aside));
+        }
+        let result = is_same.and_then(|is_same| match is_same {
+            true => self.put(new, notes),
+            false => Err(io::Error::other("it changed while it was copied")),
+        });
+        match result {
+            Ok(()) => discard(aside, notes),
+            Err(_) => put_back(aside, self.from, notes),
         }
         result
     }
@@ -540,33 +561,41 @@ impl Ways<'_> {
     /// stays as it is where this fails.
     fn put(&self, new: &Path, notes: &mut Vec<String>) -> io::Result<()> {
         if !self.overwrites {
-            return rename_new(new, self.to);
+            return give_name(new, self.to, notes);
         }
-        if self.old.is_none() || !self.is_folder {
-            return fs::rename(new, self.to);
+        let result = fs::rename(new, self.to);
+        match result.as_ref().map_err(io::Error::kind) {
+            // Something is there, and possibly only since a moment ago.
+            Err(
+                ErrorKind::DirectoryNotEmpty
+                | ErrorKind::AlreadyExists
+                | ErrorKind::NotADirectory
+                | ErrorKind::IsADirectory,
+            ) if self.is_folder => (),
+            _ => return result,
         }
         // Nothing brings back what is removed of a folder whose rest cannot go.
         can_go(self.to)?;
         let old = unused(&beside(self.to.as_os_str().as_bytes()));
         let old = as_path(&old);
         fs::rename(self.to, old)?;
-        if let Err(error) = fs::rename(new, self.to) {
-            put_back(old, self.to, notes);
-            return Err(error);
+        let result = self.put(new, notes);
+        match result {
+            Ok(()) => discard(old, notes),
+            Err(_) => put_back(old, self.to, notes),
         }
-        discard(old, notes);
-        Ok(())
+        result
     }
 }
 
 /// Rename to a name that nothing has. The error is AlreadyExists where something has it, even if
-/// that is so only since a moment ago.
+/// that is so only since a moment ago, and Unsupported where the file system cannot do this.
 fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    let error = match bu_sys::server::rename_exclusive(from, to) {
+    let error = match rename_exclusive(from, to) {
         Err(error) => error,
         done => return done,
     };
-    // Not every file system can do this in one step. ENOTSUP of macOS, intro(2), has no kind.
+    // ENOTSUP of macOS, intro(2), has no kind.
     let is_missing = matches!(
         error.kind(),
         ErrorKind::Unsupported | ErrorKind::InvalidInput
@@ -574,19 +603,27 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     if !is_missing {
         return Err(error);
     }
-    if fs::symlink_metadata(from)?.is_dir() {
-        // A folder takes the place of an empty one, and of no other.
-        fs::create_dir(to)?;
-        return fs::rename(from, to).inspect_err(|_| {
-            let _ = fs::remove_dir(to);
-        });
+    if !fs::symlink_metadata(from)?.is_dir() {
+        return Err(ErrorKind::Unsupported.into());
     }
-    fs::hard_link(from, to)?;
-    fs::remove_file(from)
+    // A folder takes the place of an empty one, and of no other.
+    fs::create_dir(to)?;
+    fs::rename(from, to).inspect_err(|_| {
+        let _ = fs::remove_dir(to);
+    })
+}
+/// The same for something whose name no client knows, also where only a link can do it.
+fn give_name(from: &Path, to: &Path, notes: &mut Vec<String>) -> io::Result<()> {
+    match rename_new(from, to) {
+        Err(error) if error.kind() == ErrorKind::Unsupported => fs::hard_link(from, to)?,
+        result => return result,
+    }
+    discard(from, notes);
+    Ok(())
 }
 /// Give something its name again, unless a client has another there by now.
 fn put_back(aside: &Path, name: &Path, notes: &mut Vec<String>) {
-    if let Err(error) = rename_new(aside, name) {
+    if let Err(error) = give_name(aside, name, notes) {
         let (aside, name) = (aside.as_os_str().as_bytes(), name.as_os_str().as_bytes());
         let text = format!("\"{}\" stays as \"{}\"", shown(name), shown(aside));
         notes.push(format!("{text} ({})", cause(&error)));
@@ -636,8 +673,8 @@ impl Mark {
 }
 
 /// A copy of files and folders.
-struct Tree<'a> {
-    from: &'a Path,
+struct Tree {
+    from: PathBuf,
     /// Whether it has what links lead to, in place of the links.
     follows: bool,
     is_bare: bool,
@@ -648,10 +685,10 @@ struct Tree<'a> {
     /// What a move copied, by its path below the source.
     copied: HashMap<PathBuf, Mark>,
 }
-impl<'a> Tree<'a> {
-    fn new(ways: &Ways<'a>) -> Self {
+impl Tree {
+    fn new(ways: &Ways, from: &Path) -> Self {
         Self {
-            from: ways.from,
+            from: from.into(),
             follows: !ways.moves,
             is_bare: ways.is_bare,
             around: Vec::new(),
@@ -660,7 +697,7 @@ impl<'a> Tree<'a> {
         }
     }
     fn note(&mut self, from: &Path, found: &fs::Metadata) {
-        if let Some(path) = from.strip_prefix(self.from).ok().filter(|_| !self.follows) {
+        if let Some(path) = from.strip_prefix(&self.from).ok().filter(|_| !self.follows) {
             self.copied.insert(path.into(), Mark::new(found));
         }
     }
@@ -695,6 +732,11 @@ impl<'a> Tree<'a> {
         }
         if found.is_dir() {
             return self.copy_folder(from, to, &found);
+        }
+        if !self.follows && fs::hard_link(from, to).is_ok() {
+            // It stays on its file system.
+            self.note(from, &found);
+            return Ok(());
         }
         let mut options = OpenOptions::new();
         // One that has become a pipe meanwhile does not hold the server up.
@@ -786,7 +828,7 @@ fn what_came_meanwhile_stays() {
         }
         // A source that is another one by now, or has more in it.
         let copy = folder.join("copy");
-        let mut tree = Tree::new(&ways);
+        let mut tree = Tree::new(&ways, &from);
         tree.copy(&from, &copy).unwrap();
         assert!(tree.is_copy_of(&from).unwrap());
         write(&folder.join("new"), "from");
@@ -794,7 +836,7 @@ fn what_came_meanwhile_stays() {
         assert!(!tree.is_copy_of(&from).unwrap());
         remove(&copy).unwrap();
         if is_folder {
-            let mut tree = Tree::new(&ways);
+            let mut tree = Tree::new(&ways, &from);
             tree.copy(&from, &copy).unwrap();
             write(&from.join("more"), "");
             assert!(!tree.is_copy_of(&from).unwrap());
@@ -807,4 +849,127 @@ fn what_came_meanwhile_stays() {
         remove(&to).unwrap();
     }
     fs::remove_dir_all(folder).unwrap();
+}
+
+#[cfg(test)]
+type Meanwhile = Box<dyn Fn()>;
+#[cfg(test)]
+thread_local! {
+    /// What another client does at each such rename, on a file system that has none.
+    static MEANWHILE: std::cell::RefCell<Option<Meanwhile>> = const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
+    MEANWHILE.with_borrow(|meanwhile| match meanwhile {
+        None => bu_sys::server::rename_exclusive(from, to),
+        Some(act) => {
+            act();
+            Err(ErrorKind::Unsupported.into())
+        }
+    })
+}
+/// A move takes its source away by a name that no client knows, on every file system.
+#[test]
+fn a_source_goes_by_a_name_of_its_own() {
+    let folder = std::env::temp_dir().join(format!("teapot-aside-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    let (left, to) = (folder.join("left"), folder.join("to"));
+    let from = left.join("from");
+    let read = |path: &Path| fs::read_to_string(path).unwrap_or_default();
+    let count = || fs::read_dir(&left).unwrap().count();
+    for is_folder in [false, true] {
+        let inner = move |path: &Path| match is_folder {
+            true => path.join("x"),
+            false => path.to_path_buf(),
+        };
+        let write = move |path: &Path, text: &str| {
+            fs::create_dir_all(inner(path).parent().unwrap()).unwrap();
+            fs::write(inner(path), text).unwrap();
+        };
+        let ways = Ways {
+            from: &from,
+            to: &to,
+            old: None,
+            is_folder,
+            is_bare: false,
+            moves: true,
+            overwrites: false,
+        };
+        let upload = {
+            let from = from.clone();
+            move |other: Option<PathBuf>| {
+                let from = from.clone();
+                move || {
+                    if !from.exists() {
+                        write(&from, "upload");
+                        other.iter().for_each(|other| write(other, "came"));
+                    }
+                }
+            }
+        };
+        // An upload between the copy and the end of the source goes along.
+        write(&from, "old");
+        let new = folder.join("new");
+        let mut tree = Tree::new(&ways, &from);
+        tree.copy(&from, &new).unwrap();
+        remove(&from).unwrap();
+        write(&from, "newer");
+        ways.trade(tree, &new, &mut Vec::new()).unwrap();
+        assert_eq!((read(&inner(&to)), count()), ("newer".into(), 0));
+        remove(&to).unwrap();
+
+        // One behind that stays.
+        MEANWHILE.set(Some(Box::new(upload(None))));
+        let mut notes = Vec::new();
+        write(&from, "from");
+        ways.copy(&mut notes).unwrap();
+        assert_eq!([read(&inner(&to)), read(&inner(&from))], ["from", "upload"]);
+        assert_eq!((count(), &notes), (1, &Vec::new()));
+        remove(&from).unwrap();
+
+        // A folder that came to the other end only by now gives way too, if it may.
+        write(&from, "from");
+        write(&to, "came");
+        let forced = Ways {
+            overwrites: true,
+            ..ways
+        };
+        forced.copy(&mut notes).unwrap();
+        assert_eq!(
+            (read(&inner(&to)), count(), notes.len()),
+            ("from".into(), 0, 0)
+        );
+
+        // Without Overwrite it does not, and the source stays where it is.
+        write(&from, "source");
+        let error = ways.copy(&mut notes).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        assert_eq!([read(&inner(&to)), read(&inner(&from))], ["from", "source"]);
+        assert_eq!((count(), notes.len()), (1, 0));
+        remove(&to).unwrap();
+
+        // Uploads at both ends stay, and then the source has nowhere to go.
+        MEANWHILE.set(Some(Box::new(upload(Some(to.clone())))));
+        let error = ways.copy(&mut notes).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        assert_eq!([read(&inner(&to)), read(&inner(&from))], ["came", "upload"]);
+        assert_eq!((count(), notes.len()), (2, 1));
+        assert!(notes[0].contains("/from\" stays as \""), "{notes:?}");
+        remove(&left).unwrap();
+        remove(&to).unwrap();
+
+        // Nothing changes where the source cannot go. Only root can take it away here.
+        MEANWHILE.set(Some(Box::new(|| ())));
+        write(&from, "from");
+        fs::set_permissions(&left, Permissions::from_mode(0o555)).unwrap();
+        let is_done = ways.go(&mut Vec::new()).is_ok();
+        fs::set_permissions(&left, Permissions::from_mode(0o755)).unwrap();
+        assert_eq!((to.exists(), from.exists()), (is_done, !is_done));
+        assert_eq!(
+            (count(), fs::read_dir(&folder).unwrap().count()),
+            (usize::from(!is_done), 1 + usize::from(is_done))
+        );
+        MEANWHILE.set(None);
+        remove(&folder).unwrap();
+    }
 }

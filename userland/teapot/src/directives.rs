@@ -117,12 +117,8 @@ table! {
     "real_ip_header" ALL_PLACES, 1..1, Simple(client::real_ip_header);
     "real_ip_recursive" ALL_PLACES, 1..1, Flag(|s| &mut s.real_ip_recursive);
     "valid_referers" SERVER | LOCATION, 1..ANY, Simple(client::valid_referers);
-    "referer_hash_max_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| {
-        proxy::number("referer_hash_max_size", &w[0]).map(drop).map_err(Into::into)
-    });
-    "referer_hash_bucket_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| {
-        proxy::number("referer_hash_bucket_size", &w[0]).map(drop).map_err(Into::into)
-    });
+    "referer_hash_max_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| table_size("referer_hash_max_size", w));
+    "referer_hash_bucket_size" SERVER | LOCATION, 1..1, Simple(|_, _, w| table_size("referer_hash_bucket_size", w));
     "geo" HTTP, 1..2, Block(client::geo);
     "stub_status" SERVER | LOCATION, 0..1, Simple(|r, _, _| answers::makes(r, Maker::Tally));
     "secure_link" ALL_PLACES, 1..1, Simple(|r, _, w| {
@@ -209,7 +205,7 @@ table! {
         put(&mut r.said().large_client_header_buffers, "large_client_header_buffers", buffers)
     });
     "client_max_body_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
-        let size = units::size(&w[0]).ok_or(invalid("client_max_body_size"))?;
+        let size = units::offset(&w[0]).ok_or(invalid("client_max_body_size"))?;
         put(&mut r.said().client_max_body_size, "client_max_body_size", size)
     });
     "client_body_buffer_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.client_body_buffer_size);
@@ -596,7 +592,8 @@ table! {
     "cache_lock_age" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.cache_lock_age));
     "cache_lock_timeout" ALL_PLACES, 1..1, Shared(|r, _, w, of| of.time(r, w, |s| &mut s.cache_lock_timeout));
     "cache_max_range_offset" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
-        put(&mut of.said(r).cache_max_range_offset, of.name, Some(of.size(w)?))
+        let size = units::offset(&w[0]).ok_or_else(|| invalid(of.name))?;
+        put(&mut of.said(r).cache_max_range_offset, of.name, Some(size))
     });
     "cache_bypass" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.cache_bypass));
     "no_cache" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.no_cache));
@@ -1007,14 +1004,7 @@ fn limit_conn(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome 
     Ok(())
 }
 fn table_size(name: &str, words: Words<'_>) -> Outcome {
-    match units::size(&words[0]) {
-        Some(_) => Ok(()),
-        None => Err(format!(
-            "invalid number \"{}\" in \"{name}\" directive",
-            text(&words[0])
-        )
-        .into()),
-    }
+    proxy::number(name, &words[0]).map(drop).map_err(Into::into)
 }
 fn buffers(name: &str, words: Words<'_>) -> Result<(usize, usize), String> {
     let count = units::number(&words[0]).filter(|count| *count > 0);
@@ -1090,7 +1080,7 @@ fn worker_files(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcom
     put(&mut reader.main.files, name, number)
 }
 fn worker_core(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    let size = units::size(&words[0]).ok_or_else(|| invalid("worker_rlimit_core"))?;
+    let size = units::offset(&words[0]).ok_or_else(|| invalid("worker_rlimit_core"))?;
     put(&mut reader.main.core, "worker_rlimit_core", size)
 }
 fn shutdown_timeout(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {

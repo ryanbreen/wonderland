@@ -513,7 +513,7 @@
       "path": "slice-size",
       "kind": "file",
       "mode": "0644",
-      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { slice 1x; }\n    }\n}\n"
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { client_max_body_size 1g; slice 1g; }\n    }\n}\n"
     },
     {
       "path": "userid-mark-too-long",
