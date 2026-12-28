@@ -6,6 +6,8 @@ List failed logins.
 
 Compared with **util-linux 2.38.1** in all of its [9 test cases](../../userland/lastb/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
 ## Examples
 
 Show the last five logins that failed, with full dates.
@@ -81,6 +83,10 @@ today, yesterday, or tomorrow, at midnight
 ```
 
 A date can have a year of two digits, and a day of the week in front that has to be the right one. A length of time has one or more numbers with a unit each: s, min, h, d, w, month, or y, or the longer names of these, ms, and us.
+
+## Where it works
+
+FreeBSD keeps no log of failed logins, so without `-f` lastb says so and exits with status 1.
 
 ## Related
 

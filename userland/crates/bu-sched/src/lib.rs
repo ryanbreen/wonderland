@@ -110,8 +110,10 @@ pub fn threads(pid: u32, all: bool) -> Result<Vec<u32>, OsString> {
         }
         return Ok(tids);
     }
-    if pid == 0 {
-        return Ok(vec![0]);
+    // cpuset(2): FreeBSD's thread IDs start past the highest process ID, so a number is
+    // never both, and one of a process stands for all of its threads.
+    if pid == 0 || cfg!(target_os = "freebsd") {
+        return Ok(vec![pid]);
     }
     let tids = match proc.tasks(pid) {
         Ok(ids) => ids,
@@ -134,6 +136,12 @@ mod tests {
 
     fn mask(text: &str) -> Option<u64> {
         cpu_list(OsStr::new(text), false).map(|l| l.mask)
+    }
+
+    #[test]
+    fn a_process_has_no_second_meaning() {
+        let own = std::process::id();
+        assert_eq!(threads(own, false), Ok(vec![own]));
     }
 
     #[test]

@@ -204,8 +204,8 @@ pub fn run(
         let (tty, slave) = host::pair(true).op("open raw PTY")?;
         #[cfg(target_os = "linux")]
         let (tty, slave) = host::pair().op("open raw PTY")?;
-        cmd.stdin(slave.try_clone().op("duplicate PTY slave")?)
-            .stdout(slave);
+        bu_sys::launch::give_terminal(&mut cmd, slave, [true, true, false])
+            .op("lend raw PTY")?;
         master = Some(tty);
     }
     let pty = master.is_some();

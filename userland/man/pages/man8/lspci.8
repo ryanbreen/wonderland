@@ -123,5 +123,7 @@ region as a region of its own. This one does not.
 lspci reads /proc/bus/pci, and /sys/bus/pci on Linux. macOS has neither, so there
 only \-F works: anything else says that it is not supported and exits with
 status 1.
+.PP
+The same holds for FreeBSD, whose pciconf(8) lists the devices.
 .SH SEE ALSO
 lsusb(8), lscpu(1)

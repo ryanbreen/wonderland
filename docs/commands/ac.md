@@ -6,6 +6,10 @@ Total the time users were logged in.
 
 Compared with **GNU Accounting Utilities 6.6.4**, the version in Debian 13, in all of its [31 test cases](../../userland/ac/suite).
 
+[Where it works](#where-it-works) says how the systems differ.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Notes](#notes) · [Where it works](#where-it-works) · [Related](#related)
+
 ## Examples
 
 Show how long each user was logged in.
@@ -88,6 +92,10 @@ For a login at 22:00 and a restart at 02:00 the next day, ac counts 2 hours, or 
 ## Notes
 
 Days begin at midnight in the zone that TZ names.
+
+## Where it works
+
+FreeBSD keeps its log in `/var/log/utx.log`, and ac reads that. Name the older logs first, as in `-f` `/var/log/utx.log.0` `-f` `/var/log/utx.log`, to count a session that began in one and ended in the next. A session without a terminal counts too.
 
 ## Related
 

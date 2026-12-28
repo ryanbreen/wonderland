@@ -251,14 +251,22 @@ fn proven(answer: &str) -> bool {
         && same(field("response").as_bytes(), want.as_bytes())
 }
 
-/// Serve connections, side by side, until one says nothing.
+/// Serve connections, side by side, until one says nothing. A client of MQTT that publishes
+/// does not wait for an answer, so there the next one has to, or the log can have both mixed.
 pub(super) fn serve(stream: TcpStream, listener: &TcpListener, id: &str) -> io::Result<()> {
     let log = Mutex::new(Vec::new());
     let done = AtomicBool::new(false);
     thread::scope(|scope| {
+        let ended = |worker: thread::ScopedJoinHandle<io::Result<()>>| {
+            let panicked = |_| io::Error::other("fixture panicked");
+            worker.join().map_err(panicked)?
+        };
         let mut workers = Vec::new();
         let mut next = Some(stream);
         loop {
+            if let Some(worker) = workers.pop_if(|_| id.starts_with("mqtt-")) {
+                ended(worker)?;
+            }
             let stream = match next.take() {
                 Some(stream) => stream,
                 None => listener.accept()?.0,
@@ -276,9 +284,7 @@ pub(super) fn serve(stream: TcpStream, listener: &TcpListener, id: &str) -> io::
             }));
         }
         for worker in workers {
-            worker
-                .join()
-                .map_err(|_| io::Error::other("fixture panicked"))??;
+            ended(worker)?;
         }
         Ok(())
     })

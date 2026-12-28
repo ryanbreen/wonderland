@@ -17,15 +17,15 @@ mod config;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod connection;
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
 mod door;
 mod file;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod forward;
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
 mod grant;
-#[cfg_attr(target_os = "macos", allow(dead_code, unused_macros, unused_imports))]
+#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code, unused_macros, unused_imports))]
 mod journal;
 mod keys;
 mod keywords;
@@ -35,17 +35,17 @@ mod login;
 mod password;
 #[cfg(any(target_os = "breenix", test))]
 mod peer;
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
 mod penalty;
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
 mod pid;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod server;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod session;
 mod show;
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", target_os = "freebsd"), allow(dead_code))]
 mod steps;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod terminal;

@@ -34,4 +34,6 @@ The command runs under `/bin/sh` after newgrp has checked group access and insta
 
 On macOS the accounts are not in `/etc/passwd`, so sg refuses there with status 1. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
+On FreeBSD only root can use sg, because the newgrp there takes no command.
+
 [Manual page](../../userland/man/pages/man1/sg.1) · [All commands](README.md)
