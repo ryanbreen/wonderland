@@ -3,7 +3,9 @@
 //! U+FFFD. In the C locale each byte is a character.
 #![forbid(unsafe_code)]
 mod search;
-pub use search::{copy, count_byte, find_byte, find_last_byte, nth_byte, nth_last_byte, replace};
+pub use search::{
+    copy, count_byte, find_byte, find_last_byte, nth_byte, nth_last_byte, replace, same,
+};
 use std::{
     env,
     ffi::{OsStr, OsString},

@@ -435,6 +435,11 @@
     {"id": "columns-c-locale", "argv": ["-y", "-W", "30", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "columns-c-locale"},
     {"id": "columns-malformed-text", "argv": ["-y", "-t", "-W", "16", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "columns-malformed-text"},
     {"id": "columns-no-room", "argv": ["-y", "-W", "5", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "columns-no-room"},
-    {"id": "columns-control-characters", "argv": ["-y", "-W", "24", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "columns-control-characters"}
+    {"id": "columns-control-characters", "argv": ["-y", "-W", "24", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "columns-control-characters"},
+    {"id": "look-alikes", "argv": ["-r", "l", "r"], "source": "gnu", "fixture": "look-alikes"},
+    {"id": "look-alikes-brief", "argv": ["-rq", "l", "r"], "source": "gnu", "fixture": "look-alikes"},
+    {"id": "look-alikes-brief-same", "argv": ["-rqs", "l", "r"], "source": "gnu", "fixture": "look-alikes"},
+    {"id": "look-alikes-labels", "argv": ["-rqL", "one", "l", "r"], "source": "gnu", "fixture": "look-alikes"},
+    {"id": "look-alikes-ed", "argv": ["-re", "l", "r"], "source": "gnu", "fixture": "look-alikes"}
   ]
 }

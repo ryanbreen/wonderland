@@ -36,10 +36,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 
 mod output;
+mod pairs;
 use bu_diff::Format;
 use bu_regex::Regex;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::HashSet,
     ffi::OsString,
     fs,
     os::unix::fs::{FileTypeExt, MetadataExt},
@@ -152,6 +153,8 @@ struct Job<'a> {
     header: Vec<u8>,
     /// What --paginate printed. The messages follow behind all of it.
     pages: Vec<u8>,
+    rooms: pairs::Rooms,
+    zone: std::cell::OnceCell<bu_time::Zone>,
 }
 fn input(name: &Path) -> Result<Vec<u8>> {
     let mut data = vec![];
@@ -186,6 +189,8 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
         active: HashSet::new(),
         header: b"diff".to_vec(),
         pages: Vec::new(),
+        rooms: Default::default(),
+        zone: Default::default(),
     };
     let mut width = 130;
     let mut style = None;
@@ -489,6 +494,22 @@ impl Job<'_> {
             fs::metadata(path)
         }
     }
+    /// Whether files are only the same if every byte is.
+    fn exact(&self) -> bool {
+        !self.p.options.iter().any(|o| {
+            matches!(
+                o.name,
+                "ignore-case"
+                    | "ignore-blank-lines"
+                    | "ignore-matching-lines"
+                    | "strip-trailing-cr"
+                    | "ignore-all-space"
+                    | "ignore-space-change"
+                    | "ignore-tab-expansion"
+                    | "ignore-trailing-space"
+            )
+        })
+    }
     /// Compare two files or directories. PRESENT is whether each is in the
     /// directory that a recursion reads, and `None` for the operands.
     fn compare(
@@ -646,21 +667,15 @@ impl Job<'_> {
             if m.is_none() && name != Path::new("-") {
                 return Ok(Box::new(io::empty()));
             }
+            if let Some(m) = m.filter(|m| m.is_file() && name != Path::new("-")) {
+                let small = pairs::small(name, m.len()).map_err(|e| file_error(name, e))?;
+                if let Some(data) = small {
+                    return Ok(Box::new(io::Cursor::new(data)));
+                }
+            }
             bu_io::input(name.as_os_str()).map_err(|e| file_error(name, e))
         };
-        let exact = !self.p.options.iter().any(|o| {
-            matches!(
-                o.name,
-                "ignore-case"
-                    | "ignore-blank-lines"
-                    | "ignore-matching-lines"
-                    | "strip-trailing-cr"
-                    | "ignore-all-space"
-                    | "ignore-space-change"
-                    | "ignore-tab-expansion"
-                    | "ignore-trailing-space"
-            )
-        });
+        let exact = self.exact();
         let script = matches!(self.format, Format::Ed | Format::ForwardEd) && !(brief && exact);
         let report = |out: &mut dyn Write, different: bool| -> Result<u8> {
             if different {
@@ -751,7 +766,11 @@ impl Job<'_> {
         }
         let status = |out: &mut _, status| {
             incomplete.iter().for_each(|e| report_after(out, e));
-            if incomplete.is_empty() { status } else { 2 }
+            if incomplete.is_empty() {
+                status
+            } else {
+                2
+            }
         };
         if !common_output && x == y {
             return if incomplete.is_empty() {
@@ -827,7 +846,21 @@ impl Job<'_> {
         root: bool,
         out: &mut impl Write,
     ) -> Result<u8> {
-        let mut entries = BTreeMap::<OsString, [Option<OsString>; 2]>::new();
+        // Most files of two trees are the same. Those need no more than that, unless the
+        // format shows what is common, or says that a last line has no end.
+        let brief = self.has("brief");
+        let quick = (brief
+            || matches!(
+                self.format,
+                Format::Normal | Format::Unified(_) | Format::Context(_)
+            ))
+            && self.exact()
+            && !self.has("ifdef")
+            && !self.has("label")
+            && !self.p.options.iter().any(|o| o.name.ends_with("-format"));
+        // The open directories, one pair for each level, up to this many levels.
+        const HELD: usize = 40;
+        let quick = quick && self.active.len() < 2 * HELD;
         let fold = self
             .p
             .options
@@ -835,40 +868,71 @@ impl Job<'_> {
             .rev()
             .find(|o| o.name.ends_with("ignore-file-name-case"))
             .is_some_and(|o| o.name == "ignore-file-name-case");
-        let mut lists = Vec::new();
+        let mut held = [None, None];
         for (i, dir) in [a, b].into_iter().enumerate().filter(|(i, _)| there[*i]) {
-            match fs::read_dir(dir) {
-                Ok(list) => lists.push((i, list)),
+            let at = bu_sys::Entry {
+                parent: None,
+                name: dir,
+            };
+            match at.open_read(true, true) {
+                Ok(open) => held[i] = Some(open),
                 Err(e) => report_after(out, &file_error(dir, e)),
             }
         }
-        if lists.len() < there.iter().filter(|there| **there).count() {
+        if held
+            .iter()
+            .zip(there)
+            .any(|(open, there)| open.is_some() != there)
+        {
             return Ok(2);
         }
-        for (i, list) in lists {
-            for item in list {
-                let name = item.map_err(|e| bu_diag::file_error(&e))?.file_name();
-                if self.exclude.iter().any(|p| bu_walk::matches(p, &name))
-                    || root
-                        && self
-                            .raw("starting-file")
-                            .is_some_and(|s| name.as_os_str() < s)
-                {
-                    continue;
-                }
-                let key = if fold {
-                    name.to_str()
-                        .map(|n| OsString::from(n.to_lowercase()))
-                        .unwrap_or_else(|| name.to_ascii_lowercase())
-                } else {
-                    name.clone()
-                };
-                entries.entry(key).or_default()[i] = Some(name);
+        let mut lists = [Vec::new(), Vec::new()];
+        let first = self.raw("starting-file").filter(|_| root);
+        for (list, open) in lists.iter_mut().zip(&held) {
+            if let Some(open) = open {
+                bu_sys::children_into(open, list).map_err(|e| bu_diag::file_error(&e))?;
             }
+            list.retain(|child| {
+                !self
+                    .exclude
+                    .iter()
+                    .any(|p| bu_walk::matches(p, &child.name))
+                    && first.is_none_or(|first| child.name.as_os_str() >= first)
+            });
         }
+        let pairs = pairs::pairs(&mut lists, fold);
+        let held = match held {
+            [Some(l), Some(r)] if quick => Some([l, r]),
+            _ => None,
+        };
+        let identical = self.has("report-identical-files");
         let mut status = 0;
-        for [l, r] in entries.into_values() {
-            let name = l.as_ref().or(r.as_ref()).unwrap();
+        for [l, r] in pairs {
+            let l = l.map(|at| &lists[0][at]);
+            let r = r.map(|at| &lists[1][at]);
+            if let (Some([dl, dr]), Some(l), Some(r)) = (&held, l, r) {
+                if l.kind == bu_sys::S_IFREG && r.kind == bu_sys::S_IFREG {
+                    let pair = [pairs::entry(dl, l), pairs::entry(dr, r)];
+                    let same = self.rooms.same(pair, brief);
+                    let said: Option<&[u8]> = match same {
+                        Some(true) if !identical => continue,
+                        Some(true) => Some(b" are identical\n"),
+                        Some(false) if brief => Some(b" differ\n"),
+                        _ => None,
+                    };
+                    if let Some(said) = said {
+                        let [l, r] = [(a, l), (b, r)].map(|(dir, child)| dir.join(&child.name));
+                        let [l, r] = [&l, &r].map(|path| path.as_os_str().as_bytes());
+                        out.write_all(&[b"Files ", l, b" and ", r, said].concat())
+                            .map_err(|e| bu_diag::file_error(&e))?;
+                        status = status.max((same == Some(false)).into());
+                        continue;
+                    }
+                }
+            }
+            let l = l.map(|child| &child.name);
+            let r = r.map(|child| &child.name);
+            let Some(name) = l.or(r) else { continue };
             let dir = if l.is_some() { a } else { b };
             let assume_empty =
                 self.has("new-file") || l.is_none() && self.has("unidirectional-new-file");
@@ -902,8 +966,8 @@ impl Job<'_> {
                 status = status.max(1);
                 continue;
             }
-            let left = Path::new(a).join(l.as_ref().unwrap_or(name));
-            let right = Path::new(b).join(r.as_ref().unwrap_or(name));
+            let left = Path::new(a).join(l.unwrap_or(name));
+            let right = Path::new(b).join(r.unwrap_or(name));
             match self.compare(&left, &right, Some([l.is_some(), r.is_some()]), out) {
                 Ok(n) => status = status.max(n),
                 Err(e) => {

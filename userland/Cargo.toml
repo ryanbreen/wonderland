@@ -116,6 +116,10 @@ strip = "symbols"
 opt-level = 3
 strip = "symbols"
 
+[profile.release.package.diff]
+opt-level = 3
+strip = "symbols"
+
 [profile.release.package.egrep]
 opt-level = 3
 strip = "symbols"
