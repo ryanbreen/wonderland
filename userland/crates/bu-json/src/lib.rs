@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Write};
 
+pub mod text;
+
 #[derive(Debug, Clone)]
 pub enum Json {
     Null,
@@ -111,15 +113,9 @@ const LETTERS: [(char, char); 7] = [
 ];
 
 fn quote(text: &str, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-    out.write_char('"')?;
-    for c in text.chars() {
-        match LETTERS.iter().find(|(_, meaning)| *meaning == c) {
-            Some((letter, _)) => write!(out, "\\{letter}")?,
-            None if c < ' ' => write!(out, "\\u{:04x}", u32::from(c))?,
-            None => out.write_char(c)?,
-        }
-    }
-    out.write_char('"')
+    let mut quoted = Vec::with_capacity(text.len() + 2);
+    text::quote(text, &mut quoted, text::Escapes::None);
+    out.write_str(&String::from_utf8_lossy(&quoted))
 }
 
 struct Reader<'a> {
@@ -260,10 +256,7 @@ impl Reader<'_> {
             // Quotes, backslashes, and control characters are one byte in UTF-8, and no
             // part of another character, so the text can be cut at them.
             let rest = &self.text[self.at..];
-            let plain = rest
-                .bytes()
-                .position(|b| matches!(b, b'"' | b'\\' | 0..=0x1f))
-                .unwrap_or(rest.len());
+            let (plain, _) = text::plain::<false>(rest.as_bytes());
             out.push_str(&rest[..plain]);
             self.at += plain;
             if self.take(b'"') {

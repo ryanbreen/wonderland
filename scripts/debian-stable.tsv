@@ -60,6 +60,7 @@ package	iputils	iputils-arping	3:20240905-3	arping
 package	iputils	iputils-clockdiff	3:20240905-3	clockdiff
 package	iputils	iputils-ping	3:20240905-3	ping ping6
 package	iputils	iputils-tracepath	3:20240905-3	tracepath
+package	jq	jq	1.7.1-6+deb13u4	jq
 package	kbd	kbd	2.7.1-2	chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn openvt psfaddtable psfgettable psfstriptable psfxtable setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop
 package	GNU less	less	668-1	less lessecho lesskey
 package	GNU C Library	libc-bin	2.41-12+deb13u6	getconf getent iconv ldd locale localedef tzselect zdump zic

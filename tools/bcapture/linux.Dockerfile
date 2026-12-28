@@ -146,7 +146,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends htop \
     && dpkg-query -W -f='${Package}\t${Version}\n' htop >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
+# jq, with the libraries of its package.
+RUN apt-get update && apt-get install -y --no-install-recommends jq=1.7.1-6+deb13u4 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' jq >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*
 # strace. bcapture mounts the program that makes the calls of its cases over the empty file.
-RUN apt-get update && apt-get install -y --no-install-recommends strace \
+RUN apt-get update && apt-get install -y --no-install-recommends strace=6.13+ds-1 \
     && dpkg-query -W -f='${Package}\t${Version}\n' strace >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/* && touch /usr/bin/calls

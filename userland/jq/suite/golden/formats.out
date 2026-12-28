@@ -1,0 +1,23 @@
+"a,b","say ""hi""",1.50,,true,"tab	new
+line\"
+a,b	say "hi"	1.50		true	tab\tnew\nline\\
+[&quot;a,b&quot;,&quot;say \&quot;hi\&quot;&quot;,1.50,null,true,&quot;tab\tnew\nline\\&quot;]
+["a,b","say \"hi\"",1.50,null,true,"tab\tnew\nline\\"]
+["a,b","say \"hi\"",1.50,null,true,"tab\tnew\nline\\"]
+WyJhLGIiLCJzYXkgXCJoaVwiIiwxLjUwLG51bGwsdHJ1ZSwidGFiXHRuZXdcbmxpbmVcXCJd
+'it'\''s' 5 null true
+&lt;a href=&apos;x&apos;&gt;&amp;&quot;&lt;/a&gt;
+%C3%BC%2F%20%3F%26%3D~-_.%21%2A%27%28%29
+Wm/DqyDwn5iA
+Zoë 😀
+abc
+ab
+ab
+a
+<b>&lt;i&gt;</b>
+<b>2</b>
+q=a%20b%26c
+rm 'a b'
+rm 'c'\''d'
+xeQ==z
+1,"a"

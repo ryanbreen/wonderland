@@ -1,0 +1,39 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "orders.json",
+      "text": "{\"orders\":[{\"id\":\"A-1001\",\"customer\":{\"name\":\"Zoë Müller\",\"email\":\"zoe@example.com\"},\"items\":[{\"sku\":\"TEE-S\",\"qty\":2,\"price\":19.99},{\"sku\":\"MUG\",\"qty\":1,\"price\":12.5}],\"placed\":\"2024-03-01T09:15:00Z\",\"status\":\"shipped\",\"note\":null},\n{\"id\":\"A-1002\",\"customer\":{\"name\":\"Ann \\\"Bee\\\" Lee\",\"email\":\"ann@example.org\"},\"items\":[{\"sku\":\"MUG\",\"qty\":4,\"price\":12.5}],\"placed\":\"2024-03-02T18:45:30Z\",\"status\":\"open\",\"note\":\"ring twice, please\"},\n{\"id\":\"A-1003\",\"customer\":{\"name\":\"O'Neil, Pat\",\"email\":\"pat@example.net\"},\"items\":[],\"placed\":\"2024-03-02T23:59:59Z\",\"status\":\"canceled\",\"note\":\"tab\\there\"}],\"next\":null,\"total\":3}\n"
+    },
+    {
+      "kind": "file",
+      "path": "instances.json",
+      "text": "{\"Reservations\":[{\"Instances\":[{\"InstanceId\":\"i-0a1\",\"InstanceType\":\"t3.micro\",\"State\":{\"Code\":16,\"Name\":\"running\"},\"PrivateIpAddress\":\"192.0.2.10\",\"Tags\":[{\"Key\":\"Name\",\"Value\":\"web-1\"},{\"Key\":\"Env\",\"Value\":\"prod\"}],\"LaunchTime\":\"2024-01-05T10:00:00+00:00\"}]},{\"Instances\":[{\"InstanceId\":\"i-0b2\",\"InstanceType\":\"m5.large\",\"State\":{\"Code\":80,\"Name\":\"stopped\"},\"Tags\":[{\"Key\":\"Env\",\"Value\":\"dev\"}],\"LaunchTime\":\"2023-11-20T08:30:00+00:00\"},{\"InstanceId\":\"i-0c3\",\"InstanceType\":\"t3.micro\",\"State\":{\"Code\":16,\"Name\":\"running\"},\"PrivateIpAddress\":\"192.0.2.12\",\"LaunchTime\":\"2024-02-14T00:00:00+00:00\"}]}]}\n"
+    },
+    {
+      "kind": "file",
+      "path": "events.jsonl",
+      "text": "{\"ts\":1709284500,\"level\":\"info\",\"msg\":\"start\",\"user\":\"ida\"}\n{\"ts\":1709284561.25,\"level\":\"error\",\"msg\":\"disk full: /var\",\"user\":\"bo\",\"code\":28}\n{\"ts\":1709284600,\"level\":\"error\",\"msg\":\"timeout after 30s\",\"user\":\"ida\",\"code\":110}\n{\"ts\":1709288200,\"level\":\"warn\",\"msg\":\"slow query 1532ms\",\"user\":null}\n"
+    },
+    {
+      "kind": "file",
+      "path": "config.json",
+      "text": "{\n  \"compilerOptions\": {\"strict\": true, \"target\": \"es2020\", \"paths\": {\"@/*\": [\"src/*\"]}, \"lib\": [\"dom\", \"es2020\"]},\n  \"include\": [\"src\"],\n  \"version\": 1.0,\n  \"big\": 12345678901234567890\n}\n"
+    },
+    {
+      "kind": "file",
+      "path": "over.json",
+      "text": "{\"compilerOptions\": {\"strict\": false, \"lib\": [\"esnext\"]}, \"extra\": {\"a\": 1}}\n"
+    },
+    {
+      "kind": "file",
+      "path": "people.csv",
+      "text": "name,age,city\nIda,41,Oslo\nBo,7,Malmö\nCy,,\"Paris\"\n"
+    },
+    {
+      "kind": "file",
+      "path": "report.jq",
+      "text": "#!/usr/bin/jq -rf\n# One line for each order that is not canceled \\\n  and this line is a comment too\ndef money: . * 100 | round / 100 | tostring;\n.orders[]\n| select(.status != \"canceled\")\n| (.items | map(.qty * .price) | add) as $sum\n| [.id, .customer.name, ($sum | money), $ARGS.positional[]]\n| join(\" | \")\n"
+    }
+  ]
+}
