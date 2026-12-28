@@ -1,0 +1,74 @@
+before 12x50 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x50 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x50 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x50 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x50 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 12x50 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 12x50 cursor 12 4 visible true
+1|#include<stdio.h>
+style 1 1 (Color { r: 255, g: 128, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 1 9 (Color { r: 255, g: 160, b: 160 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 1 30 blank Color { r: 139, g: 0, b: 0 }
+style 1 31 blank Color { r: 30, g: 30, b: 40 }
+2|#define SIZE 64
+style 2 1 (Color { r: 255, g: 128, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 14 (Color { r: 255, g: 160, b: 160 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 30 blank Color { r: 139, g: 0, b: 0 }
+style 2 31 blank Color { r: 30, g: 30, b: 40 }
+3|#ifdef DEBUG
+style 3 1 (Color { r: 255, g: 128, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 30 blank Color { r: 139, g: 0, b: 0 }
+style 3 31 blank Color { r: 30, g: 30, b: 40 }
+4|#define LOG(x) printf("%s: %d\n", __FILE__, x)
+style 4 1 (Color { r: 255, g: 128, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 18 (Color { r: 0, g: 0, b: 0 }, Color { r: 255, g: 255, b: 0 }, false, false, false)
+style 4 21 (Color { r: 255, g: 128, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 23 (Color { r: 255, g: 160, b: 160 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 24 (Color { r: 255, g: 165, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 26 (Color { r: 255, g: 160, b: 160 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 28 (Color { r: 255, g: 165, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 30 (Color { r: 255, g: 165, b: 0 }, Color { r: 139, g: 0, b: 0 }, false, false, false)
+style 4 31 (Color { r: 255, g: 165, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 32 (Color { r: 255, g: 160, b: 160 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 33 (Color { r: 255, g: 128, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 35 (Color { r: 255, g: 160, b: 160 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 4 43 (Color { r: 255, g: 128, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|#endif
+style 5 1 (Color { r: 255, g: 128, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 30 blank Color { r: 139, g: 0, b: 0 }
+style 5 31 blank Color { r: 30, g: 30, b: 40 }
+6|/* A table of names.
+style 6 1 (Color { r: 128, g: 160, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 30 blank Color { r: 139, g: 0, b: 0 }
+style 6 31 blank Color { r: 30, g: 30, b: 40 }
+7| * TODO: grow it */
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 2 (Color { r: 128, g: 160, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 4 (Color { r: 0, g: 0, b: 255 }, Color { r: 255, g: 255, b: 0 }, false, false, false)
+style 7 8 (Color { r: 128, g: 160, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 30 blank Color { r: 139, g: 0, b: 0 }
+style 7 31 blank Color { r: 30, g: 30, b: 40 }
+8|struct entry {
+style 8 1 (Color { r: 96, g: 255, b: 96 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 8 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 30 blank Color { r: 139, g: 0, b: 0 }
+style 8 31 blank Color { r: 30, g: 30, b: 40 }
+9|    const char *name;
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 96, g: 255, b: 96 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 16 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 9 30 blank Color { r: 139, g: 0, b: 0 }
+style 9 31 blank Color { r: 30, g: 30, b: 40 }
+10|    unsigned long hash;
+style 10 1 blank Color { r: 30, g: 30, b: 40 }
+style 10 5 (Color { r: 96, g: 255, b: 96 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 19 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 30 blank Color { r: 139, g: 0, b: 0 }
+style 10 31 blank Color { r: 30, g: 30, b: 40 }
+11|};
+style 11 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 11 30 blank Color { r: 139, g: 0, b: 0 }
+style 11 31 blank Color { r: 30, g: 30, b: 40 }
+12|:q!
+style 12 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+after 12x50 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

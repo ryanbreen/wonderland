@@ -1,0 +1,467 @@
+# light
+SpecialKey	bold	- 4 -	- 4 -	- Blue - -
+EndOfBuffer	>NonText
+NonText	bold	- 12 -	bold 4 -	bold Blue - -
+Directory	bold	- 4 -	- 4 -	- Blue - -
+ErrorMsg	standout	- 15 1	bold 7 1	- White Red -
+IncSearch	reverse	reverse - -	reverse - -	reverse - - -
+Search	reverse	- - 11	- 0 3	- - Yellow -
+CurSearch	>Search
+MoreMsg	bold	- 2 -	- 2 -	bold SeaGreen - -
+ModeMsg	bold	bold - -	bold - -	bold - - -
+LineNr	underline	- 130 -	- 3 -	- Brown - -
+LineNrAbove	-	- - -	- - -	- - - -
+LineNrBelow	-	- - -	- - -	- - - -
+CursorLineNr	bold	underline 130 -	underline 3 -	bold Brown - -
+CursorLineSign	>SignColumn
+CursorLineFold	>FoldColumn
+Question	standout	- 2 -	- 2 -	bold SeaGreen - -
+StatusLine	bold,reverse	bold,reverse - -	bold,reverse - -	bold,reverse - - -
+StatusLineNC	reverse	reverse - -	reverse - -	reverse - - -
+VertSplit	reverse	reverse - -	reverse - -	reverse - - -
+Title	bold	- 5 -	- 5 -	bold Magenta - -
+Visual	-	- 0 248	- 0 7	- Black LightGrey -
+VisualNOS	-	- - -	- - -	- - - -
+WarningMsg	standout	- 1 -	- 1 -	- Red - -
+WildMenu	standout	- 0 11	- 0 3	- Black Yellow -
+Folded	standout	- 4 248	- 4 7	- DarkBlue LightGrey -
+FoldColumn	standout	- 4 248	- 4 7	- DarkBlue Grey -
+DiffAdd	bold	- - 81	- - 4	- - LightBlue -
+DiffChange	bold	- - 225	- - 5	- - LightMagenta -
+DiffDelete	bold	- 12 159	bold 4 6	bold Blue LightCyan -
+DiffText	reverse	bold - 9	bold - 1	bold - Red -
+SignColumn	standout	- 4 248	- 4 7	- DarkBlue Grey -
+Conceal	-	- 7 242	- 7 0	- LightGrey DarkGrey -
+SpellBad	reverse	- - 224	- - 1	undercurl - - Red
+SpellCap	reverse	- - 81	- - 4	undercurl - - Blue
+SpellRare	reverse	- - 225	- - 5	undercurl - - Magenta
+SpellLocal	underline	- - 14	- - 6	undercurl - - DarkCyan
+Pmenu	-	- 0 225	- 0 5	- - LightMagenta -
+PmenuSel	-	- 0 7	- 0 7	- - Grey -
+PmenuMatch	>Pmenu
+PmenuMatchSel	>PmenuSel
+PmenuKind	>Pmenu
+PmenuKindSel	>PmenuSel
+PmenuExtra	>Pmenu
+PmenuExtraSel	>PmenuSel
+PmenuSbar	-	- - 248	- - 7	- - Grey -
+PmenuThumb	-	- - 0	- - 0	- - Black -
+TabLine	underline	underline 0 7	underline 0 7	underline - LightGrey -
+TabLineSel	bold	bold - -	bold - -	bold - - -
+TabLineFill	reverse	reverse - -	reverse - -	reverse - - -
+CursorColumn	reverse	- - 7	- - 7	- - Grey90 -
+CursorLine	underline	underline - -	underline - -	- - Grey90 -
+ColorColumn	reverse	- - 224	- - 1	- - LightRed -
+QuickFixLine	>Search
+StatusLineTerm	bold,reverse	bold 15 2	bold 7 2	bold bg DarkGreen -
+StatusLineTermNC	reverse	- 15 2	bold 7 2	- bg DarkGreen -
+MsgArea	-	- - -	- - -	- - - -
+ComplMatchIns	-	- - -	- - -	- - - -
+PopupSelected	>PmenuSel
+MessageWindow	>WarningMsg
+PopupNotification	>WarningMsg
+Normal	-	- - -	- - -	- - - -
+MatchParen	reverse	- - 14	- - 6	- - Cyan -
+ToolbarLine	underline	- - 7	- - 7	- - LightGrey -
+ToolbarButton	-	bold 15 242	bold 7 0	bold White Grey40 -
+Comment	bold	- 4 -	- 4 -	- Blue - -
+Constant	underline	- 1 -	- 1 -	- Magenta - -
+Special	bold	- 5 -	- 5 -	- #6a5acd - -
+Identifier	underline	- 6 -	- 6 -	- DarkCyan - -
+Statement	bold	- 130 -	- 3 -	bold Brown - -
+PreProc	underline	- 5 -	- 5 -	- #6a0dad - -
+Type	underline	- 2 -	- 2 -	bold SeaGreen - -
+Underlined	underline	underline 5 -	underline 5 -	underline SlateBlue - -
+Ignore	-	- 15 -	bold 7 -	- bg - -
+Added	-	- 2 -	- 2 -	- SeaGreen - -
+Changed	-	- 12 -	bold 4 -	- DodgerBlue - -
+Removed	-	- 9 -	bold 1 -	- Red - -
+Error	reverse	- 15 9	bold 7 1	- White Red -
+Todo	standout	- 0 11	- 0 3	- Blue Yellow -
+String	>Constant
+Character	>Constant
+Number	>Constant
+Boolean	>Constant
+Float	>Number
+Function	>Identifier
+Conditional	>Statement
+Repeat	>Statement
+Label	>Statement
+Operator	>Statement
+Keyword	>Statement
+Exception	>Statement
+Include	>PreProc
+Define	>PreProc
+Macro	>PreProc
+PreCondit	>PreProc
+StorageClass	>Type
+Structure	>Type
+Typedef	>Type
+Tag	>Special
+SpecialChar	>Special
+Delimiter	>Special
+SpecialComment	>Special
+Debug	>Special
+# dark
+SpecialKey	bold	- 81 -	bold 4 -	- Cyan - -
+Directory	bold	- 159 -	bold 6 -	- Cyan - -
+Search	reverse	- 0 11	- 0 3	- Black Yellow -
+MoreMsg	bold	- 121 -	bold 2 -	bold SeaGreen - -
+LineNr	underline	- 11 -	bold 3 -	- Yellow - -
+CursorLineNr	bold	underline 11 -	bold,underline 3 -	bold Yellow - -
+Question	standout	- 121 -	bold 2 -	bold Green - -
+Title	bold	- 225 -	bold 5 -	bold Magenta - -
+Visual	-	- 0 248	- 0 7	- LightGrey #575757 -
+WarningMsg	standout	- 224 -	bold 1 -	- Red - -
+Folded	standout	- 14 242	bold 6 0	- Cyan DarkGrey -
+FoldColumn	standout	- 14 242	bold 6 0	- Cyan Grey -
+DiffAdd	bold	- - 4	- - 4	- - DarkBlue -
+DiffChange	bold	- - 5	- - 5	- - DarkMagenta -
+DiffDelete	bold	- 12 6	bold 4 6	bold Blue DarkCyan -
+SignColumn	standout	- 14 242	bold 6 0	- Cyan Grey -
+SpellBad	reverse	- - 9	- - 1	undercurl - - Red
+SpellCap	reverse	- - 12	- - 4	undercurl - - Blue
+SpellRare	reverse	- - 13	- - 5	undercurl - - Magenta
+SpellLocal	underline	- - 14	- - 6	undercurl - - Cyan
+Pmenu	-	- 0 13	- 0 5	- - Magenta -
+PmenuSel	-	- 242 0	bold 0 0	- - DarkGrey -
+PmenuThumb	-	- - 15	- - 7	- - White -
+TabLine	underline	underline 15 242	bold,underline 7 0	underline - DarkGrey -
+CursorColumn	reverse	- - 242	- - 0	- - Grey40 -
+CursorLine	underline	underline - -	underline - -	- - Grey40 -
+ColorColumn	reverse	- - 1	- - 1	- - DarkRed -
+StatusLineTerm	bold,reverse	bold 0 121	- 0 2	bold bg LightGreen -
+StatusLineTermNC	reverse	- 0 121	- 0 2	- bg LightGreen -
+MatchParen	reverse	- - 6	- - 6	- - DarkCyan -
+ToolbarLine	underline	- - 242	- - 0	- - Grey50 -
+ToolbarButton	-	bold 0 7	- 0 7	bold Black LightGrey -
+Comment	bold	- 14 -	bold 6 -	- #80a0ff - -
+Constant	underline	- 13 -	bold 5 -	- #ffa0a0 - -
+Special	bold	- 224 -	bold 1 -	- Orange - -
+Identifier	underline	bold 14 -	bold 6 -	- #40ffff - -
+Statement	bold	- 11 -	bold 3 -	bold #ffff60 - -
+PreProc	underline	- 81 -	bold 4 -	- #ff80ff - -
+Type	underline	- 121 -	bold 2 -	bold #60ff60 - -
+Underlined	underline	underline 81 -	bold,underline 4 -	underline #80a0ff - -
+Ignore	-	- 0 -	- 0 -	- bg - -
+Added	-	- 10 -	bold 2 -	- LimeGreen - -
+# desert
+SpecialKey	bold	- 112 -	- 2 -	- #9acd32 - -
+NonText	bold	- 81 239	bold 4 -	- #6dceeb #4d4d4d -
+Directory	bold	- 81 -	bold 4 -	- #6dceeb - -
+ErrorMsg	standout	reverse 196 231	reverse 1 7	reverse #ff0000 #ffffff -
+IncSearch	reverse	- 186 172	- 0 3	- #f0e68c #cd853f -
+Search	reverse	- 186 242	- 0 2	- #f0e68c #7f7f8c -
+MoreMsg	bold	bold 112 -	bold 2 -	bold #9acd32 - -
+ModeMsg	bold	bold 222 -	bold 5 -	bold #ffde9b - -
+LineNr	underline	- 226 -	- 3 -	- #eeee00 - -
+LineNrAbove	>LineNr
+LineNrBelow	>LineNr
+CursorLineNr	bold	bold 226 -	bold 3 -	bold #eeee00 - -
+CursorLineSign	>CursorLine
+CursorLineFold	>CursorLine
+Question	standout	bold 120 -	bold 2 -	bold #89fb98 - -
+StatusLine	bold,reverse	- 236 144	bold,reverse 7 0	- #333333 #c2bfa5 -
+StatusLineNC	reverse	- 242 144	reverse 7 0	- #7f7f8c #c2bfa5 -
+VertSplit	reverse	- 242 144	reverse 7 0	- #7f7f8c #c2bfa5 -
+Title	bold	bold 167 -	bold 1 -	bold #cd5c5c - -
+Visual	-	- 186 64	reverse - -	- #f0e68c #6b8e24 -
+VisualNOS	-	- 186 81	underline - -	- #f0e68c #6dceeb -
+WarningMsg	standout	bold 167 -	bold 1 -	bold #cd5c5c - -
+WildMenu	standout	- 236 226	- 0 5	- #333333 #eeee00 -
+Folded	standout	- 226 239	- 4 -	- #eeee00 #4d4d4d -
+FoldColumn	standout	- 226 239	- 3 -	- #eeee00 #4d4d4d -
+DiffAdd	bold	- 231 65	- 7 2	- #ffffff #5f875f -
+DiffChange	bold	- 231 67	- 7 4	- #ffffff #5f87af -
+DiffDelete	bold	- 231 133	- 7 5	- #ffffff #af5faf -
+DiffText	reverse	- 16 251	- 0 7	- #000000 #c6c6c6 -
+SignColumn	standout	- - -	- - -	- - - -
+Conceal	-	- 241 -	- 7 -	- #666666 - -
+SpellBad	reverse	underline 167 -	reverse 1 3	undercurl #cd5c5c - #cd5c5c
+SpellCap	reverse	underline 111 -	reverse 4 7	undercurl #75a0ff - #75a0ff
+SpellRare	reverse	underline 112 -	reverse 2 -	undercurl #9acd32 - #9acd32
+SpellLocal	underline	underline 222 -	reverse 3 -	undercurl #ffde9b - #ffde9b
+Pmenu	-	- 231 241	- 0 6	- #ffffff #666666 -
+PmenuSel	-	- 236 186	- 0 3	- #333333 #f0e68c -
+PmenuMatch	-	- 217 241	bold 0 6	- #ffa0a0 #666666 -
+PmenuMatchSel	-	- 167 186	bold 0 3	- #cd5c5c #f0e68c -
+PmenuSbar	-	- - 236	- - 0	- - #333333 -
+PmenuThumb	-	- - 144	- - 7	- - #c2bfa5 -
+TabLine	underline	- 236 144	- 0 7	- #333333 #c2bfa5 -
+TabLineSel	bold	- 236 186	- 7 0	- #333333 #f0e68c -
+TabLineFill	reverse	- - 144	- - 7	- - #c2bfa5 -
+CursorColumn	reverse	- - 241	- - -	- - #666666 -
+CursorLine	underline	- - 241	underline - -	- - #666666 -
+ColorColumn	reverse	- 231 167	- 7 1	- #ffffff #cd5c5c -
+QuickFixLine	-	- 236 186	- 0 3	- #333333 #f0e68c -
+StatusLineTerm	bold,reverse	- 236 144	bold,reverse 7 0	- #333333 #c2bfa5 -
+StatusLineTermNC	reverse	- 231 144	reverse 7 0	- #ffffff #c2bfa5 -
+MessageWindow	>Pmenu
+PopupNotification	>Todo
+Normal	-	- 231 236	- 7 0	- #ffffff #333333 -
+MatchParen	reverse	- 242 143	- 0 3	- #7f7f8c #bdb76b -
+ToolbarLine	underline	- - 241	- - -	- - #666666 -
+ToolbarButton	-	bold 236 222	bold,reverse 7 0	bold #333333 #ffde9b -
+Comment	bold	- 81 -	bold 6 -	- #6dceeb - -
+Constant	underline	- 217 -	- 5 -	- #ffa0a0 - -
+Special	bold	- 222 -	bold 5 -	- #ffde9b - -
+Identifier	underline	- 120 -	- 2 -	- #89fb98 - -
+Statement	bold	bold 186 -	bold 3 -	bold #f0e68c - -
+PreProc	underline	- 167 -	- 1 -	- #cd5c5c - -
+Type	underline	bold 143 -	bold 3 -	bold #bdb76b - -
+Underlined	underline	underline 111 -	underline - -	underline #75a0ff - -
+Ignore	-	- - -	- - -	- - - -
+Error	reverse	reverse 196 231	reverse 1 7	reverse #ff0000 #ffffff -
+Todo	standout	- 196 226	- 1 5	- #ff0000 #eeee00 -
+Terminal	>Normal
+Cursor	-	- - -	- - -	- #333333 #f0e68c -
+lCursor	-	- - -	- - -	- #333333 #ff0000 -
+debugPC	-	reverse 241 -	reverse 7 -	reverse #666666 - -
+debugBreakpoint	-	reverse 217 -	reverse 6 -	reverse #ffa0a0 - -
+# elflord
+SpecialKey	bold	- 51 -	- 6 -	- #00ffff - -
+EndOfBuffer	-	- 21 16	- 4 -	bold #0000ff #000000 -
+NonText	bold	bold 21 -	- 4 -	bold #0000ff - -
+Directory	bold	- 51 16	- 6 -	- #00ffff #000000 -
+ErrorMsg	standout	- 231 160	- 7 1	- #ffffff #cd0000 -
+IncSearch	reverse	reverse - 16	reverse - -	reverse - #000000 -
+Search	reverse	- 16 226	- 0 3	- #000000 #ffff00 -
+MoreMsg	bold	bold 29 -	- 2 -	bold #2e8b57 - -
+ModeMsg	bold	bold - -	- - -	bold - - -
+LineNr	underline	- 226 -	- 3 -	- #ffff00 - -
+LineNrAbove	>LineNr
+LineNrBelow	>LineNr
+CursorLineNr	bold	bold 226 -	underline 3 -	bold #ffff00 - -
+CursorLineSign	>CursorLine
+CursorLineFold	>CursorLine
+Question	standout	bold 46 -	- 2 -	bold #00ff00 - -
+StatusLine	bold,reverse	bold 16 51	bold,reverse 6 -	bold #000000 #00ffff -
+StatusLineNC	reverse	- 16 44	- 0 6	- #000000 #00cdcd -
+VertSplit	reverse	- 16 44	- 0 6	- #000000 #00cdcd -
+Title	bold	bold 201 -	- 5 -	bold #ff00ff - -
+Visual	-	- 16 145	- 0 7	- #000000 #a9a9a9 -
+VisualNOS	-	underline - 16	underline - -	bold,underline - #000000 -
+WarningMsg	standout	- 196 -	- 1 -	- #ff0000 - -
+WildMenu	standout	- 16 226	- 0 3	- #000000 #ffff00 -
+Folded	standout	- 51 59	- 6 -	- #00ffff #666666 -
+FoldColumn	standout	- 51 -	- 6 -	- #00ffff - -
+DiffAdd	bold	- 231 65	- 7 2	- #ffffff #5f875f -
+DiffChange	bold	- 231 67	- 7 4	- #ffffff #5f87af -
+DiffDelete	bold	- 231 133	- 7 5	- #ffffff #af5faf -
+DiffText	reverse	- 16 251	- 0 7	- #000000 #c6c6c6 -
+SignColumn	standout	- 51 -	- 6 -	- #00ffff - -
+Conceal	-	- 59 -	- 7 -	- #666666 - -
+SpellBad	reverse	underline 196 -	reverse 1 3	undercurl #ff0000 - #ff0000
+SpellCap	reverse	underline 21 -	reverse 4 3	undercurl #0000ff - #0000ff
+SpellRare	reverse	underline 201 -	reverse 5 3	undercurl #ff00ff - #ff00ff
+SpellLocal	underline	underline 226 -	reverse 3 -	undercurl #ffff00 - #ffff00
+Pmenu	-	- 231 238	- 7 -	- #ffffff #444444 -
+PmenuSel	-	- 16 44	- 0 6	- #000000 #00cdcd -
+PmenuMatch	-	bold 201 238	bold 7 -	bold #ff00ff #444444 -
+PmenuMatchSel	-	bold 201 44	bold 0 6	bold #ff00ff #00cdcd -
+PmenuSbar	-	- - 250	- 7 7	- - #bebebe -
+PmenuThumb	-	- - 231	- - 6	- - #ffffff -
+TabLine	underline	- 16 30	- 0 6	- #000000 #008b8b -
+TabLineSel	bold	bold 51 16	- 6 -	bold #00ffff #000000 -
+TabLineFill	reverse	reverse - 16	reverse - -	reverse - #000000 -
+CursorColumn	reverse	- - 237	underline - -	- - #3a3a3a -
+CursorLine	underline	- - 237	underline - -	- - #3a3a3a -
+ColorColumn	reverse	- - 160	- 6 1	- - #cd0000 -
+QuickFixLine	-	- 231 29	- 7 2	- #ffffff #2e8b57 -
+StatusLineTerm	bold,reverse	bold 0 121	- 0 2	bold bg LightGreen -	>StatusLine
+StatusLineTermNC	reverse	- 0 121	- 0 2	- bg LightGreen -	>StatusLineNC
+MessageWindow	>Pmenu
+PopupNotification	>Todo
+Normal	-	- 51 16	- 6 0	- #00ffff #000000 -
+MatchParen	reverse	- - 30	- 0 6	- - #008b8b -
+ToolbarLine	underline	- - -	- - -	- - - -
+ToolbarButton	-	bold 16 254	- 0 7	bold #000000 #e5e5e5 -
+Comment	bold	- 111 -	- 4 -	- #80a0ff - -
+Constant	underline	- 201 -	- 5 -	- #ff00ff - -
+Special	bold	- 196 -	- 1 -	- #ff0000 - -
+Identifier	underline	- 87 -	- 6 -	- #40ffff - -
+Statement	bold	bold 131 -	- 1 -	bold #aa4444 - -
+PreProc	underline	- 213 -	- 5 -	- #ff80ff - -
+Type	underline	bold 83 -	- 2 -	bold #60ff60 - -
+Underlined	underline	underline 111 -	underline 4 -	underline #80a0ff - -
+Ignore	-	- 16 16	- 0 -	- #000000 #000000 -
+Error	reverse	- 231 196	- 7 1	- #ffffff #ff0000 -
+Todo	standout	- 21 226	- 4 3	- #0000ff #ffff00 -
+Function	-	- 231 -	- 7 -	- #ffffff - -
+Conditional	>Repeat
+Repeat	-	- 231 -	- 7 -	- #ffffff - -
+Operator	-	- 196 -	- 1 -	- #ff0000 - -
+Terminal	-	- 51 16	- 6 -	- #00ffff #000000 -
+lCursor	>Cursor
+Cursor	-	- 16 51	- - -	- #000000 #00ffff -
+CursorIM	-	- - 51	- - 6	- - fg -
+# slate
+SpecialKey	bold	- 29 -	bold 2 -	- #00875f - -
+EndOfBuffer	-	- 68 -	bold 4 -	- #5f87d7 - -
+NonText	bold	- 68 -	bold 4 -	- #5f87d7 - -
+Directory	bold	bold 29 -	bold 2 -	bold #00875f - -
+ErrorMsg	standout	reverse 196 16	reverse 1 0	reverse #ff0000 #000000 -
+IncSearch	reverse	- 16 46	- 0 2	- #000000 #00ff00 -
+Search	reverse	- 16 173	- 0 5	- #000000 #d7875f -
+MoreMsg	bold	- 29 -	- 2 -	- #00875f - -
+ModeMsg	bold	- 235 220	- - 3	- #262626 #ffd700 -
+LineNr	underline	- 241 -	bold 7 -	- #666666 - -
+LineNrAbove	>LineNr
+LineNrBelow	>LineNr
+CursorLineNr	bold	- - 236	bold 3 -	- - #333333 -
+CursorLineSign	>CursorLine
+CursorLineFold	>CursorLine
+Question	standout	- 220 -	- 3 -	- #ffd700 - -
+StatusLine	bold,reverse	- 16 144	bold,reverse 7 0	- #000000 #afaf87 -
+StatusLineNC	reverse	- 241 144	reverse 7 0	- #666666 #afaf87 -
+VertSplit	reverse	- 241 144	reverse 7 0	- #666666 #afaf87 -
+Title	bold	bold 220 -	bold 3 -	bold #ffd700 - -
+Visual	-	- 186 64	reverse - -	- #d7d787 #5f8700 -
+VisualNOS	-	- 186 64	underline 5 2	- #d7d787 #5f8700 -
+WarningMsg	standout	- 210 -	- 6 -	- #ff8787 - -
+WildMenu	standout	- 235 186	- 0 3	- #262626 #d7d787 -
+Folded	standout	- 241 16	- 6 -	- #666666 #000000 -
+FoldColumn	standout	- 68 16	- 6 -	- #5f87d7 #000000 -
+DiffAdd	bold	- 231 65	- 7 2	- #ffffff #5f875f -
+DiffChange	bold	- 231 67	- 7 4	- #ffffff #5f87af -
+DiffDelete	bold	- 231 133	- 7 5	- #ffffff #af5faf -
+DiffText	reverse	- 16 251	- 0 7	- #000000 #c6c6c6 -
+SignColumn	standout	- - 235	- - -	- - #262626 -
+Conceal	-	- 241 -	- 7 -	- #666666 - -
+SpellBad	reverse	underline 196 -	reverse 1 3	undercurl #ff0000 - #ff0000
+SpellCap	reverse	underline 226 -	reverse 3 -	undercurl #ffff00 - #ffff00
+SpellRare	reverse	underline 223 -	reverse 6 -	undercurl #ffd7af - #ffd7af
+SpellLocal	underline	underline 217 -	reverse 5 3	undercurl #ffafaf - #ffafaf
+Pmenu	-	- - 239	- 0 6	- - #4a4a4a -
+PmenuSel	-	- 235 186	- 0 3	- #262626 #d7d787 -
+PmenuMatch	-	- 173 239	bold 0 6	- #d7875f #4a4a4a -
+PmenuMatchSel	-	- 173 186	bold 0 3	- #d7875f #d7d787 -
+PmenuSbar	-	- - 235	- - 0	- - #262626 -
+PmenuThumb	-	- - 220	- - 3	- - #ffd700 -
+TabLine	underline	- 241 236	reverse 7 0	- #666666 #333333 -
+TabLineSel	bold	- 16 144	- 0 3	- #000000 #afaf87 -
+TabLineFill	reverse	- 210 236	reverse 7 0	- #ff8787 #333333 -
+CursorColumn	reverse	- - 236	underline - -	- - #333333 -
+CursorLine	underline	- - 236	underline - -	- - #333333 -
+ColorColumn	reverse	- - 16	- 7 1	- - #000000 -
+QuickFixLine	-	- 16 68	- 0 4	- #000000 #5f87d7 -
+StatusLineTerm	bold,reverse	- 16 144	bold,reverse 7 0	- #000000 #afaf87 -
+StatusLineTermNC	reverse	- 241 144	reverse 7 0	- #666666 #afaf87 -
+MessageWindow	>Pmenu
+PopupNotification	>Todo
+Normal	-	- 231 235	- 7 0	- #ffffff #262626 -
+MatchParen	reverse	- 16 220	- 0 3	- #000000 #ffd700 -
+ToolbarLine	underline	- - -	- - -	- - - -
+ToolbarButton	-	- 235 186	bold,reverse 7 0	- #262626 #d7d787 -
+Comment	bold	- 241 -	bold 0 -	- #666666 - -
+Constant	underline	- 217 -	- 3 -	- #ffafaf - -
+Special	bold	- 186 -	- 3 -	- #d7d787 - -
+Identifier	underline	- 210 -	bold 1 -	- #ff8787 - -
+Statement	bold	bold 68 -	bold 4 -	bold #5f87d7 - -
+PreProc	underline	- 173 -	bold 1 -	- #d7875f - -
+Type	underline	bold 68 -	bold 4 -	bold #5f87d7 - -
+Underlined	underline	underline 68 -	underline 4 -	underline #5f87d7 - -
+Ignore	-	- - -	- - -	- - - -
+Error	reverse	reverse 196 231	reverse 1 7	reverse #ff0000 #ffffff -
+Todo	standout	- 196 226	- 0 3	- #ff0000 #ffff00 -
+String	-	- 117 -	- 6 -	- #87d7ff - -
+Function	-	- 223 -	bold 3 -	- #ffd7af - -
+Operator	-	- 173 -	bold 1 -	- #d7875f - -
+Define	-	bold 220 -	bold 3 -	bold #ffd700 - -
+Structure	-	- 46 -	bold 2 -	- #00ff00 - -
+Terminal	>Normal
+Cursor	-	- - -	- - -	- #333333 #d7d787 -
+lCursor	-	- - -	- - -	- #262626 #ffafaf -
+# habamax
+SpecialKey	bold	- 240 -	bold 7 -	- #585858 - -
+EndOfBuffer	-	- 240 -	bold 7 -	- #585858 - -
+NonText	bold	- 240 -	bold 7 -	- #585858 - -
+Directory	bold	bold 109 -	bold 6 -	bold #87afaf - -
+ErrorMsg	standout	reverse 131 234	bold,reverse 1 7	reverse #af5f5f #1c1c1c -
+IncSearch	reverse	reverse 215 234	- 0 3	reverse #ffaf5f #1c1c1c -
+Search	reverse	reverse 74 234	- 0 4	reverse #5fafd7 #1c1c1c -
+CurSearch	-	reverse 215 234	- 0 3	reverse #ffaf5f #1c1c1c -
+MoreMsg	bold	- 71 -	- 2 -	- #5faf5f - -
+LineNr	underline	- 240 -	bold 7 -	- #585858 - -
+LineNrAbove	-	- 240 -	bold 7 -	- #585858 - -
+LineNrBelow	-	- 240 -	bold 7 -	- #585858 - -
+CursorLineNr	bold	bold 253 -	bold 3 -	bold #dadada - -
+Question	standout	- 180 -	- 3 -	- #d7af87 - -
+StatusLine	bold,reverse	- 234 247	bold,reverse 7 0	- #1c1c1c #9e9e9e -
+StatusLineNC	reverse	- 234 243	reverse 7 0	- #1c1c1c #767676 -
+VertSplit	reverse	- 243 243	- 7 7	- #767676 #767676 -
+Title	bold	bold - -	bold - -	bold - - -
+Visual	-	reverse 109 234	- 0 6	reverse #87afaf #1c1c1c -
+VisualNOS	-	- 234 66	- 0 6	- #1c1c1c #5f8787 -
+WarningMsg	standout	- 168 -	- 1 -	- #d75f87 - -
+WildMenu	standout	bold 234 180	- 0 3	bold #1c1c1c #d7af87 -
+Folded	standout	- 247 235	- 0 3	- #9e9e9e #262626 -
+FoldColumn	standout	- 240 -	bold 7 -	- #585858 - -
+DiffAdd	bold	reverse 71 -	reverse 2 -	reverse #5faf5f - -
+DiffChange	bold	reverse 67 -	reverse 4 -	reverse #5f87af - -
+DiffDelete	bold	reverse 131 -	reverse 1 -	reverse #af5f5f - -
+DiffText	reverse	reverse 139 -	reverse 5 -	reverse #af87af - -
+SignColumn	standout	- - -	- - -	- - - -
+Conceal	-	- 240 -	- 7 -	- #585858 - -
+SpellBad	reverse	underline 167 -	reverse 1 7	undercurl - - #d75f5f
+SpellCap	reverse	underline 215 -	reverse 4 7	undercurl - - #ffaf5f
+SpellRare	reverse	underline 176 -	reverse 5 7	undercurl - - #d787d7
+SpellLocal	underline	underline 77 -	reverse 2 0	undercurl - - #5fd75f
+Pmenu	-	- - 237	- 0 7	- - #3a3a3a -
+PmenuSel	-	- - 240	- 0 3	- - #585858 -
+PmenuMatch	-	- 215 237	bold 0 7	- #ffaf5f #3a3a3a -
+PmenuMatchSel	-	- 215 240	bold 0 3	- #ffaf5f #585858 -
+PmenuKind	-	- 66 237	- 1 7	- #5f8787 #3a3a3a -
+PmenuKindSel	-	- 66 240	- 1 3	- #5f8787 #585858 -
+PmenuExtra	-	- 243 237	- 0 7	- #767676 #3a3a3a -
+PmenuExtraSel	-	- 247 240	- 0 3	- #9e9e9e #585858 -
+PmenuSbar	-	- - -	- - 7	- - - -
+PmenuThumb	-	- - 243	- 7 0	- - #767676 -
+TabLine	underline	- 234 243	- 0 7	- #1c1c1c #767676 -
+TabLineSel	bold	bold 234 247	bold 0 7	bold #1c1c1c #9e9e9e -
+TabLineFill	reverse	- 234 243	- 7 7	- #1c1c1c #767676 -
+CursorColumn	reverse	- - 236	- 0 3	- - #303030 -
+CursorLine	underline	- - 236	underline - -	- - #303030 -
+ColorColumn	reverse	- - 237	- 0 3	- - #3a3a3a -
+QuickFixLine	-	- 234 67	- 0 4	- #1c1c1c #5f87af -
+StatusLineTerm	bold,reverse	bold 0 121	- 0 2	bold bg LightGreen -	>StatusLine
+StatusLineTermNC	reverse	- 0 121	- 0 2	- bg LightGreen -	>StatusLineNC
+MessageWindow	>Pmenu
+Normal	-	- 250 234	- 7 0	- #bcbcbc #1c1c1c -
+MatchParen	reverse	bold 199 -	bold 5 -	bold #ff00af - -
+ToolbarLine	underline	- - -	- - -	- - - -
+ToolbarButton	-	bold,reverse 243 234	reverse 7 0	bold,reverse #767676 #1c1c1c -
+Comment	bold	- 243 -	bold 7 -	- #767676 - -
+Constant	underline	- 168 -	- 1 -	- #d75f87 - -
+Special	bold	- 66 -	- 6 -	- #5f8787 - -
+Identifier	underline	- 109 -	- 7 -	- #87afaf - -
+Statement	bold	- 139 -	- 5 -	- #af87af - -
+PreProc	underline	- 137 -	- 3 -	- #af875f - -
+Type	underline	- 67 -	- 4 -	- #5f87af - -
+Underlined	underline	underline - -	underline - -	underline - - -
+Ignore	-	- - -	- - -	- - - -
+Added	-	- 77 -	- 2 -	- #5fd75f - -
+Changed	-	- 215 -	- 3 -	- #ffaf5f - -
+Removed	-	- 167 -	- 1 -	- #d75f5f - -
+Error	reverse	reverse 131 234	bold,reverse 1 7	reverse #af5f5f #1c1c1c -
+Todo	standout	bold 253 -	bold 7 -	bold #dadada - -
+String	-	- 71 -	- 2 -	- #5faf5f - -
+Character	-	- 114 -	- 2 -	- #87d787 - -
+Debug	-	- 66 -	- 6 -	- #5f8787 - -
+Terminal	>Normal
+javaScriptFunction	>Statement
+javaScriptIdentifier	>Statement
+sqlKeyword	>Statement
+yamlBlockMappingKey	>Statement
+rubyMacro	>Statement
+rubyDefine	>Statement
+vimVar	>Normal
+vimOper	>Normal
+vimSep	>Normal
+vimParenSep	>Normal
+vimCommentString	>Comment
+markdownUrl	>String
+debugPC	-	- 234 67	- 0 4	- #1c1c1c #5f87af -
+debugBreakpoint	-	- 234 168	- 0 6	- #1c1c1c #d75f87 -
+Cursor	-	- - -	- - -	- #000000 #dadada -
+lCursor	-	- - -	- - -	- #1c1c1c #5fff00 -

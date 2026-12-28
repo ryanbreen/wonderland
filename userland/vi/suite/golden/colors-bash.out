@@ -1,0 +1,127 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 4 visible true
+1|#!/bin/bash
+style 1 1 (Color { r: 79, g: 136, b: 222 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|declare -A seen=([one]=1)
+style 2 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 9 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 12 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 16 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 17 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 23 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 24 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 2 25 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|local_dir="$HOME/src"
+style 3 1 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 10 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 11 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 12 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 17 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 3 21 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|function check {
+style 4 1 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|    local name=$1
+style 5 1 blank Color { r: 30, g: 30, b: 40 }
+style 5 5 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 11 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 15 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 16 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6|    if [[ $name == *.txt && -r $name ]]; then
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 5 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 8 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 17 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 20 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 29 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 32 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 6 40 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|        printf "%s\n" "${name%.txt}"
+style 7 1 blank Color { r: 30, g: 30, b: 40 }
+style 7 9 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 17 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 19 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 21 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 24 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 30 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 31 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 35 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 7 36 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|        return 0
+style 8 1 blank Color { r: 30, g: 30, b: 40 }
+style 8 9 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 8 16 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9|    fi
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 5 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|}
+style 10 1 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|while true; do
+style 11 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|    for ((n = 0; n < 3; n++)); do
+style 12 1 blank Color { r: 30, g: 30, b: 40 }
+style 12 5 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 15 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 16 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 22 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 12 23 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|        check "file$n" > >(sort)
+style 13 1 blank Color { r: 30, g: 30, b: 40 }
+style 13 9 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 15 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 16 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 20 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 22 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 27 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 28 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 13 32 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|    done
+style 14 1 blank Color { r: 30, g: 30, b: 40 }
+style 14 5 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|    sleep 5
+style 15 1 blank Color { r: 30, g: 30, b: 40 }
+style 15 5 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 15 11 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|done
+style 16 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|export PATH="/opt/bin:$PATH"
+style 17 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 8 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 12 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 13 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 14 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 23 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 17 28 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|array=(a "b c" $'d\n')
+style 18 1 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 6 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 7 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 8 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 10 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 11 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 14 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 18 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 19 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 21 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 18 22 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|read -r -p "Go on? " answer
+style 19 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 6 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 12 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 13 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 20 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 19 22 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|~
+style 20 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|~
+style 21 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|~
+style 22 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|~
+style 23 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+24|:q!
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

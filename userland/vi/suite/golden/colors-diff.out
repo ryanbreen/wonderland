@@ -1,0 +1,58 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 0:1:bf:a20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 24 4 visible true
+1|diff --git a/list.c b/list.c
+style 1 1 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+2|index 1234567..89abcde 100644
+style 2 1 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+3|--- a/list.c
+style 3 1 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+4|+++ b/list.c
+style 4 1 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+5|@@ -1,4 +1,4 @@ int find
+style 5 1 (Color { r: 175, g: 95, b: 0 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 5 17 (Color { r: 220, g: 70, b: 220 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+6| same line
+style 6 1 blank Color { r: 30, g: 30, b: 40 }
+style 6 2 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+7|-an old line
+style 7 1 (Color { r: 255, g: 151, b: 151 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+8|+a new line
+style 8 1 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+9| same again
+style 9 1 blank Color { r: 30, g: 30, b: 40 }
+style 9 2 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+10|Only in b: new.c
+style 10 1 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+11|~
+style 11 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+12|~
+style 12 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+13|~
+style 13 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+14|~
+style 14 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+15|~
+style 15 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+16|~
+style 16 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+17|~
+style 17 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+18|~
+style 18 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+19|~
+style 19 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+20|~
+style 20 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+21|~
+style 21 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+22|~
+style 22 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+23|~
+style 23 1 (Color { r: 139, g: 196, b: 255 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+24|:q!
+style 24 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0

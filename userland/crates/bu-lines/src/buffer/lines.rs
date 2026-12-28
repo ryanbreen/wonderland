@@ -1,7 +1,10 @@
 //! The lines of a text, in blocks, so that a line that comes or goes moves only those of its
 //! block, and not all the lines after it.
 use super::{hunks::Hunks, Line};
-use std::{cell::Cell, ops};
+use std::{
+    cell::{Cell, RefCell},
+    ops,
+};
 
 /// How many lines a block has when it is made, and the most that it can have.
 const USUAL: usize = 128;
@@ -21,6 +24,8 @@ pub(crate) struct Lines {
     /// What is another text than in the file, and than in the copy for -r.
     pub since_file: Hunks,
     pub since_copy: Hunks,
+    /// And than when its colors were looked up.
+    pub since_painted: RefCell<Hunks>,
 }
 
 impl Lines {
@@ -136,6 +141,7 @@ impl Lines {
     pub fn note(&mut self, at: usize, gone: usize, new: usize) {
         self.since_file.note(at, gone, new);
         self.since_copy.note(at, gone, new);
+        self.since_painted.get_mut().note(at, gone, new);
     }
     /// Put lines in the place of some blocks.
     fn put(&mut self, blocks: ops::Range<usize>, lines: Vec<Line>) {

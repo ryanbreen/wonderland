@@ -3,6 +3,7 @@
 use super::{
     buffer::history::{now, Travel},
     buffer::{Buffer, NEWEST},
+    colors,
     files::Disk,
     without_controls, Editor, Result, Spot, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE,
 };
@@ -51,6 +52,7 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     (super::script::ARGUMENTS, super::script::ARGUMENTS, true),
+    (super::script::NO_MATCH, "E803: ID not found", true),
     (
         super::script::LOCKED,
         "E46: Cannot change read-only variable",
@@ -484,6 +486,19 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     ("Unmatched \\)", "E55: Unmatched \\)", false),
     ("Unknown mark", "E78: Unknown mark", false),
     ("Unset mark", "E20: Mark not set", false),
+    (colors::NO_GROUP, colors::NO_GROUP, true),
+    (colors::NO_NAME, colors::NO_NAME, true),
+    (colors::NO_COLOR, colors::NO_COLOR, true),
+    (colors::NO_ARGUMENT, colors::NO_ARGUMENT, true),
+    (colors::NO_SIGN, colors::NO_SIGN, true),
+    (colors::NO_VALUE, colors::NO_VALUE, true),
+    (colors::NO_LOOK, colors::NO_LOOK, true),
+    (colors::NO_SCHEME, colors::NO_SCHEME, true),
+    (colors::NO_PART, colors::NO_PART, true),
+    (colors::FEW, colors::FEW, true),
+    (colors::MANY, colors::MANY, true),
+    (colors::BAD, colors::BAD, true),
+    (colors::NO_ID, colors::NO_ID, true),
 ];
 
 /// When a change was made, in seconds before now, or measured from 100 of them on as the time.
@@ -599,6 +614,8 @@ impl Editor {
                     | "More than one match"
                     | "No file name for buffer"
                     | "No matching buffer"
+                    | colors::NO_LOOK
+                    | colors::NO_SCHEME
             );
             text.extend_from_slice(if quiet { b" " } else { b": " });
             text.extend(detail);

@@ -161,6 +161,9 @@ fn modified_prefix(body: &[u8]) -> bool {
             if matches!(rest, [] | b":" | b":2"))
 }
 
+/// How the answer to `ESC ] 11 ; ?` starts. A decoder that is whole gives it as unknown.
+pub const BACKGROUND: &[u8] = b"\x1b]11;";
+
 /// How the bytes of a key start, whether or not it is in the table.
 enum Sequence {
     /// A sequence of this many bytes.
@@ -190,6 +193,16 @@ fn sequence(bytes: &[u8]) -> Sequence {
         }
         [27, b'[', body @ ..] => (body, b' '..=b'?'),
         [27, b'O', body @ ..] => (body, b'0'..=b'9'),
+        // What the background of the terminal is, up to BEL or ESC \.
+        _ if bytes.starts_with(BACKGROUND) => {
+            let end = bytes[1..].iter().position(|b| matches!(b, 7 | 27));
+            return match end.map(|at| (at + 2, bytes[at + 1])) {
+                Some((len, 27)) if bytes.len() == len => Sequence::Unfinished,
+                Some((len, 27)) => Sequence::Ended(len + usize::from(bytes[len] == b'\\')),
+                Some((len, _)) => Sequence::Ended(len),
+                None => Sequence::Unfinished,
+            };
+        }
         _ => return Sequence::No,
     };
     let n = body.iter().take_while(|b| parameters.contains(b)).count();
@@ -357,6 +370,7 @@ impl Decoder {
             } else if !expired
                 && (matches!(unknown, Sequence::Unfinished)
                     || START.starts_with(&self.pending)
+                    || self.whole && BACKGROUND.starts_with(&self.pending)
                     || self
                         .pending
                         .strip_prefix(b"\x1b[")
@@ -443,6 +457,20 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_answer_about_the_background_is_one_key() {
+        for end in [&b"\x07"[..], b"\x1b\\"] {
+            let answer = [BACKGROUND, b"rgb:1c1c/1c1c/1c1c", end].concat();
+            let mut keys = Decoder::whole_csi();
+            keys.push(&answer[..answer.len() - 1]);
+            assert_eq!(keys.take(false), None);
+            keys.push(&answer[answer.len() - 1..]);
+            keys.push(b"x");
+            assert_eq!(keys.take(false), Some(Key::Unknown(answer)));
+            assert_eq!(keys.take(false), Some(Key::Byte(b'x')));
+        }
+    }
 
     #[test]
     fn ctrl_c_ends_a_paste_whose_end_is_lost() {

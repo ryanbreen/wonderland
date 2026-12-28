@@ -1291,6 +1291,6 @@ mod tests {
             .command(b"set list", &mut &b""[..], &mut Vec::new())
             .unwrap();
         // Vim shows <ff> for the byte.
-        assert_eq!(v.frame(3, 40).0[0], b"a^I<ff>$");
+        assert_eq!(crate::display::bare(&v.frame(3, 40).0[0]), b"a^I<ff>$");
     }
 }

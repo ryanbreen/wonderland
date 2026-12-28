@@ -1413,7 +1413,10 @@ fn an_option_that_is_not_here_is_refused_by_a_plain_message() {
     for (line, message) in [
         ("set nosuch", "E518: Unknown option: nosuch"),
         ("set foldenable", "Folds are not here"),
-        ("set background=dark", "Syntax colors are not here"),
+        (
+            "set background=gray",
+            "E474: Invalid argument: background=gray",
+        ),
         (
             "set loadplugins",
             "Packages and runtime files of Vim are not here",
