@@ -85,7 +85,9 @@ impl Reporter {
 /// The ID of an account or a group, by its name or by a number that one has.
 fn account(table: Table, name: &[u8]) -> Option<u32> {
     let number = || std::str::from_utf8(name).ok()?.parse::<u32>().ok();
-    table.id_of(name).or_else(|| number().filter(|id| table.name_of(*id).is_some()))
+    table
+        .id_of(name)
+        .or_else(|| number().filter(|id| table.name_of(*id).is_some()))
 }
 fn safe() -> OpenOptions {
     let mut o = OpenOptions::new();
@@ -1911,7 +1913,10 @@ mod tests {
         std::os::unix::fs::symlink("file", &link).unwrap();
         fs::write(root.join("other"), "").unwrap();
         let mode = |name: &str| fs::metadata(root.join(name)).unwrap().mode() & 0o777;
-        log_file(link.as_os_str()).unwrap().write_all(b"old").unwrap();
+        log_file(link.as_os_str())
+            .unwrap()
+            .write_all(b"old")
+            .unwrap();
         assert_eq!(mode("file"), mode("other") & 0o644);
         log_file(file.as_os_str()).unwrap();
         assert_eq!(fs::read(&link).unwrap(), b"");
@@ -1959,7 +1964,13 @@ mod tests {
         let of = |path: &Path| list(bu_sys::acl::get(path, false, false)).unwrap();
         let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
         let entry = |tag, perm| Entry::new(tag, if tag == USER { 1 } else { UNDEFINED }, perm);
-        let acl = [(USER_OBJ, 6), (USER, 6), (GROUP_OBJ, 4), (MASK, 6), (OTHER, 0)];
+        let acl = [
+            (USER_OBJ, 6),
+            (USER, 6),
+            (GROUP_OBJ, 4),
+            (MASK, 6),
+            (OTHER, 0),
+        ];
         let acl = Acl(acl.map(|(tag, perm)| entry(tag, perm)).to_vec());
         let mut opts = options(&state);
         opts.force = true;

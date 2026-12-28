@@ -6,6 +6,7 @@ mod names;
 mod netrc;
 mod table;
 mod transfer;
+mod typing;
 
 use bu_opt::{Arg, Spec};
 use bu_sys::signal::{sigaction, Sigaction, SIGINT};
@@ -26,7 +27,7 @@ Move files to and from an FTP server.
   -A, --active               let the server connect for each transfer, as it
                              does without an option
   -d, --debug                show the commands for the server
-  -e, --no-edit              read plain lines, as this ftp always does
+  -e, --no-edit              read plain lines, without editing or a history
   -g, --no-glob              take the names of files as they are
   -i, --no-prompt            do not ask before each file of several
   -n, --no-login             leave the login to the user command
@@ -65,12 +66,14 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 
-fn run(args: &[OsString]) -> io::Result<ExitCode> {
+fn run(args: &[OsString], passive: bool) -> io::Result<ExitCode> {
     let input = Input::new()?;
     let mut prompt = input.terminal.then(|| b"ftp> ".to_vec());
     let mut client = Client::new(input);
+    let mut edit = true;
     let set = &mut client.set;
     set.verbose = client.input.terminal;
+    set.passive = passive;
     let (parsed, result) = bu_opt::getopt_partial(OPTIONS, args);
     for option in parsed.options {
         match option.name {
@@ -78,7 +81,7 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
             "ipv6" => set.family = Some(false),
             "active" => set.passive = false,
             "debug" => set.debug = 1,
-            "no-edit" => {}
+            "no-edit" => edit = false,
             "no-glob" => set.glob = false,
             "no-prompt" => set.ask = false,
             "no-login" => client.login = false,
@@ -109,6 +112,9 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
         return Ok(ExitCode::from(64));
     }
     sigaction(SIGINT, Some(&Sigaction::counted()), None)?;
+    if edit {
+        client.input.edit()?;
+    }
     if !parsed.operands.is_empty() {
         let words = parsed.operands.iter().map(|word| word.as_bytes().to_vec());
         if !client.start(&words.collect::<Vec<_>>())? {
@@ -116,14 +122,14 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
         }
     }
     loop {
-        let line = match client.input.ask(prompt.as_deref().unwrap_or_default()) {
+        let line = match client.input.command(prompt.as_deref().unwrap_or_default()) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             line => line?,
         };
         let go = match line {
             Some(line) => client.run(&line),
             None => {
-                if prompt.is_some() {
+                if prompt.is_some() && !client.input.edits() {
                     writeln!(bu_sys::stdout())?;
                 }
                 client.run(b"quit")
@@ -137,9 +143,12 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
     }
 }
 
-pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    run(&argv.skip(1).collect::<Vec<_>>()).unwrap_or_else(|error| {
+    let name = argv.next().unwrap_or_default();
+    // Debian has the command under this name too.
+    let passive = name.as_bytes().rsplit(|b| *b == b'/').next() == Some(b"pftp");
+    run(&argv.collect::<Vec<_>>(), passive).unwrap_or_else(|error| {
         bu_sys::eprintln!("ftp: {}", bu_diag::file_error(&error));
         ExitCode::FAILURE
     })

@@ -2,7 +2,7 @@
 //! the message, and qf and its ID the envelope. The message counts from the moment that
 //! the second one has its name, and whoever works on it holds a lock on the first.
 use crate::{
-    address::{Found, Recipient},
+    address::{known, Recipient, Stop},
     relay::Reply,
     saved::Saved,
 };
@@ -69,13 +69,24 @@ impl Envelope {
     /// The size that it can grow to when it is tried, and leads to `found`. Those take
     /// the place of the recipients that led there. If a mail server gets the message, some
     /// recipients can stay, and `led` is the size of a note about all whom the others lead to.
-    pub fn room(&self, found: &Found, led: usize) -> usize {
+    pub fn room(&self, found: &[Stop], led: usize) -> usize {
         let line = |to: &Recipient| {
             let failed = to.failed.as_ref();
-            to.address.len() + 2 + failed.map_or(0, |r| r.to_string().len() + 2)
+            to.address.len()
+                + 2
+                + 2 * usize::from(to.plain)
+                + failed.map_or(0, |r| r.to_string().len() + 2)
         };
         let old: usize = self.recipients.iter().map(line).sum();
-        let new: usize = found.iter().map(|(to, _)| line(to)).sum();
+        let new = found.iter().map(|stop| {
+            // Somebody else can wait for it, and what it is called comes beside that.
+            let name = match &stop.0.source {
+                Some(_) => known(stop).map_or(0, |name| name.len() + 2),
+                None => 0,
+            };
+            line(&stop.0).max(line(stop.0.waiting())) + name
+        });
+        let new: usize = new.sum();
         // The new reason comes in place of the old one too.
         let rest = self.encode().len() - old - self.reason.len();
         rest + new.max(old + led) + ROOM
@@ -92,12 +103,19 @@ impl Envelope {
         line(b'T', self.created.to_string().as_bytes());
         line(b'S', &self.sender);
         for recipient in &self.recipients {
-            // It belongs to the recipient of the next line.
+            // These belong to the recipient of the next line.
+            if recipient.plain {
+                line(b'I', b"");
+            }
             if let Some(reply) = &recipient.failed {
                 line(b'F', reply.to_string().as_bytes());
             }
             line(
-                if recipient.direct { b'D' } else { b'R' },
+                match recipient {
+                    Recipient { last: true, .. } => b'P',
+                    Recipient { direct: true, .. } => b'D',
+                    _ => b'R',
+                },
                 &recipient.address,
             );
         }
@@ -141,7 +159,7 @@ impl Envelope {
             reason: String::new(),
         };
         let string = |v: &[u8]| String::from_utf8_lossy(v).into_owned();
-        let mut failed = None;
+        let (mut failed, mut plain) = (None, false);
         for line in lines {
             let Some((key, value)) = line.split_first() else {
                 break;
@@ -151,10 +169,13 @@ impl Envelope {
                     envelope.created = string(value).parse().map_err(|_| wrong("a wrong time"))?;
                 }
                 b'S' => envelope.sender = value.to_vec(),
-                b'R' | b'D' => envelope.recipients.push(Recipient {
+                b'R' | b'D' | b'P' => envelope.recipients.push(Recipient {
                     failed: failed.take(),
-                    ..Recipient::new(value.to_vec(), *key == b'D')
+                    last: *key == b'P',
+                    plain: std::mem::take(&mut plain),
+                    ..Recipient::new(value.to_vec(), *key != b'R')
                 }),
+                b'I' => plain = true,
                 b'F' => {
                     let text = string(value);
                     let (code, text) = text.split_once(' ').unwrap_or((&text, ""));
@@ -410,7 +431,15 @@ mod tests {
             id: id(1_798_170_731).unwrap(),
             created: 1_798_170_731,
             sender: b"me@here".to_vec(),
-            recipients: vec![to("one@a", false), failed, to("two@b", true)],
+            recipients: vec![
+                to("one@a", false),
+                failed,
+                to("two@b", true),
+                Recipient {
+                    plain: true,
+                    ..to("six@b", true)
+                },
+            ],
             had: Had {
                 ours: vec![b"three@c".to_vec()],
                 server: vec![b"four".to_vec()],
@@ -442,7 +471,7 @@ mod tests {
         let member = |i| (to(&format!("member{i}@far.example"), true), Ok(Place::Away));
         let found: Vec<_> = (0..5000).map(member).collect();
         let file = queue.reserve(&envelope, envelope.room(&found, 0)).unwrap();
-        assert_eq!(queue.envelope(&envelope.id).unwrap().recipients.len(), 3);
+        assert_eq!(queue.envelope(&envelope.id).unwrap().recipients.len(), 4);
         read.recipients = found.into_iter().map(|(r, _)| r).collect();
         read.reason = "Deferred".into();
         assert!(file.metadata().unwrap().len() as usize >= read.encode().len());
@@ -465,7 +494,7 @@ mod tests {
     #[test]
     fn those_who_wait_count_once() {
         let member = |i| Recipient::new(format!("{i:0>250}@far.example").into_bytes(), true);
-        let found: Found = (0..20_000).map(|i| (member(i), Ok(Place::Away))).collect();
+        let found: Vec<_> = (0..20_000).map(|i| (member(i), Ok(Place::Away))).collect();
         let mut envelope = Envelope {
             id: "X1".into(),
             created: 1,
