@@ -420,7 +420,14 @@ impl Connection {
     /// Go on with the handshake. The answer is what to wait for, or nothing once it is over.
     fn greet(&mut self, is_readable: bool, shared: &mut Shared) -> Option<Option<Interest>> {
         let config = Rc::clone(&self.config);
-        let choice = Choice(&config.listeners[self.place.0].sites[self.place.1]);
+        let link = Rc::clone(&self.link);
+        let clock = Rc::clone(&shared.clock);
+        let choice = Choice {
+            site: &config.listeners[self.place.0].sites[self.place.1],
+            config: &config,
+            clock: &clock,
+            link: &link,
+        };
         let text = match self.stream.greet(is_readable, &mut shared.room, &choice) {
             Greeting::Wait(interest) => return Some(Some(interest)),
             Greeting::Over => {
@@ -592,11 +599,7 @@ impl Connection {
     }
     /// Who the client is, and where it came to, for a message without a request.
     fn whom(&self) -> String {
-        format!(
-            ", client: {}, server: {}",
-            self.link.client(),
-            self.link.address
-        )
+        self.link.whom()
     }
     fn say_all(&self, shared: &Shared, said: Notes) {
         for (level, text) in said {

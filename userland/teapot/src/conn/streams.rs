@@ -575,7 +575,14 @@ impl Connection {
     /// Take what the connection of QUIC got, or do what is due there.
     fn hear_line(&mut self, session: &mut Session, shared: &mut Shared) -> Result<(), Next> {
         let config = Rc::clone(&self.config);
-        let choice = Choice(&config.listeners[self.place.0].sites[self.place.1]);
+        let link = Rc::clone(&self.link);
+        let clock = Rc::clone(&shared.clock);
+        let choice = Choice {
+            site: &config.listeners[self.place.0].sites[self.place.1],
+            config: &config,
+            clock: &clock,
+            link: &link,
+        };
         let Some(line) = session.line() else {
             return Ok(());
         };

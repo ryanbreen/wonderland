@@ -7,6 +7,7 @@ use crate::{
     outward,
     proxy::{has_variables, ignored, next, Flags, Named, Pass, Swap, To, Url},
     resolver::Resolver,
+    tls,
     upstream::{Group, Keep, Peer, Way},
 };
 use std::net::SocketAddr;
@@ -426,18 +427,38 @@ pub fn set_header(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of
     }
     push(&mut of.said(reader).set_header, (name.clone(), value))
 }
-/// A file with a certificate or a key, whose name can have variables.
+/// A file with a certificate or a key, whose name can have variables. A key can be a file in the
+/// words of a store too.
 pub fn secret(
     reader: &mut Reader<'_>,
     name: &str,
     words: Words<'_>,
 ) -> Result<Option<outward::Named>, Fault> {
-    let word = &words[0];
-    is_file(name, word)?;
-    let value = reader.path_value(word, true)?;
+    let mut word = &words[0][..];
+    if let Some(path) = word.strip_prefix(b"store:file:") {
+        if name.ends_with("_key") {
+            // In front of a whole path there can be the host, which is none.
+            word = path
+                .strip_prefix(b"//")
+                .filter(|path| path.starts_with(b"/"))
+                .unwrap_or(path);
+        }
+    }
+    if let Some(kind) = [&b"engine:"[..], b"store:"]
+        .iter()
+        .find(|kind| word.starts_with(kind))
+    {
+        let kind = text(kind);
+        return Err(format!("\"{kind}\" in \"{name}\" is not supported").into());
+    }
+    let value = match tls::is_data(word) {
+        true => Value::parse(word, &mut reader.names)?,
+        false => reader.path_value(word, true)?,
+    };
     let named = outward::Named {
-        word: word.clone(),
+        word: word.to_vec(),
         value,
+        folder: Rc::new(reader.path(b"", true)),
     };
     Ok(Some(named).filter(|_| !word.is_empty()))
 }

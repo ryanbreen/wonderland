@@ -444,8 +444,8 @@ settings! {
     ssi_types: Rc<Kinds> = kinds(&["text/html"]);
     ssi_value_length: usize = 256;
     subrequest_output_buffer_size: usize = 4096;
-    ssl_certificate: Paths = Rc::default();
-    ssl_certificate_key: Paths = Rc::default();
+    ssl_certificate: Rc<Vec<Named>> = Rc::default();
+    ssl_certificate_key: Rc<Vec<Named>> = Rc::default();
     ssl_password_file: Option<Vec<u8>> = None;
     ssl_protocols: Rc<Vec<Version>> = Rc::new(vec![Version::Tls12, Version::Tls13]);
     ssl_ciphers: Rc<Vec<u8>> = Rc::new(b"HIGH:!aNULL:!MD5".to_vec());

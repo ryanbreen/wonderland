@@ -578,7 +578,7 @@ impl Exchange {
         }
         let files = match &outward.own {
             Own::Named(values, _) => {
-                let files = [&values[0], &values[1]].map(|value| self.expand(value));
+                let files = [&values[0], &values[1]].map(|value| value.found(self));
                 Some(files).filter(|[certificate, _]| !certificate.is_empty())
             }
             _ => None,

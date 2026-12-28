@@ -3,14 +3,14 @@
 use std::net::IpAddr;
 
 /// The two ends of the connection that another one stands for.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Origin {
     pub client: End,
     pub server: End,
     /// What else version 2 has to say, as it came.
     facts: Vec<u8>,
 }
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct End {
     pub address: IpAddr,
     /// The address in the words of the header.

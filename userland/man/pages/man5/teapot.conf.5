@@ -942,7 +942,7 @@ often needs that to find the right certificate. An address in numbers is never t
 .BR proxy_ssl_certificate " FILE, " proxy_ssl_certificate_key " FILE, " proxy_ssl_password_file " FILE"
 A certificate for this side, its private key, and passwords for keys, one a line, for a server that asks its clients for one. The master reads them at the start. With variables in
 the names, a worker reads all three for each new connection, with its own rights, and the client gets 500 if it cannot. A new certificate in the same file begins with a session of its
-own, and a connection that is kept goes on with the one that it began with.
+own, and a connection that is kept goes on with the one that it began with. A certificate or a key can also be data:TEXT or, for the key, store:file:FILE, as with ssl_certificate.
 .TP
 .BR proxy_ssl_protocols " VERSION ..., " proxy_ssl_ciphers " LIST"
 The versions of TLS, of TLSv1.2 and TLSv1.3 (the default is both), and the suites for TLS 1.2, as in ssl_ciphers (default DEFAULT).
@@ -970,6 +970,24 @@ A certificate with those of its issuers behind it, and its private key, both in 
 one for RSA, ECDSA, or EdDSA. A server can have several pairs, for example one with RSA and one with ECDSA. With TLS 1.3, a
 client gets the one for the first of its own signature schemes that a key here can sign with, whatever the order here. With TLS 1.2, the
 cipher suite decides between RSA and ECDSA, and of two for ECDSA, a client gets the first whose curve it knows. A path that is not absolute starts at the directory of the configuration, as for all files here.
+.IP
+FILE can have variables, of those that are known before a request, such as $ssl_server_name. A worker then reads both files for each client that does not go on with a session, so it needs the right to read the key, and
+each such handshake waits for the disk. Nobody looks at them at the start. A client whose files are missing or wrong gets an alert, internal_error, and the error log says why. So one server can answer for thousands of names, and a new name needs no reload:
+.IP
+.nf
+server {
+    listen 443 ssl;
+    ssl_certificate     sites/$ssl_server_name.crt;
+    ssl_certificate_key sites/$ssl_server_name.key;
+}
+.fi
+.IP
+The client chooses that name. One with a / in it is refused here, since it could lead to another directory, where the original opens whatever file that names. Do not use the variable alone as the path, and keep nothing else in the directory. There is no
+stapling for these.
+.IP
+data:TEXT is the certificate or the key itself in PEM, with or without variables, such as one from a map. Messages show data:... in its place. A key in the configuration is as open as that file is, and \-T prints it.
+.IP
+A key can also be store:file:FILE, a file in the words of the stores of OpenSSL, which nginx has since 1.29. Debian's takes the whole word as the name of a file.
 .TP
 .BR ssl_password_file " FILE"
 The passwords of the keys, one on each line, which are tried one after the other.
@@ -1029,7 +1047,9 @@ Look whether the issuer of the certificate signed the answer, or someone who may
 .TP
 .BR ssl_conf_command " NAME VALUE"
 Set something that has no directive, or that one of the others says, by its name in SSL_CONF_cmd(3ssl). It can be there several times, and counts more than the directives. These are there: Ciphersuites
-(those of TLS 1.3, with colons between them), CipherString (as ssl_ciphers), Groups and Curves (as ssl_ecdh_curve), MinProtocol and MaxProtocol, Protocol (as in \-TLSv1.2, with commas), and Options, whose words have commas between them and a \- where they are off:
+(those of TLS 1.3, with colons between them), CipherString (as ssl_ciphers), Groups and Curves (as ssl_ecdh_curve), ECDHParameters (one group, or Automatic), DHParameters (a file, as ssl_dhparam), MinProtocol and MaxProtocol, Protocol (as in \-TLSv1.2, with commas),
+SignatureAlgorithms (the schemes that this server signs with, such as RSA\-PSS+SHA256:ECDSA+SHA256, and that its clients may sign with), ClientSignatureAlgorithms (another list for the clients), NumTickets (how many sessions a new client of TLS 1.3 gets, from 0 to 255, where 2 is usual; one that goes on with a session gets one), and
+Options, whose words have commas between them and a \- where they are off:
 SessionTicket, ServerPreference, and PrioritizeChaCha, which gives ChaCha20 to a client that has it first while ssl_prefer_server_ciphers is on. KTLS, Compression, and others are taken where they ask for what this server does anyway. LIMITS names the rest, which is an error.
 .TP
 .BR ssl_early_data " on|off"
@@ -1774,12 +1794,12 @@ A page there, index.html, can then have:
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
-of TLS: variables, data:, engine:, and store: in ssl_certificate and ssl_certificate_key
+of TLS: engine:, and store: except for store:file:, in ssl_certificate_key
 .IP \(bu 2
-of ssl_conf_command and those like it: DHParameters, ECDHParameters, NumTickets, RecordPadding, VerifyMode, ClientSignatureAlgorithms, SignatureAlgorithms except to other servers, all that name files, and of Options: Bugs, CANames, StrictCertCheck, AllowNoDHEKEX, PreferNoDHEKEX, UnsafeLegacyRenegotiation, UnsafeLegacyServerConnect, KTLSTxZerocopySendfile, TxCertificateCompression, and RxCertificateCompression, and
+of ssl_conf_command: RecordPadding, VerifyMode, all that name files except DHParameters, and of proxy_ssl_conf_command and those like it DHParameters and ClientSignatureAlgorithms too, and of Options: Bugs, CANames, StrictCertCheck, AllowNoDHEKEX, PreferNoDHEKEX, UnsafeLegacyRenegotiation, UnsafeLegacyServerConnect, KTLSTxZerocopySendfile, TxCertificateCompression, and RxCertificateCompression, and
 \-NoRenegotiation, \-EncryptThenMac, \-ExtendedMasterSecret, \-MiddleboxCompat, and \-AntiReplay
 .IP \(bu 2
-of proxying: data:, engine:, and store: in proxy_ssl_certificate and proxy_ssl_certificate_key, purger= in proxy_cache_path, and transparent in proxy_bind
+of proxying: engine:, and store: except for store:file:, in proxy_ssl_certificate_key, purger= in proxy_cache_path, and transparent in proxy_bind
 .IP \(bu 2
 of upstream: the words resolve, service, slow_start, route, and drain of server, which Debian's nginx 1.26 does not know either
 .IP \(bu 2

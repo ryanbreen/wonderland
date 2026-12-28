@@ -41,6 +41,7 @@ use std::{
 };
 
 /// What a request needs to know of its connection.
+#[derive(Clone)]
 pub struct Link {
     pub number: u64,
     /// Over QUIC a client can move.
@@ -71,6 +72,10 @@ pub struct Link {
     pub is_debugged: bool,
 }
 impl Link {
+    /// Who the client is, and where it came to, for a message without a request.
+    pub fn whom(&self) -> String {
+        format!(", client: {}, server: {}", self.client(), self.address)
+    }
     /// The logs for messages about this connection.
     pub fn logs<'a>(&self, logs: &'a [(LogFile, Level)]) -> Cow<'a, [(LogFile, Level)]> {
         match self.is_debugged {

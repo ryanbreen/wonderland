@@ -369,7 +369,6 @@ impl Reader<'_> {
         }
         let mut maker = tls::Maker {
             memory: &memory,
-            ways: self.ways,
             known: Default::default(),
             callers: Default::default(),
             outward: Default::default(),

@@ -1167,6 +1167,69 @@ fn a_responder_says_what_certificates_are_worth() {
     fs::remove_dir_all(folder).unwrap();
 }
 
+/// The files of a certificate can come from the name that a client says, which then leads to no
+/// other folder. And a key that is in the configuration itself is in no message.
+#[test]
+fn certificates_have_the_names_of_clients() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-named-{}", std::process::id()));
+    fs::create_dir_all(folder.join("sites")).unwrap();
+    let own = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../crates/bu-tls/tests/data/asked.pem"
+    );
+    let own = fs::read_to_string(own).unwrap();
+    fs::write(folder.join("sites/one.test"), &own).unwrap();
+    fs::write(folder.join("outside"), &own).unwrap();
+    let [port] = ports();
+    let start = |certificate: &str, key: &str| {
+        let text = format!(
+            "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+            client_body_temp_path b; server {{ listen 127.0.0.1:{port} ssl;
+            ssl_certificate \"{certificate}\"; ssl_certificate_key \"{key}\"; }} }}"
+        );
+        fs::write(folder.join("nginx.conf"), text).unwrap();
+        Server::new(&folder)
+    };
+    let reach = |name: &str| {
+        let settings = Settings {
+            trust: Trust::Anyone,
+            groups: &[29, 23],
+            ..Settings::default()
+        };
+        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        Client::connect(stream, name.as_bytes(), &settings).is_ok()
+    };
+    let name = "sites/$ssl_server_name";
+    let server = start(name, name);
+    wait_for("the start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    for (name, want) in [
+        ("one.test", true),
+        ("two.test", false),
+        ("../outside", false),
+    ] {
+        assert_eq!(reach(name), want, "{name}");
+    }
+    let log = || fs::read_to_string(folder.join("error.log")).unwrap();
+    let want = "sites/two.test\": open() failed (2: No such file or directory)";
+    assert!(log().contains(want), "{}", log());
+    drop(server);
+
+    let certificate = format!("data:{own}");
+    let server = start(&certificate, "data:$ssl_server_name secret");
+    wait_for("the second start", || {
+        TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    assert!(!reach("one.test"));
+    let log = log();
+    let want = "cannot load certificate key \"data:...\"";
+    assert!(log.contains(want) && !log.contains("secret"), "{log}");
+    drop(server);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
 /// What a request with early data can tell of it, and that a server without a word of it, one that
 /// waits for the rest of the request, and one whose limits are others now have none.
 #[test]

@@ -2,13 +2,12 @@
 use crate::{
     callers::{self, Demand, Detail},
     commands::Tuned,
-    conf::{Level, Onward, Protocol, Settings},
+    conf::{Config, Level, Onward, Protocol, Settings},
     listen,
-    log::cause,
+    log::{cause, report, Clock},
     names::Match,
-    outward::{self, Outward, Own, Trusted},
-    read::Ways,
-    serve::as_path,
+    outward::{self, Named as Secret, Outward, Own, Trusted},
+    serve::{as_path, Exchange, Link},
     sessions::{First, Given, Kept, Memory},
     status::{Checks, Names, Responder, Stapler, Staplers},
 };
@@ -45,6 +44,7 @@ pub enum Cache {
 struct Secure {
     /// Nothing where it has no certificate.
     site: Option<server::Site>,
+    files: Option<Rc<Files>>,
     rejects: bool,
     versions: Vec<Version>,
     groups: Vec<u16>,
@@ -59,34 +59,105 @@ pub struct Table {
     default: Option<Rc<server::Site>>,
     /// Those of all servers there, by their numbers. One with nothing takes no client.
     sites: HashMap<usize, Option<Rc<server::Site>>>,
+    /// The certificates of those that read them for each client.
+    files: HashMap<usize, Rc<Files>>,
     /// How those that ask responders about their clients do so.
     checks: HashMap<usize, Rc<Checks>>,
 }
+/// A certificate and its key of a server.
+enum Pair {
+    Read(Rc<Identity>, Option<Rc<Staple>>),
+    /// One whose files have variables in their names, and are read for each client.
+    Named([Secret; 2]),
+}
+/// All of a server that has one with variables, and the file with the passwords.
+struct Files {
+    pairs: Vec<Pair>,
+    passwords: Option<Vec<u8>>,
+}
 /// The servers at an address, for a client that names one.
-pub struct Choice<'a>(pub &'a listen::Site);
+pub struct Choice<'a> {
+    pub site: &'a listen::Site,
+    pub config: &'a Rc<Config>,
+    pub clock: &'a Rc<Clock>,
+    pub link: &'a Rc<Link>,
+}
 impl Choice<'_> {
+    /// Read the certificates of a server for a client that sent this much of its handshake.
+    fn read(
+        &self,
+        server: usize,
+        files: &Files,
+        agreed: &Agreed,
+    ) -> Result<Vec<(Rc<Identity>, Option<Rc<Staple>>)>, Fault> {
+        // No host has such a name, and it would lead to another folder.
+        if agreed
+            .name
+            .as_ref()
+            .is_some_and(|name| name.contains(&b'/'))
+        {
+            return fail("invalid server name for a certificate".into());
+        }
+        let link = Rc::new(Link {
+            agreed: agreed.clone().into(),
+            ..Link::clone(self.link)
+        });
+        let (config, clock) = (Rc::clone(self.config), Rc::clone(self.clock));
+        let mut x = Exchange::new(config, clock, link, Rc::default(), server);
+        let read = |pair: &Pair| match pair {
+            Pair::Read(own, staple) => Ok((Rc::clone(own), staple.clone())),
+            Pair::Named([certificate, key]) => {
+                let paths = [certificate, key].map(|own| own.found(&mut x));
+                let own = identity(&paths, files.passwords.as_deref())?;
+                Ok((Rc::new(own), None))
+            }
+        };
+        files.pairs.iter().map(read).collect()
+    }
     /// The server with this name.
     pub fn server(&self, name: Option<&[u8]>) -> usize {
         let found = name.and_then(|name| {
             let small = name.strip_suffix(b".").unwrap_or(name).to_ascii_lowercase();
-            self.0.names.find(&small, name)
+            self.site.names.find(&small, name)
         });
         match found {
             Some(Match { value, .. }) => *value,
-            None => self.0.default_server(),
+            None => self.site.default_server(),
         }
     }
     /// How a server asks about its clients, if it does.
     pub fn checks(&self, server: usize) -> Option<&Rc<Checks>> {
-        self.0.tls.as_ref()?.checks.get(&server)
+        self.site.tls.as_ref()?.checks.get(&server)
     }
 }
 impl server::Sites for Choice<'_> {
     fn site(&self, name: Option<&[u8]>) -> Option<Rc<server::Site>> {
-        let table = self.0.tls.as_ref()?;
+        let table = self.site.tls.as_ref()?;
         match table.sites.get(&self.server(name)) {
             Some(site) => site.clone(),
             None => table.default.clone(),
+        }
+    }
+    fn with_identities(
+        &self,
+        site: &Rc<server::Site>,
+        agreed: &Agreed,
+    ) -> Option<Rc<server::Site>> {
+        let server = self.server(agreed.name.as_deref());
+        let Some(files) = self.site.tls.as_ref()?.files.get(&server) else {
+            return Some(Rc::clone(site));
+        };
+        match self.read(server, files, agreed) {
+            Ok(own) => Some(Rc::new(site.with(own))),
+            Err(Fault::Here(text) | Fault::Placed(_, text)) => {
+                let settings = self.config.settings(server);
+                let logs = &self.link.logs(&settings.error_log);
+                let text = format!("{text} while SSL handshaking{}", self.link.whom());
+                let number = Some(self.link.number);
+                let own = &self.config.logs;
+                report(own, self.clock, logs, Level::Error, number, &text);
+                None
+            }
         }
     }
 }
@@ -101,7 +172,7 @@ pub struct Named {
 /// Where the servers of a configuration get their parts from.
 pub struct Maker<'a> {
     pub memory: &'a Memory,
-    pub ways: &'a Ways,
+
     /// The certificates that were read, by the paths of both files.
     pub known: HashMap<[Vec<u8>; 2], Rc<Identity>>,
     pub callers: callers::Made,
@@ -116,7 +187,18 @@ pub fn fail<T>(text: String) -> Result<T, Fault> {
 pub fn text(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
     String::from_utf8_lossy(bytes)
 }
+/// Whether this is no file, but what would be in one.
+pub fn is_data(word: &[u8]) -> bool {
+    word.starts_with(b"data:")
+}
+/// The name of a file for a message. Data can have a key in them.
+fn name_of(path: &[u8]) -> std::borrow::Cow<'_, str> {
+    text(if is_data(path) { b"data:..." } else { path })
+}
 fn read(what: &str, path: &[u8]) -> Result<Vec<u8>, Fault> {
+    if is_data(path) {
+        return Ok(path[5..].to_vec());
+    }
     fs::read(as_path(path)).or_else(|error| {
         let shown = text(path);
         fail(format!(
@@ -141,7 +223,7 @@ pub fn identity(paths: &[Vec<u8>; 2], passwords_file: Option<&[u8]>) -> Result<I
         .split_inclusive(|byte| *byte == b'\n')
         .map(|line| line.strip_suffix(b"\n").unwrap_or(line))
         .map(|line| line.strip_suffix(b"\r").unwrap_or(line));
-    let (name, key) = (text(certificate), text(key));
+    let (name, key) = (name_of(certificate), name_of(key));
     let own = loop {
         let line = lines.next();
         let mut is_locked = false;
@@ -214,7 +296,7 @@ impl Maker<'_> {
                 Some(_) => Ok(Some(Rc::new(Staple::fixed(file)))),
                 None => fail(format!(
                     "cannot load OCSP response \"{}\": it is none",
-                    text(path)
+                    name_of(path)
                 )),
             };
         }
@@ -222,7 +304,7 @@ impl Maker<'_> {
             Some(path) => Authorities::read(&authorities("trusted certificates", path)?),
             None => None,
         };
-        let shown = text(path);
+        let shown = name_of(path);
         let made = match own.inquiry(others.as_ref()) {
             Some(inquiry) => self.stapler(settings, path, inquiry),
             None => Err(format!(
@@ -244,7 +326,7 @@ impl Maker<'_> {
         path: &[u8],
         inquiry: Inquiry,
     ) -> Result<Rc<Staple>, String> {
-        let shown = text(path);
+        let shown = name_of(path);
         let url = settings.ssl_stapling_responder.as_deref();
         let Some(url) = url.or_else(|| inquiry.responder()) else {
             return Err(format!(
@@ -273,7 +355,7 @@ impl Maker<'_> {
             is_checked: settings.ssl_stapling_verify,
             responder: Rc::new(responder),
             names,
-            path: path.to_vec(),
+            path: shown.as_bytes().to_vec(),
             next: Cell::new(Some(Instant::now())),
         }));
         Ok(staple)
@@ -320,6 +402,7 @@ impl Maker<'_> {
         let tuned = Tuned::new(&settings.ssl_conf_command, &settings.ssl_protocols, true)?;
         let mut secure = Secure {
             site: None,
+            files: None,
             rejects: settings.ssl_reject_handshake,
             versions: tuned.versions(),
             groups: tuned.groups.unwrap_or(groups),
@@ -334,19 +417,34 @@ impl Maker<'_> {
         if keys.len() < certificates.len() {
             let last = certificates
                 .last()
-                .map_or_else(Default::default, |path| text(path));
+                .map_or_else(Default::default, |own| name_of(&own.word));
             return fail(format!(
                 "no \"ssl_certificate_key\" is defined for certificate \"{last}\""
             ));
         }
-        let mut identities = Vec::new();
+        let mut pairs = Vec::new();
         for (certificate, key) in certificates.iter().zip(keys.iter()) {
-            let paths = [certificate, key].map(|path| self.ways.whole(path, true));
-            let path = paths[0].clone();
+            let (Some(path), Some(secret)) = (certificate.value.plain(), key.value.plain()) else {
+                pairs.push(Pair::Named([certificate.clone(), key.clone()]));
+                continue;
+            };
+            let paths = [path, secret].map(<[u8]>::to_vec);
             let own = self.identity(paths, settings.ssl_password_file.as_deref())?;
-            let staple = self.staple(settings, (&path, &own), identities.is_empty())?;
-            identities.push((own, staple));
+            let staple = self.staple(settings, (path, &own), pairs.is_empty())?;
+            pairs.push(Pair::Read(own, staple));
         }
+        let known = |pair: &Pair| match pair {
+            Pair::Read(own, staple) => Some((Rc::clone(own), staple.clone())),
+            Pair::Named(_) => None,
+        };
+        let identities = match pairs.iter().map(known).collect::<Option<Vec<_>>>() {
+            Some(all) => all,
+            None => {
+                let passwords = settings.ssl_password_file.clone();
+                secure.files = Some(Rc::new(Files { pairs, passwords }));
+                Vec::new()
+            }
+        };
         let mut site = server::Site::new(identities);
         let list = &settings.ssl_ciphers;
         let Some((suites, _)) = names::older_suites(list) else {
@@ -363,7 +461,10 @@ impl Maker<'_> {
         let prefers_own = settings.ssl_prefer_server_ciphers;
         site.prefers_own = tuned.prefers_own.unwrap_or(prefers_own);
         site.yields = tuned.yields;
-        if let Some(path) = &settings.ssl_dhparam {
+        site.count = tuned.count.unwrap_or(site.count);
+        site.client_schemes = tuned.client_schemes.unwrap_or(tuned.schemes.clone());
+        site.schemes = tuned.schemes;
+        for path in settings.ssl_dhparam.iter().chain(&tuned.field) {
             let field = server::field(&read("DH parameters", path)?);
             if field.is_none() {
                 return fail(format!(
@@ -414,7 +515,7 @@ impl Maker<'_> {
                 return fail(format!(
                     "no \"{}_ssl_certificate_key\" is defined for certificate \"{}\"",
                     protocol.prefix(),
-                    text(&certificate.word)
+                    name_of(&certificate.word)
                 ))
             }
             (Some(certificate), Some(key)) => {
@@ -425,7 +526,7 @@ impl Maker<'_> {
                         Own::Read(self.identity(paths, passwords)?)
                     }
                     _ => Own::Named(
-                        [certificate.value.clone(), key.value.clone()],
+                        Box::new([certificate.clone(), key.clone()]),
                         passwords.map(<[u8]>::to_vec),
                     ),
                 }
@@ -550,15 +651,20 @@ impl Maker<'_> {
                 .iter()
                 .map(|&number| Ok((number, choose(number)?)));
             let sites = others.collect::<Result<_, Fault>>()?;
-            let mut checks = HashMap::new();
+            let (mut checks, mut files) = (HashMap::new(), HashMap::new());
             for &number in std::iter::once(&number).chain(&site.servers) {
                 if let Some(own) = self.checks(&servers[number].settings)? {
                     checks.insert(number, own);
+                }
+                let own = Some(&all[number]).filter(|own| own.site.is_some());
+                if let Some(own) = &own.unwrap_or(first).files {
+                    files.insert(number, Rc::clone(own));
                 }
             }
             site.tls = Some(Table {
                 sites,
                 default,
+                files,
                 checks,
             });
         }

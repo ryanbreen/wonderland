@@ -90,6 +90,8 @@ curl -sS --unix-socket tls.sock --cacert one.pem --tls-max 1.2 https://one.test/
 curl -sS --unix-socket tls.sock --cacert one.pem --http1.1 -i https://one.test/about | grep -v '^Date'
 curl -sS --unix-socket tls.sock --cacert two.pem https://a.two.test/guide
 curl -s --unix-socket tls.sock --cacert one.pem https://a.two.test/
+curl -sS --unix-socket tls.sock --cacert two.pem https://b.two.test/
+curl -s --unix-socket tls.sock --cacert two.pem https://c.two.test/
 curl -sS --unix-socket tls.sock --cacert one.pem -o none.txt -w '%{http_code} %{redirect_url}\n' https://one.test/docs
 curl -sS --unix-socket tls.sock --cacert one.pem https://one.test/files/letters.txt https://one.test/say/anna
 curl -sS -i --unix-socket tls.sock http://one.test/about | grep -v '^Date'

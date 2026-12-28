@@ -177,10 +177,16 @@ pub struct Site {
     pub yields: bool,
     /// The modulus and the base for suites with DHE. Without one there are none.
     pub field: Option<[Vec<u8>; 2]>,
+    /// The signature schemes that it signs with, and those that its clients may sign with, the
+    /// preferred one first. None at all means those that this crate has.
+    pub schemes: Vec<u16>,
+    pub client_schemes: Vec<u16>,
     /// The protocols that it speaks, the preferred one first (RFC 7301).
     pub protocols: Vec<Vec<u8>>,
-    /// How long a session can be taken up again, and by what: tickets, or names.
+    /// How long a session can be taken up again, and by what: tickets, or names. A new client of
+    /// TLS 1.3 gets so many, to have one for each of the connections that it opens next.
     pub life: Duration,
+    pub count: u8,
     pub tickets: Option<Rc<dyn Keys>>,
     pub sessions: Option<Rc<dyn Sessions>>,
     /// Whether clients that come back may send data ahead of the handshake (section 2.3).
@@ -207,19 +213,30 @@ pub trait Sites {
     /// The one with a name, as the client wrote it, or the one for clients that name none. None
     /// means that there is no such site.
     fn site(&self, name: Option<&[u8]>) -> Option<Rc<Site>>;
+    /// The same site with its certificates, where they depend on the client. It is asked for with
+    /// what is known so far, and only where the client does not go on with a session. None means
+    /// that there are none.
+    fn with_identities(&self, site: &Rc<Site>, _: &Agreed) -> Option<Rc<Site>> {
+        Some(Rc::clone(site))
+    }
+}
+const NO_IDENTITY: Failure = Failure(80, "no certificate for this client");
+type Identities = Vec<(Rc<Identity>, Option<Rc<Staple>>)>;
+fn kinds(identities: &Identities) -> Vec<Kind> {
+    let kind = |(own, _): &(Rc<Identity>, _)| Kind {
+        schemes: [false, true].map(|modern| own.schemes(modern)),
+        group: cert::group(&own.chain),
+    };
+    identities.iter().map(kind).collect()
 }
 impl Site {
     /// One with both versions, and with all suites and groups that need nothing else.
-    pub fn new(identities: Vec<(Rc<Identity>, Option<Rc<Staple>>)>) -> Self {
+    pub fn new(identities: Identities) -> Self {
         let chains = identities.iter().map(|(own, _)| own.chain.concat());
         let id = hash(256, &chains.collect::<Vec<_>>().concat());
         let suites = [Version::Tls13, Version::Tls12].map(names::usual);
-        let kind = |(own, _): &(Rc<Identity>, _)| Kind {
-            schemes: [false, true].map(|modern| own.schemes(modern)),
-            group: cert::group(&own.chain),
-        };
         Self {
-            kinds: identities.iter().map(kind).collect(),
+            kinds: kinds(&identities),
             identities,
             versions: vec![Version::Tls12, Version::Tls13],
             suites: suites.concat(),
@@ -227,8 +244,11 @@ impl Site {
             prefers_own: false,
             yields: false,
             field: None,
+            schemes: Vec::new(),
+            client_schemes: Vec::new(),
             protocols: Vec::new(),
             life: Duration::from_secs(300),
+            count: 2,
             tickets: None,
             sessions: None,
             early: None,
@@ -271,21 +291,43 @@ impl Site {
         let own = asked.iter().filter(|id| self.suites.contains(id));
         own.filter_map(suite).collect()
     }
-    /// The certificate to show, and the scheme to sign with: the first one of the client's that
-    /// any of the keys can use, among those that fit.
+    /// The same one with other certificates, whose sessions stay those of this one.
+    pub fn with(&self, identities: Identities) -> Self {
+        Self {
+            kinds: kinds(&identities),
+            identities,
+            ..self.clone()
+        }
+    }
+    /// The certificate to show, and the scheme to sign with: the first one of the client's, or of
+    /// its own if its order counts, that any of the keys can use, among those that fit.
     fn signer(
         &self,
         schemes: Codes,
         modern: bool,
         fits: impl Fn(u16, &Kind) -> bool,
     ) -> Option<Signer> {
-        schemes.iter().find_map(|scheme| {
+        let can = |scheme: u16| {
             let can = |own: &Kind| {
                 own.schemes[usize::from(modern)].contains(&scheme) && fits(scheme, own)
             };
             let place = self.kinds.iter().position(can)?;
             Some(Signer { place, scheme })
-        })
+        };
+        let own = match &self.schemes[..] {
+            [] => &hello::SCHEMES,
+            own => own,
+        };
+        match self.prefers_own {
+            true => {
+                let mut both = own.iter().copied().filter(|own| schemes.has(*own));
+                both.find_map(can)
+            }
+            false => {
+                let mut both = schemes.iter().filter(|scheme| own.contains(scheme));
+                both.find_map(can)
+            }
+        }
     }
     /// A session of this site that may go on, from what the client has of it.
     fn past(&self, version: Version, state: Option<Vec<u8>>) -> Option<Past> {
@@ -985,6 +1027,13 @@ impl Server {
     /// The proof that the certificate of the client is its own, which signs this text.
     fn proven(&mut self, site: &Site, body: &[u8], text: &[u8]) -> Result<(), Failure> {
         let modern = self.agreed.version == Some(Version::Tls13);
+        let may = |scheme: &[u8; 2]| {
+            let schemes = &site.client_schemes;
+            schemes.is_empty() || schemes.contains(&u16::from_be_bytes(*scheme))
+        };
+        if !body.first_chunk().is_some_and(may) {
+            return Err(Failure(47, "wrong signature type"));
+        }
         caller::proven(&self.chain, body, modern, text)?;
         if let Some(callers) = &site.callers {
             self.agreed.caller = Some(Rc::new(callers.judge(&self.chain)?));
@@ -1065,8 +1114,8 @@ impl Server {
             _ => None,
         };
         match modern {
-            true => self.modern(site, &asked, &whole, retried),
-            false => self.older(site, &asked, &whole),
+            true => self.modern(site, &asked, (&whole, retried), sites),
+            false => self.older(site, &asked, &whole, sites),
         }
     }
     /// The extension with the protocol that goes on (RFC 7301).
@@ -1088,10 +1137,10 @@ impl Server {
     /// Answer with TLS 1.3 (section 4.1.1).
     fn modern(
         &mut self,
-        site: Rc<Site>,
+        mut site: Rc<Site>,
         asked: &Asked,
-        whole: &[u8],
-        retried: Option<u16>,
+        (whole, retried): (&[u8], Option<u16>),
+        sites: &dyn Sites,
     ) -> Result<(), Failure> {
         let first = self.agreed.version.replace(Version::Tls13);
         debug_assert!(first.is_none() || retried.is_some());
@@ -1150,6 +1199,8 @@ impl Server {
             Some(_) => None,
             None => {
                 let schemes = asked.schemes.ok_or(missing)?;
+                let whole = sites.with_identities(&site, &self.agreed);
+                site = whole.ok_or(NO_IDENTITY)?;
                 let own = site.signer(schemes, true, |_, _| true);
                 Some(own.ok_or(Failure(40, "no suitable signature algorithm"))?)
             }
@@ -1182,7 +1233,7 @@ impl Server {
         }
         self.log.extend(message(8, &sized(2, &ext)));
         let callers = site.callers.as_ref().filter(|_| signer.is_some());
-        let asks = callers.map(|own| self.log.extend(own.request(true)));
+        let asks = callers.map(|own| self.log.extend(own.request(true, &site.client_schemes)));
         if let Some(Signer { place, scheme }) = signer {
             let (own, staple) = &site.identities[place];
             // The status is that of the first one.
@@ -1374,7 +1425,10 @@ impl Server {
         self.log = Vec::new();
         // One that goes on needs another one for the next time, and a new client can open two
         // connections at once.
-        let count = if self.agreed.is_resumed { 1 } else { 2 };
+        let count = match self.agreed.is_resumed {
+            true => site.count.min(1),
+            false => site.count,
+        };
         let keeps = site.tickets.is_some() || site.sessions.is_some();
         let terms = site.early.as_ref().map(|own| self.terms(own));
         let mut tickets = Vec::new();
@@ -1440,7 +1494,13 @@ impl Server {
     }
 
     /// Answer with TLS 1.2 (RFC 5246 section 7.3).
-    fn older(&mut self, site: Rc<Site>, asked: &Asked, whole: &[u8]) -> Result<(), Failure> {
+    fn older(
+        &mut self,
+        mut site: Rc<Site>,
+        asked: &Asked,
+        whole: &[u8],
+        sites: &dyn Sites,
+    ) -> Result<(), Failure> {
         self.agreed.version = Some(Version::Tls12);
         self.log.extend(whole);
         let mut own = random::<32>()?;
@@ -1471,6 +1531,10 @@ impl Server {
             }
         }
         let past = past.filter(|past| past.extended == asked.extended);
+        if past.is_none() {
+            let whole = sites.with_identities(&site, &self.agreed);
+            site = whole.ok_or(NO_IDENTITY)?;
+        }
 
         // What goes with a suite that has one of both.
         let none = Codes::default();
@@ -1494,6 +1558,8 @@ impl Server {
         let rsa = site.signer(schemes, false, |scheme, _| !cert::curved(scheme));
         let decrypts = |(own, _): &(Rc<Identity>, _)| cert::rsa_key(&own.chain).is_some();
         let decrypts = site.identities.iter().position(decrypts);
+        // A list of schemes is about the certificate, even where nothing is signed with its key.
+        let decrypts = decrypts.filter(|_| site.schemes.is_empty() || rsa.is_some());
         let choose = |suite: &&Suite| {
             let signer = match suite.by {
                 By::Ecdsa => curved.as_ref().filter(|_| group.is_some()),
@@ -1609,7 +1675,10 @@ impl Server {
             let body = [exchange, extension(signer.scheme, &signature)].concat();
             self.log.extend(message(12, &body));
         }
-        let asks = site.callers.as_ref().map(|own| own.request(false));
+        let asks = site
+            .callers
+            .as_ref()
+            .map(|own| own.request(false, &site.client_schemes));
         self.log.extend(asks.iter().flatten());
         self.log.extend(message(14, &[]));
         let flight = self.log[start..].to_vec();

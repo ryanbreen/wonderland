@@ -12,13 +12,14 @@ mod userid;
 
 use crate::{
     callers::Demand,
-    commands::Commands,
+    commands,
     conf::{place::*, *},
     lex::{End, Source},
     limits::{Requests, Use},
     listen,
     log::failure,
     names::{self, ServerNames},
+    outward::Named,
     quic::Seed,
     read::{duplicate, invalid, Fault, Outcome, Reader, ServerName},
     sessions::Declared,
@@ -556,7 +557,9 @@ table! {
     });
     "ssl_prefer_server_ciphers" TOP, 1..1, Flag(|s| &mut s.ssl_prefer_server_ciphers);
     "ssl_conf_command" TOP, 2..2, Simple(|r, _, w| {
-        command(&mut r.said().ssl_conf_command, w)
+        let own = command(r, w);
+        Rc::make_mut(r.said().ssl_conf_command.get_or_insert_default()).push(own);
+        Ok(())
     });
     "ssl_ecdh_curve" TOP, 1..1, Simple(|r, _, w| {
         put(&mut r.said().ssl_ecdh_curve, "ssl_ecdh_curve", Rc::new(w[0].clone()))
@@ -634,7 +637,9 @@ table! {
         put(&mut of.said(r).ssl_ciphers, of.name, Rc::new(w[0].clone()))
     });
     "ssl_conf_command" ALL_PLACES, 2..2, Shared(|r, _, w, of| {
-        command(&mut of.said(r).ssl_conf_command, w)
+        let own = command(r, w);
+        Rc::make_mut(of.said(r).ssl_conf_command.get_or_insert_default()).push(own);
+        Ok(())
     });
     "ssl_name" ALL_PLACES, 1..1, Shared(|r, _, w, of| {
         let name = Value::parse(&w[0], &mut r.names)?;
@@ -904,10 +909,12 @@ fn more(slot: &mut Option<Paths>, path: Vec<u8>) -> Outcome {
     Ok(())
 }
 /// One more command for TLS. What it says is looked at once the certificates are there.
-fn command(slot: &mut Option<Commands>, words: Words<'_>) -> Outcome {
-    let own = [words[0].clone(), words[1].clone()];
-    Rc::make_mut(slot.get_or_insert_default()).push(own);
-    Ok(())
+fn command(reader: &Reader<'_>, words: Words<'_>) -> [Vec<u8>; 2] {
+    let value = match words[0].eq_ignore_ascii_case(commands::FIELD) {
+        true => reader.path(&words[1], true),
+        false => words[1].clone(),
+    };
+    [words[0].clone(), value]
 }
 /// The file of a directive that comes once.
 fn file(
@@ -927,23 +934,17 @@ fn passwords(reader: &Reader<'_>, words: Words<'_>) -> Result<Vec<u8>, Fault> {
         Err(error) => Err(failure("open()", &path, &error).into()),
     }
 }
-/// Refuse what is no path, but something else with a certificate or a key.
-fn is_file(name: &str, word: &[u8]) -> Result<(), String> {
-    let mut kinds = ["data:", "engine:", "store:"].iter();
-    match kinds.find(|kind| word.starts_with(kind.as_bytes())) {
-        Some(kind) => Err(format!("\"{kind}\" in \"{name}\" is not supported")),
-        None => Ok(()),
+/// A certificate or a key, of which a server can have several.
+fn secret(
+    reader: &mut Reader<'_>,
+    name: &str,
+    words: Words<'_>,
+    slot: Slot<Rc<Vec<Named>>>,
+) -> Outcome {
+    match proxy::secret(reader, name, words)? {
+        Some(named) => proxy::push(slot(reader.said()), named),
+        None => Err(format!("empty name in \"{name}\"").into()),
     }
-}
-/// A file with a certificate or a key, of which a server can have several.
-fn secret(reader: &mut Reader<'_>, name: &str, words: Words<'_>, slot: Slot<Paths>) -> Outcome {
-    let word = &words[0];
-    if word.contains(&b'$') {
-        return Err(format!("variables in \"{name}\" are not supported").into());
-    }
-    is_file(name, word)?;
-    // Messages have it as it is written.
-    more(slot(reader.said()), word.to_vec())
 }
 /// The versions to take. Those before TLS 1.2 have a name, but no client gets one.
 fn protocols(name: &str, words: Words<'_>) -> Result<Rc<Vec<Version>>, String> {

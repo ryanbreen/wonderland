@@ -90,18 +90,23 @@ impl Callers {
     pub(super) fn id(&self) -> &[u8] {
         &self.id
     }
-    fn schemes(modern: bool) -> Vec<u8> {
+    /// Those of OWN that a version has, or all that this crate has if it names none.
+    fn schemes(modern: bool, own: &[u16]) -> Vec<u8> {
         let fits = |scheme: &u16| match (scheme, modern) {
             (0x81a..=0x81c, modern) => modern,
             (0x301 | 0x303, modern) => !modern,
             _ => true,
         };
-        let own = hello::SCHEMES.iter().copied().filter(fits);
+        let own = match own {
+            [] => &hello::SCHEMES,
+            own => own,
+        };
+        let own = own.iter().copied().filter(fits);
         own.flat_map(u16::to_be_bytes).collect()
     }
     /// CertificateRequest.
-    pub(super) fn request(&self, modern: bool) -> Vec<u8> {
-        let schemes = sized(2, &Self::schemes(modern));
+    pub(super) fn request(&self, modern: bool, schemes: &[u16]) -> Vec<u8> {
+        let schemes = sized(2, &Self::schemes(modern, schemes));
         let names = sized(2, &self.names);
         let body = match modern {
             false => [sized(1, &KINDS), schemes, names].concat(),
