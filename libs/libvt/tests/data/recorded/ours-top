@@ -1,0 +1,55 @@
+> 
+< \e[?25l\e[1;24r\e(B\e[m\e[4l\e[?7h\e[H\e[2Jtop - 10:36:22 up  9:25,  0 users,  load average: 0.37, 0.51, 0.51\e[2;1HTasks:\e[0;1m   3 \e[mtotal,\e[0;1m   1 \e[mrunning,\e[0;1m   2 \e[msleeping,\e[0;1m   0 \e[mstopped,\e[0;1m   0 \e[mzombie\e[3;1H%Cpu(s):\e[0;1m  0.3 \e[mus,\e[0;1m  0.3 \e[msy,\e[0;1m  0.0 \e[mni,\e[0;1m 99.5 \e[mid,\e[0;1m  0.0 \e[mwa,\e[0;1m  0.0 \e[mhi,\e[0;1m  0.0 \e[msi,\e[0;1m  0.0 \e[mst\e[4;1HMiB Mem :\e[0;1m   7931.9 \e[mtotal,\e[0;1m   1172.3 \e[mfree,\e[0;1m   2506.2 \e[mused,\e[0;1m   5688.3 \e[mbuff/cache    \e[5;1HMiB Swap:\e[0;1m   1024.0 \e[mtotal,\e[0;1m   1009.8 \e[mfree,\e[0;1m     14.2 \e[mused.\e[0;1m   5425.7 \e[mavail Mem \e[7;1H\e[0;7m    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND  \e[m\e[8;1H      1 root      20   0    2420   1508   1384 S   0.0   0.0   0:00.00 sh\e[9;1H      5 root      20   0   20580  11968   6144 S   0.0   0.1   0:00.02 python3\e[10;1H\e[0;1m     21 root      20   0    1116    916    820 R   0.0   0.0   0:00.00 top      \e[m\e[24;80H
+= 79 23
+0 top - 10:36:22 up  9:25,  0 users,  load average: 0.37, 0.51, 0.51
+1 Tasks:\e[1m   3 \e[0mtotal,\e[1m   1 \e[0mrunning,\e[1m   2 \e[0msleeping,\e[1m   0 \e[0mstopped,\e[1m   0 \e[0mzombie
+2 %Cpu(s):\e[1m  0.3 \e[0mus,\e[1m  0.3 \e[0msy,\e[1m  0.0 \e[0mni,\e[1m 99.5 \e[0mid,\e[1m  0.0 \e[0mwa,\e[1m  0.0 \e[0mhi,\e[1m  0.0 \e[0msi,\e[1m  0.0 \e[0mst
+3 MiB Mem :\e[1m   7931.9 \e[0mtotal,\e[1m   1172.3 \e[0mfree,\e[1m   2506.2 \e[0mused,\e[1m   5688.3 \e[0mbuff/cache
+4 MiB Swap:\e[1m   1024.0 \e[0mtotal,\e[1m   1009.8 \e[0mfree,\e[1m     14.2 \e[0mused.\e[1m   5425.7 \e[0mavail Mem
+6 \e[7m    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND  
+7 \e[7m\e[0m      1 root      20   0    2420   1508   1384 S   0.0   0.0   0:00.00 sh
+8       5 root      20   0   20580  11968   6144 S   0.0   0.1   0:00.02 python3
+9 \e[1m     21 root      20   0    1116    916    820 R   0.0   0.0   0:00.00 top      
+10 \e[1m
+11 \e[1m
+12 \e[1m
+13 \e[1m
+14 \e[1m
+15 \e[1m
+16 \e[1m
+17 \e[1m
+18 \e[1m
+19 \e[1m
+20 \e[1m
+21 \e[1m
+22 \e[1m
+23 \e[1m
+> z
+< \e[2;1H\e[0;31mTasks:\e[0;1m   3 \e[0;31mtotal,\e[0;1m   1 \e[0;31mrunning,\e[0;1m   2 \e[0;31msleeping,\e[0;1m   0 \e[0;31mstopped,\e[0;1m   0 \e[0;31mzombie\e[m\e[3;1H\e[0;31m%Cpu(s):\e[0;1m  0.3 \e[0;31mus,\e[0;1m  0.3 \e[0;31msy,\e[0;1m  0.0 \e[0;31mni,\e[0;1m 99.5 \e[0;31mid,\e[0;1m  0.0 \e[0;31mwa,\e[0;1m  0.0 \e[0;31mhi,\e[0;1m  0.0 \e[0;31msi,\e[0;1m  0.0 \e[0;31mst\e[m\e[4;1H\e[0;31mMiB Mem :\e[0;1m   7931.9 \e[0;31mtotal,\e[0;1m   1172.3 \e[0;31mfree,\e[0;1m   2506.2 \e[0;31mused,\e[0;1m   5688.3 \e[0;31mbuff/cache    \e[m\e[5;1H\e[0;31mMiB Swap:\e[0;1m   1024.0 \e[0;31mtotal,\e[0;1m   1009.8 \e[0;31mfree,\e[0;1m     14.2 \e[0;31mused.\e[0;1m   5425.7 \e[0;31mavail Mem \e[m\e[7;1H\e[0;7;33m    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND  \e[m\e[8;1H\e[0;31m      1 root      20   0    2420   1508   1384 S   0.0   0.0   0:00.00 sh       \e[m\e[9;1H\e[0;31m      5 root      20   0   20580  11968   6144 S   0.0   0.1   0:00.02 python3  \e[m\e[10;1H\e[0;1;31m     21 root      20   0    1116    916    820 R   0.0   0.0   0:00.00 top      \e[m\e[24;80H
+= 79 23
+1 \e[31mTasks:\e[1m\e[39m   3 \e[0m\e[31mtotal,\e[1m\e[39m   1 \e[0m\e[31mrunning,\e[1m\e[39m   2 \e[0m\e[31msleeping,\e[1m\e[39m   0 \e[0m\e[31mstopped,\e[1m\e[39m   0 \e[0m\e[31mzombie\e[39m
+2 \e[31m%Cpu(s):\e[1m\e[39m  0.3 \e[0m\e[31mus,\e[1m\e[39m  0.3 \e[0m\e[31msy,\e[1m\e[39m  0.0 \e[0m\e[31mni,\e[1m\e[39m 99.5 \e[0m\e[31mid,\e[1m\e[39m  0.0 \e[0m\e[31mwa,\e[1m\e[39m  0.0 \e[0m\e[31mhi,\e[1m\e[39m  0.0 \e[0m\e[31msi,\e[1m\e[39m  0.0 \e[0m\e[31mst\e[39m
+3 \e[31mMiB Mem :\e[1m\e[39m   7931.9 \e[0m\e[31mtotal,\e[1m\e[39m   1172.3 \e[0m\e[31mfree,\e[1m\e[39m   2506.2 \e[0m\e[31mused,\e[1m\e[39m   5688.3 \e[0m\e[31mbuff/cache    \e[39m
+4 \e[31mMiB Swap:\e[1m\e[39m   1024.0 \e[0m\e[31mtotal,\e[1m\e[39m   1009.8 \e[0m\e[31mfree,\e[1m\e[39m     14.2 \e[0m\e[31mused.\e[1m\e[39m   5425.7 \e[0m\e[31mavail Mem \e[39m
+6 \e[7m\e[33m    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND  
+7 \e[7m\e[33m\e[0m\e[31m      1 root      20   0    2420   1508   1384 S   0.0   0.0   0:00.00 sh       
+8 \e[31m      5 root      20   0   20580  11968   6144 S   0.0   0.1   0:00.02 python3  
+9 \e[31m\e[1m     21 root      20   0    1116    916    820 R   0.0   0.0   0:00.00 top      
+10 \e[31m\e[1m
+11 \e[31m\e[1m
+12 \e[31m\e[1m
+13 \e[31m\e[1m
+14 \e[31m\e[1m
+15 \e[31m\e[1m
+16 \e[31m\e[1m
+17 \e[31m\e[1m
+18 \e[31m\e[1m
+19 \e[31m\e[1m
+20 \e[31m\e[1m
+21 \e[31m\e[1m
+22 \e[31m\e[1m
+23 \e[31m\e[1m
+> q
+< \e[?25h\e[r\e[10;1H\x0d\x0d
+< 
+= 0 10

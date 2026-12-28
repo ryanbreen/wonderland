@@ -1,0 +1,68 @@
+> 
+< \e[?1049h\e[22;0;0t\e[?1h\e=\e[1;24r\e(B\e[m\e[4l\e[?7h\e[39;49m\e[39;49m\e(B\e[m\e[H\e[2J\e[4mPAGE\e[24m(1)                          User Commands                          \e[4mPAGE\e[24m(1)\e[m\e[3;1H\e[1mNAME\e[0m\e[m\e[4;1H       page - a page to read\e[6;1H\e[1mSYNOPSIS\e[0m\e[m\e[7;1H       \e[1mpage \e[22m[\e[4moption\e[24m]... \e[4mfile\e[0m\e[m\e[9;1H\e[1mOPTIONS\e[0m\e[m\e[10;1H       \e[1m-a\e[22m, \e[1m--long-a\e[22m=\e[4mvalue\e[0m\e[m\e[11;1H              The  option  a takes a \e[4mvalue\e[24m and does what its \e[1mname \e[22msays, on each\e[m\e[12;1H              file.\e[14;1H       \e[1m-b\e[22m, \e[1m--long-b\e[22m=\e[4mvalue\e[0m\e[m\e[15;1H              The option b takes a \e[4mvalue\e[24m and does what its \e[1mname \e[22msays,  on  each\e[m\e[16;1H              file.\e[18;1H       \e[1m-c\e[22m, \e[1m--long-c\e[22m=\e[4mvalue\e[0m\e[m\e[19;1H              The  option  c takes a \e[4mvalue\e[24m and does what its \e[1mname \e[22msays, on each\e[m\e[20;1H              file.\e[22;1H       \e[1m-d\e[22m, \e[1m--long-d\e[22m=\e[4mvalue\e[0m\e[m\e[23;1H              The option d takes a \e[4mvalue\e[24m and does what its \e[1mname \e[22msays,  on  each\e[m\e[24;1H\e[7m Manual page page.1 line 1 (press h for help or q to quit)\e[m\e[24;59H
+= 58 23
+0 \e[4mPAGE\e[0m(1)                          User Commands                          \e[4mPAGE\e[0m(1)
+2 \e[1mNAME\e[0m
+3        page - a page to read
+5 \e[1mSYNOPSIS\e[0m
+6        \e[1mpage \e[0m[\e[4moption\e[0m]... \e[4mfile\e[0m
+8 \e[1mOPTIONS\e[0m
+9        \e[1m-a\e[0m, \e[1m--long-a\e[0m=\e[4mvalue\e[0m
+10               The  option  a takes a \e[4mvalue\e[0m and does what its \e[1mname \e[0msays, on each
+11               file.
+13        \e[1m-b\e[0m, \e[1m--long-b\e[0m=\e[4mvalue\e[0m
+14               The option b takes a \e[4mvalue\e[0m and does what its \e[1mname \e[0msays,  on  each
+15               file.
+17        \e[1m-c\e[0m, \e[1m--long-c\e[0m=\e[4mvalue\e[0m
+18               The  option  c takes a \e[4mvalue\e[0m and does what its \e[1mname \e[0msays, on each
+19               file.
+21        \e[1m-d\e[0m, \e[1m--long-d\e[0m=\e[4mvalue\e[0m
+22               The option d takes a \e[4mvalue\e[0m and does what its \e[1mname \e[0msays,  on  each
+23 \e[7m Manual page page.1 line 1 (press h for help or q to quit)\e[0m
+>  
+< \e[H              file.\e[K\e[3;1H       \e[1m-e\e[22m, \e[1m--long-e\e[22m=\e[4mvalue\e[0m\e[m\e[4;1H              The  option  e takes a \e[4mvalue\e[24m and does what its \e[1mname \e[22msays, on each\e[m\e[5;1H              file.\e[6;1H\e[K\e[7;1H       \e[1m-f\e[22m, \e[1m--long-f\e[22m=\e[4mvalue\e[0m\e[m\e[K\e[8;1H              The option f takes a \e[4mvalue\e[24m and does what its \e[1mname \e[22msays,  on  each\e[m\e[9;1H              file.\e[10;1H\e[K\e[11;1H       \e[1m-g\e[22m, \e[1m--long-g\e[22m=\e[4mvalue\e[0m\e[m\e[K\e[12;1H              The  option  g takes a \e[4mvalue\e[24m and does what its \e[1mname \e[22msays, on each\e[m\e[13;1H              file.\e[14;1H\e[K\e[15;1H       \e[1m-h\e[22m, \e[1m--long-h\e[22m=\e[4mvalue\e[0m\e[m\e[K\e[16;1H              The option h takes a \e[4mvalue\e[24m and does what its \e[1mname \e[22msays,  on  each\e[m\e[17;1H              file.\e[18;1H\e[K\e[19;1H       \e[1m-i\e[22m, \e[1m--long-i\e[22m=\e[4mvalue\e[0m\e[m\e[K\e[20;1H              The  option  i takes a \e[4mvalue\e[24m and does what its \e[1mname \e[22msays, on each\e[m\e[21;1H              file.\e[22;1H\e[K\e[23;1H       \e[1m-j\e[22m, \e[1m--long-j\e[22m=\e[4mvalue\e[0m\e[m\e[K\e[24;1H\e[7m Manual page page.1 line 24/74 60% (press h for help or q to quit)\e[m\e[24;67H
+= 66 23
+0               file.
+2        \e[1m-e\e[0m, \e[1m--long-e\e[0m=\e[4mvalue\e[0m
+3               The  option  e takes a \e[4mvalue\e[0m and does what its \e[1mname \e[0msays, on each
+4               file.
+5 
+6        \e[1m-f\e[0m, \e[1m--long-f\e[0m=\e[4mvalue\e[0m
+7               The option f takes a \e[4mvalue\e[0m and does what its \e[1mname \e[0msays,  on  each
+8               file.
+9 
+10        \e[1m-g\e[0m, \e[1m--long-g\e[0m=\e[4mvalue\e[0m
+11               The  option  g takes a \e[4mvalue\e[0m and does what its \e[1mname \e[0msays, on each
+12               file.
+13 
+14        \e[1m-h\e[0m, \e[1m--long-h\e[0m=\e[4mvalue\e[0m
+15               The option h takes a \e[4mvalue\e[0m and does what its \e[1mname \e[0msays,  on  each
+16               file.
+17 
+18        \e[1m-i\e[0m, \e[1m--long-i\e[0m=\e[4mvalue\e[0m
+19               The  option  i takes a \e[4mvalue\e[0m and does what its \e[1mname \e[0msays, on each
+20               file.
+21 
+22        \e[1m-j\e[0m, \e[1m--long-j\e[0m=\e[4mvalue\e[0m
+23 \e[7m Manual page page.1 line 24/74 60% (press h for help or q to quit)\e[0m
+> q
+< \e[24;1H\e[?1049l\e[23;0;0t\x0d\e[?1l\e>
+= 0 0
+0 
+2 
+3 
+4 
+6 
+7 
+8 
+10 
+11 
+12 
+14 
+15 
+16 
+18 
+19 
+20 
+22 
+23 

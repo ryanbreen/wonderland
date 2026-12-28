@@ -1,0 +1,346 @@
+> 
+< \e[H\e[2J\e[?25h\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?1005l\e[?2004h\e[0m\e[?25h\e[?1006l\e[?1000l\e[?1002l\e[?1003l\e[1;1H\e[c\e[>c\e[>q\e]10;?\e\\\e]11;?\e\\\e[?25l\e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\e[30m\e[42m\x0d
+< [0] 0:PS1='$*                                                                   \e[0m\e[?25h\e[1;1H\e[0m\e[?25h\e[?1006l\e[?1000l\e[?1002l\e[?1003l\e[1;1H\e[?25l\e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\e[30m\e[42m\x0d
+< [0] 0:PS1='$*                                                                   \e[0m\e[?25h\e[1;1H$ 
+= 2 0
+0 $
+23 \e[30m\e[42m[0] 0:PS1='$*                                                                   
+> ls --color=always\x0d
+< \e[?25l\e[30m\e[42m\e[24;1H[0] 0:bash*                                                                     \e[0m\e[?25h\e[1;3Hls --color=always\x0d
+< 'M'$'\\303\\274''ller.txt'   long.txt   \e[32m\e[1mrun.sh\x0d
+< \e[0m code.c                    main.txt   side.txt\x0d
+<  colors.txt                man-one    text.txt\x0d
+<  \e[34m\e[1mfolder\e[0m                    man-two    wide.txt\x0d
+<  \e[36m\e[1mlink\e[0m                      page.1    ''$'\\346\\227\\245\\346\\234\\254''.txt'\x0d
+< $ 
+= 2 6
+0 $ ls --color=always
+1 'M'$'\\303\\274''ller.txt'   long.txt   \e[1m\e[32mrun.sh\e[0m
+2  code.c                    main.txt   side.txt
+3  colors.txt                man-one    text.txt
+4  \e[1m\e[34mfolder\e[0m                    man-two    wide.txt
+5  \e[1m\e[36mlink\e[0m                      page.1    ''$'\\346\\227\\245\\346\\234\\254''.txt'
+6 $
+23 \e[30m\e[42m[0] 0:bash*                                                                     
+> \x02%
+< \e[?25l\e[1;41H\x0ex\e[2;41Hx\e[3;41Hx\e[4;41Hx\e[5;41Hx\e[6;41Hx\e[7;41Hx\e[8;41Hx\e[9;41Hx\e[10;41Hx\e[11;41Hx\e[12;41Hx\e[13;41H\x0f\e[0m\e[32m\x0ex\e[14;41Hx\e[15;41Hx\e[16;41Hx\e[17;41Hx\e[18;41Hx\e[19;41Hx\e[20;41Hx\e[21;41Hx\e[22;41Hx\e[23;41Hx\x0f\e[0m\e[H colors.txt                man-one    te\x0d
+< xt.txt                                  \x0d
+<  \e[34m\e[1mfolder\e[0m                    man-two    wi\x0d
+< de.txt                                  \x0d
+<  \e[36m\e[1mlink\e[0m                      page.1    ''$\x0d
+< '\\346\\227\\245\\346\\234\\254''.txt'        \x0d
+< $                                       \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \e[1;42H\e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K\e[30m\e[42m\x0d
+< [0] 0:bash*                                                                     \e[0m\e[?25h\e[1;42H\e[7;1H$                                       \e[1;42H$ 
+= 43 0
+0  colors.txt                man-one    te\x0ex\x0f$
+1 xt.txt                                  \x0ex\x0f
+2  \e[1m\e[34mfolder\e[0m                    man-two    wi\x0ex\x0f
+3 de.txt                                  \x0ex\x0f
+4  \e[1m\e[36mlink\e[0m                      page.1    ''$\x0ex\x0f
+5 '\\346\\227\\245\\346\\234\\254''.txt'        \x0ex\x0f
+6 $                                       \x0ex\x0f
+7                                         \x0ex\x0f
+8                                         \x0ex\x0f
+9                                         \x0ex\x0f
+10                                         \x0ex\x0f
+11                                         \x0ex\x0f
+12                                         \e[32m\x0ex\e[39m\x0f
+13                                         \e[32m\x0ex\e[39m\x0f
+14                                         \e[32m\x0ex\e[39m\x0f
+15                                         \e[32m\x0ex\e[39m\x0f
+16                                         \e[32m\x0ex\e[39m\x0f
+17                                         \e[32m\x0ex\e[39m\x0f
+18                                         \e[32m\x0ex\e[39m\x0f
+19                                         \e[32m\x0ex\e[39m\x0f
+20                                         \e[32m\x0ex\e[39m\x0f
+21                                         \e[32m\x0ex\e[39m\x0f
+22                                         \e[32m\x0ex\e[39m\x0f
+> cat colors.txt wide.txt\x0d
+< cat colors.txt wide.txt\e[2;42H\e[30m  30 \e[0m\e[31m  31 \e[0m\e[32m  32 \e[0m\e[33m  33 \e[0m\e[34m  34 \e[0m\e[35m  35 \e[0m\e[36m  36 \e[0m\e[37m  37\e[3;42H \e[4;42H\e[0m\e[40m  40 \e[0m\e[41m  41 \e[0m\e[42m  42 \e[0m\e[43m  43 \e[0m\e[44m  44 \e[0m\e[45m  45 \e[0m\e[46m  46 \e[0m\e[47m  47\e[5;42H \e[6;42H\e[0m\e[30m\e[1m  90 \e[0m\e[31m\e[1m  91 \e[0m\e[32m\e[1m  92 \e[0m\e[33m\e[1m  93 \e[0m\e[34m\e[1m  94 \e[0m\e[35m\e[1m  95 \e[0m\e[36m\e[1m  96 \e[0m\e[37m\e[1m  97\e[7;42H \e[8;42H\e[0m\e[40m 100 \e[0m\e[41m 101 \e[0m\e[42m 102 \e[0m\e[43m 103 \e[0m\e[44m 104 \e[0m\e[45m 105 \e[0m\e[46m 106 \e[0m\e[47m 107\e[9;42H \e[10;42H\e[0m\e[30m6\e[0m\e[34m78901\e[0m\e[32m2\e[0m\e[36m3\e[0m\e[34m4567\e[0m\e[32m89\e[0m\e[36m0\e[0m\e[34m123\e[0m\e[32m456\e[0m\e[36m7\e[0m\e[34m89\e[0m\e[32m0123\e[0m\e[36m4\e[0m\e[34m5\e[0m\e[32m67890\e[0m\e[36m1\e[0m\e[31m2\e[0m\e[35m3\e[0m\e[34m4\e[11;42H567\e[0m\e[33m8\e[0m\e[30m9\e[0m\e[34m0123\e[0m\e[32m45\e[0m\e[36m6\e[0m\e[34m789\e[0m\e[32m012\e[0m\e[36m3\e[0m\e[34m45\e[0m\e[32m6789\e[12;42H\e[0m\e[31mtrue\e[44mcolor\e[0m \e[7minverse\e[0m \e[4munder\e[0m \e[32m\e[1mbold\e[0m plain\e[13;42H\e[44mto the end\e[K\e[14;42H\e[0mfaint\e[0m \e[7mslanted\e[0m struck\e[0m blink\e[0m plain\e[15;42Ha link after it\e[16;42Hcaf_ cafe\x08_ Mu\x08_ller _o\x08_dz\x08_\e[17;42H______|____|__|\x0exlqk\x0f\e[0m__|_\e[18;42Ha\e[18;50Hb\e[18;58Hc|q\x08_\x08_|\x08_|end\e[19;42H$ 
+= 43 18
+0  colors.txt                man-one    te\x0ex\x0f$ cat colors.txt wide.txt
+1 xt.txt                                  \x0ex\e[30m\x0f  30 \e[31m  31 \e[32m  32 \e[33m  33 \e[34m  34 \e[35m  35 \e[36m  36 \e[37m  37
+2 \e[37m\e[39m \e[1m\e[34mfolder\e[0m                    man-two    wi\x0ex\e[37m\x0f \e[39m
+3 de.txt                                  \x0ex\e[40m\x0f  40 \e[41m  41 \e[42m  42 \e[43m  43 \e[44m  44 \e[45m  45 \e[46m  46 \e[47m  47
+4 \e[47m\e[49m \e[1m\e[36mlink\e[0m                      page.1    ''$\x0ex\e[47m\x0f \e[49m
+5 '\\346\\227\\245\\346\\234\\254''.txt'        \x0ex\e[1m\e[30m\x0f  90 \e[31m  91 \e[32m  92 \e[33m  93 \e[34m  94 \e[35m  95 \e[36m  96 \e[37m  97
+6 \e[1m\e[37m\e[0m$                                       \x0ex\e[1m\e[37m\x0f \e[0m
+7                                         \x0ex\e[40m\x0f 100 \e[41m 101 \e[42m 102 \e[43m 103 \e[44m 104 \e[45m 105 \e[46m 106 \e[47m 107
+8 \e[47m\e[49m                                        \x0ex\e[47m\x0f \e[49m
+9                                         \x0ex\e[30m\x0f6\e[34m78901\e[32m2\e[36m3\e[34m4567\e[32m89\e[36m0\e[34m123\e[32m456\e[36m7\e[34m89\e[32m0123\e[36m4\e[34m5\e[32m67890\e[36m1\e[31m2\e[35m3\e[34m4
+10 \e[34m\e[39m                                        \x0ex\e[34m\x0f567\e[33m8\e[30m9\e[34m0123\e[32m45\e[36m6\e[34m789\e[32m012\e[36m3\e[34m45\e[32m6789\e[39m
+11                                         \x0ex\e[31m\x0ftrue\e[44mcolor\e[39m\e[49m \e[7minverse\e[0m \e[4munder\e[0m \e[1m\e[32mbold\e[0m plain
+12                                         \e[32m\x0ex\e[39m\e[44m\x0fto the end                             
+13 \e[44m\e[49m                                        \e[32m\x0ex\e[39m\x0ffaint \e[7mslanted\e[0m struck blink plain
+14                                         \e[32m\x0ex\e[39m\x0fa link after it
+15                                         \e[32m\x0ex\e[39m\x0fcaf_ caf_ M_ller __d_
+16                                         \e[32m\x0ex\e[39m\x0f______|____|__|\x0exlqk\x0f__|_
+17                                         \e[32m\x0ex\e[39m\x0fa       b       c|__|end
+18                                         \e[32m\x0ex\e[39m\x0f$
+> \x02"
+< \e[?25l\e[1;41H\x0ex\e[2;41Hx\e[3;41Hx\e[4;41Hx\e[5;41Hx\e[6;41Hx\e[7;41Hx\e[8;41Hx\e[9;41Hx\e[10;41Hx\e[11;41Hx\e[12;41H\x0f\e[0m\e[32m\x0etqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\e[13;41Hx\e[14;41Hx\e[15;41Hx\e[16;41Hx\e[17;41Hx\e[18;41Hx\e[19;41Hx\e[20;41Hx\e[21;41Hx\e[22;41Hx\e[23;41Hx\x0f\e[0m\e[H colors.txt                man-one    te\x0d
+< xt.txt                                  \x0d
+<  \e[34m\e[1mfolder\e[0m                    man-two    wi\x0d
+< de.txt                                  \x0d
+<  \e[36m\e[1mlink\e[0m                      page.1    ''$\x0d
+< '\\346\\227\\245\\346\\234\\254''.txt'        \x0d
+< $                                       \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \x0d
+<                                         \e[47m\e[1;42H \e[0m\e[K\e[30m\e[2;42H6\e[0m\e[34m78901\e[0m\e[32m2\e[0m\e[36m3\e[0m\e[34m4567\e[0m\e[32m89\e[0m\e[36m0\e[0m\e[34m123\e[0m\e[32m456\e[0m\e[36m7\e[0m\e[34m89\e[0m\e[32m0123\e[0m\e[36m4\e[0m\e[34m5\e[0m\e[32m67890\e[0m\e[36m1\e[0m\e[31m2\e[0m\e[35m3\e[0m\e[34m4\e[3;42H567\e[0m\e[33m8\e[0m\e[30m9\e[0m\e[34m0123\e[0m\e[32m45\e[0m\e[36m6\e[0m\e[34m789\e[0m\e[32m012\e[0m\e[36m3\e[0m\e[34m45\e[0m\e[32m6789\e[0m\e[K\e[31m\e[4;42Htrue\e[44mcolor\e[0m \e[7minverse\e[0m \e[4munder\e[0m \e[32m\e[1mbold\e[0m plain\e[K\e[44m\e[5;42Hto the end\e[K\e[0m\e[6;42Hfaint\e[0m \e[7mslanted\e[0m struck\e[0m blink\e[0m plain\e[K\e[7;42Ha link after it\e[K\e[8;42Hcaf_ caf_ M_ller __d_\e[K\e[9;42H______|____|__|\x0exlqk\x0f\e[0m__|_\e[K\e[10;42Ha       b       c|__|end\e[K\e[11;42H$ \e[K\e[13;42H\e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K
+< \e[K\e[30m\e[42m\x0d
+< [0] 0:bash*                                                                     \e[0m\e[?25h\e[13;42H\e[11;42H$ \e[K\e[13;42H$ 
+= 43 12
+0  colors.txt                man-one    te\x0ex\e[47m\x0f \e[49m
+1 xt.txt                                  \x0ex\e[30m\x0f6\e[34m78901\e[32m2\e[36m3\e[34m4567\e[32m89\e[36m0\e[34m123\e[32m456\e[36m7\e[34m89\e[32m0123\e[36m4\e[34m5\e[32m67890\e[36m1\e[31m2\e[35m3\e[34m4
+2 \e[34m\e[39m \e[1m\e[34mfolder\e[0m                    man-two    wi\x0ex\e[34m\x0f567\e[33m8\e[30m9\e[34m0123\e[32m45\e[36m6\e[34m789\e[32m012\e[36m3\e[34m45\e[32m6789\e[39m
+3 de.txt                                  \x0ex\e[31m\x0ftrue\e[44mcolor\e[39m\e[49m \e[7minverse\e[0m \e[4munder\e[0m \e[1m\e[32mbold\e[0m plain
+4  \e[1m\e[36mlink\e[0m                      page.1    ''$\x0ex\e[44m\x0fto the end                             
+5 \e[44m\e[49m'\\346\\227\\245\\346\\234\\254''.txt'        \x0ex\x0ffaint \e[7mslanted\e[0m struck blink plain
+6 $                                       \x0ex\x0fa link after it
+7                                         \x0ex\x0fcaf_ caf_ M_ller __d_
+8                                         \x0ex\x0f______|____|__|\x0exlqk\x0f__|_
+9                                         \x0ex\x0fa       b       c|__|end
+10                                         \x0ex\x0f$
+11                                         \e[32m\x0etqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq
+12 \e[32m\x0e\e[39m\x0f                                        \e[32m\x0ex\e[39m\x0f$
+13                                         \e[32m\x0ex\e[39m\x0f
+14                                         \e[32m\x0ex\e[39m\x0f
+15                                         \e[32m\x0ex\e[39m\x0f
+16                                         \e[32m\x0ex\e[39m\x0f
+17                                         \e[32m\x0ex\e[39m\x0f
+18                                         \e[32m\x0ex\e[39m\x0f
+> seq 1 30\x0d
+< seq 1 30\e[14;42H\e[?25l\e[13;42H21\e[K\e[14;42H22\e[K\e[15;42H23\e[K\e[16;42H24\e[K\e[17;42H25\e[K\e[18;42H26\e[K\e[19;42H27\e[K\e[20;42H28\e[K\e[21;42H29\e[K\e[22;42H30\e[K\e[23;42H\e[K\e[?25h$ 
+= 43 22
+12 \e[32m\x0e\e[39m\x0f                                        \e[32m\x0ex\e[39m\x0f21
+13                                         \e[32m\x0ex\e[39m\x0f22
+14                                         \e[32m\x0ex\e[39m\x0f23
+15                                         \e[32m\x0ex\e[39m\x0f24
+16                                         \e[32m\x0ex\e[39m\x0f25
+17                                         \e[32m\x0ex\e[39m\x0f26
+18                                         \e[32m\x0ex\e[39m\x0f27
+19                                         \e[32m\x0ex\e[39m\x0f28
+20                                         \e[32m\x0ex\e[39m\x0f29
+21                                         \e[32m\x0ex\e[39m\x0f30
+22                                         \e[32m\x0ex\e[39m\x0f$
+> \x02z
+< \e[?25l\e[H9\e[K\x0d
+< 10\e[K\x0d
+< 11\e[K\x0d
+< 12\e[K\x0d
+< 13\e[K\x0d
+< 14\e[K\x0d
+< 15\e[K\x0d
+< 16\e[K\x0d
+< 17\e[K\x0d
+< 18\e[K\x0d
+< 19\e[K\x0d
+< 20\e[K\x0d
+< 21\e[K\x0d
+< 22\e[K\x0d
+< 23\e[K\x0d
+< 24\e[K\x0d
+< 25\e[K\x0d
+< 26\e[K\x0d
+< 27\e[K\x0d
+< 28\e[K\x0d
+< 29\e[K\x0d
+< 30\e[K\x0d
+< $ \e[K\e[30m\e[42m\x0d
+< [0] 0:bash*Z                                                                    \e[0m\e[?25h\e[23;3H\x0d$ \e[K
+= 2 22
+0 9
+1 10
+2 11
+3 12
+4 13
+5 14
+6 15
+7 16
+8 17
+9 18
+10 19
+11 20
+12 21
+13 22
+14 23
+15 24
+16 25
+17 26
+18 27
+19 28
+20 29
+21 30
+22 $
+23 \e[30m\e[42m[0] 0:bash*Z                                                                    
+> \x02c
+< \e[?25l\e[H\e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\x0d
+< \e[K\e[30m\e[42m\x0d
+< [0] 0:bash-Z 1:PS1='$*                                                          \e[0m\e[?25h\e[1;1H$ 
+= 2 0
+0 $
+1 
+2 
+3 
+4 
+5 
+6 
+7 
+8 
+9 
+10 
+11 
+12 
+13 
+14 
+15 
+16 
+17 
+18 
+19 
+20 
+21 
+22 
+23 \e[30m\e[42m[0] 0:bash-Z 1:PS1='$*                                                          
+> echo two\x0d
+< echo two\x0d
+< two\x0d
+< $ 
+= 2 2
+0 $ echo two
+1 two
+2 $
+> \x02d
+< \e[?25l\e[30m\e[42m\e[24;1H[0] 0:bash-Z 1:bash*                                                            \e[0m\e[?25h\e[3;3H\x0f\e[0m\e[H\e[2J\e[?25h\e[?1000l\e[?1002l\e[?1003l\e[?1006l\e[?1005l\e[?2004l\e[?7727l\e[?1004l[detached (from session 0)]\x0d
+< 
+= 0 1
+0 [detached (from session 0)]
+1 
+2 
+23 

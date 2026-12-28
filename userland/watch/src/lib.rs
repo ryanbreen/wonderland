@@ -17,7 +17,7 @@ use std::{
 
 fn execute(
     terminal: &Terminal,
-    screen: &mut Screen<impl Write>,
+    screen: &mut Option<Screen<impl Write>>,
     words: &[&OsStr],
     shell: &OsStr,
     direct: bool,
@@ -55,7 +55,10 @@ fn execute(
             return Ok((data, false));
         }
         if terminal.suspend_requested() {
-            screen.suspend(terminal, false)?;
+            match screen {
+                Some(screen) => screen.suspend(terminal, false)?,
+                None => terminal.suspend()?,
+            }
         }
         if eof {
             if let Some(status) = child.try_wait()? {
@@ -141,7 +144,9 @@ fn title(command: &OsStr, interval: Duration, cols: usize) -> Vec<u8> {
 fn run(opts: Options, words: &[&OsStr]) -> io::Result<u8> {
     let shell = words.join(OsStr::new(" "));
     let mut terminal = Terminal::open_in(InputMode::Cbreak)?;
-    let mut screen = Screen::new(bu_sys::stdout(), !opts.no_color)?;
+    // The first command can write to the terminal itself, and a key can end it. The screen is not
+    // ours before there is something to draw.
+    let mut screen = None;
     let mut display = Display::default();
     let mut stable = 0;
     let mut baseline = false;
@@ -159,6 +164,10 @@ fn run(opts: Options, words: &[&OsStr]) -> io::Result<u8> {
         if let Some(sig) = terminal.take_signal() {
             break sig;
         }
+        let screen = match &mut screen {
+            Some(screen) => screen,
+            none => none.insert(Screen::new(bu_sys::stdout(), !opts.no_color)?),
+        };
         let deadline = if opts.precise { start } else { Instant::now() } + opts.interval;
         let header = if opts.no_title { 0 } else { 2.min(rows) };
         let (mut lines, changed) = display.update(&data, rows - header, cols, &opts);
@@ -224,6 +233,9 @@ fn run(opts: Options, words: &[&OsStr]) -> io::Result<u8> {
         drop(screen);
         drop(terminal);
         bu_sys::process::kill(std::process::id() as i32, signal)?;
+    } else if screen.is_none() {
+        // The other keys leave the cursor at the start of its row, as the end of a screen does.
+        Screen::new(bu_sys::stdout(), !opts.no_color)?;
     }
     Ok(0)
 }
