@@ -78,6 +78,7 @@ pub enum Var {
     Absent,
     /// The body of the request, where another server gets it and it is in memory.
     Body,
+    BodyFile,
     FastcgiScriptName,
     FastcgiPathInfo,
     ProxyHost,
@@ -162,7 +163,7 @@ const FIXED: &[(&str, Var)] = &[
     ("remote_user", Var::RemoteUser),
     ("request", Var::Request),
     ("request_body", Var::Body),
-    ("request_body_file", Var::Absent),
+    ("request_body_file", Var::BodyFile),
     ("request_completion", Var::RequestCompletion),
     ("request_filename", Var::RequestFilename),
     ("request_id", Var::RequestId),

@@ -17,6 +17,7 @@ use crate::{
     proxy::{framing, next, Framing, Head, Pass, Target},
     request::Length,
     resolver::{self, Answer, Waiter},
+    saving::Saving,
     serve::{Exchange, Outcome, Piece, Reply},
     spool::Spool,
     units,
@@ -217,6 +218,8 @@ pub struct Relay {
     may_keep: bool,
     pub spool: Spool,
     cache: Option<Caching>,
+    /// The file that the answer becomes.
+    saving: Option<Saving>,
     is_buffered: bool,
     rate: u64,
     /// Whether the server ended a conversation.
@@ -318,6 +321,7 @@ impl Exchange {
             may_keep: false,
             spool: Spool::default(),
             cache: None,
+            saving: None,
             is_buffered: onward.buffering,
             rate: onward.limit_rate,
             has_ended: false,
@@ -442,6 +446,9 @@ impl Exchange {
     /// server that gets it as it comes takes it out of memory.
     pub fn make_room(&mut self) -> Result<(), u16> {
         let settings = self.settings();
+        if settings.client_body_in_file_only != Filed::Off {
+            self.upload.show_name();
+        }
         let body = self.request.body;
         let is_kept = |own: &Relay| own.stage == Stage::Body && own.needs_whole(body);
         if self.upload.held() <= settings.client_body_buffer_size
@@ -462,6 +469,24 @@ impl Exchange {
                 Err(500)
             }
         }
+    }
+    /// Have all of the body in a file, where client_body_in_file_only says so. The error is a code.
+    pub fn file_body(&mut self) -> Result<(), u16> {
+        let settings = self.settings();
+        let stays = match settings.client_body_in_file_only {
+            Filed::Off => return Ok(()),
+            filed => filed == Filed::On,
+        };
+        if !self.is_uploaded || self.request.body == Length::Nothing {
+            return Ok(());
+        }
+        self.upload.show_name();
+        let folder = &settings.client_body_temp_path.0;
+        let filed = self.upload.file_all(folder, stays);
+        filed.map_err(|error| {
+            self.log(Level::Crit, &failure("open()", folder, &error));
+            500
+        })
     }
     /// Whether the request goes on without its client. The server that has it now decides, and
     /// that can be the one of auth_request.
@@ -564,12 +589,13 @@ fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
 
 impl Relay {
     fn is_storing(&self) -> bool {
-        self.stage == Stage::Relay && self.cache.as_ref().is_some_and(Caching::is_storing)
+        let is_kept = self.cache.as_ref().is_some_and(Caching::is_storing);
+        self.stage == Stage::Relay && (is_kept || self.saving.is_some())
     }
     /// Whether a server has the request, and its answer may be one for a cache.
     fn may_store(&self, x: &Exchange) -> bool {
         matches!(self.stage, Stage::Connect | Stage::Greet | Stage::Talk)
-            && self.cache.as_ref().is_some_and(Caching::may_store)
+            && (self.onward.has_store() || self.cache.as_ref().is_some_and(Caching::may_store))
             && self.is_buffered
             && x.request.body == Length::Nothing
     }
@@ -594,10 +620,52 @@ impl Relay {
             return None;
         }
         // Without it, the client still gets all of this from memory.
-        let (file, end) = self.cache.as_mut()?.whole(x)?;
-        let file = file.try_clone().ok()?;
+        let (file, end) = self.whole(x)?;
         self.spool.clear();
         Some((file, end - size, end))
+    }
+    /// The file of a cache, or the one that the answer becomes, and how much is in it.
+    fn whole(&mut self, x: &Exchange) -> Option<(File, u64)> {
+        let whole = match (&mut self.cache, &mut self.saving) {
+            (Some(cache), _) => cache.whole(x),
+            (None, Some(saving)) => match saving.whole() {
+                Ok(whole) => Some(whole),
+                Err(error) => {
+                    self.lose_file(x, &error);
+                    None
+                }
+            },
+            (None, None) => None,
+        };
+        let (file, size) = whole?;
+        Some((file.try_clone().ok()?, size))
+    }
+    /// Put a part of the body where the answer is kept.
+    fn keep_part(&mut self, x: &Exchange, start: usize) {
+        let part = &self.spool.end()[start..];
+        if let Some(cache) = &mut self.cache {
+            cache.put(x, part);
+        }
+        if let Some(Err(error)) = self.saving.as_mut().map(|saving| saving.put(part)) {
+            self.lose_file(x, &error);
+        }
+    }
+    /// Go on without the file that the answer was to become.
+    fn lose_file(&mut self, x: &Exchange, error: &io::Error) {
+        x.log(
+            Level::Crit,
+            &failure("write()", &self.onward.temp_path.0, error),
+        );
+        self.saving = None;
+    }
+    /// The answer is over, and stays where it is kept if all of it is here.
+    fn end_keeping(&mut self, x: &Exchange, is_whole: bool) {
+        if let Some(cache) = &mut self.cache {
+            cache.end(x, is_whole);
+        }
+        if let Some(saving) = self.saving.take().filter(|_| is_whole) {
+            saving.finish(x);
+        }
     }
     /// Have events reach a request with another token.
     pub fn give(&mut self, owner: u64) {
@@ -632,8 +700,13 @@ impl Relay {
     }
     fn go(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> Option<Outcome> {
         if self.stage == Stage::Body {
-            if !x.is_uploaded && self.needs_whole(x.request.body) {
-                return None;
+            if self.needs_whole(x.request.body) {
+                if !x.is_uploaded {
+                    return None;
+                }
+                if let Err(code) = x.file_body() {
+                    return Some(Outcome::Status(code));
+                }
             }
             self.stage = Stage::Cache;
         }
@@ -1537,6 +1610,9 @@ impl Relay {
         if let Some(cache) = self.cache.as_mut().filter(|_| self.is_buffered) {
             cache.begin(x, &self.onward, &head);
         }
+        if self.is_buffered && !self.is_head {
+            self.saving = Saving::new(x, &self.onward, &head);
+        }
         if !self.unframe(x) {
             self.break_off(x, BAD_CHUNKS);
         }
@@ -1653,9 +1729,7 @@ impl Relay {
         } else {
             self.frames.pass(&mut self.input, Some(self.spool.end()))
         };
-        if let Some(cache) = &mut self.cache {
-            cache.put(x, &self.spool.end()[start..]);
-        }
+        self.keep_part(x, start);
         let size = self.frames.size;
         // Of an application the records count, except for what is about a body that is not there.
         let head = self.inside.is_some().then_some(match self.is_head {
@@ -1708,9 +1782,7 @@ impl Relay {
         note(x, |attempt| attempt.ended = Some(since));
         (self.stage, self.until, self.is_paused) = (stage, None, false);
         self.stuck = None;
-        if let Some(cache) = &mut self.cache {
-            cache.end(x, stage == Stage::Over);
-        }
+        self.end_keeping(x, stage == Stage::Over);
         let socket = self.socket.take();
         let Some(number) = self.number.take() else {
             return;
@@ -1808,8 +1880,8 @@ impl Relay {
             match result {
                 Ok(0) if self.ends_with_it => {
                     // Someone in between can have cut it, which would then last in a cache.
-                    if let Some(cache) = self.cache.as_mut().filter(|_| socket.is_cut()) {
-                        cache.end(x, false);
+                    if socket.is_cut() {
+                        self.end_keeping(x, false);
                     }
                     self.finish(x, Stage::Over);
                 }
@@ -1821,9 +1893,7 @@ impl Relay {
                     if let Some(left) = left {
                         let own = (count as u64).min(left);
                         room.truncate(start + own as usize);
-                        if let Some(cache) = &mut self.cache {
-                            cache.put(x, &room[start..]);
-                        }
+                        self.keep_part(x, start);
                         self.frames.skip(own);
                         self.input.resize(count - own as usize, 0);
                     }
@@ -1913,8 +1983,8 @@ impl Relay {
                 // There is more, and other connections have their turn.
                 return self.watch(Interest::Read);
             }
-            if let Some((file, size)) = self.cache.as_mut().and_then(|own| own.whole(x)) {
-                if self.spool.leave_to(file, size).is_ok() {
+            if let Some((file, size)) = self.whole(x) {
+                if self.spool.leave_to(&file, size).is_ok() {
                     continue;
                 }
             }

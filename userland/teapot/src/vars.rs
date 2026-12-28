@@ -281,6 +281,7 @@ impl Exchange {
                 let body = self.upload.whole().filter(|body| !body.is_empty());
                 body.filter(|_| self.has_upload).map(<[u8]>::to_vec)
             }
+            Var::BodyFile => self.upload.path().map(<[u8]>::to_vec),
             Var::FastcgiScriptName | Var::FastcgiPathInfo => {
                 let settings = self.settings();
                 let (name, rest) = Script {

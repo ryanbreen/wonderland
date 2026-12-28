@@ -209,6 +209,9 @@ fn kinds(list: &[&str]) -> Rc<Kinds> {
 // What there is to say of every kind of other server.
 settings! {
     SaidOnward, Onward; []
+    keeper: Option<Keeper> = None;
+    store: Stored = Stored::Nowhere;
+    store_access: u32 = 0o600;
     pass_request_headers: bool = true;
     pass_request_body: bool = true;
     hide_header: Rc<Vec<Vec<u8>>> = Rc::default();
@@ -308,6 +311,7 @@ settings! {
     client_body_buffer_size: usize = 16384;
     client_body_timeout: Duration = seconds(60);
     client_body_temp_path: Folder = Folder::of(crate::BODIES);
+    client_body_in_file_only: Filed = Filed::Off;
     resolver: Option<Rc<Resolver>> = None;
     resolver_timeout: Duration = seconds(30);
     proxy_http_version: u16 = 10;
@@ -431,6 +435,29 @@ settings! {
 fn settled(mut said: SaidOnward, folder: &str) -> Onward {
     said.temp_path.get_or_insert_with(|| Folder::of(folder));
     said.settle()
+}
+/// What keeps the answers of another server. Of a cache and a file, the block that is closest to the
+/// request has its say, and no block has both.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Keeper {
+    Cache,
+    File,
+}
+/// The file that an answer becomes.
+#[derive(Clone)]
+pub enum Stored {
+    Nowhere,
+    /// The one that root or alias has for the request.
+    Here,
+    At(Value),
+}
+/// Whether the body of a request is in a file, however small it is.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Filed {
+    Off,
+    On,
+    /// The file goes when the request is over.
+    Clean,
 }
 /// The settings for a server of gRPC, for which both bodies go on as they come. Only two of the
 /// X-Accel fields count for it.
@@ -577,12 +604,18 @@ impl Settings {
 impl Onward {
     /// Whether a cache keeps answers. "off" is an empty name.
     pub fn has_cache(&self) -> bool {
-        self.cache.as_ref().is_some_and(|name| !name.0.is_empty())
+        let has_name = self.cache.as_ref().is_some_and(|name| !name.0.is_empty());
+        has_name && self.keeper == Some(Keeper::Cache)
+    }
+    /// Whether answers become files.
+    pub fn has_store(&self) -> bool {
+        !matches!(self.store, Stored::Nowhere) && self.keeper == Some(Keeper::File)
     }
     /// The same for that of an answer, where X-Accel-Buffering has a say.
     pub fn keeps_answers(&self) -> bool {
         let may_ask = self.ignore_headers & crate::proxy::ignored::BUFFERING == 0;
-        (self.max_temp_file_size > 0 || self.has_cache()) && (self.buffering || may_ask)
+        let has_files = self.max_temp_file_size > 0 || self.has_cache() || self.has_store();
+        has_files && (self.buffering || may_ask)
     }
 }
 

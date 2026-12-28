@@ -9,7 +9,8 @@
 //! something else while a copy of their request is on its way. And variables that need themselves,
 //! and a cache whose body the client has in another coding. And an application that speaks FastCGI.
 //! And a gRPC server that talks while the client does.
-//! And clients that write files, and files that change while they go out in slices.
+//! And clients that write files, and files that change while they go out in slices. And answers that
+//! become files.
 use bu_tls::{
     server::{self, Site, Sites},
     Client, Identity, Settings, Trust,
@@ -2507,6 +2508,90 @@ fn files_of_clients_keep_to_their_folder() {
     let mut left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
     left.sort();
     assert_eq!(left, ["closed", "file", "new"]);
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// Whole answers of another server become files, below the folder that proxy_store names, also after
+/// their client has left. And the body of a request is in a file, for a program that reads it there.
+#[test]
+fn answers_become_files() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-store-{}", std::process::id()));
+    fs::create_dir_all(folder.join("site/at/folder")).unwrap();
+    let other = pausing(|head| {
+        let path = head.split(' ').nth(1).unwrap();
+        let (pause, size, body) = match path.rsplit('=').next().unwrap() {
+            "cut" => (0, 99, "a part"),
+            "late" => (500, 4, "late"),
+            "file" => {
+                let name = head.split("X-File: ").nth(1).unwrap();
+                let body = fs::read_to_string(name.lines().next().unwrap()).unwrap();
+                assert_eq!(body, "body");
+                (0, 4, "read")
+            }
+            _ => (0, 5, "whole"),
+        };
+        let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n\r\n{body}");
+        (Duration::from_millis(pause), answer.into_bytes())
+    });
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers;
+        server {{ listen 127.0.0.1:{port}; location / {{ return 200 here; }}
+        location /at/ {{ proxy_store site/at/$arg_to; proxy_pass http://127.0.0.1:{other}; }}
+        location /body/ {{ client_body_in_file_only on; proxy_set_header X-File $request_body_file;
+        proxy_pass_request_body off; proxy_pass http://127.0.0.1:{other}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask(port).is_some());
+    let names = |path: &str| {
+        let list = fs::read_dir(folder.join(path)).unwrap();
+        let mut list: Vec<_> = list.map(|entry| entry.unwrap().file_name()).collect();
+        list.sort();
+        list
+    };
+    let file = |path: &str| fs::read_to_string(folder.join("site/at").join(path)).ok();
+    for to in [
+        "one",
+        "a/b/two",
+        "../out",
+        "a/../../out",
+        "folder",
+        ".teapot-1",
+        "",
+    ] {
+        let answer = ask_for(port, &format!("/at/?to={to}&how=whole"), "").unwrap();
+        assert!(answer.ends_with("\r\n\r\nwhole"), "{to}: {answer}");
+    }
+    assert_eq!(names("site"), ["at"]);
+    assert_eq!(names("site/at"), ["a", "folder", "one"]);
+    assert_eq!(file("a/b/two").as_deref(), Some("whole"));
+    // What is there stays until another answer is whole.
+    fs::write(folder.join("site/at/one"), "before").unwrap();
+    ask_for(port, "/at/?to=one&how=cut", "").unwrap();
+    assert_eq!(file("one").as_deref(), Some("before"));
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(stream, "GET /at/?to=one&how=late HTTP/1.0\r\n\r\n").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    drop(stream);
+    wait_for("the file", || file("one").as_deref() == Some("late"));
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let head = "POST /body/?how=file HTTP/1.0\r\nContent-Length: 4\r\n\r\n";
+    stream
+        .write_all(&[head, "body"].concat().into_bytes())
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.ends_with("\r\n\r\nread"), "{answer}");
+    let [body] = &names("bodies")[..] else {
+        panic!("no file, or more than one");
+    };
+    let body = folder.join("bodies").join(body);
+    assert_eq!(fs::read_to_string(body).unwrap(), "body");
+    assert!(names("answers").is_empty());
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

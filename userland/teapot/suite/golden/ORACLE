@@ -68,6 +68,7 @@ cache-unknown	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535a
 cache-levels	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
 cache-without-a-zone	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
 cache-folder-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+store-beside-a-cache	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
 upstream-empty	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
 upstream-all-spare	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
 upstream-bad-weight	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12

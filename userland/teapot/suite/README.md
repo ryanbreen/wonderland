@@ -38,7 +38,7 @@ for a server, also in place of one that is gone. One request goes to an applicat
 its network by `geo`, whether its Referer is welcome, an answer with other texts, and the counts of
 `stub_status`. The server `more.test` has links that end, an answer that is unpacked for a client without gzip,
 shares of clients, a page by chance, and a picture of one point, and a socket takes clients that a header of the PROXY protocol names. The server `parts.test` lets a client
-write, copy, move, and delete files, puts texts around a file, gets one in slices of which a cache keeps some, and gives a cookie to clients that have none. Its goldens come from the reference.
+write, copy, move, and delete files, gets an answer of another server that becomes a file, sends a body that is in a file, puts texts around a file, gets one in slices of which a cache keeps some, and gives a cookie to clients that have none. Its goldens come from the reference.
 
 ## Host tests
 

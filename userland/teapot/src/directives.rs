@@ -213,7 +213,10 @@ table! {
         let folder = proxy::folder(r, "client_body_temp_path", w)?;
         put(&mut r.said().client_body_temp_path, "client_body_temp_path", folder)
     });
-    "client_body_in_file_only" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("client_body_in_file_only", w));
+    "client_body_in_file_only" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let filed = choice(&w[0], &[("off", Filed::Off), ("on", Filed::On), ("clean", Filed::Clean)])?;
+        put(&mut r.said().client_body_in_file_only, "client_body_in_file_only", filed)
+    });
     // Memory here has a body in one piece in any case.
     "client_body_in_single_buffer" ALL_PLACES, 1..1, Simple(|_, _, w| {
         flag("client_body_in_single_buffer", &w[0]).map(drop).map_err(Into::into)
@@ -604,7 +607,11 @@ table! {
     });
     "cache_bypass" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.cache_bypass));
     "no_cache" ALL_PLACES, 1..ANY, Shared(|r, _, w, of| cache::values(r, w, of, |s| &mut s.no_cache));
-    "store" ALL_PLACES, 1..1, Shared(|_, _, w, of| only_off(of.name, w));
+    "store" ALL_PLACES, 1..1, Shared(cache::store);
+    "store_access" ALL_PLACES, 1..3, Shared(|r, _, w, of| {
+        let mode = answers::access(w)?;
+        put(&mut of.said(r).store_access, of.name, mode)
+    });
 }
 
 /// The directive that is carried out, and the kind of other server that it is about.

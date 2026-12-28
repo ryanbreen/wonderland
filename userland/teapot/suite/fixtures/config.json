@@ -414,6 +414,12 @@
       "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    proxy_cache_path kept keys_zone=a:1m;\n    proxy_cache_path kept keys_zone=b:1m;\n}\n"
     },
     {
+      "path": "store-beside-a-cache",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    proxy_cache_path kept keys_zone=a:1m;\n    server {\n        listen 127.0.0.1:18099;\n        proxy_store on;\n        location / {\n            proxy_cache a;\n            proxy_store on;\n        }\n    }\n}\n"
+    },
+    {
       "path": "upstream-empty",
       "kind": "file",
       "mode": "0644",

@@ -178,6 +178,10 @@ curl -sS -H 'Host: parts.test' -X COPY -H 'Destination: /drop/made/b.txt' -H 'Ov
 curl -sS -H 'Host: parts.test' http://127.0.0.1:18099/drop/made/b.txt
 curl -sS -H 'Host: parts.test' -X DELETE -w '%{http_code}\n' http://127.0.0.1:18099/drop/new/
 curl -sS -H 'Host: parts.test' -X DELETE -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/framed/letters.txt
+# An answer that becomes a file, and a body that is in one.
+curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/copies/files/letters.txt | grep -v '^Date'
+curl -sS -H 'Host: parts.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/copies/files/none.txt
+curl -sS -H 'Host: parts.test' -d abc http://127.0.0.1:18099/filed/x
 # Texts around a file, a file in slices of which a cache keeps some, and clients that come again.
 curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/framed/letters.txt | grep -v '^Date'
 curl -sS -H 'Host: parts.test' -r 12-14 -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'

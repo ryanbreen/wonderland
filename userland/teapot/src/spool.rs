@@ -27,8 +27,9 @@ pub struct Spool {
     base: u64,
     /// Whether the file is that of a cache, which has all of the body anyway.
     is_theirs: bool,
-    /// The names that clients can change, if a file of its own keeps its name.
-    names: Option<Names>,
+    keep: Keep,
+    /// The name that the file has, or had.
+    path: Vec<u8>,
 }
 
 /// The name of a file or a folder that this process made. It goes away with this, unless something
@@ -56,6 +57,12 @@ impl Held {
     /// Leave it where it is.
     pub fn leave(mut self) {
         self.path.clear();
+    }
+    /// The same name, in place of which nothing stays here.
+    pub fn take(&mut self) -> Self {
+        let (path, names) = (std::mem::take(&mut self.path), self.names.take());
+        let id = self.id;
+        Self { path, id, names }
     }
     /// Put the file in the place of another one, or of none.
     pub fn become_file(self, path: &[u8]) -> io::Result<()> {
@@ -89,6 +96,84 @@ pub fn clear(path: &Path) -> io::Result<()> {
         clear(&entry?.path())?;
     }
     fs::remove_dir(path)
+}
+
+/// How much waits in memory before a file gets it, and what is large enough to go there at once.
+const PART: usize = 1 << 16;
+const LARGE: usize = 1 << 14;
+/// Puts what comes in small parts into a file.
+pub struct Writer {
+    file: File,
+    waiting: Vec<u8>,
+    /// How many bytes are in the file.
+    size: u64,
+}
+impl Writer {
+    /// Begin a new file with some bytes.
+    pub fn new(file: File, waiting: Vec<u8>) -> Self {
+        Self {
+            file,
+            waiting,
+            size: 0,
+        }
+    }
+    pub fn put(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if bytes.len() < LARGE {
+            self.waiting.extend(bytes);
+            return match self.waiting.len() < PART {
+                true => Ok(()),
+                false => self.flush(),
+            };
+        }
+        let both = [&self.waiting[..], bytes].map(io::IoSlice::new);
+        let count = self.file.write_vectored(&both)?;
+        self.size += count as u64;
+        // What the first call left, if anything.
+        let ahead = count.min(self.waiting.len());
+        self.waiting.drain(..ahead);
+        self.flush()?;
+        let rest = &bytes[count - ahead..];
+        self.file.write_all(rest)?;
+        self.size += rest.len() as u64;
+        Ok(())
+    }
+    /// Have all that is here so far in the file. If this fails, nobody knows how much of it is.
+    pub fn flush(&mut self) -> io::Result<()> {
+        self.file.write_all(&self.waiting)?;
+        self.size += self.waiting.len() as u64;
+        self.waiting.clear();
+        Ok(())
+    }
+    /// The file, and how much is in it.
+    pub fn whole(&self) -> (&File, u64) {
+        (&self.file, self.size)
+    }
+    /// Write what is in the file to another one.
+    pub fn copy_to(&self, mut to: &File) -> io::Result<()> {
+        let mut part = vec![0; PART];
+        let mut at = 0;
+        while at < self.size {
+            let count = self.file.read_at(&mut part, at)?;
+            if count == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            to.write_all(&part[..count])?;
+            at += count as u64;
+        }
+        Ok(())
+    }
+}
+
+/// Whether the file of a body has a name, and what kind of one.
+#[derive(Default)]
+enum Keep {
+    #[default]
+    Nothing,
+    /// One of this server, for a file on its way to its place, which takes turns to go.
+    Undone(Names),
+    /// One that others can see, for a program that reads the body there. With `true`, it stays when
+    /// the request is over.
+    Seen(bool),
 }
 
 /// Gives each file a name of its own for the moment that it has one.
@@ -126,9 +211,15 @@ impl Spool {
             (self.file, self.base, self.is_theirs) = (None, 0, false);
         }
         if self.file.is_none() {
-            let (file, held) = new_file(&[folder, b"/"].concat(), self.names.as_ref())?;
+            let (start, names) = match &self.keep {
+                Keep::Nothing => (UNDONE, None),
+                Keep::Undone(names) => (UNDONE, Some(names)),
+                Keep::Seen(_) => (&b""[..], None),
+            };
+            let (file, held) = new_file(&[folder, b"/", start].concat(), names)?;
+            self.path.clone_from(&held.path);
             (self.file, name) = (Some(file), Some(held.path.clone()));
-            self.name = Some(held).filter(|_| self.names.is_some());
+            self.name = Some(held).filter(|_| !matches!(self.keep, Keep::Nothing));
         }
         if let Some(file) = &self.file {
             let room = usize::try_from(most.saturating_sub(self.filed)).unwrap_or(usize::MAX);
@@ -204,15 +295,12 @@ impl Spool {
     }
     /// Another one with the same bytes, which reads them on its own.
     pub fn copy(&self) -> io::Result<Self> {
-        Ok(Self {
-            memory: self.memory.clone(),
-            file: self.file.as_ref().map(File::try_clone).transpose()?,
-            filed: self.filed,
-            at: 0,
-            base: self.base,
-            is_theirs: self.is_theirs,
-            ..Self::default()
-        })
+        let mut own = Self::default();
+        own.memory.clone_from(&self.memory);
+        own.file = self.file.as_ref().map(File::try_clone).transpose()?;
+        (own.filed, own.base, own.is_theirs) = (self.filed, self.base, self.is_theirs);
+        own.path.clone_from(&self.path);
+        Ok(own)
     }
     /// Read it from its beginning again.
     pub fn rewind(&mut self) {
@@ -220,7 +308,25 @@ impl Spool {
     }
     /// Have the file of what does not fit in memory keep its name, for `take_name`.
     pub fn keep_name(&mut self, names: Names) {
-        self.names = Some(names);
+        self.keep = Keep::Undone(names);
+    }
+    /// Have the file keep a name that others can use.
+    pub fn show_name(&mut self) {
+        if matches!(self.keep, Keep::Nothing) {
+            self.keep = Keep::Seen(false);
+        }
+    }
+    /// Have all of the body in the file, which stays there with STAYS.
+    pub fn file_all(&mut self, folder: &[u8], stays: bool) -> io::Result<()> {
+        self.spill(folder, u64::MAX)?;
+        if let Keep::Seen(own) = &mut self.keep {
+            *own = stays;
+        }
+        Ok(())
+    }
+    /// The name that the file has, or had, if there is one.
+    pub fn path(&self) -> Option<&[u8]> {
+        Some(&self.path[..]).filter(|path| !path.is_empty())
     }
     /// The file and its name, if it has one. All of the body is in it then.
     pub fn take_name(&mut self) -> io::Result<Option<(&File, Held)>> {
@@ -241,6 +347,18 @@ impl Spool {
     }
 }
 
+impl Drop for Spool {
+    fn drop(&mut self) {
+        if let Some(name) = self
+            .name
+            .take()
+            .filter(|_| matches!(self.keep, Keep::Seen(true)))
+        {
+            name.leave();
+        }
+    }
+}
+
 /// How the name of something begins that is not done yet. No client can give one like it.
 pub const UNDONE: &[u8] = b".teapot-";
 /// The beginning of such a name in the folder of a file.
@@ -250,20 +368,23 @@ pub fn beside(file: &[u8]) -> Vec<u8> {
 }
 /// Such a name beside a file, whose place it can take in one step. Nothing has it.
 pub fn unused(file: &[u8]) -> Vec<u8> {
-    let start = beside(file);
+    numbered(&beside(file))
+}
+/// A path that nothing has, with this beginning.
+fn numbered(start: &[u8]) -> Vec<u8> {
     loop {
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
         let end = format!("{}-{number:010}", std::process::id());
-        let path = [&start[..], end.as_bytes()].concat();
+        let path = [start, end.as_bytes()].concat();
         // A process of the same number can have left one behind.
         if fs::symlink_metadata(as_path(&path)).is_err() {
             return path;
         }
     }
 }
-/// A new file by such a name. Without that name, nobody else can open it.
-pub fn new_file(beside: &[u8], names: Option<&Names>) -> io::Result<(File, Held)> {
-    let path = unused(beside);
+/// A new file whose name begins like this. Without that name, nobody else can open it.
+pub fn new_file(start: &[u8], names: Option<&Names>) -> io::Result<(File, Held)> {
+    let path = numbered(start);
     let mut options = OpenOptions::new();
     options.read(true).write(true).create_new(true).mode(0o600);
     let file = options.open(as_path(&path))?;

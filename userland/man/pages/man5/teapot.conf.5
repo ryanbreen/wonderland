@@ -541,7 +541,7 @@ The room for the head of an answer (default 4k), and for the rest of it (default
 .BR proxy_max_temp_file_size " SIZE, " proxy_temp_file_write_size " SIZE, " proxy_temp_path " DIRECTORY [LEVEL ...]"
 How much of an answer that does not fit goes to a file (default 1024m, and 0 for none), and in which directory (default /var/lib/nginx/proxy). The files have no names, so that
 nothing stays there after a crash, and no LEVEL is needed: up to three numbers, of 10 together at most, are read and have no effect. An answer on its way to a cache is different: it is of any size, and its file has a name there, KEY.PID\-NUMBER,
-unless use_temp_path=off is given. After a crash, such a file stays until someone removes it. client_body_temp_path says which directories have to be there.
+unless use_temp_path=off is given, and so is one that becomes a file with proxy_store, .teapot\-PID\-NUMBER. After a crash, such a file stays until someone removes it. client_body_temp_path says which directories have to be there.
 .TP
 .BR proxy_request_buffering " on|off"
 Take the whole body of a request before the server hears of it (default on). With off, it goes on as it comes, and what went on is gone:
@@ -551,6 +551,10 @@ no other server gets the request then, and where error_page leads to one, that i
 The room for such a body (default 16k), the directory for a longer one (default /var/lib/nginx/body), and how long a client may wait between two parts of it (default 60s, and then 408).
 At the start, the server makes the last directory of this path, of proxy_temp_path, and of fastcgi_temp_path, uwsgi_temp_path, and scgi_temp_path, but none above it. Wonderland does not bring /var/lib/nginx, so make that,
 or name other directories. Without it, a configuration whose bodies can go there does not start: one with a proxy_pass, a fastcgi_pass, a uwsgi_pass, a scgi_pass, or dav_methods with PUT.
+.TP
+.BR client_body_in_file_only " on|clean|off"
+Have every body in a file, also a short one (default off), whose path is $request_body_file. The program behind this server can read it there, for which it needs the user of the workers, or root. With clean, the file goes when the request is over, and with on it stays,
+until someone else removes it. It is in the directory of client_body_temp_path itself, whatever LEVEL says. A body that goes on as it comes, with proxy_request_buffering off, has no file.
 .TP
 .BR proxy_intercept_errors " on|off"
 Let error_page answer for a status of 300 or more from the server (default off).
@@ -631,6 +635,26 @@ Send HEAD as GET (default on). With off, the key should have $request_method in 
 .TP
 .BR proxy_cache_max_range_offset " SIZE"
 A client whose Range begins behind SIZE gets its part from the server, and nothing of it is kept (default: any part comes out of the whole answer).
+.SS Answers that become files
+.TP
+.BR proxy_store " on|off|FILE"
+Write each answer of the server with status 200 to a file (default off), so that the next request can have it from there. With on, that is the file that root or alias has for the URI, and FILE names another one, with variables, such as /srv/copies$uri. Where
+FILE does not begin with a slash or a variable, it is below the prefix of the server. The file gets the time in Last\-Modified. See
+.B EXAMPLES
+for the usual way to use it.
+.IP
+Nothing but the name tells one answer from another, so do this only for files that are the same for all clients, and never for a page that a cookie or a password changes. Unlike a cache, it does not look at Cache\-Control or Set\-Cookie, asks for nothing anew, and removes nothing.
+What the server packed with gzip is in the file like that, so take Accept\-Encoding away from the request.
+.IP
+The answer is in proxy_temp_path until all of it is here, and gets its name in one step, without a copy where both are on one file system. An answer that breaks off, or that nobody buffers (proxy_buffering off), leaves the old file as it is, and so does the answer to a HEAD.
+When the client leaves, the rest is fetched all the same, unless the request has a body. Writing takes turns with the requests of dav_methods.
+.IP
+An answer goes to no file outside the directory that the configuration names: if a variable brings a .. into FILE, the client gets the answer, and error_log says that nothing was written.
+.TP
+.BR proxy_store_access " \fIWHO\fR:\fIRIGHTS\fR ..."
+Who may use such a file, as with dav_access (default user:rw), and the directories that are made for it.
+.PP
+One block cannot have both proxy_store and proxy_cache. Where one of them is in a block within that of the other, the inner one counts.
 .SS Large files in slices
 .TP
 .BR slice " SIZE"
@@ -672,7 +696,7 @@ fastcgi_socket_keepalive, fastcgi_temp_file_write_size, and fastcgi_temp_path (d
 fastcgi_next_upstream does not have http_502 and http_504, and of the fields of an answer only Status and those that begin with X\-Accel\- are kept back. With fastcgi_request_buffering off, a body whose length the client does not say
 still has to be here first, in client_body_temp_path if it is long, because $content_length has to tell the application how much to read.
 .PP
-So do these for a cache:
+fastcgi_store and fastcgi_store_access do the same for files, and these for a cache:
 fastcgi_cache, fastcgi_cache_background_update, fastcgi_cache_bypass, fastcgi_cache_key, fastcgi_cache_lock, fastcgi_cache_lock_age, fastcgi_cache_lock_timeout,
 fastcgi_cache_max_range_offset, fastcgi_cache_methods, fastcgi_cache_min_uses, fastcgi_cache_path, fastcgi_cache_revalidate, fastcgi_cache_use_stale, fastcgi_cache_valid, and fastcgi_no_cache.
 fastcgi_cache_key has no default. Without one, a warning says so, and nothing is kept. A HEAD goes to the application as it is, and what comes of it is not kept, so $request_method need not be in the key.
@@ -927,7 +951,7 @@ not at all.
 $args, $query_string, $arg_NAME, $is_args, $uri, $document_uri, $request_uri, $request_filename, $document_root, and $realpath_root are about the URI and its file.
 .PP
 $request, $request_method, $server_protocol, $scheme, $host, $http_NAME, $cookie_NAME, $content_length, $content_type, $remote_user, $request_length, $request_id,
-$request_completion, and $request_time are about the request.
+$request_completion, and $request_time are about the request. $request_body_file is the path of the file that has its body, with client_body_in_file_only, or where the body was too large for the memory. Without client_body_in_file_only, that file has no name any more.
 .PP
 $status, $body_bytes_sent, $bytes_sent, $sent_http_NAME, $sent_trailer_NAME, $gzip_ratio, and $limit_rate are about the answer.
 $limit_req_status and $limit_conn_status say what came of the limits: PASSED, DELAYED, REJECTED, DELAYED_DRY_RUN, or REJECTED_DRY_RUN.
@@ -959,8 +983,8 @@ with a comma between them, and a colon where the request went on to another URI,
 $upstream_cache_status says what came of the cache: HIT, MISS, EXPIRED, BYPASS, STALE, UPDATING, or REVALIDATED, and nothing without one.
 $upstream_cache_last_modified and $upstream_cache_etag are the time and the ETag of the kept answer, and have a value only with proxy_cache_revalidate, and where $upstream_cache_status is EXPIRED.
 .PP
-The variables of certificates of clients, and of a file ($ssl_client_*, $ssl_early_data,
-and $request_body_file) are known and have no value, so that a log_format can have them.
+The variables of certificates of clients ($ssl_client_* and $ssl_early_data)
+are known and have no value, so that a log_format can have them.
 .SH EXAMPLES
 A site with pages that a program made, whose addresses have no ending, and with files that never change. Wonderland
 brings no mime.types, so the example has its own types. With Debian's file beside the configuration, include mime.types; can
@@ -1294,6 +1318,41 @@ location /api/ {
 .fi
 .RE
 .PP
+Pictures of another server, which are files here once somebody has asked for them:
+.PP
+.RS
+.nf
+location /pictures/ {
+    root /srv/copies;
+    error_page 404 = @pictures;
+}
+location @pictures {
+    internal;
+    proxy_pass http://10.0.0.5;
+    proxy_set_header Accept\-Encoding "";
+    root /srv/copies;
+    proxy_store on;
+    proxy_store_access group:rw all:r;
+    proxy_temp_path /srv/copies.new;
+}
+.fi
+.RE
+.PP
+Uploads that a program reads from their files, so that they do not go to it over the connection:
+.PP
+.RS
+.nf
+location /upload {
+    client_body_in_file_only clean;
+    client_body_temp_path /srv/uploads;
+    client_max_body_size 1g;
+    proxy_pass_request_body off;
+    proxy_set_header X\-File $request_body_file;
+    proxy_pass http://127.0.0.1:3000;
+}
+.fi
+.RE
+.PP
 Pages from memcached, and from the program that makes them where memcached has none, or does not answer:
 .PP
 .RS
@@ -1407,12 +1466,12 @@ certificates of clients, and more of TLS: ssl_verify_client except as off, ssl_v
 ssl_ocsp_cache, ssl_ocsp_responder, ssl_stapling_responder, ssl_early_data except as off, ssl_conf_command, and variables, data:, engine:, and store: in ssl_certificate
 and ssl_certificate_key
 .IP \(bu 2
-of proxying: proxy_ssl_certificate_cache, proxy_ssl_conf_command, proxy_ssl_key_log, data:, engine:, and store: in proxy_ssl_certificate and proxy_ssl_certificate_key, proxy_store except as off, proxy_store_access, proxy_cache_purge, with purger= in proxy_cache_path, proxy_pass_trailers,
+of proxying: proxy_ssl_certificate_cache, proxy_ssl_conf_command, proxy_ssl_key_log, data:, engine:, and store: in proxy_ssl_certificate and proxy_ssl_certificate_key, proxy_cache_purge, with purger= in proxy_cache_path, proxy_pass_trailers,
 proxy_allow_upstream, proxy_bind_dynamic, proxy_request_dynamic, proxy_socket_rcvbuf, proxy_socket_sndbuf, and transparent in proxy_bind
 .IP \(bu 2
 of upstream: sticky, state, queue, ntlm, least_time, and the words resolve, service, slow_start, route, and drain of server, which Debian's nginx 1.26 does not know either
 .IP \(bu 2
-of FastCGI: fastcgi_store except as off, fastcgi_store_access, fastcgi_cache_purge, with purger= in fastcgi_cache_path, fastcgi_allow_upstream, fastcgi_bind_dynamic, fastcgi_request_dynamic,
+of FastCGI: fastcgi_cache_purge, with purger= in fastcgi_cache_path, fastcgi_allow_upstream, fastcgi_bind_dynamic, fastcgi_request_dynamic,
 fastcgi_socket_rcvbuf, fastcgi_socket_sndbuf, and transparent in fastcgi_bind
 .IP \(bu 2
 of gRPC: grpc_ssl_certificate_cache, grpc_ssl_conf_command, grpc_ssl_key_log, data:, engine:, and store: in grpc_ssl_certificate and grpc_ssl_certificate_key, grpc_allow_upstream, grpc_bind_dynamic,
@@ -1433,7 +1492,7 @@ aio, directio, disable_symlinks, open_file_cache, open_log_file_cache, and pcre_
 env, timer_resolution, thread_pool, worker_aio_requests, accept_mutex_delay, debug_connection, debug_points, and ssl_engine
 .IP \(bu 2
 output_buffers, postpone_output, subrequest_output_buffer_size, connection_pool_size, request_pool_size, read_ahead, send_lowat,
-aio_write, directio_alignment, open_file_cache_errors, open_file_cache_min_uses, open_file_cache_valid, client_body_in_file_only except as off, auth_delay,
+aio_write, directio_alignment, open_file_cache_errors, open_file_cache_min_uses, open_file_cache_valid, auth_delay,
 and msie_refresh
 .IP \(bu 2
 logs to syslog: and memory:, and gzip= of access_log
@@ -1491,6 +1550,9 @@ With grpc_pass, interim answers such as 100 and 103 are passed over, where the o
 A call that the server says it did not look at, on a connection that an earlier call left, goes out once more on another one, unless some of its body is gone already. The original answers 502. What a client sends behind the body of its request goes to no server, as with the original, which ends the connection of the client.
 .PP
 Where no server of a group is left after not_found or a status of proxy_next_upstream, because the others failed before, the client gets the 404 or that status. The original answers 502.
+.PP
+With proxy_store and those like it, a .. that a client brings into the name of the file, and a name that begins with .teapot\-, keep the answer from becoming a file. The original writes the first one wherever it leads. A FILE that does not begin with a slash is below the prefix, where the original looks from the directory that it was started in.
+When a client has left before a request with a body has its answer, nothing is written. The original goes on. The log has 499 for a client that left.
 .PP
 Of WebDAV, PROPFIND, PROPPATCH, LOCK, UNLOCK, and OPTIONS are missing, as they are in the original, so most programs that mount a WebDAV folder cannot. Where a client could lose or reach files that it did not name, this server does less than the original:
 DELETE removes a link, and never what it leads to, where the original empties a directory behind a link in the one that it deletes. COPY and MOVE take the place of a link, where the original writes the copy to the file behind it.

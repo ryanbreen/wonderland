@@ -512,11 +512,16 @@ impl Exchange {
                     Err(code) => Outcome::Status(code),
                 }))
             }
-            First::Body if self.is_uploaded => Some(Some(match self.mirror() {
-                Ok(_) => self.behind_mirrors(),
+            First::Body if self.is_uploaded => {
+                Some(Some(match self.file_body().and_then(|()| self.mirror()) {
+                    Ok(_) => self.behind_mirrors(),
+                    Err(code) => self.lose_body(code),
+                }))
+            }
+            First::Upload if self.is_uploaded => Some(Some(match self.file_body() {
+                Ok(()) => self.behind_mirrors(),
                 Err(code) => self.lose_body(code),
             })),
-            First::Upload if self.is_uploaded => Some(Some(self.behind_mirrors())),
             first => {
                 self.beside().first = Some(first);
                 Some(None)

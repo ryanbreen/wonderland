@@ -13,6 +13,7 @@ dir 0700 answers
 dir 0700 bodies
 file 0644 encoded copies.log
 file 0644 encoded error.log
+dir 0700 filed
 dir 0700 kept
 dir 0700 parts
 file 0644 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 refused.txt
@@ -24,7 +25,7 @@ line 50
 nginx -T -q -p . -e error.log -c site.conf | wc -l
 status 0
 stdout 4
-446
+470
 
 stderr 0
 
@@ -1822,6 +1823,49 @@ stderr 0
 file 0644 dace2a571c147da773724738bb0b80d39c430cce12f770210d8f270e958db773 none.txt
 end
 step 138
+line 99
+curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/copies/files/letters.txt | grep -v '^Date'
+status 0
+stdout 220
+HTTP/1.1 200 OK
+Server: nginx
+Content-Type: text/plain
+Content-Length: 27
+Connection: keep-alive
+Last-Modified: Thu, 01 Jan 2026 00:00:00 GMT
+ETag: "6955b900-1b"
+Accept-Ranges: bytes
+
+abcdefghijklmnopqrstuvwxyz
+
+stderr 0
+
+dir 0755 copies
+dir 0755 copies/files
+file 0644 1010a7e761610980ac591359c871f724de150f23440ebb5959ac4c0724c91d91 copies/files/letters.txt
+end
+step 139
+line 107
+curl -sS -H 'Host: parts.test' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/copies/files/none.txt
+status 0
+stdout 4
+404
+
+stderr 0
+
+file 0644 55f7d9e99b8e2d4e0e193b2f0275501e6d9c1ebd29cadbea6a0da48a8587e3e0 none.txt
+end
+step 140
+line 68
+curl -sS -H 'Host: parts.test' -d abc http://127.0.0.1:18099/filed/x
+status 0
+stdout 58
+POST /filed/x HTTP/1.0 localhost from=yes secret= length=
+
+stderr 0
+
+end
+step 141
 line 93
 curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/framed/letters.txt | grep -v '^Date'
 status 0
@@ -1841,7 +1885,7 @@ abcdefghijklmnopqrstuvwxyz
 stderr 0
 
 end
-step 139
+step 142
 line 102
 curl -sS -H 'Host: parts.test' -r 12-14 -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'
 status 0
@@ -1864,7 +1908,7 @@ dir 0700 kept/0
 dir 0700 kept/0/3b
 file 0600 encoded kept/0/3b/56d9780f1366027bff62bfa91d3603b0
 end
-step 140
+step 143
 line 101
 curl -sS -H 'Host: parts.test' -r 8-22 -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'
 status 0
@@ -1890,7 +1934,7 @@ dir 0700 kept/4
 dir 0700 kept/4/75
 file 0600 encoded kept/4/75/3e5ac62350decca99542548a8d341754
 end
-step 141
+step 144
 line 93
 curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/slices/letters.txt | grep -v '^Date'
 status 0
@@ -1910,7 +1954,7 @@ abcdefghijklmnopqrstuvwxyz
 stderr 0
 
 end
-step 142
+step 145
 line 110
 curl -sS -H 'Host: parts.test' -i http://127.0.0.1:18099/new | grep -o '^\[.*\|^Set-Cookie: who=AQIDB\|==; .*'
 status 0
@@ -1922,7 +1966,7 @@ Set-Cookie: who=AQIDB
 stderr 0
 
 end
-step 143
+step 146
 line 112
 curl -sS -H 'Host: parts.test' -b who=AQIDBAUGBwgJCgsMDQ4PEA== -i http://127.0.0.1:18099/known | grep -v '^Date'
 status 0
@@ -1938,7 +1982,7 @@ who=04030201080706050C0B0A09100F0E0D []
 stderr 0
 
 end
-step 144
+step 147
 line 90
 curl -sS -H 'Host: parts.test' -b who=AQIDBAUGBwgJCgsMDQ4PEA== http://127.0.0.1:18099/seen
 status 0
@@ -1948,7 +1992,7 @@ who=04030201080706050C0B0A09100F0E0D []
 stderr 0
 
 end
-step 145
+step 148
 line 54
 nc 127.0.0.1 18099 < old-version.req | grep -v '^Date'
 status 0
@@ -1968,7 +2012,7 @@ stderr 0
 
 file 0644 bded282b9160521151301f5070c4ed2fb1958831f97618e095b745b8db4128ea requests.txt
 end
-step 146
+step 149
 line 50
 nc 127.0.0.1 18099 < no-host.req | grep -v '^Date'
 status 0
@@ -1991,7 +2035,7 @@ stderr 0
 
 file 0644 3447e4a70d6f5cb05f7db732c0a1056a20cae6e2cdcc55d0b2f9dbb906461af1 requests.txt
 end
-step 147
+step 150
 line 49
 nc 127.0.0.1 18099 < climbs.req | grep -v '^Date'
 status 0
@@ -2014,7 +2058,7 @@ stderr 0
 
 file 0644 0d0c6f6b24b1cfc69136972d5c9c7225bd4c12a08e6e767b4783f08f9d7e335e requests.txt
 end
-step 148
+step 151
 line 53
 nc 127.0.0.1 18099 < bad-escape.req | grep -v '^Date'
 status 0
@@ -2037,7 +2081,7 @@ stderr 0
 
 file 0644 01f8e1fb04fa0b0516a15e3e72087a8cb0a98c39610c43fef4c004301160bb9f requests.txt
 end
-step 149
+step 152
 line 51
 nc 127.0.0.1 18099 < nonsense.req | grep -v '^Date'
 status 0
@@ -2060,7 +2104,7 @@ stderr 0
 
 file 0644 09fd496f63a6ab75477502c34786cb490874325b6cd0b055dbee779db17d92f3 requests.txt
 end
-step 150
+step 153
 line 48
 nc 127.0.0.1 18099 < blank.req | grep -v '^Date'
 status 0
@@ -2083,7 +2127,7 @@ stderr 0
 
 file 0644 74687f37730fc87afcd54e5ad50233a55d5413545e7d2c69beedfb65c3184c0c requests.txt
 end
-step 151
+step 154
 line 56
 nc 127.0.0.1 18099 < two.req | grep -v '^Date\|^Expires'
 status 0
@@ -2111,7 +2155,7 @@ stderr 0
 
 file 0644 4fcb0c201554a37bc022290f23fb555ebb61240801a9735088a359d7dd958744 requests.txt
 end
-step 152
+step 155
 line 54
 nc 127.0.0.1 18099 < two-lengths.req | grep -v '^Date'
 status 0
@@ -2134,7 +2178,7 @@ stderr 0
 
 file 0644 80e886b33ed987b9dc7415ad24c4a5171ccb4b2d2e59b61ff4529c3875694132 requests.txt
 end
-step 153
+step 156
 line 52
 nc 127.0.0.1 18099 < two-hosts.req | grep -v '^Date'
 status 0
@@ -2157,7 +2201,7 @@ stderr 0
 
 file 0644 14119993a22e9190c19f22aba047316d1d4780467873b80d52520f333dd6c2bf requests.txt
 end
-step 154
+step 157
 line 26
 cp wrong.conf servers.conf
 status 0
@@ -2167,7 +2211,7 @@ stderr 0
 
 file 0644 5dabf1f114da06955b418ad88b9db659a980ccce2467304dd4e6a84f8205cdfa servers.conf
 end
-step 155
+step 158
 line 39
 nginx -t -p . -e error.log -c site.conf
 status 1
@@ -2178,7 +2222,7 @@ nginx: [emerg] invalid parameter "nowhere" in ./servers.conf:20
 nginx: configuration file ./site.conf test failed
 
 end
-step 156
+step 159
 line 46
 nginx -s reload -p . -e error.log -c site.conf
 status 1
@@ -2188,7 +2232,7 @@ stderr 64
 nginx: [emerg] invalid parameter "nowhere" in ./servers.conf:20
 
 end
-step 157
+step 160
 line 28
 cp changed.conf servers.conf
 status 0
@@ -2198,7 +2242,7 @@ stderr 0
 
 file 0644 6a545cc580782c8d2e785263b2a9563bff6f12d6c98cfa5ad1b81e55cb71def5 servers.conf
 end
-step 158
+step 161
 line 22
 cp renewed.pem one.pem
 status 0
@@ -2208,7 +2252,7 @@ stderr 0
 
 file 0644 facea272c809f257b30dc0e8d5bfccc9e2e0111f0db40f4a035abe10038c7c56 one.pem
 end
-step 159
+step 162
 line 22
 cp renewed.key one.key
 status 0
@@ -2218,7 +2262,7 @@ stderr 0
 
 file 0644 48239e4308dcec53af036491e65d6748b4e67172ac7a25001fe318efb10d5c27 one.key
 end
-step 160
+step 163
 line 58
 nginx -s reload -p . -e error.log -c site.conf | sleep 0.5
 status 0
@@ -2227,7 +2271,7 @@ stdout 0
 stderr 0
 
 end
-step 161
+step 164
 line 75
 curl -sS --unix-socket tls.sock --cacert renewed.pem https://one.test/about
 status 0
@@ -2238,7 +2282,7 @@ stderr 0
 
 file 0644 92d2661709c5d40f0257400d644b40ec81daaffd1895c27774619584b9939e9e requests.txt
 end
-step 162
+step 165
 line 83
 curl -sS -o none.txt -w '%{http_code} %{redirect_url}\n' http://127.0.0.1:18099/old
 status 0
@@ -2250,7 +2294,7 @@ stderr 0
 file 0644 43a81fb3d47b34e7d42d6b8444f592ed9251b8e57db8f67d32419aa40b1480d0 none.txt
 file 0644 a63b0544fbc5df5d9aed10e363cc51b64d65d12e10fe51e6523e249cc7d4ef2c requests.txt
 end
-step 163
+step 166
 line 16
 cat requests.txt
 status 0
@@ -2378,7 +2422,7 @@ user one.test "GET /private/ HTTP/1.1" 401 172 "-"
 stderr 0
 
 end
-step 164
+step 167
 line 26
 mv requests.txt before.txt
 status 0
@@ -2389,7 +2433,7 @@ stderr 0
 file 0644 a63b0544fbc5df5d9aed10e363cc51b64d65d12e10fe51e6523e249cc7d4ef2c before.txt
 gone requests.txt
 end
-step 165
+step 168
 line 58
 nginx -s reopen -p . -e error.log -c site.conf | sleep 0.5
 status 0
@@ -2399,7 +2443,7 @@ stderr 0
 
 file 0644 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 requests.txt
 end
-step 166
+step 169
 line 55
 curl -sS -e http://a.test/ http://127.0.0.1:18099/about
 status 0
@@ -2410,7 +2454,7 @@ stderr 0
 
 file 0644 8396454d048bceefc95e9f34b413fe1b0e45b0f25846e202f6471047bf1ffcd5 requests.txt
 end
-step 167
+step 170
 line 16
 cat requests.txt
 status 0
@@ -2420,7 +2464,7 @@ stdout 57
 stderr 0
 
 end
-step 168
+step 171
 line 43
 cut -d ' ' -f 6 before.txt | sort | uniq -c
 status 0
@@ -2450,7 +2494,7 @@ stdout 255
 stderr 0
 
 end
-step 169
+step 172
 line 67
 grep -o 'client sent invalid .*, client' error.log | sort | uniq -c
 status 0
@@ -2461,7 +2505,7 @@ stdout 155
 stderr 0
 
 end
-step 170
+step 173
 line 60
 grep -o 'upstream SSL .*, client' error.log | sort | uniq -c
 status 0
@@ -2473,7 +2517,7 @@ stdout 337
 stderr 0
 
 end
-step 171
+step 174
 line 56
 nginx -s quit -p . -e error.log -c site.conf | sleep 0.5
 status 0
@@ -2489,7 +2533,7 @@ gone site.pid
 gone tls.sock
 gone web.sock
 end
-step 172
+step 175
 line 32
 curl -sS http://127.0.0.1:18099/
 status 7
@@ -2499,7 +2543,7 @@ stderr 92
 curl: (7) Failed to connect to 127.0.0.1 port 18099 after 0 ms: Could not connect to server
 
 end
-step 173
+step 176
 line 12
 cat site.pid
 status 1
@@ -2509,7 +2553,7 @@ stderr 41
 cat: site.pid: No such file or directory
 
 end
-step 174
+step 177
 line 44
 nginx -s quit -p . -e error.log -c site.conf
 status 1
@@ -2519,7 +2563,7 @@ stderr 73
 nginx: [error] open() "./site.pid" failed (2: No such file or directory)
 
 end
-step 175
+step 178
 line 36
 nginx -p . -e error.log -c site.conf
 status 0
@@ -2535,7 +2579,7 @@ file 0644 encoded site.pid
 file 0666 special tls.sock
 file 0666 special web.sock
 end
-step 176
+step 179
 line 53
 curl -sS --unix-socket web.sock http://one.test/about
 status 0
@@ -2546,7 +2590,7 @@ stderr 0
 
 file 0644 496ec01d7315c9ce628892591ba7245817828803cd59a4675a797fdb4c4653cf requests.txt
 end
-step 177
+step 180
 line 56
 nginx -s stop -p . -e error.log -c site.conf | sleep 0.5
 status 0
@@ -2562,7 +2606,7 @@ gone site.pid
 gone tls.sock
 gone web.sock
 end
-step 178
+step 181
 line 12
 cat web.sock
 status 1

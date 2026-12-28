@@ -6,7 +6,7 @@ pub const DIRECTIVES: &[&str] = &[
     "charset_map", "connection_pool_size", "debug_connection", "debug_points", "directio_alignment",
     "env", "fastcgi_allow_upstream", "fastcgi_bind_dynamic", "fastcgi_cache_purge",
     "fastcgi_request_dynamic", "fastcgi_socket_rcvbuf", "fastcgi_socket_sndbuf",
-    "fastcgi_store_access", "flv", "grpc_allow_upstream", "grpc_bind_dynamic",
+    "flv", "grpc_allow_upstream", "grpc_bind_dynamic",
     "grpc_request_dynamic", "grpc_socket_rcvbuf", "grpc_socket_sndbuf",
     "grpc_ssl_certificate_cache", "grpc_ssl_conf_command", "grpc_ssl_key_log", "http2_pool_size",
     "http2_streams_index_size", "http3", "http3_hq", "http3_max_concurrent_streams",
@@ -21,10 +21,10 @@ pub const DIRECTIVES: &[&str] = &[
     "override_charset", "postpone_output", "proxy_allow_upstream", "proxy_bind_dynamic",
     "proxy_cache_purge", "proxy_pass_trailers", "proxy_request_dynamic", "proxy_socket_rcvbuf",
     "proxy_socket_sndbuf", "proxy_ssl_certificate_cache", "proxy_ssl_conf_command",
-    "proxy_ssl_key_log", "proxy_store_access", "queue", "quic_active_connection_id_limit",
+    "proxy_ssl_key_log", "queue", "quic_active_connection_id_limit",
     "quic_bpf", "quic_gso", "quic_host_key", "quic_retry", "read_ahead", "request_pool_size",
     "scgi_allow_upstream", "scgi_bind_dynamic", "scgi_cache_purge", "scgi_request_dynamic",
-    "scgi_socket_rcvbuf", "scgi_socket_sndbuf", "scgi_store_access", "send_lowat", "source_charset",
+    "scgi_socket_rcvbuf", "scgi_socket_sndbuf", "send_lowat", "source_charset",
     "ssi", "ssi_last_modified", "ssi_min_file_chunk", "ssi_silent_errors", "ssi_types",
     "ssi_value_length", "ssl", "ssl_certificate_cache", "ssl_certificate_compression",
     "ssl_client_certificate", "ssl_conf_command", "ssl_crl", "ssl_ech_file", "ssl_engine",
@@ -33,7 +33,7 @@ pub const DIRECTIVES: &[&str] = &[
     "subrequest_output_buffer_size", "thread_pool", "timer_resolution", "uwsgi_allow_upstream",
     "uwsgi_bind_dynamic", "uwsgi_cache_purge", "uwsgi_request_dynamic", "uwsgi_socket_rcvbuf",
     "uwsgi_socket_sndbuf", "uwsgi_ssl_certificate_cache", "uwsgi_ssl_conf_command",
-    "uwsgi_ssl_key_log", "uwsgi_store_access", "uwsgi_string", "worker_aio_requests",
+    "uwsgi_ssl_key_log", "uwsgi_string", "worker_aio_requests",
 ];
 
 #[test]

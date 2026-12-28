@@ -6,7 +6,7 @@ use crate::{
     owned::{id, id_of, Id},
     request::{decode_path, encode, hex, host_name, Escaped, Length},
     serve::{as_path, is_unsafe, Exchange, Location, Outcome, Reply},
-    spool::{clear, new_file, unused, Held, UNDONE},
+    spool::{beside, clear, new_file, unused, Held, UNDONE},
 };
 use bu_sys::accounts::lock_whole_file;
 use std::{
@@ -76,7 +76,7 @@ impl Names {
     /// Make the file if there is none yet, for a moment beside the one at PATH.
     pub fn prepare(&self, path: &[u8]) -> io::Result<()> {
         if self.0.file.get().is_none() {
-            let (file, _) = new_file(path, None)?;
+            let (file, _) = new_file(&beside(path), None)?;
             let _ = self.0.file.set(file);
         }
         Ok(())
@@ -155,39 +155,71 @@ fn put(x: &mut Exchange) -> Result<Outcome> {
 /// there was one.
 fn store(x: &mut Exchange, file: &[u8]) -> io::Result<bool> {
     let settings = x.settings();
-    let mode = settings.dav_access;
-    let date = x.request.field("date").and_then(bu_http::date::parse);
-    let time = date.and_then(|date| u64::try_from(date).ok());
-    let time = time.map(|seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds));
-    let look = || match fs::metadata(as_path(file)) {
-        Ok(found) if found.is_dir() => Err(is_folder()),
-        found => Ok(found.is_ok()),
+    let new = New {
+        file,
+        mode: settings.dav_access,
+        time: x.request.field("date").and_then(time),
+        has_folders: settings.create_full_put_path,
+    };
+    let own = match x.upload.take_name()? {
+        Some((from, name)) => {
+            dress(from, new.mode, new.time)?;
+            Some(name)
+        }
+        None => None,
     };
     let names = x.config.memory.names.clone();
-    let own = x.upload.take_name()?;
-    if let Some((from, _)) = &own {
-        dress(from, mode, time)?;
-    }
-    let (new, name) = {
+    new.place(&names, own, |to| x.upload.write_to(to))
+}
+/// The time that a field has.
+pub fn time(field: &[u8]) -> Option<SystemTime> {
+    let seconds = u64::try_from(bu_http::date::parse(field)?).ok()?;
+    SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds))
+}
+/// A file that takes the place of another one, or of none, at once and as a whole.
+pub struct New<'a> {
+    pub file: &'a [u8],
+    pub mode: u32,
+    pub time: Option<SystemTime>,
+    /// Whether the folders around it are made as well.
+    pub has_folders: bool,
+}
+impl New<'_> {
+    /// Have the file OWN in its place, which has its mode and its time already. Without it, and where
+    /// it is on another disk, `write` fills a new one beside that place. The answer is whether there
+    /// was a file before.
+    pub fn place(
+        &self,
+        names: &Names,
+        own: Option<Held>,
+        write: impl FnOnce(&File) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        let file = self.file;
+        let look = || match fs::metadata(as_path(file)) {
+            Ok(found) if found.is_dir() => Err(is_folder()),
+            found => Ok(found.is_ok()),
+        };
+        let (new, name) = {
+            let _turn = names.turn()?;
+            let is_there = look()?;
+            if self.has_folders {
+                make_parents(file, folder_mode(self.mode))?;
+            }
+            if let Some(name) = own {
+                match name.become_file(file) {
+                    // The folder for bodies is on another disk.
+                    Err(error) if error.kind() == ErrorKind::CrossesDevices => (),
+                    result => return result.map(|()| is_there),
+                }
+            }
+            new_file(&beside(file), Some(names))?
+        };
+        write(&new)?;
+        dress(&new, self.mode, self.time)?;
         let _turn = names.turn()?;
         let is_there = look()?;
-        if settings.create_full_put_path {
-            make_parents(file, folder_mode(mode))?;
-        }
-        if let Some((_, name)) = own {
-            match name.become_file(file) {
-                // The folder for bodies is on another disk.
-                Err(error) if error.kind() == ErrorKind::CrossesDevices => (),
-                result => return result.map(|()| is_there),
-            }
-        }
-        new_file(file, Some(&names))?
-    };
-    x.upload.write_to(&new)?;
-    dress(&new, mode, time)?;
-    let _turn = names.turn()?;
-    let is_there = look()?;
-    name.become_file(file).map(|()| is_there)
+        name.become_file(file).map(|()| is_there)
+    }
 }
 
 fn delete(x: &mut Exchange) -> Result<Outcome> {
@@ -391,12 +423,17 @@ fn file(x: &mut Exchange, path: &[u8]) -> Result<Vec<u8>> {
 /// what is not done yet, which whoever made it can still be writing.
 fn public_file(x: &mut Exchange, path: &[u8]) -> Result<Vec<u8>> {
     let file = file(x, path)?;
+    public(x, &file)?;
+    Ok(file)
+}
+/// See whether a file has a name that others than this server can give.
+pub fn public(x: &Exchange, file: &[u8]) -> Result<()> {
     let mut parts = file.split(|byte| *byte == b'/');
     if parts.any(|part| part.to_ascii_lowercase().starts_with(UNDONE)) {
-        let text = format!("\"{}\" is a name that only this server gives", shown(&file));
+        let text = format!("\"{}\" is a name that only this server gives", shown(file));
         return Err(x.refused(403, &text));
     }
-    Ok(file)
+    Ok(())
 }
 /// The name of a folder without the slashes behind it. A link by that name is the link itself.
 fn bare(file: &[u8]) -> &[u8] {
@@ -453,7 +490,7 @@ fn make_parents(file: &[u8], mode: u32) -> io::Result<()> {
     }
 }
 /// Give a new file its mode and its time.
-fn dress(file: &File, mode: u32, time: Option<SystemTime>) -> io::Result<()> {
+pub fn dress(file: &File, mode: u32, time: Option<SystemTime>) -> io::Result<()> {
     if let Some(time) = time {
         file.set_modified(time)?;
     }
