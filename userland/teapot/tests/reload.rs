@@ -8,6 +8,7 @@
 //! would add a line to a request. And clients that leave while a server answers, or that ask for
 //! something else while a copy of their request is on its way. And variables that need themselves,
 //! and a cache whose body the client has in another coding. And an application that speaks FastCGI.
+//! And clients that write files, and files that change while they go out in slices.
 use bu_tls::{
     server::{self, Site, Sites},
     Client, Identity, Settings, Trust,
@@ -17,6 +18,7 @@ use std::{
     fs,
     io::{Read, Write},
     net::{TcpListener, TcpStream, UdpSocket},
+    os::unix::fs::PermissionsExt,
     path::Path,
     process::{Child, Command, Stdio},
     rc::Rc,
@@ -1156,6 +1158,8 @@ fn copies_of_requests_over_http_2() {
 #[test]
 fn what_goes_on_beside_a_request() {
     let _turn = TURN.lock();
+    let never = TcpListener::bind("127.0.0.1:0").unwrap();
+    let silent = never.local_addr().unwrap().port();
     let folder = std::env::temp_dir().join(format!("teapot-beside-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
     let ([port], other) = (ports(), behind());
@@ -1173,7 +1177,9 @@ fn what_goes_on_beside_a_request() {
             proxy_cache_background_update on; proxy_pass http://127.0.0.1:{other}; }}
         location = /asks {{ satisfy any; auth_basic own; auth_basic_user_file none;
             auth_request /dead; proxy_pass http://127.0.0.1:{other}; }}
-        location = /dead {{ proxy_pass http://127.0.0.1:1; }} }} }}"
+        location = /dead {{ proxy_pass http://127.0.0.1:1; }}
+        location = /nginx.conf {{ root .; mirror /never; mirror_request_body off; }}
+        location = /never {{ proxy_read_timeout 500ms; proxy_pass http://127.0.0.1:{silent}; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
     let server = Server::new(&folder);
@@ -1203,7 +1209,65 @@ fn what_goes_on_beside_a_request() {
     assert!(answer.contains(" 500 "), "{answer}");
     let field = "WWW-Authenticate: Basic realm=\"own\"";
     assert!(answer.contains(field), "{answer}");
+    // The time of a copy counts too while the rest of a body is awaited, for up to 5 seconds.
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let head = "POST /nginx.conf HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\n";
+    write!(stream, "{head}part").unwrap();
+    std::thread::sleep(Duration::from_millis(2000));
+    let log = fs::read_to_string(folder.join("error.log")).unwrap();
+    assert!(log.contains("upstream timed out"), "{log}");
     drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// News of a client can be there already when news of the other server makes the answer pause.
+#[test]
+fn a_pause_does_not_end_a_client_that_had_something_to_say() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-pause-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let [port] = ports();
+    let behind = TcpListener::bind("127.0.0.1:0").unwrap();
+    let to = behind.local_addr().unwrap();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers;
+        server {{ listen 127.0.0.1:{port}; limit_rate 20000;
+        location = /pid {{ return 200 $pid; }} location / {{ proxy_pass http://{to}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/pid", "").is_some());
+    let pid = ask_for(port, "/pid", "").unwrap();
+    let pid = pid.rsplit("\r\n").next().unwrap();
+    let signal = |name: &str| {
+        let sent = Command::new("kill").args([name, pid]).status();
+        assert!(sent.unwrap().success());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let limit = Some(Duration::from_secs(10));
+    client.set_read_timeout(limit).unwrap();
+    let request = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+    client.write_all(request.as_bytes()).unwrap();
+    let (mut other, _) = behind.accept().unwrap();
+    other.read_exact(&mut [0; 9]).unwrap();
+    write!(other, "HTTP/1.1 200 OK\r\nContent-Length: 30000\r\n\r\n").unwrap();
+    client.read_exact(&mut [0; 9]).unwrap();
+    // Both have news for the worker once it goes on, in this order.
+    signal("-STOP");
+    other.write_all(&[b'x'; 30000]).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    client.write_all(request.as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    signal("-CONT");
+    let (mut count, mut room) = (0, [0; 1 << 12]);
+    while count < 30000 {
+        let got = client.read(&mut room).unwrap();
+        assert!(got > 0, "an end after {count} bytes");
+        count += room[..got].iter().filter(|byte| **byte == b'x').count();
+    }
+    drop((client, other, server));
     fs::remove_dir_all(folder).unwrap();
 }
 
@@ -1712,6 +1776,367 @@ fn a_client_that_leaves_while_another_server_is_asked() {
         "/leave/page GET 204\n",
     ];
     wait_for("the log", || lines.iter().all(|line| log().contains(line)));
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A server that gives ranges of 0123456789, which is another file behind the first slice where
+/// the path says so, or whose second slice is cut short.
+fn changing() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let answer = |mut stream: TcpStream| {
+        let mut got = String::new();
+        let mut room = [0; 4096];
+        while !got.contains("\r\n\r\n") {
+            match stream.read(&mut room) {
+                Ok(count) if count > 0 => got += &String::from_utf8_lossy(&room[..count]),
+                _ => return,
+            }
+        }
+        let range = got.split("Range: bytes=").nth(1).unwrap();
+        let (start, rest) = range.split_once('-').unwrap();
+        let start: usize = start.parse().unwrap();
+        let end: usize = rest.split("\r\n").next().unwrap().parse().unwrap();
+        let end = end.min(9);
+        let is_other = |what: &str| start > 0 && got.contains(what);
+        let tag = match got.contains("/time") {
+            true => String::new(),
+            false => format!("ETag: \"{}\"\r\n", u8::from(is_other("/tag"))),
+        };
+        let _ = write!(
+            stream,
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{}\r\n{tag}\
+             Last-Modified: Wed, 02 Dec 2026 10:00:0{} GMT\r\nContent-Length: {}\r\n\
+             Connection: close\r\n\r\n",
+            10 + u8::from(is_other("/size")),
+            u8::from(is_other("/time")),
+            end + 1 - start,
+        );
+        let end = if is_other("/short") { start + 1 } else { end };
+        let _ = stream.write_all(&b"0123456789"[start..=end]);
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || answer(stream));
+        }
+    });
+    port
+}
+
+/// A client gets the slices of one file, or an answer that breaks off, but never the parts of two
+/// files, or one with a hole. And it gets the whole file where it cannot have a range of it.
+#[test]
+fn slices_are_of_one_file() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-slices-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], other) = (ports(), changing());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; slice 4;
+        client_body_temp_path bodies; proxy_temp_path answers;
+        proxy_set_header Range $slice_range;
+        server {{ listen 127.0.0.1:{port};
+        location / {{ proxy_pass http://127.0.0.1:{other}; }}
+        location /no-ranges {{ max_ranges 0; proxy_pass http://127.0.0.1:{other}; }}
+        location /framed {{ add_before_body /told; add_after_body /packed.txt; addition_types *;
+        gzip_http_version 1.0; proxy_pass http://127.0.0.1:{other}; }}
+        location /told {{ return 200 '[$http_range$http_accept_encoding$http_if_none_match]'; }}
+        location /packed.txt {{ root .; gzip_static on; gzip_http_version 1.0; }} }} }}"
+    );
+    let mut packer = bu_flate::GzipPacker::new(6);
+    fs::write(folder.join("packed.txt"), "<").unwrap();
+    let packed = packer.pack(b"<", true).unwrap();
+    fs::write(folder.join("packed.txt.gz"), packed).unwrap();
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask(port).is_some());
+    for (path, fields, body) in [
+        ("/same", "", "0123456789"),
+        ("/same", "Range: bytes=5-8\r\n", "5678"),
+        ("/no-ranges", "Range: bytes=5-8\r\n", "0123456789"),
+        // What is about the whole answer is not about the texts around it.
+        (
+            "/framed",
+            "Range: bytes=5-8\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"5\"\r\n",
+            "[]0123456789<",
+        ),
+        ("/tag", "", "0123"),
+        ("/time", "", "0123"),
+        ("/size", "", "0123"),
+        ("/short", "", "012345"),
+    ] {
+        let answer = ask_for(port, path, fields).unwrap();
+        let end = format!("\r\n\r\n{body}");
+        assert!(answer.ends_with(&end), "{path} {fields}: {answer}");
+    }
+    let log = fs::read_to_string(folder.join("error.log")).unwrap();
+    for text in [
+        "etag mismatch",
+        "last modified time mismatch",
+        "size mismatch",
+    ] {
+        assert!(log.contains(text), "{log}");
+    }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// A server that takes a while, and gives the answer for the head that it got.
+fn pausing(answer: impl Fn(&str) -> (Duration, Vec<u8>) + Send + Sync + 'static) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let answer = std::sync::Arc::new(answer);
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let answer = std::sync::Arc::clone(&answer);
+            std::thread::spawn(move || {
+                let (mut got, mut room) = (String::new(), [0; 4096]);
+                while !got.contains("\r\n\r\n") {
+                    match stream.read(&mut room) {
+                        Ok(count) if count > 0 => got += &String::from_utf8_lossy(&room[..count]),
+                        _ => return,
+                    }
+                }
+                let (pause, bytes) = answer(&got);
+                std::thread::sleep(pause);
+                let _ = stream.write_all(&bytes);
+            });
+        }
+    });
+    port
+}
+
+/// The only worker still has time for others while a client that waited for a slice in a cache reads
+/// nothing, and while the text ahead of a page comes later than the page.
+#[test]
+fn a_client_that_waits_holds_up_no_other() {
+    const SIZE: usize = 32 << 20;
+    const PART: usize = 1 << 20;
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-waits-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let other = pausing(|head| {
+        let answer = |fields: &str, body: &[u8]| {
+            let size = body.len();
+            let head = format!("HTTP/1.1 {fields}Content-Length: {size}\r\n\r\n");
+            [head.as_bytes(), body].concat()
+        };
+        let page = "200 OK\r\nContent-Type: text/html\r\n";
+        if head.starts_with("GET /text") {
+            return (Duration::from_secs(3), answer(page, b"text"));
+        }
+        if head.starts_with("GET /page") {
+            return (Duration::ZERO, answer(page, &vec![b'p'; PART]));
+        }
+        let range = head.split("Range: bytes=").nth(1).unwrap();
+        let start: usize = range.split('-').next().unwrap().parse().unwrap();
+        let end = start + PART;
+        let fields = format!(
+            "206 Partial Content\r\nETag: \"1\"\r\nContent-Range: bytes {start}-{}/{SIZE}\r\n",
+            end - 1
+        );
+        let pause = Duration::from_millis(if start == 0 { 300 } else { 0 });
+        (pause, answer(&fields, &vec![b's'; PART]))
+    });
+    let [port] = ports();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers;
+        proxy_cache_path kept keys_zone=kept:1m;
+        server {{ listen 127.0.0.1:{port};
+        location / {{ return 200 here; }}
+        location /slices {{ slice 1m; proxy_set_header Range $slice_range; proxy_cache kept;
+        proxy_cache_key $slice_range; proxy_cache_valid 206 1h; proxy_cache_lock on;
+        proxy_pass http://127.0.0.1:{other}; }}
+        location /page {{ add_before_body /text; proxy_read_timeout 1;
+        proxy_pass http://127.0.0.1:{other}; }}
+        location /text {{ proxy_pass http://127.0.0.1:{other}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask(port).is_some());
+    let body = |path: &'static str| {
+        std::thread::spawn(move || {
+            let answer = ask_for(port, path, "").unwrap();
+            answer.split_once("\r\n\r\n").unwrap().1.to_owned()
+        })
+    };
+    let first = body("/slices");
+    std::thread::sleep(Duration::from_millis(100));
+    let mut idle = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    idle.write_all(b"GET /slices HTTP/1.0\r\n\r\n").unwrap();
+    assert!(first.join().unwrap() == "s".repeat(SIZE));
+    let page = body("/page");
+    std::thread::sleep(Duration::from_millis(1500));
+    let begun = Instant::now();
+    assert_eq!(ask(port).unwrap(), "here");
+    assert!(begun.elapsed() < Duration::from_secs(1));
+    assert!(page.join().unwrap() == "text".to_owned() + &"p".repeat(PART));
+    idle.set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut rest = Vec::new();
+    idle.read_to_end(&mut rest).unwrap();
+    assert!(rest.ends_with(&vec![b's'; SIZE]));
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// What clients write and delete stays where the configuration has it, and nothing that they do
+/// loses a file that they did not name.
+#[test]
+fn files_of_clients_keep_to_their_folder() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-dav-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    for name in ["site/up/dir/in", "site/up/closed", "elsewhere"] {
+        let path = folder.join(name);
+        fs::create_dir_all(&path).unwrap();
+        // The workers of root have another user.
+        for path in path.ancestors().take_while(|path| *path != folder) {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o777)).unwrap();
+        }
+    }
+    let old = ["site/up/file", "site/up/dir/in/x", "elsewhere/kept"];
+    for name in old {
+        fs::write(folder.join(name), name).unwrap();
+    }
+    std::os::unix::fs::symlink("../../../elsewhere", folder.join("site/up/dir/link")).unwrap();
+    let ([port], silent) = (ports(), TcpListener::bind("127.0.0.1:0").unwrap());
+    let to = silent.local_addr().unwrap();
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        client_body_temp_path bodies; proxy_temp_path answers; client_body_buffer_size 1k;
+        server {{ listen 127.0.0.1:{port}; root site; client_max_body_size 1m;
+        location /up/ {{ dav_methods PUT DELETE COPY MOVE; error_page 413 = @more; }}
+        location @more {{ dav_methods PUT; }}
+        location /up/closed/ {{ deny all; }}
+        location /bodies/ {{ root .; dav_methods PUT DELETE MKCOL MOVE; }}
+        location ~ x[.]run$ {{ proxy_pass http://{to}; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask(port).is_some());
+    let begin = |line: &str, fields: &str| {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let limit = Some(Duration::from_secs(10));
+        stream.set_read_timeout(limit).unwrap();
+        write!(stream, "{line} HTTP/1.1\r\nHost: x\r\n{fields}\r\n").unwrap();
+        stream
+    };
+    let status = |line: &str, fields: &str| {
+        let mut head = [0; 12];
+        begin(line, fields).read_exact(&mut head).unwrap();
+        String::from_utf8_lossy(&head[9..]).into_owned()
+    };
+    // An upload that breaks off, and one that is refused with a page that has the file.
+    let mut stream = begin("PUT /up/file", "Content-Length: 9999\r\n");
+    stream.write_all(&[b'x'; 5000]).unwrap();
+    wait_for("a file for the body", || {
+        fs::read_dir(folder.join("bodies")).unwrap().count() == 1
+    });
+    // Where clients can change that folder, they can delete the file. None can take it before all of
+    // it is there, or put something in its place, which would go with the upload.
+    let body = fs::read_dir(folder.join("bodies")).unwrap().next();
+    let body = body.unwrap().unwrap().file_name().into_string().unwrap();
+    let take = format!("MOVE /bodies/{body}");
+    assert_eq!(status(&take, "Destination: /bodies/public\r\n"), "403");
+    assert_eq!(status(&format!("DELETE /bodies/{body}"), ""), "204");
+    assert_eq!(status(&format!("MKCOL /bodies/{body}/"), ""), "403");
+    fs::create_dir(folder.join("bodies").join(&body)).unwrap();
+    drop(stream);
+    let mut stream = begin("PUT /up/file", "Content-Length: 9999\r\n");
+    stream.write_all(&[b'x'; 5000]).unwrap();
+    wait_for("a file for the next body", || {
+        fs::read_dir(folder.join("bodies")).unwrap().count() == 2
+    });
+    drop(stream);
+    wait_for("the end of it", || {
+        fs::read_dir(folder.join("bodies")).unwrap().count() == 1
+    });
+    fs::remove_dir(folder.join("bodies").join(body)).unwrap();
+    assert_eq!(status("PUT /up/file", "Content-Length: 9999999\r\n"), "500");
+    for (from, to, code) in [
+        ("file", "/up/file", "403"),
+        ("file", "/up/closed/file", "403"),
+        ("file", "/up/.//closed/file", "403"),
+        ("file", "/up/x%2Erun", "403"),
+        ("file", "/up/%2e%2e/file", "400"),
+        ("file", "/up/..%2ffile", "400"),
+        ("file", "http://y/up/new", "400"),
+        ("dir/", "/up/dir/in/", "403"),
+        ("dir/in/", "/up/dir/", "403"),
+        ("dir/link/", "/up/dir/", "403"),
+    ] {
+        for method in ["COPY", "MOVE"] {
+            let code = match (method, from, to) {
+                ("MOVE", "file", "/up/file") => "204",
+                _ => code,
+            };
+            let got = status(
+                &format!("{method} /up/{from}"),
+                &format!("Destination: {to}\r\n"),
+            );
+            assert_eq!(got, code, "{method} {from} {to}");
+        }
+    }
+    for name in old {
+        assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), name);
+    }
+    let undone = folder.join("site/up/dir/.teapot-2");
+    fs::create_dir(&undone).unwrap();
+    fs::set_permissions(&undone, fs::Permissions::from_mode(0o777)).unwrap();
+    for name in ["site/up/dir/.teapot-1", "site/up/dir/.teapot-2/x"] {
+        fs::write(folder.join(name), "").unwrap();
+    }
+    // No client gives a name that the server has for what is not done, or takes what has one, and a
+    // copy goes without one that was left behind.
+    for (line, fields) in [
+        ("PUT /up/.teapot-1-0000000000", "Content-Length: 0\r\n"),
+        ("PUT /up/.Teapot-1/x", "Content-Length: 0\r\n"),
+        ("COPY /up/file", "Destination: /up/%2eteapot-1\r\n"),
+        ("MOVE /up/file", "Destination: /up/.teapot-1\r\n"),
+        ("COPY /up/dir/.teapot-1", "Destination: /up/public\r\n"),
+        ("MOVE /up/dir/.teapot-1", "Destination: /up/public\r\n"),
+        ("MOVE /up/dir/.teapot-2/x", "Destination: /up/public\r\n"),
+        ("MOVE /up/dir/.teapot-2/", "Destination: /up/public/\r\n"),
+    ] {
+        assert_eq!(status(line, fields), "403", "{line}");
+    }
+    // A copy has what a link leads to. Without the folder, that is still there.
+    assert_eq!(status("COPY /up/dir/", "Destination: /up/new/\r\n"), "201");
+    assert_eq!(status("DELETE /up/dir/", ""), "204");
+    assert!(!folder.join("site/up/new/.teapot-1").exists());
+    for name in ["site/up/new/link/kept", "elsewhere/kept"] {
+        assert_eq!(
+            fs::read_to_string(folder.join(name)).unwrap(),
+            "elsewhere/kept"
+        );
+    }
+    // Nothing of a folder goes where not all of it can, and a copy can have none of what is in it.
+    let shut = folder.join("site/up/new/shut");
+    fs::create_dir(&shut).unwrap();
+    fs::write(shut.join("x"), "shut").unwrap();
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o555)).unwrap();
+    let fields = "Depth: 0\r\nDestination: /up/new/\r\n";
+    let bare = "Depth: 0\r\nDestination: /up/bare/\r\n";
+    assert_eq!(status("COPY /up/new/", bare), "201");
+    assert_eq!(status("COPY /up/bare/", fields), "403");
+    for (name, text) in [("link/kept", "elsewhere/kept"), ("shut/x", "shut")] {
+        let path = folder.join("site/up/new").join(name);
+        assert_eq!(fs::read_to_string(path).unwrap(), text);
+    }
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o777)).unwrap();
+    assert_eq!(status("COPY /up/bare/", fields), "201");
+    for name in ["new", "bare"] {
+        let path = folder.join("site/up").join(name);
+        assert_eq!(fs::read_dir(path).unwrap().count(), 0, "{name}");
+    }
+    assert_eq!(status("DELETE /up/bare/", ""), "204");
+    let left = fs::read_dir(folder.join("site/up")).unwrap();
+    let mut left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+    left.sort();
+    assert_eq!(left, ["closed", "file", "new"]);
     drop(server);
     fs::remove_dir_all(folder).unwrap();
 }

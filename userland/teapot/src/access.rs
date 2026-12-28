@@ -1,6 +1,9 @@
 //! Who may have an answer: the rules of allow and deny, and the passwords of auth_basic.
 use crate::conf::{Rule, Whom};
-use std::net::IpAddr;
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    net::IpAddr,
+};
 
 /// An address with nothing behind its first bits.
 pub fn network(address: IpAddr, bits: u8) -> IpAddr {
@@ -71,16 +74,30 @@ pub fn credentials(field: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     Some((text[..colon].into(), text[colon + 1..].into()))
 }
 
-/// The password field of a user in a file of `name:password` or `name:password:comment`.
-pub fn stored<'a>(file: &'a [u8], user: &[u8]) -> Option<&'a [u8]> {
-    file.split(|byte| *byte == b'\n').find_map(|line| {
+/// The password field of a user in a file of `name:password` or `name:password:comment`, and
+/// whether it is one of theirs. A name that is not there gets the field of somebody who is,
+/// always the same one, so that a refusal takes as long as for a user with a wrong password.
+/// Which one, nobody can work out who does not know the file.
+pub fn stored<'a>(file: &'a [u8], user: &[u8]) -> Option<(&'a [u8], bool)> {
+    let lines = file.split(|byte| *byte == b'\n').filter_map(|line| {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if line.starts_with(b"#") {
-            return None;
+        let mut parts = line.split(|byte| *byte == b':');
+        let (name, field) = (parts.next()?, parts.next()?);
+        (!line.starts_with(b"#") && !name.is_empty()).then_some((name, field))
+    });
+    let mut hash = DefaultHasher::new();
+    (file, user).hash(&mut hash);
+    let mut found = None;
+    let mut others = Vec::new();
+    for (name, field) in lines {
+        others.push(field);
+        if name == user {
+            found = found.or(Some(field));
         }
-        let rest = line.strip_prefix(user)?.strip_prefix(b":")?;
-        rest.split(|byte| *byte == b':').next()
-    })
+    }
+    let other = hash.finish().checked_rem(others.len() as u64);
+    let other = other.map(|number| (others[number as usize], false));
+    found.map(|field| (field, true)).or(other)
 }
 
 /// Whether a password is the one that is stored, by the forms that the documentation names.
@@ -155,12 +172,16 @@ mod tests {
     #[test]
     fn users_of_a_file() {
         let file = b"#a:x\nab:{PLAIN}no\na:{PLAIN}p w:c\r\nb:{SHA}qZk+NkcGgWq6PiVxeFDCbJzQ2J0=\n";
-        assert_eq!(stored(file, b"a"), Some(&b"{PLAIN}p w"[..]));
-        assert_eq!(stored(file, b"#a"), None);
-        assert_eq!(stored(file, b""), None);
+        assert_eq!(stored(file, b"a"), Some((&b"{PLAIN}p w"[..], true)));
+        // Nobody of these names is there, and the work is that for somebody who is.
+        for name in [&b"#a"[..], b"", b"c"] {
+            assert!(stored(file, name)
+                .is_some_and(|(field, is_own)| { field.starts_with(b"{") && !is_own }));
+        }
+        assert_eq!(stored(b"#a:x\n", b"a"), None);
         assert!(is_right(b"{PLAIN}p w", b"p w") && !is_right(b"{PLAIN}", b"x"));
         // The digest of "abc" in RFC 3174.
-        assert!(is_right(stored(file, b"b").unwrap(), b"abc"));
+        assert!(is_right(stored(file, b"b").unwrap().0, b"abc"));
         assert!(!is_right(b"{SSHA}qZk+NkcGgWq6PiVxeFDCbJzQ2J0=", b"abc"));
         assert_eq!(
             credentials(b"bAsic YTpiOmM="),

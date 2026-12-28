@@ -1,8 +1,13 @@
 //! Sizes and times, as "Configuration file measurement units" of the documentation has them.
 use std::time::Duration;
 
-/// Bytes, or with k, m, or g at the end, 1024 of them, and so on.
+/// Bytes, or with k or m at the end, 1024 of them, and so on.
 pub fn size(word: &[u8]) -> Option<u64> {
+    let has_g = matches!(word.last(), Some(b'g' | b'G'));
+    offset(word).filter(|_| !has_g)
+}
+/// The same for the few directives that take g as well. They are about whole files and disks.
+pub fn offset(word: &[u8]) -> Option<u64> {
     let (digits, factor) = match word.split_last()? {
         (b'k' | b'K', digits) => (digits, 1 << 10),
         (b'm' | b'M', digits) => (digits, 1 << 20),
@@ -82,9 +87,13 @@ fn units() {
     for wrong in ["", "5x", "-1", "1s1m", "1s1s", "5 5", "99999999999y"] {
         assert_eq!(ms(wrong), None, "{wrong}");
     }
-    assert_eq!(size(b"5g"), Some(5 << 30));
-    assert_eq!(size(b"8K"), Some(8192));
+    assert_eq!(
+        (offset(b"5g"), offset(b"1G")),
+        (Some(5 << 30), Some(1 << 30))
+    );
+    assert_eq!((size(b"8K"), offset(b"8K")), (Some(8192), Some(8192)));
+    assert_eq!((size(b"5g"), size(b"1G")), (None, None));
     for wrong in [&b""[..], b"k", b"-1", b"5x", b"99999999999g"] {
-        assert_eq!(size(wrong), None);
+        assert_eq!(offset(wrong), None);
     }
 }

@@ -1,9 +1,14 @@
 //! A body that waits: in memory, and beyond that in a file without a name.
-use crate::serve::as_path;
+use crate::{
+    dav::Names,
+    owned::{id, id_of, Id},
+    serve::as_path,
+};
 use std::{
-    fs::{self, File, OpenOptions},
-    io,
-    os::unix::fs::{FileExt, OpenOptionsExt},
+    fs::{self, File, OpenOptions, Permissions},
+    io::{self, Write},
+    os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt},
+    path::Path,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -11,6 +16,9 @@ use std::{
 #[derive(Default)]
 pub struct Spool {
     memory: Vec<u8>,
+    /// The name of the file, if it keeps that. It goes before the file does, whose number is that of
+    /// no other file until then.
+    name: Option<Held>,
     file: Option<File>,
     /// How much is in the file, and how much of all was read.
     filed: u64,
@@ -19,6 +27,68 @@ pub struct Spool {
     base: u64,
     /// Whether the file is that of a cache, which has all of the body anyway.
     is_theirs: bool,
+    /// The names that clients can change, if a file of its own keeps its name.
+    names: Option<Names>,
+}
+
+/// The name of a file or a folder that this process made. It goes away with this, unless something
+/// takes it. A client can move the folder around it, so what has the name then can be something else,
+/// which stays.
+pub struct Held {
+    path: Vec<u8>,
+    id: Id,
+    /// Whose turn it takes to go, unless it goes at once.
+    names: Option<Names>,
+}
+impl Held {
+    /// Take over what was made by a name.
+    pub fn new(path: Vec<u8>, id: Id, names: Option<&Names>) -> Self {
+        let names = names.cloned();
+        Self { path, id, names }
+    }
+    /// The same for an open file, which another one can have replaced by that name since.
+    fn of(path: Vec<u8>, file: &File, names: Option<&Names>) -> io::Result<Self> {
+        Ok(Self::new(path, id_of(&file.metadata()?), names))
+    }
+    pub fn path(&self) -> &Path {
+        as_path(&self.path)
+    }
+    /// Leave it where it is.
+    pub fn leave(mut self) {
+        self.path.clear();
+    }
+    /// Put the file in the place of another one, or of none.
+    pub fn become_file(self, path: &[u8]) -> io::Result<()> {
+        if id(self.path())? != self.id {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        fs::rename(self.path(), as_path(path))?;
+        self.leave();
+        Ok(())
+    }
+}
+impl Drop for Held {
+    fn drop(&mut self) {
+        if self.path.is_empty() {
+            return;
+        }
+        let turn = self.names.as_ref().map(Names::turn).transpose();
+        if turn.is_ok() && id(self.path()).is_ok_and(|id| id == self.id) {
+            let _ = clear(self.path());
+        }
+    }
+}
+/// Remove something that has only a name of this server, with all that is in it.
+pub fn clear(path: &Path) -> io::Result<()> {
+    if !fs::symlink_metadata(path)?.is_dir() {
+        return fs::remove_file(path);
+    }
+    // A copy has the rights of its source.
+    let _ = fs::set_permissions(path, Permissions::from_mode(0o700));
+    for entry in fs::read_dir(path)? {
+        clear(&entry?.path())?;
+    }
+    fs::remove_dir(path)
 }
 
 /// Gives each file a name of its own for the moment that it has one.
@@ -56,8 +126,9 @@ impl Spool {
             (self.file, self.base, self.is_theirs) = (None, 0, false);
         }
         if self.file.is_none() {
-            let (file, path) = create(folder)?;
-            (self.file, name) = (Some(file), Some(path));
+            let (file, held) = new_file(&[folder, b"/"].concat(), self.names.as_ref())?;
+            (self.file, name) = (Some(file), Some(held.path.clone()));
+            self.name = Some(held).filter(|_| self.names.is_some());
         }
         if let Some(file) = &self.file {
             let room = usize::try_from(most.saturating_sub(self.filed)).unwrap_or(usize::MAX);
@@ -140,32 +211,64 @@ impl Spool {
             at: 0,
             base: self.base,
             is_theirs: self.is_theirs,
+            ..Self::default()
         })
     }
     /// Read it from its beginning again.
     pub fn rewind(&mut self) {
         self.at = 0;
     }
+    /// Have the file of what does not fit in memory keep its name, for `take_name`.
+    pub fn keep_name(&mut self, names: Names) {
+        self.names = Some(names);
+    }
+    /// The file and its name, if it has one. All of the body is in it then.
+    pub fn take_name(&mut self) -> io::Result<Option<(&File, Held)>> {
+        if self.name.is_some() {
+            self.spill(b"", u64::MAX)?;
+        }
+        Ok(self.file.as_ref().zip(self.name.take()))
+    }
+    /// Write all of it to a file.
+    pub fn write_to(&mut self, mut to: &File) -> io::Result<()> {
+        self.rewind();
+        let mut part = Vec::new();
+        while self.read(&mut part, 1 << 16)? > 0 {
+            to.write_all(&part)?;
+            part.clear();
+        }
+        Ok(())
+    }
 }
 
-/// A new file that nobody else can open, and the name that it had.
-fn create(folder: &[u8]) -> io::Result<(File, Vec<u8>)> {
+/// How the name of something begins that is not done yet. No client can give one like it.
+pub const UNDONE: &[u8] = b".teapot-";
+/// The beginning of such a name in the folder of a file.
+pub fn beside(file: &[u8]) -> Vec<u8> {
+    let slash = file.iter().rposition(|byte| *byte == b'/');
+    [&file[..slash.map_or(0, |slash| slash + 1)], UNDONE].concat()
+}
+/// Such a name beside a file, whose place it can take in one step. Nothing has it.
+pub fn unused(file: &[u8]) -> Vec<u8> {
+    let start = beside(file);
     loop {
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-        let name = format!("/{}-{number:010}", std::process::id());
-        let path = [folder, name.as_bytes()].concat();
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create_new(true).mode(0o600);
-        match options.open(as_path(&path)) {
-            Ok(file) => {
-                fs::remove_file(as_path(&path))?;
-                return Ok((file, path));
-            }
-            // One that a process of the same number left behind.
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
-            Err(error) => return Err(error),
+        let end = format!("{}-{number:010}", std::process::id());
+        let path = [&start[..], end.as_bytes()].concat();
+        // A process of the same number can have left one behind.
+        if fs::symlink_metadata(as_path(&path)).is_err() {
+            return path;
         }
     }
+}
+/// A new file by such a name. Without that name, nobody else can open it.
+pub fn new_file(beside: &[u8], names: Option<&Names>) -> io::Result<(File, Held)> {
+    let path = unused(beside);
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create_new(true).mode(0o600);
+    let file = options.open(as_path(&path))?;
+    let held = Held::of(path, &file, names)?;
+    Ok((file, held))
 }
 
 #[test]
@@ -197,7 +300,7 @@ fn a_body_in_two_places() {
 fn a_body_in_the_file_of_a_cache() {
     let folder = std::env::temp_dir();
     let folder = std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str());
-    let (theirs, _) = create(folder).unwrap();
+    let (theirs, _) = new_file(&[folder, b"/"].concat(), None).unwrap();
     theirs.write_all_at(b"headabcd", 0).unwrap();
     let (mut spool, mut out) = (Spool::default(), Vec::new());
     spool.put(b"abcd");
@@ -210,4 +313,56 @@ fn a_body_in_the_file_of_a_cache() {
     while spool.read(&mut out, 9).unwrap() > 0 {}
     assert_eq!(out, b"abcdefg");
     assert_eq!(theirs.metadata().unwrap().len(), 8);
+}
+/// A client can delete the file of an upload that is not over, or move the folder around it, and then
+/// something else can have its name. That stays when the upload ends, and does not become its file.
+#[test]
+fn what_another_has_by_the_name_stays() {
+    use std::os::unix::ffi::OsStrExt;
+    let folder = std::env::temp_dir().join(format!("teapot-held-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let bytes = folder.as_os_str().as_bytes();
+    let names = Names::default();
+    names.prepare(&[bytes, b"/pid"].concat()).unwrap();
+    let begin = || {
+        let mut spool = Spool::default();
+        spool.keep_name(names.clone());
+        spool.put(b"a part");
+        let name = spool.spill(bytes, u64::MAX).unwrap().unwrap();
+        assert!(name.starts_with(&[bytes, b"/.teapot-"].concat()));
+        (spool, as_path(&name).to_path_buf())
+    };
+    let (spool, name) = begin();
+    drop(spool);
+    assert!(!name.exists());
+    for is_folder in [true, false] {
+        for ends in [true, false] {
+            let (mut spool, name) = begin();
+            fs::remove_file(&name).unwrap();
+            let file = if is_folder {
+                name.join("x")
+            } else {
+                name.clone()
+            };
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, "theirs").unwrap();
+            if ends {
+                let (_, held) = spool.take_name().unwrap().unwrap();
+                assert!(held.become_file(&[bytes, b"/new"].concat()).is_err());
+            }
+            drop(spool);
+            assert_eq!(fs::read_to_string(&file).unwrap(), "theirs");
+            clear(&name).unwrap();
+        }
+    }
+    // It can have the name before the server has even looked at its own file.
+    let (path, moved) = (folder.join("x"), folder.join("moved"));
+    let file = File::create_new(&path).unwrap();
+    fs::rename(&path, moved).unwrap();
+    fs::write(&path, "theirs").unwrap();
+    let held = Held::of([bytes, b"/x"].concat(), &file, Some(&names)).unwrap();
+    assert!(held.become_file(&[bytes, b"/new"].concat()).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "theirs");
+    clear(&folder).unwrap();
 }

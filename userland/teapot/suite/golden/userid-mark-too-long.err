@@ -1,0 +1,2 @@
+{prog}: [emerg] "userid_mark" directive value must be "off" or a single letter, digit or "=" in ./userid-mark-too-long:7
+{prog}: configuration file ./userid-mark-too-long test failed
