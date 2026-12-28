@@ -468,7 +468,7 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
         match &o.fields {
             _ if o.terse => writeln!(out, "{}", holder.pid)?,
             Some(letters) => output::fields(out, o, letters, holder, items)?,
-            None => items.iter().for_each(|item| rows.add(holder, item)),
+            None => rows.add(holder, items),
         }
     }
     rows.print(out)?;
