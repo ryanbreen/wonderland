@@ -149,6 +149,7 @@ dependencies = [
 name = "awk"
 version = "0.1.5"
 dependencies = [
+ "bu-sys",
  "gawk",
 ]
 
@@ -1592,6 +1593,7 @@ name = "bu-num"
 version = "0.1.0"
 dependencies = [
  "bu-fmt",
+ "bu-sys",
 ]
 
 [[package]]
