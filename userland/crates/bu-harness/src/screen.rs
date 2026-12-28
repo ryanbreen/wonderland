@@ -73,15 +73,29 @@ pub fn wait_matches(vt: &TermEmu, step: &Step) -> bool {
 }
 
 pub fn screen(vt: &TermEmu, colors: bool) -> String {
+    draw(vt, colors, false)
+}
+/// The screen of a step that asks for one.
+pub fn step(vt: &TermEmu, step: &Step) -> String {
+    match step {
+        Step::Screen { colors, ink } => draw(vt, *colors || *ink, *ink),
+        _ => String::new(),
+    }
+}
+fn draw(vt: &TermEmu, colors: bool, ink: bool) -> String {
     use std::fmt::Write;
     let (cols, rows) = vt.size();
     let (x, y) = vt.cursor();
-    let mut result = format!(
-        "screen {rows}x{cols} cursor {} {} visible {}\n",
-        y + 1,
-        x + 1,
-        vt.cursor_visible()
-    );
+    let mut result = if ink && !vt.cursor_visible() {
+        format!("screen {rows}x{cols} cursor hidden\n")
+    } else {
+        format!(
+            "screen {rows}x{cols} cursor {} {} visible {}\n",
+            y + 1,
+            x + 1,
+            vt.cursor_visible()
+        )
+    };
     for row in 0..rows {
         let mut line = String::new();
         for col in 0..cols {
@@ -101,6 +115,15 @@ pub fn screen(vt: &TermEmu, colors: bool) -> String {
             for col in 0..cols {
                 let c = vt.cell(col, row);
                 let style = (c.fg, c.bg, c.bold, c.underline, c.inverse);
+                if ink && c.ch == ' ' && !c.underline {
+                    let behind = |(fg, bg, _, _, inverse)| if inverse { fg } else { bg };
+                    let color = behind(style);
+                    if prev.is_none_or(|p| behind(p) != color) {
+                        let _ = writeln!(result, "style {} {} blank {color:?}", row + 1, col + 1);
+                        prev = Some((color, color, false, false, false));
+                    }
+                    continue;
+                }
                 if prev != Some(style) {
                     let _ = writeln!(result, "style {} {} {style:?}", row + 1, col + 1);
                     prev = Some(style);

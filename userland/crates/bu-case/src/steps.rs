@@ -24,6 +24,9 @@ pub enum Step {
     Stopped,
     Screen {
         colors: bool,
+        /// Only what there is to see: colors, but not that of a blank's letter, and no place
+        /// for a hidden cursor.
+        ink: bool,
     },
     Exit {
         terminal_only: bool,
@@ -108,6 +111,7 @@ impl Script {
             } else if f.boolean("screen")? {
                 Step::Screen {
                     colors: f.boolean("colors")?,
+                    ink: f.boolean("ink")?,
                 }
             } else if f.boolean("exit")? {
                 Step::Exit {

@@ -6,7 +6,7 @@ use bu_sys::{
     },
     set_terminal_attributes,
     signal::*,
-    terminal::{window_size, Termios, TCSANOW},
+    terminal::{lflag, window_size, Termios, TCSANOW},
     terminal_attributes,
 };
 use std::{
@@ -42,6 +42,8 @@ pub enum InputMode {
     Reader,
     /// Single keys, with signal generation and literal CR and LF.
     Cbreak,
+    /// The same, with the keys from stdin even where that is a pipe or a file.
+    Stream,
     /// Single keys, with signal generation and normal line endings.
     Prompt,
 }
@@ -75,7 +77,8 @@ impl Terminal {
     /// Acquire keys and signal handling for a caller that draws no screen.
     pub fn open_input(mode: InputMode) -> io::Result<Self> {
         let stdin = io::stdin();
-        let input = if matches!(mode, InputMode::Line { .. }) || isatty(stdin.as_fd()) {
+        let own = matches!(mode, InputMode::Line { .. } | InputMode::Stream);
+        let input = if own || isatty(stdin.as_fd()) {
             None
         } else {
             Some(File::options().read(true).write(true).open("/dev/tty")?)
@@ -110,8 +113,12 @@ impl Terminal {
             tty.install(SIGQUIT, Sigaction::ignore())?;
             return Ok(tty);
         }
-        tty.saved = terminal_attributes(tty.fd())?;
-        guard::restore_at_exit()?;
+        // A stream of keys has no settings to change or to give back.
+        let settings = !matches!(mode, InputMode::Stream) || isatty(tty.fd());
+        if settings {
+            tty.saved = terminal_attributes(tty.fd())?;
+            guard::restore_at_exit()?;
+        }
         // Leave reserved signals, ignored notifications, and
         // continuation alone. No handler can catch SIGSTOP or SIGKILL.
         for sig in 1..=64 {
@@ -128,8 +135,10 @@ impl Terminal {
             };
             tty.install(sig, handler)?;
         }
-        guard::publish(tty.fd(), tty.saved);
-        tty.raw()?;
+        if settings {
+            guard::publish(tty.fd(), tty.saved);
+            tty.raw()?;
+        }
         Ok(tty)
     }
     fn install(&mut self, sig: i32, action: Sigaction) -> io::Result<()> {
@@ -143,15 +152,25 @@ impl Terminal {
             .as_ref()
             .map_or_else(|| self.stdin.as_fd(), AsFd::as_fd)
     }
+    fn has_settings(&self) -> bool {
+        match self.mode {
+            InputMode::Line { .. } => false,
+            InputMode::Stream => isatty(self.fd()),
+            _ => true,
+        }
+    }
     /// Give a foreground command the original settings, keeping the signal guards.
     pub fn restore(&self) -> io::Result<()> {
-        if matches!(self.mode, InputMode::Line { .. }) {
+        if !self.has_settings() {
             return Ok(());
         }
         set_terminal_attributes(self.fd(), TCSANOW, &self.saved)
     }
     /// Reapply the selected input settings after restoring the tty.
     pub fn raw(&self) -> io::Result<()> {
+        if !self.has_settings() {
+            return Ok(());
+        }
         let mut attrs = self.saved;
         // termios(3), TCGETS bits as in stty/src/modes.rs. The two
         // noncanonical profiles follow the watch and top key captures.
@@ -174,14 +193,18 @@ impl Terminal {
                 attrs.c_oflag = (self.saved.c_oflag | OPOST) & !ONLCR;
                 attrs.c_cc[VLNEXT] = u8::MAX;
             }
-            InputMode::Cbreak | InputMode::Prompt => {
+            InputMode::Cbreak | InputMode::Stream | InputMode::Prompt => {
                 attrs.c_lflag &= !(ICANON | ECHO | ECHONL);
                 attrs.c_lflag |= ISIG;
                 attrs.c_cc[VMIN] = 1;
                 attrs.c_cc[VTIME] = 0;
-                if matches!(self.mode, InputMode::Cbreak) {
+                if !matches!(self.mode, InputMode::Prompt) {
                     attrs.c_iflag &= !ICRNL;
                     attrs.c_oflag &= !ONLCR;
+                    if matches!(self.mode, InputMode::Stream) {
+                        // Keys that were typed before an interrupt still count.
+                        attrs.c_lflag |= lflag::NOFLSH;
+                    }
                 } else {
                     attrs.c_iflag |= screen::BRKINT;
                     attrs.c_lflag &= !(ECHOE | ECHOCTL);

@@ -980,6 +980,7 @@ Commands of our own, with no counterpart package.
 
 - [`battery`](battery.md): Run an integration battery and compare it with its goldens
 - [`fixtured`](fixtured.md): Serve canned network replies for tests
+- [`htop`](htop.md): Watch and manage processes on one screen
 
 ## Files that the commands read
 

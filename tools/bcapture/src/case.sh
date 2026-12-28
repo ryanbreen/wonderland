@@ -31,6 +31,7 @@ mount -n -a -T /mnt/fstab
 mount -n -a -T fstab
 # This directory stays the current one without a name, until env leaves it.
 umount -l /mnt
+[ ! -s late ] || mount -n -a -T late
 : > ready
 # The commands above took process IDs. Count on from where a new container usually does: runc takes a few.
 echo 6 >&3
