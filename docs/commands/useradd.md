@@ -9,7 +9,7 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 **[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: only other trees (`-R`) · Breenix: yes
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** New accounts and groups on Linux where `/etc/nsswitch.conf` names a directory, such as `ldap` or `sss`. A static build cannot tell for sure that the directory lacks a name or an ID, so it warns and can take one that is used there. [Limits](#limits) has more.
 
 ## Examples
 
@@ -139,5 +139,7 @@ While a group still has LOGIN in its list, or gshadow has it as a member or an a
 ## Where it works
 
 On macOS the accounts are not in `/etc/passwd`, so useradd refuses there with status 1, unless `-R` or `-P` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+
+On Linux, an ID or a name is taken too if another source of `/etc/nsswitch.conf` has it, such as a directory. If one cannot be asked, useradd says so in one warning and goes on, so the name or the ID can be another account's too. [id(1)](id.md) says which sources a static program can ask. Where ldap, sss, or nis is set up, it warns about every new name or ID, because nothing tells it for sure that the directory lacks the account. With `-R` or `-P` only the files of that tree count.
 
 [Manual page](../../userland/man/pages/man8/useradd.8) · [All commands](README.md)

@@ -132,6 +132,11 @@ original the test is false, so that ! makes it true. It also takes every file
 for one without an owner if the accounts cannot be read, so that \-nouser
 \-delete removes them all.
 .PP
+On Linux, an owner can also have its name from another source of /etc/nsswitch.conf, such as a
+directory. If such a source cannot be asked and no other has the number, \-nouser and \-nogroup are
+that kind of error too, so that nothing is removed because of it. id(1) says which sources a static
+program can ask.
+.PP
 The original looks at a starting point before the batch of \-execdir for the one
 before it runs. So a test can speak of a file as it was before the command changed it, and
 \-empty \-delete can remove what the command wrote there.

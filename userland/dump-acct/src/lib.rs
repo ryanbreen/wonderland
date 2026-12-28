@@ -259,11 +259,9 @@ fn dump(input: File, s: &Settings, left: &mut Option<u64>, terminals: &mut Termi
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let status = run(&args, &mut bu_sys::stdout(), &mut bu_sys::messages().lock());
-    if bu_sys::stdout().flush().is_err() {
-        return ExitCode::FAILURE;
-    }
-    status.into()
+    let mut out = bu_diag::Output::new(bu_sys::stdout());
+    let status = run(&args, &mut out, &mut bu_sys::messages().lock());
+    out.finish(NAME, status, 1)
 }
 
 #[cfg(test)]

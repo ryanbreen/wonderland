@@ -65,8 +65,7 @@ fn checked(root: &Path, a: &Args, key: &str, value: &[u8]) -> Result<Vec<u8>> {
     Ok(match key {
         "GROUP" => {
             let db = Db::load(root)?;
-            let i = edit::group_index(&db, value)?;
-            db.groups[i][2].clone()
+            edit::group_id(&db, value)?.to_string().into_bytes()
         }
         "HOME" => absolute("base directory", value)?.to_vec(),
         "INACTIVE" => {

@@ -91,20 +91,10 @@ fn ask(o: &mut Options, talk: &mut Talk, name: &[u8]) -> Result<Answer> {
     }
 }
 
-/// Does a link's target stay in the extraction directory? It can start with
-/// parents, as many as `name` has, and have none behind them. No other link
-/// is on the way to its directory, so counting is enough.
-fn stays(name: &[u8], target: &[u8]) -> bool {
-    let depth = name.iter().filter(|&&b| b == b'/').count();
-    let mut parts = target.split(|&b| b == b'/').filter(|p| *p != b"." && !p.is_empty());
-    let parents = parts.by_ref().take_while(|p| *p == b"..").count();
-    !target.is_empty() && !target.starts_with(b"/") && parents <= depth && parts.all(|p| p != b"..")
-}
-
 impl Extraction {
-    pub fn new(o: &Options) -> std::result::Result<Self, Note> {
+    pub fn new(o: &mut Options) -> std::result::Result<Self, Note> {
         Ok(Self {
-            dest: Destination::new(o.dir.as_deref().unwrap_or_default())?,
+            dest: Destination::new(o.dir.as_deref().unwrap_or_default(), std::mem::take(&mut o.made), !o.freshen)?,
             links: Vec::new(),
             room: TARGETS_LIMIT,
             waiting: BTreeSet::new(),
@@ -424,13 +414,6 @@ impl Extraction {
                 return said;
             }
         }
-        if !stays(&name, &target) {
-            let [told, target] = [&told, &target].map(|n| talk.shown(n));
-            let start = b"error:  no symbolic link ";
-            let end = b"\n        The target is outside the extraction directory\n";
-            let text = [start, &told[..], b" -> ", &target, end].concat();
-            return said.and(talk.note(&Note(text, 2)));
-        }
         self.waiting.insert(name.clone());
         self.links.push(Link {
             name,
@@ -444,7 +427,7 @@ impl Extraction {
     /// Make the links, and then complete the directories. Both are done to the end, also when
     /// nobody reads on: `said` is the failure that ended the members, or a line here fails.
     /// Only the notes go out then. The result is the first failure.
-    pub fn finish(self, o: &Options, talk: &mut Talk, mut said: Result<()>) -> Result<()> {
+    pub fn finish(mut self, o: &mut Options, talk: &mut Talk, mut said: Result<()>) -> Result<()> {
         let say = |talk: &mut Talk, said: &mut Result<()>, parts: &[&[u8]]| {
             if o.quiet == 0 && said.is_ok() {
                 *said = talk.say(parts);
@@ -486,7 +469,7 @@ impl Extraction {
             if o.backup && *replace {
                 result = place.back_up(o.existing == Existing::Replace);
             }
-            match result.and_then(|()| place.link(target, *replace, *owner, &told)) {
+            match result.and_then(|()| place.link(&mut self.dest.made, target, *replace, *owner, &told)) {
                 Err(err) => note(talk, &mut said, &trouble("cannot create", &told, &err)),
                 Ok(kept) => {
                     let terminal = io::stdout().is_terminal();
@@ -502,30 +485,7 @@ impl Extraction {
         for reason in self.dest.finish() {
             note(talk, &mut said, &reason);
         }
+        o.made = self.dest.made;
         said
-    }
-}
-
-#[test]
-fn only_targets_below_the_directory_stay() {
-    for (name, target) in [
-        (&b"l"[..], &b"x"[..]),
-        (b"a/l", b"../x/y"),
-        (b"a/b/l", b"../../x"),
-        (b"l", b"./x//y/"),
-        (b"a/l", b".."),
-    ] {
-        assert!(stays(name, target), "{name:?} {target:?}");
-    }
-    for (name, target) in [
-        (&b"l"[..], &b""[..]),
-        (b"l", b"/x"),
-        (b"l", b".."),
-        (b"a/l", b"../../x"),
-        (b"a/l", b"x/../y"),
-        (b"a/l", b"./.././../x"),
-        (b"a/b/l", b"../x/.."),
-    ] {
-        assert!(!stays(name, target), "{name:?} {target:?}");
     }
 }

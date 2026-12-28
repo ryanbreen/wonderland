@@ -454,8 +454,9 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let mut out = io::BufWriter::new(bu_sys::Stdout);
-    run(&args, &mut out, &mut bu_sys::messages().lock()).into()
+    let mut out = bu_diag::Output::new(io::BufWriter::new(bu_sys::Stdout));
+    let status = run(&args, &mut out, &mut bu_sys::messages().lock());
+    out.finish(NAME, status, 1)
 }
 
 #[cfg(test)]

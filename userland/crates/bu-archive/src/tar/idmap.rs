@@ -31,8 +31,7 @@ impl Map {
             if let Some(n) = s.strip_prefix(b"+") {
                 return digits(n, 10).ok()?.try_into().ok();
             }
-            let id = accounts.resolve(table, s, u32::MAX);
-            (id != u32::MAX).then_some(id)
+            accounts.resolve(table, s, extract::NOBODY).ok().filter(|id| *id != extract::NOBODY)
         };
         let mut map = BTreeMap::new();
         let mut failed = false;

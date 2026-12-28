@@ -11,3 +11,6 @@ echo $?; declare -a d="(\${$t})"; declare -p d
 v="a[\${$t}]"; echo "${!v}"
 echo $?; echo $((v))
 echo $?; echo "${b[${b[1]}]}"; read 'b[${b[1]}]' <<< new; echo "${b[@]}"
+for s in '${x:-$(echo ran >&2)}' '${t/0/$(echo ran >&2)}' '${b:$(echo ran >&2)}' '${p@P}' '${#b[$(echo ran >&2)]}'; do
+    text=$( (p='$(echo ran >&2)'; read "a[$s]" <<< x) 2>&1); [[ $text == ran* ]]; echo $?
+done

@@ -40,6 +40,7 @@ most of what they test:
 | old-damaged | a tree and a code of such members, changed, and a good member |
 | damaged, unsupported, locked | bad data, checksums, methods, and passwords, each before a good member |
 | methods | every method number and its flags |
+| links, linked-folders | links to anywhere, and members below folders that are links there already |
 | pages | a directory with mode 0700, a link into it, and files for a second screenful |
 | systems, cases, set-id | permissions, owners, and names as other systems write them |
 | names, outside, unicode | control characters, versions, parent directories, absolute paths, and Unicode names |
