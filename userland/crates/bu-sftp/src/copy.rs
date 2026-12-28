@@ -1064,7 +1064,7 @@ fn whole(
 /// Whether the source of a copy came to its end, and not only to an end before the size that it had at
 /// the start. If not, that is told. Another program made it shorter then, and it can be the target
 /// too, with something new in it by now. `least` is how long a target was that was compared: a copy that
-/// is shorter than that is not whole, whatever its source is.
+/// is shorter than that is not whole, whatever its source is, or was at the start.
 fn ended(
     end: u64,
     size: Option<u64>,
@@ -1074,7 +1074,7 @@ fn ended(
 ) -> Result<bool> {
     /// The sizes that Linux gives the files of /sys, which are the pages of its processors.
     const PAGES: [u64; 3] = [4 << 10, 16 << 10, 64 << 10];
-    let Some(size) = size.filter(|size| *size > end) else {
+    let Some(size) = size.max(Some(least)).filter(|size| *size > end) else {
         return Ok(true);
     };
     // Those have less in them than that, always. Another file that lost its end has a new size.

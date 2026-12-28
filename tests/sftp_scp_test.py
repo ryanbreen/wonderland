@@ -181,6 +181,9 @@ class Between:
                             file.write("more\n")
                     else:
                         os.rename(one, two)
+        # A log gets longer once it is open, before it is compared, and begins anew while it is copied.
+        if self.kind == "anew-longer" and kind in (3, 6):
+            os.truncate("new", (4 if kind == 3 else 2) << 20)
         # How much of a file goes each way.
         if self.kind == "count" and (kind == 6 or answer[0] == 103):
             at = 17 + struct.unpack(">I", body[5:9])[0]
@@ -404,6 +407,18 @@ class Copies(unittest.TestCase):
                             else:
                                 self.assertEqual((done.returncode, done.stderr.count("\n")), (1, 1), done.stderr)
                             self.assertTrue(Path(target).read_bytes() == left)
+
+    def test_a_source_that_gets_longer_and_then_shorter_cuts_no_target_that_is_longer(self):
+        new, old = os.urandom(1 << 20), os.urandom(3 << 20)
+        for command in ("reput new there/new", "put -a new there/new"):
+            with self.subTest(command=command):
+                Path("new").write_bytes(new)
+                Path("there/new").write_bytes(old)
+                words = [binary / "sftp", "-b", "-", "-D", self.bad("anew-longer")]
+                done = subprocess.run(words, input=command + "\n", capture_output=True, text=True, timeout=60)
+                self.assertEqual((done.returncode, Path("there/new").stat().st_size), (1, 3 << 20), done.stderr)
+                self.assertIn(f"the file ended after {2 << 20} of {3 << 20} bytes", done.stderr)
+                self.assertTrue(Path("there/new").read_bytes() == new + bytes(1 << 20) + old[2 << 20:])
 
     def test_no_copy_goes_on_where_the_server_tells_no_size_of_an_open_file(self):
         new, other = os.urandom(3_000_000), os.urandom(3_000_000)
