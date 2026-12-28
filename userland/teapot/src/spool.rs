@@ -1,9 +1,10 @@
 //! A body that waits: in memory, and beyond that in a file without a name.
 use crate::serve::as_path;
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File, OpenOptions, Permissions},
     io::{self, Write},
-    os::unix::fs::{FileExt, OpenOptionsExt},
+    os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt},
+    path::Path,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -24,7 +25,8 @@ pub struct Spool {
     name: Option<Held>,
 }
 
-/// The name of a file that goes away with this, unless something takes it.
+/// The name of a file or a folder that this process made. It goes away with this, unless something
+/// takes it.
 pub struct Held(pub Vec<u8>);
 impl Held {
     /// Put the file in the place of another one, or of none.
@@ -37,9 +39,21 @@ impl Held {
 impl Drop for Held {
     fn drop(&mut self) {
         if !self.0.is_empty() {
-            let _ = fs::remove_file(as_path(&self.0));
+            let _ = clear(as_path(&self.0));
         }
     }
+}
+/// Remove something that has only a name of this server, with all that is in it.
+pub fn clear(path: &Path) -> io::Result<()> {
+    if !fs::symlink_metadata(path)?.is_dir() {
+        return fs::remove_file(path);
+    }
+    // A copy has the rights of its source.
+    let _ = fs::set_permissions(path, Permissions::from_mode(0o700));
+    for entry in fs::read_dir(path)? {
+        clear(&entry?.path())?;
+    }
+    fs::remove_dir(path)
 }
 
 /// Gives each file a name of its own for the moment that it has one.

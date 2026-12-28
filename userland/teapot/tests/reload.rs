@@ -2066,9 +2066,21 @@ fn files_of_clients_keep_to_their_folder() {
     for name in old {
         assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), name);
     }
+    // No client gives a name that the server has for what is not done, and a copy goes without one
+    // that was left behind.
+    for (line, fields) in [
+        ("PUT /up/.teapot-1-0000000000", "Content-Length: 0\r\n"),
+        ("PUT /up/.Teapot-1/x", "Content-Length: 0\r\n"),
+        ("COPY /up/file", "Destination: /up/%2eteapot-1\r\n"),
+        ("MOVE /up/file", "Destination: /up/.teapot-1\r\n"),
+    ] {
+        assert_eq!(status(line, fields), "403", "{line}");
+    }
+    fs::write(folder.join("site/up/dir/.teapot-1"), "").unwrap();
     // A copy has what a link leads to. Without the folder, that is still there.
     assert_eq!(status("COPY /up/dir/", "Destination: /up/new/\r\n"), "201");
     assert_eq!(status("DELETE /up/dir/", ""), "204");
+    assert!(!folder.join("site/up/new/.teapot-1").exists());
     for name in ["site/up/new/link/kept", "elsewhere/kept"] {
         assert_eq!(
             fs::read_to_string(folder.join(name)).unwrap(),

@@ -361,6 +361,9 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
         return fail(&second, Level::Emerg, &text);
     }
     if !asked.test {
+        if let Err(text) = master::prepare_names(&config) {
+            return fail(&second, Level::Emerg, &text);
+        }
         return master::run(&ways, config, pid);
     }
     if asked.dump {
