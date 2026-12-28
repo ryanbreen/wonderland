@@ -61,6 +61,7 @@ impl Scan<'_> {
     }
     /// Where a line of a macro has a comment, or its end.
     fn end_of_code(&self, from: usize) -> usize {
+        self.spend(self.s.len() - from.min(self.s.len()));
         let mut quote = 0;
         let mut at = from;
         while at < self.s.len() {
@@ -249,7 +250,7 @@ fn c_like(scan: &mut Scan, language: usize) {
                         continue;
                     }
                 }
-                let first = scan.s[..from].iter().all(|&b| is_blank(b));
+                let first = scan.is_first(from);
                 let label = scan.s.get(to) == Some(&b':') && scan.s.get(to + 1) != Some(&b':');
                 if kind == 0 && first && label && language == words::C {
                     kind = b'l';
@@ -341,7 +342,7 @@ pub(super) fn python(scan: &mut Scan) {
                 scan.at -= 1;
                 scan.to(to, b'N');
             }
-            b'@' if scan.s[..scan.at].iter().all(|&b| is_blank(b)) => {
+            b'@' if scan.is_first(scan.at) => {
                 scan.put(1, b'D');
                 scan.blanks();
                 let to = scan.find(scan.at, |b| !(is_word(b) || b == b'.'));
@@ -377,9 +378,7 @@ pub(super) fn python(scan: &mut Scan) {
                     // The names of a thing are not those of the language.
                     kind = 0;
                 }
-                if matches!(word, b"match" | b"case" | b"type")
-                    && scan.s[..from].iter().all(|&b| is_blank(b))
-                {
+                if matches!(word, b"match" | b"case" | b"type") && scan.is_first(from) {
                     // They are words of the language only at the start of a line.
                     let open = word != b"type" && scan.s.trim_ascii_end().ends_with(b":");
                     let next = scan.next_after(to);
@@ -454,7 +453,7 @@ fn hole(scan: &mut Scan) {
             b'`' => {
                 scan.put(1, b'S');
                 scan.push(TEMPLATE);
-                template(scan, false);
+                scan.deeper(|scan| template(scan, false));
             }
             _ => return,
         }
@@ -484,6 +483,7 @@ pub(super) fn regex_end(scan: &Scan) -> Option<usize> {
         match b {
             b'\\' => at += 1,
             b'/' => {
+                scan.spend(at - scan.at);
                 let end = scan.find(at + 1, |b| !b.is_ascii_lowercase());
                 return Some(end).filter(|_| at > scan.at + 1);
             }
@@ -491,6 +491,7 @@ pub(super) fn regex_end(scan: &Scan) -> Option<usize> {
         }
         at += 1;
     }
+    scan.spend(at - scan.at);
     None
 }
 
@@ -639,7 +640,7 @@ pub(super) fn rust(scan: &mut Scan) {
                     let to = scan.word_end(scan.at + 1);
                     let looped = scan.next_after(to) == b':'
                         && scan.next_after(to + 1) != b' '
-                        && scan.at == scan.find(0, |b| !is_blank(b))
+                        && scan.at == scan.indent
                         || scan.s[..scan.at].trim_ascii_end().ends_with(b"break")
                         || scan.s[..scan.at].trim_ascii_end().ends_with(b"continue");
                     let to = to + usize::from(looped && scan.s.get(to) == Some(&b':'));
@@ -694,6 +695,7 @@ pub(super) fn rust(scan: &mut Scan) {
                     kind = b'i';
                 } else if word == b"for" {
                     // Of an impl, and not of a loop.
+                    scan.spend(scan.indent);
                     let start = scan.s.trim_ascii_start();
                     kind = if start.starts_with(b"impl") || start.starts_with(b"unsafe impl") {
                         b'k'
@@ -911,7 +913,7 @@ pub(super) fn go(scan: &mut Scan) {
                 if kind == 0
                     && scan.s.get(to) == Some(&b':')
                     && scan.s.get(to + 1) != Some(&b'=')
-                    && scan.s[..from].iter().all(|&b| is_blank(b))
+                    && scan.is_first(from)
                     && to + 1 == scan.s.len()
                 {
                     kind = b'l';
@@ -1007,7 +1009,8 @@ pub(super) fn java(scan: &mut Scan) {
                 let to = scan.find(scan.at, |b| !(is_word(b) || b == b'$'));
                 let word = &scan.s[scan.at..to];
                 let mut kind = scan.kind_of(words::JAVA, word);
-                let first = scan.s[..scan.at].iter().all(|&b| is_blank(b));
+                let first = scan.is_first(scan.at);
+                scan.spend(if word == b"static" { scan.indent } else { 0 });
                 match word {
                     b"static" if scan.s[..scan.at].trim_ascii() == b"import" => kind = b'i',
                     // A method of an interface, and no case of a switch.
@@ -1110,7 +1113,7 @@ pub(super) fn sql(scan: &mut Scan) {
             }
             b'0'..=b'9' => {
                 let (to, _) = scan.number();
-                let point = scan.find(scan.at, |b| b == b'.').min(to);
+                let point = scan.find_before(scan.at, to, |b| b == b'.');
                 scan.to(if point + 2 == to { to } else { point }, b'N');
                 if scan.at < to {
                     scan.at += 1;

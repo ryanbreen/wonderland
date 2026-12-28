@@ -87,10 +87,16 @@ impl Editor {
                 ..Source::other(b"modelines")
             });
             for part in parts {
+                let most = self.num("synmaxcol");
                 let result = match settings::is_local(&part) {
                     true => self.set_options(Scope::Local, &part, out),
                     false => Err(self.blame(&part, NOT_HERE)),
                 };
+                // How much work the colors of a long line may be, the user says. 0 is no limit.
+                if self.num("synmaxcol").wrapping_sub(1) > most.wrapping_sub(1) {
+                    let back = format!("synmaxcol={most}");
+                    self.set_options(Scope::Local, back.as_bytes(), out)?;
+                }
                 if let Err(error) = result {
                     let result = self.report(error, out);
                     self.sources.pop();

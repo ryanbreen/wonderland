@@ -766,7 +766,7 @@ Short names are in parentheses.
 .IP \(bu 2
 \fBtermguicolors\fR shows the colors that guifg and guibg give, if the terminal has all of them. \fBt_Co\fR is how many others it has: 0, 8, or 256.
 .IP \(bu 2
-\fBsynmaxcol\fR is up to which column a long line is colored, and 0 is all of it.
+\fBsynmaxcol\fR is up to which column a long line is colored, and 0 is all of it, up to a million bytes.
 .IP \(bu 2
 \fBfillchars\fR has characters for the edges of windows and the rows below the text, as in \fBvert:|,eob:~\fR.
 .IP \(bu 2
@@ -1046,6 +1046,9 @@ On code as it is written, of 100 letters 98 to 100 have the color that they have
 patterns after == in [[ ]], and the names after alias. In CSS: all after transition, functions of grid, and commas and points in the numbers of a color. In SQL: the names of rights after GRANT. In TypeScript: names after a
 colon that stand for values of an object. In a makefile: variables in the later lines of a recipe. In Perl: code in the text after <<. In PHP: names of classes with \e in front. In Markdown: links to a name, and signs such as * between blanks. In Rust,
 C++, YAML, TOML, Ruby, and a Dockerfile it is single words. A word that is not complete yet, or a text whose end is missing, can look different while it is typed.
+.IP \(bu 2
+A line that would take the colors very long, such as one with hundreds of brackets that nothing closes, has none after the place where vi gives it up. A modeline can make synmaxcol smaller,
+and not larger, which vi leaves out without a word, because a file could make the editor slow with it. Vim takes any number there.
 .IP \(bu 2
 Of other lists than :hi, only titles and texts of the file have colors, and the names of keys such as ^[ in them do not.
 .IP \(bu 2

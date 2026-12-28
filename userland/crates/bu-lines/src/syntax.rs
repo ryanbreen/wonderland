@@ -9,6 +9,7 @@ use std::{
     cell::{Cell, OnceCell},
     collections::HashMap,
     hash::{BuildHasherDefault, Hasher},
+    rc::Rc,
 };
 
 mod code;
@@ -93,6 +94,31 @@ impl Tables {
     }
 }
 
+/// The words that end a text, by their numbers, and the numbers by the words.
+#[derive(Default)]
+struct Ends {
+    words: Vec<Rc<[u8]>>,
+    numbers: HashMap<Rc<[u8]>, usize>,
+}
+impl Ends {
+    fn number(&mut self, word: &[u8]) -> usize {
+        if let Some(&number) = self.numbers.get(word) {
+            return number;
+        }
+        // More than so many are not in one text.
+        if self.words.len() < 0xffff {
+            let word: Rc<[u8]> = word.into();
+            self.numbers.insert(word.clone(), self.words.len());
+            self.words.push(word);
+        }
+        self.words.len() - 1
+    }
+    fn clear(&mut self) {
+        self.words.clear();
+        self.numbers.clear();
+    }
+}
+
 fn is_word(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b >= 128
 }
@@ -115,10 +141,37 @@ struct Scan<'a> {
     state: u128,
     /// Where the end was asked for last, and how often in a row.
     idle: Cell<(usize, u8)>,
-    ends: &'a mut Vec<Box<[u8]>>,
+    /// Where the blanks at the start of the line end.
+    indent: usize,
+    /// No pattern of a case starts up to here.
+    no_pattern: usize,
+    /// How many scanners are in each other.
+    deep: usize,
+    /// How many bytes it may still look at.
+    left: Cell<usize>,
+    work: &'a Work,
+    ends: &'a mut Ends,
     tables: &'a Tables,
 }
 const MODES: u128 = (1 << 112) - 1;
+
+/// How many bytes a scanner may look at in a line: some for each of its bytes, and some more.
+/// Code that a person wrote needs a small part of that. Where the work grows with the square
+/// of the line, the line has colors only up to where this ends.
+const EACH: usize = 100;
+const MORE: usize = 1_000_000;
+/// How many scanners can be in each other, as for code in the text of other code. Each takes
+/// a part of the stack.
+const DEEPEST: usize = 100;
+/// How many bytes of a line are read at most, whatever synmaxcol says.
+const WIDEST: usize = 1_000_000;
+
+/// What was read since the last look for Ctrl-C, over many lines.
+#[derive(Default)]
+struct Work {
+    read: Cell<usize>,
+    stopped: Cell<bool>,
+}
 
 impl Scan<'_> {
     /// Whether the line is read. A scanner that finds its way back to nothing it knows, in code
@@ -131,7 +184,35 @@ impl Scan<'_> {
             0
         };
         self.idle.set((self.at, times));
-        self.at >= self.s.len() || times > 100
+        self.at >= self.s.len() || times > 100 || self.is_over()
+    }
+    /// Whether the scanner may read no more of the line.
+    fn is_over(&self) -> bool {
+        self.left.get() == 0
+    }
+    /// Count some bytes that were looked at.
+    fn spend(&self, bytes: usize) {
+        self.left.set(self.left.get().saturating_sub(bytes));
+        let read = self.work.read.get() + bytes;
+        self.work.read.set(read);
+        if read > MORE {
+            self.work.read.set(0);
+            if super::interrupted() {
+                self.work.stopped.set(true);
+                self.left.set(0);
+            }
+        }
+    }
+    /// Read what is in something else, unless that is in too many others.
+    fn deeper(&mut self, read: impl FnOnce(&mut Self)) {
+        if self.deep == DEEPEST {
+            self.left.set(0);
+            self.at = self.s.len();
+            return;
+        }
+        self.deep += 1;
+        read(self);
+        self.deep -= 1;
     }
     /// The byte some places from here, or 0 after the end.
     fn peek(&self, ahead: usize) -> u8 {
@@ -151,19 +232,32 @@ impl Scan<'_> {
     }
     /// Where the next of some bytes is, or the end.
     fn find(&self, from: usize, is: impl Fn(u8) -> bool) -> usize {
-        let from = from.min(self.s.len());
-        let found = self.s[from..].iter().position(|&b| is(b));
-        found.map_or(self.s.len(), |n| from + n)
+        self.find_before(from, self.s.len(), is)
+    }
+    /// The same up to a place, which is what it returns if there is none before.
+    fn find_before(&self, from: usize, end: usize, is: impl Fn(u8) -> bool) -> usize {
+        let end = end.min(self.s.len());
+        let from = from.min(end);
+        let found = self.s[from..end].iter().position(|&b| is(b));
+        let at = found.map_or(end, |n| from + n);
+        self.spend(at - from + 1);
+        at
     }
     fn find_text(&self, from: usize, text: &[u8]) -> Option<usize> {
         let mut from = from.min(self.s.len());
         loop {
-            from += bu_bytes::find_byte(&self.s[from..], text[0])?;
+            let found = bu_bytes::find_byte(&self.s[from..], text[0]);
+            self.spend(found.unwrap_or(self.s.len() - from) + text.len());
+            from += found?;
             if self.s[from..].starts_with(text) {
                 return Some(from);
             }
             from += 1;
         }
+    }
+    /// Whether nothing is in front of a place.
+    fn is_first(&self, at: usize) -> bool {
+        at <= self.indent
     }
     fn word_end(&self, from: usize) -> usize {
         self.find(from, |b| !is_word(b))
@@ -184,7 +278,9 @@ impl Scan<'_> {
     /// What was read last, from a place on, is of another kind.
     fn again(&mut self, from: usize, kind: u8) {
         if let Some(out) = self.out.as_mut() {
-            out.retain(|span| (span.from as usize) < from);
+            while out.last().is_some_and(|span| span.from as usize >= from) {
+                out.pop();
+            }
             if let Some(last) = out.last_mut() {
                 last.to = last.to.min(from as u32);
             }
@@ -219,18 +315,11 @@ impl Scan<'_> {
         self.push(mode);
     }
     fn remember(&mut self, word: &[u8]) {
-        let known = self.ends.iter().position(|own| **own == *word);
-        let at = known.unwrap_or_else(|| {
-            // More than so many are not in one text.
-            if self.ends.len() < 0xffff {
-                self.ends.push(word.into());
-            }
-            self.ends.len() - 1
-        });
-        self.state = self.state & MODES | (at as u128) << 112;
+        let number = self.ends.number(word);
+        self.state = self.state & MODES | (number as u128) << 112;
     }
     fn remembered(&self) -> Vec<u8> {
-        let word = self.ends.get((self.state >> 112) as usize);
+        let word = self.ends.words.get((self.state >> 112) as usize);
         word.map(|word| word.to_vec()).unwrap_or_default()
     }
     fn kind_of(&self, language: usize, word: &[u8]) -> u8 {
@@ -242,8 +331,8 @@ impl Scan<'_> {
         let end = end.min(self.s.len());
         if self.out.is_some() {
             while self.at < end {
-                let from = self.find(self.at, |b| matches!(b, b'T' | b'F' | b'X'));
-                if from >= end {
+                let from = self.find_before(self.at, end, |b| matches!(b, b'T' | b'F' | b'X'));
+                if from == end {
                     break;
                 }
                 let to = self.word_end(from);
@@ -367,6 +456,8 @@ impl Scan<'_> {
 /// languages than some hundred lines.
 const FAR: usize = 20_000;
 const LONG: usize = 2_000_000;
+/// How many lines above such a place the reading starts.
+const NEAR: usize = 400;
 
 /// What each line of a text starts in, as far as it is known.
 #[derive(Default)]
@@ -376,10 +467,13 @@ pub(crate) struct Painted {
     /// The first row whose start is known, and what is open there and in the rows after it.
     first: usize,
     states: Vec<u128>,
-    ends: Vec<Box<[u8]>>,
+    ends: Ends,
     tables: Tables,
+    work: Work,
     /// How many lines before the first one to look at a far place, or all.
     back: usize,
+    /// Ctrl-C ended the reading of many lines, and from then on it starts nearby.
+    hurried: bool,
 }
 impl std::fmt::Debug for Painted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -400,38 +494,53 @@ impl Painted {
     pub fn forget(&mut self) {
         self.name.clear();
         self.states.clear();
+        self.hurried = false;
     }
     /// How many lines above a place far away are looked at.
     pub fn from_start(&mut self, lines: usize) {
         self.back = lines;
+        self.hurried = false;
         self.states.clear();
     }
 
+    /// What is open after a line, or nothing after Ctrl-C.
     fn scan(
         &mut self,
         [line, next]: [&[u8]; 2],
         state: u128,
         most: usize,
         out: Option<&mut Vec<Span>>,
-    ) -> u128 {
-        let cut = most > 0 && line.len() > most;
+    ) -> Option<u128> {
+        let most = if most == 0 { WIDEST } else { most.min(WIDEST) };
+        let cut = line.len() > most;
         let language = &LANGUAGES[self.language];
+        let line = if cut { &line[..most] } else { line };
+        self.work.stopped.set(false);
         let mut scan = Scan {
-            s: if cut { &line[..most] } else { line },
+            s: line,
             next,
             at: 0,
             out,
             state,
             idle: Cell::new((0, 0)),
+            indent: 0,
+            no_pattern: 0,
+            deep: 0,
+            left: Cell::new(line.len() * EACH + MORE),
+            work: &self.work,
             ends: &mut self.ends,
             tables: &self.tables,
         };
+        scan.indent = scan.find(0, |b| !is_blank(b));
         (language.scan)(&mut scan);
-        match cut {
+        scan.spend(line.len());
+        let state = match cut || scan.is_over() {
             // The rest of the line is not read, and what it has is not known.
             true => u128::from(language.start),
             false => scan.state,
-        }
+        };
+        self.hurried |= self.work.stopped.get();
+        (!self.work.stopped.get()).then_some(state)
     }
 
     /// Some rows changed since the last time.
@@ -475,7 +584,12 @@ impl Painted {
                     return;
                 }
                 let line = text.line(self.first + at + 1).unwrap_or_default();
-                state = self.scan([line, b""], state, most, None);
+                let Some(after) = self.scan([line, b""], state, most, None) else {
+                    // What is below is found out when it is asked for again.
+                    self.states.truncate(at + 1);
+                    return;
+                };
+                state = after;
                 at += 1;
                 match self.states.get_mut(at) {
                     None => return,
@@ -487,10 +601,11 @@ impl Painted {
         }
     }
 
-    /// Find out what is open where a row starts.
+    /// Find out what is open where a row starts. After Ctrl-C it is known up to a row before.
     fn reach(&mut self, text: &Buffer, row: usize, most: usize) {
         let start = u128::from(LANGUAGES[self.language].start);
-        let whole = self.back == usize::MAX;
+        let whole = self.back == usize::MAX && !self.hurried;
+        let most_lines = if self.hurried { NEAR } else { FAR };
         if row < self.first || self.states.is_empty() {
             self.states.clear();
             self.ends.clear();
@@ -498,10 +613,13 @@ impl Painted {
         }
         let mut read = 0;
         for at in self.first + self.states.len()..=row {
-            let far = at == self.first + self.states.len() && row - at > FAR;
+            let far = at == self.first + self.states.len() && row - at > most_lines;
             if (far && read == 0 || read > LONG) && !whole {
                 // Near it is a line that looks like the start of something.
-                let back = if self.back == 0 { 400 } else { self.back };
+                let back = match self.back {
+                    0 | usize::MAX => NEAR,
+                    lines => lines,
+                };
                 let mut from = row.saturating_sub(back);
                 let calm = |row: usize| {
                     let line = |row| text.line(row).unwrap_or_default();
@@ -513,22 +631,19 @@ impl Painted {
                 for at in from..row {
                     let line = text.line(at + 1).unwrap_or_default();
                     let state = self.scan([line, b""], self.states[at - from], most, None);
+                    let Some(state) = state else {
+                        return;
+                    };
                     self.states.push(state);
                 }
                 return;
             }
             let line = text.line(at).unwrap_or_default();
             read += line.len();
-            if whole && at % 4096 == 0 && super::interrupted() {
-                self.states.push(start);
-                continue;
-            }
-            let state = self.scan(
-                [line, b""],
-                *self.states.last().unwrap_or(&start),
-                most,
-                None,
-            );
+            let before = *self.states.last().unwrap_or(&start);
+            let Some(state) = self.scan([line, b""], before, most, None) else {
+                return;
+            };
             self.states.push(state);
         }
     }
@@ -574,7 +689,9 @@ impl Buffer {
         }
         painted.reach(self, row, most);
         let mut spans = Vec::new();
-        let state = painted.states[row - painted.first];
+        let Some(&state) = painted.states.get(row - painted.first) else {
+            return spans;
+        };
         let line = self.line(row + 1).unwrap_or_default();
         let next = self.line(row + 2).unwrap_or_default();
         painted.scan([line, next], state, most, Some(&mut spans));
@@ -653,6 +770,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn code_in_code_ends_however_deep_it_is() {
+        for (name, open) in [
+            ("make", "$("),
+            ("sh", "$(<("),
+            ("javascript", "`${"),
+            ("perl", "$a["),
+            ("vim", "com a "),
+            ("vim", "au a a "),
+        ] {
+            let text = buffer(&format!("{}\nb\n", open.repeat(100_000 / open.len())));
+            text.kinds(name, 1, 0);
+            assert!(text.kinds(name, 2, 0).iter().all(|span| span.to == 1));
+        }
+    }
+
+    #[test]
+    fn the_work_grows_with_the_line_and_not_with_its_square() {
+        // Each word can be the pattern of a case, and each blank the one before its bar.
+        let line = format!("{}{}|", "a|".repeat(500), " ".repeat(2000));
+        let text = buffer(&line);
+        text.kinds("sh", 1, 0);
+        let read = text.painted.borrow().work.read.get();
+        assert!(read < 20 * line.len(), "{read}");
+        // What would take too long is given up, and the next line is read as before.
+        let text = buffer(&format!("{}\nif\n", "a[".repeat(50_000)));
+        assert_eq!(shown(&text, "sh", 2), "cc");
+        assert_eq!(text.kinds("sh", 2, 0).len(), 1);
     }
 
     #[test]

@@ -2228,8 +2228,13 @@ impl Visual {
             let start = text.len();
             text.extend(format!("{sign} {far:>width$} {row:5} {col:4} ").bytes());
             text.extend_from_slice(line);
-            // Measured: the last column stays free.
-            let shown = crate::display::one_row(&text[start..], 0, self.screen.1 - 1);
+            // Measured: the last column stays free. Commands of the start come before a screen.
+            let cols = if self.screen.1 == 0 {
+                80
+            } else {
+                self.screen.1
+            };
+            let shown = crate::display::one_row(&text[start..], 0, cols - 1);
             text.truncate(start);
             text.extend(shown);
             text.push(b'\n');

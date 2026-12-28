@@ -185,7 +185,7 @@ impl Visual {
         loop {
             let line = self.line(row);
             read += line.len();
-            if read > FAR {
+            if read > FAR || bu_lines::interrupted() {
                 return None;
             }
             let mut kinds = None;

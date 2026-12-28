@@ -29,6 +29,7 @@ fn text_end(scan: &Scan, from: usize, open: u8) -> usize {
             _ if b == close => {
                 depth -= 1;
                 if depth == 0 {
+                    scan.spend(at - from);
                     return at;
                 }
             }
@@ -37,6 +38,7 @@ fn text_end(scan: &Scan, from: usize, open: u8) -> usize {
         }
         at += 1;
     }
+    scan.spend(at - from);
     scan.s.len()
 }
 impl Scan<'_> {
@@ -78,7 +80,7 @@ impl Scan<'_> {
                     while self.at < end {
                         match self.peek(0) {
                             b'0'..=b'9' => self.to(self.number().0.min(end), b'N'),
-                            b'$' => self.perl_name(1),
+                            b'$' => self.deeper(|scan| scan.perl_name(1)),
                             _ => self.put(1, b'I'),
                         }
                     }
@@ -92,12 +94,12 @@ impl Scan<'_> {
                     while self.at < end {
                         match self.peek(0) {
                             b @ (b'\'' | b'"') => {
-                                let close = self.find(self.at + 1, |own| own == b);
+                                let close = self.find_before(self.at + 1, end, |own| own == b);
                                 self.to((close + 1).min(end), b'S');
                             }
                             _ => {
-                                let next = self.find(self.at + 1, |b| b == b'\'' || b == b'"');
-                                self.to(next.min(end), b'I');
+                                let quote = |b| b == b'\'' || b == b'"';
+                                self.to(self.find_before(self.at + 1, end, quote), b'I');
                             }
                         }
                     }
@@ -109,9 +111,7 @@ impl Scan<'_> {
     }
     fn perl_text(&mut self, end: usize, kind: u8, plain: bool) {
         while self.at < end {
-            let next = self
-                .find(self.at, |b| matches!(b, b'\\' | b'$' | b'@'))
-                .min(end);
+            let next = self.find_before(self.at, end, |b| matches!(b, b'\\' | b'$' | b'@'));
             self.to(next, kind);
             if self.at >= end {
                 return;
@@ -355,7 +355,7 @@ fn perl_pattern(scan: &mut Scan, open: u8) {
             b'$' if is_word(scan.peek(1)) => scan.to(scan.word_end(scan.at + 1).min(end), b'I'),
             b'(' | b')' | b'|' | b'*' | b'+' | b'?' | b'{' | b'}' | b'.' => scan.put(1, b'X'),
             b'[' => {
-                let to = scan.find(scan.at + 1, |b| b == b']').min(end);
+                let to = scan.find_before(scan.at + 1, end, |b| b == b']');
                 scan.to(to + 1, b'X');
             }
             _ => scan.put(1, b'S'),
@@ -434,6 +434,7 @@ impl Scan<'_> {
     fn is_short_def(&self) -> bool {
         let rest = self.rest();
         let end = rest.iter().position(|&b| b == b')');
+        self.spend(end.unwrap_or(rest.len()));
         let rest = rest[end.map_or(0, |at| at + 1)..].trim_ascii_start();
         rest.starts_with(b"= ")
     }
@@ -483,7 +484,7 @@ fn ruby_pattern(scan: &mut Scan) {
             b'\\' => scan.put(2, b'X'),
             b'(' | b')' | b'|' | b'*' | b'+' | b'?' | b'^' | b'$' | b'.' => scan.put(1, b'X'),
             b'[' => {
-                let to = scan.find(scan.at + 1, |b| b == b']').min(end);
+                let to = scan.find_before(scan.at + 1, end, |b| b == b']');
                 scan.to(to + 1, b'X');
             }
             _ => scan.put(1, b'S'),
@@ -656,6 +657,7 @@ pub(super) fn ruby(scan: &mut Scan) {
                         kind = if scan.mode() == RUBY_DO { b'c' } else { b'D' };
                     }
                     b"do" if kind > 0 => {
+                        scan.spend(scan.indent);
                         let line = scan.s.trim_ascii_start();
                         if line.starts_with(b"while")
                             || line.starts_with(b"until")

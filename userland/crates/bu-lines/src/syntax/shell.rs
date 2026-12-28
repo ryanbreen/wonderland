@@ -199,6 +199,9 @@ impl Scan<'_> {
 
     /// The code of a shell up to the end of the line, or of the $() that it is in.
     fn shell_code(&mut self) {
+        self.deeper(Self::shell_words);
+    }
+    fn shell_words(&mut self) {
         let mut depth = self.state & super::MODES;
         let inner = matches!(self.mode(), RUN | PROCESS);
         let plain = if inner { b'X' } else { 0 };
@@ -457,37 +460,53 @@ impl Scan<'_> {
 
     /// The pattern of a case, up to its ), if one is here.
     fn pattern(&mut self) -> bool {
+        if self.at < self.no_pattern {
+            return false;
+        }
         let mut at = self.at;
-        let mut quote = 0;
+        let (mut quote, mut quoted) = (0, false);
         let end = loop {
-            match self.s.get(at) {
-                None => return false,
+            let fails = match self.s.get(at) {
+                None => true,
                 Some(&b) if quote > 0 => {
                     if b == quote {
                         quote = 0;
                     }
+                    false
                 }
-                Some(&b @ (b'"' | b'\'')) => quote = b,
+                Some(&b @ (b'"' | b'\'')) => {
+                    (quote, quoted) = (b, true);
+                    false
+                }
                 Some(b')') => break at,
-                Some(b'(' | b';' | b'&' | b'=' | b'<' | b'>' | b'`') => return false,
+                Some(b'(' | b';' | b'&' | b'=' | b'<' | b'>' | b'`') => true,
                 Some(b' ') => {
                     // Blanks are only around a bar.
                     let next = self.find(at, |b| !is_blank(b));
                     let before = self.s[..at].trim_ascii_end().last();
-                    if !matches!(self.s.get(next), Some(b'|' | b')')) && before != Some(&b'|') {
-                        return false;
-                    }
+                    let bar = matches!(self.s.get(next), Some(b'|' | b')'));
+                    at = next - 1;
+                    !bar && before != Some(&b'|')
                 }
-                _ => {}
+                _ => false,
+            };
+            if fails {
+                self.spend(at - self.at);
+                if !quoted {
+                    // What starts later comes to the same place.
+                    self.no_pattern = at + 1;
+                }
+                return false;
             }
             at += 1;
         };
+        self.spend(end - self.at);
         while self.at < end {
             match self.peek(0) {
                 b'|' if is_blank(self.before()) => self.put(1, b'c'),
                 b @ (b'"' | b'\'') => {
                     self.put(1, b'o');
-                    let to = self.find(self.at, |own| own == b).min(end);
+                    let to = self.find_before(self.at, end, |own| own == b);
                     self.to(to, b'S');
                     self.put(1, b'o');
                 }
@@ -737,7 +756,9 @@ impl Scan<'_> {
                 let given = matches!(self.s.get(name), Some(b'=' | b'[' | b'+'));
                 let before = self.s[..from].trim_ascii_end();
                 let before = before.rsplit(|b| b";&|".contains(b)).next();
-                let before = before.unwrap_or_default().trim_ascii_start();
+                let before = before.unwrap_or_default();
+                self.spend(before.len());
+                let before = before.trim_ascii_start();
                 let named = given || before.starts_with(b"set") || before.starts_with(b"unset");
                 let known = named && self.variable(name, false);
                 self.at = name;
@@ -880,19 +901,19 @@ fn make_text(scan: &mut Scan, end: usize, kind: u8) {
     while scan.at < end {
         let b = scan.peek(0);
         match b {
-            b'$' if matches!(scan.peek(1), b'(' | b'{') => reference(scan),
+            b'$' if matches!(scan.peek(1), b'(' | b'{') => scan.deeper(reference),
             b'$' if scan.peek(1) == b'$' => scan.put(2, if kind == b'S' { b'I' } else { kind }),
             b'$' if scan.peek(1) != 0 => scan.put(2, b'I'),
             b'#' if scan.at == 0 || scan.before() != b'\\' => scan.comment(scan.s.len(), b'C'),
             b'"' | b'\'' if kind == b'N' => {
-                let close = scan.find(scan.at + 1, |own| own == b);
+                let close = scan.find_before(scan.at + 1, end, |own| own == b);
                 scan.put(1, b'S');
-                make_text(scan, close.min(end), b'S');
+                make_text(scan, close, b'S');
                 scan.put(1, b'S');
             }
             _ => {
-                let to = scan.find(scan.at + 1, |b| matches!(b, b'$' | b'#' | b'"' | b'\''));
-                scan.to(to.min(end), kind);
+                let sign = |b| matches!(b, b'$' | b'#' | b'"' | b'\'');
+                scan.to(scan.find_before(scan.at + 1, end, sign), kind);
             }
         }
     }
@@ -911,7 +932,7 @@ fn reference(scan: &mut Scan) {
     while !scan.done() && depth > 0 {
         let b = scan.peek(0);
         if b == b'$' && matches!(scan.peek(1), b'(' | b'{') {
-            reference(scan);
+            scan.deeper(reference);
             continue;
         }
         depth += usize::from(b == open);
@@ -932,7 +953,7 @@ pub(super) fn make(scan: &mut Scan) {
             }
             while !scan.done() {
                 match scan.peek(0) {
-                    b'$' if matches!(scan.peek(1), b'(' | b'{') => reference(scan),
+                    b'$' if matches!(scan.peek(1), b'(' | b'{') => scan.deeper(reference),
                     b'$' => scan.put(2, b'I'),
                     _ => scan.to(scan.find(scan.at + 1, |b| b == b'$'), b'D'),
                 }
@@ -1033,7 +1054,7 @@ pub(super) fn make(scan: &mut Scan) {
                 match scan.peek(0) {
                     b'$' => make_text(scan, (scan.at + 1).min(colon), b'U'),
                     _ => scan.to(
-                        scan.find(scan.at + 1, |b| b == b'$').min(colon),
+                        scan.find_before(scan.at + 1, colon, |b| b == b'$'),
                         if special { b'T' } else { b'U' },
                     ),
                 }
@@ -1042,7 +1063,7 @@ pub(super) fn make(scan: &mut Scan) {
             scan.to(colons, if special { b'T' } else { b'U' });
         }
         while pattern && scan.at < end {
-            let sign = scan.find(scan.at, |b| b == b'%').min(end);
+            let sign = scan.find_before(scan.at, end, |b| b == b'%');
             make_text(scan, sign, 0);
             if scan.at < end {
                 scan.put(1, b'I');

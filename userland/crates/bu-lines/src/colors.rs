@@ -411,11 +411,15 @@ pub fn columns(value: &[u8], textwidth: usize) -> Option<Vec<usize>> {
         let number: isize = part.parse().ok()?;
         let column = match part.starts_with(['+', '-']) {
             true if textwidth == 0 => continue,
-            true => textwidth as isize + number,
+            true => isize::try_from(textwidth)
+                .ok()
+                .and_then(|width| width.checked_add(number)),
             false if number == 0 => return None,
-            false => number,
+            false => Some(number),
         };
-        found.extend(usize::try_from(column - 1));
+        // One that is not on any screen is none.
+        let column = column.and_then(|column| column.checked_sub(1));
+        found.extend(column.and_then(|column| usize::try_from(column).ok()));
     }
     Some(found)
 }
@@ -1183,6 +1187,14 @@ mod tests {
         assert_eq!(shown(colors.named(b"Statement")), "\x1b[38;5;130m");
         colors.apply("dark", false);
         assert_eq!(shown(colors.named(b"Identifier")), "\x1b[1;96m");
+    }
+    #[test]
+    fn a_column_that_is_on_no_screen_is_none() {
+        let most = isize::MAX;
+        let named = format!("+{most},-{most},+2,7,{most}");
+        let found = columns(named.as_bytes(), 1).unwrap();
+        assert_eq!(found, [2, 6, most as usize - 1]);
+        assert_eq!(columns(b"-1,3", usize::MAX), Some(vec![2]));
     }
     #[test]
     fn colors_have_names() {

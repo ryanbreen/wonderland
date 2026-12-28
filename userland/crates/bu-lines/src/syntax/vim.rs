@@ -1,5 +1,14 @@
 //! The commands of startup files and of Vim's scripts.
 use super::{is_blank, is_word, words, Scan};
+use std::sync::LazyLock;
+
+/// The names of commands, each as what it needs at least, and the rest of it.
+static NAMES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
+    let names = include_str!("commands.txt").split_ascii_whitespace();
+    names
+        .map(|name| name.split_once(':').unwrap_or((name, "")))
+        .collect()
+});
 
 pub(super) fn vim(scan: &mut Scan) {
     let start = scan.find(0, |b| !(is_blank(b) || b == b':'));
@@ -40,15 +49,13 @@ fn vim_comment(scan: &mut Scan) {
     scan.comment(whole, b'C');
 }
 /// The whole name of a command of Vim, from any of its short forms.
-fn vim_name(word: &[u8]) -> Option<String> {
+fn vim_name(scan: &Scan, word: &[u8]) -> Option<String> {
     let word = std::str::from_utf8(word).ok()?;
-    include_str!("commands.txt")
-        .split_whitespace()
-        .find_map(|name| {
-            let (short, rest) = name.split_once(':').unwrap_or((name, ""));
-            let more = word.strip_prefix(short)?;
-            rest.starts_with(more).then(|| [short, rest].concat())
-        })
+    scan.spend(NAMES.len());
+    NAMES.iter().find_map(|(short, rest)| {
+        let more = word.strip_prefix(short)?;
+        rest.starts_with(more).then(|| [*short, rest].concat())
+    })
 }
 
 fn vim_command(scan: &mut Scan) {
@@ -98,7 +105,7 @@ fn vim_command(scan: &mut Scan) {
         let end = scan.find(scan.at, |b| !b.is_ascii_alphabetic());
         return scan.to(end, b'X');
     }
-    let name = vim_name(&word);
+    let name = vim_name(scan, &word);
     let kind = if name.is_some() { b'T' } else { 0 };
     let name = name.unwrap_or_default();
     let mut end = to;
@@ -145,7 +152,7 @@ fn vim_command(scan: &mut Scan) {
             let mut parts = 0;
             // A group can come before the events.
             while scan.at < to {
-                let end = scan.find(scan.at, |b| b == b',').min(to);
+                let end = scan.find_before(scan.at, to, |b| b == b',');
                 let event = scan.s[scan.at..end].iter().any(u8::is_ascii_uppercase);
                 scan.to(end, if event { b'Y' } else { 0 });
                 scan.at = (end + 1).min(scan.s.len());
@@ -154,7 +161,7 @@ fn vim_command(scan: &mut Scan) {
             if parts > 0 {
                 scan.blanks();
                 scan.at = scan.find(scan.at, is_blank);
-                vim_command(scan);
+                scan.deeper(vim_command);
             }
         }
         "command" => {
@@ -168,7 +175,7 @@ fn vim_command(scan: &mut Scan) {
             }
             scan.at = scan.word_end(scan.at);
             scan.blanks();
-            vim_command(scan);
+            scan.deeper(vim_command);
         }
         "function" => {
             scan.blanks();
@@ -378,7 +385,7 @@ fn vim_rest(scan: &mut Scan, value: bool) {
                     Some(b'(') => scan.kind_of(words::VIM_FUNCTIONS, word),
                     _ if word == b"in" => b'T',
                     // Measured: a word that is the name of a command has the color of one.
-                    _ if !value && first && vim_name(word).is_some() => b'T',
+                    _ if !value && first && vim_name(scan, word).is_some() => b'T',
                     _ => 0,
                 };
                 scan.to(to, kind);

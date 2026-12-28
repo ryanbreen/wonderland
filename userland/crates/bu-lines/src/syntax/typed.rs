@@ -105,11 +105,18 @@ impl Line {
             depth += i32::from(matches!(b, b'(' | b'{' | b'['));
             depth -= i32::from(matches!(b, b')' | b'}' | b']'));
             if depth == 0 {
+                scan.spend(at - scan.at);
                 let rest = scan.s[at + 1..].trim_ascii_start();
+                scan.spend(if rest.starts_with(b":") {
+                    rest.len()
+                } else {
+                    0
+                });
                 let typed = || rest.starts_with(b":") && rest.windows(2).any(|w| w == b"=>");
                 return rest.starts_with(b"=>") || typed();
             }
         }
+        scan.spend(scan.s.len() - scan.at);
         scan.s[scan.at + 1..].trim_ascii().is_empty() && self.last == b'='
     }
     /// Whether a < starts the types that something is given.
@@ -120,6 +127,7 @@ impl Line {
         }
         let mut depth = 0;
         for (at, b) in scan.s.iter().enumerate().skip(scan.at) {
+            scan.spend(1);
             match b {
                 b'<' => depth += 1,
                 b'>' if scan.s[at - 1] != b'=' => depth -= 1,
