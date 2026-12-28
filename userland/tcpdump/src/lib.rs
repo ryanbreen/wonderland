@@ -15,7 +15,6 @@ mod rotate;
 mod savefile;
 mod show;
 
-use filter::Filter;
 use options::{Asked, Settings, Wrong};
 use savefile::{Header, Reader};
 use show::{link_is_known, Lookup, Packet, Show, Stamp};
@@ -108,7 +107,7 @@ fn run(s: &Settings) -> Run {
             kernel: false,
         };
         let filter = filter::compile(&expression, &setting, take(s), !s.plain_filter)?;
-        return dump(s, &filter);
+        return dump(s, &filter.program);
     }
     capture::run(s, &expression)
 }
@@ -138,11 +137,11 @@ fn expression(s: &Settings) -> Run<String> {
 }
 
 /// Show the program of a filter, for `-d`.
-fn dump(s: &Settings, filter: &Filter) -> Run {
+fn dump(s: &Settings, program: &[bpf::Insn]) -> Run {
     let text = match s.dump {
-        1 => bpf::listing(&filter.program),
-        2 => bpf::fragment(&filter.program),
-        _ => bpf::numbers(&filter.program),
+        1 => bpf::listing(program),
+        2 => bpf::fragment(program),
+        _ => bpf::numbers(program),
     };
     bu_sys::Stdout
         .write_all(text.as_bytes())
@@ -356,7 +355,7 @@ fn read_files(s: &Settings, expression: &str) -> Run {
         };
         let filter = filter::compile(expression, &setting, reader.snap() as u32, !s.plain_filter)?;
         if s.dump > 0 {
-            return dump(s, &filter);
+            return dump(s, &filter.program);
         }
         if s.write.is_none() && !link_is_known(link) {
             let name = links::name(link).map_or(link.to_string(), |(name, _)| name.to_string());

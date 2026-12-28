@@ -206,6 +206,8 @@ fn words(insn: &Insn, at: usize) -> (&'static str, String) {
                     0 => "[proto]".into(),
                     4 => "[type]".into(),
                     8 => "[ifidx]".into(),
+                    44 => "[vlan_tci]".into(),
+                    48 => "[vlanp]".into(),
                     _ => format!("[{}]", k as i32),
                 },
             ),

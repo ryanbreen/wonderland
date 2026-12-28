@@ -120,6 +120,10 @@ pub struct Maker {
     live: bool,
     /// The program does not see the header of a cooked packet.
     headless: bool,
+    /// Whether the kernel has taken a VLAN tag out of the packet, if that is known.
+    taken: Option<bool>,
+    /// The filter has the word `vlan`.
+    pub tagged: bool,
     /// Behind `geneve` there may be no Ethernet header. Then these two places hold the same.
     maybe: Option<[u8; 2]>,
     /// The parts of `geneve` headers use these places, from the end on.
@@ -153,7 +157,8 @@ pub struct Setting {
     pub netmask: Option<u32>,
     /// Packets come from the system, and not from a file.
     pub live: bool,
-    /// The program is for the system, which does not see the header of a cooked packet.
+    /// The program is for the system, which does not see the header of a cooked packet, and
+    /// can have taken a VLAN tag out of a frame.
     pub kernel: bool,
 }
 
@@ -163,6 +168,11 @@ const NAMES: &[&str] = &[
     "iso", "esis", "isis", "clnp", "l1", "l2", "iih", "lsp", "snp", "csnp", "psnp", "stp", "ipx",
     "netbeui", "radio",
 ];
+
+/// The kernel has taken a VLAN tag out of the frame.
+pub fn is_taken() -> Tree {
+    test(Spot::at(SYSTEM + 48), Size::Byte, 0, Is::Equal, 1)
+}
 
 impl Maker {
     pub fn new(setting: &Setting) -> Self {
@@ -215,11 +225,19 @@ impl Maker {
             radiotap,
             netmask: setting.netmask,
             live: setting.live,
-            headless: setting.kernel,
+            headless: setting.kernel && matches!(link, Link::Cooked | Link::Cooked2),
+            taken: None,
+            tagged: false,
             maybe: None,
             places: if wifi { FRAME } else { RADIO + 1 },
             whole: false,
         }
+    }
+
+    /// Make a filter for frames without a tag that the kernel took, or for those with one.
+    pub fn with_tag(mut self, taken: bool) -> Self {
+        self.taken = Some(taken);
+        self
     }
 
     pub fn proto(word: &str) -> Option<&'static str> {
@@ -1025,8 +1043,16 @@ impl Maker {
         if !matches!(self.link, Link::Ethernet | Link::Wifi) {
             return Err(format!("no VLAN support for {}", self.name));
         }
-        // The kernel takes the tag out of the packet, and this program puts it back.
-        self.whole = true;
+        self.tagged = true;
+        if self.taken == Some(true) {
+            // It is this tag, and what follows it is where it always is.
+            self.taken = Some(false);
+            let tag = Spot::at(SYSTEM + 44);
+            return Ok(match id {
+                Some(id) => masked(tag, Size::Half, 0, 0xfff, id),
+                None => is_taken(),
+            });
+        }
         let mut tree = self
             .carries(0x8100)?
             .or(self.carries(0x88a8)?)

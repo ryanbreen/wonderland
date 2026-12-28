@@ -22,7 +22,7 @@ use std::{
 };
 
 /// The kernel's buffer, unless -B says otherwise.
-const BUFFER: usize = 2 << 20;
+const BUFFER: usize = 4 << 20;
 /// How long to wait for a packet before looking at the clock.
 const WAIT: Duration = Duration::from_secs(1);
 /// The kind of a packet that this host sent.
@@ -239,8 +239,8 @@ fn describe(s: &Settings, device: Device) -> Run {
 struct Filters {
     system: Vec<Insn>,
     here: Option<Filter>,
-    /// The program that `-d` shows.
-    shown: Filter,
+    /// The filter for a packet that has all its headers.
+    whole: Filter,
 }
 fn filters(s: &Settings, it: &Open, expression: &str) -> Run<Filters> {
     let take = crate::take(s);
@@ -258,32 +258,32 @@ fn filters(s: &Settings, it: &Open, expression: &str) -> Run<Filters> {
     let compile = |kernel, take| {
         filter::compile(expression, &setting(kernel), take, !s.plain_filter).map_err(Stop::Say)
     };
-    let shown = compile(false, take)?;
+    let whole = compile(false, take)?;
     let all = |take| vec![Insn::new(RET, take)];
     if expression.trim().is_empty() {
         return Ok(Filters {
             system: all(take),
             here: None,
-            shown,
+            whole,
         });
     }
     let system = if it.cooked {
         // The system counts from the header that is not there.
         compile(true, take.saturating_sub(header(it.link) as u32).max(1))?
     } else {
-        compile(false, take)?
+        compile(host::HAS_ANY, take)?
     };
     Ok(if system.here {
         Filters {
             system: all(MAX_LENGTH as u32),
             here: Some(compile(false, take)?),
-            shown,
+            whole,
         }
     } else {
         Filters {
             system: system.program,
             here: None,
-            shown,
+            whole,
         }
     })
 }
@@ -349,7 +349,16 @@ pub fn run(s: &Settings, expression: &str) -> Run {
     let mut it = open(s, device)?;
     let filters = filters(s, &it, expression)?;
     if s.dump > 0 {
-        return dump(s, &filters.shown);
+        // A header that is ours counts as part of the packet.
+        let whole = it.cooked || filters.here.is_some();
+        return dump(
+            s,
+            if whole {
+                &filters.whole.program
+            } else {
+                &filters.system
+            },
+        );
     }
     let (link, cooked) = (it.link, it.cooked);
     if s.write.is_none() && !link_is_known(link) {
@@ -399,7 +408,7 @@ pub fn run(s: &Settings, expression: &str) -> Run {
     let here = match it.capture.start(&program) {
         Ok(true) => filters.here,
         // All packets come, and the choice is ours.
-        Ok(false) => Some(filters.shown),
+        Ok(false) => Some(filters.whole),
         Err(e) => return Err(refused(&it.name, &e).into()),
     };
     let (label, words) = links::name(link).unwrap_or(("?", ""));

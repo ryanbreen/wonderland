@@ -4,7 +4,10 @@ mod lex;
 mod make;
 mod parse;
 
-use crate::bpf::{self, About, Insn};
+use crate::{
+    bpf::{self, About, Insn},
+    links,
+};
 pub use make::Setting;
 
 /// A filter that is ready to use.
@@ -31,9 +34,20 @@ pub fn compile(text: &str, setting: &Setting, take: u32, optimize: bool) -> Resu
             here: false,
         });
     }
-    let mut parser = parse::Parser::new(text, make::Maker::new(setting));
-    let tree = parser.all()?;
-    let tree = parser.make.with_start(tree);
+    let read = |make| -> Result<_, String> {
+        let mut parser = parse::Parser::new(text, make);
+        let tree = parser.all()?;
+        Ok((parser.make.with_start(tree), parser.make))
+    };
+    let make = || make::Maker::new(setting);
+    let (mut tree, made) = read(make())?;
+    if setting.kernel && setting.link == links::ETHERNET && made.tagged {
+        // Linux takes the first VLAN tag out of a frame, or it does not.
+        let taken = read(make().with_tag(true))?.0;
+        let plain = read(make().with_tag(false))?.0;
+        let is = make::is_taken;
+        tree = is().and(taken).or(is().not().and(plain));
+    }
     let mut graph = graph::Graph::new(&tree);
     if optimize {
         graph.optimize();
@@ -49,6 +63,6 @@ pub fn compile(text: &str, setting: &Setting, take: u32, optimize: bool) -> Resu
         bpf::LD => insn.code & 0xe0 == bpf::ABS && insn.k > i32::MAX as u32 && insn.k < bpf::SYSTEM,
         _ => false,
     };
-    let here = parser.make.whole || program.len() > 4096 || program.iter().any(hard);
+    let here = made.whole || program.len() > 4096 || program.iter().any(hard);
     Ok(Filter { program, here })
 }
