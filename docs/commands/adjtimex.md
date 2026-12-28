@@ -113,7 +113,7 @@ A long option can have one dash or two, and can be cut short while it stays the 
 ### The log
 
 - **`-l[file]`**, **`--log[=file]`**\
-  Add a line with the times of both clocks to this file, `/var/log/clocks.log` without a name. adjtimex shows what it knows about the time since the last line, from the boots and changes in `/var/log/wtmp`, the last correction in `/etc/adjtime`, and the kernel's values. Then it asks whether the clocks ran undisturbed, because only then does the review use that time. With `--compare`, the first and the last comparison go to the log before that line, and with `--adjust` each one does. It asks its questions then too, so a run without a person needs the answers in its input.
+  Add a line with the times of both clocks to this file, `/var/log/clocks.log` without a name. adjtimex shows what it knows about the time since the last line, from the boots and changes in `/var/log/wtmp`, the last correction in `/etc/adjtime`, and the kernel's values. Then it asks whether the clocks ran undisturbed, because only then does the review use that time. With `--compare`, the first and the last comparison go to the log before that line, and with `--adjust` each one does. It asks its questions then too, so a run without a person needs the answers in its input. When another program has the file locked with flock(2) for more than 10 seconds, nothing is added, and that is an error.
 
 - **`-h server`**, **`--host=server`**\
   Also log the time of this NTP server.

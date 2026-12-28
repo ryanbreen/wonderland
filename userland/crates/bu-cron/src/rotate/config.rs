@@ -734,13 +734,20 @@ impl<'a> Reader<'a> {
                 way.reverse();
                 // Whoever gets one of them could put a link in the place of the next, so none
                 // is given away before the last is there.
+                let mut new = Vec::new();
                 let made = way
                     .into_iter()
                     .filter(|d| !d.as_os_str().is_empty())
                     .filter(|d| fs::metadata(d).is_err_and(|e| e.kind() == io::ErrorKind::NotFound))
-                    .map(|d| make(d).map(|f| (d, f)))
-                    .collect::<Outcome<Vec<_>>>()
-                    .and_then(|made| made.iter().rev().try_for_each(|(d, f)| give(d, f, mode, o)));
+                    .try_for_each(|d| make(d).map(|f| new.push((d, f))));
+                if made.is_err() {
+                    // The next run would take them for folders that somebody else made.
+                    for (d, _) in new.iter().rev() {
+                        let _ = fs::remove_dir(d);
+                    }
+                }
+                let made =
+                    made.and_then(|()| new.iter().rev().try_for_each(|(d, f)| give(d, f, mode, o)));
                 leave(before).map_err(|e| format!("error switching back: {}", why(&e)))?;
                 made?;
                 fs::metadata(&dir).map_err(wrong)?

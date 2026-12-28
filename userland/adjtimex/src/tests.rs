@@ -499,7 +499,19 @@ fn a_line_that_was_cut_short_costs_only_itself() {
     for line in ["", "one\n", "two\n"] {
         Host::append(&mut machine, &path, line).unwrap();
     }
+    // Another one is about to take its own entry back, because the disk is full.
+    use std::os::fd::AsFd;
+    let other = std::fs::File::options().append(true).open(&path).unwrap();
+    bu_sys::lock_exclusive(other.as_fd()).unwrap();
+    let end = other.metadata().unwrap().len();
+    std::thread::scope(|scope| {
+        let done = scope.spawn(|| Host::append(&mut Machine::default(), &path, "three\n"));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        other.set_len(end).unwrap();
+        drop(other);
+        done.join().unwrap().unwrap();
+    });
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::remove_file(path).unwrap();
-    assert_eq!(text, "whole\ncut sh\none\ntwo\n");
+    assert_eq!(text, "whole\ncut sh\none\ntwo\nthree\n");
 }

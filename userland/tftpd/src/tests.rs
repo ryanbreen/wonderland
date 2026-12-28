@@ -297,6 +297,54 @@ fn busy_listener_allows_retry() {
     panic!("retry unanswered after a worker finished");
 }
 
+/// With few open files, a request too many has to wait, and ends no other transfer.
+#[test]
+fn a_low_limit_of_open_files_ends_no_transfer() {
+    let root = Export::new("few");
+    let file = root.0.join("data");
+    fs::write(&file, b"x").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    let bind = || {
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let wait = Some(Duration::from_secs(3));
+        socket.set_read_timeout(wait).unwrap();
+        socket
+    };
+    let listener = bind();
+    let peer = listener.local_addr().unwrap();
+    let mut client = Client {
+        socket: bind(),
+        peer,
+        server: Command::new("/bin/sh")
+            .args(["-c", "ulimit -n 40 && exec \"$0\" \"$1\""])
+            .arg(env!("CARGO_BIN_EXE_tftpd"))
+            .arg(&root.0)
+            .stdin(std::os::fd::OwnedFd::from(listener))
+            .spawn()
+            .unwrap(),
+    };
+    let q = b"\0\x01data\0octet\0timeout\x005\0";
+    // 40 leave places for 4 transfers, and 3 of them for one address.
+    let mut others = Vec::new();
+    for _ in 0..3 {
+        client.socket = bind();
+        client.socket.send_to(q, peer).unwrap();
+        assert_eq!(client.receive(), b"\0\x06timeout\x005\0");
+        client.send(b"\0\x04\0\0");
+        assert_eq!(client.receive(), b"\0\x03\0\x01x");
+        others.push((client.socket.try_clone().unwrap(), client.peer));
+    }
+    for _ in 0..12 {
+        bind().send_to(q, peer).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(client.server.try_wait().unwrap().is_none());
+    for (socket, peer) in others {
+        socket.send_to(b"\0\x04\0\x01", peer).unwrap();
+    }
+    client.finish();
+}
+
 /// Clients that vanish in the middle would otherwise hold their places for 63 times the wait.
 #[test]
 fn a_client_that_vanished_leaves_its_place() {

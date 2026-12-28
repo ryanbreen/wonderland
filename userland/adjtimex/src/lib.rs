@@ -21,8 +21,10 @@ use std::{
     ffi::{OsStr, OsString},
     fmt::Display,
     io::{self, BufRead, Write},
+    os::fd::AsFd,
     path::Path,
     process::ExitCode,
+    time::{Duration, Instant},
 };
 
 const HELP: &str = "\
@@ -71,6 +73,9 @@ trait Host: Clocks {
     fn append(&mut self, path: &Path, text: &str) -> io::Result<()>;
 }
 
+/// How long another adjtimex may take to write to the log.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 impl Host for Machine {
     fn adjust(&mut self, t: &mut Timex) -> io::Result<i32> {
         klog::adjtimex(t)
@@ -87,12 +92,19 @@ impl Host for Machine {
         let mut options = std::fs::File::options();
         options.append(true).create(true);
         let mut file = options.open(path)?;
-        let known = file.metadata()?;
-        if text.is_empty() || !known.is_file() {
+        if text.is_empty() || !file.metadata()?.is_file() {
             return file.write_all(text.as_bytes());
         }
+        // Until this entry is there or gone again, no other one may follow it.
+        let start = Instant::now();
+        while let Err(e) = bu_sys::lock_exclusive(file.as_fd()) {
+            if e.kind() != io::ErrorKind::WouldBlock || start.elapsed() > PATIENCE {
+                return Err(e);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         // A line that a crash cut short would take this one with it.
-        let end = known.len();
+        let end = file.metadata()?.len();
         let mut last = [b'\n'];
         if let Some(at) = end.checked_sub(1) {
             std::fs::File::open(path)?.read_exact_at(&mut last, at)?;

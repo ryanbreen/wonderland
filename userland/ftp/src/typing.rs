@@ -62,7 +62,12 @@ impl Host for Files {
         settings: &Settings,
     ) -> Option<Matches> {
         let line = &line[..point];
-        let place = Place::find(line, b" \t");
+        // An apostrophe is a letter here, and not a quote as in the shell.
+        let letters: Vec<_> = line
+            .iter()
+            .map(|b| if *b == b'\'' { b'x' } else { *b })
+            .collect();
+        let place = Place::find(&letters, b" \t");
         let quote = place.quote.map(|(quote, _)| quote);
         let head = line[place.start..place.tail].to_vec();
         let inside = place.quote.filter(|(_, at)| *at < place.tail);
@@ -120,6 +125,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("ftp-typing-{}", std::process::id()));
         std::fs::create_dir_all(root.join("sub dir")).unwrap();
         std::fs::write(root.join("sub dir/a\nb"), "").unwrap();
+        std::fs::write(root.join("O'Brien"), "").unwrap();
         let start = format!("lcd {}/", root.display());
         let find = |text: &str| {
             let line = format!("{start}{text}").into_bytes();
@@ -130,6 +136,7 @@ mod tests {
         };
         assert_eq!(find("su"), (vec![b"sub dir".to_vec()], b"/".to_vec()));
         assert_eq!(find("sub\\ d").0, [b"sub dir"]);
+        assert_eq!(find("O'Br"), (vec![b"O'Brien".to_vec()], b" ".to_vec()));
         assert!(find("sub\\ dir/").0.is_empty());
         std::fs::remove_dir_all(root).unwrap();
         assert_eq!(Files.quote(b"a \"b", None, true), b"a\\ \\\"b");
