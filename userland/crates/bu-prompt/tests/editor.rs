@@ -6,6 +6,7 @@ use bu_prompt::{
     screen::{Screen, Shape},
     settings::Settings,
 };
+use libvt::TermEmu;
 
 struct Nobody;
 
@@ -129,4 +130,50 @@ fn the_cursor_goes_with_a_wide_character_to_the_next_row() {
     });
     let place = |cursor| screen.locate(b"$ ", "abcde日x".as_bytes(), cursor);
     assert_eq!([4, 5, 8].map(place), [(0, 6), (1, 0), (1, 2)]);
+}
+
+/// A line at a prompt, wider and narrower: one copy of it, below what was there before, on a
+/// terminal that wraps it again.
+#[test]
+fn a_new_width_keeps_the_rows_above_the_line() {
+    let line = "echo a\u{4e00}b abcdefghijklmnopqrstuvwxyz\nand more text";
+    let widths = (11..50).rev().chain(12..50).chain([20, 49, 13, 30]);
+    for cursor in [0, 4, 9, 30, line.len()] {
+        let shape = |columns| Shape {
+            rows: 12,
+            columns,
+            ..Shape::default()
+        };
+        let mut terminal = TermEmu::new_wide(50, 12);
+        let mut screen = Screen::default();
+        let mut out = b"one\r\ntwo\r\n".to_vec();
+        screen.start(b"$ ", shape(50), &mut out);
+        screen.draw(b"$ ", line.as_bytes(), cursor, 0..0, &mut out);
+        for columns in widths.clone() {
+            terminal.feed(&std::mem::take(&mut out));
+            terminal.resize(columns, 12);
+            screen.erase(columns, &mut out);
+            screen.begin(shape(columns));
+            screen.draw(b"$ ", line.as_bytes(), cursor, 0..0, &mut out);
+            terminal.feed(&std::mem::take(&mut out));
+
+            let mut fresh = TermEmu::new_wide(columns, 12);
+            fresh.feed(b"one\r\ntwo\r\n");
+            let mut other = Screen::default();
+            other.start(b"$ ", shape(columns), &mut out);
+            other.draw(b"$ ", line.as_bytes(), cursor, 0..0, &mut out);
+            fresh.feed(&std::mem::take(&mut out));
+            assert_eq!(
+                rows(&terminal, columns),
+                rows(&fresh, columns),
+                "{columns} {cursor}"
+            );
+            assert_eq!(terminal.cursor(), fresh.cursor(), "{columns} {cursor}");
+        }
+    }
+}
+
+fn rows(terminal: &TermEmu, columns: usize) -> Vec<String> {
+    let row = |y| (0..columns).map(|x| terminal.view_cell(x, y).ch).collect();
+    (0..12).map(row).collect()
 }

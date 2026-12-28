@@ -262,7 +262,7 @@ impl Shell {
     fn redraw(&self, display: &mut Display, prompt: &[u8], out: &mut Bytes) {
         let last = prompt.iter().rposition(|&b| b == b'\n');
         let last = &prompt[last.map_or(0, |i| i + 1)..];
-        display.clear(out);
+        display.clear(size().1, out);
         *display = Display::new(last, size(), out);
     }
 

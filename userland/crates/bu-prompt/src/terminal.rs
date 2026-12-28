@@ -219,7 +219,7 @@ impl Drawing<'_> {
     /// Remove the line, for a new start in its place.
     pub fn erase(&mut self) {
         if !self.below {
-            self.screen.erase(&mut self.out);
+            self.screen.erase(self.editor.size.1, &mut self.out);
             self.screen.begin(self.shape());
         }
         self.below = false;
