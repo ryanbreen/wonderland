@@ -23,7 +23,7 @@ base32	GNU Coreutils	9.7	coreutils 9.7-3	9	https://ftp.gnu.org/gnu/coreutils/	un
 base64	GNU Coreutils	9.7	coreutils 9.7-3	14	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basename	GNU Coreutils	9.7	coreutils 9.7-3	6	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basenc	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	285	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 2 (unknown)	5.2.37	bash 5.2.37-2+b10	same
+bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	289	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 2 (unknown)	5.2.37	bash 5.2.37-2+b10	same
 bc	GNU bc	1.07.1	bc 1.07.1-4+b1	60	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	bc 1.07.1-4+b1	same
 beep	beep	1.4.9	beep 1.4.9-1.1+b1	4	https://github.com/spkr-beep/beep/releases	unknown	0	none	1.4.9	beep 1.4.9-1.1+b1	same
 bits	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	1	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
@@ -188,7 +188,7 @@ groupadd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shad
 groupdel	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 groupmems	shadow-utils	4.13.1	passwd 1:4.13.1+dfsg1-0+deb12u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	none	none	no package
 groupmod	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	5	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
-groups	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 1 (FreeBSD 15.2); macos 1 (unknown)	9.7	coreutils 9.7-3	same
+groups	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 1 (FreeBSD 15.2)	9.7	coreutils 9.7-3	same
 grpck	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	12	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 grpconv	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	2	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 grpunconv	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	2	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
@@ -208,7 +208,7 @@ hugetop	procps	4.0.7	procps 4.0.7-2.1	10	https://gitlab.com/procps-ng/procps/-/t
 hwclock	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	15	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 i386	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	47	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	x86_64 7 (util-linux 2.41.5-0+deb13u1)	2.41.5	util-linux 2.41.5-0+deb13u1	same
 iconv	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	70	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
-id	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (FreeBSD 15.2); macos 2 (unknown)	9.7	coreutils 9.7-3	same
+id	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (FreeBSD 15.2); macos 1 (unknown)	9.7	coreutils 9.7-3	same
 ifconfig	net-tools	2.10	net-tools 2.10-1.3	35	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
 ifdown	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	24	https://tracker.debian.org/pkg/ifupdown	unknown	0	none	0.8.44	ifupdown 0.8.44+deb13u1	same
 ifquery	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	23	https://tracker.debian.org/pkg/ifupdown	unknown	0	none	0.8.44	ifupdown 0.8.44+deb13u1	same

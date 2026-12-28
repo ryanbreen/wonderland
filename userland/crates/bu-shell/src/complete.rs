@@ -532,8 +532,7 @@ impl Words<'_> {
         }
         let magic = word.place.quote.is_none() && word.raw().iter().any(|b| b"*?[".contains(b));
         let found = if word.place.command {
-            let empty = line.iter().all(|b| matches!(b, b' ' | b'\t'));
-            if empty && shell.toggles.is(Toggle::NoEmptyCommands) {
+            if word.raw().is_empty() && shell.toggles.is(Toggle::NoEmptyCommands) {
                 return None;
             }
             word.commands(shell)
