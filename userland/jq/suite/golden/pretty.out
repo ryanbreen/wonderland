@@ -1,0 +1,56 @@
+{
+  "orders": [
+    {
+      "id": "A-1001",
+      "customer": {
+        "name": "Zoë Müller",
+        "email": "zoe@example.com"
+      },
+      "items": [
+        {
+          "sku": "TEE-S",
+          "qty": 2,
+          "price": 19.99
+        },
+        {
+          "sku": "MUG",
+          "qty": 1,
+          "price": 12.5
+        }
+      ],
+      "placed": "2024-03-01T09:15:00Z",
+      "status": "shipped",
+      "note": null
+    },
+    {
+      "id": "A-1002",
+      "customer": {
+        "name": "Ann \"Bee\" Lee",
+        "email": "ann@example.org"
+      },
+      "items": [
+        {
+          "sku": "MUG",
+          "qty": 4,
+          "price": 12.5
+        }
+      ],
+      "placed": "2024-03-02T18:45:30Z",
+      "status": "open",
+      "note": "ring twice, please"
+    },
+    {
+      "id": "A-1003",
+      "customer": {
+        "name": "O'Neil, Pat",
+        "email": "pat@example.net"
+      },
+      "items": [],
+      "placed": "2024-03-02T23:59:59Z",
+      "status": "canceled",
+      "note": "tab\there"
+    }
+  ],
+  "next": null,
+  "total": 3
+}
